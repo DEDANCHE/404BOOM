@@ -88,28 +88,110 @@ enum class MusicalScale(val label: String, val intervals: IntArray) {
 }
 
 /**
- * Complementary 1st-order crossover filter separating clean sub-bass (< 90 Hz)
- * from upper harmonic midrange with exact linear reconstruction (LP + HP = Input).
+ * 2nd-order Butterworth biquad filter block (Q = 1/sqrt(2)), used for LR4 crossovers and AA IIR filtering.
+ */
+class BiquadFilter(
+    cutoffHz: Double,
+    sampleRate: Int,
+    highPass: Boolean = false
+) {
+    private val b0: Double
+    private val b1: Double
+    private val b2: Double
+    private val a1: Double
+    private val a2: Double
+    private var z1 = 0.0
+    private var z2 = 0.0
+
+    init {
+        val safeCutoff = if (cutoffHz.isFinite()) cutoffHz.coerceIn(15.0, sampleRate * 0.45) else 1000.0
+        val omega = 2.0 * PI * safeCutoff / sampleRate
+        val cosW = cos(omega)
+        val alpha = sin(omega) / sqrt(2.0)
+        val norm = 1.0 + alpha
+        if (highPass) {
+            b0 = (1.0 + cosW) * 0.5 / norm
+            b1 = -(1.0 + cosW) / norm
+            b2 = b0
+        } else {
+            b0 = (1.0 - cosW) * 0.5 / norm
+            b1 = 2.0 * b0
+            b2 = b0
+        }
+        a1 = -2.0 * cosW / norm
+        a2 = (1.0 - alpha) / norm
+    }
+
+    fun process(input: Double): Double {
+        val x = if (input.isFinite()) input else 0.0
+        val y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
+}
+
+/**
+ * 23-tap Half-Band FIR decimation filter with linear phase (constant group delay of 11 samples).
+ * Supports push() every oversampled tick and decimate() every 2nd tick to halve FIR CPU work.
+ */
+class HalfBandFir {
+    private val buffer = DoubleArray(23)
+    private var writeIdx = 0
+
+    fun push(input: Double) {
+        buffer[writeIdx] = if (input.isFinite()) input else 0.0
+        writeIdx = (writeIdx + 1) % 23
+    }
+
+    fun decimate(): Double {
+        // writeIdx points to oldest sample; latest pushed sample is at (writeIdx - 1 + 23) % 23
+        val w = (writeIdx + 22) % 23
+        return buffer[(w + 12) % 23] * 0.5 +
+            (buffer[(w + 13) % 23] + buffer[(w + 11) % 23]) * 0.313922 +
+            (buffer[(w + 15) % 23] + buffer[(w + 9) % 23]) * -0.089619 +
+            (buffer[(w + 17) % 23] + buffer[(w + 7) % 23]) * 0.038745 +
+            (buffer[(w + 19) % 23] + buffer[(w + 5) % 23]) * -0.016644 +
+            (buffer[(w + 21) % 23] + buffer[(w + 3) % 23]) * 0.005921 +
+            (buffer[w] + buffer[(w + 1) % 23]) * -0.002325
+    }
+
+    fun process(input: Double): Double {
+        push(input)
+        return decimate()
+    }
+}
+
+/**
+ * Complementary 4th-order Linkwitz-Riley (24 dB/oct) crossover separating clean sub-bass (< 95 Hz)
+ * from upper harmonic midrange with flat all-pass magnitude reconstruction.
  */
 class CleanSubCrossover(cutoffHz: Double = 90.0, sampleRate: Int = 96000) {
-    private val alpha = (1.0 - exp(-2 * PI * cutoffHz.coerceIn(20.0, 500.0) / sampleRate)).coerceIn(0.0001, 0.5)
-    private var lp = 0.0
+    private val lp1 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = false)
+    private val lp2 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = false)
+    private val hp1 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = true)
+    private val hp2 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = true)
 
     /** Returns Pair(cleanSubLowPass, midHighPass) */
     fun process(input: Double): Pair<Double, Double> {
         val safeInput = if (input.isFinite()) input else 0.0
-        lp += alpha * (safeInput - lp)
-        val hp = safeInput - lp
-        return Pair(lp, hp)
+        val sub = lp2.process(lp1.process(safeInput))
+        val upper = hp2.process(hp1.process(safeInput))
+        return Pair(sub, upper)
     }
 }
 
 /**
  * 2-Pole Resonant State Variable Filter (SVF) with trapezoidal integration (Cytomic SVF).
- * Unconditionally stable across all sample rates up to Nyquist, offering continuous cutoff frequency
- * and resonance Q factor control (0.5 to 8.0).
+ * Unconditionally stable across all sample rates up to Nyquist, offering continuous cutoff frequency,
+ * resonance Q factor control (0.5 to 8.0), and optional SID 6581 asymmetric integrator saturation.
  */
-class ResonantSvf(cutoffHz: Double, resonanceQ: Double, private val sampleRate: Int = 96000) {
+class ResonantSvf(
+    cutoffHz: Double,
+    resonanceQ: Double,
+    private val sampleRate: Int = 96000,
+    private val sidNonlinear: Boolean = false
+) {
     private val safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 8.0) else 1.0
     private val k = 1.0 / safeQ
     private var g = 0.0
@@ -131,13 +213,16 @@ class ResonantSvf(cutoffHz: Double, resonanceQ: Double, private val sampleRate: 
         a3 = g * a2
     }
 
+    private fun shapeSidNode(x: Double): Double =
+        if (sidNonlinear) tanh(x * 0.72 + 0.06 * x * x) / 0.72 else x
+
     fun process(v0: Double): Double {
         val input = if (v0.isFinite()) v0 else 0.0
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        ic1eq = 2.0 * v1 - ic1eq
-        ic2eq = 2.0 * v2 - ic2eq
+        ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
+        ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
         return v2.coerceIn(-4.0, 4.0) // Lowpass output with safety bound
     }
 
@@ -146,8 +231,8 @@ class ResonantSvf(cutoffHz: Double, resonanceQ: Double, private val sampleRate: 
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        ic1eq = 2.0 * v1 - ic1eq
-        ic2eq = 2.0 * v2 - ic2eq
+        ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
+        ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
         // Normalize bandpass gain by k = 1 / Q so resonant center gain stays at 0 dB (unity)
         return (k * v1).coerceIn(-4.0, 4.0)
     }
@@ -157,8 +242,8 @@ class ResonantSvf(cutoffHz: Double, resonanceQ: Double, private val sampleRate: 
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        ic1eq = 2.0 * v1 - ic1eq
-        ic2eq = 2.0 * v2 - ic2eq
+        ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
+        ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
         val hp = input - k * v1 - v2
         return hp.coerceIn(-4.0, 4.0) // Highpass output with safety bound
     }
@@ -172,6 +257,11 @@ class ResonantSvf(cutoffHz: Double, resonanceQ: Double, private val sampleRate: 
 class WavefoldAdaa {
     private var prevX = 0.0
     private var prevF = -2.0 / PI
+
+    fun reset() {
+        prevX = 0.0
+        prevF = -2.0 / PI
+    }
 
     private fun antiderivative(x: Double): Double =
         -(2.0 / PI) * cos(x * (PI * 0.5))
@@ -196,7 +286,109 @@ class WavefoldAdaa {
     }
 }
 
+/**
+ * Shared post-processing chain unified across all six synthesis engines:
+ * LR4 Sub Crossover -> ADAA Wavefold / Saturation -> Optional Vintage DAC Quantizer ->
+ * DC Blocker -> Butterworth IIR or Linear-Phase Half-Band FIR Anti-Aliasing -> 2x or 4x Decimation.
+ */
+class PostChainProcessor(
+    private val drive: Double,
+    private val driveCharacter: DriveCharacter,
+    private val vintageMode: VintageMode,
+    private val filterType: AntiAliasFilter,
+    sampleRate: Int,
+    private val oversample: Int = 2,
+    subProtect: Boolean = false,
+    subCutoffHz: Double = 95.0,
+    dcCutoffHz: Double = 4.0,
+    private val applyVintageQuantize: Boolean = true
+) {
+    private val renderRate = sampleRate * oversample
+    private val subCrossover = if (subProtect && drive > 0.0) CleanSubCrossover(subCutoffHz, renderRate) else null
+    private val wavefoldAdaa = if (driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
+    private val dcCoeff = exp(-2.0 * PI * dcCutoffHz / renderRate)
+    private var lastDcIn = 0.0
+    private var lastDcOut = 0.0
+
+    private val aaIir1 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(18500.0, renderRate) else null
+    private val aaIir2 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(18500.0, renderRate) else null
+    private val firStage1 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
+    private val firStage2 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR && oversample == 4) HalfBandFir() else null
+
+    var outputSample: Double = 0.0
+        private set
+
+    fun step(tick: Int, inputSignal: Double): Boolean {
+        val driven = if (subCrossover != null) {
+            val (cleanSub, upperBody) = subCrossover.process(inputSignal)
+            cleanSub + (wavefoldAdaa?.process(upperBody, drive)
+                ?: SynthAudioCommon.saturate(upperBody, drive, driveCharacter))
+        } else {
+            wavefoldAdaa?.process(inputSignal, drive)
+                ?: SynthAudioCommon.saturate(inputSignal, drive, driveCharacter)
+        }
+
+        val quantized = if (applyVintageQuantize) {
+            SynthAudioCommon.quantizeVintage(driven, vintageMode)
+        } else {
+            driven
+        }
+
+        val dc = quantized - lastDcIn + dcCoeff * lastDcOut
+        lastDcIn = quantized
+        lastDcOut = dc
+
+        return if (firStage1 != null) {
+            firStage1.push(dc)
+            if (oversample == 4) {
+                if ((tick and 1) == 1) {
+                    firStage2!!.push(firStage1.decimate())
+                }
+                if ((tick and 3) == 3) {
+                    outputSample = firStage2!!.decimate()
+                    true
+                } else {
+                    false
+                }
+            } else {
+                if ((tick and 1) == 1) {
+                    outputSample = firStage1.decimate()
+                    true
+                } else {
+                    false
+                }
+            }
+        } else {
+            val filtered = aaIir2!!.process(aaIir1!!.process(dc))
+            if (tick % oversample == oversample - 1) {
+                outputSample = filtered
+                true
+            } else {
+                false
+            }
+        }
+    }
+}
+
 object SynthAudioCommon {
+
+    /**
+     * PolyBLEP (Polynomial Band-Limited Step) residual for anti-aliased rectangular/sawtooth edges.
+     */
+    fun polyBlep(t: Double, dt: Double): Double {
+        if (dt <= 0.0 || !dt.isFinite()) return 0.0
+        return when {
+            t < dt -> {
+                val x = t / dt
+                x + x - x * x - 1.0
+            }
+            t > 1.0 - dt -> {
+                val x = (t - 1.0) / dt
+                x * x + x + x + 1.0
+            }
+            else -> 0.0
+        }
+    }
 
     fun saturate(sample: Double, drive: Double, character: DriveCharacter): Double {
         if (!sample.isFinite()) return 0.0

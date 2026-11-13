@@ -57,7 +57,8 @@ data class DrumPatch(
     val percMode: PercMode = PercMode.WOODBLOCK,
     val filterEnvSemi: Float = 0f,
     val filterDecayMs: Float = 45f,
-    val noiseColorQ: Float = 0f
+    val noiseColorQ: Float = 0f,
+    val bridgeMix: Float = 0.25f
 ) {
     companion object {
         fun default(voice: DrumVoice): DrumPatch = when (voice) {
@@ -95,66 +96,13 @@ data class VelocityLayer(
     }
 }
 
-/** Oscillators, filtered noise and envelopes, rendered at 2x rate before downsampling. */
+/** Oscillators, filtered noise and envelopes, rendered at adaptive 2x/4x rate before downsampling. */
 object DrumSynth {
     const val SAMPLE_RATE = 48000
-    private const val OVERSAMPLE = 2
-    private const val RENDER_RATE = SAMPLE_RATE * OVERSAMPLE
     private const val TWO_PI = 2 * PI
 
     internal fun saturate(sample: Double, drive: Double, character: DriveCharacter = DriveCharacter.TAPE_WARMTH): Double {
         return SynthAudioCommon.saturate(sample, drive, character)
-    }
-
-
-    // Two cascaded biquads suppress high-frequency distortion before 2x decimation.
-    internal class LowPass(cutoff: Double) {
-        private val omega = 2 * PI * cutoff / RENDER_RATE
-        private val alpha = sin(omega) / sqrt(2.0)
-        private val norm = 1 + alpha
-        private val b0 = (1 - cos(omega)) / 2 / norm
-        private val b1 = 2 * b0
-        private val a1 = -2 * cos(omega) / norm
-        private val a2 = (1 - alpha) / norm
-        private var z1 = 0.0
-        private var z2 = 0.0
-        fun process(input: Double): Double {
-            val output = b0 * input + z1
-            z1 = b1 * input - a1 * output + z2
-            z2 = b0 * input - a2 * output
-            return output
-        }
-    }
-
-    /**
-     * 23-tap Half-Band FIR decimation filter with linear phase (constant group delay of 11 samples).
-     * Supports push() every oversampled tick and decimate() every 2nd tick to halve FIR CPU work.
-     */
-    internal class HalfBandFir {
-        private val buffer = DoubleArray(23)
-        private var writeIdx = 0
-
-        fun push(input: Double) {
-            buffer[writeIdx] = input
-            writeIdx = (writeIdx + 1) % 23
-        }
-
-        fun decimate(): Double {
-            // writeIdx points to oldest sample; latest pushed sample is at (writeIdx - 1 + 23) % 23
-            val w = (writeIdx + 22) % 23
-            return buffer[(w + 12) % 23] * 0.5 +
-                (buffer[(w + 13) % 23] + buffer[(w + 11) % 23]) * 0.313922 +
-                (buffer[(w + 15) % 23] + buffer[(w + 9) % 23]) * -0.089619 +
-                (buffer[(w + 17) % 23] + buffer[(w + 7) % 23]) * 0.038745 +
-                (buffer[(w + 19) % 23] + buffer[(w + 5) % 23]) * -0.016644 +
-                (buffer[(w + 21) % 23] + buffer[(w + 3) % 23]) * 0.005921 +
-                (buffer[w] + buffer[(w + 1) % 23]) * -0.002325
-        }
-
-        fun process(input: Double): Double {
-            push(input)
-            return decimate()
-        }
     }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
@@ -199,60 +147,73 @@ object DrumSynth {
         val length = ((maxOf(decay, noiseDecay) * tailFactor + 0.04) * SAMPLE_RATE).toInt()
         val pcm = ShortArray(length)
 
-        val dt = 1.0 / RENDER_RATE
-        val alpha = 1.0 - exp(-2 * PI * cutoff / RENDER_RATE)
         val isHat = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT
         val isCymbal = patch.voice == DrumVoice.CYMBAL
+        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) || isHat || isCymbal) 4 else 2
+        val renderRate = SAMPLE_RATE * oversample
+        val dt = 1.0 / renderRate
+        val alpha = 1.0 - exp(-2 * PI * cutoff / renderRate)
         val hpCutoff = when {
             isHat -> (patch.toneHz * 0.65f).bounded(7500f, 5500f, 12000f).toDouble()
             isCymbal -> (patch.toneHz * 0.45f).bounded(6000f, 4000f, 10000f).toDouble()
             else -> 1800.0
         }
-        val highPassAlpha = 1.0 - exp(-2 * PI * hpCutoff / RENDER_RATE)
-        val dcCoefficient = exp(-2 * PI * 4.0 / RENDER_RATE)
+        val highPassAlpha = 1.0 - exp(-2 * PI * hpCutoff / renderRate)
 
-        // Tighter 18.5 kHz anti-aliasing filter before 2x decimation
-        val antiAliasIir1 = if (patch.filter == AntiAliasFilter.BUTTERWORTH_IIR) LowPass(18500.0) else null
-        val antiAliasIir2 = if (patch.filter == AntiAliasFilter.BUTTERWORTH_IIR) LowPass(18500.0) else null
-        val antiAliasFir = if (patch.filter == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
-
-        // Sub-bass crossover (< 95 Hz) prevents Wavefold/Tube saturation from hollowing out kick low-end
-        val kickSubCrossover = if (patch.voice == DrumVoice.KICK && drive > 0.0) {
-            CleanSubCrossover(95.0, RENDER_RATE)
-        } else {
-            null
-        }
+        val postChain = PostChainProcessor(
+            drive = drive,
+            driveCharacter = patch.driveCharacter,
+            vintageMode = patch.vintageMode,
+            filterType = patch.filter,
+            sampleRate = SAMPLE_RATE,
+            oversample = oversample,
+            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0),
+            subCutoffHz = 95.0,
+            dcCutoffHz = 4.0,
+            applyVintageQuantize = true
+        )
 
         val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -36f, 48f).toDouble()
         val filterDecaySec = patch.filterDecayMs.bounded(45f, 4f, 600f) / 1000.0
-        val filterControlStep = exp(-(dt * OVERSAMPLE) / filterDecaySec)
+        val filterControlStep = exp(-(dt * oversample) / filterDecaySec)
         var filterEnv = 1.0
         val filterLn2Scale = (filterEnvSemi / 12.0) * ln(2.0)
         var lastSvfCutoff = cutoff
 
         // 2-Pole Resonant SVF used when resonance departs from unity or filter envelope is active
         val resonantSvf = if (patch.resonance > 1.05f || patch.resonance < 0.95f || filterEnvSemi != 0.0) {
-            ResonantSvf(cutoff, patch.resonance.bounded(1.0f, 0.5f, 8.0f).toDouble(), RENDER_RATE)
+            ResonantSvf(cutoff, patch.resonance.bounded(1.0f, 0.5f, 8.0f).toDouble(), renderRate)
         } else {
             null
         }
-        val wavefoldAdaa = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
+        val bridgeMix = patch.bridgeMix.bounded(0.25f, 0f, 1f).toDouble()
+        val twinTResonator = if (bridgeMix > 0.0 && (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.SNARE)) {
+            ResonantSvf(pitch.toDouble(), if (patch.voice == DrumVoice.KICK) 7.5 else 6.0, renderRate)
+        } else {
+            null
+        }
+        var lastTwinTCutoff = pitch.toDouble()
+        val fastDetAlpha = 1.0 - exp(-1.0 / (renderRate * 0.002))
+        val slowDetAlpha = 1.0 - exp(-1.0 / (renderRate * 0.025))
+        var fastDetEnv = 0.0
+        var slowDetEnv = 0.0
+        val transientAmt = patch.transientPunch.bounded(0f, -1f, 1f).toDouble()
 
         val snappy = patch.snareSnappy.bounded(0.5f, 0f, 1f).toDouble()
-        val hatBpf = if (isHat) ResonantSvf((6800.0 + (pitch - 360.0) * 4.5).coerceIn(5200.0, 11500.0), 1.65, RENDER_RATE) else null
-        val hatHpf = if (isHat) ResonantSvf(5800.0, 0.707, RENDER_RATE) else null
-        val cymbalBpf = if (isCymbal) ResonantSvf((pitch * 1.15).coerceIn(2800.0, 14500.0), 1.45, RENDER_RATE) else null
-        val cymbalHpf = if (isCymbal) ResonantSvf((pitch * 0.75).coerceIn(2000.0, 11000.0), 0.707, RENDER_RATE) else null
+        val hatBpf = if (isHat) ResonantSvf((6800.0 + (pitch - 360.0) * 4.5).coerceIn(5200.0, 11500.0), 1.65, renderRate) else null
+        val hatHpf = if (isHat) ResonantSvf(5800.0, 0.707, renderRate) else null
+        val cymbalBpf = if (isCymbal) ResonantSvf((pitch * 1.15).coerceIn(2800.0, 14500.0), 1.45, renderRate) else null
+        val cymbalHpf = if (isCymbal) ResonantSvf((pitch * 0.75).coerceIn(2000.0, 11000.0), 0.707, renderRate) else null
         // Snare wire resonance brightens as snareSnappy increases
         val snareWireBpf = if (patch.voice == DrumVoice.SNARE) {
-            ResonantSvf((pitch * (11.5 + 4.5 * snappy)).coerceIn(1800.0, 4600.0), 1.35, RENDER_RATE)
+            ResonantSvf((pitch * (11.5 + 4.5 * snappy)).coerceIn(1800.0, 4600.0), 1.35, renderRate)
         } else {
             null
         }
-        val clapBpf = if (patch.voice == DrumVoice.CLAP) ResonantSvf((pitch * 3.4).coerceIn(850.0, 2200.0), 1.85, RENDER_RATE) else null
+        val clapBpf = if (patch.voice == DrumVoice.CLAP) ResonantSvf((pitch * 3.4).coerceIn(850.0, 2200.0), 1.85, renderRate) else null
         val noiseColorQ = patch.noiseColorQ.bounded(0f, 0f, 6f).toDouble()
-        val noiseColorBpf = if (noiseColorQ > 0.5 && noiseMix > 0f) ResonantSvf((cutoff * 0.72).coerceIn(400.0, 14000.0), noiseColorQ, RENDER_RATE) else null
-        val cowbellBpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 1.45).coerceIn(650.0, 1800.0), 1.6, RENDER_RATE) else null
+        val noiseColorBpf = if (noiseColorQ > 0.5 && noiseMix > 0f) ResonantSvf((cutoff * 0.72).coerceIn(400.0, 14000.0), noiseColorQ, renderRate) else null
+        val cowbellBpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 1.45).coerceIn(650.0, 1800.0), 1.6, renderRate) else null
 
         // Precomputed incremental decay multipliers (eliminates per-sample exp() calls)
         val mainDecayStep = exp(-dt / decay)
@@ -326,8 +287,6 @@ object DrumSynth {
         var percPhase = 0.0
         var percPhase2 = 0.0
         var clickPhase = 0.0
-        var lastInput = 0.0
-        var lastDc = 0.0
         var shakerLowNoise = 0.0
         val hat = isHat || isCymbal || patch.voice == DrumVoice.SHAKER
 
@@ -380,7 +339,7 @@ object DrumSynth {
         fun partialGain(frequency: Double): Double =
             ((26000.0 - frequency) / 6000.0).coerceIn(0.0, 1.0)
 
-        for (i in 0 until length * OVERSAMPLE) {
+        for (i in 0 until length * oversample) {
             if (i % 1024 == 0) checkCancelled()
             val t = i * dt
             val envelope = when (patch.voice) {
@@ -407,17 +366,29 @@ object DrumSynth {
                     PercMode.AGOGO -> sweep * 0.45 * pitchDecayEnv
                 }
             }
-            if (i % OVERSAMPLE == 0 && resonantSvf != null && filterEnvSemi != 0.0) {
-                val fMult = exp(filterLn2Scale * filterEnv)
-                filterEnv *= filterControlStep
-                val targetCut = (cutoff * fMult).coerceIn(120.0, 18000.0)
-                if (abs(targetCut - lastSvfCutoff) > 4.0) {
-                    resonantSvf.setCutoff(targetCut)
-                    lastSvfCutoff = targetCut
+            val oscPitch = if (patch.voice == DrumVoice.KICK) {
+                // Musical exponential semitone sweep for analog kick drop
+                val semiDrop = sweep * (26.0 * pitchDecayEnv + 14.0 * kickFastPitchEnv)
+                (pitch * exp(ln(2.0) * (semiDrop / 12.0))).coerceAtMost(1800.0)
+            } else {
+                pitch * (1.0 + sweepDepth)
+            }
+            if (i % oversample == 0) {
+                if (resonantSvf != null && filterEnvSemi != 0.0) {
+                    val fMult = exp(filterLn2Scale * filterEnv)
+                    filterEnv *= filterControlStep
+                    val targetCut = (cutoff * fMult).coerceIn(120.0, 18000.0)
+                    if (abs(targetCut - lastSvfCutoff) > 4.0) {
+                        resonantSvf.setCutoff(targetCut)
+                        lastSvfCutoff = targetCut
+                    }
+                }
+                if (twinTResonator != null && abs(oscPitch - lastTwinTCutoff) > 0.5) {
+                    twinTResonator.setCutoff(oscPitch.coerceIn(28.0, 1200.0))
+                    lastTwinTCutoff = oscPitch
                 }
             }
-            val oscPitch = pitch * (1.0 + sweepDepth)
-            val dPhase = TWO_PI * oscPitch / RENDER_RATE
+            val dPhase = TWO_PI * oscPitch / renderRate
             phase = (phase + dPhase).let { if (it >= TWO_PI) it % TWO_PI else it }
             val white = random.nextDouble(-1.0, 1.0)
             lowNoise += highPassAlpha * (white - lowNoise)
@@ -434,7 +405,7 @@ object DrumSynth {
                             } else 0.0
                             Sub808Click.TOP_KICK -> if (t < 0.004) {
                                 val fPop = 120.0 + 750.0 * kickFastPitchEnv
-                                clickPhase = (clickPhase + TWO_PI * fPop / RENDER_RATE).let { if (it >= TWO_PI) it % TWO_PI else it }
+                                clickPhase = (clickPhase + TWO_PI * fPop / renderRate).let { if (it >= TWO_PI) it % TWO_PI else it }
                                 val win = 0.5 * (1.0 + cos(PI * t / 0.004))
                                 sin(clickPhase) * win * clickLevel * 0.9
                             } else 0.0
@@ -445,7 +416,13 @@ object DrumSynth {
                         }
                     } else 0.0
                     val bodyHarm = 0.08 * sin(2.0 * phase) * kickBodyHarmEnv
-                    (sin(phase) + bodyHarm) * 0.95 + kickClick
+                    val sweptBody = (sin(phase) + bodyHarm) * 0.95
+                    val bodyOut = if (twinTResonator != null) {
+                        val trigger = (if (t < 0.002) sin(PI * t / 0.002) * 1.4 else 0.0) + highNoise * 0.03
+                        val bridgeBody = twinTResonator.processBandPass(trigger)
+                        sweptBody * (1.0 - bridgeMix * 0.35) + bridgeBody * (bridgeMix * 0.75)
+                    } else sweptBody
+                    bodyOut + kickClick
                 }
                 DrumVoice.TOM -> {
                     tomPhase = (tomPhase + dPhase * 1.58).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -458,8 +435,14 @@ object DrumSynth {
                         val win = 0.5 * (1.0 + cos(PI * t / 0.0025))
                         sin(TWO_PI * 2400.0 * t) * win * 0.25
                     } else 0.0
-                    0.74 * sin(phase) + 0.30 * sin(snarePhase) * snareHarm1Env +
-                        0.18 * sin(snarePhase2) * snareHarm2Env + stickSnap
+                    val modalShell = 0.74 * sin(phase) + 0.30 * sin(snarePhase) * snareHarm1Env +
+                        0.18 * sin(snarePhase2) * snareHarm2Env
+                    val bridgeShell = if (twinTResonator != null) {
+                        val trigger = if (t < 0.0018) sin(PI * t / 0.0018) * 1.35 else 0.0
+                        val twin = twinTResonator.processBandPass(trigger + white * 0.04)
+                        modalShell * (1.0 - bridgeMix * 0.35) + twin * (bridgeMix * 0.70)
+                    } else modalShell
+                    bridgeShell + stickSnap
                 }
                 DrumVoice.COWBELL -> {
                     var bell = 0.0
@@ -500,14 +483,16 @@ object DrumSynth {
                     var prevPulse = 0.0
                     for (idx in cymbalRatios.indices) {
                         val r = cymbalRatios[idx]
-                        val cp = (cymbalPhases[idx] + dPhase * r * cymbalDetune[idx]).let { if (it >= TWO_PI) it % TWO_PI else it }
+                        val freq = oscPitch * r * cymbalDetune[idx]
+                        val inc = (freq / renderRate).coerceAtMost(0.45)
+                        val cp = (cymbalPhases[idx] + inc).let { if (it >= 1.0) it - floor(it) else it }
                         cymbalPhases[idx] = cp
-                        val s1 = sin(cp)
-                        // Chebyshev identity: sin(3x) = 3*sin(x) - 4*sin^3(x) (avoids second sin() call)
-                        val s3 = (3.0 * s1 - 4.0 * s1 * s1 * s1) * 0.33 * partialGain(oscPitch * r * 3.0)
-                        val pulse = tanh((s1 + s3) * 2.4)
-                        val ring = if (idx > 0) pulse * prevPulse * 0.35 else 0.0
-                        cymbalMetal += (pulse * 0.8 + ring) * partialGain(oscPitch * r)
+                        val duty = 0.36
+                        val fallCp = (cp - duty).let { if (it < 0.0) it + 1.0 else it }
+                        val naive = if (cp < duty) 1.0 else -1.0
+                        val pulse = (naive + SynthAudioCommon.polyBlep(cp, inc) - SynthAudioCommon.polyBlep(fallCp, inc)) * 0.72
+                        val ring = if (idx > 0) pulse * prevPulse * 0.38 else 0.0
+                        cymbalMetal += (pulse * 0.8 + ring) * partialGain(freq)
                         prevPulse = pulse
                     }
                     cymbalMetal /= cymbalRatios.size
@@ -544,16 +529,20 @@ object DrumSynth {
                     }
                 }
                 else -> {
-                    // Asymmetric CMOS Schmitt-trigger pulse cluster + ring intermodulation (6 sin() instead of 30)
+                    // PolyBLEP asymmetric Schmitt-trigger pulse cluster + ring intermodulation
                     var metal = 0.0
                     var prevSq = 0.0
                     for (idx in ratios.indices) {
                         val ratio = ratios[idx]
-                        val hp = (hatPhases[idx] + dPhase * ratio * hatDetune[idx]).let { if (it >= TWO_PI) it % TWO_PI else it }
+                        val baseF = oscPitch * ratio * hatDetune[idx]
+                        val inc = (baseF / renderRate).coerceAtMost(0.45)
+                        val hp = (hatPhases[idx] + inc).let { if (it >= 1.0) it - floor(it) else it }
                         hatPhases[idx] = hp
-                        val baseF = oscPitch * ratio
-                        val sq = tanh((sin(hp) + 0.28) * 2.6)
-                        val ring = if (idx > 0) sq * prevSq * 0.42 * partialGain(baseF * 18.0) else 0.0
+                        val duty = 0.42
+                        val fallHp = (hp - duty).let { if (it < 0.0) it + 1.0 else it }
+                        val naive = if (hp < duty) 1.0 else -1.0
+                        val sq = (naive + SynthAudioCommon.polyBlep(hp, inc) - SynthAudioCommon.polyBlep(fallHp, inc)) * 0.72
+                        val ring = if (idx > 0) sq * prevSq * 0.42 else 0.0
                         metal += (sq * 0.85 + ring) * partialGain(baseF)
                         prevSq = sq
                     }
@@ -613,7 +602,7 @@ object DrumSynth {
                     tonal * (1.0 - noiseMix * 0.8) * envelope + clapNoise * noiseMix * noiseEnvelope
                 }
                 patch.voice == DrumVoice.SHAKER -> {
-                    val shakerAlpha = 1.0 - exp(-2 * PI * oscPitch.coerceIn(1000.0, 18000.0) / RENDER_RATE)
+                    val shakerAlpha = 1.0 - exp(-2 * PI * oscPitch.coerceIn(1000.0, 18000.0) / renderRate)
                     shakerLowNoise += shakerAlpha * (white - shakerLowNoise)
                     val bright = white - shakerLowNoise
                     (white * (1 - noiseMix) * 0.75 + bright * (0.25 + 0.85 * noiseMix)) * noiseEnvelope * 1.5
@@ -625,51 +614,31 @@ object DrumSynth {
                 else -> tonal * (1 - noiseMix) * envelope + noiseSource * noiseMix * noiseEnvelope
             }
 
+            // Pre-drive fast/slow RMS transient punch detector
+            val sigSq = signal * signal
+            fastDetEnv += fastDetAlpha * (sigSq - fastDetEnv)
+            slowDetEnv += slowDetAlpha * (sigSq - slowDetEnv)
+            val preDriveSignal = if (transientAmt > 0.0) {
+                val transientDelta = (sqrt(fastDetEnv.coerceAtLeast(0.0)) - sqrt(slowDetEnv.coerceAtLeast(0.0))).coerceAtLeast(0.0)
+                signal * (1.0 + transientDelta * transientAmt * 1.45)
+            } else signal
+
             // Filter stage: Resonant SVF if resonance is shaped, else standard 1-pole
             val filterOutput = if (resonantSvf != null) {
-                resonantSvf.process(signal)
+                resonantSvf.process(preDriveSignal)
             } else {
-                filtered += alpha * (signal - filtered)
+                filtered += alpha * (preDriveSignal - filtered)
                 filtered
             }
 
-            // Kick sub-bass (< 95 Hz) bypasses saturation to preserve chest punch under Wavefold/Tube
-            val driven = if (kickSubCrossover != null) {
-                val (cleanSub, upperBody) = kickSubCrossover.process(filterOutput)
-                cleanSub + (wavefoldAdaa?.process(upperBody, drive) ?: saturate(upperBody, drive, patch.driveCharacter))
-            } else {
-                wavefoldAdaa?.process(filterOutput, drive) ?: saturate(filterOutput, drive, patch.driveCharacter)
-            }
-
-            // Vintage DAC quantization before anti-aliasing filter & decimation
-            val quantized = SynthAudioCommon.quantizeVintage(driven, patch.vintageMode)
-            val dc = quantized - lastInput + dcCoefficient * lastDc
-            lastInput = quantized
-            lastDc = dc
-
-            if (antiAliasFir != null) {
-                antiAliasFir.push(dc)
-                if (i % OVERSAMPLE == OVERSAMPLE - 1) {
-                    val output = antiAliasFir.decimate()
-                    val frame = i / OVERSAMPLE
-                    val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
-                    val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
-                    val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, patch.sustainPunch)
-                    val rawSample = output.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
-                    val limited = SynthAudioCommon.softLimit(rawSample)
-                    pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
-                }
-            } else {
-                val filteredAa = antiAliasIir2!!.process(antiAliasIir1!!.process(dc))
-                if (i % OVERSAMPLE == OVERSAMPLE - 1) {
-                    val frame = i / OVERSAMPLE
-                    val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
-                    val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
-                    val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, patch.sustainPunch)
-                    val rawSample = filteredAa.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
-                    val limited = SynthAudioCommon.softLimit(rawSample)
-                    pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
-                }
+            if (postChain.step(i, filterOutput)) {
+                val frame = i / oversample
+                val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
+                val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+                val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, patch.sustainPunch)
+                val rawSample = postChain.outputSample.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
+                val limited = SynthAudioCommon.softLimit(rawSample)
+                pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
 
             // Advance incremental decay envelopes

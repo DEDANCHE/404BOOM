@@ -12,7 +12,8 @@ enum class ChipWaveform(val label: String) {
     LFSR_15BIT("15-Bit LFSR Noise"),
     LFSR_7BIT("7-Bit Metallic LFSR"),
     HYBRID_TRI_LFSR("Triangle + LFSR"),
-    SID_RING_MOD("C64 SID Ring-Mod")
+    SID_RING_MOD("C64 SID Ring-Mod"),
+    DPCM_1BIT("1-Bit DPCM Drum")
 }
 
 enum class ChipDrumGenre(
@@ -57,7 +58,9 @@ data class ChipDrumPatch(
     val attackMs: Float = 0.4f,
     val transientPunch: Float = 0.15f,
     val level: Float = 0.85f,
-    val seed: Int = 404
+    val seed: Int = 404,
+    val ringModRatio: Float = 1.4142f,  // 0.25..8.0 tunable SID ring-modulation ratio
+    val sidNonlinearFilter: Boolean = false // MOS 6581 asymmetric integrator saturation in resonant filter
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -86,7 +89,9 @@ data class ChipDrumPatch(
             attackMs == other.attackMs &&
             transientPunch == other.transientPunch &&
             level == other.level &&
-            seed == other.seed
+            seed == other.seed &&
+            ringModRatio == other.ringModRatio &&
+            sidNonlinearFilter == other.sidNonlinearFilter
     }
 
     override fun hashCode(): Int {
@@ -115,14 +120,14 @@ data class ChipDrumPatch(
         result = 31 * result + transientPunch.hashCode()
         result = 31 * result + level.hashCode()
         result = 31 * result + seed
+        result = 31 * result + ringModRatio.hashCode()
+        result = 31 * result + sidNonlinearFilter.hashCode()
         return result
     }
 }
 
 object ChipDrumSynth {
     const val SAMPLE_RATE = 48000
-    private const val OVERSAMPLE = 2
-    private const val RENDER_RATE = SAMPLE_RATE * OVERSAMPLE
 
     // Authentic 16-step NES 2A03 4-bit Triangle lookup table (0..15 -> -1.0..+1.0)
     private val TRIANGLE_4BIT_TABLE = DoubleArray(32) { step ->
@@ -148,28 +153,7 @@ object ChipDrumSynth {
     }
 
     /**
-     * PolyBLEP (Polynomial Band-Limited Edge Polynomial) correction for anti-aliased square/pulse waves.
-     */
-    private fun polyBlep(t: Double, dt: Double): Double {
-        if (t < dt) {
-            val x = t / dt
-            return x + x - x * x - 1.0
-        } else if (t > 1.0 - dt) {
-            val x = (t - 1.0) / dt
-            return x * x + x + x + 1.0
-        }
-        return 0.0
-    }
-
-    /**
-     * Renders an 8-bit chiptune PSG & LFSR noise patch at 96 kHz oversampled rate and decimates to 48 kHz.
-     * Fixes & Refinements:
-     * - Isolated 7-bit LFSR shift register (`lfsr7Reg and 0x7F`) prevents bit-7 contamination so Game Boy DMG
-     *   and YM2149 metallic noises lock into authentic 127-step tonal loops
-     * - Preserves PolyBLEP sub-sample edge anti-aliasing across N-bit DAC quantization (quantizes stepped
-     *   envelope & triangle/LFSR levels while keeping PolyBLEP pulse edges smooth)
-     * - Explicit subtraction (`fallPhase < 0.0`) avoids floating-point `% 1.0` rounding spikes on falling pulse edges
-     * - Precomputed `SEMITONE_RATIOS` table and console-specific drum/percussion voicings
+     * Renders an 8-bit chiptune PSG, SID, or 1-bit DPCM percussion patch at adaptive 2x/4x rate.
      */
     fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val random = Random(patch.seed)
@@ -183,6 +167,7 @@ object ChipDrumSynth {
         val lfsrRateHz = patch.lfsrRateHz.bounded(14000f, 300f, 48000f).toDouble()
         val bitDepth = patch.bitDepth.coerceIn(3, 8)
         val dacLevels = (1 shl (bitDepth - 1)).toDouble()
+        val ringModRatio = patch.ringModRatio.bounded(1.4142f, 0.25f, 8.0f).toDouble()
 
         val dynamic = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.30 + 0.70 * dynamic.pow(1.25)
@@ -192,13 +177,18 @@ object ChipDrumSynth {
             (1.0 + (1.0 - dynamic) * 1.2)
         val level = patch.level.bounded(0.85f, 0f, 1f)
 
+        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) ||
+            patch.waveform == ChipWaveform.SID_RING_MOD
+        ) 4 else 2
+        val renderRate = SAMPLE_RATE * oversample
+
         val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.6 else 5.8
         val length = ((decaySec * tailFactor + 0.025) * SAMPLE_RATE)
             .toInt()
             .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 2)
         val pcm = ShortArray(length)
 
-        val dt = 1.0 / RENDER_RATE
+        val dt = 1.0 / renderRate
         val decayStep = exp(-dt / decaySec.coerceAtLeast(1e-5))
         val pitchStep = exp(-dt / pitchDecaySec.coerceAtLeast(1e-5))
         var ampEnv = 1.0
@@ -206,7 +196,7 @@ object ChipDrumSynth {
         val pitchLn2Scale = (sweepSemi / 12.0) * ln(2.0)
 
         // Frame-stepped PSG tick counter (e.g. 50/60 Hz NTSC/PAL or 120 Hz double-speed tracker)
-        val samplesPerTick = if (tickRateHz > 0.0) (RENDER_RATE / tickRateHz).toInt().coerceAtLeast(1) else 0
+        val samplesPerTick = if (tickRateHz > 0.0) (renderRate / tickRateHz).toInt().coerceAtLeast(1) else 0
         var tickCounter = 0
         var arpTickCounter = 0
         val safeArpDiv = patch.arpTickDiv.coerceIn(1, 4)
@@ -237,26 +227,39 @@ object ChipDrumSynth {
         var lfsr15Reg = (patch.seed and 0x7FFE) or 1
         var lfsr7Reg = (patch.seed and 0x7E) or 1
         var lfsrPhase = 0.0
-        val lfsrStep = (lfsrRateHz / RENDER_RATE).coerceIn(0.001, 1.0)
+        val lfsrStep = (lfsrRateHz / renderRate).coerceIn(0.001, 1.0)
         var lfsrOut = 1.0
 
-        val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / RENDER_RATE)
+        // 1-bit DPCM delta-modulation state
+        var dpcmPhase = 0.0
+        val dpcmClockStep = (lfsrRateHz.coerceIn(4000.0, 33144.0) / renderRate).coerceIn(0.02, 0.9)
+        var dpcmAccum = 0.0
+        val dpcmDeltaStep = 2.0 / 7.0
+
+        val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / renderRate)
         var filtered = 0.0
-        val resonantSvf = if (patch.resonance > 1.05f || patch.resonance < 0.95f || filterEnvSemi != 0.0) {
-            ResonantSvf(cutoff, patch.resonance.bounded(1.0f, 0.5f, 8.0f).toDouble(), RENDER_RATE)
+        val useNonlinearSid = patch.sidNonlinearFilter || patch.waveform == ChipWaveform.SID_RING_MOD
+        val resonantSvf = if (patch.resonance > 1.05f || patch.resonance < 0.95f || filterEnvSemi != 0.0 || useNonlinearSid) {
+            ResonantSvf(
+                cutoffHz = cutoff,
+                resonanceQ = patch.resonance.bounded(1.0f, 0.5f, 8.0f).toDouble(),
+                sampleRate = renderRate,
+                sidNonlinear = patch.sidNonlinearFilter
+            )
         } else null
 
-        val kickSubCrossover = if (patch.voice == DrumVoice.KICK && drive > 0.0) {
-            CleanSubCrossover(95.0, RENDER_RATE)
-        } else null
-        val wavefoldAdaa = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
-
-        val dcCoefficient = exp(-2.0 * PI * 4.0 / RENDER_RATE)
-        var lastInput = 0.0
-        var lastDc = 0.0
-
-        val antiAliasIir1 = DrumSynth.LowPass(18500.0)
-        val antiAliasIir2 = DrumSynth.LowPass(18500.0)
+        val postChain = PostChainProcessor(
+            drive = drive,
+            driveCharacter = patch.driveCharacter,
+            vintageMode = VintageMode.CLEAN_16BIT,
+            filterType = AntiAliasFilter.BUTTERWORTH_IIR,
+            sampleRate = SAMPLE_RATE,
+            oversample = oversample,
+            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0),
+            subCutoffHz = 95.0,
+            dcCutoffHz = 4.0,
+            applyVintageQuantize = false
+        )
         val releaseSamples = SAMPLE_RATE * 0.005
 
         // Seeded multi-burst clap timing for 8-bit burst claps
@@ -267,7 +270,7 @@ object ChipDrumSynth {
         val clapBurstEnv = DoubleArray(4)
         val clapBurstStep = exp(-dt / 0.0042)
 
-        for (i in 0 until length * OVERSAMPLE) {
+        for (i in 0 until length * oversample) {
             if (i % 1024 == 0) checkCancelled()
             val t = i * dt
 
@@ -305,10 +308,11 @@ object ChipDrumSynth {
             }
 
             val instHz = (baseHz * steppedPitchMult).coerceIn(24.0, 20000.0)
-            val phaseInc = instHz / RENDER_RATE
+            val phaseInc = instHz / renderRate
             oscPhase += phaseInc
             if (oscPhase >= 1.0) oscPhase -= floor(oscPhase)
-            ringPhase += phaseInc * 1.4142
+            val ringInc = phaseInc * ringModRatio
+            ringPhase += ringInc
             if (ringPhase >= 1.0) ringPhase -= floor(ringPhase)
 
             // Clock-divided LFSR noise shift register (isolated 7-bit metallic or 15-bit white)
@@ -349,7 +353,7 @@ object ChipDrumSynth {
                     val naive = if (oscPhase < curDuty) 1.0 else -1.0
                     var fallPhase = oscPhase - curDuty
                     if (fallPhase < 0.0) fallPhase += 1.0
-                    val blep = polyBlep(oscPhase, phaseInc) - polyBlep(fallPhase, phaseInc)
+                    val blep = SynthAudioCommon.polyBlep(oscPhase, phaseInc) - SynthAudioCommon.polyBlep(fallPhase, phaseInc)
                     val pulse = (naive + blep) * activeEnv
                     if (noiseMix > 0.0) {
                         val qNoise = ((lfsrOut * activeEnv * dacLevels).roundToInt() / dacLevels)
@@ -378,10 +382,23 @@ object ChipDrumSynth {
                     val naiveRing = if (ringPhase < 0.5) 1.0 else -1.0
                     var ringFall = ringPhase - 0.5
                     if (ringFall < 0.0) ringFall += 1.0
-                    val ringInc = phaseInc * 1.4142
-                    val ringMod = naiveRing + polyBlep(ringPhase, ringInc) - polyBlep(ringFall, ringInc)
+                    val ringMod = naiveRing + SynthAudioCommon.polyBlep(ringPhase, ringInc) -
+                        SynthAudioCommon.polyBlep(ringFall, ringInc)
                     val ringOut = carrierTri * ringMod
                     ((ringOut * activeEnv * dacLevels).roundToInt() / dacLevels)
+                }
+                ChipWaveform.DPCM_1BIT -> {
+                    dpcmPhase += dpcmClockStep
+                    if (dpcmPhase >= 1.0) {
+                        dpcmPhase -= floor(dpcmPhase)
+                        val target = (sin(2.0 * PI * oscPhase) * (1.0 - noiseMix * 0.5) + lfsrOut * noiseMix * 0.8) * activeEnv
+                        dpcmAccum = if (target >= dpcmAccum) {
+                            (dpcmAccum + dpcmDeltaStep).coerceAtMost(1.0)
+                        } else {
+                            (dpcmAccum - dpcmDeltaStep).coerceAtLeast(-1.0)
+                        }
+                    }
+                    dpcmAccum
                 }
             }.coerceIn(-1.25, 1.25)
 
@@ -401,24 +418,12 @@ object ChipDrumSynth {
                 filtered
             }
 
-            val driven = if (kickSubCrossover != null) {
-                val (cleanSub, upperBody) = kickSubCrossover.process(filterOutput)
-                cleanSub + (wavefoldAdaa?.process(upperBody, drive) ?: SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter))
-            } else {
-                wavefoldAdaa?.process(filterOutput, drive) ?: SynthAudioCommon.saturate(filterOutput, drive, patch.driveCharacter)
-            }
-
-            val dc = driven - lastInput + dcCoefficient * lastDc
-            lastInput = driven
-            lastDc = dc
-
-            val filteredAa = antiAliasIir2.process(antiAliasIir1.process(dc))
-            if (i % OVERSAMPLE == OVERSAMPLE - 1) {
-                val frame = i / OVERSAMPLE
+            if (postChain.step(i, filterOutput)) {
+                val frame = i / oversample
                 val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
                 val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
                 val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
-                val rawSample = filteredAa.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
+                val rawSample = postChain.outputSample.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
                 val limited = SynthAudioCommon.softLimit(rawSample)
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
@@ -688,6 +693,7 @@ object ChipDrumSynth {
             filterEnvSemi = if (useSidResonance) 24f else 0f,
             drive = 0.18f,
             driveCharacter = driveChar,
+            sidNonlinearFilter = (targetGenre == ChipDrumGenre.SID_C64),
             seed = nextSeed()
         )
 

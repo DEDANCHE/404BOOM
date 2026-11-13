@@ -53,15 +53,51 @@ data class PdGrainDrumPatch(
     val transientPunch: Float = 0.20f,
     val level: Float = 0.85f,
     val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
-    val seed: Int = 404
+    val seed: Int = 404,
+    val dualLineMix: Float = 0f,           // 0..1 CZ-101 dual-line detuned/cross-modulated PD layer
+    val dualLineDetuneCents: Float = 14f,  // -100..+100 cents detune for Line 2
+    val grainParallelBypass: Float = 0.25f,// 0..1 parallel bypass around narrow grainBpf for jittered tones
+    val grainScrubChirp: Float = 0f        // 0..1 intra-grain frequency chirp / wavetable scrub depth
 )
 
 object PdGrainDrumSynth {
     const val SAMPLE_RATE = 48000
-    private const val OVERSAMPLE = 2
-    private const val RENDER_RATE = SAMPLE_RATE * OVERSAMPLE
     private const val TWO_PI = 2.0 * PI
     private const val MAX_GRAINS = 32
+
+    private fun evalPdCurve(
+        curve: PdCurve,
+        phase: Double,
+        dIndex: Double,
+        maxHarm: Double
+    ): Double = when (curve) {
+        PdCurve.RESONANT_SAW -> {
+            val cycles = 1.0 + dIndex * (maxHarm - 1.0)
+            val window = 1.0 - phase
+            sin(TWO_PI * phase * cycles) * window
+        }
+        PdCurve.DOUBLE_SINE -> {
+            val knee = (0.5 - dIndex * 0.42).coerceIn(0.06, 0.5)
+            val warped = if (phase < knee) 0.5 * (phase / knee) else 0.5 + 0.5 * ((phase - knee) / (1.0 - knee))
+            -cos(TWO_PI * warped)
+        }
+        PdCurve.FORMANT_PULSE -> {
+            val k1 = (0.25 - dIndex * 0.20).coerceIn(0.04, 0.25)
+            val k2 = (0.75 + dIndex * 0.20).coerceIn(0.75, 0.96)
+            val warped = when {
+                phase < k1 -> 0.25 * (phase / k1)
+                phase < k2 -> 0.25 + 0.50 * ((phase - k1) / (k2 - k1))
+                else -> 0.75 + 0.25 * ((phase - k2) / (1.0 - k2))
+            }
+            sin(TWO_PI * warped)
+        }
+        PdCurve.HARD_SYNC_SWEEP -> {
+            val syncRatio = 1.0 + dIndex * (maxHarm - 1.0)
+            val slavePhase = (phase * syncRatio) % 1.0
+            val zeroEdgeWin = sin(PI * phase).coerceAtLeast(0.0).pow(0.45)
+            sin(TWO_PI * slavePhase) * zeroEdgeWin
+        }
+    }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
         (if (isFinite()) this else fallback).coerceIn(min, max)
@@ -118,8 +154,18 @@ object PdGrainDrumSynth {
             .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 3)
         val pcm = ShortArray(length)
 
-        val dt = 1.0 / RENDER_RATE
-        val controlDt = dt * OVERSAMPLE
+        val dualLineMix = patch.dualLineMix.bounded(0f, 0f, 1f).toDouble()
+        val dualDetuneRatio = 2.0.pow(patch.dualLineDetuneCents.bounded(14f, -100f, 100f).toDouble() / 1200.0)
+        val grainParallelBypass = patch.grainParallelBypass.bounded(0.25f, 0f, 1f).toDouble()
+        val grainScrubChirp = patch.grainScrubChirp.bounded(0f, 0f, 1f).toDouble()
+
+        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) ||
+            patch.pdCurve == PdCurve.HARD_SYNC_SWEEP || pdResHarm > 6.0
+        ) 4 else 2
+        val renderRate = SAMPLE_RATE * oversample
+
+        val dt = 1.0 / renderRate
+        val controlDt = dt * oversample
         val carrierStep = exp(-dt / decaySec.coerceAtLeast(1e-5))
         val pdStep = exp(-dt / pdDecaySec.coerceAtLeast(1e-5))
         val effGrainDecaySec = if (patch.grainFreeze) (grainDecaySec * 3.2).coerceAtMost(1.8) else grainDecaySec
@@ -133,8 +179,9 @@ object PdGrainDrumSynth {
         val pitchLn2Scale = (pitchSweepSemi / 12.0) * ln(2.0)
 
         var masterPhase = 0.0 // 0.0..1.0
+        var dualPhase = 0.0
 
-        // 8-voice overlapping Hann-windowed micro-grain cloud (prevents grain starvation)
+        // 8-voice overlapping Hann-windowed micro-grain cloud (randomized start phase avoids spawn clicks)
         val grainActive = BooleanArray(MAX_GRAINS)
         val grainAge = DoubleArray(MAX_GRAINS)
         val grainDur = DoubleArray(MAX_GRAINS)
@@ -145,20 +192,21 @@ object PdGrainDrumSynth {
         val spawnInterval = (1.0 / grainDensityHz).coerceAtLeast(0.001)
         val expectedOverlap = (grainDensityHz * grainSizeSec).coerceIn(1.0, MAX_GRAINS.toDouble())
         val grainPoolNorm = 1.0 / sqrt(expectedOverlap * 0.5)
-        val grainBpf = if (grainMix > 0.0) ResonantSvf(grainCenterHz, grainQ, RENDER_RATE) else null
+        val grainBpf = if (grainMix > 0.0) ResonantSvf(grainCenterHz, grainQ, renderRate) else null
 
-        val resonantSvf = ResonantSvf(cutoff, patch.resonance.bounded(1.1f, 0.5f, 8.0f).toDouble(), RENDER_RATE)
-        val kickSubCrossover = if (patch.voice == DrumVoice.KICK && drive > 0.0) {
-            CleanSubCrossover(95.0, RENDER_RATE)
-        } else null
-        val wavefoldAdaa = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
-
-        val dcCoefficient = exp(-2.0 * PI * 4.0 / RENDER_RATE)
-        var lastInput = 0.0
-        var lastDc = 0.0
-
-        val antiAliasIir1 = DrumSynth.LowPass(18500.0)
-        val antiAliasIir2 = DrumSynth.LowPass(18500.0)
+        val resonantSvf = ResonantSvf(cutoff, patch.resonance.bounded(1.1f, 0.5f, 8.0f).toDouble(), renderRate)
+        val postChain = PostChainProcessor(
+            drive = drive,
+            driveCharacter = patch.driveCharacter,
+            vintageMode = patch.vintageMode,
+            filterType = AntiAliasFilter.BUTTERWORTH_IIR,
+            sampleRate = SAMPLE_RATE,
+            oversample = oversample,
+            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0),
+            subCutoffHz = 95.0,
+            dcCutoffHz = 4.0,
+            applyVintageQuantize = true
+        )
         val releaseSamples = SAMPLE_RATE * 0.005
 
         // Seeded multi-burst clap timing if voice == CLAP
@@ -170,67 +218,43 @@ object PdGrainDrumSynth {
         val clapBurstStep = exp(-dt / 0.0042)
 
         var instHz = carrierHz
-        var phaseInc = instHz / RENDER_RATE
+        var phaseInc = instHz / renderRate
 
-        for (i in 0 until length * OVERSAMPLE) {
+        for (i in 0 until length * oversample) {
             if (i % 1024 == 0) checkCancelled()
             val t = i * dt
 
-            if (i % OVERSAMPLE == 0) {
+            if (i % oversample == 0) {
                 val pMult = if (pitchSweepSemi != 0.0) {
                     val m = exp(pitchLn2Scale * pitchEnv)
                     pitchEnv *= pitchControlStep
                     m
                 } else 1.0
                 instHz = (carrierHz * pMult).coerceIn(24.0, 18000.0)
-                phaseInc = instHz / RENDER_RATE
+                phaseInc = instHz / renderRate
             }
 
             masterPhase += phaseInc
             if (masterPhase >= 1.0) masterPhase -= floor(masterPhase)
+            if (dualLineMix > 0.0) {
+                dualPhase += phaseInc * dualDetuneRatio
+                if (dualPhase >= 1.0) dualPhase -= floor(dualPhase)
+            }
 
-            // 1. Casio CZ Phase-Distortion Oscillator
+            // 1. Casio CZ Dual-Line Phase-Distortion Oscillator
             val dIndex = effPdAmount * pdEnv
-            // Nyquist guard limits resonant harmonic multiplier on high notes
             val maxHarm = (24000.0 / instHz).coerceIn(1.0, pdResHarm)
-            val pdOut = when (patch.pdCurve) {
-                PdCurve.RESONANT_SAW -> {
-                    val cycles = 1.0 + dIndex * (maxHarm - 1.0)
-                    val window = 1.0 - masterPhase
-                    // Zero-endpoint sine burst inside sawtooth decay window prevents cycle-wrap step aliasing
-                    sin(TWO_PI * masterPhase * cycles) * window
-                }
-                PdCurve.DOUBLE_SINE -> {
-                    val knee = (0.5 - dIndex * 0.42).coerceIn(0.06, 0.5)
-                    val warped = if (masterPhase < knee) {
-                        0.5 * (masterPhase / knee)
-                    } else {
-                        0.5 + 0.5 * ((masterPhase - knee) / (1.0 - knee))
-                    }
-                    -cos(TWO_PI * warped)
-                }
-                PdCurve.FORMANT_PULSE -> {
-                    val k1 = (0.25 - dIndex * 0.20).coerceIn(0.04, 0.25)
-                    val k2 = (0.75 + dIndex * 0.20).coerceIn(0.75, 0.96)
-                    val warped = when {
-                        masterPhase < k1 -> 0.25 * (masterPhase / k1)
-                        masterPhase < k2 -> 0.25 + 0.50 * ((masterPhase - k1) / (k2 - k1))
-                        else -> 0.75 + 0.25 * ((masterPhase - k2) / (1.0 - k2))
-                    }
-                    sin(TWO_PI * warped)
-                }
-                PdCurve.HARD_SYNC_SWEEP -> {
-                    val syncRatio = 1.0 + dIndex * (maxHarm - 1.0)
-                    val slavePhase = (masterPhase * syncRatio) % 1.0
-                    // True zero-endpoint window eliminates wrap-around step discontinuities on non-integer ratios
-                    val zeroEdgeWin = sin(PI * masterPhase).coerceAtLeast(0.0).pow(0.45)
-                    sin(TWO_PI * slavePhase) * zeroEdgeWin
-                }
-            } * carrierEnv
+            val line1 = evalPdCurve(patch.pdCurve, masterPhase, dIndex, maxHarm)
+            val pdBody = if (dualLineMix > 0.0) {
+                val line2 = evalPdCurve(patch.pdCurve, dualPhase, (dIndex * 0.88).coerceIn(0.0, 1.0), maxHarm)
+                val ringCross = line1 * line2
+                line1 * (1.0 - dualLineMix * 0.45) + (line2 * 0.65 + ringCross * 0.35) * dualLineMix
+            } else line1
+            val pdOut = pdBody * carrierEnv
 
-            // 2. 8-Voice Overlapping Skewed & Swept Micro-Grain Cloud Generator
+            // 2. Micro-Grain Cloud (randomized phase + chirp scrubbing + parallel bypass for pitched jitter)
             val grainOut = if (grainMix > 0.0 && grainEnv > 0.002) {
-                if (i % OVERSAMPLE == 0 && grainBpf != null && grainSweepSemi != 0.0) {
+                if (i % oversample == 0 && grainBpf != null && grainSweepSemi != 0.0) {
                     val targetGrainHz = (grainCenterHz * exp(grainSweepLn2 * grainEnv)).coerceIn(250.0, 15500.0)
                     if (abs(targetGrainHz - lastGrainBpfHz) > 8.0) {
                         grainBpf.setCutoff(targetGrainHz)
@@ -247,7 +271,7 @@ object PdGrainDrumSynth {
                             grainDur[g] = (grainSizeSec * random.nextDouble(0.7, 1.35)).coerceIn(0.003, 0.055)
                             val jitterOffset = if (grainJitterHz > 0.0) random.nextDouble(-grainJitterHz, grainJitterHz) else 0.0
                             grainPitch[g] = (grainCenterHz * random.nextDouble(0.75, 1.30) + jitterOffset).coerceIn(120.0, 16000.0)
-                            grainPhase[g] = 0.0
+                            grainPhase[g] = random.nextDouble()
                             grainPol[g] = if (random.nextBoolean()) 1.0 else -1.0
                             break
                         }
@@ -267,8 +291,9 @@ object PdGrainDrumSynth {
                                 0.5 + 0.5 * ((u - grainSkew) / (1.0 - grainSkew))
                             }
                             val win = 0.5 * (1.0 - cos(TWO_PI * warpedU))
-                            grainPhase[g] += grainPitch[g] / RENDER_RATE
-                            if (grainPhase[g] >= 1.0) grainPhase[g] -= 1.0
+                            val chirpFactor = if (grainScrubChirp > 0.0) 1.0 + grainScrubChirp * (1.0 - 2.0 * u) * 0.65 else 1.0
+                            grainPhase[g] += (grainPitch[g] * chirpFactor) / renderRate
+                            if (grainPhase[g] >= 1.0) grainPhase[g] -= floor(grainPhase[g])
                             val noiseGrain = random.nextDouble(-1.0, 1.0) * 0.65 +
                                 sin(TWO_PI * grainPhase[g]) * 0.35 * grainPol[g]
                             gSum += noiseGrain * win
@@ -290,32 +315,22 @@ object PdGrainDrumSynth {
                 } else {
                     grainEnv
                 }
-                val filteredGrain = grainBpf?.processBandPass(gSum * grainPoolNorm) ?: (gSum * grainPoolNorm)
-                filteredGrain * burstEnv * 1.15
+                val normG = gSum * grainPoolNorm
+                val bpfG = grainBpf?.processBandPass(normG) ?: normG
+                val pitchedBypassBlend = if (grainJitterHz > 0.0) grainParallelBypass else 0.0
+                val blendedGrain = bpfG * (1.0 - pitchedBypassBlend * 0.6) + normG * pitchedBypassBlend
+                blendedGrain * burstEnv * 1.15
             } else 0.0
 
             val mixed = pdOut * (1.0 - grainMix * 0.5) + grainOut * grainMix
             val filterOutput = resonantSvf.process(mixed)
 
-            val driven = if (kickSubCrossover != null) {
-                val (cleanSub, upperBody) = kickSubCrossover.process(filterOutput)
-                cleanSub + (wavefoldAdaa?.process(upperBody, drive) ?: SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter))
-            } else {
-                wavefoldAdaa?.process(filterOutput, drive) ?: SynthAudioCommon.saturate(filterOutput, drive, patch.driveCharacter)
-            }
-
-            val quantized = SynthAudioCommon.quantizeVintage(driven, patch.vintageMode)
-            val dc = quantized - lastInput + dcCoefficient * lastDc
-            lastInput = quantized
-            lastDc = dc
-
-            val filteredAa = antiAliasIir2.process(antiAliasIir1.process(dc))
-            if (i % OVERSAMPLE == OVERSAMPLE - 1) {
-                val frame = i / OVERSAMPLE
+            if (postChain.step(i, filterOutput)) {
+                val frame = i / oversample
                 val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
                 val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
                 val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
-                val rawSample = filteredAa.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
+                val rawSample = postChain.outputSample.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
                 val limited = SynthAudioCommon.softLimit(rawSample)
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }

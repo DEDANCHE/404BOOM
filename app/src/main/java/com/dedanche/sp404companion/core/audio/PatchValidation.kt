@@ -9,7 +9,7 @@ fun DrumPatch.validated(): DrumPatch {
     requireFinite(pitchHz, decayMs, sweep, noise, toneHz, drive, attackMs, level, pitchDecayMs,
         noiseDecayMs, velocityTone, velocityAttack, bellRatio, bellDamping, resonance,
         transientPunch, snareSnappy, analogDrift, sustainPunch, clapSpreadMs, clickLevel,
-        filterEnvSemi, filterDecayMs, noiseColorQ)
+        filterEnvSemi, filterDecayMs, noiseColorQ, bridgeMix)
     return copy(pitchHz = pitchHz.coerceIn(voice.pitchRange), decayMs = decayMs.coerceIn(20f, 600f),
         sweep = sweep.coerceIn(0f, 1f), noise = noise.coerceIn(0f, 1f), toneHz = toneHz.coerceIn(800f, 18000f),
         drive = drive.coerceIn(0f, 1f), attackMs = attackMs.coerceIn(.1f, 30f), level = level.coerceIn(0f, 1f),
@@ -22,14 +22,15 @@ fun DrumPatch.validated(): DrumPatch {
         clickLevel = clickLevel.coerceIn(0f, 1f),
         filterEnvSemi = filterEnvSemi.coerceIn(-36f, 48f),
         filterDecayMs = filterDecayMs.coerceIn(4f, 600f),
-        noiseColorQ = noiseColorQ.coerceIn(0f, 6f))
+        noiseColorQ = noiseColorQ.coerceIn(0f, 6f),
+        bridgeMix = bridgeMix.coerceIn(0f, 1f))
 }
 
 fun Sub808Patch.validated(): Sub808Patch {
     requireFinite(tuneCents, attackMs, decayMs, sustainLevel, releaseMs, punchSemi, punchDecayMs,
         drive, toneHz, subOsc, secondHarmonic, velocitySens, level, resonance, glideMs,
         transientPunch, clickLevel, thirdHarmonic, sustainPunch, phaseStartDeg, lfoRate,
-        lfoDepth, noiseGrit, detuneCents, filterEnvSemi, subHarmonicShape)
+        lfoDepth, noiseGrit, detuneCents, filterEnvSemi, subHarmonicShape, filterDecayMs, waveShapeMix)
     return copy(rootNote = rootNote.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE),
         tuneCents = tuneCents.coerceIn(-50f, 50f), attackMs = attackMs.coerceIn(.5f, 500f),
         decayMs = decayMs.coerceIn(50f, 3000f), sustainLevel = sustainLevel.coerceIn(0f, 1f),
@@ -46,14 +47,17 @@ fun Sub808Patch.validated(): Sub808Patch {
         detuneCents = detuneCents.coerceIn(0f, 40f),
         filterEnvSemi = filterEnvSemi.coerceIn(-24f, 36f),
         subHarmonicShape = subHarmonicShape.coerceIn(0f, 1f),
-        glideFromNote = glideFromNote?.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE))
+        glideFromNote = glideFromNote?.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE),
+        filterDecayMs = filterDecayMs.coerceIn(4f, 600f),
+        waveShapeMix = waveShapeMix.coerceIn(0f, 1f))
 }
 
 fun FmDrumPatch.validated(): FmDrumPatch {
     requireFinite(
         carrierHz, decayMs, mod1Ratio, mod1Index, mod1DecayMs, mod2Ratio, mod2Index, mod2DecayMs,
         feedback, pitchSweepSemi, pitchDecayMs, noiseMix, noiseDecayMs, noiseHpHz, toneHz,
-        resonance, drive, attackMs, transientPunch, level, phaseStartDeg, filterEnvSemi, filterDecayMs, fbDecayMs, modAttackMs
+        resonance, drive, attackMs, transientPunch, level, phaseStartDeg, filterEnvSemi, filterDecayMs, fbDecayMs, modAttackMs,
+        op4Ratio, op4Index, op4DecayMs, mod1FixedHz, mod2FixedHz
     )
     return copy(
         carrierHz = carrierHz.coerceIn(28f, 12000f),
@@ -80,7 +84,12 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         filterEnvSemi = filterEnvSemi.coerceIn(-36f, 48f),
         filterDecayMs = filterDecayMs.coerceIn(5f, 800f),
         fbDecayMs = fbDecayMs.coerceIn(4f, 600f),
-        modAttackMs = modAttackMs.coerceIn(0f, 60f)
+        modAttackMs = modAttackMs.coerceIn(0f, 60f),
+        op4Ratio = op4Ratio.coerceIn(0.25f, 32f),
+        op4Index = op4Index.coerceIn(0f, 14f),
+        op4DecayMs = op4DecayMs.coerceIn(2f, 600f),
+        mod1FixedHz = mod1FixedHz.coerceIn(0f, 16000f),
+        mod2FixedHz = mod2FixedHz.coerceIn(0f, 16000f)
     )
 }
 
@@ -88,7 +97,8 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
     requireFinite(
         fundamentalHz, decayMs, resonanceQ, damping, malletHardness, pitchBendSemi,
         pitchBendMs, wireMix, wireDecayMs, wireHpHz, waveguideMix, waveguideFeedback,
-        waveguideDamp, stiffness, shellRoomMix, toneHz, drive, attackMs, transientPunch, level
+        waveguideDamp, stiffness, shellRoomMix, toneHz, drive, attackMs, transientPunch, level,
+        strikePosition
     )
     return copy(
         fundamentalHz = fundamentalHz.coerceIn(32f, 8000f),
@@ -110,14 +120,16 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.1f, 30f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f)
+        level = level.coerceIn(0f, 1f),
+        strikePosition = strikePosition.coerceIn(0.05f, 0.5f)
     )
 }
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
     requireFinite(
         baseHz, decayMs, pitchSweepSemi, pitchDecayMs, tickRateHz, dutyCycleEnd,
-        noiseMix, lfsrRateHz, toneHz, resonance, filterEnvSemi, drive, attackMs, transientPunch, level
+        noiseMix, lfsrRateHz, toneHz, resonance, filterEnvSemi, drive, attackMs, transientPunch, level,
+        ringModRatio
     )
     return copy(
         baseHz = baseHz.coerceIn(28f, 12000f),
@@ -137,7 +149,8 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.1f, 30f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f)
+        level = level.coerceIn(0f, 1f),
+        ringModRatio = ringModRatio.coerceIn(0.25f, 8f)
     )
 }
 
@@ -145,7 +158,8 @@ fun PdGrainDrumPatch.validated(): PdGrainDrumPatch {
     requireFinite(
         carrierHz, decayMs, pdAmount, pdDecayMs, pdResonanceHarm, pitchSweepSemi, pitchDecayMs,
         grainMix, grainDecayMs, grainSizeMs, grainDensityHz, grainCenterHz, grainQ, grainSkew, grainSweepSemi, grainJitterHz,
-        toneHz, resonance, drive, attackMs, transientPunch, level
+        toneHz, resonance, drive, attackMs, transientPunch, level,
+        dualLineMix, dualLineDetuneCents, grainParallelBypass, grainScrubChirp
     )
     return copy(
         carrierHz = carrierHz.coerceIn(28f, 10000f),
@@ -169,6 +183,10 @@ fun PdGrainDrumPatch.validated(): PdGrainDrumPatch {
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.1f, 30f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f)
+        level = level.coerceIn(0f, 1f),
+        dualLineMix = dualLineMix.coerceIn(0f, 1f),
+        dualLineDetuneCents = dualLineDetuneCents.coerceIn(-100f, 100f),
+        grainParallelBypass = grainParallelBypass.coerceIn(0f, 1f),
+        grainScrubChirp = grainScrubChirp.coerceIn(0f, 1f)
     )
 }

@@ -14,6 +14,7 @@ import com.dedanche.sp404companion.core.audio.FmAlgorithm
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumPatch
 import com.dedanche.sp404companion.core.audio.FmDrumSynth
+import com.dedanche.sp404companion.core.audio.FmOperatorWaveform
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.HybridKitGenerator
 import com.dedanche.sp404companion.core.audio.HybridKitGenre
@@ -23,6 +24,7 @@ import com.dedanche.sp404companion.core.audio.KitGenerator
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.MasterColorMode
+import com.dedanche.sp404companion.core.audio.MasterColorProcessor
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumPatch
 import com.dedanche.sp404companion.core.audio.ModalDrumSynth
@@ -365,9 +367,149 @@ class CoreDspAndProtocolTest {
             baseHz = 110f,
             decayMs = 120f,
             filterEnvSemi = 96f,
-            dutyCycleEnd = 0.99f
+            dutyCycleEnd = 0.99f,
+            ringModRatio = 20f
         ).validated()
         assertEquals(48f, clamped.filterEnvSemi, 1e-4f)
         assertEquals(0.95f, clamped.dutyCycleEnd, 1e-4f)
+        assertEquals(8f, clamped.ringModRatio, 1e-4f)
+    }
+
+    @Test
+    fun synthUpgradesRenderCleanlyAndValidateNewParameters() {
+        val vaKick = DrumSynth.render(
+            DrumPatch(
+                voice = DrumVoice.KICK,
+                pitchHz = 54f,
+                decayMs = 210f,
+                sweep = 0.6f,
+                bridgeMix = 0.5f,
+                transientPunch = 0.5f,
+                drive = 0.45f,
+                driveCharacter = DriveCharacter.WAVEFOLD
+            ).validated()
+        )
+        assertTrue(vaKick.isNotEmpty())
+        assertTrue(vaKick.any { it != 0.toShort() })
+
+        val subOrgan = Sub808Synth.render(
+            Sub808Patch(
+                rootNote = 40,
+                filterDecayMs = 95f,
+                waveShapeMix = 0.8f,
+                organDrawbars = true,
+                detuneCents = 18f,
+                drive = 0.35f
+            ).validated()
+        )
+        assertTrue(subOrgan.isNotEmpty())
+        assertTrue(subOrgan.any { it != 0.toShort() })
+
+        val fm4Op = FmDrumSynth.render(
+            FmDrumPatch(
+                voice = DrumVoice.PERC,
+                carrierHz = 210f,
+                decayMs = 180f,
+                op4Ratio = 6.25f,
+                op4Index = 1.5f,
+                op4DecayMs = 24f,
+                operatorWaveform = FmOperatorWaveform.HALF_SINE,
+                mod1FixedHz = 1200f,
+                mod1Index = 7.5f
+            ).validated()
+        )
+        assertTrue(fm4Op.isNotEmpty())
+        assertTrue(fm4Op.any { it != 0.toShort() })
+
+        val modalBow = ModalDrumSynth.render(
+            ModalDrumPatch(
+                voice = DrumVoice.PERC,
+                fundamentalHz = 180f,
+                decayMs = 260f,
+                exciter = ModalExciter.BOW_FRICTION,
+                strikePosition = 0.15f,
+                waveguideMix = 0.6f,
+                shellRoomMix = 0.25f
+            ).validated()
+        )
+        assertTrue(modalBow.isNotEmpty())
+        assertTrue(modalBow.any { it != 0.toShort() })
+
+        val chipDpcm = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.TOM,
+                baseHz = 135f,
+                decayMs = 175f,
+                waveform = ChipWaveform.DPCM_1BIT,
+                ringModRatio = 2.13f,
+                sidNonlinearFilter = true,
+                resonance = 3.5f
+            ).validated()
+        )
+        assertTrue(chipDpcm.isNotEmpty())
+        assertTrue(chipDpcm.any { it != 0.toShort() })
+
+        val pdDual = PdGrainDrumSynth.render(
+            PdGrainDrumPatch(
+                voice = DrumVoice.SNARE,
+                carrierHz = 185f,
+                decayMs = 190f,
+                pdCurve = PdCurve.RESONANT_SAW,
+                pdResonanceHarm = 8f,
+                dualLineMix = 0.5f,
+                dualLineDetuneCents = 18f,
+                grainMix = 0.45f,
+                grainJitterHz = 1200f,
+                grainParallelBypass = 0.5f,
+                grainScrubChirp = 0.7f
+            ).validated()
+        )
+        assertTrue(pdDual.isNotEmpty())
+        assertTrue(pdDual.any { it != 0.toShort() })
+
+        val vinyl = MasterColorProcessor.process(subOrgan, MasterColorMode.SP303_VINYL)
+        val cassette = MasterColorProcessor.process(subOrgan, MasterColorMode.SP404_CASSETTE)
+        assertEquals(subOrgan.size, vinyl.size)
+        assertEquals(subOrgan.size, cassette.size)
+        assertTrue(vinyl.any { it != 0.toShort() })
+        assertTrue(cassette.any { it != 0.toShort() })
+
+        val clampedFm = FmDrumPatch(
+            voice = DrumVoice.KICK,
+            carrierHz = 60f,
+            decayMs = 150f,
+            op4Ratio = 99f,
+            mod1FixedHz = 25000f
+        ).validated()
+        assertEquals(32f, clampedFm.op4Ratio, 1e-4f)
+        assertEquals(16000f, clampedFm.mod1FixedHz, 1e-4f)
+
+        val clampedModal = ModalDrumPatch(
+            voice = DrumVoice.TOM,
+            fundamentalHz = 110f,
+            decayMs = 180f,
+            strikePosition = 0.01f
+        ).validated()
+        assertEquals(0.05f, clampedModal.strikePosition, 1e-4f)
+
+        val clampedPd = PdGrainDrumPatch(
+            voice = DrumVoice.PERC,
+            carrierHz = 220f,
+            decayMs = 120f,
+            dualLineDetuneCents = -250f,
+            grainParallelBypass = 2f,
+            grainScrubChirp = -1f
+        ).validated()
+        assertEquals(-100f, clampedPd.dualLineDetuneCents, 1e-4f)
+        assertEquals(1f, clampedPd.grainParallelBypass, 1e-4f)
+        assertEquals(0f, clampedPd.grainScrubChirp, 1e-4f)
+
+        var nanRejected = false
+        try {
+            DrumPatch(voice = DrumVoice.KICK, pitchHz = 55f, decayMs = 150f, bridgeMix = Float.NaN).validated()
+        } catch (_: IllegalArgumentException) {
+            nanRejected = true
+        }
+        assertTrue(nanRejected)
     }
 }

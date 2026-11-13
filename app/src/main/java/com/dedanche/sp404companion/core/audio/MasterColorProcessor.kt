@@ -14,6 +14,20 @@ object MasterColorProcessor {
     private const val WOW_BUF_SIZE = 256
     private const val WOW_BUF_MASK = WOW_BUF_SIZE - 1
 
+    /** 4-point Catmull-Rom cubic Hermite interpolation preserves HF clarity during pitch modulation. */
+    private fun catmullRomRead(buf: DoubleArray, readPos: Double): Double {
+        val idx1 = floor(readPos).toInt()
+        val mu = readPos - idx1
+        val p0 = buf[(idx1 - 1) and WOW_BUF_MASK]
+        val p1 = buf[idx1 and WOW_BUF_MASK]
+        val p2 = buf[(idx1 + 1) and WOW_BUF_MASK]
+        val p3 = buf[(idx1 + 2) and WOW_BUF_MASK]
+        val a0 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+        val a1 = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3
+        val a2 = -0.5 * p0 + 0.5 * p2
+        return ((a0 * mu + a1) * mu + a2) * mu + p1
+    }
+
     /**
      * Applies SP-series hardware coloration to a 48 kHz mono PCM buffer prior to preview or SP-404MKII export.
      */
@@ -53,15 +67,10 @@ object MasterColorProcessor {
                     val warm = comp + lowShelf * 0.22
                     val sat = tanh(warm * 1.35) / tanh(1.35)
 
-                    // Subtle turntable wow (0.55 Hz + 1.8 Hz, ~14 samples center delay)
+                    // Subtle turntable wow (0.55 Hz + 1.8 Hz, ~14 samples center delay) with cubic Hermite interp
                     delayBuf[writeIdx] = sat
                     val modDelay = 14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)
-                    val readPos = writeIdx - modDelay
-                    val idx0 = floor(readPos).toInt()
-                    val frac = readPos - idx0
-                    val s0 = delayBuf[idx0 and WOW_BUF_MASK]
-                    val s1 = delayBuf[(idx0 + 1) and WOW_BUF_MASK]
-                    val wowed = s0 + frac * (s1 - s0)
+                    val wowed = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
                     out[i] = (wowed * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
@@ -85,15 +94,10 @@ object MasterColorProcessor {
                     val asym = if (x >= 0.0) tanh(x * 1.65) else tanh(x * 1.25) / 0.85
                     val norm = asym / tanh(1.65)
 
-                    // Cassette capstan flutter (2.4 Hz + 6.1 Hz)
+                    // Cassette capstan flutter (2.4 Hz + 6.1 Hz) with cubic Hermite interpolation
                     delayBuf[writeIdx] = norm
                     val modDelay = 10.0 + 3.2 * sin(2.4 * twoPiOverFs * i) + 1.4 * sin(6.1 * twoPiOverFs * i)
-                    val readPos = writeIdx - modDelay
-                    val idx0 = floor(readPos).toInt()
-                    val frac = readPos - idx0
-                    val s0 = delayBuf[idx0 and WOW_BUF_MASK]
-                    val s1 = delayBuf[(idx0 + 1) and WOW_BUF_MASK]
-                    val fluttered = s0 + frac * (s1 - s0)
+                    val fluttered = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
                     lp += lpAlpha * (fluttered - lp)
