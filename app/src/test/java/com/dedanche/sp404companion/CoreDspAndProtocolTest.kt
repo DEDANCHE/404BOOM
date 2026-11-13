@@ -1,0 +1,237 @@
+package com.dedanche.sp404companion
+
+import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
+import com.dedanche.sp404companion.core.audio.AudioDecoder
+import com.dedanche.sp404companion.core.audio.ChipDrumGenre
+import com.dedanche.sp404companion.core.audio.ChipDrumPatch
+import com.dedanche.sp404companion.core.audio.ChipDrumSynth
+import com.dedanche.sp404companion.core.audio.ChipWaveform
+import com.dedanche.sp404companion.core.audio.DrumSynth
+import com.dedanche.sp404companion.core.audio.DrumVoice
+import com.dedanche.sp404companion.core.audio.FmDrumGenre
+import com.dedanche.sp404companion.core.audio.FmDrumSynth
+import com.dedanche.sp404companion.core.audio.GroovePreset
+import com.dedanche.sp404companion.core.audio.HybridKitGenerator
+import com.dedanche.sp404companion.core.audio.HybridKitGenre
+import com.dedanche.sp404companion.core.audio.KitDynamicsMode
+import com.dedanche.sp404companion.core.audio.KitFlavor
+import com.dedanche.sp404companion.core.audio.KitGenerator
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShaper
+import com.dedanche.sp404companion.core.audio.MasterColorMode
+import com.dedanche.sp404companion.core.audio.ModalDrumGenre
+import com.dedanche.sp404companion.core.audio.ModalDrumPatch
+import com.dedanche.sp404companion.core.audio.ModalDrumSynth
+import com.dedanche.sp404companion.core.audio.ModalExciter
+import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.PdGrainDrumSynth
+import com.dedanche.sp404companion.core.audio.PdGrainGenre
+import com.dedanche.sp404companion.core.audio.Sub808Genre
+import com.dedanche.sp404companion.core.audio.Sub808Synth
+import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.validated
+import com.dedanche.sp404companion.core.storage.PcmStorageIo
+import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.io.path.createTempDirectory
+import kotlin.math.abs
+import kotlin.random.Random
+
+class CoreDspAndProtocolTest {
+
+    @Test
+    fun boomBapSub808AndAllEnginesGenerate16ValidPads() {
+        val rng = Random(4040)
+        val boomPatch = Sub808Synth.randomPatch(Sub808Genre.BOOM_BAP, 36, rng).validated()
+        val boomPcm = Sub808Synth.render(boomPatch)
+        assertTrue(boomPcm.isNotEmpty())
+        assertEquals(0, boomPcm.first().toInt())
+        assertEquals(0, boomPcm.last().toInt())
+
+        val kits = listOf(
+            KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, 36, MusicalScale.NATURAL_MINOR, rng),
+            FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, 36, MusicalScale.NATURAL_MINOR, rng),
+            ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.CARIBBEAN_STEEL, 36, MusicalScale.NATURAL_MINOR, rng),
+            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.HYPER_CHIP, 36, MusicalScale.NATURAL_MINOR, rng),
+            PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.IDM_MICRO_GRAIN, 36, MusicalScale.NATURAL_MINOR, rng),
+            HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.HYPER_GLITCH_HYBRID, 36, MusicalScale.NATURAL_MINOR, rng)
+        )
+        for (kit in kits) {
+            assertEquals(16, kit.size)
+            kit.forEachIndexed { idx, pad ->
+                assertEquals(idx, pad.padIndex)
+                assertTrue("Pad $idx empty", pad.pcm.isNotEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun modalWaveguideRespondsToVelocityWithoutSilentFailure() {
+        val soft = ModalDrumSynth.render(
+            ModalDrumPatch(
+                voice = DrumVoice.TOM_LOW,
+                fundamentalHz = 110f,
+                decayMs = 260f,
+                exciter = ModalExciter.PLUCK_WAVEGUIDE,
+                waveguideMix = 0.85f
+            ).validated(),
+            velocity = 45
+        )
+        val hard = ModalDrumSynth.render(
+            ModalDrumPatch(
+                voice = DrumVoice.TOM_LOW,
+                fundamentalHz = 110f,
+                decayMs = 260f,
+                exciter = ModalExciter.PLUCK_WAVEGUIDE,
+                waveguideMix = 0.85f
+            ).validated(),
+            velocity = 127
+        )
+        assertTrue(soft.isNotEmpty() && hard.isNotEmpty())
+        val softPeak = soft.maxOf { abs(it.toInt()) }
+        val hardPeak = hard.maxOf { abs(it.toInt()) }
+        assertTrue("Hard hit ($hardPeak) should exceed soft hit ($softPeak)", hardPeak > softPeak)
+    }
+
+    @Test
+    fun chipPatchAndKitPadEqualityCoverAllFields() {
+        val baseChip = ChipDrumPatch(
+            voice = DrumVoice.KICK,
+            baseHz = 62f,
+            decayMs = 190f,
+            waveform = ChipWaveform.SID_RING_MOD,
+            arpSemitones = intArrayOf(0, 7, 12),
+            seed = 101
+        )
+        val sameChip = baseChip.copy(arpSemitones = intArrayOf(0, 7, 12))
+        val diffSeedChip = baseChip.copy(seed = 202)
+        val diffArpChip = baseChip.copy(arpSemitones = intArrayOf(0, 5, 12))
+
+        assertEquals(baseChip, sameChip)
+        assertEquals(baseChip.hashCode(), sameChip.hashCode())
+        assertNotEquals(baseChip, diffSeedChip)
+        assertNotEquals(baseChip, diffArpChip)
+
+        val pcm = shortArrayOf(0, 1000, -1000, 0)
+        val padA = KitPad(0, "CHIP KICK", pcm, chipPatch = baseChip)
+        val padB = KitPad(0, "CHIP KICK", pcm.copyOf(), chipPatch = sameChip)
+        val padDiffPatch = KitPad(0, "CHIP KICK", pcm.copyOf(), chipPatch = diffSeedChip)
+
+        assertEquals(padA, padB)
+        assertEquals(padA.hashCode(), padB.hashCode())
+        assertNotEquals(padA, padDiffPatch)
+    }
+
+    @Test
+    fun sp404ProtocolSeptetRfwvPadBlockAndProtectionDecodeWork() {
+        val values = listOf(0, 1, 127, 128, 20480, 0x12345678)
+        for (v in values) {
+            val encoded = Sp404UsbProtocol.encodeSeptet(v)
+            assertEquals(5, encoded.size)
+            assertEquals(v, Sp404UsbProtocol.decodeSeptetOrNull(encoded, 0))
+        }
+        assertNull(Sp404UsbProtocol.decodeSeptetOrNull(byteArrayOf(0, 1, 2, 3), 0))
+        assertNull(Sp404UsbProtocol.decodeSeptetOrNull(byteArrayOf(0, 0x80.toByte(), 0, 0, 0), 0))
+
+        val rfwv = Sp404UsbProtocol.buildRfwvHeader(4096)
+        assertEquals(Sp404UsbProtocol.SMP_HEADER_LEN, rfwv.size)
+        assertEquals("RFWV", String(rfwv, 0, 4, Charsets.US_ASCII))
+
+        val rawBlock = ByteArray(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN)
+        val framed = Sp404UsbProtocol.patchPadBlockForImport(
+            rawBlock1E = rawBlock,
+            fileSize = 8192,
+            padName = "KICK_01",
+            muteGroup = 3,
+            busFxAssign = 2
+        )
+        assertEquals(16 + Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN, framed.size)
+        val blockBuf = ByteBuffer.wrap(framed, 16, Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(8192, blockBuf.getInt(3))
+        assertEquals(3, blockBuf.getInt(3 + 7 * 4))
+        assertEquals(2, blockBuf.getInt(3 + 20 * 4))
+
+        val reply7D = ByteArray(Sp404UsbProtocol.PROJECT_SETTINGS_LEN)
+        val bankWordOffset = 3 + (12 + 2) * 4 // Bank C
+        ByteBuffer.wrap(reply7D).order(ByteOrder.LITTLE_ENDIAN).putInt(bankWordOffset, 1)
+        assertTrue(Sp404UsbProtocol.isBankProtectedIn7D(reply7D, 2))
+        assertFalse(Sp404UsbProtocol.isBankProtectedIn7D(reply7D, 1))
+    }
+
+    @Test
+    fun grooveSequencerMidiExportUsesExpectedSwingOffsetAndFormat0Header() {
+        val pattern = AsciiGrooveSequencer.patternForPreset(GroovePreset.BOOM_BAP)
+        assertNotNull(pattern)
+        val midi = AsciiGrooveSequencer.exportPatternToMidi(pattern!!, bpm = 92, swingOverride = 60)
+        assertTrue(midi.size > 22)
+        assertEquals("MThd", String(midi, 0, 4, Charsets.US_ASCII))
+        assertEquals("MTrk", String(midi, 14, 4, Charsets.US_ASCII))
+        val header = ByteBuffer.wrap(midi).order(ByteOrder.BIG_ENDIAN)
+        assertEquals(0, header.getShort(8).toInt())   // Format 0
+        assertEquals(1, header.getShort(10).toInt())  // 1 track
+        assertEquals(480, header.getShort(12).toInt()) // 480 PPQ
+    }
+
+    @Test
+    fun kitShaperEnforcesTailLimitsAndPreservesPadCount() {
+        val raw = KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, 36, MusicalScale.NATURAL_MINOR, Random(1234))
+        val shapedTight = KitShaper.shapeKit(
+            pads = raw,
+            dynamics = KitDynamicsMode.DYNAMIC,
+            tailLimit = TailLimitMode.TIGHT_035S,
+            seed = 1234,
+            masterColor = MasterColorMode.SP303_VINYL
+        )
+        assertEquals(16, shapedTight.size)
+        val maxSamples = (TailLimitMode.TIGHT_035S.maxSeconds!! * DrumSynth.SAMPLE_RATE).toInt() + 16
+        for (pad in shapedTight) {
+            assertTrue("Pad ${pad.name} exceeded tight tail limit: ${pad.pcm.size}", pad.pcm.size <= maxSamples)
+        }
+    }
+
+    @Test
+    fun matchHeadroomAvoidsClippingSpikyShortTransientsWithSilenceTail() {
+        val pcm = ShortArray(24000)
+        // 100-sample transient followed by trailing near-silence
+        for (i in 0 until 100) {
+            pcm[i] = 18000
+        }
+        val normalized = AudioDecoder.matchHeadroom(pcm, targetRmsDbfs = -12f)
+        val postPeak = normalized.maxOf { abs(it.toInt()) }
+        assertTrue(postPeak in 18000..32767)
+    }
+
+    @Test
+    fun pcmStorageIoRoundTripAndBoundedReadsWork() {
+        val tmpDir = createTempDirectory("sp404_pcm_test").toFile()
+        try {
+            val file = File(tmpDir, "pad_01.pcm")
+            val samples = shortArrayOf(0, 1234, -5678, 32767, -32768)
+            PcmStorageIo.writeShortArrayLE(file, samples)
+            val readBack = PcmStorageIo.readShortArrayLE(file)
+            assertNotNull(readBack)
+            assertArrayEquals(samples, readBack)
+
+            val small = PcmStorageIo.readBoundedBytes(ByteArrayInputStream(ByteArray(512)), 1024)
+            assertNotNull(small)
+            assertEquals(512, small!!.size)
+
+            val tooBig = PcmStorageIo.readBoundedBytes(ByteArrayInputStream(ByteArray(2048)), 1024)
+            assertNull(tooBig)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+}

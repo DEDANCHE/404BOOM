@@ -1,0 +1,398 @@
+package com.dedanche.sp404companion.core.storage
+
+import android.content.Context
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.Sub808Synth
+import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import java.util.Locale
+
+data class SavedUserKit(
+    val id: String,
+    val name: String,
+    val engineTag: String,      // VA, 808, FM, MDL, CHP, GRN, HYB
+    val genreShort: String,
+    val genreEnumName: String = "",
+    val seedHex: String,
+    val rootNote: Int,
+    val scale: MusicalScale,
+    val suggestedBpm: Int,
+    val shareCode: String,
+    val createdAtMs: Long,
+    val padNames: List<String>,
+    val padMuteGroups: List<Int>,
+    val padLocked: List<Boolean>
+)
+
+data class DecodedKitShareCode(
+    val engineTag: String,
+    val genreName: String,
+    val rootNote: Int,
+    val scale: MusicalScale,
+    val bpm: Int,
+    val seedHex: String,
+    val lockMask: Int
+)
+
+data class BatchBankEntry(
+    val bankChar: Char,         // 'A'..'J'
+    val engineTag: String,
+    val genreLabel: String,
+    val seedHex: String,
+    val suggestedBpm: Int,
+    val is808Kit: Boolean,
+    val pads: List<KitPad>
+)
+
+object KitShareCodec {
+    private const val PREFIX = "SP404K1"
+
+    fun encode(
+        engineTag: String,
+        genreEnumName: String,
+        rootNote: Int,
+        scale: MusicalScale,
+        bpm: Int,
+        seedHex: String,
+        pads: List<PadSlotUi>
+    ): String {
+        var lockMask = 0
+        pads.forEach { slot ->
+            if (slot.isLocked && slot.index in 0..15) {
+                lockMask = lockMask or (1 shl slot.index)
+            }
+        }
+        val keyName = Sub808Synth.noteName(rootNote)
+        val maskHex = "%04X".format(Locale.ROOT, lockMask)
+        return "$PREFIX|$engineTag|$genreEnumName|$keyName|${scale.name}|$bpm|$seedHex|$maskHex"
+    }
+
+    fun decode(raw: String): DecodedKitShareCode? {
+        val clean = raw.trim()
+        val parts = clean.split("|")
+        if (parts.size < 7 || parts[0] != PREFIX) return null
+        val engineTag = parts[1].uppercase(Locale.ROOT)
+        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "GRN", "HYB")) return null
+        val genreName = parts[2].trim()
+        val rootNote = parseKeyName(parts[3].trim()) ?: 36
+        val scale = runCatching { MusicalScale.valueOf(parts[4].trim()) }.getOrElse { MusicalScale.NATURAL_MINOR }
+        val bpm = parts[5].trim().toIntOrNull()?.coerceIn(60, 200) ?: 120
+        val seedHex = parts[6].trim().uppercase(Locale.ROOT).filter { it in '0'..'9' || it in 'A'..'F' }.take(4).padStart(4, '0')
+        val lockMask = parts.getOrNull(7)?.trim()?.toIntOrNull(16) ?: 0
+        return DecodedKitShareCode(
+            engineTag = engineTag,
+            genreName = genreName,
+            rootNote = rootNote,
+            scale = scale,
+            bpm = bpm,
+            seedHex = seedHex,
+            lockMask = lockMask
+        )
+    }
+
+    private fun parseKeyName(token: String): Int? {
+        for (note in 36..47) {
+            if (Sub808Synth.noteName(note).equals(token, ignoreCase = true)) return note
+        }
+        return null
+    }
+}
+
+class PresetVaultStorage(context: Context) {
+    private val appContext = context.applicationContext
+    private val vaultDir = File(appContext.filesDir, "user_vault").apply { mkdirs() }
+    private val indexFile = File(vaultDir, "vault_index.json")
+    private val ioLock = Any()
+
+    companion object {
+        private const val MAX_ZIP_ENTRY_BYTES = 4 * 1024 * 1024 // 4 MB per PCM / JSON entry
+        private const val MAX_ZIP_TOTAL_BYTES = 128 * 1024 * 1024 // 128 MB total uncompressed
+        private val VALID_KIT_ID_REGEX = Regex("^kit_[A-Za-z0-9_-]+$")
+        private val VALID_ZIP_PCM_REGEX = Regex("^kit_[A-Za-z0-9_-]+/pad_(0[0-9]|1[0-5])\\.pcm$")
+    }
+
+    private fun resolveSafeKitDir(kitId: String): File? {
+        if (!VALID_KIT_ID_REGEX.matches(kitId)) return null
+        val vaultCanonical = runCatching { vaultDir.canonicalFile }.getOrNull() ?: return null
+        val target = File(vaultDir, kitId)
+        val targetCanonical = runCatching { target.canonicalFile }.getOrNull() ?: return null
+        return if (targetCanonical.parentFile == vaultCanonical) target else null
+    }
+
+    fun listKits(): List<SavedUserKit> = synchronized(ioLock) {
+        if (!indexFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
+            val out = ArrayList<SavedUserKit>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.getString("id")
+                val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
+                val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
+                val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
+                val names = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) }
+                val mutes = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) }
+                val locks = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
+                out.add(
+                    SavedUserKit(
+                        id = id,
+                        name = obj.optString("name", "USER KIT"),
+                        engineTag = obj.optString("engineTag", "VA"),
+                        genreShort = obj.optString("genreShort", "CUSTOM"),
+                        genreEnumName = obj.optString("genreEnumName", ""),
+                        seedHex = obj.optString("seedHex", "0404"),
+                        rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
+                        scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
+                        suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
+                        shareCode = obj.optString("shareCode", ""),
+                        createdAtMs = obj.optLong("createdAtMs", 0L),
+                        padNames = names,
+                        padMuteGroups = mutes,
+                        padLocked = locks
+                    )
+                )
+            }
+            out.sortedByDescending { it.createdAtMs }
+        }.getOrElse { emptyList() }
+    }
+
+    fun saveKit(
+        name: String,
+        engineTag: String,
+        genreShort: String,
+        genreEnumName: String = "",
+        seedHex: String,
+        rootNote: Int,
+        scale: MusicalScale,
+        suggestedBpm: Int,
+        shareCode: String,
+        pads: List<PadSlotUi>
+    ): SavedUserKit? = synchronized(ioLock) {
+        if (pads.size != 16) return null
+        return runCatching {
+            val baseId = "kit_${System.currentTimeMillis()}_${seedHex}"
+            var id = baseId
+            var suffix = 1
+            while (File(vaultDir, id).exists()) {
+                id = "${baseId}_${suffix++}"
+            }
+            val kitFolder = resolveSafeKitDir(id)?.apply { mkdirs() } ?: return null
+            val namesArr = JSONArray()
+            val mutesArr = JSONArray()
+            val locksArr = JSONArray()
+
+            pads.forEach { slot ->
+                val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, slot.index))
+                PcmStorageIo.writeShortArrayLE(pcmFile, slot.kitPad.pcm)
+                namesArr.put(slot.kitPad.name)
+                mutesArr.put(slot.kitPad.muteGroup)
+                locksArr.put(slot.isLocked)
+            }
+
+            val entry = SavedUserKit(
+                id = id,
+                name = name.trim().ifEmpty { "${engineTag}_${genreShort}_$seedHex" }.take(28),
+                engineTag = engineTag,
+                genreShort = genreShort,
+                genreEnumName = genreEnumName,
+                seedHex = seedHex,
+                rootNote = rootNote,
+                scale = scale,
+                suggestedBpm = suggestedBpm,
+                shareCode = shareCode,
+                createdAtMs = System.currentTimeMillis(),
+                padNames = (0 until 16).map { namesArr.getString(it) },
+                padMuteGroups = (0 until 16).map { mutesArr.getInt(it) },
+                padLocked = (0 until 16).map { locksArr.getBoolean(it) }
+            )
+
+            val existing = listKits().filter { it.id != id }
+            writeIndex(listOf(entry) + existing)
+            entry
+        }.getOrNull()
+    }
+
+    fun loadKitPads(kit: SavedUserKit): List<PadSlotUi>? = synchronized(ioLock) {
+        val kitFolder = resolveSafeKitDir(kit.id) ?: return null
+        if (!kitFolder.exists()) return null
+        return runCatching {
+            val out = ArrayList<PadSlotUi>(16)
+            for (i in 0 until 16) {
+                val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, i))
+                val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return null
+                val pad = KitPad(
+                    padIndex = i,
+                    name = kit.padNames.getOrElse(i) { "PAD %02d".format(Locale.ROOT, i + 1) },
+                    pcm = pcm,
+                    muteGroup = kit.padMuteGroups.getOrElse(i) { 0 }
+                )
+                out.add(PadSlotUi(index = i, kitPad = pad, isLocked = kit.padLocked.getOrElse(i) { false }))
+            }
+            out
+        }.getOrNull()
+    }
+
+    fun deleteKit(kitId: String) = synchronized(ioLock) {
+        runCatching {
+            resolveSafeKitDir(kitId)?.deleteRecursively()
+            val remaining = listKits().filter { it.id != kitId }
+            writeIndex(remaining)
+        }
+    }
+
+    fun exportVaultToZip(outputStream: OutputStream): Int = synchronized(ioLock) {
+        val kits = listKits()
+        ZipOutputStream(outputStream).use { zip ->
+            val idxBytes = if (indexFile.exists()) indexFile.readBytes() else "[]".toByteArray(Charsets.UTF_8)
+            zip.putNextEntry(ZipEntry("vault_index.json"))
+            zip.write(idxBytes)
+            zip.closeEntry()
+
+            for (kit in kits) {
+                val kitFolder = resolveSafeKitDir(kit.id) ?: continue
+                if (kitFolder.exists()) {
+                    for (i in 0 until 16) {
+                        val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, i))
+                        if (pcmFile.exists()) {
+                            zip.putNextEntry(ZipEntry("${kit.id}/pad_%02d.pcm".format(Locale.ROOT, i)))
+                            zip.write(pcmFile.readBytes())
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }
+            zip.finish()
+        }
+        kits.size
+    }
+
+    fun importVaultFromZip(inputStream: InputStream): Int = synchronized(ioLock) {
+        var importedIndexBytes: ByteArray? = null
+        val extractedFiles = mutableMapOf<String, ByteArray>()
+        var totalUncompressedBytes = 0
+
+        ZipInputStream(inputStream).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                if (!entry.isDirectory && !name.contains("..") && !name.contains('\\')) {
+                    val isIndex = name == "vault_index.json"
+                    val isValidPcm = VALID_ZIP_PCM_REGEX.matches(name)
+                    if (isIndex || isValidPcm) {
+                        val remainingBudget = (MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes).coerceAtLeast(0)
+                        val maxForEntry = minOf(MAX_ZIP_ENTRY_BYTES, remainingBudget)
+                        val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
+                            ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
+                        totalUncompressedBytes += bytes.size
+                        if (isIndex) {
+                            importedIndexBytes = bytes
+                        } else {
+                            extractedFiles[name] = bytes
+                        }
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+
+        val rawJson = importedIndexBytes?.toString(Charsets.UTF_8) ?: return@synchronized 0
+        val importedArr = JSONArray(rawJson)
+        val existing = listKits().associateBy { it.id }.toMutableMap()
+        var addedCount = 0
+
+        for (i in 0 until importedArr.length()) {
+            val obj = importedArr.getJSONObject(i)
+            val id = obj.optString("id")
+            val kitFolder = resolveSafeKitDir(id) ?: continue
+
+            val pendingPads = Array<ByteArray?>(16) { null }
+            var allPadsOk = true
+            for (p in 0 until 16) {
+                val rel = "$id/pad_%02d.pcm".format(Locale.ROOT, p)
+                val pcmData = extractedFiles[rel]
+                if (pcmData != null && pcmData.isNotEmpty() && pcmData.size % 2 == 0) {
+                    pendingPads[p] = pcmData
+                } else {
+                    val existingPad = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p))
+                    if (!existingPad.exists() || existingPad.length() <= 0L || existingPad.length() % 2L != 0L) {
+                        allPadsOk = false
+                        break
+                    }
+                }
+            }
+            if (!allPadsOk) {
+                continue
+            }
+            kitFolder.mkdirs()
+            for (p in 0 until 16) {
+                val bytes = pendingPads[p] ?: continue
+                File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p)).writeBytes(bytes)
+            }
+            val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
+            val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
+            val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
+            existing[id] = SavedUserKit(
+                id = id,
+                name = obj.optString("name", "IMPORTED KIT"),
+                engineTag = obj.optString("engineTag", "VA"),
+                genreShort = obj.optString("genreShort", "CUSTOM"),
+                genreEnumName = obj.optString("genreEnumName", ""),
+                seedHex = obj.optString("seedHex", "0404"),
+                rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
+                scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
+                suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
+                shareCode = obj.optString("shareCode", ""),
+                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                padNames = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) },
+                padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) },
+                padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
+            )
+            addedCount++
+        }
+
+        writeIndex(existing.values.sortedByDescending { it.createdAtMs })
+        addedCount
+    }
+
+    private fun writeIndex(kits: List<SavedUserKit>) {
+        val arr = JSONArray()
+        kits.forEach { k ->
+            val namesArr = JSONArray().apply { k.padNames.forEach { put(it) } }
+            val mutesArr = JSONArray().apply { k.padMuteGroups.forEach { put(it) } }
+            val locksArr = JSONArray().apply { k.padLocked.forEach { put(it) } }
+            arr.put(
+                JSONObject().apply {
+                    put("id", k.id)
+                    put("name", k.name)
+                    put("engineTag", k.engineTag)
+                    put("genreShort", k.genreShort)
+                    put("genreEnumName", k.genreEnumName)
+                    put("seedHex", k.seedHex)
+                    put("rootNote", k.rootNote)
+                    put("scale", k.scale.name)
+                    put("suggestedBpm", k.suggestedBpm)
+                    put("shareCode", k.shareCode)
+                    put("createdAtMs", k.createdAtMs)
+                    put("padNames", namesArr)
+                    put("padMuteGroups", mutesArr)
+                    put("padLocked", locksArr)
+                }
+            )
+        }
+        val tmp = File(vaultDir, "vault_index.json.tmp")
+        tmp.writeText(arr.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(indexFile)) {
+            indexFile.writeText(arr.toString(), Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+}

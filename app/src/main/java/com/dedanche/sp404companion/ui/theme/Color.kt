@@ -1,0 +1,83 @@
+package com.dedanche.sp404companion.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val SpBlack = Color(0xFF3D4144)
+val SpSurface = Color(0xFF303538)
+val SpSurfaceVariant = Color(0xFF4B5155)
+val SpSurfaceHighest = Color(0xFF555D61)
+val SpOrange = Color(0xFFFF9B30)
+val SpAmber = Color(0xFFFFBE68)
+val SpPadActive = Color(0xFF795023)
+val SpPadIdle = Color(0xFF191B1D)
+val SpPadTop = Color(0xFF292E30)
+val SpWaveform = Color(0xFFC6DFDD)
+val SpWaveformBg = Color(0xFF090F12)
+val SpTertiaryContainer = Color(0xFF244443)
+val SpOnTertiary = Color(0xFF102F2E)
+val SpSliceMarker = Color(0xFFFFD600)
+val SpGreen = Color(0xFF89D9A2)
+val SpOutline = Color(0xFF798185)
+val SpText = Color(0xFFF2F1EB)
+val SpMuted = Color(0xFFB6BCBE)
+val SpKeyFace = Color(0xFF171A1C)
+val SpError = Color(0xFFFFB4AB)
+val SpOnError = Color(0xFF690005)
+val SpErrorContainer = Color(0xFF8C1D18)
+val SpOnErrorContainer = Color(0xFFFFDAD6)
+
+// SP-303 Dr. Sample Vintage Faceplate Theme
+val Sp303Silver = Color(0xFF4F5559)
+val Sp303Surface = Color(0xFF3E4448)
+val Sp303SurfaceVariant = Color(0xFF565D62)
+val Sp303Red = Color(0xFFD32F2F)
+val Sp303Crimson = Color(0xFFFF5252)
+val Sp303Secondary = Color(0xFFFF8A80)
+
+// SP-404SX Gold Anniversary Edition Theme
+val SpSxGold = Color(0xFFD4AF37)
+val SpSxGoldBright = Color(0xFFE5C76B)
+val SpSxGoldDark = Color(0xFF8C6D1F)
+val SpSxBlack = Color(0xFF1C1D1E)
+val SpSxSurface = Color(0xFF26282A)
+val SpSxSurfaceVariant = Color(0xFF383B3D)
+val SpSxRed = Color(0xFFFF1744)
+
+// SP-202 Classic 90s Industrial Theme
+val Sp202Charcoal = Color(0xFF23272A)
+val Sp202Green = Color(0xFF00E676)
+val Sp202GreenBright = Color(0xFF69F0AE)
+val Sp202GreenDim = Color(0xFF1B5E20)
+val Sp202Surface = Color(0xFF2F343A)
+val Sp202SurfaceVariant = Color(0xFF3E454C)
+
+// Tokyo Cyber Neon Theme
+val TokyoNeonViolet = Color(0xFF140D24)
+val TokyoNeonCyan = Color(0xFF00E5FF)
+val TokyoNeonPink = Color(0xFFFF5CA8)
+val TokyoNeonTertiary = Color(0xFFB388FF)
+val TokyoNeonSurface = Color(0xFF24193D)
+val TokyoNeonSurfaceVariant = Color(0xFF352559)
+val TokyoNeonPrimaryContainer = Color(0xFF4A148C)
+
+// Retro 90s MPC Beige Theme (Light Hardware Skin)
+val MpcBeigeBackground = Color(0xFFD4D0C8)
+val MpcBeigeSurface = Color(0xFFC8C4BA)
+val MpcBeigeSurfaceLow = Color(0xFFDAD6CE)
+val MpcBeigeSurfaceVariant = Color(0xFFB8B4AA)
+val MpcBeigeSurfaceHighest = Color(0xFFA8A49A)
+val MpcBluePrimary = Color(0xFF2E6DA4)
+val MpcBlueContainer = Color(0xFFB5CDE2)
+val MpcOnBlueContainer = Color(0xFF0E2942)
+val MpcPadRed = Color(0xFFC9302C)
+val MpcOnBeige = Color(0xFF1B1D1F)
+val MpcMutedBeige = Color(0xFF3E4246)
+val MpcOutlineBeige = Color(0xFF6B6E70)
+
+// Stealth Black Theme
+val StealthBlackBg = Color(0xFF0D0E10)
+val StealthBlackSurface = Color(0xFF181A1D)
+val StealthBlackSurfaceVariant = Color(0xFF282B30)
+val StealthAccent = Color(0xFFECEFF1)
+val StealthSecondary = Color(0xFFB0BEC5)
+val StealthPrimaryContainer = Color(0xFF37474F)

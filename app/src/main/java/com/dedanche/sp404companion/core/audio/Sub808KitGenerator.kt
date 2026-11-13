@@ -1,0 +1,142 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.random.Random
+
+object Sub808KitGenerator {
+
+    /**
+     * Generates a cohesive 16-pad 808 sub-bass kit quantized to [rootNote] and [scale]:
+     * - Pads 01..08: Lower-octave scale degrees (Root, Punchy Alt Root, 2nd..7th)
+     * - Pads 09..12: Upper-octave scale tones (Octave Root, 3rd, 5th, 7th)
+     * - Pads 13..16: Expressive in-key pitch slides & octave drops (5th->Root, Oct->Root, Root->Oct, Oct5th->5th)
+     * All 16 pads use a shared core patch with organic analog drift and Mute Group 1 mono choke.
+     */
+    val ALL_PADS: Set<Int> = (0..15).toSet()
+
+    fun generateRandom808Kit(
+        genre: Sub808Genre = Sub808Genre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default,
+        activePadIndices: Set<Int> = ALL_PADS,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        val targetGenre = Sub808Synth.resolveGenre(genre, random)
+        val scaleNotes = Sub808Synth.padNotes(rootNote, scale)
+        val basePatch = Sub808Synth.randomPatch(targetGenre, rootNote, random)
+        val pads = ArrayList<KitPad>(16)
+
+        val prefix = when (targetGenre) {
+            Sub808Genre.TRAP_DRILL -> "DRILL"
+            Sub808Genre.BOOM_BAP -> "12BIT"
+            Sub808Genre.LOFI_CHILL -> "TAPE"
+            Sub808Genre.ELECTRO_808 -> "808"
+            Sub808Genre.DETROIT_REESE -> "REESE"
+            Sub808Genre.FUTURE_SCOOP -> "SCOOP"
+            Sub808Genre.CLEAN_SUB -> "SUB"
+            Sub808Genre.PHONK_DRIFT -> "PHONK"
+            Sub808Genre.DNB_ROLLER -> "ROLLER"
+            Sub808Genre.WEST_COAST -> "GFUNK"
+            Sub808Genre.AMAPIANO_LOG -> "LOG"
+            Sub808Genre.UK_GARAGE -> "UKG"
+            Sub808Genre.JERSEY_CLUB -> "JERSEY"
+            Sub808Genre.RAGE_HYPER -> "RAGE"
+            Sub808Genre.TECHNO_RUMBLE -> "RUMBLE"
+            Sub808Genre.DUB_REGGAE -> "DUB"
+            Sub808Genre.BAILE_FUNK -> "TAMBOR"
+            Sub808Genre.NEO_SOUL -> "SILK"
+            Sub808Genre.FOOTWORK_JUKE -> "JUKE"
+            Sub808Genre.ANY -> "808"
+        }
+
+        fun analogVariation(note: Int, extraDrive: Float = 0f, extraPunch: Float = 0f): Sub808Patch {
+            val centsDrift = random.nextDouble(-3.5, 3.5).toFloat()
+            val toneJitter = random.nextDouble(0.94, 1.06).toFloat()
+            return basePatch.copy(
+                rootNote = note,
+                tuneCents = (basePatch.tuneCents + centsDrift).coerceIn(-50f, 50f),
+                toneHz = (basePatch.toneHz * toneJitter).coerceIn(150f, 12000f),
+                drive = (basePatch.drive + extraDrive).coerceIn(0f, 1f),
+                punchSemi = (basePatch.punchSemi + extraPunch).coerceIn(-24f, 24f),
+                glideMs = 0f,
+                glideFromNote = null
+            )
+        }
+
+        val lowNotes = listOf(
+            scaleNotes.getOrElse(0) { rootNote },
+            scaleNotes.getOrElse(0) { rootNote },
+            scaleNotes.getOrElse(1) { rootNote + 2 },
+            scaleNotes.getOrElse(2) { rootNote + 3 },
+            scaleNotes.getOrElse(3) { rootNote + 5 },
+            scaleNotes.getOrElse(4) { rootNote + 7 },
+            scaleNotes.getOrElse(5) { rootNote + 8 },
+            scaleNotes.getOrElse(6) { rootNote + 10 }
+        )
+
+        lowNotes.forEachIndexed { idx, note ->
+            checkCancelled()
+            val patch = if (idx == 1) {
+                analogVariation(note, extraDrive = 0.14f, extraPunch = 4f)
+            } else {
+                analogVariation(note)
+            }
+            val noteLabel = Sub808Synth.noteName(note)
+            val label = if (idx == 1) "$prefix ALT $noteLabel" else "$prefix $noteLabel"
+            val pcm = if (idx in activePadIndices) Sub808Synth.render(patch, overrideNote = note, checkCancelled = checkCancelled) else ShortArray(0)
+            pads.add(KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
+        }
+
+        val highIndices = listOf(7, 9, 11, 13)
+        highIndices.forEachIndexed { offset, scaleIdx ->
+            checkCancelled()
+            val padIdx = 8 + offset
+            val note = scaleNotes.getOrElse(scaleIdx) {
+                (rootNote + 12).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+            }
+            val patch = analogVariation(note)
+            val label = "$prefix ${Sub808Synth.noteName(note)}"
+            val pcm = if (padIdx in activePadIndices) Sub808Synth.render(patch, overrideNote = note, checkCancelled = checkCancelled) else ShortArray(0)
+            pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
+        }
+
+        val rootLow = scaleNotes.getOrElse(0) { rootNote }
+        val fifthLow = scaleNotes.getOrElse(4) { rootNote + 7 }
+        val rootHigh = scaleNotes.getOrElse(7) {
+            (rootNote + 12).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        }
+        val fifthHigh = scaleNotes.getOrElse(11) {
+            (rootNote + 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        }
+
+        val slidePairs = listOf(
+            Triple("SLD", fifthLow, rootLow),
+            Triple("DRP", rootHigh, rootLow),
+            Triple("RIS", rootLow, rootHigh),
+            Triple("DRP", fifthHigh, fifthLow)
+        )
+
+        slidePairs.forEachIndexed { offset, (tag, fromN, toN) ->
+            checkCancelled()
+            val padIdx = 12 + offset
+            val curve = if (targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.RAGE_HYPER, Sub808Genre.PHONK_DRIFT)) {
+                GlideCurve.S_CURVE
+            } else {
+                GlideCurve.EXPONENTIAL
+            }
+            val patch = basePatch.copy(
+                rootNote = toN,
+                glideMs = random.nextDouble(75.0, 145.0).toFloat(),
+                glideCurve = curve,
+                glideFromNote = fromN
+            )
+            val label = "$tag ${Sub808Synth.noteName(fromN)}>${Sub808Synth.noteName(toN)}"
+            val pcm = if (padIdx in activePadIndices) Sub808Synth.render(patch, overrideNote = toN, fromNote = fromN, checkCancelled = checkCancelled) else ShortArray(0)
+            pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
+        }
+
+        return pads.map { pad ->
+            if (pad.pcm.isEmpty()) pad else pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
+        }
+    }
+}

@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Sampler Faceplate Outline (Pixel / Geometric Frame) -->
+    <path
+        android:fillColor="#1E1E22"
+        android:pathData="M27,22h54v64h-54z" />
+    <path
+        android:fillColor="#28282E"
+        android:pathData="M28,23h52v62h-52z" />
+    <path
+        android:fillColor="#1A1A1E"
+        android:pathData="M29,24h50v60h-50z" />
+
+    <!-- Top Metallic Rotary Encoders (Knobs) -->
+    <!-- Knob 1 -->
+    <path
+        android:fillColor="#55555D"
+        android:pathData="M34,26h6v6h-6z" />
+    <path
+        android:fillColor="#FF6600"
+        android:pathData="M36,26h2v3h-2z" />
+
+    <!-- Knob 2 -->
+    <path
+        android:fillColor="#55555D"
+        android:pathData="M51,26h6v6h-6z" />
+    <path
+        android:fillColor="#FF6600"
+        android:pathData="M53,26h2v3h-2z" />
+
+    <!-- Knob 3 -->
+    <path
+        android:fillColor="#55555D"
+        android:pathData="M68,26h6v6h-6z" />
+    <path
+        android:fillColor="#FF6600"
+        android:pathData="M70,26h2v3h-2z" />
+
+    <!-- Circular OLED Display Bezel -->
+    <path
+        android:fillColor="#0D0D10"
+        android:pathData="M44,36h20v14h-20z" />
+    <path
+        android:fillColor="#05121A"
+        android:pathData="M45,37h18v12h-18z" />
+
+    <!-- 1-Bit Pixel Waveform inside OLED -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M46,43h1v1h-1z M48,42h1v3h-1z M50,40h1v7h-1z M52,39h1v9h-1z M54,41h1v5h-1z M56,38h1v10h-1z M58,40h1v6h-1z M60,42h1v3h-1z M61,43h1v1h-1z" />
+
+    <!-- Roland Orange Accent Stripe -->
+    <path
+        android:fillColor="#FF6600"
+        android:pathData="M31,52h46v2h-46z" />
+
+    <!-- 4x4 Velocity Pad Matrix (Rows from top to bottom) -->
+    <!-- Row 1 (Pads 13, 14, 15, 16) -->
+    <path android:fillColor="#FFB300" android:pathData="M32,56h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M44,56h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M56,56h8v5h-8z" />
+    <path android:fillColor="#FF6600" android:pathData="M68,56h8v5h-8z" />
+
+    <!-- Row 2 (Pads 9, 10, 11, 12) -->
+    <path android:fillColor="#3A3A42" android:pathData="M32,63h8v5h-8z" />
+    <path android:fillColor="#FF3D00" android:pathData="M44,63h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M56,63h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M68,63h8v5h-8z" />
+
+    <!-- Row 3 (Pads 5, 6, 7, 8) -->
+    <path android:fillColor="#3A3A42" android:pathData="M32,70h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M44,70h8v5h-8z" />
+    <path android:fillColor="#FFB300" android:pathData="M56,70h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M68,70h8v5h-8z" />
+
+    <!-- Row 4 (Pads 1, 2, 3, 4) -->
+    <path android:fillColor="#FF6600" android:pathData="M32,77h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M44,77h8v5h-8z" />
+    <path android:fillColor="#3A3A42" android:pathData="M56,77h8v5h-8z" />
+    <path android:fillColor="#FF3D00" android:pathData="M68,77h8v5h-8z" />
+
+</vector>

@@ -1,0 +1,47 @@
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+build_output/
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+build/
+app/build/
+.gradle/
+
+# Gradle
+.gradle/
+.kotlin/
+buildOutputCleanup/
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+.shelf/
+.cxx/
+local.properties
+Captures/
+
+# NDK / CMake
+*.o
+*.so
+.externalNativeBuild/
+
+# OS Specific
+.DS_Store
+Thumbs.db
+
+# Log files
+*.log

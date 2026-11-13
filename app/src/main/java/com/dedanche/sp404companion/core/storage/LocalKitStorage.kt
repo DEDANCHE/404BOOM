@@ -1,0 +1,255 @@
+package com.dedanche.sp404companion.core.storage
+
+import android.content.Context
+import com.dedanche.sp404companion.core.audio.ChipDrumGenre
+import com.dedanche.sp404companion.core.audio.FmDrumGenre
+import com.dedanche.sp404companion.core.audio.HybridKitGenre
+import com.dedanche.sp404companion.core.audio.KitDynamicsMode
+import com.dedanche.sp404companion.core.audio.KitFlavor
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.MasterColorMode
+import com.dedanche.sp404companion.core.audio.ModalDrumGenre
+import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.PdGrainGenre
+import com.dedanche.sp404companion.core.audio.Sub808Genre
+import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
+import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
+import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
+import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+
+data class RestoredAppSnapshot(
+    val selectedDrumGenre: KitFlavor,
+    val selected808Genre: Sub808Genre,
+    val selectedFmGenre: FmDrumGenre,
+    val selectedModalGenre: ModalDrumGenre,
+    val selectedChipGenre: ChipDrumGenre,
+    val selectedPdGenre: PdGrainGenre,
+    val selectedHybridGenre: HybridKitGenre,
+    val selectedScale: MusicalScale,
+    val rootNote: Int,
+    val drumSeedHex: String,
+    val sub808SeedHex: String,
+    val fmSeedHex: String,
+    val modalSeedHex: String,
+    val chipSeedHex: String,
+    val pdSeedHex: String,
+    val hybridSeedHex: String,
+    val exportTarget: UsbExportTarget,
+    val busFxMode: BusFxRoutingMode,
+    val midiLiveTarget: UsbMidiLiveTarget,
+    val tailLimitMode: TailLimitMode,
+    val dynamicsMode: KitDynamicsMode,
+    val masterColorMode: MasterColorMode,
+    val orientationMode: ScreenOrientationMode,
+    val targetProject: Int,
+    val keepLocksOnGenreChange: Boolean,
+    val autoRollOnGenreChange: Boolean,
+    val asciiTheme: AsciiTheme,
+    val hapticsEnabled: Boolean,
+    val drumPads: List<PadSlotUi>,
+    val sub808Pads: List<PadSlotUi>,
+    val fmPads: List<PadSlotUi>,
+    val modalPads: List<PadSlotUi>,
+    val chipPads: List<PadSlotUi>,
+    val pdPads: List<PadSlotUi>,
+    val hybridPads: List<PadSlotUi>
+)
+
+class LocalKitStorage(context: Context) {
+    private val appContext = context.applicationContext
+    private val stateFile = File(appContext.filesDir, "sp404_ascii_state.json")
+    private val kitDir = File(appContext.filesDir, "current_kit").apply { mkdirs() }
+    private val ioLock = Any()
+    // Keyed by filename -> (pcm.size, pcm.contentHashCode()) so metadata-only saves skip redundant PCM disk writes.
+    private val lastSavedPcmFingerprints = HashMap<String, Pair<Int, Int>>()
+
+    fun save(state: GeneratorUiState) {
+        synchronized(ioLock) {
+            runCatching {
+                val root = JSONObject().apply {
+                    put("selectedDrumGenre", state.selectedDrumGenre.name)
+                    put("selected808Genre", state.selected808Genre.name)
+                    put("selectedFmGenre", state.selectedFmGenre.name)
+                    put("selectedModalGenre", state.selectedModalGenre.name)
+                    put("selectedChipGenre", state.selectedChipGenre.name)
+                    put("selectedPdGenre", state.selectedPdGenre.name)
+                    put("selectedHybridGenre", state.selectedHybridGenre.name)
+                    put("selectedScale", state.selectedScale.name)
+                    put("rootNote", state.rootNote)
+                    put("drumSeedHex", state.drumSeedHex)
+                    put("sub808SeedHex", state.sub808SeedHex)
+                    put("fmSeedHex", state.fmSeedHex)
+                    put("modalSeedHex", state.modalSeedHex)
+                    put("chipSeedHex", state.chipSeedHex)
+                    put("pdSeedHex", state.pdSeedHex)
+                    put("hybridSeedHex", state.hybridSeedHex)
+                    put("exportTarget", state.exportTarget.name)
+                    put("busFxMode", state.busFxMode.name)
+                    put("midiLiveTarget", state.midiLiveTarget.name)
+                    put("tailLimitMode", state.tailLimitMode.name)
+                    put("dynamicsMode", state.dynamicsMode.name)
+                    put("masterColorMode", state.masterColorMode.name)
+                    put("orientationMode", state.orientationMode.name)
+                    put("targetProject", state.targetProject)
+                    put("keepLocksOnGenreChange", state.keepLocksOnGenreChange)
+                    put("autoRollOnGenreChange", state.autoRollOnGenreChange)
+                    put("asciiTheme", state.asciiTheme.name)
+                    put("hapticsEnabled", state.hapticsEnabled)
+
+                    put("drumPads", serializePads("drum", state.drumPads))
+                    put("sub808Pads", serializePads("sub808", state.sub808Pads))
+                    put("fmPads", serializePads("fm", state.fmPads))
+                    put("modalPads", serializePads("modal", state.modalPads))
+                    put("chipPads", serializePads("chip", state.chipPads))
+                    put("pdPads", serializePads("pd", state.pdPads))
+                    put("hybridPads", serializePads("hybrid", state.hybridPads))
+                }
+                val tmp = File(appContext.filesDir, "sp404_ascii_state.json.tmp")
+                tmp.writeText(root.toString(), Charsets.UTF_8)
+                if (!tmp.renameTo(stateFile)) {
+                    stateFile.writeText(root.toString(), Charsets.UTF_8)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    private fun serializePads(prefix: String, pads: List<PadSlotUi>): JSONArray {
+        val arr = JSONArray()
+        pads.forEach { slot ->
+            val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, slot.index)
+            val pcmFile = File(kitDir, fileName)
+            val pcm = slot.kitPad.pcm
+            val fp = pcm.size to pcm.contentHashCode()
+            if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
+                PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
+                lastSavedPcmFingerprints[fileName] = fp
+            }
+            arr.put(
+                JSONObject().apply {
+                    put("index", slot.index)
+                    put("name", slot.kitPad.name)
+                    put("muteGroup", slot.kitPad.muteGroup)
+                    put("isLocked", slot.isLocked)
+                }
+            )
+        }
+        return arr
+    }
+
+    fun load(): RestoredAppSnapshot? = synchronized(ioLock) {
+        if (!stateFile.exists()) return null
+        return runCatching {
+            val json = JSONObject(stateFile.readText(Charsets.UTF_8))
+            val drumGenre = enumOrDefault(
+                json.optString("selectedDrumGenre").ifEmpty { json.optString("selectedGenre") },
+                KitFlavor.TRAP_DRILL
+            )
+            val sub808Genre = enumOrDefault(json.optString("selected808Genre"), Sub808Genre.TRAP_DRILL)
+            val fmGenre = enumOrDefault(json.optString("selectedFmGenre"), FmDrumGenre.DIGITONE_CLUB)
+            val modalGenre = enumOrDefault(json.optString("selectedModalGenre"), ModalDrumGenre.AMAPIANO_LOG)
+            val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
+            val pdGenre = enumOrDefault(json.optString("selectedPdGenre"), PdGrainGenre.CASIO_CZ_CLASSIC)
+            val hybridGenre = enumOrDefault(json.optString("selectedHybridGenre"), HybridKitGenre.TRAP_DRILL_HYBRID)
+            val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
+            val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
+            val drumSeedHex = json.optString("drumSeedHex").ifEmpty { json.optString("currentSeedHex", "0404") }
+            val sub808SeedHex = json.optString("sub808SeedHex", "0808")
+            val fmSeedHex = json.optString("fmSeedHex", "0F04")
+            val modalSeedHex = json.optString("modalSeedHex", "0D04")
+            val chipSeedHex = json.optString("chipSeedHex", "0C04")
+            val pdSeedHex = json.optString("pdSeedHex", "0604")
+            val hybridSeedHex = json.optString("hybridSeedHex", "0704")
+            val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
+            val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.AUTO_MIX)
+            val midiLiveTarget = enumOrDefault(json.optString("midiLiveTarget"), UsbMidiLiveTarget.OFF)
+            val tailLimitMode = enumOrDefault(json.optString("tailLimitMode"), TailLimitMode.FULL)
+            val dynamicsMode = enumOrDefault(json.optString("dynamicsMode"), KitDynamicsMode.HARD_127)
+            val masterColorMode = enumOrDefault(json.optString("masterColorMode"), MasterColorMode.CLEAN)
+            val orientationMode = enumOrDefault(json.optString("orientationMode"), ScreenOrientationMode.AUTO)
+            val targetProject = json.optInt("targetProject", 1).coerceIn(1, 16)
+            val keepLocks = json.optBoolean("keepLocksOnGenreChange", true)
+            val autoRoll = json.optBoolean("autoRollOnGenreChange", true)
+            val asciiTheme = enumOrDefault(json.optString("asciiTheme"), AsciiTheme.SP404_MKII)
+            val haptics = json.optBoolean("hapticsEnabled", true)
+
+            val drumPads = deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
+            val sub808Pads = deserializePads("sub808", json.optJSONArray("sub808Pads"))
+            val fmPads = deserializePads("fm", json.optJSONArray("fmPads"))
+            val modalPads = deserializePads("modal", json.optJSONArray("modalPads"))
+            val chipPads = deserializePads("chip", json.optJSONArray("chipPads"))
+            val pdPads = deserializePads("pd", json.optJSONArray("pdPads"))
+            val hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads"))
+
+            RestoredAppSnapshot(
+                selectedDrumGenre = drumGenre,
+                selected808Genre = sub808Genre,
+                selectedFmGenre = fmGenre,
+                selectedModalGenre = modalGenre,
+                selectedChipGenre = chipGenre,
+                selectedPdGenre = pdGenre,
+                selectedHybridGenre = hybridGenre,
+                selectedScale = scale,
+                rootNote = rootNote,
+                drumSeedHex = drumSeedHex,
+                sub808SeedHex = sub808SeedHex,
+                fmSeedHex = fmSeedHex,
+                modalSeedHex = modalSeedHex,
+                chipSeedHex = chipSeedHex,
+                pdSeedHex = pdSeedHex,
+                hybridSeedHex = hybridSeedHex,
+                exportTarget = exportTarget,
+                busFxMode = busFxMode,
+                midiLiveTarget = midiLiveTarget,
+                tailLimitMode = tailLimitMode,
+                dynamicsMode = dynamicsMode,
+                masterColorMode = masterColorMode,
+                orientationMode = orientationMode,
+                targetProject = targetProject,
+                keepLocksOnGenreChange = keepLocks,
+                autoRollOnGenreChange = autoRoll,
+                asciiTheme = asciiTheme,
+                hapticsEnabled = haptics,
+                drumPads = drumPads,
+                sub808Pads = sub808Pads,
+                fmPads = fmPads,
+                modalPads = modalPads,
+                chipPads = chipPads,
+                pdPads = pdPads,
+                hybridPads = hybridPads
+            )
+        }.getOrNull()
+    }
+
+    private fun deserializePads(prefix: String, arr: JSONArray?): List<PadSlotUi> {
+        if (arr == null || arr.length() != 16) return emptyList()
+        val list = ArrayList<PadSlotUi>(16)
+        for (i in 0 until 16) {
+            val obj = arr.getJSONObject(i)
+            val idx = obj.optInt("index", i)
+            val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
+            val pcmFile = File(kitDir, fileName)
+            val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
+            lastSavedPcmFingerprints[fileName] = pcm.size to pcm.contentHashCode()
+            val pad = KitPad(
+                padIndex = idx,
+                name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
+                pcm = pcm,
+                muteGroup = obj.optInt("muteGroup", if (prefix == "sub808") 1 else 0)
+            )
+            list.add(PadSlotUi(index = idx, kitPad = pad, isLocked = obj.optBoolean("isLocked", false)))
+        }
+        return list
+    }
+
+    private inline fun <reified T : Enum<T>> enumOrDefault(raw: String, fallback: T): T =
+        runCatching { enumValueOf<T>(raw) }.getOrElse { fallback }
+}

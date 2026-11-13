@@ -1,0 +1,705 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.*
+import kotlin.random.Random
+
+enum class ChipWaveform(val label: String) {
+    PULSE_12_5("Pulse 12.5%"),
+    PULSE_25("Pulse 25%"),
+    PULSE_50("Square 50%"),
+    PULSE_75("Pulse 75%"),
+    TRIANGLE_4BIT("4-Bit Triangle"),
+    LFSR_15BIT("15-Bit LFSR Noise"),
+    LFSR_7BIT("7-Bit Metallic LFSR"),
+    HYBRID_TRI_LFSR("Triangle + LFSR"),
+    SID_RING_MOD("C64 SID Ring-Mod")
+}
+
+enum class ChipDrumGenre(
+    val label: String,
+    val shortLabel: String = label,
+    val tagline: String = ""
+) {
+    ANY("Any Chip Style (Wildcard)", "Any Chip", "Surprise cross-console 8-bit roll"),
+    ARCADE_ZAP("Arcade 80s Coin & Laser", "Arcade", "Retro coin/laser sweeps, pitched noise explosions & blips"),
+    SID_C64("C64 SID 6581 Drum", "C64 SID", "Resonant 6581 filter sweeps, hard pulse kicks & arp stabs"),
+    CHIP_PHONK("Chip Phonk 8-Bit", "Chip Phonk", "Lo-fi crushed 8-bit cowbells, distorted triangle kicks & hats"),
+    FOOTWORK_8BIT("Footwork 8-Bit Juke", "8-Bit Juke", "Tight staccato triangle subs, razor 7-bit claps & hats"),
+    GAMEBOY_DMG("Game Boy DMG-01", "Game Boy", "Punchy 25% pulse kicks, 7-bit metallic LFSR snares & hats"),
+    HYPER_CHIP("Hyperpop Bit-Crush", "Hyper Chip", "Extreme laser sweeps, high-speed arpeggio zaps & bright LFSR"),
+    NES_2A03("NES / Famicom 2A03", "NES 2A03", "4-bit stepped triangle kicks, 15-bit noise snares & fast arps"),
+    MEGA_DRIVE_PSG("Sega Master / SN76489", "SN76489", "Crisp SN76489 square drums, periodic LFSR rims & bass"),
+    YM2149_ATARI("YM2149 / Atari ST PSG", "YM2149", "Buzzy square envelopes, hardware noise & sync-style chiptune")
+}
+
+data class ChipDrumPatch(
+    val voice: DrumVoice,
+    val baseHz: Float,
+    val decayMs: Float,
+    val waveform: ChipWaveform = ChipWaveform.PULSE_25,
+    val pitchSweepSemi: Float = 0f,       // -24..+42 semitones stepped pitch drop/rise
+    val pitchDecayMs: Float = 24f,
+    val tickRateHz: Float = 60f,          // 0..240 Hz frame-stepped envelope/pitch clock (0 = continuous)
+    val arpSemitones: IntArray = intArrayOf(0), // Frame-stepped arpeggio offsets (e.g. [0, 7, 12])
+    val arpTickDiv: Int = 1,              // 1..4 tracker frame divider for arpeggio speed
+    val arpMode: Int = 0,                 // 0 = UP, 1 = DOWN, 2 = RANDOM
+    val nonLinearDac: Boolean = true,     // NES 2A03 resistor-ladder nonlinear DAC curve
+    val dutyCycleEnd: Float = -1f,        // Optional duty morph target (0.125..0.75, <0 = fixed)
+    val noiseMix: Float = 0f,             // 0..1 LFSR noise blend for HYBRID_TRI_LFSR / snares
+    val lfsrRateHz: Float = 14000f,       // LFSR shift clock frequency (300..48000 Hz)
+    val lfsr7Bit: Boolean = false,        // true = 7-bit metallic tonal LFSR, false = 15-bit white LFSR
+    val bitDepth: Int = 4,                // 3..8 bit DAC quantization (4 = authentic 16-step NES/DMG DAC)
+    val toneHz: Float = 14000f,
+    val resonance: Float = 1.0f,
+    val filterEnvSemi: Float = 0f,
+    val drive: Float = 0.12f,
+    val driveCharacter: DriveCharacter = DriveCharacter.CLEAN,
+    val attackMs: Float = 0.4f,
+    val transientPunch: Float = 0.15f,
+    val level: Float = 0.85f,
+    val seed: Int = 404
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ChipDrumPatch) return false
+        return voice == other.voice &&
+            baseHz == other.baseHz &&
+            decayMs == other.decayMs &&
+            waveform == other.waveform &&
+            pitchSweepSemi == other.pitchSweepSemi &&
+            pitchDecayMs == other.pitchDecayMs &&
+            tickRateHz == other.tickRateHz &&
+            arpSemitones.contentEquals(other.arpSemitones) &&
+            arpTickDiv == other.arpTickDiv &&
+            arpMode == other.arpMode &&
+            nonLinearDac == other.nonLinearDac &&
+            dutyCycleEnd == other.dutyCycleEnd &&
+            noiseMix == other.noiseMix &&
+            lfsrRateHz == other.lfsrRateHz &&
+            lfsr7Bit == other.lfsr7Bit &&
+            bitDepth == other.bitDepth &&
+            toneHz == other.toneHz &&
+            resonance == other.resonance &&
+            filterEnvSemi == other.filterEnvSemi &&
+            drive == other.drive &&
+            driveCharacter == other.driveCharacter &&
+            attackMs == other.attackMs &&
+            transientPunch == other.transientPunch &&
+            level == other.level &&
+            seed == other.seed
+    }
+
+    override fun hashCode(): Int {
+        var result = voice.hashCode()
+        result = 31 * result + baseHz.hashCode()
+        result = 31 * result + decayMs.hashCode()
+        result = 31 * result + waveform.hashCode()
+        result = 31 * result + pitchSweepSemi.hashCode()
+        result = 31 * result + pitchDecayMs.hashCode()
+        result = 31 * result + tickRateHz.hashCode()
+        result = 31 * result + arpSemitones.contentHashCode()
+        result = 31 * result + arpTickDiv
+        result = 31 * result + arpMode
+        result = 31 * result + nonLinearDac.hashCode()
+        result = 31 * result + dutyCycleEnd.hashCode()
+        result = 31 * result + noiseMix.hashCode()
+        result = 31 * result + lfsrRateHz.hashCode()
+        result = 31 * result + lfsr7Bit.hashCode()
+        result = 31 * result + bitDepth
+        result = 31 * result + toneHz.hashCode()
+        result = 31 * result + resonance.hashCode()
+        result = 31 * result + filterEnvSemi.hashCode()
+        result = 31 * result + drive.hashCode()
+        result = 31 * result + driveCharacter.hashCode()
+        result = 31 * result + attackMs.hashCode()
+        result = 31 * result + transientPunch.hashCode()
+        result = 31 * result + level.hashCode()
+        result = 31 * result + seed
+        return result
+    }
+}
+
+object ChipDrumSynth {
+    const val SAMPLE_RATE = 48000
+    private const val OVERSAMPLE = 2
+    private const val RENDER_RATE = SAMPLE_RATE * OVERSAMPLE
+
+    // Authentic 16-step NES 2A03 4-bit Triangle lookup table (0..15 -> -1.0..+1.0)
+    private val TRIANGLE_4BIT_TABLE = DoubleArray(32) { step ->
+        val lvl = if (step < 16) 15 - step else step - 16
+        (lvl / 7.5) - 1.0
+    }
+
+    // Precomputed semitone frequency ratios (-24..+36 semitones) to avoid per-tick pow() calls
+    private val SEMITONE_RATIOS = DoubleArray(61) { idx ->
+        2.0.pow((idx - 24) / 12.0)
+    }
+
+    private fun semitoneRatio(semi: Int): Double =
+        SEMITONE_RATIOS[(semi + 24).coerceIn(0, 60)]
+
+    private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
+        (if (isFinite()) this else fallback).coerceIn(min, max)
+
+    fun resolveGenre(genre: ChipDrumGenre, random: Random = Random.Default): ChipDrumGenre {
+        if (genre != ChipDrumGenre.ANY) return genre
+        val candidates = ChipDrumGenre.entries.filter { it != ChipDrumGenre.ANY }
+        return candidates[random.nextInt(candidates.size)]
+    }
+
+    /**
+     * PolyBLEP (Polynomial Band-Limited Edge Polynomial) correction for anti-aliased square/pulse waves.
+     */
+    private fun polyBlep(t: Double, dt: Double): Double {
+        if (t < dt) {
+            val x = t / dt
+            return x + x - x * x - 1.0
+        } else if (t > 1.0 - dt) {
+            val x = (t - 1.0) / dt
+            return x * x + x + x + 1.0
+        }
+        return 0.0
+    }
+
+    /**
+     * Renders an 8-bit chiptune PSG & LFSR noise patch at 96 kHz oversampled rate and decimates to 48 kHz.
+     * Fixes & Refinements:
+     * - Isolated 7-bit LFSR shift register (`lfsr7Reg and 0x7F`) prevents bit-7 contamination so Game Boy DMG
+     *   and YM2149 metallic noises lock into authentic 127-step tonal loops
+     * - Preserves PolyBLEP sub-sample edge anti-aliasing across N-bit DAC quantization (quantizes stepped
+     *   envelope & triangle/LFSR levels while keeping PolyBLEP pulse edges smooth)
+     * - Explicit subtraction (`fallPhase < 0.0`) avoids floating-point `% 1.0` rounding spikes on falling pulse edges
+     * - Precomputed `SEMITONE_RATIOS` table and console-specific drum/percussion voicings
+     */
+    fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        val random = Random(patch.seed)
+        val baseHz = patch.baseHz.bounded(140f, 28f, 12000f).toDouble()
+        val decaySec = patch.decayMs.bounded(160f, 20f, 1200f) / 1000.0
+        val sweepSemi = patch.pitchSweepSemi.bounded(0f, -24f, 42f).toDouble()
+        val pitchDecaySec = patch.pitchDecayMs.bounded(24f, 2f, 300f) / 1000.0
+        val tickRateHz = patch.tickRateHz.bounded(60f, 0f, 240f).toDouble()
+        val arpSteps = if (patch.arpSemitones.isNotEmpty()) patch.arpSemitones else intArrayOf(0)
+        val noiseMix = patch.noiseMix.bounded(0f, 0f, 1f).toDouble()
+        val lfsrRateHz = patch.lfsrRateHz.bounded(14000f, 300f, 48000f).toDouble()
+        val bitDepth = patch.bitDepth.coerceIn(3, 8)
+        val dacLevels = (1 shl (bitDepth - 1)).toDouble()
+
+        val dynamic = velocity.coerceIn(1, 127) / 127.0
+        val velGain = 0.30 + 0.70 * dynamic.pow(1.25)
+        val cutoff = patch.toneHz.bounded(14000f, 500f, 18000f) * (0.75 + 0.25 * dynamic)
+        val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
+        val attackSeconds = (patch.attackMs.bounded(0.4f, 0.1f, 30f) / 1000.0) *
+            (1.0 + (1.0 - dynamic) * 1.2)
+        val level = patch.level.bounded(0.85f, 0f, 1f)
+
+        val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.6 else 5.8
+        val length = ((decaySec * tailFactor + 0.025) * SAMPLE_RATE)
+            .toInt()
+            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 2)
+        val pcm = ShortArray(length)
+
+        val dt = 1.0 / RENDER_RATE
+        val decayStep = exp(-dt / decaySec.coerceAtLeast(1e-5))
+        val pitchStep = exp(-dt / pitchDecaySec.coerceAtLeast(1e-5))
+        var ampEnv = 1.0
+        var pitchEnv = 1.0
+        val pitchLn2Scale = (sweepSemi / 12.0) * ln(2.0)
+
+        // Frame-stepped PSG tick counter (e.g. 50/60 Hz NTSC/PAL or 120 Hz double-speed tracker)
+        val samplesPerTick = if (tickRateHz > 0.0) (RENDER_RATE / tickRateHz).toInt().coerceAtLeast(1) else 0
+        var tickCounter = 0
+        var arpTickCounter = 0
+        val safeArpDiv = patch.arpTickDiv.coerceIn(1, 4)
+        val orderedArpSteps = when (patch.arpMode) {
+            1 -> arpSteps.reversedArray()
+            2 -> arpSteps.copyOf().also { arr -> for (k in arr.lastIndex downTo 1) { val j = random.nextInt(k + 1); val tmp = arr[k]; arr[k] = arr[j]; arr[j] = tmp } }
+            else -> arpSteps
+        }
+        var arpIdx = 0
+        var steppedAmp = 1.0
+        var steppedPitchMult = 1.0
+
+        val startDuty = when (patch.waveform) {
+            ChipWaveform.PULSE_12_5 -> 0.125
+            ChipWaveform.PULSE_25 -> 0.25
+            ChipWaveform.PULSE_50 -> 0.50
+            ChipWaveform.PULSE_75 -> 0.75
+            else -> 0.25
+        }
+        val endDuty = if (patch.dutyCycleEnd in 0.05f..0.95f) patch.dutyCycleEnd.toDouble() else startDuty
+
+        var oscPhase = 0.0 // Normalized 0.0..1.0 phase accumulator
+        var ringPhase = 0.0
+        var steppedDuty = startDuty
+        val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -36f, 48f).toDouble()
+        val filterLn2Scale = (filterEnvSemi / 12.0) * ln(2.0)
+        var lastSvfCutoff = cutoff
+        var lfsr15Reg = (patch.seed and 0x7FFE) or 1
+        var lfsr7Reg = (patch.seed and 0x7E) or 1
+        var lfsrPhase = 0.0
+        val lfsrStep = (lfsrRateHz / RENDER_RATE).coerceIn(0.001, 1.0)
+        var lfsrOut = 1.0
+
+        val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / RENDER_RATE)
+        var filtered = 0.0
+        val resonantSvf = if (patch.resonance > 1.05f || patch.resonance < 0.95f || filterEnvSemi != 0.0) {
+            ResonantSvf(cutoff, patch.resonance.bounded(1.0f, 0.5f, 8.0f).toDouble(), RENDER_RATE)
+        } else null
+
+        val kickSubCrossover = if (patch.voice == DrumVoice.KICK && drive > 0.0) {
+            CleanSubCrossover(95.0, RENDER_RATE)
+        } else null
+
+        val dcCoefficient = exp(-2.0 * PI * 4.0 / RENDER_RATE)
+        var lastInput = 0.0
+        var lastDc = 0.0
+
+        val antiAliasIir1 = DrumSynth.LowPass(18500.0)
+        val antiAliasIir2 = DrumSynth.LowPass(18500.0)
+        val releaseSamples = SAMPLE_RATE * 0.005
+
+        // Seeded multi-burst clap timing for 8-bit burst claps
+        val isClap = patch.voice == DrumVoice.CLAP
+        val clapBurstStart = DoubleArray(4) { b ->
+            if (isClap && b > 0) (b * 0.011 + random.nextDouble(-0.0015, 0.0015)).coerceAtLeast(0.0) else b * 0.011
+        }
+        val clapBurstEnv = DoubleArray(4)
+        val clapBurstStep = exp(-dt / 0.0042)
+
+        for (i in 0 until length * OVERSAMPLE) {
+            if (i % 1024 == 0) checkCancelled()
+            val t = i * dt
+
+            // Update stepped PSG frame registers (pitch sweep, arpeggio table, stepped volume)
+            if (samplesPerTick > 0) {
+                if (tickCounter == 0) {
+                    val arpSemi = orderedArpSteps[arpIdx % orderedArpSteps.size]
+                    val arpMult = semitoneRatio(arpSemi)
+                    val sweepMult = if (sweepSemi != 0.0) exp(pitchLn2Scale * pitchEnv) else 1.0
+                    steppedPitchMult = sweepMult * arpMult
+                    // Quantize envelope into discrete N-bit DAC steps
+                    steppedAmp = (ampEnv * dacLevels).roundToInt().coerceIn(0, dacLevels.toInt()) / dacLevels
+                    steppedDuty = startDuty + (endDuty - startDuty) * (1.0 - ampEnv)
+                    if (resonantSvf != null && filterEnvSemi != 0.0) {
+                        val targetCut = (cutoff * exp(filterLn2Scale * ampEnv)).coerceIn(180.0, 17500.0)
+                        if (abs(targetCut - lastSvfCutoff) > 4.0) {
+                            resonantSvf.setCutoff(targetCut)
+                            lastSvfCutoff = targetCut
+                        }
+                    }
+                    arpTickCounter++
+                    if (arpTickCounter >= safeArpDiv) {
+                        arpTickCounter = 0
+                        arpIdx++
+                    }
+                }
+                tickCounter++
+                if (tickCounter >= samplesPerTick) tickCounter = 0
+            } else {
+                val arpMult = semitoneRatio(arpSteps[0])
+                val sweepMult = if (sweepSemi != 0.0) exp(pitchLn2Scale * pitchEnv) else 1.0
+                steppedPitchMult = sweepMult * arpMult
+                steppedAmp = ampEnv
+                steppedDuty = startDuty + (endDuty - startDuty) * (1.0 - ampEnv)
+            }
+
+            val instHz = (baseHz * steppedPitchMult).coerceIn(24.0, 20000.0)
+            val phaseInc = instHz / RENDER_RATE
+            oscPhase += phaseInc
+            if (oscPhase >= 1.0) oscPhase -= floor(oscPhase)
+            ringPhase += phaseInc * 1.4142
+            if (ringPhase >= 1.0) ringPhase -= floor(ringPhase)
+
+            // Clock-divided LFSR noise shift register (isolated 7-bit metallic or 15-bit white)
+            lfsrPhase += lfsrStep
+            if (lfsrPhase >= 1.0) {
+                lfsrPhase -= 1.0
+                if (patch.lfsr7Bit) {
+                    val b0 = lfsr7Reg and 1
+                    val b6 = (lfsr7Reg shr 6) and 1
+                    lfsr7Reg = ((lfsr7Reg shr 1) or ((b0 xor b6) shl 6)) and 0x7F
+                    lfsrOut = if ((lfsr7Reg and 1) == 0) 1.0 else -1.0
+                } else {
+                    val b0 = lfsr15Reg and 1
+                    val b1 = (lfsr15Reg shr 1) and 1
+                    lfsr15Reg = ((lfsr15Reg shr 1) or ((b0 xor b1) shl 14)) and 0x7FFF
+                    lfsrOut = if ((lfsr15Reg and 1) == 0) 1.0 else -1.0
+                }
+            }
+
+            val activeEnv = if (isClap) {
+                var bursts = 0.0
+                for (b in 0..3) {
+                    if (t >= clapBurstStart[b]) {
+                        if (clapBurstEnv[b] == 0.0) clapBurstEnv[b] = 1.0
+                        bursts += clapBurstEnv[b] * 0.72
+                        clapBurstEnv[b] *= clapBurstStep
+                    }
+                }
+                minOf(bursts + if (t >= clapBurstStart[3]) 0.45 * steppedAmp else 0.0, 1.15)
+            } else {
+                steppedAmp
+            }
+
+            val curDuty = steppedDuty
+            // Quantize non-BLEP stepped waveforms to N-bit DAC while keeping PolyBLEP pulse edges anti-aliased
+            val chipSignal = when (patch.waveform) {
+                ChipWaveform.PULSE_12_5, ChipWaveform.PULSE_25, ChipWaveform.PULSE_50, ChipWaveform.PULSE_75 -> {
+                    val naive = if (oscPhase < curDuty) 1.0 else -1.0
+                    var fallPhase = oscPhase - curDuty
+                    if (fallPhase < 0.0) fallPhase += 1.0
+                    val blep = polyBlep(oscPhase, phaseInc) - polyBlep(fallPhase, phaseInc)
+                    val pulse = (naive + blep) * activeEnv
+                    if (noiseMix > 0.0) {
+                        val qNoise = ((lfsrOut * activeEnv * dacLevels).roundToInt() / dacLevels)
+                        pulse * (1.0 - noiseMix * 0.5) + qNoise * noiseMix
+                    } else {
+                        pulse
+                    }
+                }
+                ChipWaveform.TRIANGLE_4BIT -> {
+                    val triIdx = (oscPhase * 32.0).toInt().coerceIn(0, 31)
+                    val tri = TRIANGLE_4BIT_TABLE[triIdx]
+                    ((tri * activeEnv * dacLevels).roundToInt() / dacLevels)
+                }
+                ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> {
+                    ((lfsrOut * activeEnv * dacLevels).roundToInt() / dacLevels)
+                }
+                ChipWaveform.HYBRID_TRI_LFSR -> {
+                    val triIdx = (oscPhase * 32.0).toInt().coerceIn(0, 31)
+                    val tri = TRIANGLE_4BIT_TABLE[triIdx]
+                    val mixed = tri * (1.0 - noiseMix * 0.55) + lfsrOut * noiseMix
+                    ((mixed * activeEnv * dacLevels).roundToInt() / dacLevels)
+                }
+                ChipWaveform.SID_RING_MOD -> {
+                    val triIdx = (oscPhase * 32.0).toInt().coerceIn(0, 31)
+                    val carrierTri = TRIANGLE_4BIT_TABLE[triIdx]
+                    val ringMod = if (ringPhase < 0.5) 1.0 else -1.0
+                    val ringOut = carrierTri * ringMod
+                    ((ringOut * activeEnv * dacLevels).roundToInt() / dacLevels)
+                }
+            }.coerceIn(-1.25, 1.25)
+
+            val filterOutput = if (resonantSvf != null) {
+                resonantSvf.process(chipSignal)
+            } else {
+                filtered += lpAlpha * (chipSignal - filtered)
+                filtered
+            }
+
+            val driven = if (kickSubCrossover != null) {
+                val (cleanSub, upperBody) = kickSubCrossover.process(filterOutput)
+                cleanSub + SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter)
+            } else {
+                SynthAudioCommon.saturate(filterOutput, drive, patch.driveCharacter)
+            }
+
+            val dc = driven - lastInput + dcCoefficient * lastDc
+            lastInput = driven
+            lastDc = dc
+
+            val filteredAa = antiAliasIir2.process(antiAliasIir1.process(dc))
+            if (i % OVERSAMPLE == OVERSAMPLE - 1) {
+                val frame = i / OVERSAMPLE
+                val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
+                val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+                val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
+                val rawSample = filteredAa.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
+                val limited = SynthAudioCommon.softLimit(rawSample)
+                pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
+
+            ampEnv *= decayStep
+            pitchEnv *= pitchStep
+        }
+
+        pcm[0] = 0
+        pcm[pcm.lastIndex] = 0
+        return pcm
+    }
+
+    /**
+     * Generates a console-calibrated 16-pad 8-bit Chiptune PSG & LFSR kit quantized to [rootNote] and [scale].
+     */
+    fun generateRandomChipKit(
+        genre: ChipDrumGenre = ChipDrumGenre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        val targetGenre = resolveGenre(genre, random)
+        val scaleNotes = Sub808Synth.padNotes(rootNote, scale)
+        val pads = ArrayList<KitPad>(16)
+
+        val tickRate = when (targetGenre) {
+            ChipDrumGenre.HYPER_CHIP, ChipDrumGenre.FOOTWORK_8BIT -> 120f
+            else -> 60f
+        }
+        val useSidResonance = targetGenre in setOf(ChipDrumGenre.SID_C64, ChipDrumGenre.HYPER_CHIP)
+        val driveChar = when (targetGenre) {
+            ChipDrumGenre.CHIP_PHONK, ChipDrumGenre.HYPER_CHIP -> DriveCharacter.WAVEFOLD
+            ChipDrumGenre.SID_C64 -> DriveCharacter.TUBE_ASYMMETRIC
+            else -> DriveCharacter.TAPE_WARMTH
+        }
+
+        fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFF).toInt()
+
+        // Pad 01: 4-Bit Triangle / Square Sub Kick
+        val kick1 = ChipDrumPatch(
+            voice = DrumVoice.KICK,
+            baseHz = random.nextDouble(48.0, 62.0).toFloat(),
+            decayMs = if (targetGenre == ChipDrumGenre.FOOTWORK_8BIT) 125f else random.nextDouble(145.0, 260.0).toFloat(),
+            waveform = if (targetGenre == ChipDrumGenre.YM2149_ATARI) ChipWaveform.PULSE_50 else ChipWaveform.TRIANGLE_4BIT,
+            pitchSweepSemi = random.nextDouble(18.0, 28.0).toFloat(),
+            pitchDecayMs = random.nextDouble(18.0, 32.0).toFloat(),
+            tickRateHz = if (targetGenre == ChipDrumGenre.NES_2A03) 60f else 120f,
+            bitDepth = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 3 else 4,
+            toneHz = 6500f,
+            resonance = if (useSidResonance) 2.2f else 1.0f,
+            drive = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 0.48f else 0.16f,
+            driveCharacter = driveChar,
+            transientPunch = 0.25f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(0, "Tri 4Bit Kick", if (0 in activePadIndices) render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = kick1))
+
+        // Pad 02: Pulse-Sweep Laser Kick
+        val kick2 = ChipDrumPatch(
+            voice = DrumVoice.KICK,
+            baseHz = random.nextDouble(56.0, 76.0).toFloat(),
+            decayMs = random.nextDouble(110.0, 195.0).toFloat(),
+            waveform = if (targetGenre == ChipDrumGenre.MEGA_DRIVE_PSG) ChipWaveform.PULSE_50 else if (random.nextBoolean()) ChipWaveform.PULSE_25 else ChipWaveform.PULSE_12_5,
+            dutyCycleEnd = 0.50f,
+            pitchSweepSemi = if (targetGenre in setOf(ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.HYPER_CHIP)) 36f else 26f,
+            pitchDecayMs = random.nextDouble(14.0, 26.0).toFloat(),
+            tickRateHz = tickRate,
+            bitDepth = 4,
+            toneHz = 8500f,
+            resonance = if (useSidResonance) 2.6f else 1.0f,
+            drive = 0.24f,
+            driveCharacter = driveChar,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(1, "Pulse Sweep Kk", if (1 in activePadIndices) render(kick2, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = kick2))
+
+        // Pad 03: LFSR Noise + Pulse Snare
+        val snare = ChipDrumPatch(
+            voice = DrumVoice.SNARE,
+            baseHz = random.nextDouble(175.0, 240.0).toFloat(),
+            decayMs = random.nextDouble(110.0, 185.0).toFloat(),
+            waveform = ChipWaveform.HYBRID_TRI_LFSR,
+            pitchSweepSemi = 12f,
+            pitchDecayMs = 14f,
+            tickRateHz = tickRate,
+            noiseMix = random.nextDouble(0.55, 0.80).toFloat(),
+            lfsrRateHz = when (targetGenre) {
+                ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.MEGA_DRIVE_PSG -> 11500f
+                else -> 16500f
+            },
+            lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
+            bitDepth = 4,
+            toneHz = 12500f,
+            resonance = if (useSidResonance) 2.0f else 1.0f,
+            drive = 0.22f,
+            driveCharacter = driveChar,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(2, "LFSR Snare", if (2 in activePadIndices) render(snare, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = snare))
+
+        // Pad 04: 8-Bit Burst Clap
+        val clap = ChipDrumPatch(
+            voice = DrumVoice.CLAP,
+            baseHz = 320f,
+            decayMs = random.nextDouble(120.0, 195.0).toFloat(),
+            waveform = if (targetGenre == ChipDrumGenre.FOOTWORK_8BIT) ChipWaveform.LFSR_7BIT else ChipWaveform.LFSR_15BIT,
+            tickRateHz = tickRate,
+            lfsrRateHz = random.nextDouble(12000.0, 22000.0).toFloat(),
+            lfsr7Bit = (targetGenre == ChipDrumGenre.FOOTWORK_8BIT),
+            bitDepth = 4,
+            toneHz = 11500f,
+            resonance = if (useSidResonance) 2.4f else 1.1f,
+            drive = 0.18f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(3, "8Bit Clap", if (3 in activePadIndices) render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = clap))
+
+        // Pad 05: Clocked LFSR Closed Hat (Mute Group 1)
+        val hatClosed = ChipDrumPatch(
+            voice = DrumVoice.CLOSED_HAT,
+            baseHz = 440f,
+            decayMs = random.nextDouble(22.0, 44.0).toFloat(),
+            waveform = if (targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI)) ChipWaveform.LFSR_7BIT else ChipWaveform.LFSR_15BIT,
+            tickRateHz = tickRate,
+            lfsrRateHz = random.nextDouble(24000.0, 44000.0).toFloat(),
+            lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
+            bitDepth = 4,
+            toneHz = 16000f,
+            drive = 0.10f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(4, "LFSR Cl Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, chipPatch = hatClosed))
+
+        // Pad 06: Clocked LFSR Pedal Hat (Mute Group 1)
+        val hatPedal = hatClosed.copy(
+            decayMs = random.nextDouble(60.0, 110.0).toFloat(),
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(5, "LFSR Pd Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, chipPatch = hatPedal))
+
+        // Pad 07: Clocked LFSR Open Hat (Mute Group 1)
+        val hatOpen = hatClosed.copy(
+            voice = DrumVoice.OPEN_HAT,
+            decayMs = random.nextDouble(200.0, 360.0).toFloat(),
+            lfsrRateHz = 32000f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(6, "LFSR Op Hat", if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, chipPatch = hatOpen))
+
+        // Pad 08: Periodic 7-Bit Metallic Rim / Blip
+        val rim = ChipDrumPatch(
+            voice = DrumVoice.RIMSHOT,
+            baseHz = random.nextDouble(420.0, 680.0).toFloat(),
+            decayMs = random.nextDouble(38.0, 75.0).toFloat(),
+            waveform = ChipWaveform.LFSR_7BIT,
+            lfsrRateHz = if (targetGenre == ChipDrumGenre.MEGA_DRIVE_PSG) 3600f else random.nextDouble(4800.0, 9600.0).toFloat(),
+            lfsr7Bit = true,
+            tickRateHz = tickRate,
+            bitDepth = 4,
+            toneHz = 12000f,
+            drive = 0.16f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(7, "7Bit Rim Blip", if (7 in activePadIndices) render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = rim))
+
+        // Pad 09: Duty-Cycle Low Tom
+        val tomLow = ChipDrumPatch(
+            voice = DrumVoice.TOM,
+            baseHz = random.nextDouble(78.0, 112.0).toFloat(),
+            decayMs = random.nextDouble(160.0, 270.0).toFloat(),
+            waveform = ChipWaveform.PULSE_50,
+            dutyCycleEnd = 0.25f,
+            pitchSweepSemi = 14f,
+            pitchDecayMs = 28f,
+            tickRateHz = tickRate,
+            bitDepth = 4,
+            toneHz = 4800f,
+            drive = 0.15f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(8, "PSG Low Tom", if (8 in activePadIndices) render(tomLow, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = tomLow))
+
+        // Pad 10: Duty-Cycle High Tom
+        val tomHigh = tomLow.copy(
+            baseHz = (tomLow.baseHz * 1.55f).coerceIn(110f, 240f),
+            decayMs = (tomLow.decayMs * 0.78f).coerceIn(85f, 220f),
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(9, "PSG High Tom", if (9 in activePadIndices) render(tomHigh, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = tomHigh))
+
+        // Pad 11: Bit-Arp Zap Percussion
+        val zap = ChipDrumPatch(
+            voice = DrumVoice.PERC,
+            baseHz = random.nextDouble(340.0, 580.0).toFloat(),
+            decayMs = random.nextDouble(95.0, 175.0).toFloat(),
+            waveform = ChipWaveform.PULSE_12_5,
+            dutyCycleEnd = 0.75f,
+            pitchSweepSemi = if (targetGenre == ChipDrumGenre.ARCADE_ZAP || random.nextBoolean()) 28f else -16f,
+            pitchDecayMs = 35f,
+            tickRateHz = 120f,
+            arpSemitones = intArrayOf(0, 12, 7, 19),
+            bitDepth = 4,
+            toneHz = 13500f,
+            resonance = if (useSidResonance) 3.0f else 1.2f,
+            drive = 0.20f,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(10, "Bit Arp Zap", if (10 in activePadIndices) render(zap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = zap))
+
+        // Pad 12: Retro Cowbell / 8-Bit Noise Crash
+        val cowbell = if (targetGenre == ChipDrumGenre.CHIP_PHONK) {
+            ChipDrumPatch(
+                voice = DrumVoice.COWBELL,
+                baseHz = 540f,
+                decayMs = 150f,
+                waveform = ChipWaveform.PULSE_50,
+                arpSemitones = intArrayOf(0, 7),
+                tickRateHz = 120f,
+                bitDepth = 4,
+                toneHz = 9500f,
+                drive = 0.42f,
+                driveCharacter = DriveCharacter.WAVEFOLD,
+                seed = nextSeed()
+            ).validated()
+        } else {
+            ChipDrumPatch(
+                voice = DrumVoice.CYMBAL,
+                baseHz = 620f,
+                decayMs = 340f,
+                waveform = ChipWaveform.LFSR_15BIT,
+                lfsrRateHz = 28000f,
+                tickRateHz = tickRate,
+                bitDepth = 4,
+                toneHz = 15500f,
+                drive = 0.14f,
+                seed = nextSeed()
+            ).validated()
+        }
+        val pad12Name = if (targetGenre == ChipDrumGenre.CHIP_PHONK) "8Bit Cowbell" else "LFSR Crash"
+        pads.add(KitPad(11, pad12Name, if (11 in activePadIndices) render(cowbell, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = cowbell))
+
+        // Pads 13..16: 4 Pitched 4-Bit Triangle / Pulse Arp Stabs quantized to Root Key & Scale
+        val arpPattern = when (targetGenre) {
+            ChipDrumGenre.SID_C64, ChipDrumGenre.HYPER_CHIP -> intArrayOf(0, 12, 7, 12)
+            ChipDrumGenre.NES_2A03, ChipDrumGenre.GAMEBOY_DMG -> intArrayOf(0, 7, 12)
+            ChipDrumGenre.CHIP_PHONK -> intArrayOf(0, 0, 7)
+            else -> intArrayOf(0, 12)
+        }
+        val baseMelodicChip = ChipDrumPatch(
+            voice = DrumVoice.PERC,
+            baseHz = 261.63f,
+            decayMs = random.nextDouble(220.0, 420.0).toFloat(),
+            waveform = when (targetGenre) {
+                ChipDrumGenre.SID_C64 -> ChipWaveform.SID_RING_MOD
+                ChipDrumGenre.NES_2A03 -> ChipWaveform.TRIANGLE_4BIT
+                else -> ChipWaveform.PULSE_25
+            },
+            dutyCycleEnd = 0.50f,
+            tickRateHz = tickRate,
+            arpSemitones = arpPattern,
+            bitDepth = 4,
+            toneHz = 11000f,
+            resonance = if (useSidResonance) 3.4f else 1.1f,
+            filterEnvSemi = if (useSidResonance) 24f else 0f,
+            drive = 0.18f,
+            driveCharacter = driveChar,
+            seed = nextSeed()
+        )
+
+        val melodicPrefix = when (targetGenre) {
+            ChipDrumGenre.SID_C64 -> "SID"
+            ChipDrumGenre.NES_2A03 -> "NES"
+            ChipDrumGenre.GAMEBOY_DMG -> "DMG"
+            ChipDrumGenre.YM2149_ATARI -> "YM"
+            ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7"
+            else -> "CHP"
+        }
+
+        // Scale indices: Octave Root (7), Octave 3rd (9), Octave 5th (11), 2-Octave Root (14)
+        listOf(7, 9, 11, 14).forEachIndexed { idx, scaleIdx ->
+            checkCancelled()
+            val note = scaleNotes.getOrElse(scaleIdx) {
+                (rootNote + 12 + idx * 3).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+            }
+            val hz = Sub808Synth.noteToHz(note).toFloat()
+            val pNote = baseMelodicChip.copy(baseHz = hz, seed = nextSeed()).validated()
+            val label = "$melodicPrefix ${Sub808Synth.noteName(note)}"
+            pads.add(KitPad(12 + idx, label, if (12 + idx in activePadIndices) render(pNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = pNote))
+        }
+
+        return pads.map { pad ->
+            if (pad.pcm.isEmpty()) pad else pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
+        }
+    }
+}

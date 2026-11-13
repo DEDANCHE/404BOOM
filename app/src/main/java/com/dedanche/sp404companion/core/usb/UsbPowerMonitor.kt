@@ -1,0 +1,86 @@
+package com.dedanche.sp404companion.core.usb
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
+import android.os.BatteryManager
+import android.os.Build
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class UsbPowerMonitor(private val context: Context) {
+
+    private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+
+    private val _isSp404Connected = MutableStateFlow(false)
+    val isSp404Connected: StateFlow<Boolean> = _isSp404Connected.asStateFlow()
+
+    private val _isPowerDrainWarningActive = MutableStateFlow(false)
+    val isPowerDrainWarningActive: StateFlow<Boolean> = _isPowerDrainWarningActive.asStateFlow()
+
+    private var warningDismissedForConnection = false
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                UsbManager.ACTION_USB_DEVICE_ATTACHED,
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> checkConnectedDevices()
+                Intent.ACTION_BATTERY_CHANGED -> evaluatePowerState()
+            }
+        }
+    }
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        checkConnectedDevices()
+    }
+
+    fun checkConnectedDevices() {
+        val devices = usbManager?.deviceList ?: emptyMap()
+        val foundSp404 = devices.values.any { device ->
+            device.vendorId == Sp404UsbProtocol.VENDOR_ID &&
+                (device.productId == Sp404UsbProtocol.PRODUCT_ID ||
+                    device.productName?.contains("SP-404", ignoreCase = true) == true)
+        }
+        val wasConnected = _isSp404Connected.value
+        _isSp404Connected.value = foundSp404
+        if (!foundSp404 || (!wasConnected && foundSp404)) {
+            warningDismissedForConnection = false
+        }
+        evaluatePowerState()
+    }
+
+    private fun evaluatePowerState() {
+        if (!_isSp404Connected.value) {
+            _isPowerDrainWarningActive.value = false
+            return
+        }
+        val batteryStatusIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status = batteryStatusIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val isDischarging = status == BatteryManager.BATTERY_STATUS_DISCHARGING ||
+            status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
+
+        _isPowerDrainWarningActive.value = isDischarging && !warningDismissedForConnection
+    }
+
+    fun dismissWarning() {
+        warningDismissedForConnection = true
+        _isPowerDrainWarningActive.value = false
+    }
+
+    fun cleanup() {
+        runCatching { context.unregisterReceiver(receiver) }
+    }
+}
