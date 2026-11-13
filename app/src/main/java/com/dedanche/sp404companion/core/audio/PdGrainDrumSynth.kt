@@ -197,7 +197,8 @@ object PdGrainDrumSynth {
                 PdCurve.RESONANT_SAW -> {
                     val cycles = 1.0 + dIndex * (maxHarm - 1.0)
                     val window = 1.0 - masterPhase
-                    -cos(TWO_PI * masterPhase * cycles) * window
+                    // Zero-endpoint sine burst inside sawtooth decay window prevents cycle-wrap step aliasing
+                    sin(TWO_PI * masterPhase * cycles) * window
                 }
                 PdCurve.DOUBLE_SINE -> {
                     val knee = (0.5 - dIndex * 0.42).coerceIn(0.06, 0.5)
@@ -290,7 +291,7 @@ object PdGrainDrumSynth {
                     grainEnv
                 }
                 val filteredGrain = grainBpf?.processBandPass(gSum * grainPoolNorm) ?: (gSum * grainPoolNorm)
-                filteredGrain * burstEnv * 1.1
+                filteredGrain * burstEnv * 1.15
             } else 0.0
 
             val mixed = pdOut * (1.0 - grainMix * 0.5) + grainOut * grainMix

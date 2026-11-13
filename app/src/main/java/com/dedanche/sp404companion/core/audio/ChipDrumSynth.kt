@@ -249,6 +249,7 @@ object ChipDrumSynth {
         val kickSubCrossover = if (patch.voice == DrumVoice.KICK && drive > 0.0) {
             CleanSubCrossover(95.0, RENDER_RATE)
         } else null
+        val wavefoldAdaa = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
 
         val dcCoefficient = exp(-2.0 * PI * 4.0 / RENDER_RATE)
         var lastInput = 0.0
@@ -296,7 +297,7 @@ object ChipDrumSynth {
                 tickCounter++
                 if (tickCounter >= samplesPerTick) tickCounter = 0
             } else {
-                val arpMult = semitoneRatio(arpSteps[0])
+                val arpMult = semitoneRatio(orderedArpSteps[0])
                 val sweepMult = if (sweepSemi != 0.0) exp(pitchLn2Scale * pitchEnv) else 1.0
                 steppedPitchMult = sweepMult * arpMult
                 steppedAmp = ampEnv
@@ -374,24 +375,37 @@ object ChipDrumSynth {
                 ChipWaveform.SID_RING_MOD -> {
                     val triIdx = (oscPhase * 32.0).toInt().coerceIn(0, 31)
                     val carrierTri = TRIANGLE_4BIT_TABLE[triIdx]
-                    val ringMod = if (ringPhase < 0.5) 1.0 else -1.0
+                    val naiveRing = if (ringPhase < 0.5) 1.0 else -1.0
+                    var ringFall = ringPhase - 0.5
+                    if (ringFall < 0.0) ringFall += 1.0
+                    val ringInc = phaseInc * 1.4142
+                    val ringMod = naiveRing + polyBlep(ringPhase, ringInc) - polyBlep(ringFall, ringInc)
                     val ringOut = carrierTri * ringMod
                     ((ringOut * activeEnv * dacLevels).roundToInt() / dacLevels)
                 }
             }.coerceIn(-1.25, 1.25)
 
-            val filterOutput = if (resonantSvf != null) {
-                resonantSvf.process(chipSignal)
+            // Authentic NES 2A03 resistor-ladder DAC nonlinearity when nonLinearDac is enabled
+            val dacShaped = if (patch.nonLinearDac) {
+                val a = abs(chipSignal)
+                val curved = (a / (1.0 + 0.35 * a)) * 1.35
+                if (chipSignal >= 0.0) curved else -curved
             } else {
-                filtered += lpAlpha * (chipSignal - filtered)
+                chipSignal
+            }
+
+            val filterOutput = if (resonantSvf != null) {
+                resonantSvf.process(dacShaped)
+            } else {
+                filtered += lpAlpha * (dacShaped - filtered)
                 filtered
             }
 
             val driven = if (kickSubCrossover != null) {
                 val (cleanSub, upperBody) = kickSubCrossover.process(filterOutput)
-                cleanSub + SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter)
+                cleanSub + (wavefoldAdaa?.process(upperBody, drive) ?: SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter))
             } else {
-                SynthAudioCommon.saturate(filterOutput, drive, patch.driveCharacter)
+                wavefoldAdaa?.process(filterOutput, drive) ?: SynthAudioCommon.saturate(filterOutput, drive, patch.driveCharacter)
             }
 
             val dc = driven - lastInput + dcCoefficient * lastDc

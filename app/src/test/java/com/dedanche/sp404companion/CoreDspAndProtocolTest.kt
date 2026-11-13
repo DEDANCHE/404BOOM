@@ -6,9 +6,13 @@ import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumPatch
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.ChipWaveform
+import com.dedanche.sp404companion.core.audio.DriveCharacter
+import com.dedanche.sp404companion.core.audio.DrumPatch
 import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.audio.DrumVoice
+import com.dedanche.sp404companion.core.audio.FmAlgorithm
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
+import com.dedanche.sp404companion.core.audio.FmDrumPatch
 import com.dedanche.sp404companion.core.audio.FmDrumSynth
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.HybridKitGenerator
@@ -24,9 +28,12 @@ import com.dedanche.sp404companion.core.audio.ModalDrumPatch
 import com.dedanche.sp404companion.core.audio.ModalDrumSynth
 import com.dedanche.sp404companion.core.audio.ModalExciter
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.PdCurve
+import com.dedanche.sp404companion.core.audio.PdGrainDrumPatch
 import com.dedanche.sp404companion.core.audio.PdGrainDrumSynth
 import com.dedanche.sp404companion.core.audio.PdGrainGenre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
+import com.dedanche.sp404companion.core.audio.Sub808Patch
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.validated
@@ -233,5 +240,134 @@ class CoreDspAndProtocolTest {
         } finally {
             tmpDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun clapAndResonantSawAndBpfPatchesRenderCleanly() {
+        val clapPcm = DrumSynth.render(DrumPatch.default(DrumVoice.CLAP).validated())
+        assertTrue(clapPcm.isNotEmpty())
+        assertTrue(clapPcm.any { it != 0.toShort() })
+
+        val pdPatch = PdGrainDrumPatch(
+            voice = DrumVoice.KICK,
+            carrierHz = 65f,
+            decayMs = 200f,
+            pdCurve = PdCurve.RESONANT_SAW,
+            pdAmount = 0.8f
+        ).validated()
+        val pdPcm = PdGrainDrumSynth.render(pdPatch)
+        assertTrue(pdPcm.isNotEmpty())
+        assertTrue(pdPcm.any { it != 0.toShort() })
+    }
+
+    @Test
+    fun sub808FmChipAndModalDspFixesRenderCleanly() {
+        val subPcm = Sub808Synth.render(
+            Sub808Patch(
+                rootNote = 36,
+                punchSemi = 0f,
+                filterEnvSemi = 24f,
+                glideMs = 90f,
+                glideFromNote = 48,
+                attackMs = 0.8f,
+                subHarmonicShape = 0.4f
+            ).validated()
+        )
+        assertTrue(subPcm.isNotEmpty())
+        assertTrue(subPcm.any { it != 0.toShort() })
+
+        val fmPcm = FmDrumSynth.render(
+            FmDrumPatch(
+                voice = DrumVoice.PERC,
+                carrierHz = 220f,
+                decayMs = 200f,
+                algorithm = FmAlgorithm.RING_MOD_12_3,
+                mod1Ratio = 1.414f,
+                mod2Ratio = 3.5f
+            ).validated()
+        )
+        assertTrue(fmPcm.isNotEmpty())
+        assertTrue(fmPcm.any { it != 0.toShort() })
+
+        val chipLinear = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.COWBELL,
+                baseHz = 440f,
+                decayMs = 150f,
+                waveform = ChipWaveform.SID_RING_MOD,
+                tickRateHz = 0f,
+                arpSemitones = intArrayOf(0, 7),
+                arpMode = 1,
+                nonLinearDac = false,
+                drive = 0.45f,
+                driveCharacter = DriveCharacter.WAVEFOLD
+            ).validated()
+        )
+        val chipNonLinear = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.COWBELL,
+                baseHz = 440f,
+                decayMs = 150f,
+                waveform = ChipWaveform.SID_RING_MOD,
+                tickRateHz = 0f,
+                arpSemitones = intArrayOf(0, 7),
+                arpMode = 1,
+                nonLinearDac = true,
+                drive = 0.45f,
+                driveCharacter = DriveCharacter.WAVEFOLD
+            ).validated()
+        )
+        assertTrue(chipLinear.isNotEmpty())
+        assertTrue(chipNonLinear.isNotEmpty())
+        assertFalse(chipLinear.contentEquals(chipNonLinear))
+
+        val modalPcm = ModalDrumSynth.render(
+            ModalDrumPatch(
+                voice = DrumVoice.KICK,
+                fundamentalHz = 55f,
+                decayMs = 240f,
+                pitchBendSemi = 12f,
+                waveguideMix = 0.5f,
+                waveguideFeedback = 0.985f,
+                drive = 0.4f,
+                driveCharacter = DriveCharacter.WAVEFOLD
+            ).validated()
+        )
+        assertTrue(modalPcm.isNotEmpty())
+        assertTrue(modalPcm.any { it != 0.toShort() })
+    }
+
+    @Test
+    fun patchValidationRejectsNaNAndClampsChipFilterEnv() {
+        var subRejected = false
+        try {
+            Sub808Patch(rootNote = 36, subHarmonicShape = Float.NaN).validated()
+        } catch (_: IllegalArgumentException) {
+            subRejected = true
+        }
+        assertTrue(subRejected)
+
+        var chipRejected = false
+        try {
+            ChipDrumPatch(
+                voice = DrumVoice.KICK,
+                baseHz = 110f,
+                decayMs = 120f,
+                dutyCycleEnd = Float.NaN
+            ).validated()
+        } catch (_: IllegalArgumentException) {
+            chipRejected = true
+        }
+        assertTrue(chipRejected)
+
+        val clamped = ChipDrumPatch(
+            voice = DrumVoice.KICK,
+            baseHz = 110f,
+            decayMs = 120f,
+            filterEnvSemi = 96f,
+            dutyCycleEnd = 0.99f
+        ).validated()
+        assertEquals(48f, clamped.filterEnvSemi, 1e-4f)
+        assertEquals(0.95f, clamped.dutyCycleEnd, 1e-4f)
     }
 }

@@ -203,15 +203,17 @@ object FmDrumSynth {
         val clapBurstEnv = DoubleArray(4)
         val clapBurstStep = exp(-dt / 0.0042)
 
-        // Nyquist-aware index guard prevents FM sidebands above 28 kHz from folding back
-        fun fmIndexGuard(modFreqHz: Double): Double =
-            ((28000.0 - modFreqHz) / 14000.0).coerceIn(0.0, 1.0)
+        // Carson bandwidth-aware Nyquist guard prevents FM Bessel sidebands above 42 kHz from folding back
+        fun fmIndexGuard(carrierFreqHz: Double, modFreqHz: Double, rawIndex: Double): Double {
+            val estUpperSideband = carrierFreqHz + modFreqHz * (1.0 + rawIndex * 0.65)
+            return ((42000.0 - estUpperSideband) / 14000.0).coerceIn(0.0, 1.0)
+        }
 
         var instHz = carrierHz
         var dPhase1Base = TWO_PI * instHz / RENDER_RATE
-        var nyquistMod1 = effMod1Idx * fmIndexGuard(instHz * mod1Ratio)
-        var nyquistMod2 = effMod2Idx * fmIndexGuard(instHz * mod2Ratio)
-        var nyquistFb = feedback * fmIndexGuard(instHz * mod2Ratio * 1.5)
+        var nyquistMod1 = effMod1Idx * fmIndexGuard(instHz, instHz * mod1Ratio, effMod1Idx)
+        var nyquistMod2 = effMod2Idx * fmIndexGuard(instHz, instHz * mod2Ratio, effMod2Idx)
+        var nyquistFb = feedback * fmIndexGuard(instHz, instHz * mod2Ratio * 1.5, feedback * 2.0)
         var lastSvfCutoff = baseCutoff
 
         for (i in 0 until length * OVERSAMPLE) {
@@ -229,9 +231,9 @@ object FmDrumSynth {
                 instHz = (carrierHz * pitchMult).coerceIn(20.0, 20000.0)
                 dPhase1Base = TWO_PI * instHz / RENDER_RATE
 
-                nyquistMod1 = effMod1Idx * fmIndexGuard(instHz * mod1Ratio)
-                nyquistMod2 = effMod2Idx * fmIndexGuard(instHz * mod2Ratio)
-                nyquistFb = feedback * fmIndexGuard(instHz * mod2Ratio * 1.5)
+                nyquistMod1 = effMod1Idx * fmIndexGuard(instHz, instHz * mod1Ratio, effMod1Idx)
+                nyquistMod2 = effMod2Idx * fmIndexGuard(instHz, instHz * mod2Ratio, effMod2Idx)
+                nyquistFb = feedback * fmIndexGuard(instHz, instHz * mod2Ratio * 1.5, feedback * 2.0)
 
                 if (resonantSvf != null && filterEnvSemi != 0.0) {
                     val fMult = exp(filterLn2Scale * filterEnv)
@@ -288,8 +290,12 @@ object FmDrumSynth {
                         subBody + topEdge
                     }
                     FmAlgorithm.RING_MOD_12_3 -> {
-                        val ringPair = sin(p1) * sin(p2) * (nyquistMod1 * 0.35 * mod1Env * modBloom)
-                        sin(p3 + ringPair + nyquistMod2 * mod2Env * op3Out * 0.4) * carrierEnv * 0.85
+                        val op2Mod = sin(p2) * (nyquistMod1 * 0.45 * mod1Env * modBloom)
+                        val op3Mod = op3Out * (nyquistMod2 * 0.45 * mod2Env * modBloom)
+                        // Anchor fundamental on p1 (carrierHz) while blending Op1*Op2 ring sidebands
+                        val carrier = sin(p1 + op3Mod)
+                        val ring = sin(p1) * sin(p2 + op3Mod * 0.5)
+                        (carrier * 0.55 + ring * (0.45 + 0.15 * op2Mod.coerceIn(-1.0, 1.0))) * carrierEnv * 0.90
                     }
                 }
             }

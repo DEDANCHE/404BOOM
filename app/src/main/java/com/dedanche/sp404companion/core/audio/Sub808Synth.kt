@@ -585,10 +585,12 @@ object Sub808Synth {
         val cents = patch.tuneCents.bounded(0f, -50f, 50f)
         val targetHz = noteToHz(note, cents).coerceIn(16.0, 2000.0)
         val fromHz = fromNote?.let { noteToHz(it.coerceIn(MIN_NOTE, MAX_NOTE), cents).coerceIn(16.0, 2000.0) } ?: targetHz
+        val logTargetHz = ln(targetHz)
+        val logFromHz = ln(fromHz)
         val glideSec = patch.glideMs.bounded(0f, 0f, 300f) / 1000.0
         val isGliding = glideSec > 0.0 && fromNote != null && fromNote != note
 
-        val attackSec = (patch.attackMs.bounded(4f, 0.5f, 500f) / 1000.0).coerceAtLeast(0.0055)
+        val attackSec = (patch.attackMs.bounded(4f, 0.5f, 500f) / 1000.0).coerceAtLeast(0.0005)
         val decaySec = patch.decayMs.bounded(900f, 50f, 3000f) / 1000.0
         val sustain = patch.sustainLevel.bounded(0.65f, 0f, 1f).toDouble()
         val releaseSec = patch.releaseMs.bounded(150f, 10f, 1000f) / 1000.0
@@ -703,37 +705,37 @@ object Sub808Synth {
                 }
             }
 
-            // Frequency calculation: Pitch glide towards targetHz
+            // Frequency calculation: Log-frequency pitch glide towards targetHz
             val baseHz = if (isGliding) {
                 when (patch.glideCurve) {
                     GlideCurve.EXPONENTIAL -> {
-                        val hz = targetHz + (fromHz - targetHz) * glideExpEnv
+                        val hz = exp(logTargetHz + (logFromHz - logTargetHz) * glideExpEnv)
                         glideExpEnv *= glideStep
                         hz
                     }
                     GlideCurve.LINEAR -> {
                         val x = (t / glideSec).coerceIn(0.0, 1.0)
-                        fromHz + (targetHz - fromHz) * x
+                        exp(logFromHz + (logTargetHz - logFromHz) * x)
                     }
                     GlideCurve.S_CURVE -> {
                         val x = (t / glideSec).coerceIn(0.0, 1.0)
                         val s = 3.0 * x * x - 2.0 * x * x * x
-                        fromHz + (targetHz - fromHz) * s
+                        exp(logFromHz + (logTargetHz - logFromHz) * s)
                     }
                 }
             } else {
                 targetHz
             }
 
-            // Pitch envelope (fast exp recurrence instead of 2.0.pow) & LFO Reese movement
+            // Pitch & filter transient envelopes (decoupled so filterEnvSemi sweeps even when punchSemi == 0)
             val lfo = if (hasLfo && t > attackSec) {
                 sin(TWO_PI * lfoRate * (t - attackSec)) * lfoDepth * 0.04
             } else 0.0
-            val pitchMultiplier = if (punchSemi != 0.0) {
-                val m = exp(punchLn2Scale * punchExpEnv)
+            val transientEnv = punchExpEnv
+            val pitchMultiplier = if (punchSemi != 0.0) exp(punchLn2Scale * transientEnv) else 1.0
+            if (punchSemi != 0.0 || filterEnvSemi != 0.0) {
                 punchExpEnv *= punchDecayStep
-                m
-            } else 1.0
+            }
 
             val currentHz = baseHz * pitchMultiplier * (1.0 + lfo)
             val dPhase = TWO_PI * currentHz / RENDER_RATE
@@ -743,7 +745,7 @@ object Sub808Synth {
                 unisonPhase = (unisonPhase + dPhase * detuneRatio).let { if (it >= TWO_PI) it % TWO_PI else it }
             }
             if (i % OVERSAMPLE == 0 && (hasLfo || filterEnvSemi != 0.0)) {
-                val envMult = if (filterEnvSemi != 0.0) exp(filterLn2Scale * punchExpEnv) else 1.0
+                val envMult = if (filterEnvSemi != 0.0) exp(filterLn2Scale * transientEnv) else 1.0
                 val lfoFilterMult = if (hasLfo && t > attackSec) {
                     1.0 + sin(TWO_PI * lfoRate * (t - attackSec)) * lfoDepth * 0.45
                 } else 1.0
@@ -844,8 +846,8 @@ object Sub808Synth {
             }
         }
 
-        // Apply smooth Hann micro-fade (64 frames = ~1.33ms at 48kHz) to guarantee silent edges
-        val fadeFrames = minOf(240, pcm.size / 4)
+        // Apply short micro-fade (~0.67ms at 48kHz) to eliminate endpoint clicks without dulling sub-1ms attacks
+        val fadeFrames = minOf(32, pcm.size / 4)
         for (f in 0 until fadeFrames) {
             val ramp = 0.5 * (1.0 - cos(PI * f / fadeFrames))
             pcm[f] = (pcm[f] * ramp).roundToInt().toShort()

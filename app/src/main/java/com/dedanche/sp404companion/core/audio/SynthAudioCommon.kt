@@ -148,7 +148,8 @@ class ResonantSvf(cutoffHz: Double, resonanceQ: Double, private val sampleRate: 
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
         ic1eq = 2.0 * v1 - ic1eq
         ic2eq = 2.0 * v2 - ic2eq
-        return v1.coerceIn(-4.0, 4.0) // Bandpass output with safety bound
+        // Normalize bandpass gain by k = 1 / Q so resonant center gain stays at 0 dB (unity)
+        return (k * v1).coerceIn(-4.0, 4.0)
     }
 
     fun processHighPass(v0: Double): Double {

@@ -29,7 +29,7 @@ fun Sub808Patch.validated(): Sub808Patch {
     requireFinite(tuneCents, attackMs, decayMs, sustainLevel, releaseMs, punchSemi, punchDecayMs,
         drive, toneHz, subOsc, secondHarmonic, velocitySens, level, resonance, glideMs,
         transientPunch, clickLevel, thirdHarmonic, sustainPunch, phaseStartDeg, lfoRate,
-        lfoDepth, noiseGrit, detuneCents, filterEnvSemi)
+        lfoDepth, noiseGrit, detuneCents, filterEnvSemi, subHarmonicShape)
     return copy(rootNote = rootNote.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE),
         tuneCents = tuneCents.coerceIn(-50f, 50f), attackMs = attackMs.coerceIn(.5f, 500f),
         decayMs = decayMs.coerceIn(50f, 3000f), sustainLevel = sustainLevel.coerceIn(0f, 1f),
@@ -116,7 +116,7 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
     requireFinite(
-        baseHz, decayMs, pitchSweepSemi, pitchDecayMs, tickRateHz,
+        baseHz, decayMs, pitchSweepSemi, pitchDecayMs, tickRateHz, dutyCycleEnd,
         noiseMix, lfsrRateHz, toneHz, resonance, filterEnvSemi, drive, attackMs, transientPunch, level
     )
     return copy(
@@ -125,6 +125,7 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 42f),
         pitchDecayMs = pitchDecayMs.coerceIn(2f, 300f),
         tickRateHz = tickRateHz.coerceIn(0f, 240f),
+        dutyCycleEnd = if (dutyCycleEnd < 0f) -1f else dutyCycleEnd.coerceIn(0.05f, 0.95f),
         noiseMix = noiseMix.coerceIn(0f, 1f),
         lfsrRateHz = lfsrRateHz.coerceIn(300f, 48000f),
         arpTickDiv = arpTickDiv.coerceIn(1, 4),
@@ -132,6 +133,7 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         bitDepth = bitDepth.coerceIn(3, 8),
         toneHz = toneHz.coerceIn(500f, 18000f),
         resonance = resonance.coerceIn(0.5f, 8f),
+        filterEnvSemi = filterEnvSemi.coerceIn(-36f, 48f),
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.1f, 30f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),

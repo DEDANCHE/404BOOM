@@ -215,12 +215,15 @@ object ModalDrumSynth {
         }
         val modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
 
-        // Karplus-Strong Fractional-Delay Waveguide (bitmask ring buffer + exact Thiran allpass)
+        // Karplus-Strong Fractional-Delay Waveguide (bitmask ring buffer + exact Thiran allpass + loop DC guard)
         val wgBuffer = DoubleArray(WG_BUFFER_SIZE)
         var wgWriteIdx = 0
         var wgLpState = 0.0
         var wgPrevLpState = 0.0
         var wgAllpassState = 0.0
+        var wgDcPrevIn = 0.0
+        var wgDcPrevOut = 0.0
+        val wgDcCoeff = exp(-2.0 * PI * 8.0 / RENDER_RATE)
         val lpGroupDelay = wgDamp / (1.0 - wgDamp)
 
         // Sympathetic snare wire / brush rattle noise layer
@@ -240,6 +243,7 @@ object ModalDrumSynth {
         val kickSubCrossover = if (patch.voice == DrumVoice.KICK && drive > 0.0) {
             CleanSubCrossover(95.0, RENDER_RATE)
         } else null
+        val wavefoldAdaa = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
 
         val shellBuf = DoubleArray(1024)
         var shellIdx = 0
@@ -282,7 +286,8 @@ object ModalDrumSynth {
                 }
                 bendEnv *= bendControlStep
                 instHz = (baseHz * mult).coerceIn(24.0, 14000.0)
-                if (abs(instHz - lastUpdatedHz) > 0.35) {
+                val stepThresh = (instHz * 0.002).coerceIn(0.05, 0.35)
+                if (abs(instHz - lastUpdatedHz) > stepThresh) {
                     for (m in 0 until MODE_COUNT) {
                         val mf = (instHz * modeStretch[m]).coerceIn(24.0, 18500.0)
                         val geomQBoost = when (patch.geometry) {
@@ -371,8 +376,11 @@ object ModalDrumSynth {
                 wgPrevLpState = wgLpState
                 wgAllpassState = apOut
 
-                val loopIn = (exciterSig * 0.65 + apOut * wgFb).coerceIn(-2.0, 2.0)
-                wgBuffer[wgWriteIdx] = loopIn
+                val rawLoopIn = exciterSig * 0.65 + apOut * wgFb
+                val loopDc = rawLoopIn - wgDcPrevIn + wgDcCoeff * wgDcPrevOut
+                wgDcPrevIn = rawLoopIn
+                wgDcPrevOut = loopDc
+                wgBuffer[wgWriteIdx] = loopDc.coerceIn(-2.0, 2.0)
                 wgWriteIdx = (wgWriteIdx + 1) and WG_BUFFER_MASK
 
                 modalOut * (1.0 - wgMix * 0.55) + apOut * wgMix * 1.15
@@ -404,9 +412,9 @@ object ModalDrumSynth {
 
             val driven = if (kickSubCrossover != null) {
                 val (cleanSub, upperBody) = kickSubCrossover.process(filtered)
-                cleanSub + SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter)
+                cleanSub + (wavefoldAdaa?.process(upperBody, drive) ?: SynthAudioCommon.saturate(upperBody, drive, patch.driveCharacter))
             } else {
-                SynthAudioCommon.saturate(filtered, drive, patch.driveCharacter)
+                wavefoldAdaa?.process(filtered, drive) ?: SynthAudioCommon.saturate(filtered, drive, patch.driveCharacter)
             }
 
             val quantized = SynthAudioCommon.quantizeVintage(driven, patch.vintageMode)

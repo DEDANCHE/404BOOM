@@ -372,6 +372,7 @@ object DrumSynth {
         var clapTailRiseEnv = 1.0
         val clapTailRiseStep = exp(-dt / 0.004)
         val customNoiseDecay = patch.noiseDecayMs > 0f
+        val clapTailStep = if (customNoiseDecay) noiseDecayStep else mainDecayStep
 
         val shakerPeakT = maxOf(decay * 0.32, 0.008)
         val releaseSamples = SAMPLE_RATE * 0.005
