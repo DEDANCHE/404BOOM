@@ -86,7 +86,7 @@ object Sub808KitGenerator {
             }
             val noteLabel = Sub808Synth.noteName(note)
             val label = if (idx == 1) "$prefix ALT $noteLabel" else "$prefix $noteLabel"
-            val pcm = if (idx in activePadIndices) Sub808Synth.render(patch, overrideNote = note, checkCancelled = checkCancelled) else ShortArray(0)
+            val pcm = ShortArray(0)
             pads.add(KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
         }
 
@@ -100,7 +100,7 @@ object Sub808KitGenerator {
                 extraPunch = if (offset == 1) 2.5f else 0f
             )
             val label = "$prefix ${Sub808Synth.noteName(note)}"
-            val pcm = if (padIdx in activePadIndices) Sub808Synth.render(patch, overrideNote = note, checkCancelled = checkCancelled) else ShortArray(0)
+            val pcm = ShortArray(0)
             pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
         }
 
@@ -131,12 +131,10 @@ object Sub808KitGenerator {
                 glideFromNote = fromN
             )
             val label = "$tag ${Sub808Synth.noteName(fromN)}>${Sub808Synth.noteName(toN)}"
-            val pcm = if (padIdx in activePadIndices) Sub808Synth.render(patch, overrideNote = toN, fromNote = fromN, checkCancelled = checkCancelled) else ShortArray(0)
+            val pcm = ShortArray(0)
             pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
         }
 
-        return pads.map { pad ->
-            if (pad.pcm.isEmpty()) pad else pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
-        }
+        return AudioRenderWorkers.render808Pads(pads, activePadIndices, checkCancelled)
     }
 }

@@ -269,6 +269,7 @@ object KitGenerator {
 
         // Pad 5: Half-Open / Pedal Hat (PDL lane in [GRD], Choke Group 1)
         val hatPedal = hatClosed.copy(
+            articulation = VoiceArticulation.PEDAL,
             decayMs = (hatClosed.decayMs * random.nextDouble(2.0, 3.5)).toFloat().coerceIn(40f, 160f),
             noise = (hatClosed.noise * 1.15f).coerceIn(0f, 1f)
         )
@@ -457,10 +458,6 @@ object KitGenerator {
             )
         }
 
-        // Normalize loudness across all 16 kit pads to guaranteed -14 LUFS / -1.5 dBFS studio standard
-        val normalizedPads = pads.map { pad ->
-            if (pad.pcm.isEmpty()) pad else pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
-        }
-        return normalizedPads
+        return pads
     }
 }

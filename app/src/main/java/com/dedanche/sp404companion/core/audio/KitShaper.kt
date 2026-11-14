@@ -153,21 +153,22 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val rng = Random(seed xor 0x5A17)
-        return pads.map { pad ->
+        val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng) }
+        return AudioRenderWorkers.mapIndexed(pads) { index, pad ->
             checkCancelled()
-            val vel = pickVelocityForPad(pad.padIndex, dynamics, rng)
-            if (pad.padIndex !in activePadIndices) return@map pad
+            val vel = velocities[index]
+            if (pad.padIndex !in activePadIndices) return@mapIndexed pad
             val basePcm = if (vel == 127 && pad.pcm.isNotEmpty()) {
                 pad.pcm
             } else {
                 when {
-                    pad.drumPatch != null -> DrumSynth.render(pad.drumPatch, velocity = vel, checkCancelled = checkCancelled)
-                    pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch, velocity = vel, checkCancelled = checkCancelled)
-                    pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch, velocity = vel, checkCancelled = checkCancelled)
-                    pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch, velocity = vel, checkCancelled = checkCancelled)
-                    pad.pdGrainPatch != null -> PdGrainDrumSynth.render(pad.pdGrainPatch, velocity = vel, checkCancelled = checkCancelled)
+                    pad.drumPatch != null -> DrumSynth.render(pad.drumPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.pdGrainPatch != null -> PdGrainDrumSynth.render(pad.pdGrainPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.sub808Patch != null -> Sub808Synth.render(
-                        patch = pad.sub808Patch,
+                        patch = pad.sub808Patch.copy(level = 1f),
                         overrideNote = pad.sub808Patch.rootNote,
                         velocity = vel,
                         fromNote = pad.sub808Patch.glideFromNote,
@@ -183,7 +184,8 @@ object KitShaper {
             val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
             val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
-            pad.copy(pcm = normalized)
+            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.pdGrainPatch?.level ?: pad.sub808Patch?.level ?: 1f
+            pad.copy(pcm = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0)))
         }
     }
 

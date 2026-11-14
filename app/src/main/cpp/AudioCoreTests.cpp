@@ -1,0 +1,62 @@
+#include "AudioCore.h"
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+#include <thread>
+
+static std::atomic<bool> tracking{false};
+static std::atomic<int> allocations{0};
+void* operator new(std::size_t n) {if(tracking.load())allocations.fetch_add(1);if(void* p=std::malloc(n))return p;throw std::bad_alloc();}
+void operator delete(void* p) noexcept {std::free(p);}
+void operator delete(void* p,std::size_t) noexcept {std::free(p);}
+#define CHECK(x) do {if(!(x)){std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);std::exit(1);}}while(0)
+using namespace boom;
+int main() {
+    {
+        Mixer m;Sample s;s.pcm.assign(1000,.1f);s.refs=1;
+        Command c;c.kind=Kind::Play;c.sample=&s;c.frame=73;CHECK(m.enqueue(c));
+        std::array<float,300> out{};tracking=true;m.render(out.data(),137);tracking=false;
+        for(int i=0;i<73;i++)CHECK(out[i]==0);CHECK(out[73]>.09f);
+        m.render(out.data(),163);CHECK(m.clock==300);m.reset();CHECK(s.refs==0);
+    }
+    {
+        Mixer m;Sample bass,hat;bass.pcm.assign(2000,.1f);hat.pcm.assign(2000,0);
+        bass.refs=1;Command b;b.kind=Kind::Play;b.sample=&bass;b.group=2;CHECK(m.enqueue(b));
+        std::array<float,512> out{};m.render(out.data(),256);
+        hat.refs=1;Command h;h.kind=Kind::Play;h.sample=&hat;h.group=1;CHECK(m.enqueue(h));m.render(out.data(),512);
+        CHECK(out[511]>.09f);m.reset();CHECK(bass.refs==0 && hat.refs==0);
+    }
+    {
+        Mixer m;Sample s,quiet;s.pcm.assign(2000,.02f);quiet.pcm.assign(2000,0);
+        for(int i=0;i<16;i++){s.refs.fetch_add(1);Command c;c.kind=Kind::Play;c.sample=&s;CHECK(m.enqueue(c));}
+        std::array<float,512> out{};m.render(out.data(),256);float previous=out[255];
+        quiet.refs=1;Command c;c.kind=Kind::Play;c.sample=&quiet;CHECK(m.enqueue(c));
+        tracking=true;m.render(out.data(),512);tracking=false;
+        CHECK(std::abs(out[0]-previous)<.001f);CHECK(out[300]<previous);m.reset();CHECK(s.refs==0 && quiet.refs==0);
+    }
+    {
+        Mixer m;Sample kick;kick.pcm.assign(4,.1f);GrooveBank bank;
+        bank.samples[0]=&kick;bank.masks.fill(1);bank.bpm=120;bank.swing=60;
+        Command c;c.kind=Kind::Groove;c.bank=&bank;CHECK(m.enqueue(c));
+        std::vector<float> out(48000);tracking=true;m.render(out.data(),48000);tracking=false;
+        CHECK(out[0]>.09f);CHECK(out[6600]>.09f);CHECK(out[12000]>.09f);CHECK(out[18600]>.09f);
+        CHECK(out[6599]==0 && out[11999]==0);m.reset();CHECK(bank.finished && kick.refs==0);
+    }
+    {
+        SpscQueue<int,256> q;std::atomic<bool> valid{true};
+        std::thread producer([&]{for(int i=0;i<100000;i++)while(!q.push(i))std::this_thread::yield();});
+        for(int i=0;i<100000;i++){int value;while(!q.pop(value))std::this_thread::yield();if(value!=i)valid=false;}
+        producer.join();CHECK(valid);
+    }
+    {
+        Live808 voice;BassPatch p;p.p[4]=0;p.p[6]=0;p.p[9]=0;p.p[12]=.3f;p.p[32]=-1;p.p[33]=0;
+        voice.on(p,36,1,false,true,1);double energy=0;int crossings=0;float prev=0;
+        tracking=true;
+        for(int i=0;i<48000;i++){float x=voice.tick();CHECK(std::isfinite(x));if(i>24000){energy+=x*x;if(prev<=0 && x>0)crossings++;}prev=x;}
+        tracking=false;CHECK(energy>10);CHECK(crossings>=32 && crossings<=34);
+        voice.on(p,48,1,true,true,2);voice.off(1);CHECK(voice.active);
+        voice.off(2);for(int i=0;i<48000;i++)voice.tick();CHECK(!voice.active);
+    }
+    CHECK(allocations==0);
+    std::puts("PASS: frame offsets, arbitrary buffers, choke isolation, steal fades, swing, SPSC concurrency, live 808 pitch/gates, zero callback allocations");
+}

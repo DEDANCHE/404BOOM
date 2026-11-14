@@ -1,0 +1,368 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+namespace boom {
+constexpr double pi = 3.14159265358979323846;
+constexpr int rate = 48000;
+inline double clamp(double x, double lo, double hi) { return std::clamp(x, lo, hi); }
+inline double wrap(double p) { return p - std::floor(p); }
+inline double blep(double p, double dt) {
+    if (p < dt) { double t = p / dt; return t + t - t * t - 1; }
+    if (p > 1 - dt) { double t = (p - 1) / dt; return t * t + t + t + 1; }
+    return 0;
+}
+inline double triangle(double p, double dt) {
+    auto blamp=[dt](double t){
+        if(t<dt) return std::pow(1-t/dt,3)/3;
+        if(t>1-dt) return std::pow(1+(t-1)/dt,3)/3;
+        return 0.0;
+    };
+    double naive=1-4*std::abs(wrap(p+.25)-.5);
+    return naive+4*dt*(blamp(wrap(p-.75))-blamp(wrap(p-.25)));
+}
+inline double morph(double p, double dt, double mix) {
+    if(mix<=0)return std::sin(2*pi*p);
+    if(mix>=1)return 1-2*p+blep(p,dt);
+    const double tri = triangle(p, dt);
+    if (mix <= 0.5) return std::sin(2*pi*p) * (1-2*mix) + tri * 2*mix;
+    const double saw = 1 - 2*p + blep(p, dt);
+    return tri * (2-2*mix) + saw * (2*mix-1);
+}
+
+struct Svf {
+    double a1=1, a2=0, a3=0, k=1, z1=0, z2=0;
+    void set(double hz, double q, double fs) {
+        const double g=std::tan(pi*clamp(hz, 15, fs*0.45)/fs);
+        k=1/clamp(q, 0.5, 8); a1=1/(1+g*(g+k)); a2=g*a1; a3=g*a2;
+    }
+    double low(double x) {
+        double v3=x-z2, v1=a1*z1+a2*v3, v2=z2+a2*z1+a3*v3;
+        z1=2*v1-z1; z2=2*v2-z2; return v2;
+    }
+    double high(double x) {
+        double v3=x-z2, v1=a1*z1+a2*v3, v2=z2+a2*z1+a3*v3;
+        z1=2*v1-z1; z2=2*v2-z2; return x-k*v1-v2;
+    }
+};
+
+struct Ladder {
+    std::array<double,4> state{};
+    double g=0,k=0;
+    void set(double hz,double q) {double t=std::tan(pi*clamp(hz,20,rate*4*.42)/(rate*4));g=t/(1+t);k=clamp((q-.5)/7.5,0,1)*3.8;}
+    double process(double x) {
+        double s=(1-g)*(g*g*g*state[0]+g*g*state[1]+g*state[2]+state[3]);
+        double y=std::tanh((x-k*s)/(1+k*g*g*g*g));
+        for(auto& z:state){double v=(y-z)*g;y=v+z;z=clamp(y+v,-8,8);}return y;
+    }
+};
+
+// Stable field order is mirrored by Live808Patch.encode(). Never allocate in tick().
+struct BassPatch {
+    std::array<float, 40> p{};
+    BassPatch() {
+        p={4,900,.65f,150,12,25,.2f,2800,0,.15f,0,.5f,.85f,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,65,0,0,-1,0,1,0,0,0,0,0};
+    }
+};
+
+class Live808 {
+    BassPatch patch;
+    Svf filter, sideHp, subLp1, subLp2, upperHp1, upperHp2;
+    Ladder ladder;
+    std::array<Svf,4> aa;
+    std::array<float,12000> roomA{};
+    std::array<float,17920> roomB{};
+    int roomIndexA=0,roomIndexB=0;
+    double roomLow=0,texturePhase=0;
+    double phase=0, plus=.165, minus=.335, sub=0, targetHz=65.406, glideStart=65.406;
+    double hz=65.406, age=0, envAge=0, releaseAge=0, releaseStart=0, env=0;
+    double dcIn=0,dcOut=0, grit=0, clickPhase=0;
+    double detuneRatio=1,driveGain=1,driveNorm=1,driveAutoGain=1,subDrive=1,subNorm=1,logStart=0,logTarget=0;
+    int roomLengthA=12000,roomLengthB=17920;
+    uint64_t rng=0xA54FF53A5F1D36F1ULL;
+    bool releasing=false, gate=false;
+    int control=0;
+    static constexpr int os=4;
+    double random() { rng^=rng<<13; rng^=rng>>7; rng^=rng<<17; return (rng>>11)*(1.0/9007199254740992.0)*2-1; }
+    double shape(double x) const {
+        const double d=patch.p[6]; if(d<=0) return x;
+        double wet=x, g=driveGain;
+        switch(static_cast<int>(patch.p[15])) {
+            case 0: wet=clamp(x*(1+2*d),-1,1); break;
+            case 1: wet=x+d*(std::tanh(x*g)/driveNorm-x); break;
+            case 2: wet=x+d*((x>=0?std::tanh(x*g):std::tanh(x*g*.6)/.6)/driveNorm-x); break;
+            default: wet=x*(1-d*.7)+std::sin(x*(1+d*6)*pi*.5)*d*.7;
+        }
+        return wet*driveAutoGain;
+    }
+public:
+    bool active=false;
+    int note=36, token=-1;
+    void on(const BassPatch& next, int n, float velocity, bool legato, bool held, int key) {
+        if(velocity<=0){off(key);return;}
+        const bool keep=legato && active && !releasing;
+        glideStart=active?hz:440*std::pow(2.0,(n-69.0+next.p[33]/100.0)/12.0);
+        if(next.p[32]>=0) glideStart=440*std::pow(2.0,(next.p[32]-69.0+next.p[33]/100.0)/12.0);
+        patch=next; patch.p[39]=clamp(velocity,0,1);
+        targetHz=440*std::pow(2.0,(n-69.0+patch.p[33]/100.0)/12.0);
+        detuneRatio=std::pow(2.0,patch.p[25]/1200.0);
+        driveGain=1+patch.p[6]*5;driveNorm=std::tanh(driveGain);driveAutoGain=1/std::sqrt(1+.6*patch.p[6]);
+        subDrive=1+patch.p[28]*2.2;subNorm=std::tanh(subDrive);
+        logStart=std::log(glideStart);logTarget=std::log(targetHz);
+        roomLengthA=std::clamp(static_cast<int>(rate*60.0/clamp(patch.p[38],60,200)/4),1,12000);
+        roomLengthB=std::clamp(static_cast<int>(roomLengthA*1.493),1,17920);
+        if (!keep) {
+            phase=wrap(patch.p[21]/360.0); plus=wrap(phase+.165); minus=wrap(phase+.335); sub=phase*.5;
+            envAge=0; env=0; filter={}; ladder={}; sideHp={}; subLp1={}; subLp2={}; upperHp1={}; upperHp2={}; aa={}; dcIn=dcOut=grit=clickPhase=0;
+        }
+        sideHp.set(100,.707,rate*os); subLp1.set(90,.707,rate*os); subLp2.set(90,.707,rate*os);
+        upperHp1.set(90,.707,rate*os); upperHp2.set(90,.707,rate*os);
+        const double qs[]={.509795579,.601344887,.899976223,2.562915448};
+        for(size_t i=0;i<aa.size();i++)aa[i].set(18500,qs[i],rate*os);
+        age=0; releasing=false; gate=held; active=true; note=n; token=key; control=0;
+    }
+    void off(int key=-1) { if(active && (key<0 || key==token) && !releasing) {releasing=true;releaseAge=0;releaseStart=env;} }
+    float tick() {
+        if(!active) return 0;
+        double out=0;
+        const auto& p=patch.p;
+        const double dt=1.0/(rate*os), attack=std::max(.0005,p[0]/1000.0), decay=std::max(.05,p[1]/1000.0);
+        const double release=std::max(.01,p[3]/1000.0), sens=clamp(p[11],0,1), vel=p[39];
+        for(int j=0;j<os;j++) {
+            if(!gate && !releasing && age>=attack+decay) off();
+            if(releasing) {
+                env=releaseStart*std::exp(-releaseAge*6.907755/release); releaseAge+=dt;
+                if(releaseAge>=release) {active=false;env=0;}
+            } else if(envAge<attack) env=.5*(1-std::cos(pi*envAge/attack));
+            else env=p[2]+(1-p[2])*std::exp(-(envAge-attack)/(decay*.45));
+            const double gs=std::max(.00001,p[14]/1000.0);
+            double u=clamp(age/gs,0,1);
+            if(static_cast<int>(p[18])==0) u=1-std::exp(-age/(gs*.35));
+            else if(static_cast<int>(p[18])==2) u=u*u*(3-2*u);
+            double base=gs>.00002?std::exp(logStart+(logTarget-logStart)*u):targetHz;
+            double lfo=p[23]!=0?std::sin(2*pi*p[22]*age)*p[23]:0;
+            hz=base*std::pow(2.0,p[4]*std::exp(-age/std::max(.002,p[5]/1000.0))/12)*(1+.04*lfo);
+            const double inc=hz/(rate*os), det=detuneRatio;
+            phase=wrap(phase+inc); plus=wrap(plus+inc*det); minus=wrap(minus+inc/det); sub=wrap(sub+inc*.5);
+            double core=morph(phase,inc,clamp(p[30],0,1));
+            double sides=p[25]>0?.24*(morph(plus,inc*det,p[30])+morph(minus,inc/det,p[30])):0;
+            sides=sideHp.high(sides);
+            double subGuard=clamp((hz-28)/18,0,1), subWave=std::sin(2*pi*sub);
+            if(p[28]!=0)subWave=subWave*(1-p[28]*.55)+std::tanh(subWave*subDrive)/subNorm*p[28]*.55;
+            double body=core+sides+subWave*p[8]*subGuard+std::sin(4*pi*phase)*p[9]+std::sin(6*pi*phase)*p[10];
+            if(p[31]>0) body+=(std::sin(4*pi*phase)*.42+std::sin(6*pi*phase)*.28+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.25+.75*std::exp(-envAge/.085));
+            body/=1+(p[25]>0?.312:0)+p[8]*subGuard*.7+p[9]*.7+p[10]*.7+(p[31]>0?.65:0);
+            grit+=.08*(random()*p[24]*.22-grit);
+            double click=0;
+            if(age<.004 && p[17]>0) {
+                double w=.5*(1+std::cos(pi*age/.004));
+                if(static_cast<int>(p[16])==1) click=age<.002?std::sin(2*pi*1800*age)*.5*(1+std::cos(pi*age/.002))*.45:0;
+                else if(static_cast<int>(p[16])==2) {clickPhase=wrap(clickPhase+(90+450*std::exp(-age/.0012))/(rate*os));click=std::sin(2*pi*clickPhase)*w*.5;}
+                else if(static_cast<int>(p[16])==3) click=(std::sin(2*pi*950*age)+.3*std::sin(2*pi*1900*age))*std::exp(-age/.0012)*w*.45;
+            }
+            double raw=(body+grit)*env+click*p[17]*.38;
+            if((control++&31)==0) {
+                double cut=p[7]*(1-sens*(1-vel)*.5)*std::pow(2.0,p[27]*std::exp(-age/std::max(.004,p[29]/1000.0))/12)*(1+.45*lfo);
+                if(p[36]>0)ladder.set(cut,p[13]);else filter.set(cut,p[13],rate*os);
+            }
+            raw*=1+p[37]*vel*.25;
+            double filtered=p[36]>0?ladder.process(raw):filter.low(raw);
+            texturePhase=wrap(texturePhase+inc*2.756);
+            if(static_cast<int>(p[35])==3)filtered+=(std::sin(2*pi*texturePhase)+.4*std::sin(4*pi*texturePhase))*std::exp(-age/.06)*.14;
+            if(static_cast<int>(p[35])==8)filtered+=std::sin(2*pi*phase+2.8*std::sin(4*pi*phase)*std::exp(-age/.035))*std::exp(-age/.075)*.18;
+            double driven;
+            if(p[34]>0) {double low=subLp2.low(subLp1.low(filtered));double high=upperHp2.high(upperHp1.high(filtered));driven=low+shape(high);}
+            else driven=shape(filtered);
+            if(p[19]>0) {double levels=p[19]<1.5?2048:128;driven=std::round(driven*levels)/levels;}
+            double dc=driven-dcIn+std::exp(-2*pi*3.5/(rate*os))*dcOut;dcIn=driven;dcOut=dc;
+            double punch=1+p[20]*1.5*clamp(1-age/.015,0,1);
+            double sustain=1+p[26]*.8*clamp((age-.015)/.02,0,1);
+            double sample=dc*p[12]*(1-sens*(1-vel)*.7)*punch*sustain;
+            sample=std::tanh(sample/1.05)*1.05;
+            for(auto& f:aa) sample=f.low(sample);
+            out=sample; age+=dt;envAge+=dt;
+        }
+        if(roomIndexA>=roomLengthA)roomIndexA=0;
+        if(roomIndexB>=roomLengthB)roomIndexB=0;
+        const double wet=.5*(roomA[roomIndexA]+roomB[roomIndexB]);
+        roomLow+=(1-std::exp(-2*pi*240/rate))*(wet-roomLow);
+        const double send=static_cast<int>(p[35])==19?out:0;
+        roomA[roomIndexA++]=static_cast<float>(send*.35+roomLow*.62);
+        roomB[roomIndexB++]=static_cast<float>(send*.27-roomLow*.53);
+        return static_cast<float>(static_cast<int>(p[35])==19?out*.85+roomLow*.5:out);
+    }
+};
+
+struct Sample {
+    uint64_t id=0;
+    std::vector<float> pcm;
+    std::atomic<int> refs{0};
+    bool retired=false; // control thread only
+};
+struct GrooveBank {
+    std::array<Sample*,16> samples{};
+    std::array<int,16> groups{};
+    std::array<uint16_t,16> masks{};
+    std::array<BassPatch,16> bass{};
+    std::array<bool,16> isBass{};
+    std::array<int,16> notes{};
+    double bpm=120, swing=50;
+    bool legato=false;
+    std::atomic<bool> finished{false};
+};
+enum class Kind { Play, Stop, Groove, StopGroove, BassOn, BassOff };
+struct Command {
+    Kind kind=Kind::Stop;
+    uint64_t frame=0, order=0;
+    Sample* sample=nullptr;
+    GrooveBank* bank=nullptr;
+    int group=0, note=36, token=-1;
+    float gain=1;
+    bool legato=false, held=false;
+    BassPatch bass;
+};
+
+template<typename T, size_t N> class SpscQueue {
+    static_assert((N&(N-1))==0);
+    std::array<T,N> items{};
+    alignas(64) std::atomic<uint32_t> write{0};
+    alignas(64) std::atomic<uint32_t> read{0};
+public:
+    bool push(const T& value) {
+        uint32_t w=write.load(std::memory_order_relaxed);
+        if(w-read.load(std::memory_order_acquire)==N) return false;
+        items[w&(N-1)]=value;write.store(w+1,std::memory_order_release);return true;
+    }
+    bool pop(T& value) {
+        uint32_t r=read.load(std::memory_order_relaxed);
+        if(r==write.load(std::memory_order_acquire))return false;
+        value=items[r&(N-1)];read.store(r+1,std::memory_order_release);return true;
+    }
+};
+
+class Mixer {
+    struct Voice {Sample* sample=nullptr;size_t pos=0;int group=0, fade=0;float gain=1;uint64_t born=0;};
+    std::array<Voice,16> voices{};
+    std::array<Voice,16> tails{};
+    std::array<Command,256> pending{};
+    size_t pendingCount=0;
+    SpscQueue<Command,256> commands;
+    GrooveBank* groove=nullptr;
+    GrooveBank* nextGroove=nullptr;
+    double nextStep=0;
+    int step=0;
+    uint64_t frame=0, order=0;
+    Live808 bass;
+    float limiterGain=1;
+    static constexpr int fadeLength=240;
+    void retire(Voice& v) {if(v.sample)v.sample->refs.fetch_sub(1,std::memory_order_release);v={};}
+    void discard(Command& c) {
+        if(c.sample)c.sample->refs.fetch_sub(1,std::memory_order_release);
+        if(c.bank)c.bank->finished.store(true,std::memory_order_release);
+    }
+    void start(Sample* s,int group,float gain) {
+        if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return;}
+        if(group>0) for(auto& v:voices)if(v.sample && v.group==group && v.fade==0)v.fade=fadeLength;
+        Voice* chosen=nullptr;
+        for(auto& v:voices)if(!v.sample){chosen=&v;break;}
+        if(!chosen) {
+            chosen=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){
+                const float av=std::abs(a.sample->pcm[std::min(a.pos,a.sample->pcm.size()-1)]*a.gain);
+                const float bv=std::abs(b.sample->pcm[std::min(b.pos,b.sample->pcm.size()-1)]*b.gain);
+                if((a.fade>0)!=(b.fade>0)) return a.fade>0;
+                return av==bv?a.born<b.born:av<bv;
+            });
+            Voice* tail=nullptr;for(auto& t:tails)if(!t.sample){tail=&t;break;}
+            if(!tail) { // Under extreme overload, skip the new event instead of cutting a retiring waveform.
+                s->refs.fetch_sub(1,std::memory_order_release);overflow.fetch_add(1,std::memory_order_relaxed);return;
+            }
+            *tail=*chosen;tail->fade=tail->fade>0?tail->fade:fadeLength;*chosen={};
+        }
+        *chosen={s,0,group,0,gain,frame};
+    }
+    void stopGroove() {
+        if(groove)groove->finished.store(true,std::memory_order_release);
+        if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);
+        groove=nextGroove=nullptr;currentStep.store(-1,std::memory_order_relaxed);
+    }
+    void apply(Command& c) {
+        switch(c.kind) {
+            case Kind::Play:start(c.sample,c.group,c.gain);break;
+            case Kind::BassOn: bass.on(c.bass,c.note,c.gain,c.legato,c.held,c.token);break;
+            case Kind::BassOff:bass.off(c.token);break;
+            case Kind::Stop:
+                for(auto& v:voices)if(v.sample)v.fade=v.fade>0?std::min(v.fade,fadeLength):fadeLength;
+                bass.off();break;
+            case Kind::StopGroove:stopGroove();bass.off();break;
+            case Kind::Groove:
+                if(!groove){groove=c.bank;nextStep=static_cast<double>(frame);step=0;}
+                else {if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);nextGroove=c.bank;}
+                break;
+        }
+    }
+    float readVoice(Voice& v) {
+        if(!v.sample)return 0;
+        if(v.pos>=v.sample->pcm.size()){retire(v);return 0;}
+        float x=v.sample->pcm[v.pos++]*v.gain;
+        if(v.fade>0) {x*=static_cast<float>(v.fade)/fadeLength;if(--v.fade==0){retire(v);return x;}}
+        if(v.pos>=v.sample->pcm.size())retire(v);
+        return x;
+    }
+public:
+    std::atomic<uint64_t> clock{0}, overflow{0};
+    std::atomic<int> currentStep{-1};
+    std::atomic<float> peak{0};
+    bool enqueue(Command c) {
+        c.order=++order;
+        if(!commands.push(c)){overflow.fetch_add(1,std::memory_order_relaxed);return false;}return true;
+    }
+    void render(float* out,int count,int channels=1) {
+        Command c;
+        for(int i=0;i<64 && commands.pop(c);i++) {
+            if(pendingCount==pending.size()){discard(c);overflow.fetch_add(1,std::memory_order_relaxed);continue;}
+            size_t at=pendingCount++;
+            while(at>0 && (pending[at-1].frame>c.frame || (pending[at-1].frame==c.frame && pending[at-1].order>c.order))){pending[at]=pending[at-1];--at;}
+            pending[at]=c;
+        }
+        float blockPeak=0;
+        for(int i=0;i<count;i++,frame++) {
+            while(pendingCount>0 && pending[0].frame<=frame) {
+                Command event=pending[0];for(size_t k=1;k<pendingCount;k++)pending[k-1]=pending[k];--pendingCount;apply(event);
+            }
+            if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
+                if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;}
+                const uint16_t mask=groove->masks[step];
+                // One articulation wins per choke family on a simultaneous step.
+                for(int pad=0;pad<16;pad++)if(mask&(1u<<pad)) {
+                    int group=groove->groups[pad];bool superseded=false;
+                    if(group>0)for(int other=pad+1;other<16;other++)if((mask&(1u<<other))&&groove->groups[other]==group)superseded=true;
+                    if(superseded)continue;
+                    if(groove->isBass[pad])bass.on(groove->bass[pad],groove->notes[pad],1,groove->legato,false,pad);
+                    else if(auto* sample=groove->samples[pad]){sample->refs.fetch_add(1,std::memory_order_relaxed);start(sample,group,1);}
+                }
+                currentStep.store(step,std::memory_order_relaxed);
+                double offset=(clamp(groove->swing,50,68)-50)/100;
+                nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*4)*(1+(step%2==0?offset:-offset));step=(step+1)&15;
+            }
+            float x=bass.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
+            // Gain-only emergency limiter: no universal attack fade or per-sample waveshaper.
+            float wanted=std::abs(x)>.95f?.95f/std::abs(x):1;
+            limiterGain=wanted<limiterGain?wanted:limiterGain+(1-limiterGain)*.0002f;
+            x*=limiterGain;blockPeak=std::max(blockPeak,std::abs(x));
+            for(int ch=0;ch<channels;ch++)out[i*channels+ch]=x;
+        }
+        clock.store(frame,std::memory_order_release);peak.store(blockPeak,std::memory_order_relaxed);
+    }
+    // Only after the device callback is stopped; releases reservations without freeing buffers.
+    void reset() {
+        stopGroove();for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
+        Command c;while(commands.pop(c))discard(c);for(size_t i=0;i<pendingCount;i++)discard(pending[i]);pendingCount=0;
+        bass=Live808{};limiterGain=1;
+    }
+};
+}

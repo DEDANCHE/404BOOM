@@ -1,316 +1,176 @@
 package com.dedanche.sp404companion.core.audio
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
-import android.os.Build
+import android.os.Bundle
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlin.math.abs
+import java.util.LinkedHashMap
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 enum class PreviewAudioRouting(val label: String) {
-    PHONE_LOCAL("PHONE LOCAL"),
-    SYSTEM_USB("SYSTEM / USB")
+    PHONE_LOCAL("PHONE LOCAL"), SYSTEM_USB("SYSTEM / USB")
 }
 
-/**
- * Low-latency 16-voice polyphonic PCM preview engine backed by a persistent [AudioTrack.MODE_STREAM].
- * - Feeds trailing zero blocks ([DRAIN_TAIL_BLOCKS]) before pausing so short percussion hits (< 40 ms)
- *   finish draining through the hardware DAC buffer without truncation.
- * - Supports selectable local phone routing ([PreviewAudioRouting.PHONE_LOCAL]) vs system/USB routing.
- * - Publishes real-time block peak levels ([peakLevel]) for the ASCII OLED VU meter.
- */
-class PadPreviewPlayer(
-    private val scope: CoroutineScope,
-    context: Context? = null
-) {
-    companion object {
-        private const val MAX_VOICES = 16
-        private const val BLOCK_FRAMES = 256
-        private const val CHOKE_FADE_SAMPLES = 160
-        private const val ATTACK_FADE_SAMPLES = 64
-        private const val DRAIN_TAIL_BLOCKS = 20 // ~106 ms at 48 kHz to flush hardware DAC ring buffer
-    }
-
-    private class VoiceSlot {
-        @Volatile var active = false
-        var pcm: ShortArray = ShortArray(0)
-        var position = 0
-        var muteGroup = 0
-        var choking = false
-        var chokeRemain = 0
-    }
-
-    private val appContext = context?.applicationContext
-    private val voices = Array(MAX_VOICES) { VoiceSlot() }
-    private val voiceLock = Object()
-    private var nextSlot = 0
-
-    @Volatile
-    private var released = false
-
-    @Volatile
-    var routingMode: PreviewAudioRouting = PreviewAudioRouting.PHONE_LOCAL
-
+/** A serialized control worker feeds a bounded native queue. The callback performs no JVM work. */
+class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, context: Context? = null) {
+    private val application = context?.applicationContext as? Application
+    private val manager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "404BOOM audio control").apply { isDaemon = true } }
+    private val released = AtomicBoolean(false)
+    private var handle = 0L
+    private var foreground = true
+    private var serviceRetry = 0
+    private var poll = 0
+    private var cacheBytes = 0L
+    private val cache = LinkedHashMap<ShortArray, Long>(16, .75f, true)
+    private data class Request(val pads: List<KitPad>, val pattern: GroovePattern, val bpm: Int)
+    private var requestedGroove: Request? = null
+    private var needsGrooveInstall = false
+    private var performance = PreviewPerformance()
     private val _peakLevel = MutableStateFlow(0f)
     val peakLevel: StateFlow<Float> = _peakLevel.asStateFlow()
+    private val _step = MutableStateFlow(-1)
+    val currentStep: StateFlow<Int> = _step.asStateFlow()
+    private val _performance = MutableStateFlow(performance)
+    val settings: StateFlow<PreviewPerformance> = _performance.asStateFlow()
+
+    @Volatile var routingMode = PreviewAudioRouting.PHONE_LOCAL
+        set(value) { field = value; submit { applyDevice() } }
+
+    private var startedActivities = 0
+    private val lifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityStarted(activity: Activity) { if (++startedActivities == 1) setForeground(true) }
+        override fun onActivityStopped(activity: Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0); if (startedActivities == 0) setForeground(false) }
+        override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
 
     init {
-        scope.launch(Dispatchers.IO) {
-            runMixerLoop()
+        application?.registerActivityLifecycleCallbacks(lifecycle)
+        worker.execute {
+            try { handle = NativeAudio.create(); applyDevice() }
+            catch (e: LinkageError) { publishError("Audio engine unavailable: ${e.message}") }
         }
+        worker.scheduleAtFixedRate({
+            if (!released.get() && handle != 0L) runCatching {
+                if (foreground && serviceRetry-- <= 0) {
+                    val result = NativeAudio.service(handle)
+                    serviceRetry = if (result == 0) 0 else 25
+                    if (result != 0) publishError("Audio stream error $result; retrying")
+                    else if (performance.error?.startsWith("Audio stream error") == true) { performance = performance.copy(error = null); _performance.value = performance }
+                }
+                if (foreground && needsGrooveInstall) installGroove()
+                val peak = if (foreground) NativeAudio.peak(handle) else 0f
+                _peakLevel.value = max(peak, _peakLevel.value * .80f).coerceIn(0f, 1f)
+                _step.value = NativeAudio.step(handle)
+                if (++poll % 50 == 0) {
+                    applyDevice()
+                    val metrics = NativeAudio.metrics(handle)
+                    Log.d("404BOOM_AUDIO", "Oboe frames=" + metrics[0] + " xruns=" + metrics[1] + " dropped=" + metrics[2] +
+                        " maxNs=" + metrics[3] + " callbacks=" + metrics[4] + " p99usUpper=" + metrics[5])
+                    performance = performance.copy(bufferFrames = metrics[0].toInt(), underruns = metrics[1], droppedCommands = metrics[2])
+                    _performance.value = performance
+                }
+            }.onFailure { publishError("Audio control error: ${it.message}") }
+        }, 0, 20, TimeUnit.MILLISECONDS)
     }
 
+    private fun submit(block: () -> Unit) {
+        if (!released.get()) worker.execute { if (!released.get() && handle != 0L) runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") } }
+    }
+    private fun publishError(message: String) { performance = performance.copy(error = message); _performance.value = performance }
+    private fun accepted(ok: Boolean) { if (!ok) publishError("Audio command queue full; event skipped") }
+    private fun sample(pcm: ShortArray): Long {
+        cache[pcm]?.let { return it }
+        val bytes = pcm.size * 4L
+        while (cache.isNotEmpty() && (cacheBytes + bytes > 64L * 1024 * 1024 || cache.size >= 128)) {
+            val oldest = cache.entries.iterator().next()
+            NativeAudio.retire(handle, oldest.value); cacheBytes -= oldest.key.size * 4L; cache.remove(oldest.key)
+        }
+        val id = NativeAudio.load(handle, pcm)
+        require(id != 0L) { "Audio sample exceeds engine limits" }
+        cache[pcm] = id; cacheBytes += bytes
+        return id
+    }
     fun play(pcm: ShortArray, muteGroup: Int = 0, sampleRate: Int = DrumSynth.SAMPLE_RATE) {
-        if (pcm.isEmpty() || released) return
-        val playbackPcm = if (sampleRate > 0 && sampleRate != DrumSynth.SAMPLE_RATE) {
-            AudioDecoder.resampleLinear(pcm, channels = 1, srcRate = sampleRate, dstRate = DrumSynth.SAMPLE_RATE)
-        } else {
-            pcm
-        }
-        if (playbackPcm.isEmpty()) return
-
-        synchronized(voiceLock) {
-            for (slot in voices) {
-                if (slot.active && !slot.choking && (muteGroup > 0 && slot.muteGroup == muteGroup)) {
-                    slot.choking = true
-                    slot.chokeRemain = CHOKE_FADE_SAMPLES
-                }
-            }
-
-            var chosen: VoiceSlot? = null
-            for (i in 0 until MAX_VOICES) {
-                val candidate = voices[(nextSlot + i) % MAX_VOICES]
-                if (!candidate.active) {
-                    chosen = candidate
-                    nextSlot = (nextSlot + i + 1) % MAX_VOICES
-                    break
-                }
-            }
-            if (chosen == null) {
-                // Prefer stealing a slot that is already choking/fading out rather than cutting an active 808 mid-cycle
-                chosen = voices.firstOrNull { it.choking } ?: voices[nextSlot]
-                nextSlot = (nextSlot + 1) % MAX_VOICES
-            }
-
-            chosen.pcm = playbackPcm
-            chosen.position = 0
-            chosen.muteGroup = muteGroup
-            chosen.choking = false
-            chosen.chokeRemain = 0
-            chosen.active = true
-            voiceLock.notifyAll()
+        if (pcm.isEmpty()) return
+        submit {
+            if (!foreground) return@submit
+            val playback = if (sampleRate > 0 && sampleRate != DrumSynth.SAMPLE_RATE) AudioDecoder.resampleLinear(pcm, 1, sampleRate, DrumSynth.SAMPLE_RATE) else pcm
+            accepted(NativeAudio.play(handle, sample(playback), muteGroup, 0, 1f))
         }
     }
-
-    fun releaseAll() {
-        synchronized(voiceLock) {
-            for (slot in voices) {
-                slot.active = false
-                slot.pcm = ShortArray(0)
-                slot.position = 0
-            }
-            voiceLock.notifyAll()
+    fun playPad(pad: KitPad, token: Int = pad.padIndex, allowLive: Boolean = true) {
+        submit {
+            if (!foreground) return@submit
+            if (performance.live808 && allowLive && pad.sub808Patch != null) {
+                val patch = pad.sub808Patch
+                accepted(NativeAudio.note(handle, patch.liveValues(), patch.rootNote, token, 1f, performance.legato, performance.hold, 0))
+            } else if (pad.pcm.isNotEmpty()) accepted(NativeAudio.play(handle, sample(pad.pcm), pad.muteGroup, 0, 1f))
         }
-        _peakLevel.value = 0f
     }
-
+    fun noteOff(token: Int) { submit { if (performance.hold) accepted(NativeAudio.command(handle, 2, token)) } }
+    fun setPerformance(live808: Boolean? = null, legato: Boolean? = null, hold: Boolean? = null) {
+        submit {
+            performance = performance.copy(live808 = live808 ?: performance.live808, legato = legato ?: performance.legato, hold = hold ?: performance.hold)
+            _performance.value = performance
+            accepted(NativeAudio.command(handle, 0, -1)); needsGrooveInstall = requestedGroove != null
+        }
+    }
+    fun updateGroove(pads: List<KitPad>, pattern: GroovePattern, bpm: Int, allowLive: Boolean = true) {
+        submit {
+            requestedGroove = Request(if (allowLive) pads else pads.map { it.copy(sub808Patch = null) }, pattern, bpm)
+            needsGrooveInstall = true
+        }
+    }
+    private fun installGroove() {
+        val request = requestedGroove ?: return
+        val ids = LongArray(16); val groups = IntArray(16); val notes = IntArray(16) { -1 }; val values = FloatArray(640)
+        request.pads.take(16).forEachIndexed { i, pad ->
+            groups[i] = pad.muteGroup
+            val bass = pad.sub808Patch
+            if (performance.live808 && bass != null) {
+                notes[i] = bass.rootNote; bass.liveValues().copyInto(values, i * 40)
+            } else if (pad.pcm.isNotEmpty()) ids[i] = sample(pad.pcm)
+        }
+        val masks = IntArray(16) { step -> request.pattern.steps.getOrElse(step) { emptyList() }.fold(0) { mask, pad -> if (pad in 0..15) mask or (1 shl pad) else mask } }
+        needsGrooveInstall = !NativeAudio.groove(handle, ids, groups, masks, request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes, performance.legato)
+        if (needsGrooveInstall) publishError("Audio command queue full; groove update deferred")
+    }
+    fun stopGroove() { submit { requestedGroove = null; needsGrooveInstall = false; accepted(NativeAudio.command(handle, 1, -1)) } }
+    fun releaseAll() { submit { accepted(NativeAudio.command(handle, 0, -1)) } }
+    private fun setForeground(value: Boolean) {
+        submit {
+            foreground = value; NativeAudio.suspend(handle, !value)
+            if (value) { serviceRetry = 0; needsGrooveInstall = requestedGroove != null }
+            else { _peakLevel.value = 0f; _step.value = -1 }
+        }
+    }
+    private fun applyDevice() {
+        val outputs = manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val preferred = if (routingMode == PreviewAudioRouting.SYSTEM_USB) null else {
+            val types = intArrayOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+            types.asSequence().mapNotNull { type -> outputs.firstOrNull { it.type == type } }.firstOrNull()
+        }
+        NativeAudio.device(handle, preferred?.id ?: 0)
+    }
     fun shutdown() {
-        released = true
-        releaseAll()
-    }
-
-    private fun runMixerLoop() {
-        val sampleRate = DrumSynth.SAMPLE_RATE
-        val minBufBytes = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(BLOCK_FRAMES * 2)
-        val bufferBytes = maxOf(minBufBytes, BLOCK_FRAMES * 2 * 4)
-
-        val track = buildStreamTrack(sampleRate, bufferBytes) ?: return
-        applyRoutingPreference(track)
-
-        val mixAccum = FloatArray(BLOCK_FRAMES)
-        val outShort = ShortArray(BLOCK_FRAMES)
-        var isPlaying = false
-        var drainBlocksRemaining = 0
-        var lastAppliedRouting = routingMode
-
-        try {
-            while (scope.isActive && !released) {
-                var hasAnyActive = false
-                var needsPauseFlush = false
-                synchronized(voiceLock) {
-                    if (!released && voices.none { it.active } && drainBlocksRemaining <= 0) {
-                        if (isPlaying) {
-                            needsPauseFlush = true
-                            isPlaying = false
-                        }
-                        _peakLevel.value = 0f
-                    }
-                    hasAnyActive = voices.any { it.active }
-                }
-                if (needsPauseFlush) {
-                    runCatching {
-                        track.pause()
-                        track.flush()
-                    }
-                }
-                if (!hasAnyActive && drainBlocksRemaining <= 0 && !released) {
-                    synchronized(voiceLock) {
-                        if (!released && voices.none { it.active } && drainBlocksRemaining <= 0) {
-                            voiceLock.wait(250L)
-                        }
-                        hasAnyActive = voices.any { it.active }
-                    }
-                }
-
-                if (released) break
-                if (hasAnyActive) {
-                    drainBlocksRemaining = DRAIN_TAIL_BLOCKS
-                } else if (drainBlocksRemaining > 0) {
-                    drainBlocksRemaining--
-                } else {
-                    continue
-                }
-
-                if (!isPlaying || lastAppliedRouting != routingMode) {
-                    applyRoutingPreference(track)
-                    lastAppliedRouting = routingMode
-                    if (!isPlaying) {
-                        runCatching { track.play() }
-                        isPlaying = true
-                    }
-                }
-
-                mixAccum.fill(0f)
-                synchronized(voiceLock) {
-                    for (slot in voices) {
-                        if (!slot.active) continue
-                        val src = slot.pcm
-                        var pos = slot.position
-                        val len = src.size
-                        if (pos >= len) {
-                            slot.active = false
-                            continue
-                        }
-
-                        val framesToMix = minOf(BLOCK_FRAMES, len - pos)
-                        if (slot.choking) {
-                            for (i in 0 until framesToMix) {
-                                val fade = (slot.chokeRemain.toFloat() / CHOKE_FADE_SAMPLES).coerceIn(0f, 1f)
-                                mixAccum[i] += src[pos + i] * fade
-                                slot.chokeRemain--
-                                if (slot.chokeRemain <= 0) {
-                                    slot.active = false
-                                    break
-                                }
-                            }
-                            pos += framesToMix
-                            slot.position = pos
-                            if (slot.chokeRemain <= 0 || pos >= len) slot.active = false
-                        } else {
-                            for (i in 0 until framesToMix) {
-                                val sampleIdx = pos + i
-                                val envIn = if (sampleIdx < ATTACK_FADE_SAMPLES) {
-                                    sampleIdx.toFloat() / ATTACK_FADE_SAMPLES
-                                } else 1f
-                                mixAccum[i] += src[sampleIdx] * envIn
-                            }
-                            pos += framesToMix
-                            slot.position = pos
-                            if (pos >= len) {
-                                slot.active = false
-                            }
-                        }
-                    }
-                }
-
-                var blockPeak = 0.0
-                for (i in 0 until BLOCK_FRAMES) {
-                    val norm = mixAccum[i] / 32768.0
-                    val limited = SynthAudioCommon.softLimit(norm)
-                    val a = abs(limited)
-                    if (a > blockPeak) blockPeak = a
-                    outShort[i] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                }
-
-                val prevPeak = _peakLevel.value
-                val nextPeak = max(blockPeak.toFloat(), prevPeak * 0.72f)
-                _peakLevel.value = if (nextPeak < 0.01f) 0f else nextPeak.coerceIn(0f, 1f)
-
-                val written = track.write(outShort, 0, BLOCK_FRAMES, AudioTrack.WRITE_BLOCKING)
-                if (written < 0) {
-                    isPlaying = false
-                }
-            }
-        } finally {
-            runCatching {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.stop()
-                }
-                track.release()
-            }
-        }
-    }
-
-    private fun buildStreamTrack(sampleRate: Int, bufferBytes: Int): AudioTrack? {
-        val builder = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(bufferBytes)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-        }
-
-        val track = runCatching { builder.build() }.getOrNull() ?: return null
-        if (track.state != AudioTrack.STATE_INITIALIZED) {
-            runCatching { track.release() }
-            return null
-        }
-        return track
-    }
-
-    private fun applyRoutingPreference(track: AudioTrack) {
-        val ctx = appContext ?: return
-        if (routingMode == PreviewAudioRouting.SYSTEM_USB) {
-            runCatching { track.preferredDevice = null }
-            return
-        }
-        val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val preferred = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-        if (preferred != null) {
-            runCatching { track.preferredDevice = preferred }
-        }
+        if (!released.compareAndSet(false, true)) return
+        application?.unregisterActivityLifecycleCallbacks(lifecycle)
+        worker.execute { if (handle != 0L) { NativeAudio.destroy(handle); handle = 0L }; cache.clear() }
+        worker.shutdown()
     }
 }

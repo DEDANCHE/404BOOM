@@ -59,6 +59,7 @@ data class PdGrainDrumPatch(
     val dualLineMix: Float = 0f,           // 0..1 CZ-101 dual-line detuned/cross-modulated PD layer
     val dualLineDetuneCents: Float = 14f,  // -100..+100 cents detune for Line 2
     val grainParallelBypass: Float = 0.25f,// 0..1 parallel bypass around narrow grainBpf for jittered tones
+    val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
     val grainScrubChirp: Float = 0f        // 0..1 intra-grain frequency chirp / wavetable scrub depth
 )
 
@@ -153,9 +154,10 @@ object PdGrainDrumSynth {
         val level = patch.level.bounded(0.85f, 0f, 1f)
 
         val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.8 else 6.2
-        val length = ((maxOf(decaySec, grainDecaySec) * tailFactor + 0.025) * SAMPLE_RATE)
+        val effGrainDecaySec = if (patch.grainFreeze) (grainDecaySec * 3.2).coerceAtMost(1.8) else grainDecaySec
+        val length = ((maxOf(decaySec, effGrainDecaySec) * tailFactor + grainSizeSec + 0.025) * SAMPLE_RATE)
             .toInt()
-            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 3)
+            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 12)
         val pcm = ShortArray(length)
 
         val dualLineMix = patch.dualLineMix.bounded(0f, 0f, 1f).toDouble()
@@ -168,11 +170,11 @@ object PdGrainDrumSynth {
         ) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
 
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
         val dt = 1.0 / renderRate
         val controlDt = dt * oversample
         val carrierStep = exp(-dt / decaySec.coerceAtLeast(1e-5))
         val pdStep = exp(-dt / pdDecaySec.coerceAtLeast(1e-5))
-        val effGrainDecaySec = if (patch.grainFreeze) (grainDecaySec * 3.2).coerceAtMost(1.8) else grainDecaySec
         val grainStep = exp(-dt / effGrainDecaySec.coerceAtLeast(1e-5))
         val pitchControlStep = exp(-controlDt / pitchDecaySec.coerceAtLeast(1e-5))
 
@@ -238,6 +240,7 @@ object PdGrainDrumSynth {
             if (isClap && b > 0) (b * 0.011 + random.nextDouble(-0.0016, 0.0016)).coerceAtLeast(0.0) else b * 0.011
         }
         val clapBurstEnv = DoubleArray(4)
+        val clapBurstStarted = BooleanArray(4)
         val clapBurstStep = exp(-dt / 0.0042)
 
         var instHz = carrierHz
@@ -269,7 +272,8 @@ object PdGrainDrumSynth {
             val maxHarm = (24000.0 / instHz).coerceIn(1.0, pdResHarm)
             val line1 = evalPdCurve(patch.pdCurve, masterPhase, dIndex, maxHarm)
             val pdBody = if (effDualMix > 0.0) {
-                val line2 = evalPdCurve(patch.pdCurve, dualPhase, (dIndex * 0.88).coerceIn(0.0, 1.0), maxHarm)
+                val line2MaxHarm = (24000.0 / (instHz * effDualRatio)).coerceIn(1.0, pdResHarm)
+                val line2 = evalPdCurve(patch.pdCurve, dualPhase, (dIndex * 0.88).coerceIn(0.0, 1.0), line2MaxHarm)
                 val ringCross = line1 * line2
                 line1 * (1.0 - effDualMix * 0.45) + (line2 * 0.65 + ringCross * 0.35) * effDualMix
             } else line1
@@ -280,7 +284,7 @@ object PdGrainDrumSynth {
             }
             val pdRaw = pdBody * pdEnvEff
             val pdOut = when {
-                hatPdHpf != null -> hatPdHpf.processHighPass(pdRaw)
+                hatPdHpf != null -> pdRaw
                 cowbellPdHpf != null -> cowbellPdHpf.processHighPass(pdRaw)
                 else -> pdRaw
             }
@@ -339,7 +343,7 @@ object PdGrainDrumSynth {
                     var bursts = 0.0
                     for (b in 0..3) {
                         if (t >= clapBurstStart[b]) {
-                            if (clapBurstEnv[b] == 0.0) clapBurstEnv[b] = 1.0
+                            if (!clapBurstStarted[b]) { clapBurstStarted[b] = true; clapBurstEnv[b] = 1.0 }
                             bursts += clapBurstEnv[b] * 0.72
                             clapBurstEnv[b] *= clapBurstStep
                         }
@@ -363,15 +367,14 @@ object PdGrainDrumSynth {
                 sin(TWO_PI * 2100.0 * t) * snapEnv * snapEnv * 0.26
             } else 0.0
             val mixed = pdOut * (1.0 - grainMix * 0.5) + grainOut * grainMix + snareSnap
-            val filterOutput = resonantSvf.process(mixed)
+            val filterOutput = resonantSvf.process(hatPdHpf?.processHighPass(mixed) ?: mixed)
 
-            if (postChain.step(i, filterOutput)) {
-                val frame = i / oversample
-                val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
-                val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
-                val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
-                val rawSample = postChain.outputSample.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
-                val limited = SynthAudioCommon.softLimit(rawSample)
+            val frame = i / oversample
+            val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
+            val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+            val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
+            if (postChain.step(i, voiceRefinement.process(filterOutput, t, instHz.toDouble()), attack * release * level * velGain * punch)) {
+                val limited = postChain.outputSample
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
 
@@ -384,7 +387,7 @@ object PdGrainDrumSynth {
 
         pcm[0] = 0
         pcm[pcm.lastIndex] = 0
-        return pcm
+        return SynthAudioCommon.trimRenderedTail(pcm)
     }
 
     /**
@@ -596,6 +599,7 @@ object PdGrainDrumSynth {
         // Pad 06: Micro-Grain Pedal Hat (Mute Group 1 — heel-to-toe foot chick)
         val hatPedalDecayMs = random.nextDouble(58.0, 105.0).toFloat()
         val hatPedal = hatClosed.copy(
+            articulation = VoiceArticulation.PEDAL,
             decayMs = hatPedalDecayMs,
             pdDecayMs = (hatPedalDecayMs * 0.65f).coerceIn(32f, 72f),
             pdAmount = (hatClosed.pdAmount * 0.85f).coerceIn(0.4f, 0.9f),
@@ -816,8 +820,6 @@ object PdGrainDrumSynth {
             pads.add(KitPad(12 + idx, label, if (12 + idx in activePadIndices) render(pNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = pNote))
         }
 
-        return pads.map { pad ->
-            if (pad.pcm.isEmpty()) pad else pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
-        }
+        return pads
     }
 }

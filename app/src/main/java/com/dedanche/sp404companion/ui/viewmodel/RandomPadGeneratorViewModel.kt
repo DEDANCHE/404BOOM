@@ -7,6 +7,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
+import com.dedanche.sp404companion.core.audio.VoiceArticulation
+import com.dedanche.sp404companion.core.audio.articulation
+import com.dedanche.sp404companion.core.audio.articulations
+import com.dedanche.sp404companion.core.audio.voice
 import com.dedanche.sp404companion.core.audio.AudioDecoder
 import com.dedanche.sp404companion.core.audio.BiquadFilter
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
@@ -492,6 +496,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private val vaultStorage = PresetVaultStorage(app)
     private val previewPlayer = PadPreviewPlayer(viewModelScope, app)
     val previewPeakLevel: StateFlow<Float> = previewPlayer.peakLevel
+    val previewPerformance = previewPlayer.settings
+
+    fun setPreviewPerformance(live808: Boolean? = null, legato: Boolean? = null, hold: Boolean? = null) {
+        previewPlayer.setPerformance(live808, legato, hold)
+    }
+
+    fun releasePreviewPad(padIndex: Int) {
+        previewPlayer.noteOff(_state.value.activeTab * 16 + padIndex)
+    }
     private val midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope)
     private val powerMonitor = UsbPowerMonitor(app)
 
@@ -668,7 +681,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resolveActiveGroovePattern(st: GeneratorUiState = _state.value): GroovePattern {
-        val base = AsciiGrooveSequencer.patternForPreset(st.groovePreset)
+        val base = AsciiGrooveSequencer.patternForPreset(st.groovePreset)?.let { AsciiGrooveSequencer.forEngineLayout(it, st.activeTab) }
             ?: AsciiGrooveSequencer.patternForTab(
                 activeTab = st.activeTab,
                 drumGenre = st.resolvedDrumGenre,
@@ -880,6 +893,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun stopGroove() {
         grooveJob?.cancel()
         grooveJob = null
+        previewPlayer.stopGroove()
         _state.update { it.copy(isGroovePlaying = false, currentGrooveStep = -1) }
     }
 
@@ -891,43 +905,28 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startGroove() {
         grooveJob?.cancel()
-        _state.update { it.copy(isGroovePlaying = true, currentGrooveStep = 0) }
+        _state.update { it.copy(isGroovePlaying = true, currentGrooveStep = -1) }
         grooveJob = viewModelScope.launch {
-            var step = 0
-            var nextDeadlineNs = System.nanoTime()
+            var previousPads: List<PadSlotUi>? = null
+            var previousPattern: GroovePattern? = null
+            var previousBpm = -1
+            var previousStep = -1
+            var previousColor: MasterColorMode? = null
             while (isActive && _state.value.isGroovePlaying) {
                 val st = _state.value
-                if (st.activeTab !in 0..6) {
-                    stopGroove()
-                    break
-                }
+                if (st.activeTab !in 0..6) { stopGroove(); break }
                 val pattern = resolveActiveGroovePattern(st)
-                _state.update { it.copy(currentGrooveStep = step) }
-
-                val triggers = pattern.steps[step]
-                for (padIdx in triggers) {
-                    previewActivePad(padIdx, fromSequencer = true)
+                if (st.activePads !== previousPads || pattern != previousPattern || st.activeBpm != previousBpm || st.masterColorMode != previousColor) {
+                    previewPlayer.updateGroove(st.activePads.map { it.kitPad }, pattern, st.activeBpm, allowLive = st.masterColorMode == MasterColorMode.CLEAN)
+                    previousPads = st.activePads; previousPattern = pattern; previousBpm = st.activeBpm; previousColor = st.masterColorMode
                 }
-
-                val bpm = st.activeBpm.coerceIn(60, 200)
-                val base16thNs = 60_000_000_000.0 / (bpm * 4.0)
-                // Match AsciiGrooveSequencer.exportPatternToMidi swing displacement (+-0.5 * (pct-50)/50 * 16th)
-                val swingOffset = ((pattern.swingPercent.coerceIn(50, 68) - 50) / 50.0) * 0.5
-                val stepNs = if (step % 2 == 0) {
-                    base16thNs * (1.0 + swingOffset)
-                } else {
-                    base16thNs * (1.0 - swingOffset)
-                }.toLong().coerceAtLeast(35_000_000L)
-
-                nextDeadlineNs += stepNs
-                val waitMs = (nextDeadlineNs - System.nanoTime()) / 1_000_000L
-                if (waitMs > 0L) {
-                    delay(waitMs)
-                } else {
-                    nextDeadlineNs = System.nanoTime()
-                    delay(1L)
+                val step = previewPlayer.currentStep.value
+                if (step != previousStep && step in 0..15) {
+                    _state.update { it.copy(currentGrooveStep = step) }
+                    for (pad in pattern.steps[step]) previewActivePad(pad, fromSequencer = true)
                 }
-                step = (step + 1) and 15
+                previousStep = step
+                delay(20)
             }
         }
     }
@@ -1126,7 +1125,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.drumPads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = KitGenerator.resolveFlavor(current.selectedDrumGenre, seededRandom)
-            val rawGenerated = KitGenerator.generateRandomKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = KitGenerator.generateRandomKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1154,6 +1154,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun roll808Kit(initial: Boolean = false) {
         sub808RollJob?.cancel()
         sub808RollJob = viewModelScope.launch(Dispatchers.Default) {
+            val generationStarted = System.nanoTime()
             val current = _state.value
             val seedInt = Random.nextInt(0x1000, 0x10000)
             val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -1165,7 +1166,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.sub808Pads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = Sub808Synth.resolveGenre(current.selected808Genre, seededRandom)
-            val rawGenerated = Sub808KitGenerator.generateRandom808Kit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = Sub808KitGenerator.generateRandom808Kit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1175,6 +1177,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.sub808Pads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
             }
 
+            android.util.Log.d("404BOOM_GENERATION", "808 kit ms=" + (System.nanoTime() - generationStarted) / 1_000_000 + " genre=" + resolvedGenre.name)
             val (canPrev, canNext) = sub808History.push(seedHex, resolvedGenre, merged)
             _state.update {
                 it.copy(
@@ -1204,7 +1207,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.fmPads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = FmDrumSynth.resolveGenre(current.selectedFmGenre, seededRandom)
-            val rawGenerated = FmDrumSynth.generateRandomFmKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = FmDrumSynth.generateRandomFmKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1243,7 +1247,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.modalPads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = ModalDrumSynth.resolveGenre(current.selectedModalGenre, seededRandom)
-            val rawGenerated = ModalDrumSynth.generateRandomModalKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = ModalDrumSynth.generateRandomModalKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1282,7 +1287,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.chipPads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = ChipDrumSynth.resolveGenre(current.selectedChipGenre, seededRandom)
-            val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1321,7 +1327,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.pdPads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = PdGrainDrumSynth.resolveGenre(current.selectedPdGenre, seededRandom)
-            val rawGenerated = PdGrainDrumSynth.generateRandomPdGrainKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = PdGrainDrumSynth.generateRandomPdGrainKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1360,7 +1367,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 current.hybridPads.filter { !it.isLocked }.map { it.index }.toSet()
             }
             val resolvedGenre = HybridKitGenerator.resolveGenre(current.selectedHybridGenre, seededRandom)
-            val rawGenerated = HybridKitGenerator.generateRandomHybridKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, unlocked) { ensureActive() }
+            val renderPads = emptySet<Int>()
+            val rawGenerated = HybridKitGenerator.generateRandomHybridKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
@@ -1444,7 +1452,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun previewActivePad(padIndex: Int, fromSequencer: Boolean = false) {
         val current = _state.value
         val slot = current.activePads.getOrNull(padIndex) ?: return
-        previewPlayer.play(slot.kitPad.pcm, muteGroup = slot.kitPad.muteGroup)
+        if (!fromSequencer) previewPlayer.playPad(slot.kitPad, current.activeTab * 16 + padIndex, allowLive = current.masterColorMode == MasterColorMode.CLEAN)
 
         current.midiLiveTarget.bankIndex?.let { bankIdx ->
             midiTrigger.triggerPad(padIndex = padIndex, bankIndex = bankIdx)
@@ -1466,6 +1474,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun cyclePreviewArticulation() {
+        val pad = _state.value.activePads.getOrNull(_state.value.selectedPadIndex)?.kitPad ?: return
+        val options = pad.voice?.articulations() ?: return
+        tweakSelectedPad(articulation = options[(options.indexOf(pad.articulation).coerceAtLeast(0) + 1) % options.size])
+    }
+
     fun togglePadTweak() {
         _state.update { it.copy(showPadTweak = !it.showPadTweak) }
     }
@@ -1476,7 +1490,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         toneMult: Float = 1f,
         driveDelta: Float = 0f,
         punchDelta: Float = 0f,
-        resDelta: Float = 0f
+        resDelta: Float = 0f,
+        articulation: VoiceArticulation? = null
     ) {
         val snap = _state.value
         val tab = snap.activeTab.takeIf { it in 0..6 } ?: return
@@ -1496,6 +1511,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val updatedKitPad: KitPad = when {
                 kp.drumPatch != null -> {
                     val p = kp.drumPatch.copy(
+                        articulation = articulation ?: kp.drumPatch.articulation,
                         pitchHz = kp.drumPatch.pitchHz * pitchRatio,
                         decayMs = kp.drumPatch.decayMs * decayMult,
                         noiseDecayMs = if (kp.drumPatch.noiseDecayMs > 0f) kp.drumPatch.noiseDecayMs * decayMult else 0f,
@@ -1550,6 +1566,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 kp.fmPatch != null -> {
                     val p = kp.fmPatch.copy(
+                        articulation = articulation ?: kp.fmPatch.articulation,
                         carrierHz = kp.fmPatch.carrierHz * pitchRatio,
                         decayMs = kp.fmPatch.decayMs * decayMult,
                         mod1DecayMs = kp.fmPatch.mod1DecayMs * subDecayMult,
@@ -1572,6 +1589,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 kp.modalPatch != null -> {
                     val p = kp.modalPatch.copy(
+                        articulation = articulation ?: kp.modalPatch.articulation,
                         fundamentalHz = kp.modalPatch.fundamentalHz * pitchRatio,
                         decayMs = kp.modalPatch.decayMs * decayMult,
                         wireDecayMs = kp.modalPatch.wireDecayMs * subDecayMult,
@@ -1588,6 +1606,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 kp.chipPatch != null -> {
                     val p = kp.chipPatch.copy(
+                        articulation = articulation ?: kp.chipPatch.articulation,
                         baseHz = kp.chipPatch.baseHz * pitchRatio,
                         decayMs = kp.chipPatch.decayMs * decayMult,
                         pitchDecayMs = kp.chipPatch.pitchDecayMs * subDecayMult,
@@ -1603,6 +1622,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 kp.pdGrainPatch != null -> {
                     val p = kp.pdGrainPatch.copy(
+                        articulation = articulation ?: kp.pdGrainPatch.articulation,
                         carrierHz = kp.pdGrainPatch.carrierHz * pitchRatio,
                         decayMs = kp.pdGrainPatch.decayMs * decayMult,
                         pdDecayMs = kp.pdGrainPatch.pdDecayMs * subDecayMult,
@@ -1686,7 +1706,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val tab = snap.activeTab.takeIf { it in 0..6 } ?: return
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val slot = snap.activePads.getOrNull(padIdx) ?: return
-        val nextMg = if (slot.kitPad.muteGroup == 1) 0 else 1
+        val family = if (slot.kitPad.sub808Patch != null) 2 else 1
+        val nextMg = if (slot.kitPad.muteGroup == family) 0 else family
         val updatedPad = slot.kitPad.copy(muteGroup = nextMg)
         var updatedListForHistory: List<PadSlotUi>? = null
         _state.update { st ->

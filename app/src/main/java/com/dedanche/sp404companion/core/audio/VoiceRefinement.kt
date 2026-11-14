@@ -1,0 +1,116 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.*
+
+enum class VoiceArticulation(val label: String) {
+    STANDARD("Standard"), PEDAL("Pedal chick"), SIDESTICK("Sidestick"), MUTED("Muted"),
+    SLAP("Slap"), RIDE("Ride bell"), FORWARD("Forward stroke"), BACKWARD("Backward stroke")
+}
+
+fun DrumVoice.articulations(): List<VoiceArticulation> = when (this) {
+    DrumVoice.CLOSED_HAT -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.PEDAL)
+    DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.RIDE)
+    DrumVoice.RIMSHOT -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.SIDESTICK)
+    DrumVoice.SHAKER -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.FORWARD, VoiceArticulation.BACKWARD)
+    DrumVoice.SNARE, DrumVoice.TOM, DrumVoice.PERC -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.MUTED, VoiceArticulation.SLAP)
+    else -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.MUTED)
+}
+
+val KitPad.voice: DrumVoice? get() = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: pdGrainPatch?.voice
+val KitPad.articulation: VoiceArticulation get() = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation ?: chipPatch?.articulation ?: pdGrainPatch?.articulation ?: VoiceArticulation.STANDARD
+
+/** Seeded collision excitation and distinct physical gestures shared by the drum renderers. */
+internal class VoiceRefinement(
+    private val voice: DrumVoice,
+    private val articulation: VoiceArticulation,
+    seed: Int,
+    sampleRate: Int,
+    private val decay: Double
+) {
+    private val rng = FastAudioRng(seed.toLong() xor 0x243F6A8885A308D3L)
+    private val collisionProbability = 220.0 / sampleRate
+    private val collisionStep = exp(-1.0 / (sampleRate * .0018))
+    private var collision = 0.0
+    private var low = 0.0
+    private val noiseAlpha = 1.0 - exp(-2.0 * PI * 2500 / sampleRate)
+    fun process(input: Double, t: Double, pitch: Double): Double {
+        if (articulation == VoiceArticulation.STANDARD && voice != DrumVoice.SHAKER) return input
+        val noise = rng.nextSignedDouble()
+        low += noiseAlpha * (noise - low)
+        val bright = noise - low
+        var signal = input
+        if (voice == DrumVoice.SHAKER) {
+            if (rng.nextUnitDouble() < collisionProbability) collision += rng.nextDouble(.3, 1.0)
+            collision = (collision * collisionStep).coerceAtMost(2.0)
+            signal *= .72 + .38 * collision
+        }
+        return when (articulation) {
+            VoiceArticulation.STANDARD -> signal
+            VoiceArticulation.MUTED -> signal * exp(-t / (decay * .32).coerceAtLeast(.012))
+            VoiceArticulation.SLAP -> signal * (.65 + .35 * exp(-t / .025)) + bright * exp(-t / .0025) * .25
+            VoiceArticulation.PEDAL -> {
+                val contact = exp(-t / .003) + if (t >= .006) .45 * exp(-(t - .006) / .004) else 0.0
+                signal * exp(-t / .022) + (bright * .12 + sin(2 * PI * 950 * t) * .10) * contact
+            }
+            VoiceArticulation.SIDESTICK -> signal * .45 * exp(-t / .032) +
+                (sin(2 * PI * pitch * 1.84 * t) * .22 + sin(2 * PI * pitch * 3.85 * t) * .12) * exp(-t / .018)
+            VoiceArticulation.RIDE -> signal * .82 + (sin(2 * PI * 3100 * t) + .42 * sin(2 * PI * 4813 * t)) * exp(-t / .45) * .09
+            VoiceArticulation.FORWARD, VoiceArticulation.BACKWARD -> {
+                val peak = if (articulation == VoiceArticulation.FORWARD) .16 else .48
+                val u = t / (decay * peak).coerceAtLeast(.006)
+                val stroke = if (u > 0.0) u.pow(1.3) * exp(1.3 * (1-u)) else 0.0
+                (signal * .6 + bright * collision.coerceAtMost(1.0) * .35) * stroke
+            }
+        }
+    }
+}
+
+/** Four TPT one-poles with feedback solved before the cascade; saturation stays at render rate. */
+internal class LadderFilter(private val sampleRate: Int) {
+    private val states = DoubleArray(4)
+    private var g = 0.0
+    private var feedback = 0.0
+    fun set(cutoff: Double, q: Double) {
+        val t = tan(PI * cutoff.coerceIn(20.0, sampleRate * .42) / sampleRate)
+        g = t / (1.0 + t)
+        feedback = ((q - .5) / 7.5).coerceIn(0.0, 1.0) * 3.8
+    }
+    fun process(input: Double): Double {
+        val s = (1-g) * (g*g*g*states[0] + g*g*states[1] + g*states[2] + states[3])
+        var value = tanh((input - feedback * s) / (1 + feedback * g.pow(4)))
+        for (i in states.indices) {
+            val v = (value - states[i]) * g
+            value = v + states[i]
+            states[i] = (value + v).coerceIn(-8.0, 8.0)
+        }
+        return value
+    }
+}
+
+internal class BassTexture(private val genre: Sub808Genre?, private val rate: Int, bpm: Float) {
+    private val delayA = DoubleArray(if (genre != Sub808Genre.TECHNO_RUMBLE) 1 else (rate * 60.0 / bpm.coerceIn(60f, 200f) / 4).toInt().coerceAtLeast(1))
+    private val delayB = DoubleArray((delayA.size * 1.493).toInt().coerceAtLeast(1))
+    private var phase1 = 0.0
+    private var phase2 = 0.0
+    private var a = 0
+    private var b = 0
+    private var lp = 0.0
+    private val alpha = 1.0 - exp(-2 * PI * 240 / rate)
+    fun process(input: Double, t: Double, hz: Double): Double {
+        phase1 = (phase1 + hz / rate).let { it - floor(it) }
+        phase2 = (phase2 + hz * 2.756 / rate).let { it - floor(it) }
+        return when (genre) {
+        Sub808Genre.DONK_BOUNCE -> input + sin(2 * PI * phase1 + 2.8 * sin(4 * PI * phase1) * exp(-t / .035)) * exp(-t / .075) * .18
+        Sub808Genre.AMAPIANO_LOG -> input + (sin(2 * PI * phase2) + .4 * sin(4 * PI * phase2)) * exp(-t / .06) * .14
+        Sub808Genre.TECHNO_RUMBLE -> {
+            val wet = .5 * (delayA[a] + delayB[b])
+            lp += alpha * (wet - lp)
+            delayA[a] = input * .35 + lp * .62
+            delayB[b] = input * .27 - lp * .53
+            a = (a + 1) % delayA.size; b = (b + 1) % delayB.size
+            input * .85 + lp * .5
+        }
+        else -> input
+        }
+    }
+}

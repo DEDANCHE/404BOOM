@@ -277,6 +277,14 @@ object AsciiGrooveSequencer {
         return out.array()
     }
 
+    /** Stock grooves use the VA role layout. Edited grids retain literal pad assignments. */
+    fun forEngineLayout(pattern: GroovePattern, activeTab: Int): GroovePattern {
+        if (activeTab !in 2..5 || pattern == SUB808_MELODIC_GROOVE) return pattern
+        // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other engines: 0 kick, 1 alt kick, 2 snare, 3 clap.
+        val roles = intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+        return pattern.copy(steps = pattern.steps.map { step -> step.map { roles[it.coerceIn(0, 15)] }.distinct() })
+    }
+
     fun patternForTab(
         activeTab: Int,
         drumGenre: KitFlavor,
@@ -288,7 +296,7 @@ object AsciiGrooveSequencer {
     ): GroovePattern {
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
 
-        return when (activeTab) {
+        val pattern = when (activeTab) {
             0 -> when (drumGenre) {
                 KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
                 KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS -> FOUR_FLOOR_GROOVE
@@ -329,5 +337,6 @@ object AsciiGrooveSequencer {
             }
             else -> TRAP_DRILL_GROOVE
         }
+        return forEngineLayout(pattern, activeTab)
     }
 }

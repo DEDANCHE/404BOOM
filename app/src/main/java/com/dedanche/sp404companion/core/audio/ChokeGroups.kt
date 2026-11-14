@@ -1,0 +1,7 @@
+package com.dedanche.sp404companion.core.audio
+
+/** Independent families remain independent when engine kits are combined. */
+object ChokeGroups {
+    const val HATS = 1
+    const val BASS = 2
+}
