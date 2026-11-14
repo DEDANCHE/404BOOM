@@ -18,7 +18,7 @@ import java.util.Locale
 data class SavedUserKit(
     val id: String,
     val name: String,
-    val engineTag: String,      // VA, 808, FM, MDL, CHP, GRN, HYB
+    val engineTag: String,      // VA, 808, FM, MDL, CHP, HYB
     val genreShort: String,
     val genreEnumName: String = "",
     val seedHex: String,
@@ -80,7 +80,7 @@ object KitShareCodec {
         val parts = clean.split("|")
         if (parts.size < 7 || parts[0] != PREFIX) return null
         val engineTag = parts[1].uppercase(Locale.ROOT)
-        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "GRN", "HYB")) return null
+        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "WST", "CRD", "HYB")) return null
         val genreName = parts[2].trim()
         val rootNote = parseKeyName(parts[3].trim()) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4].trim()) }.getOrElse { MusicalScale.NATURAL_MINOR }

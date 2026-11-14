@@ -68,15 +68,15 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             if (!released.get() && handle != 0L) runCatching {
                 if (foreground && serviceRetry-- <= 0) {
                     val result = NativeAudio.service(handle)
-                    serviceRetry = if (result == 0) 0 else 25
+                    serviceRetry = if (result == 0) 0 else 50
                     if (result != 0) publishError("Audio stream error $result; retrying")
                     else if (performance.error?.startsWith("Audio stream error") == true) { performance = performance.copy(error = null); _performance.value = performance }
                 }
                 if (foreground && needsGrooveInstall) installGroove()
                 val peak = if (foreground) NativeAudio.peak(handle) else 0f
-                _peakLevel.value = max(peak, _peakLevel.value * .80f).coerceIn(0f, 1f)
+                _peakLevel.value = max(peak, _peakLevel.value * .89f).coerceIn(0f, 1f)
                 _step.value = NativeAudio.step(handle)
-                if (++poll % 50 == 0) {
+                if (++poll % 100 == 0) {
                     applyDevice()
                     val metrics = NativeAudio.metrics(handle)
                     Log.d("404BOOM_AUDIO", "Oboe frames=" + metrics[0] + " xruns=" + metrics[1] + " dropped=" + metrics[2] +
@@ -85,7 +85,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
                     _performance.value = performance
                 }
             }.onFailure { publishError("Audio control error: ${it.message}") }
-        }, 0, 20, TimeUnit.MILLISECONDS)
+        }, 0, 10, TimeUnit.MILLISECONDS)
     }
 
     private fun submit(block: () -> Unit) {

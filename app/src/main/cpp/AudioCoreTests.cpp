@@ -57,6 +57,19 @@ int main() {
         voice.on(p,48,1,true,true,2);voice.off(1);CHECK(voice.active);
         voice.off(2);for(int i=0;i<48000;i++)voice.tick();CHECK(!voice.active);
     }
+    {
+        Live808 voice;BassPatch p;p.p[0]=2;p.p[4]=0;p.p[6]=0;p.p[12]=.5f;p.p[14]=120;p.p[32]=-1;p.p[35]=static_cast<float>(TextureMode::TechnoRumble);p.p[38]=128;
+        voice.on(p,36,1,false,true,1);
+        float beforeRetrigger=0;for(int i=0;i<2400;i++)beforeRetrigger=voice.tick();
+        voice.on(p,48,1,false,true,2);
+        float afterRetrigger=voice.tick();
+        CHECK(std::abs(afterRetrigger-beforeRetrigger)<0.05f);
+        // Non-legato retrigger without explicit glideFromNote jumps immediately to targetHz (48 -> 130.8 Hz, ~13 crossings in first 0.1s).
+        int earlyCrossings=0;float prev=0;
+        tracking=true;
+        for(int i=0;i<24000;i++){float x=voice.tick();CHECK(std::isfinite(x));if(i<4800 && prev<=0 && x>0)earlyCrossings++;prev=x;}
+        tracking=false;CHECK(earlyCrossings>=12 && earlyCrossings<=14);
+    }
     CHECK(allocations==0);
     std::puts("PASS: frame offsets, arbitrary buffers, choke isolation, steal fades, swing, SPSC concurrency, live 808 pitch/gates, zero callback allocations");
 }

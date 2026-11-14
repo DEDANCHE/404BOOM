@@ -1,7 +1,10 @@
 package com.dedanche.sp404companion.core.storage
 
 import android.content.Context
+import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
+import com.dedanche.sp404companion.core.audio.ChokeGroups
+import com.dedanche.sp404companion.core.audio.ChordStabGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HybridKitGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
@@ -10,9 +13,9 @@ import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.PdGrainGenre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.WestCoastGenre
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
@@ -31,7 +34,9 @@ data class RestoredAppSnapshot(
     val selectedFmGenre: FmDrumGenre,
     val selectedModalGenre: ModalDrumGenre,
     val selectedChipGenre: ChipDrumGenre,
-    val selectedPdGenre: PdGrainGenre,
+    val selectedAdditiveGenre: AdditiveDrumGenre,
+    val selectedWstGenre: WestCoastGenre,
+    val selectedChordGenre: ChordStabGenre,
     val selectedHybridGenre: HybridKitGenre,
     val selectedScale: MusicalScale,
     val rootNote: Int,
@@ -40,7 +45,9 @@ data class RestoredAppSnapshot(
     val fmSeedHex: String,
     val modalSeedHex: String,
     val chipSeedHex: String,
-    val pdSeedHex: String,
+    val additiveSeedHex: String,
+    val wstSeedHex: String,
+    val chordSeedHex: String,
     val hybridSeedHex: String,
     val exportTarget: UsbExportTarget,
     val busFxMode: BusFxRoutingMode,
@@ -59,7 +66,9 @@ data class RestoredAppSnapshot(
     val fmPads: List<PadSlotUi>,
     val modalPads: List<PadSlotUi>,
     val chipPads: List<PadSlotUi>,
-    val pdPads: List<PadSlotUi>,
+    val additivePads: List<PadSlotUi>,
+    val wstPads: List<PadSlotUi>,
+    val chordPads: List<PadSlotUi>,
     val hybridPads: List<PadSlotUi>
 )
 
@@ -91,7 +100,9 @@ class LocalKitStorage(context: Context) {
                     put("selectedFmGenre", state.selectedFmGenre.name)
                     put("selectedModalGenre", state.selectedModalGenre.name)
                     put("selectedChipGenre", state.selectedChipGenre.name)
-                    put("selectedPdGenre", state.selectedPdGenre.name)
+                    put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
+                    put("selectedWstGenre", state.selectedWstGenre.name)
+                    put("selectedChordGenre", state.selectedChordGenre.name)
                     put("selectedHybridGenre", state.selectedHybridGenre.name)
                     put("selectedScale", state.selectedScale.name)
                     put("rootNote", state.rootNote)
@@ -100,7 +111,9 @@ class LocalKitStorage(context: Context) {
                     put("fmSeedHex", state.fmSeedHex)
                     put("modalSeedHex", state.modalSeedHex)
                     put("chipSeedHex", state.chipSeedHex)
-                    put("pdSeedHex", state.pdSeedHex)
+                    put("additiveSeedHex", state.additiveSeedHex)
+                    put("wstSeedHex", state.wstSeedHex)
+                    put("chordSeedHex", state.chordSeedHex)
                     put("hybridSeedHex", state.hybridSeedHex)
                     put("exportTarget", state.exportTarget.name)
                     put("busFxMode", state.busFxMode.name)
@@ -120,7 +133,9 @@ class LocalKitStorage(context: Context) {
                     put("fmPads", serializePads("fm", state.fmPads))
                     put("modalPads", serializePads("modal", state.modalPads))
                     put("chipPads", serializePads("chip", state.chipPads))
-                    put("pdPads", serializePads("pd", state.pdPads))
+                    put("additivePads", serializePads("additive", state.additivePads))
+                    put("wstPads", serializePads("wst", state.wstPads))
+                    put("chordPads", serializePads("chord", state.chordPads))
                     put("hybridPads", serializePads("hybrid", state.hybridPads))
                 }
                 val tmp = File(appContext.filesDir, "sp404_ascii_state.json.tmp")
@@ -168,7 +183,9 @@ class LocalKitStorage(context: Context) {
             val fmGenre = enumOrDefault(json.optString("selectedFmGenre"), FmDrumGenre.DIGITONE_CLUB)
             val modalGenre = enumOrDefault(json.optString("selectedModalGenre"), ModalDrumGenre.AMAPIANO_LOG)
             val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
-            val pdGenre = enumOrDefault(json.optString("selectedPdGenre"), PdGrainGenre.CASIO_CZ_CLASSIC)
+            val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
+            val wstGenre = enumOrDefault(json.optString("selectedWstGenre"), WestCoastGenre.BUCHLA_BONGO)
+            val chordGenre = enumOrDefault(json.optString("selectedChordGenre"), ChordStabGenre.LOFI_JAZZ_SP)
             val hybridGenre = enumOrDefault(json.optString("selectedHybridGenre"), HybridKitGenre.TRAP_DRILL_HYBRID)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
@@ -177,7 +194,9 @@ class LocalKitStorage(context: Context) {
             val fmSeedHex = json.optString("fmSeedHex", "0F04")
             val modalSeedHex = json.optString("modalSeedHex", "0D04")
             val chipSeedHex = json.optString("chipSeedHex", "0C04")
-            val pdSeedHex = json.optString("pdSeedHex", "0604")
+            val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
+            val wstSeedHex = json.optString("wstSeedHex", "0E04")
+            val chordSeedHex = json.optString("chordSeedHex", "0C4D")
             val hybridSeedHex = json.optString("hybridSeedHex", "0704")
             val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
             val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.AUTO_MIX)
@@ -189,7 +208,7 @@ class LocalKitStorage(context: Context) {
             val targetProject = json.optInt("targetProject", 1).coerceIn(1, 16)
             val keepLocks = json.optBoolean("keepLocksOnGenreChange", true)
             val autoRoll = json.optBoolean("autoRollOnGenreChange", true)
-            val asciiTheme = enumOrDefault(json.optString("asciiTheme"), AsciiTheme.SP404_MKII)
+            val asciiTheme = enumOrDefault(json.optString("asciiTheme"), AsciiTheme.PRISM)
             val haptics = json.optBoolean("hapticsEnabled", true)
 
             val drumPads = deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
@@ -197,7 +216,9 @@ class LocalKitStorage(context: Context) {
             val fmPads = deserializePads("fm", json.optJSONArray("fmPads"))
             val modalPads = deserializePads("modal", json.optJSONArray("modalPads"))
             val chipPads = deserializePads("chip", json.optJSONArray("chipPads"))
-            val pdPads = deserializePads("pd", json.optJSONArray("pdPads"))
+            val additivePads = deserializePads("additive", json.optJSONArray("additivePads"))
+            val wstPads = deserializePads("wst", json.optJSONArray("wstPads"))
+            val chordPads = deserializePads("chord", json.optJSONArray("chordPads"))
             val hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads"))
 
             RestoredAppSnapshot(
@@ -206,7 +227,9 @@ class LocalKitStorage(context: Context) {
                 selectedFmGenre = fmGenre,
                 selectedModalGenre = modalGenre,
                 selectedChipGenre = chipGenre,
-                selectedPdGenre = pdGenre,
+                selectedAdditiveGenre = additiveGenre,
+                selectedWstGenre = wstGenre,
+                selectedChordGenre = chordGenre,
                 selectedHybridGenre = hybridGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
@@ -215,7 +238,9 @@ class LocalKitStorage(context: Context) {
                 fmSeedHex = fmSeedHex,
                 modalSeedHex = modalSeedHex,
                 chipSeedHex = chipSeedHex,
-                pdSeedHex = pdSeedHex,
+                additiveSeedHex = additiveSeedHex,
+                wstSeedHex = wstSeedHex,
+                chordSeedHex = chordSeedHex,
                 hybridSeedHex = hybridSeedHex,
                 exportTarget = exportTarget,
                 busFxMode = busFxMode,
@@ -234,7 +259,9 @@ class LocalKitStorage(context: Context) {
                 fmPads = fmPads,
                 modalPads = modalPads,
                 chipPads = chipPads,
-                pdPads = pdPads,
+                additivePads = additivePads,
+                wstPads = wstPads,
+                chordPads = chordPads,
                 hybridPads = hybridPads
             )
         }.getOrNull()
@@ -254,7 +281,7 @@ class LocalKitStorage(context: Context) {
                 padIndex = idx,
                 name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
                 pcm = pcm,
-                muteGroup = obj.optInt("muteGroup", if (prefix == "sub808") 1 else 0)
+                muteGroup = obj.optInt("muteGroup", if (prefix == "sub808") ChokeGroups.BASS else 0)
             )
             list.add(PadSlotUi(index = idx, kitPad = pad, isLocked = obj.optBoolean("isLocked", false)))
         }

@@ -914,6 +914,25 @@ object DrumSynth {
                     velocityAttack = 0.28f,
                     seed = seed
                 )
+                KitFlavor.DANCEHALL_90S -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(54.0, 64.0).toFloat(),
+                    decayMs = random.nextDouble(145.0, 220.0).toFloat(),
+                    sweep = random.nextDouble(0.74, 0.88).toFloat(),
+                    noise = random.nextDouble(0.02, 0.04).toFloat(),
+                    toneHz = random.nextDouble(1900.0, 3400.0).toFloat(),
+                    drive = random.nextDouble(0.22, 0.42).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    vintageMode = VintageMode.VINTAGE_12BIT,
+                    attackMs = random.nextDouble(0.35, 0.90).toFloat(),
+                    pitchDecayMs = random.nextDouble(15.0, 25.0).toFloat(),
+                    clickType = Sub808Click.TOP_KICK,
+                    clickLevel = random.nextDouble(0.32, 0.56).toFloat(),
+                    transientPunch = random.nextDouble(0.25, 0.50).toFloat(),
+                    velocityTone = 0.42f,
+                    velocityAttack = 0.28f,
+                    seed = seed
+                )
                 KitFlavor.BAILE_FUNK -> DrumPatch(
                     voice = voice,
                     pitchHz = random.nextDouble(58.0, 72.0).toFloat(),
@@ -1256,6 +1275,22 @@ object DrumSynth {
                     velocityAttack = 0.22f,
                     seed = seed
                 )
+                KitFlavor.DANCEHALL_90S -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(205.0, 260.0).toFloat(),
+                    decayMs = random.nextDouble(90.0, 145.0).toFloat(),
+                    sweep = random.nextDouble(0.18, 0.34).toFloat(),
+                    noise = random.nextDouble(0.62, 0.84).toFloat(),
+                    toneHz = random.nextDouble(6400.0, 10200.0).toFloat(),
+                    drive = random.nextDouble(0.18, 0.36).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    vintageMode = VintageMode.VINTAGE_12BIT,
+                    snareSnappy = random.nextDouble(0.72, 0.92).toFloat(),
+                    attackMs = random.nextDouble(0.25, 0.55).toFloat(),
+                    velocityTone = 0.48f,
+                    velocityAttack = 0.22f,
+                    seed = seed
+                )
                 KitFlavor.BAILE_FUNK -> DrumPatch(
                     voice = voice,
                     pitchHz = random.nextDouble(215.0, 285.0).toFloat(),
@@ -1466,14 +1501,14 @@ object DrumSynth {
                     KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(62.0, 112.0).toFloat()
                     KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK -> random.nextDouble(75.0, 128.0).toFloat()
                     KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER -> random.nextDouble(85.0, 145.0).toFloat()
-                    KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.REGGAETON -> random.nextDouble(92.0, 155.0).toFloat()
+                    KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON -> random.nextDouble(92.0, 155.0).toFloat()
                     KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.MIAMI_BASS -> random.nextDouble(160.0, 250.0).toFloat()
                     else -> random.nextDouble(115.0, 210.0).toFloat()
                 },
                 noise = random.nextDouble(0.88, 0.98).toFloat(),
                 toneHz = when (targetFlavor) {
                     KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE -> random.nextDouble(4400.0, 7200.0).toFloat()
-                    KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(5400.0, 8600.0).toFloat()
+                    KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS, KitFlavor.DANCEHALL_90S -> random.nextDouble(5400.0, 8600.0).toFloat()
                     KitFlavor.HOUSE_909, KitFlavor.ACID_RAVE, KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM, KitFlavor.MIAMI_BASS -> random.nextDouble(7500.0, 12500.0).toFloat()
                     else -> random.nextDouble(5500.0, 9500.0).toFloat()
                 },
@@ -1486,12 +1521,12 @@ object DrumSynth {
                 clapSpreadMs = when (targetFlavor) {
                     KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(5.0, 10.0).toFloat()
                     KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(6.0, 13.0).toFloat()
-                    KitFlavor.BOOM_BAP, KitFlavor.WEST_COAST, KitFlavor.DUB_REGGAE, KitFlavor.REGGAETON -> random.nextDouble(9.0, 17.0).toFloat()
+                    KitFlavor.BOOM_BAP, KitFlavor.WEST_COAST, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON -> random.nextDouble(9.0, 17.0).toFloat()
                     KitFlavor.HOUSE_909, KitFlavor.SYNTHWAVE_80S, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.MIAMI_BASS -> random.nextDouble(15.0, 26.0).toFloat()
                     else -> random.nextDouble(12.0, 24.0).toFloat()
                 },
-                analogDrift = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.SYNTHWAVE_80S, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) random.nextDouble(0.18, 0.40).toFloat() else random.nextDouble(0.04, 0.14).toFloat(),
-                vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.PHONK_DRIFT, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
+                analogDrift = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.SYNTHWAVE_80S, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL)) random.nextDouble(0.18, 0.40).toFloat() else random.nextDouble(0.04, 0.14).toFloat(),
+                vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.PHONK_DRIFT, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
                 velocityTone = 0.35f,
                 velocityAttack = 0.20f,
                 seed = seed
@@ -1504,7 +1539,7 @@ object DrumSynth {
                 },
                 decayMs = when (targetFlavor) {
                     KitFlavor.FOOTWORK_JUKE -> random.nextDouble(13.0, 22.0).toFloat()
-                    KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON -> random.nextDouble(16.0, 29.0).toFloat()
+                    KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON -> random.nextDouble(16.0, 29.0).toFloat()
                     KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL -> random.nextDouble(23.0, 42.0).toFloat()
                     KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB -> random.nextDouble(28.0, 52.0).toFloat()
                     else -> random.nextDouble(22.0, 48.0).toFloat()
@@ -1524,7 +1559,7 @@ object DrumSynth {
                     else -> random.nextDouble(0.05, 0.22).toFloat()
                 },
                 analogDrift = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.SYNTHWAVE_80S, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) random.nextDouble(0.20, 0.45).toFloat() else random.nextDouble(0.05, 0.20).toFloat(),
-                vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.PHONK_DRIFT, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
+                vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.PHONK_DRIFT, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
                 velocityTone = 0.30f,
                 velocityAttack = 0.15f,
                 seed = seed
@@ -1610,12 +1645,12 @@ object DrumSynth {
             DrumVoice.RIMSHOT -> DrumPatch(
                 voice = voice,
                 pitchHz = when (targetFlavor) {
-                    KitFlavor.UK_GARAGE, KitFlavor.HOUSE_909, KitFlavor.TRAP_DRILL, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON, KitFlavor.NEO_SOUL -> random.nextDouble(420.0, 560.0).toFloat()
+                    KitFlavor.UK_GARAGE, KitFlavor.HOUSE_909, KitFlavor.TRAP_DRILL, KitFlavor.BAILE_FUNK, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON, KitFlavor.NEO_SOUL -> random.nextDouble(420.0, 560.0).toFloat()
                     KitFlavor.DUB_REGGAE -> random.nextDouble(390.0, 490.0).toFloat()
                     else -> random.nextDouble(330.0, 450.0).toFloat()
                 },
                 decayMs = when (targetFlavor) {
-                    KitFlavor.UK_GARAGE, KitFlavor.DNB_JUNGLE, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON -> random.nextDouble(35.0, 65.0).toFloat()
+                    KitFlavor.UK_GARAGE, KitFlavor.DNB_JUNGLE, KitFlavor.NEO_SOUL, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON -> random.nextDouble(35.0, 65.0).toFloat()
                     else -> random.nextDouble(48.0, 88.0).toFloat()
                 },
                 sweep = random.nextDouble(0.10, 0.30).toFloat(),
@@ -1626,7 +1661,7 @@ object DrumSynth {
                     else -> random.nextDouble(0.08, 0.24).toFloat()
                 },
                 attackMs = random.nextDouble(0.15, 0.40).toFloat(),
-                vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
+                vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
                 velocityTone = 0.38f,
                 velocityAttack = 0.15f,
                 seed = seed
@@ -1682,7 +1717,7 @@ object DrumSynth {
                     KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> if (random.nextBoolean()) PercMode.WOODBLOCK else PercMode.AGOGO
                     KitFlavor.BOOM_BAP, KitFlavor.REGGAETON -> if (random.nextBoolean()) PercMode.CONGA else PercMode.WOODBLOCK
                     KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL -> PercMode.CONGA
-                    KitFlavor.DUB_REGGAE, KitFlavor.BAILE_FUNK -> if (random.nextBoolean()) PercMode.CONGA else PercMode.AGOGO
+                    KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.BAILE_FUNK -> if (random.nextBoolean()) PercMode.CONGA else PercMode.AGOGO
                     KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER -> PercMode.AGOGO
                     KitFlavor.ELECTRO_808, KitFlavor.DNB_JUNGLE, KitFlavor.FOOTWORK_JUKE -> PercMode.WOODBLOCK
                     KitFlavor.HOUSE_909 -> if (random.nextBoolean()) PercMode.CONGA else PercMode.AGOGO

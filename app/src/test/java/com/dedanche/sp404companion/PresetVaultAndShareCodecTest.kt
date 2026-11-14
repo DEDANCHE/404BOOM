@@ -1,5 +1,8 @@
 package com.dedanche.sp404companion
 
+import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.AdditiveDrumPatch
+import com.dedanche.sp404companion.core.audio.AdditiveDrumSynth
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.DrumPatch
@@ -10,10 +13,10 @@ import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumSynth
 import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.PdGrainDrumSynth
-import com.dedanche.sp404companion.core.audio.PdGrainGenre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.Sub808Synth
+import com.dedanche.sp404companion.core.audio.WestCoastDrumSynth
+import com.dedanche.sp404companion.core.audio.WestCoastGenre
 import com.dedanche.sp404companion.core.audio.validated
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
@@ -76,13 +79,42 @@ class PresetVaultAndShareCodecTest {
         val fmPcm = FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
         val mdlPcm = ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.TABLA_INDIAN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
         val chpPcm = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
-        val pdPcm = PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.IDM_MICRO_GRAIN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
+        val addPcm = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
+        val wstPcm = WestCoastDrumSynth.generateRandomWestCoastKit(WestCoastGenre.BUCHLA_BONGO, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
 
-        for (pcm in listOf(drumPcm, subPcm, fmPcm, mdlPcm, chpPcm, pdPcm)) {
+        for (pcm in listOf(drumPcm, subPcm, fmPcm, mdlPcm, chpPcm, addPcm, wstPcm)) {
             assertTrue(pcm.isNotEmpty())
             assertEquals(0, pcm.first().toInt())
             assertEquals(0, pcm.last().toInt())
         }
+    }
+
+    @Test
+    fun westCoastShareCodecRoundTripPreservesEngineAndSeed() {
+        val dummyPads = (0 until 16).map { idx ->
+            PadSlotUi(
+                index = idx,
+                kitPad = KitPad(idx, "WST $idx", ShortArray(16)),
+                isLocked = idx in setOf(0, 8, 12)
+            )
+        }
+        val code = KitShareCodec.encode(
+            engineTag = "WST",
+            genreEnumName = "SERGE_MODULAR",
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            bpm = 128,
+            seedHex = "4B2F",
+            pads = dummyPads
+        )
+        val decoded = KitShareCodec.decode(code)
+        assertNotNull(decoded)
+        assertEquals("WST", decoded!!.engineTag)
+        assertEquals("SERGE_MODULAR", decoded.genreName)
+        assertEquals(36, decoded.rootNote)
+        assertEquals(128, decoded.bpm)
+        assertEquals("4B2F", decoded.seedHex)
+        assertEquals((1 shl 0) or (1 shl 8) or (1 shl 12), decoded.lockMask)
     }
 
     @Test
@@ -126,19 +158,73 @@ class PresetVaultAndShareCodecTest {
                 exciter = com.dedanche.sp404companion.core.audio.ModalExciter.BOW_FRICTION
             ).validated()
         )
-        val pdFreeze = PdGrainDrumSynth.render(
-            com.dedanche.sp404companion.core.audio.PdGrainDrumPatch(
-                voice = DrumVoice.SHAKER,
-                carrierHz = 180f,
-                decayMs = 240f,
-                grainJitterHz = 1200f,
-                grainFreeze = true
+        val addBell = AdditiveDrumSynth.render(
+            AdditiveDrumPatch(
+                voice = DrumVoice.COWBELL,
+                fundamentalHz = 420f,
+                decayMs = 260f,
+                harmonicStretch = 0.25f,
+                combRate = 2.0f,
+                combDepth = 0.45f
             ).validated()
         )
-        for (pcm in listOf(fmRing, mdlBow, pdFreeze)) {
+        for (pcm in listOf(fmRing, mdlBow, addBell)) {
             assertTrue(pcm.isNotEmpty())
             assertEquals(0, pcm.first().toInt())
             assertEquals(0, pcm.last().toInt())
         }
+    }
+
+    @Test
+    fun shareCodecSupportsAdditiveEngineTag() {
+        val dummyPads = (0 until 16).map { idx ->
+            PadSlotUi(
+                index = idx,
+                kitPad = KitPad(idx, "ADD $idx", ShortArray(16)),
+                isLocked = idx == 0 || idx == 12
+            )
+        }
+        val code = KitShareCodec.encode(
+            engineTag = "ADD",
+            genreEnumName = AdditiveDrumGenre.METALLIC_GONG.name,
+            rootNote = 36,
+            scale = MusicalScale.DORIAN,
+            bpm = 110,
+            seedHex = "0A04",
+            pads = dummyPads
+        )
+        val decoded = KitShareCodec.decode(code)
+        assertNotNull(decoded)
+        assertEquals("ADD", decoded!!.engineTag)
+        assertEquals(AdditiveDrumGenre.METALLIC_GONG.name, decoded.genreName)
+        assertEquals((1 shl 0) or (1 shl 12), decoded.lockMask)
+    }
+
+    @Test
+    fun chordShareCodecRoundTripPreservesEngineAndSeed() {
+        val dummyPads = (0 until 16).map { idx ->
+            PadSlotUi(
+                index = idx,
+                kitPad = KitPad(idx, "CRD $idx", ShortArray(16)),
+                isLocked = idx in setOf(0, 7, 15)
+            )
+        }
+        val code = KitShareCodec.encode(
+            engineTag = "CRD",
+            genreEnumName = "LOFI_JAZZ_SP",
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            bpm = 84,
+            seedHex = "0C4D",
+            pads = dummyPads
+        )
+        val decoded = KitShareCodec.decode(code)
+        assertNotNull(decoded)
+        assertEquals("CRD", decoded!!.engineTag)
+        assertEquals("LOFI_JAZZ_SP", decoded.genreName)
+        assertEquals(36, decoded.rootNote)
+        assertEquals(84, decoded.bpm)
+        assertEquals("0C4D", decoded.seedHex)
+        assertEquals((1 shl 0) or (1 shl 7) or (1 shl 15), decoded.lockMask)
     }
 }

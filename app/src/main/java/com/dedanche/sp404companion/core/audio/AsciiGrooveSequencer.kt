@@ -12,7 +12,9 @@ enum class GroovePreset(val label: String) {
     UKG_2STEP("UKG 2-STEP"),
     DNB_BREAK("DNB BREAK"),
     AFRO_DEMBOW("AFRO/LOG"),
-    SUB808_BASS("808 BASS")
+    DANCEHALL_90S("90s DANCEHALL"),
+    SUB808_BASS("808 BASS"),
+    CHORD_CHOPS("CRD CHOP")
 }
 
 data class GroovePattern(
@@ -27,28 +29,28 @@ object AsciiGrooveSequencer {
     // 0: Sub/Kick1, 1: Slide/Kick2, 2: Kick/Snare, 3: Clap/Snare,
     // 4: Closed Hat, 5: Pedal Hat, 6: Open Hat, 7: Rimshot,
     // 8: Low Perc/Tom, 9: High Perc/Tom, 10: Wood/Zap, 11: Bell/Cowbell,
-    // 12..15: Scale Melodic Notes/Stabs
+    // 12: Ghost Snare, 13: Woodblock/Shaker, 14: Perc/Tom/Zap, 15: Cymbal/Crash/Bell
 
     private val TRAP_DRILL_GROOVE = GroovePattern(
         name = "TRAP/DRILL",
         swingPercent = 52,
         steps = listOf(
-            listOf(0, 2, 4),    // 1
-            listOf(4),          // 2
-            listOf(4, 12),      // 3
+            listOf(0, 2, 4, 15),// 1 (Crash accent on Beat 1)
+            listOf(4, 13),      // 2 (Shaker/Block)
+            listOf(4, 12),      // 3 (Ghost Snare)
             listOf(4),          // 4
             listOf(3, 4),       // 5 (Snare/Clap)
-            listOf(4),          // 6
+            listOf(4, 13),      // 6
             listOf(1, 4),       // 7 (808 Slide)
-            listOf(4, 7),       // 8 (Rim)
+            listOf(4, 7, 12),   // 8 (Rim + Ghost Snare)
             listOf(2, 4),       // 9
-            listOf(4, 14),      // 10
+            listOf(4, 13, 14),  // 10 (Shaker + Perc/Zap)
             listOf(0, 4),       // 11
-            listOf(4, 10),      // 12
+            listOf(4, 10, 12),  // 12 (Ghost Snare)
             listOf(3, 4),       // 13 (Snare/Clap)
-            listOf(4, 6),       // 14 (Open Hat)
-            listOf(1, 4),       // 15 (808 Slide)
-            listOf(4, 15)       // 16
+            listOf(4, 6, 13),   // 14 (Open Hat + Shaker)
+            listOf(1, 4, 14),   // 15 (808 Slide + Perc)
+            listOf(4, 12, 15)   // 16 (Turnaround Ghost + Crash)
         )
     )
 
@@ -56,22 +58,22 @@ object AsciiGrooveSequencer {
         name = "BOOM-BAP",
         swingPercent = 59,
         steps = listOf(
-            listOf(0, 2, 4, 12),// 1
-            emptyList(),        // 2
+            listOf(0, 2, 4, 15),// 1 (Crash/Bell Beat 1)
+            listOf(13),         // 2 (Shaker/Block)
             listOf(4),          // 3
-            listOf(2),          // 4
+            listOf(2, 12),      // 4 (Ghost Snare)
             listOf(3, 4),       // 5
-            emptyList(),        // 6
-            listOf(4, 13),      // 7
-            listOf(2),          // 8
+            listOf(13),         // 6
+            listOf(4, 14),      // 7 (Perc/Agogo)
+            listOf(2, 12),      // 8 (Ghost Snare)
             listOf(0, 4),       // 9
-            listOf(2),          // 10
+            listOf(2, 13),      // 10
             listOf(4, 8),       // 11
-            emptyList(),        // 12
+            listOf(12),         // 12 (Ghost Snare)
             listOf(3, 4),       // 13
-            emptyList(),        // 14
-            listOf(6, 14),      // 15
-            listOf(7)           // 16
+            listOf(13),         // 14
+            listOf(6, 14),      // 15 (Perc fill)
+            listOf(7, 12)       // 16 (Rim + Ghost)
         )
     )
 
@@ -80,21 +82,21 @@ object AsciiGrooveSequencer {
         swingPercent = 53,
         steps = listOf(
             listOf(0, 2, 4),    // 1
-            listOf(12),         // 2
+            listOf(13),         // 2 (Shaker/Block)
             listOf(6),          // 3 (Offbeat Open Hat)
-            listOf(4),          // 4
+            listOf(4, 12),      // 4 (Ghost Snare)
             listOf(2, 3, 4),    // 5
-            emptyList(),        // 6
-            listOf(6, 13),      // 7
-            listOf(4, 7),       // 8
+            listOf(13),         // 6
+            listOf(6, 14),      // 7 (Perc/Zap/Tom)
+            listOf(4, 7, 12),   // 8 (Rim + Ghost Snare)
             listOf(0, 2, 4),    // 9
-            emptyList(),        // 10
+            listOf(13),         // 10
             listOf(6),          // 11
-            listOf(4, 9),       // 12
+            listOf(4, 9, 12),   // 12 (Ghost Snare)
             listOf(2, 3, 4),    // 13
-            listOf(14),         // 14
+            listOf(13, 14),     // 14 (Shaker + Perc)
             listOf(6),          // 15
-            listOf(4, 11)       // 16
+            listOf(4, 11, 15)   // 16 (Turnaround Bell/Crash)
         )
     )
 
@@ -102,22 +104,22 @@ object AsciiGrooveSequencer {
         name = "UKG 2-STEP",
         swingPercent = 58,
         steps = listOf(
-            listOf(0, 2, 4, 12),// 1
-            emptyList(),        // 2
+            listOf(0, 2, 4, 15),// 1 (Splash/Ride Beat 1)
+            listOf(13),         // 2 (Block/Shaker)
             listOf(6),          // 3
-            listOf(7),          // 4
+            listOf(7, 12),      // 4 (Skip Ghost Snare)
             listOf(3, 4),       // 5
-            emptyList(),        // 6
-            listOf(4, 13),      // 7
-            listOf(2),          // 8
-            emptyList(),        // 9
+            listOf(13),         // 6
+            listOf(4, 14),      // 7 (Skip Agogo/Perc)
+            listOf(2, 12),      // 8 (Ghost Snare)
+            listOf(13),         // 9
             listOf(4),          // 10
             listOf(0, 6),       // 11
-            listOf(7),          // 12
+            listOf(7, 12),      // 12 (Ghost Snare)
             listOf(3, 4),       // 13
-            emptyList(),        // 14
+            listOf(13),         // 14
             listOf(4, 14),      // 15
-            listOf(1, 9)        // 16
+            listOf(1, 9, 12)    // 16 (Ghost turnaround)
         )
     )
 
@@ -125,22 +127,22 @@ object AsciiGrooveSequencer {
         name = "DNB BREAK",
         swingPercent = 50,
         steps = listOf(
-            listOf(0, 2, 4),    // 1
-            emptyList(),        // 2
+            listOf(0, 2, 4, 15),// 1 (Ride/Crash Beat 1)
+            listOf(13),         // 2
             listOf(4),          // 3
-            emptyList(),        // 4
+            listOf(12),         // 4 (Amen Ghost Snare)
             listOf(3, 4),       // 5
-            emptyList(),        // 6
-            listOf(4, 7),       // 7
+            listOf(13),         // 6
+            listOf(4, 7, 12),   // 7 (Ghost Snare)
             listOf(4),          // 8
-            emptyList(),        // 9
-            listOf(4, 12),      // 10
+            listOf(13),         // 9
+            listOf(4, 12, 14),  // 10 (Ghost + Perc/Tom)
             listOf(0, 2, 4),    // 11
-            emptyList(),        // 12
+            listOf(12),         // 12 (Ghost Snare)
             listOf(3, 4),       // 13
-            emptyList(),        // 14
-            listOf(6, 14),      // 15
-            listOf(7)           // 16
+            listOf(13),         // 14
+            listOf(6, 14),      // 15 (Open Hat + Perc)
+            listOf(7, 12, 15)   // 16 (Break turnaround)
         )
     )
 
@@ -148,22 +150,45 @@ object AsciiGrooveSequencer {
         name = "AFRO/LOG",
         swingPercent = 55,
         steps = listOf(
-            listOf(0, 2, 4, 12),// 1
-            emptyList(),        // 2
+            listOf(0, 2, 4, 15),// 1 (Crash/Gong Beat 1)
+            listOf(13),         // 2 (Shaker/Clave)
             listOf(4),          // 3
-            listOf(3, 7),       // 4
+            listOf(3, 7, 12),   // 4 (Ghost Snare)
             listOf(2, 4),       // 5
-            emptyList(),        // 6
-            listOf(4, 10),      // 7
-            listOf(3, 8),       // 8
+            listOf(13),         // 6
+            listOf(4, 10, 14),  // 7 (Clave + Agogo/Tom)
+            listOf(3, 8, 12),   // 8 (Ghost Snare)
             listOf(0, 2, 4),    // 9
-            emptyList(),        // 10
-            listOf(4, 13),      // 11
-            listOf(3, 7),       // 12
+            listOf(13),         // 10
+            listOf(4, 14),      // 11
+            listOf(3, 7, 12),   // 12 (Ghost Snare)
             listOf(2, 4),       // 13
-            emptyList(),        // 14
-            listOf(6, 9),       // 15
-            listOf(1, 14)       // 16
+            listOf(13),         // 14
+            listOf(6, 9, 14),   // 15
+            listOf(1, 13, 15)   // 16
+        )
+    )
+
+    private val DANCEHALL_90S_GROOVE = GroovePattern(
+        name = "90s DANCEHALL",
+        swingPercent = 56,
+        steps = listOf(
+            listOf(0, 2, 4, 15),// 1 (Sub + Kick + Hat + Yard Splash)
+            listOf(13),         // 2 (Shaker / Clave)
+            listOf(4),          // 3 (Hat)
+            listOf(3, 12),      // 4 (Tresillo Snare + Ghost)
+            listOf(4, 7),       // 5 (Hat + Timbale Rim)
+            listOf(13),         // 6 (Shaker / Clave)
+            listOf(3, 4, 14),   // 7 (& of 2 Bashment Snare + Yard Zap/Tom)
+            listOf(12),         // 8 (Ghost Snare)
+            listOf(0, 2, 4),    // 9 (Beat 3 Sub + Kick + Hat)
+            listOf(13),         // 10 (Shaker / Clave)
+            listOf(4, 11),      // 11 (Hat + Riddim Cowbell)
+            listOf(3, 12),      // 12 (Tresillo Snare + Ghost)
+            listOf(4),          // 13 (Hat)
+            listOf(13),         // 14 (Shaker / Clave)
+            listOf(3, 6, 14),   // 15 (Open Hat + Snare + Perc Fill)
+            listOf(1, 7, 15)    // 16 (Yard Octave Sub + Rim + Turnaround)
         )
     )
 
@@ -190,6 +215,29 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val CHORD_CHOP_GROOVE = GroovePattern(
+        name = "CRD CHOP",
+        swingPercent = 56,
+        steps = listOf(
+            listOf(0),          // 1 I chord
+            emptyList(),        // 2
+            emptyList(),        // 3
+            listOf(12),         // 4 Staccato chop push
+            emptyList(),        // 5
+            emptyList(),        // 6
+            listOf(3),          // 7 IV chord
+            emptyList(),        // 8
+            listOf(5),          // 9 VI chord
+            emptyList(),        // 10
+            listOf(4),          // 11 V chord
+            emptyList(),        // 12
+            listOf(8),          // 13 Drop-2 flip
+            emptyList(),        // 14
+            listOf(10),         // 15 Sus turnaround
+            listOf(13)          // 16 Contrast stab
+        )
+    )
+
     fun patternForPreset(preset: GroovePreset): GroovePattern? = when (preset) {
         GroovePreset.AUTO -> null
         GroovePreset.TRAP_DRILL -> TRAP_DRILL_GROOVE
@@ -198,7 +246,9 @@ object AsciiGrooveSequencer {
         GroovePreset.UKG_2STEP -> UKG_2STEP_GROOVE
         GroovePreset.DNB_BREAK -> DNB_BREAK_GROOVE
         GroovePreset.AFRO_DEMBOW -> AFRO_DEMBOW_GROOVE
+        GroovePreset.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
         GroovePreset.SUB808_BASS -> SUB808_MELODIC_GROOVE
+        GroovePreset.CHORD_CHOPS -> CHORD_CHOP_GROOVE
     }
 
     /**
@@ -279,7 +329,7 @@ object AsciiGrooveSequencer {
 
     /** Stock grooves use the VA role layout. Edited grids retain literal pad assignments. */
     fun forEngineLayout(pattern: GroovePattern, activeTab: Int): GroovePattern {
-        if (activeTab !in 2..5 || pattern == SUB808_MELODIC_GROOVE) return pattern
+        if (activeTab !in 2..6 || pattern == SUB808_MELODIC_GROOVE || pattern == CHORD_CHOP_GROOVE) return pattern
         // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other engines: 0 kick, 1 alt kick, 2 snare, 3 clap.
         val roles = intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
         return pattern.copy(steps = pattern.steps.map { step -> step.map { roles[it.coerceIn(0, 15)] }.distinct() })
@@ -291,10 +341,19 @@ object AsciiGrooveSequencer {
         fmGenre: FmDrumGenre,
         modalGenre: ModalDrumGenre,
         chipGenre: ChipDrumGenre,
-        pdGenre: PdGrainGenre,
+        additiveGenre: AdditiveDrumGenre,
+        westCoastGenre: WestCoastGenre = WestCoastGenre.ANY,
+        chordGenre: ChordStabGenre = ChordStabGenre.ANY,
         hybridGenre: HybridKitGenre
     ): GroovePattern {
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
+        if (activeTab == 7) return when (chordGenre) {
+            ChordStabGenre.DUB_TECHNO -> CHORD_CHOP_GROOVE.copy(name = "DUB CRD", swingPercent = 50)
+            ChordStabGenre.DANCEHALL_90S -> CHORD_CHOP_GROOVE.copy(name = "90s DH CRD", swingPercent = 56)
+            ChordStabGenre.HOUSE_90S_M1, ChordStabGenre.DETROIT_RAVE, ChordStabGenre.TRANCE_EUPHORIA ->
+                CHORD_CHOP_GROOVE.copy(name = "CLUB CRD", swingPercent = 52)
+            else -> CHORD_CHOP_GROOVE
+        }
 
         val pattern = when (activeTab) {
             0 -> when (drumGenre) {
@@ -302,33 +361,47 @@ object AsciiGrooveSequencer {
                 KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS -> FOUR_FLOOR_GROOVE
                 KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> UKG_2STEP_GROOVE
                 KitFlavor.DNB_JUNGLE, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> DNB_BREAK_GROOVE
+                KitFlavor.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON, KitFlavor.DUB_REGGAE -> AFRO_DEMBOW_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             2 -> when (fmGenre) {
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
                 FmDrumGenre.AMBIENT_BELL -> BOOM_BAP_GROOVE
+                FmDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (modalGenre) {
                 ModalDrumGenre.NEO_SOUL_WOOD -> BOOM_BAP_GROOVE
+                ModalDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.JAPANESE_TAIKO -> FOUR_FLOOR_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             4 -> when (chipGenre) {
                 ChipDrumGenre.FOOTWORK_8BIT -> DNB_BREAK_GROOVE
+                ChipDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 ChipDrumGenre.SID_C64, ChipDrumGenre.ARCADE_ZAP -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
-            5 -> when (pdGenre) {
-                PdGrainGenre.WAREHOUSE_TECHNO, PdGrainGenre.INDUSTRIAL_FORMANT, PdGrainGenre.ACID_PHASE -> FOUR_FLOOR_GROOVE
-                PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.JUNGLE_GRAIN_BREAK -> DNB_BREAK_GROOVE
-                PdGrainGenre.TAPE_GRAIN_CLOUD -> BOOM_BAP_GROOVE
+            5 -> when (additiveGenre) {
+                AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.SYNTH_ORGAN_BASS -> FOUR_FLOOR_GROOVE
+                AdditiveDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
+                AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.HOLLOW_CHIME -> BOOM_BAP_GROOVE
+                AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> DNB_BREAK_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
-            6 -> when (hybridGenre) {
+            6 -> when (westCoastGenre) {
+                WestCoastGenre.SERGE_MODULAR, WestCoastGenre.WEST_INDUSTRIAL, WestCoastGenre.LIQUID_ACID_FOLD, WestCoastGenre.CLUB_WEST_GROOVE -> FOUR_FLOOR_GROOVE
+                WestCoastGenre.BUCHLA_BONGO, WestCoastGenre.DON_CONGA, WestCoastGenre.BRONZE_FOLD -> AFRO_DEMBOW_GROOVE
+                WestCoastGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
+                WestCoastGenre.TAPE_MODULAR_LOFI -> BOOM_BAP_GROOVE
+                WestCoastGenre.VACTROL_GLITCH -> DNB_BREAK_GROOVE
+                else -> TRAP_DRILL_GROOVE
+            }
+            8 -> when (hybridGenre) {
                 HybridKitGenre.UKG_2STEP_HYBRID -> UKG_2STEP_GROOVE
+                HybridKitGenre.DANCEHALL_90S_HYBRID -> DANCEHALL_90S_GROOVE
                 HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> AFRO_DEMBOW_GROOVE
                 HybridKitGenre.INDUSTRIAL_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> FOUR_FLOOR_GROOVE
                 HybridKitGenre.DNB_JUNGLE_HYBRID -> DNB_BREAK_GROOVE

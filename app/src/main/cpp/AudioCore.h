@@ -62,11 +62,13 @@ struct Ladder {
     }
 };
 
-// Stable field order is mirrored by Live808Patch.encode(). Never allocate in tick().
+enum class TextureMode { None = 0, AmapianoLog = 1, DonkBounce = 2, TechnoRumble = 3 };
+
+// Stable field order is mirrored by Sub808Patch.liveValues(). Never allocate in tick().
 struct BassPatch {
     std::array<float, 40> p{};
     BassPatch() {
-        p={4,900,.65f,150,12,25,.2f,2800,0,.15f,0,.5f,.85f,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,65,0,0,-1,0,1,0,0,0,0,0};
+        p={4,900,.65f,150,12,25,.2f,2800,0,.15f,0,.5f,.85f,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,65,0,0,-1,0,1,0,0,0,0,1.0f};
     }
 };
 
@@ -81,13 +83,16 @@ class Live808 {
     double roomLow=0,texturePhase=0;
     double phase=0, plus=.165, minus=.335, sub=0, targetHz=65.406, glideStart=65.406;
     double hz=65.406, age=0, envAge=0, releaseAge=0, releaseStart=0, env=0;
-    double dcIn=0,dcOut=0, grit=0, clickPhase=0;
+    double dcIn=0,dcOut=0, grit=0, clickPhase=0, vel=1.0, declick=0.0, lastOut=0.0;
     double detuneRatio=1,driveGain=1,driveNorm=1,driveAutoGain=1,subDrive=1,subNorm=1,logStart=0,logTarget=0;
     int roomLengthA=12000,roomLengthB=17920;
     uint64_t rng=0xA54FF53A5F1D36F1ULL;
     bool releasing=false, gate=false;
     int control=0;
     static constexpr int os=4;
+    static inline const double dcPole = std::exp(-2.0 * pi * 3.5 / (rate * os));
+    static inline const double roomAlpha = 1.0 - std::exp(-2.0 * pi * 240.0 / rate);
+    static inline const double declickStep = std::exp(-1.0 / (rate * 0.0025));
     double random() { rng^=rng<<13; rng^=rng>>7; rng^=rng<<17; return (rng>>11)*(1.0/9007199254740992.0)*2-1; }
     double shape(double x) const {
         const double d=patch.p[6]; if(d<=0) return x;
@@ -106,10 +111,10 @@ public:
     void on(const BassPatch& next, int n, float velocity, bool legato, bool held, int key) {
         if(velocity<=0){off(key);return;}
         const bool keep=legato && active && !releasing;
-        glideStart=active?hz:440*std::pow(2.0,(n-69.0+next.p[33]/100.0)/12.0);
-        if(next.p[32]>=0) glideStart=440*std::pow(2.0,(next.p[32]-69.0+next.p[33]/100.0)/12.0);
-        patch=next; patch.p[39]=clamp(velocity,0,1);
+        patch=next; vel=clamp(velocity,0,1);
         targetHz=440*std::pow(2.0,(n-69.0+patch.p[33]/100.0)/12.0);
+        if(next.p[32]>=0) glideStart=440*std::pow(2.0,(next.p[32]-69.0+next.p[33]/100.0)/12.0);
+        else glideStart=(legato && active)?hz:targetHz;
         detuneRatio=std::pow(2.0,patch.p[25]/1200.0);
         driveGain=1+patch.p[6]*5;driveNorm=std::tanh(driveGain);driveAutoGain=1/std::sqrt(1+.6*patch.p[6]);
         subDrive=1+patch.p[28]*2.2;subNorm=std::tanh(subDrive);
@@ -117,8 +122,9 @@ public:
         roomLengthA=std::clamp(static_cast<int>(rate*60.0/clamp(patch.p[38],60,200)/4),1,12000);
         roomLengthB=std::clamp(static_cast<int>(roomLengthA*1.493),1,17920);
         if (!keep) {
+            declick=active?lastOut:0.0;
             phase=wrap(patch.p[21]/360.0); plus=wrap(phase+.165); minus=wrap(phase+.335); sub=phase*.5;
-            envAge=0; env=0; filter={}; ladder={}; sideHp={}; subLp1={}; subLp2={}; upperHp1={}; upperHp2={}; aa={}; dcIn=dcOut=grit=clickPhase=0;
+            texturePhase=0; envAge=0; env=0; filter={}; ladder={}; sideHp={}; subLp1={}; subLp2={}; upperHp1={}; upperHp2={}; aa={}; dcIn=dcOut=grit=clickPhase=0;
         }
         sideHp.set(100,.707,rate*os); subLp1.set(90,.707,rate*os); subLp2.set(90,.707,rate*os);
         upperHp1.set(90,.707,rate*os); upperHp2.set(90,.707,rate*os);
@@ -128,11 +134,13 @@ public:
     }
     void off(int key=-1) { if(active && (key<0 || key==token) && !releasing) {releasing=true;releaseAge=0;releaseStart=env;} }
     float tick() {
-        if(!active) return 0;
+        if(!active) {lastOut=0;declick=0;return 0;}
         double out=0;
         const auto& p=patch.p;
         const double dt=1.0/(rate*os), attack=std::max(.0005,p[0]/1000.0), decay=std::max(.05,p[1]/1000.0);
-        const double release=std::max(.01,p[3]/1000.0), sens=clamp(p[11],0,1), vel=p[39];
+        const double release=std::max(.01,p[3]/1000.0), sens=clamp(p[11],0,1);
+        const int tex=static_cast<int>(p[35]);
+        const double normGain=p[39]>0?p[39]:1.0;
         for(int j=0;j<os;j++) {
             if(!gate && !releasing && age>=attack+decay) off();
             if(releasing) {
@@ -173,16 +181,16 @@ public:
             raw*=1+p[37]*vel*.25;
             double filtered=p[36]>0?ladder.process(raw):filter.low(raw);
             texturePhase=wrap(texturePhase+inc*2.756);
-            if(static_cast<int>(p[35])==3)filtered+=(std::sin(2*pi*texturePhase)+.4*std::sin(4*pi*texturePhase))*std::exp(-age/.06)*.14;
-            if(static_cast<int>(p[35])==8)filtered+=std::sin(2*pi*phase+2.8*std::sin(4*pi*phase)*std::exp(-age/.035))*std::exp(-age/.075)*.18;
+            if(tex==static_cast<int>(TextureMode::AmapianoLog))filtered+=(std::sin(2*pi*texturePhase)+.4*std::sin(4*pi*texturePhase))*std::exp(-age/.06)*.14;
+            if(tex==static_cast<int>(TextureMode::DonkBounce))filtered+=std::sin(2*pi*phase+2.8*std::sin(4*pi*phase)*std::exp(-age/.035))*std::exp(-age/.075)*.18;
             double driven;
             if(p[34]>0) {double low=subLp2.low(subLp1.low(filtered));double high=upperHp2.high(upperHp1.high(filtered));driven=low+shape(high);}
             else driven=shape(filtered);
             if(p[19]>0) {double levels=p[19]<1.5?2048:128;driven=std::round(driven*levels)/levels;}
-            double dc=driven-dcIn+std::exp(-2*pi*3.5/(rate*os))*dcOut;dcIn=driven;dcOut=dc;
+            double dc=driven-dcIn+dcPole*dcOut;dcIn=driven;dcOut=dc;
             double punch=1+p[20]*1.5*clamp(1-age/.015,0,1);
             double sustain=1+p[26]*.8*clamp((age-.015)/.02,0,1);
-            double sample=dc*p[12]*(1-sens*(1-vel)*.7)*punch*sustain;
+            double sample=dc*p[12]*normGain*(1-sens*(1-vel)*.7)*punch*sustain;
             sample=std::tanh(sample/1.05)*1.05;
             for(auto& f:aa) sample=f.low(sample);
             out=sample; age+=dt;envAge+=dt;
@@ -190,11 +198,17 @@ public:
         if(roomIndexA>=roomLengthA)roomIndexA=0;
         if(roomIndexB>=roomLengthB)roomIndexB=0;
         const double wet=.5*(roomA[roomIndexA]+roomB[roomIndexB]);
-        roomLow+=(1-std::exp(-2*pi*240/rate))*(wet-roomLow);
-        const double send=static_cast<int>(p[35])==19?out:0;
+        roomLow+=roomAlpha*(wet-roomLow);
+        const bool rumble=tex==static_cast<int>(TextureMode::TechnoRumble);
+        const double send=rumble?out:0;
         roomA[roomIndexA++]=static_cast<float>(send*.35+roomLow*.62);
         roomB[roomIndexB++]=static_cast<float>(send*.27-roomLow*.53);
-        return static_cast<float>(static_cast<int>(p[35])==19?out*.85+roomLow*.5:out);
+        const double dry=rumble?out*.85:out;
+        declick*=declickStep;
+        if(std::abs(declick)<1e-6)declick=0;
+        const double rendered=dry+(rumble?roomLow*.5:0.0)+declick;
+        lastOut=dry+declick;
+        return static_cast<float>(rendered);
     }
 };
 

@@ -34,8 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dedanche.sp404companion.core.audio.articulation
-import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -55,6 +53,7 @@ import com.dedanche.sp404companion.ui.viewmodel.tweakDisplayValues
 import com.dedanche.sp404companion.ui.viewmodel.telemetrySummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -117,7 +116,7 @@ fun AsciiGeneratorScreen(
 
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenSection {
-                // === TOP 8-TAB HEADER: [VA] [808] [FM] [MDL] [CHP] [GRN] [HYB] [OPT] ===
+                // === TOP 10-TAB HEADER: [VA] [808] [FM] [MDL] [CHP] [ADD] [WST] [CRD] [HYB] [OPT] ===
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -137,9 +136,11 @@ fun AsciiGeneratorScreen(
                         AsciiTabButton(label = "[FM]", selected = state.activeTab == 2, fg = if (isPrism) prismColors[2] else fg, bg = bg) { viewModel.setTab(2) }
                         AsciiTabButton(label = "[MDL]", selected = state.activeTab == 3, fg = if (isPrism) prismColors[3] else accent, bg = bg) { viewModel.setTab(3) }
                         AsciiTabButton(label = "[CHP]", selected = state.activeTab == 4, fg = if (isPrism) prismColors[4] else fg, bg = bg) { viewModel.setTab(4) }
-                        AsciiTabButton(label = "[GRN]", selected = state.activeTab == 5, fg = if (isPrism) prismColors[5] else accent, bg = bg) { viewModel.setTab(5) }
-                        AsciiTabButton(label = "[HYB]", selected = state.activeTab == 6, fg = if (isPrism) prismColors[0] else fg, bg = bg) { viewModel.setTab(6) }
-                        AsciiTabButton(label = "[OPT]", selected = state.activeTab == 7, fg = fg, bg = bg) { viewModel.setTab(7) }
+                        AsciiTabButton(label = "[ADD]", selected = state.activeTab == 5, fg = if (isPrism) prismColors[5] else accent, bg = bg) { viewModel.setTab(5) }
+                        AsciiTabButton(label = "[WST]", selected = state.activeTab == 6, fg = if (isPrism) prismColors[1] else fg, bg = bg) { viewModel.setTab(6) }
+                        AsciiTabButton(label = "[CRD]", selected = state.activeTab == 7, fg = if (isPrism) prismColors[0] else fg, bg = bg) { viewModel.setTab(7) }
+                        AsciiTabButton(label = "[HYB]", selected = state.activeTab == 8, fg = if (isPrism) prismColors[2] else accent, bg = bg) { viewModel.setTab(8) }
+                        AsciiTabButton(label = "[OPT]", selected = state.activeTab == 9, fg = fg, bg = bg) { viewModel.setTab(9) }
                     }
 
                     Text(
@@ -216,7 +217,7 @@ fun AsciiGeneratorScreen(
                         )
                     }
 
-                    if (state.activeTab in 0..6 && !state.isExporting) {
+                    if (state.activeTab in 0..8 && !state.isExporting) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier.padding(start = 4.dp)
@@ -290,41 +291,10 @@ fun AsciiGeneratorScreen(
             }
 
             ScreenSection {
-                // === 16-STEP ASCII GROOVE AUDITIONER BAR ===
-                if (state.activeTab in 0..6) {
-                    // Performance controls follow the native transport; edited grids retain literal pad assignments.
-                    if (state.activePads.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        AudioPerformanceControls(state, viewModel, fg, dim, accent)
-                        AsciiGrooveTransportBar(
-                            state = state,
-                            viewModel = viewModel,
-                            fg = fg,
-                            bg = bg,
-                            dim = dim,
-                            accent = accent,
-                            onTogglePlay = {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleGroovePlay()
-                            },
-                            onCyclePreset = {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.cycleGroovePreset()
-                            },
-                            onNudgeBpm = {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.nudgeGrooveBpm()
-                            },
-                            onCycleSwing = {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.cycleGrooveSwing()
-                            },
-                            onToggleGrid = {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleGrooveGrid()
-                            },
-                            onExportMidi = onLaunchMidiExport
-                        )
+                if (state.activeTab in 0..8) {
+                    val audioPerformance by viewModel.previewPerformance.collectAsState()
+                    audioPerformance.error?.let { message ->
+                        Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     AsciiPadTweakBar(
@@ -356,6 +326,62 @@ fun AsciiGeneratorScreen(
                         onToggleMuteGroup = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.toggleSelectedPadMuteGroup()
+                        },
+                        onCycleAddMode = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadAdditiveMode()
+                        },
+                        onCycleAddFormant = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadAddFormant()
+                        },
+                        onCycleAddOddEven = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadAddOddEven()
+                        },
+                        onCycleWstTopology = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadWstTopology()
+                        },
+                        onCycleWstLpgMode = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadWstLpgMode()
+                        },
+                        onCycleWstSub = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadWstSub()
+                        },
+                        onCycleWstModFeedback = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadWstModFeedback()
+                        },
+                        onCycleChordTimbre = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChordTimbre()
+                        },
+                        onCycleChordQuality = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChordQuality()
+                        },
+                        onCycleChordInversion = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChordInversion()
+                        },
+                        onCycleChordEcho = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChordEcho()
+                        },
+                        onCycleChordStrum = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChordStrum()
+                        },
+                        onToggleChordSpread = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleSelectedPadChordSpread()
+                        },
+                        onCycleChordOctave = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChordOctave()
                         }
                     )
                 }
@@ -367,24 +393,28 @@ fun AsciiGeneratorScreen(
 
             ScreenSection {
                 // === TAB CONTENT ===
-                if (state.activeTab in 0..6) {
+                if (state.activeTab in 0..8) {
                     val is808 = state.is808Tab
                     val isFm = state.isFmTab
                     val isModal = state.isModalTab
                     val isChip = state.isChipTab
-                    val isPd = state.isPdTab
+                    val isAdditive = state.isAdditiveTab
+                    val isWst = state.isWstTab
+                    val isChord = state.isChordTab
                     val isHybrid = state.isHybridTab
 
-                    val primaryGridColor = if ((is808 || isModal || isPd) && !isPrism) accent else fg
+                    val primaryGridColor = if ((is808 || isModal) && !isPrism) accent else fg
                     val btn1Color = if (isPrism) prismColors[0] else primaryGridColor
                     val btn2Color = if (isPrism) prismColors[3] else primaryGridColor
-                    val btn3Color = if (isPrism) prismColors[5] else if (is808 || isModal || isPd) fg else accent
+                    val btn3Color = if (isPrism) prismColors[5] else if (is808 || isModal) fg else accent
                     val activeGenreLabel = when {
                         is808 -> state.selected808Genre.shortLabel.uppercase()
                         isFm -> state.selectedFmGenre.shortLabel.uppercase()
                         isModal -> state.selectedModalGenre.shortLabel.uppercase()
                         isChip -> state.selectedChipGenre.shortLabel.uppercase()
-                        isPd -> state.selectedPdGenre.shortLabel.uppercase()
+                        isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
+                        isWst -> state.selectedWstGenre.shortLabel.uppercase()
+                        isChord -> state.selectedChordGenre.shortLabel.uppercase()
                         isHybrid -> state.selectedHybridGenre.shortLabel.uppercase()
                         else -> state.selectedDrumGenre.shortLabel.uppercase()
                     }
@@ -393,7 +423,9 @@ fun AsciiGeneratorScreen(
                         isFm -> "ROLL FM"
                         isModal -> "ROLL MDL"
                         isChip -> "ROLL CHP"
-                        isPd -> "ROLL GRN"
+                        isAdditive -> "ROLL ADD"
+                        isWst -> "ROLL WST"
+                        isChord -> "ROLL CRD"
                         isHybrid -> "ROLL HYB"
                         else -> "ROLL VA"
                     }
@@ -617,7 +649,7 @@ fun AsciiGeneratorScreen(
         }
 
         ScreenSection {
-            // === GENRE PICKER MODAL (VA / 808 / FM / MODAL / CHIP / PD-GRAIN / HYBRID) ===
+            // === GENRE PICKER MODAL (VA / 808 / FM / MODAL / CHIP / HYBRID) ===
             if (showGenrePicker) {
                 Box(
                     modifier = Modifier
@@ -637,8 +669,10 @@ fun AsciiGeneratorScreen(
                                     2 -> "+-- SELECT FM DRUM GENRE --+"
                                     3 -> "+-- SELECT MODAL STYLE --+"
                                     4 -> "+-- SELECT CHIPTUNE STYLE --+"
-                                    5 -> "+-- SELECT PD / GRAIN STYLE --+"
-                                    6 -> "+-- SELECT HYBRID FUSION --+"
+                                    5 -> "+-- SELECT ADDITIVE STYLE --+"
+                                    6 -> "+-- SELECT WEST COAST STYLE --+"
+                                    7 -> "+-- SELECT CHORD CHOP STYLE --+"
+                                    8 -> "+-- SELECT HYBRID FUSION --+"
                                     else -> "+-- SELECT VA DRUM GENRE --+"
                                 },
                                 color = accent,
@@ -704,8 +738,8 @@ fun AsciiGeneratorScreen(
                                             .clickable { viewModel.selectChipGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
-                                5 -> items(viewModel.availablePdGenres) { genre ->
-                                    val selected = genre == state.selectedPdGenre
+                                5 -> items(viewModel.availableAdditiveGenres) { genre ->
+                                    val selected = genre == state.selectedAdditiveGenre
                                     val itemColor = if (isPrism) fg else accent
                                     Text(
                                         text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
@@ -713,17 +747,40 @@ fun AsciiGeneratorScreen(
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 13.sp,
                                         modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectPdGenre(genre); showGenrePicker = false }.padding(8.dp)
+                                            .clickable { viewModel.selectAdditiveGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
-                                6 -> items(viewModel.availableHybridGenres) { genre ->
-                                    val selected = genre == state.selectedHybridGenre
+                                6 -> items(viewModel.availableWstGenres) { genre ->
+                                    val selected = genre == state.selectedWstGenre
                                     Text(
                                         text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
                                         color = if (selected) bg else fg,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 13.sp,
                                         modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
+                                            .clickable { viewModel.selectWstGenre(genre); showGenrePicker = false }.padding(8.dp)
+                                    )
+                                }
+                                7 -> items(viewModel.availableChordGenres) { genre ->
+                                    val selected = genre == state.selectedChordGenre
+                                    Text(
+                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                                        color = if (selected) bg else fg,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
+                                            .clickable { viewModel.selectChordGenre(genre); showGenrePicker = false }.padding(8.dp)
+                                    )
+                                }
+                                8 -> items(viewModel.availableHybridGenres) { genre ->
+                                    val selected = genre == state.selectedHybridGenre
+                                    val itemColor = if (isPrism) fg else accent
+                                    Text(
+                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                                        color = if (selected) bg else itemColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                             .clickable { viewModel.selectHybridGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
@@ -772,8 +829,10 @@ fun AsciiGeneratorScreen(
                                 2 -> "+-- EXPORT 16 FM PADS TO BANK --+"
                                 3 -> "+-- EXPORT 16 MODAL PADS TO BANK --+"
                                 4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
-                                5 -> "+-- EXPORT 16 GRN PADS TO BANK --+"
-                                6 -> "+-- EXPORT 16 HYBRID PADS TO BANK --+"
+                                5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
+                                6 -> "+-- EXPORT 16 WEST COAST PADS TO BANK --+"
+                                7 -> "+-- EXPORT 16 CHORD PADS TO BANK --+"
+                                8 -> "+-- EXPORT 16 HYBRID PADS TO BANK --+"
                                 else -> "+-- EXPORT 16 VA PADS TO BANK --+"
                             },
                             color = accent,
@@ -973,11 +1032,11 @@ fun AsciiGeneratorScreen(
                 var shareCodeInput by remember { mutableStateOf("") }
                 val currentShareCode = remember(
                     state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
-                    state.modalSeedHex, state.chipSeedHex, state.pdSeedHex, state.hybridSeedHex,
-                    state.resolvedDrumGenre, state.resolved808Genre, state.resolvedFmGenre,
-                    state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedPdGenre,
-                    state.resolvedHybridGenre, state.activeBpm, state.rootNote, state.selectedScale,
-                    state.activePads
+                    state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex, state.wstSeedHex,
+                    state.chordSeedHex, state.hybridSeedHex, state.resolvedDrumGenre, state.resolved808Genre,
+                    state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
+                    state.resolvedWstGenre, state.resolvedChordGenre, state.resolvedHybridGenre, state.activeBpm,
+                    state.rootNote, state.selectedScale, state.activePads
                 ) { viewModel.buildActiveKitShareCode() }
 
                 Box(
@@ -1485,198 +1544,6 @@ fun AsciiGeneratorScreen(
 }
 
 @Composable
-private fun AsciiGrooveTransportBar(
-    state: GeneratorUiState,
-    viewModel: RandomPadGeneratorViewModel,
-    fg: Color,
-    bg: Color,
-    dim: Color,
-    accent: Color,
-    onTogglePlay: () -> Unit,
-    onCyclePreset: () -> Unit,
-    onNudgeBpm: () -> Unit,
-    onCycleSwing: () -> Unit,
-    onToggleGrid: () -> Unit,
-    onExportMidi: () -> Unit
-) {
-    val pattern = viewModel.resolveActiveGroovePattern(state)
-
-    val stepCursor = buildString(16) {
-        for (s in 0 until 16) {
-            append(
-                when {
-                    s == state.currentGrooveStep -> '#'
-                    s % 4 == 0 -> '+'
-                    else -> '-'
-                }
-            )
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, if (state.isGroovePlaying) accent else dim)
-            .padding(horizontal = 5.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (state.isGroovePlaying) "[# STOP]" else "[> PLAY]",
-                color = if (state.isGroovePlaying) bg else accent,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier
-                    .background(if (state.isGroovePlaying) accent else bg)
-                    .clickable(onClick = onTogglePlay)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-            )
-
-            Text(
-                text = "[$stepCursor]",
-                color = if (state.isGroovePlaying) fg else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                maxLines = 1,
-                softWrap = false
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = pattern.name,
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .clickable(onClick = onCyclePreset)
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                )
-                Text(
-                    text = "${state.activeBpm}B",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .clickable(onClick = onNudgeBpm)
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                )
-                Text(
-                    text = "S${pattern.swingPercent}",
-                    color = dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .clickable(onClick = onCycleSwing)
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                )
-                Text(
-                    text = if (state.showGrooveGrid) "[X]" else "[GRD]",
-                    color = if (state.showGrooveGrid) bg else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .background(if (state.showGrooveGrid) fg else bg)
-                        .clickable(onClick = onToggleGrid)
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                )
-            }
-        }
-
-        // Expandable 5-Lane Interactive 16-Step ASCII Pattern Grid + .MID Export
-        if (state.showGrooveGrid) {
-            val lanes = listOf(
-                "SUB" to 0,
-                "KCK" to 2,
-                "SNR" to 3,
-                "HAT" to 4,
-                "STB" to 12
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, dim)
-                    .padding(4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                lanes.forEach { (laneLabel, padIdx) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = laneLabel,
-                            color = dim,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            modifier = Modifier.width(28.dp)
-                        )
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            for (step in 0 until 16) {
-                                val active = padIdx in pattern.steps.getOrElse(step) { emptyList() }
-                                val isNow = step == state.currentGrooveStep
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(14.dp)
-                                        .background(
-                                            when {
-                                                isNow && active -> fg
-                                                active -> accent
-                                                step % 4 == 0 -> dim.copy(alpha = 0.25f)
-                                                else -> bg
-                                            }
-                                        )
-                                        .border(1.dp, if (isNow) fg else dim.copy(alpha = 0.5f))
-                                        .clickable { viewModel.toggleGrooveGridStep(step, padIdx) }
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        text = "[ EXPORT .MID ]",
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .border(1.dp, accent)
-                            .clickable(onClick = onExportMidi)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun AsciiPadTweakBar(
     state: GeneratorUiState,
     isLandscape: Boolean,
@@ -1687,7 +1554,21 @@ private fun AsciiPadTweakBar(
     onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
-    onToggleMuteGroup: () -> Unit
+    onToggleMuteGroup: () -> Unit,
+    onCycleAddMode: () -> Unit = {},
+    onCycleAddFormant: () -> Unit = {},
+    onCycleAddOddEven: () -> Unit = {},
+    onCycleWstTopology: () -> Unit = {},
+    onCycleWstLpgMode: () -> Unit = {},
+    onCycleWstSub: () -> Unit = {},
+    onCycleWstModFeedback: () -> Unit = {},
+    onCycleChordTimbre: () -> Unit = {},
+    onCycleChordQuality: () -> Unit = {},
+    onCycleChordInversion: () -> Unit = {},
+    onCycleChordEcho: () -> Unit = {},
+    onCycleChordStrum: () -> Unit = {},
+    onToggleChordSpread: () -> Unit = {},
+    onCycleChordOctave: () -> Unit = {}
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val kitPad = state.activePads.getOrNull(idx)?.kitPad
@@ -1766,6 +1647,208 @@ private fun AsciiPadTweakBar(
                         .clickable(onClick = onRerollPad)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
+            }
+        }
+        val addPatch = kitPad?.additivePatch
+        val wstPatch = kitPad?.westCoastPatch
+        val crdPatch = kitPad?.chordPatch
+        if (addPatch != null || wstPatch != null || crdPatch != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (addPatch != null) {
+                    Text(
+                        text = "[SPEC: ${addPatch.spectralMode.label.uppercase()}]",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .border(1.dp, accent)
+                            .clickable(onClick = onCycleAddMode)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[FRM: ${(addPatch.formantDepth * 100f).roundToInt()}%]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleAddFormant)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    val oddTag = when {
+                        addPatch.oddEvenBalance < -0.3f -> "ODD"
+                        addPatch.oddEvenBalance > 0.3f -> "EVEN"
+                        else -> "BAL"
+                    }
+                    Text(
+                        text = "[HARM: $oddTag]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleAddOddEven)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                if (wstPatch != null) {
+                    Text(
+                        text = "[FOLD: ${wstPatch.topology.label.uppercase()}]",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .border(1.dp, accent)
+                            .clickable(onClick = onCycleWstTopology)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    val lpgTag = when (wstPatch.lpgMode) {
+                        com.dedanche.sp404companion.core.audio.LpgMode.COMBO -> "COMBO"
+                        com.dedanche.sp404companion.core.audio.LpgMode.FILTER_ONLY -> "LPF"
+                        com.dedanche.sp404companion.core.audio.LpgMode.VCA_ONLY -> "VCA"
+                    }
+                    Text(
+                        text = "[LPG: $lpgTag]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleWstLpgMode)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[SUB: ${(wstPatch.subMix * 100f).roundToInt()}%]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleWstSub)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[MFB: ${(wstPatch.modFeedback * 100f).roundToInt()}%]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleWstModFeedback)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                if (crdPatch != null) {
+                    Text(
+                        text = "[TIMB: ${crdPatch.timbre.shortLabel.uppercase()}]",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .border(1.dp, accent)
+                            .clickable(onClick = onCycleChordTimbre)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[QUAL: ${crdPatch.quality.shortLabel.uppercase()}]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleChordQuality)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    val invLabel = if (crdPatch.inversion >= 0) "+${crdPatch.inversion}" else "${crdPatch.inversion}"
+                    Text(
+                        text = "[INV: $invLabel]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleChordInversion)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[${if (crdPatch.spreadVoicing) "SPRD" else "CLSE"}]",
+                        color = if (crdPatch.spreadVoicing) accent else fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, if (crdPatch.spreadVoicing) accent else dim)
+                            .clickable(onClick = onToggleChordSpread)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[OCT: ${com.dedanche.sp404companion.core.audio.Sub808Synth.noteName(crdPatch.rootMidi).last()}]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleChordOctave)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[ECH: ${(crdPatch.tapeEchoMix * 100f).roundToInt()}%]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleChordEcho)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    val strmTag = if (crdPatch.articulation == com.dedanche.sp404companion.core.audio.VoiceArticulation.BACKWARD) "REV" else "${crdPatch.strumMs.roundToInt()}ms"
+                    Text(
+                        text = "[STRM: $strmTag]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onCycleChordStrum)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
         if (isLandscape) {
@@ -2018,13 +2101,15 @@ private fun AsciiPadMatrix(
                                 coroutineScope {
                                     awaitEachGesture {
                                         val holdTimers = mutableMapOf<PointerId, Job>()
+                                        val releasedPointers = mutableSetOf<PointerId>()
                                         while (true) {
                                             val event = awaitPointerEvent()
                                             for (change in event.changes) {
                                                 if (change.pressed && !change.previousPressed) {
                                                     change.consume()
-                                                    onTouchDown()
                                                     val pid = change.id
+                                                    releasedPointers.remove(pid)
+                                                    onTouchDown()
                                                     holdTimers[pid] = launch {
                                                         delay(400L)
                                                         if (holdTimers.containsKey(pid)) {
@@ -2037,18 +2122,23 @@ private fun AsciiPadMatrix(
                                                         change.position.y < 0f ||
                                                         change.position.y > size.height.toFloat()
                                                     if (outOfBounds) {
-                                                        onTouchUp()
                                                         holdTimers.remove(change.id)?.cancel()
+                                                        if (releasedPointers.add(change.id)) {
+                                                            onTouchUp()
+                                                        }
                                                     }
                                                 } else if (!change.pressed && change.previousPressed) {
                                                     change.consume()
                                                     holdTimers.remove(change.id)?.cancel()
-                                                    onTouchUp()
+                                                    if (releasedPointers.add(change.id)) {
+                                                        onTouchUp()
+                                                    }
                                                 }
                                             }
                                             if (event.changes.none { it.pressed }) {
                                                 holdTimers.values.forEach { it.cancel() }
                                                 holdTimers.clear()
+                                                releasedPointers.clear()
                                                 break
                                             }
                                         }
@@ -2473,37 +2563,6 @@ private fun AsciiExportCheckboxRow(
             maxLines = 1,
             softWrap = false
         )
-    }
-}
-
-@Composable
-private fun AudioPerformanceControls(
-    state: GeneratorUiState,
-    viewModel: RandomPadGeneratorViewModel,
-    fg: Color, dim: Color, accent: Color
-) {
-    val audioPerformance by viewModel.previewPerformance.collectAsState()
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        Text(if (audioPerformance.live808) "[808 LIVE]" else "[808 SAMPLE]", color = accent,
-            fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-            modifier = Modifier.clickable { viewModel.setPreviewPerformance(live808 = !audioPerformance.live808) }.padding(8.dp))
-        Text(if (audioPerformance.legato) "[LEGATO]" else "[RETRIGGER]", color = fg,
-            fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-            modifier = Modifier.clickable { viewModel.setPreviewPerformance(legato = !audioPerformance.legato) }.padding(8.dp))
-        Text(if (audioPerformance.hold) "[HOLD]" else "[ONE SHOT]", color = fg,
-            fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-            modifier = Modifier.clickable { viewModel.setPreviewPerformance(hold = !audioPerformance.hold) }.padding(8.dp))
-    }
-    if (state.activePads.getOrNull(state.selectedPadIndex)?.kitPad?.sub808Patch == null) {
-        val articulation = state.activePads.getOrNull(state.selectedPadIndex)?.kitPad?.articulation
-        Text("[ART: " + (articulation?.label ?: "Standard") + "]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-            modifier = Modifier.clickable { viewModel.cyclePreviewArticulation() }.padding(8.dp))
-    }
-    audioPerformance.error?.let { message ->
-        Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
-    }
-    if (audioPerformance.live808 && state.masterColorMode != MasterColorMode.CLEAN) {
-        Text("Color FX uses the rendered sample", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
     }
 }
 

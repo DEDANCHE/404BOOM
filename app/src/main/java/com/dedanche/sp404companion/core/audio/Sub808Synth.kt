@@ -523,6 +523,30 @@ object Sub808Synth {
                     subProtect = true
                 )
             }
+            Sub808Genre.DANCEHALL_90S -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(2.5, 8.0).toFloat(),
+                    decayMs = random.nextDouble(720.0, 1450.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.76, 0.92).toFloat(),
+                    releaseMs = random.nextDouble(110.0, 220.0).toFloat(),
+                    punchSemi = random.nextDouble(4.0, 10.0).toFloat(),
+                    punchDecayMs = random.nextDouble(18.0, 34.0).toFloat(),
+                    drive = random.nextDouble(0.22, 0.42).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    toneHz = random.nextDouble(260.0, 520.0).toFloat(), // Punchy 90s Kingston yard weight
+                    resonance = random.nextDouble(1.1, 1.9).toFloat(),
+                    subOsc = random.nextDouble(0.38, 0.68).toFloat(),
+                    secondHarmonic = random.nextDouble(0.14, 0.28).toFloat(),
+                    thirdHarmonic = random.nextDouble(0.04, 0.12).toFloat(),
+                    vintageMode = VintageMode.VINTAGE_12BIT,
+                    clickType = Sub808Click.ANALOG_TICK,
+                    clickLevel = random.nextDouble(0.10, 0.22).toFloat(),
+                    phaseStartDeg = 0f,
+                    sustainPunch = random.nextDouble(0.28, 0.55).toFloat(),
+                    subProtect = true
+                )
+            }
             Sub808Genre.BAILE_FUNK -> {
                 Sub808Patch(
                     rootNote = note,

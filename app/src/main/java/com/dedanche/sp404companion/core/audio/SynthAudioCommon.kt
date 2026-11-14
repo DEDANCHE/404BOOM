@@ -45,6 +45,7 @@ enum class Sub808Genre(
     AMAPIANO_LOG("Amapiano Log Sub", "Log Drum", "Woody knock transient, bouncy 2nd/3rd harmonics"),
     BAILE_FUNK("Baile Funk Sub", "Baile Funk", "Tamborzao trunk punch, tube fuzz & bouncy fast drop"),
     BOOM_BAP("Boom-Bap 12-Bit Sub", "Boom-Bap", "Warm SP-1200 12-bit punch & tape saturation"),
+    DANCEHALL_90S("90s Dancehall / Bashment Sub", "90s Dancehall", "Heavyweight Casio/Moog yard sub, 12-bit punch & octave bounce"),
     DETROIT_REESE("Detroit Reese", "Reese", "Tube saturation, 5th grit & LFO wobble"),
     DNB_ROLLER("DnB Sub Roller", "DnB", "Sustained sub pressure & modulated filter"),
     DONK_BOUNCE("UK Donk / Hard Bounce", "Donk Bounce", "Hollow FM-like octave bounce bass & steep pitch drop"),

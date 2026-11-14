@@ -47,15 +47,13 @@ class AudioBenchmarkActivity : Activity() {
                     "VA" to { com.dedanche.sp404companion.baseline.KitGenerator.generateRandomKit(com.dedanche.sp404companion.baseline.KitFlavor.TRAP_DRILL, random = Random(404), activePadIndices = setOf(0, 2, 4, 11)) },
                     "FM" to { com.dedanche.sp404companion.baseline.FmDrumSynth.generateRandomFmKit(com.dedanche.sp404companion.baseline.FmDrumGenre.DIGITONE_CLUB, random = Random(404), activePadIndices = setOf(0, 2, 4, 11)) },
                     "MDL" to { com.dedanche.sp404companion.baseline.ModalDrumSynth.generateRandomModalKit(com.dedanche.sp404companion.baseline.ModalDrumGenre.AMAPIANO_LOG, random = Random(404), activePadIndices = setOf(0, 2, 4, 11)) },
-                    "CHP" to { com.dedanche.sp404companion.baseline.ChipDrumSynth.generateRandomChipKit(com.dedanche.sp404companion.baseline.ChipDrumGenre.GAMEBOY_DMG, random = Random(404), activePadIndices = setOf(0, 2, 4, 11)) },
-                    "GRN" to { com.dedanche.sp404companion.baseline.PdGrainDrumSynth.generateRandomPdGrainKit(com.dedanche.sp404companion.baseline.PdGrainGenre.CASIO_CZ_CLASSIC, random = Random(404), activePadIndices = setOf(0, 2, 4, 11)) }
+                    "CHP" to { com.dedanche.sp404companion.baseline.ChipDrumSynth.generateRandomChipKit(com.dedanche.sp404companion.baseline.ChipDrumGenre.GAMEBOY_DMG, random = Random(404), activePadIndices = setOf(0, 2, 4, 11)) }
                 )
                 val upgradedCases: List<() -> List<KitPad>> = listOf(
                     { KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, random = Random(404), activePadIndices = emptySet()) },
                     { FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, random = Random(404), activePadIndices = emptySet()) },
                     { ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, random = Random(404), activePadIndices = emptySet()) },
-                    { ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.GAMEBOY_DMG, random = Random(404), activePadIndices = emptySet()) },
-                    { PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.CASIO_CZ_CLASSIC, random = Random(404), activePadIndices = emptySet()) }
+                    { ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.GAMEBOY_DMG, random = Random(404), activePadIndices = emptySet()) }
                 )
                 originalCases.forEachIndexed { i, (name, original) ->
                     runOnUiThread { status.text = "Checking $name generation…" }

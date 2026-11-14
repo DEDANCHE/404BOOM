@@ -1,11 +1,20 @@
 package com.dedanche.sp404companion
 
+import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.AdditiveDrumPatch
+import com.dedanche.sp404companion.core.audio.AdditiveDrumSynth
+import com.dedanche.sp404companion.core.audio.AdditiveSpectralMode
 import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.AudioDecoder
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumPatch
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.ChipWaveform
+import com.dedanche.sp404companion.core.audio.ChokeGroups
+import com.dedanche.sp404companion.core.audio.ChordQuality
+import com.dedanche.sp404companion.core.audio.ChordStabGenre
+import com.dedanche.sp404companion.core.audio.ChordStabPatch
+import com.dedanche.sp404companion.core.audio.ChordStabSynth
 import com.dedanche.sp404companion.core.audio.DriveCharacter
 import com.dedanche.sp404companion.core.audio.DrumPatch
 import com.dedanche.sp404companion.core.audio.DrumSynth
@@ -30,15 +39,16 @@ import com.dedanche.sp404companion.core.audio.ModalDrumPatch
 import com.dedanche.sp404companion.core.audio.ModalDrumSynth
 import com.dedanche.sp404companion.core.audio.ModalExciter
 import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.PdCurve
-import com.dedanche.sp404companion.core.audio.PdGrainDrumPatch
-import com.dedanche.sp404companion.core.audio.PdGrainDrumSynth
-import com.dedanche.sp404companion.core.audio.PdGrainGenre
+import com.dedanche.sp404companion.core.audio.PercMode
+import com.dedanche.sp404companion.core.audio.PolyStackTimbre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.Sub808KitGenerator
 import com.dedanche.sp404companion.core.audio.Sub808Patch
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.WestCoastDrumPatch
+import com.dedanche.sp404companion.core.audio.WestCoastDrumSynth
+import com.dedanche.sp404companion.core.audio.WestCoastGenre
 import com.dedanche.sp404companion.core.audio.validated
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
@@ -75,7 +85,9 @@ class CoreDspAndProtocolTest {
             FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, 36, MusicalScale.NATURAL_MINOR, rng),
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.CARIBBEAN_STEEL, 36, MusicalScale.NATURAL_MINOR, rng),
             ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.HYPER_CHIP, 36, MusicalScale.NATURAL_MINOR, rng),
-            PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.IDM_MICRO_GRAIN, 36, MusicalScale.NATURAL_MINOR, rng),
+            AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, rng),
+            WestCoastDrumSynth.generateRandomWestCoastKit(WestCoastGenre.BUCHLA_BONGO, 36, MusicalScale.NATURAL_MINOR, rng),
+            ChordStabSynth.generateRandomChordKit(ChordStabGenre.DUB_TECHNO, 36, MusicalScale.NATURAL_MINOR, rng),
             HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.HYPER_GLITCH_HYBRID, 36, MusicalScale.NATURAL_MINOR, rng)
         )
         for (kit in kits) {
@@ -256,21 +268,10 @@ class CoreDspAndProtocolTest {
     }
 
     @Test
-    fun clapAndResonantSawAndBpfPatchesRenderCleanly() {
+    fun clapPatchRendersCleanly() {
         val clapPcm = DrumSynth.render(DrumPatch.default(DrumVoice.CLAP).validated())
         assertTrue(clapPcm.isNotEmpty())
         assertTrue(clapPcm.any { it != 0.toShort() })
-
-        val pdPatch = PdGrainDrumPatch(
-            voice = DrumVoice.KICK,
-            carrierHz = 65f,
-            decayMs = 200f,
-            pdCurve = PdCurve.RESONANT_SAW,
-            pdAmount = 0.8f
-        ).validated()
-        val pdPcm = PdGrainDrumSynth.render(pdPatch)
-        assertTrue(pdPcm.isNotEmpty())
-        assertTrue(pdPcm.any { it != 0.toShort() })
     }
 
     @Test
@@ -460,24 +461,6 @@ class CoreDspAndProtocolTest {
         assertTrue(chipDpcm.isNotEmpty())
         assertTrue(chipDpcm.any { it != 0.toShort() })
 
-        val pdDual = PdGrainDrumSynth.render(
-            PdGrainDrumPatch(
-                voice = DrumVoice.SNARE,
-                carrierHz = 185f,
-                decayMs = 190f,
-                pdCurve = PdCurve.RESONANT_SAW,
-                pdResonanceHarm = 8f,
-                dualLineMix = 0.5f,
-                dualLineDetuneCents = 18f,
-                grainMix = 0.45f,
-                grainJitterHz = 1200f,
-                grainParallelBypass = 0.5f,
-                grainScrubChirp = 0.7f
-            ).validated()
-        )
-        assertTrue(pdDual.isNotEmpty())
-        assertTrue(pdDual.any { it != 0.toShort() })
-
         val vinyl = MasterColorProcessor.process(subOrgan, MasterColorMode.SP303_VINYL)
         val cassette = MasterColorProcessor.process(subOrgan, MasterColorMode.SP404_CASSETTE)
         assertEquals(subOrgan.size, vinyl.size)
@@ -502,18 +485,6 @@ class CoreDspAndProtocolTest {
             strikePosition = 0.01f
         ).validated()
         assertEquals(0.05f, clampedModal.strikePosition, 1e-4f)
-
-        val clampedPd = PdGrainDrumPatch(
-            voice = DrumVoice.PERC,
-            carrierHz = 220f,
-            decayMs = 120f,
-            dualLineDetuneCents = -250f,
-            grainParallelBypass = 2f,
-            grainScrubChirp = -1f
-        ).validated()
-        assertEquals(-100f, clampedPd.dualLineDetuneCents, 1e-4f)
-        assertEquals(1f, clampedPd.grainParallelBypass, 1e-4f)
-        assertEquals(0f, clampedPd.grainScrubChirp, 1e-4f)
 
         var nanRejected = false
         try {
@@ -643,15 +614,14 @@ class CoreDspAndProtocolTest {
     }
 
     @Test
-    fun allSixEnginesHaveLowDcOffsetClickFreeEdgesAndAudiblePeak() {
+    fun allFiveEnginesHaveLowDcOffsetClickFreeEdgesAndAudiblePeak() {
         val rng = Random(2026)
         val kits = listOf(
             KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 4, 5)),
             Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DETROIT_REESE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 12)),
             FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11)),
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.TABLA_INDIAN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 8, 9)),
-            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11)),
-            PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.IDM_MICRO_GRAIN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 10))
+            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11))
         )
         for (kit in kits) {
             for (pad in kit) {
@@ -667,7 +637,7 @@ class CoreDspAndProtocolTest {
     }
 
     @Test
-    fun fmModBloomChipContinuousFilterPdZeroMeanAndShaperVelocityPreserveDspInvariants() {
+    fun fmModBloomChipContinuousFilterAndShaperVelocityPreserveDspInvariants() {
         // 1. FmDrumSynth SERIAL_3_2_1 honors modAttackMs (bloom)
         val fmInstant = FmDrumSynth.render(
             FmDrumPatch(
@@ -720,23 +690,7 @@ class CoreDspAndProtocolTest {
         )
         assertFalse("ChipDrumSynth tickRateHz=0f should sweep filterEnvSemi", chipNoEnv.contentEquals(chipWithEnv))
 
-        // 3. PdCurve.RESONANT_SAW sweeps fractional harmonics without DC thump
-        val pdSaw = PdGrainDrumSynth.render(
-            PdGrainDrumPatch(
-                voice = DrumVoice.TOM,
-                carrierHz = 95f,
-                decayMs = 260f,
-                pdCurve = PdCurve.RESONANT_SAW,
-                pdAmount = 0.92f,
-                pdDecayMs = 60f,
-                pdResonanceHarm = 5.4f,
-                dualLineMix = 0.48f
-            ).validated()
-        )
-        val pdMean = abs(pdSaw.sumOf { it.toLong() }.toDouble() / pdSaw.size)
-        assertTrue("PdCurve.RESONANT_SAW DC mean ($pdMean) should remain near zero", pdMean < 32767.0 * 0.01)
-
-        // 4. KitShaper preserves velocity dynamics in WARM vs HARD_127
+        // 3. KitShaper preserves velocity dynamics in WARM vs HARD_127
         val basePad = KitPad(
             padIndex = 2,
             name = "Test Snare",
@@ -769,11 +723,18 @@ class CoreDspAndProtocolTest {
         assertEquals(DrumVoice.RIMSHOT, acidKit[7].drumPatch?.voice)
         assertEquals(DrumVoice.CLAP, acidKit[8].drumPatch?.voice)
         for (idx in 12..15) {
-            assertNotNull("Pad $idx should be a scale-quantized sub808 stab", acidKit[idx].sub808Patch)
+            assertNotNull("Pad $idx should be a VA drum/percussion voice", acidKit[idx].drumPatch)
+            assertNull("Pad $idx should not be a scale-quantized sub808 stab", acidKit[idx].sub808Patch)
             assertTrue(acidKit[idx].pcm.isNotEmpty())
         }
+        assertEquals(DrumVoice.SNARE, acidKit[12].drumPatch?.voice)
+        assertEquals(DrumVoice.PERC, acidKit[13].drumPatch?.voice)
+        assertEquals(PercMode.WOODBLOCK, acidKit[13].drumPatch?.percMode)
+        assertEquals(DrumVoice.PERC, acidKit[14].drumPatch?.voice)
+        assertEquals(PercMode.AGOGO, acidKit[14].drumPatch?.percMode)
+        assertEquals(DrumVoice.CYMBAL, acidKit[15].drumPatch?.voice)
 
-        // 2. Verify new genres & scales across Sub808,VA, PD/Grain, and Hybrid
+        // 2. Verify new genres & scales across Sub808, VA, and Hybrid
         val amapianoKit = KitGenerator.generateRandomKit(KitFlavor.AMAPIANO_LOG, 38, MusicalScale.HIRAJOSHI, rng, setOf(0, 3, 9, 10, 12))
         assertTrue(amapianoKit[0].pcm.isNotEmpty())
         assertTrue(amapianoKit[9].pcm.isNotEmpty())
@@ -784,14 +745,301 @@ class CoreDspAndProtocolTest {
         assertTrue(sub303[0].pcm.isNotEmpty())
         assertTrue(subDonk[0].pcm.isNotEmpty())
 
-        val pdTape = PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.TAPE_GRAIN_CLOUD, 36, MusicalScale.HIRAJOSHI, rng, setOf(0, 2, 12))
-        val pdJungle = PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.JUNGLE_GRAIN_BREAK, 36, MusicalScale.BLUES_MINOR, rng, setOf(0, 2, 4))
-        assertTrue(pdTape[0].pcm.isNotEmpty())
-        assertTrue(pdJungle[2].pcm.isNotEmpty())
-
         val hybAcid = HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.ACID_TECHNO_HYBRID, 36, MusicalScale.PHRYGIAN, rng, setOf(0, 2, 3, 4))
         val hybPhonk = HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.PHONK_MEMPHIS_HYBRID, 36, MusicalScale.BLUES_MINOR, rng, setOf(0, 2, 3, 7, 11))
         assertTrue(hybAcid[3].pcm.isNotEmpty())
         assertTrue(hybPhonk[11].pcm.isNotEmpty())
+
+        val fmUpperKit = FmDrumSynth.generateRandomFmKit(
+            FmDrumGenre.DUB_TECHNO_STAB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+        )
+        for (idx in 12..15) {
+            val fmPatch = fmUpperKit[idx].fmPatch
+            assertNotNull("FM Pad $idx should carry fmPatch", fmPatch)
+            assertNull("FM Pad $idx should not carry sub808Patch", fmUpperKit[idx].sub808Patch)
+            assertTrue("FM Pad $idx should not be a chord/melodic stab", fmPatch!!.chordSemitones.isEmpty())
+            assertTrue("FM Pad $idx PCM should be non-empty", fmUpperKit[idx].pcm.isNotEmpty())
+            assertEquals(0, fmUpperKit[idx].pcm.first().toInt())
+            assertEquals(0, fmUpperKit[idx].pcm.last().toInt())
+        }
+        assertEquals(DrumVoice.SNARE, fmUpperKit[12].fmPatch?.voice)
+        assertEquals(DrumVoice.SHAKER, fmUpperKit[13].fmPatch?.voice)
+        assertEquals(DrumVoice.PERC, fmUpperKit[14].fmPatch?.voice)
+        assertEquals(DrumVoice.CYMBAL, fmUpperKit[15].fmPatch?.voice)
+
+        val mdlUpperKit = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.GAMELAN_BRONZE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+        )
+        for (idx in 12..15) {
+            assertNotNull("Modal Pad $idx should carry modalPatch", mdlUpperKit[idx].modalPatch)
+            assertNull("Modal Pad $idx should not carry sub808Patch", mdlUpperKit[idx].sub808Patch)
+            assertTrue("Modal Pad $idx PCM should be non-empty", mdlUpperKit[idx].pcm.isNotEmpty())
+            assertEquals(0, mdlUpperKit[idx].pcm.first().toInt())
+            assertEquals(0, mdlUpperKit[idx].pcm.last().toInt())
+        }
+        assertEquals(DrumVoice.SNARE, mdlUpperKit[12].modalPatch?.voice)
+        assertEquals(DrumVoice.SHAKER, mdlUpperKit[13].modalPatch?.voice)
+        assertEquals(DrumVoice.TOM, mdlUpperKit[14].modalPatch?.voice)
+        assertEquals(DrumVoice.CYMBAL, mdlUpperKit[15].modalPatch?.voice)
+
+        val chpUpperKit = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.HYPER_CHIP, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+        )
+        for (idx in 12..15) {
+            val chipPatch = chpUpperKit[idx].chipPatch
+            assertNotNull("Chip Pad $idx should carry chipPatch", chipPatch)
+            assertNull("Chip Pad $idx should not carry sub808Patch", chpUpperKit[idx].sub808Patch)
+            assertEquals("Chip Pad $idx should not use multi-note arp", 1, chipPatch!!.arpSemitones.size)
+            assertTrue("Chip Pad $idx PCM should be non-empty", chpUpperKit[idx].pcm.isNotEmpty())
+            assertEquals(0, chpUpperKit[idx].pcm.first().toInt())
+            assertEquals(0, chpUpperKit[idx].pcm.last().toInt())
+        }
+        assertEquals(DrumVoice.SNARE, chpUpperKit[12].chipPatch?.voice)
+        assertEquals(DrumVoice.SHAKER, chpUpperKit[13].chipPatch?.voice)
+        assertEquals(DrumVoice.PERC, chpUpperKit[14].chipPatch?.voice)
+        assertEquals(DrumVoice.COWBELL, chpUpperKit[15].chipPatch?.voice)
+
+        val hybUpperKit = HybridKitGenerator.generateRandomHybridKit(
+            HybridKitGenre.INDUSTRIAL_HYBRID, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+        )
+        for (idx in 12..15) {
+            assertNull("Hybrid Pad $idx should not carry sub808Patch", hybUpperKit[idx].sub808Patch)
+            assertTrue("Hybrid Pad $idx PCM should be non-empty", hybUpperKit[idx].pcm.isNotEmpty())
+            assertEquals(0, hybUpperKit[idx].pcm.first().toInt())
+            assertEquals(0, hybUpperKit[idx].pcm.last().toInt())
+        }
+        assertEquals(DrumVoice.SNARE, hybUpperKit[12].fmPatch?.voice)
+        assertEquals(DrumVoice.SHAKER, hybUpperKit[13].modalPatch?.voice)
+        assertEquals(DrumVoice.PERC, hybUpperKit[14].chipPatch?.voice)
+        assertEquals(1, hybUpperKit[14].chipPatch!!.arpSemitones.size)
+        assertNotNull("Hybrid Pad 15 should carry additivePatch", hybUpperKit[15].additivePatch)
+        assertTrue(
+            "Hybrid Pad 15 should be a drum/percussion Gong or Spec Bell (CYMBAL or COWBELL)",
+            hybUpperKit[15].additivePatch!!.voice in setOf(DrumVoice.CYMBAL, DrumVoice.COWBELL)
+        )
+
+        // Verify ALL concrete genres across [VA], [FM], [MDL], [CHP], and [HYB] on Pads 13..16
+        for (flavor in KitFlavor.entries.filter { it != KitFlavor.RANDOM }) {
+            val k = KitGenerator.generateRandomKit(flavor, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15))
+            for (idx in 12..15) {
+                assertNotNull("VA $flavor pad $idx missing drumPatch", k[idx].drumPatch)
+                assertNull("VA $flavor pad $idx must not have sub808Patch", k[idx].sub808Patch)
+                assertTrue("VA $flavor pad $idx empty PCM", k[idx].pcm.isNotEmpty())
+            }
+        }
+        for (genre in FmDrumGenre.entries.filter { it != FmDrumGenre.ANY }) {
+            val k = FmDrumSynth.generateRandomFmKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15))
+            for (idx in 12..15) {
+                assertNotNull("FM $genre pad $idx missing fmPatch", k[idx].fmPatch)
+                assertTrue("FM $genre pad $idx must not be chord stab", k[idx].fmPatch!!.chordSemitones.isEmpty())
+                assertTrue("FM $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
+            }
+        }
+        for (genre in ModalDrumGenre.entries.filter { it != ModalDrumGenre.ANY }) {
+            val k = ModalDrumSynth.generateRandomModalKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15))
+            for (idx in 12..15) {
+                assertNotNull("MDL $genre pad $idx missing modalPatch", k[idx].modalPatch)
+                assertTrue("MDL $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
+            }
+        }
+        for (genre in ChipDrumGenre.entries.filter { it != ChipDrumGenre.ANY }) {
+            val k = ChipDrumSynth.generateRandomChipKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15))
+            for (idx in 12..15) {
+                assertNotNull("CHP $genre pad $idx missing chipPatch", k[idx].chipPatch)
+                assertEquals("CHP $genre pad $idx must not multi-arp", 1, k[idx].chipPatch!!.arpSemitones.size)
+                assertTrue("CHP $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
+            }
+        }
+        for (genre in HybridKitGenre.entries.filter { it != HybridKitGenre.ANY }) {
+            val k = HybridKitGenerator.generateRandomHybridKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15))
+            for (idx in 12..15) {
+                assertNull("HYB $genre pad $idx must not have sub808Patch", k[idx].sub808Patch)
+                assertTrue("HYB $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
+                assertTrue(
+                    "HYB $genre pad $idx must carry a drum/perc patch",
+                    k[idx].drumPatch != null || k[idx].fmPatch != null || k[idx].modalPatch != null ||
+                        k[idx].chipPatch != null || k[idx].additivePatch != null || k[idx].westCoastPatch != null
+                )
+            }
+        }
+        for (genre in AdditiveDrumGenre.entries.filter { it != AdditiveDrumGenre.ANY }) {
+            val k = AdditiveDrumSynth.generateRandomAdditiveKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15))
+            for (idx in 12..15) {
+                assertNotNull("ADD $genre pad $idx missing additivePatch", k[idx].additivePatch)
+                assertNull("ADD $genre pad $idx must not have sub808Patch", k[idx].sub808Patch)
+                assertTrue("ADD $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
+            }
+            assertEquals(DrumVoice.SNARE, k[12].additivePatch?.voice)
+            assertEquals(DrumVoice.SHAKER, k[13].additivePatch?.voice)
+            assertEquals(DrumVoice.PERC, k[14].additivePatch?.voice)
+            assertEquals(DrumVoice.CYMBAL, k[15].additivePatch?.voice)
+        }
+        val hybWstAcid = HybridKitGenerator.generateRandomHybridKit(
+            HybridKitGenre.ACID_TECHNO_HYBRID, 36, MusicalScale.NATURAL_MINOR, rng, setOf(14)
+        )
+        assertNotNull("ACID_TECHNO_HYBRID Pad 14 should route WST", hybWstAcid[14].westCoastPatch)
+
+        // Verify non-808 drum grooves avoid Ghost Snare (Pad 12) on Beat 1 downbeat (step 0)
+        for (preset in listOf(
+            GroovePreset.TRAP_DRILL, GroovePreset.BOOM_BAP, GroovePreset.FOUR_FLOOR,
+            GroovePreset.UKG_2STEP, GroovePreset.DNB_BREAK, GroovePreset.AFRO_DEMBOW, GroovePreset.DANCEHALL_90S
+        )) {
+            val pat = AsciiGrooveSequencer.patternForPreset(preset)!!
+            assertFalse("$preset beat-1 should not trigger ghost snare pad 12", 12 in pat.steps[0])
+        }
+    }
+
+    @Test
+    fun additiveEngineValidatesRangesVelocityAndKitShaper() {
+        val clamped = AdditiveDrumPatch(
+            voice = DrumVoice.KICK,
+            fundamentalHz = 5f,
+            decayMs = 9999f,
+            partialCount = 99,
+            harmonicStretch = 10f,
+            oddEvenBalance = -5f,
+            spectralTilt = 2f,
+            toneHz = 30000f,
+            resonance = 40f,
+            drive = 3f
+        ).validated()
+        assertEquals(28f, clamped.fundamentalHz, 0f)
+        assertEquals(1800f, clamped.decayMs, 0f)
+        assertEquals(24, clamped.partialCount)
+        assertEquals(1.5f, clamped.harmonicStretch, 0f)
+        assertEquals(-1f, clamped.oddEvenBalance, 0f)
+        assertEquals(1f, clamped.spectralTilt, 0f)
+        assertEquals(18500f, clamped.toneHz, 0f)
+
+        val rng = Random(8181)
+        val kit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.METALLIC_GONG, 36, MusicalScale.DORIAN, rng)
+        assertEquals(16, kit.size)
+        assertEquals(DrumVoice.KICK, kit[0].additivePatch?.voice)
+        for (hat in 4..6) assertEquals(1, kit[hat].muteGroup)
+        val shaped = KitShaper.shapeKit(kit, KitDynamicsMode.DYNAMIC, TailLimitMode.FULL, 8181)
+        assertEquals(16, shaped.size)
+        shaped.forEach { pad ->
+            assertTrue(pad.pcm.isNotEmpty())
+            assertEquals(0, pad.pcm.first().toInt())
+            assertEquals(0, pad.pcm.last().toInt())
+        }
+    }
+
+    @Test
+    fun westCoastEngineValidatesRangesVelocityAndKitShaper() {
+        val raw = WestCoastDrumPatch(
+            voice = DrumVoice.TOM,
+            carrierHz = 12f,
+            decayMs = 5000f,
+            foldDrive = 40f,
+            foldSymmetry = -3f,
+            symmetryModDepth = 2.5f,
+            modRatio = 90f,
+            lpgResonance = 25f,
+            toneHz = 35000f,
+            drive = 3f,
+            level = 2f
+        )
+        val clamped = raw.validated()
+        assertEquals(24f, clamped.carrierHz, 0f)
+        assertEquals(1600f, clamped.decayMs, 0f)
+        assertEquals(8f, clamped.foldDrive, 0f)
+        assertEquals(-0.6f, clamped.foldSymmetry, 0f)
+        assertEquals(1f, clamped.symmetryModDepth, 0f)
+        assertEquals(16f, clamped.modRatio, 0f)
+        assertEquals(6.5f, clamped.lpgResonance, 0f)
+        assertEquals(18500f, clamped.toneHz, 0f)
+
+        val rng = Random(9191)
+        val kick2HzByRoot = listOf(36, 41, 47).map { rn ->
+            WestCoastDrumSynth.generateRandomWestCoastKit(
+                WestCoastGenre.BUCHLA_BONGO, rn, MusicalScale.NATURAL_MINOR, Random(1234), setOf(1)
+            )[1].westCoastPatch!!.carrierHz
+        }
+        assertTrue(
+            "kick2 should track root note across sub-bass octaves rather than pinning at max",
+            kick2HzByRoot.distinct().size == 3 && kick2HzByRoot[1] < kick2HzByRoot[0]
+        )
+
+        for (genre in WestCoastGenre.entries.filter { it != WestCoastGenre.ANY }) {
+            val kit = WestCoastDrumSynth.generateRandomWestCoastKit(genre, 36, MusicalScale.DORIAN, rng)
+            assertEquals(16, kit.size)
+            assertEquals(DrumVoice.KICK, kit[0].westCoastPatch?.voice)
+            for (hat in 4..6) assertEquals(1, kit[hat].muteGroup)
+            assertTrue(kit.all { it.westCoastPatch != null && it.sub808Patch == null })
+        }
+
+        val shaped = KitShaper.shapeKit(
+            WestCoastDrumSynth.generateRandomWestCoastKit(WestCoastGenre.SERGE_MODULAR, 36, MusicalScale.NATURAL_MINOR, rng),
+            KitDynamicsMode.DYNAMIC,
+            TailLimitMode.FULL,
+            9191
+        )
+        assertEquals(16, shaped.size)
+        shaped.forEach { pad ->
+            assertTrue(pad.pcm.isNotEmpty())
+            assertEquals(0, pad.pcm.first().toInt())
+            assertEquals(0, pad.pcm.last().toInt())
+        }
+    }
+
+    @Test
+    fun chordEngineValidates16PadChopBankVoicingsAndKitShaper() {
+        val raw = ChordStabPatch(
+            rootMidi = 10,
+            quality = ChordQuality.MIN9,
+            inversion = -9,
+            timbre = PolyStackTimbre.JAZZ_TAPE_RHODES,
+            decayMs = 9000f,
+            unisonDetuneCents = 120f,
+            chorusMix = 3f,
+            tapeEchoMix = 2f,
+            tapeEchoMs = 5f,
+            wowFlutter = 4f,
+            cutoffHz = 32000f,
+            resonance = 15f,
+            drive = 3f,
+            level = 2f
+        )
+        val clamped = raw.validated()
+        assertEquals(24, clamped.rootMidi)
+        assertEquals(-3, clamped.inversion)
+        assertEquals(2200f, clamped.decayMs, 0f)
+        assertEquals(45f, clamped.unisonDetuneCents, 0f)
+        assertEquals(0.85f, clamped.tapeEchoMix, 0f)
+        assertEquals(18500f, clamped.cutoffHz, 0f)
+        assertEquals(5.5f, clamped.resonance, 0f)
+
+        val rootInv = ChordStabSynth.voicedIntervals(ChordQuality.MIN7.intervals, 0)
+        val upInv = ChordStabSynth.voicedIntervals(ChordQuality.MIN7.intervals, 1)
+        val downInv = ChordStabSynth.voicedIntervals(ChordQuality.MIN7.intervals, -1)
+        assertArrayEquals(intArrayOf(0, 3, 7, 10), rootInv)
+        assertArrayEquals(intArrayOf(3, 7, 10, 12), upInv)
+        assertArrayEquals(intArrayOf(-2, 0, 3, 7), downInv)
+
+        val rng = Random(7070)
+        for (genre in ChordStabGenre.entries.filter { it != ChordStabGenre.ANY }) {
+            val kit = ChordStabSynth.generateRandomChordKit(genre, 36, MusicalScale.DORIAN, rng)
+            assertEquals(16, kit.size)
+            assertTrue(kit.all { it.chordPatch != null && it.sub808Patch == null && it.westCoastPatch == null })
+            if (genre in setOf(ChordStabGenre.BOOM_BAP_SOUL, ChordStabGenre.LOFI_JAZZ_SP, ChordStabGenre.UKG_SPEED_CHORD, ChordStabGenre.TRAP_DARK_PAD)) {
+                assertEquals(ChokeGroups.BASS, kit[0].muteGroup)
+            } else {
+                assertEquals(0, kit[0].muteGroup)
+            }
+        }
+
+        val shaped = KitShaper.shapeKit(
+            ChordStabSynth.generateRandomChordKit(ChordStabGenre.NEO_SOUL_CHORD, 36, MusicalScale.NATURAL_MINOR, rng),
+            KitDynamicsMode.DYNAMIC,
+            TailLimitMode.FULL,
+            7070
+        )
+        assertEquals(16, shaped.size)
+        shaped.forEach { pad ->
+            assertTrue(pad.pcm.isNotEmpty())
+            assertEquals(0, pad.pcm.first().toInt())
+            assertEquals(0, pad.pcm.last().toInt())
+        }
     }
 }

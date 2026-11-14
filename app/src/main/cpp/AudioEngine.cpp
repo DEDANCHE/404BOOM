@@ -4,7 +4,9 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <algorithm>
 #include <chrono>
+#include <cstring>
 
 namespace boom {
 class Engine final : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
@@ -63,7 +65,28 @@ public:
     }
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s,void* data,int32_t frames) override {
         const auto begin=std::chrono::steady_clock::now();
-        mixer.render(static_cast<float*>(data),frames,s->getChannelCount());
+        const int32_t channels=std::max<int32_t>(1,s->getChannelCount());
+        if(s->getFormat()==oboe::AudioFormat::Float) {
+            mixer.render(static_cast<float*>(data),frames,channels);
+        } else if(s->getFormat()==oboe::AudioFormat::I16 && channels<=8) {
+            auto* dst=static_cast<int16_t*>(data);
+            constexpr int32_t kChunk=256;
+            float scratch[kChunk*8];
+            int32_t done=0;
+            while(done<frames) {
+                const int32_t step=std::min(kChunk,frames-done);
+                mixer.render(scratch,step,channels);
+                const int32_t samples=step*channels;
+                for(int32_t i=0;i<samples;i++) {
+                    const float clamped=std::clamp(scratch[i],-1.0f,1.0f);
+                    dst[done*channels+i]=static_cast<int16_t>(std::lrintf(clamped*32767.0f));
+                }
+                done+=step;
+            }
+        } else {
+            const size_t bytes=static_cast<size_t>(frames)*static_cast<size_t>(channels)*static_cast<size_t>(std::max<int32_t>(1,s->getBytesPerSample()));
+            std::memset(data,0,bytes);
+        }
         if(tuner)tuner->tune();
         const int64_t ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();
         int64_t previous=maxCallbackNs.load(std::memory_order_relaxed);

@@ -12,7 +12,9 @@ data class KitPad(
     val fmPatch: FmDrumPatch? = null,
     val modalPatch: ModalDrumPatch? = null,
     val chipPatch: ChipDrumPatch? = null,
-    val pdGrainPatch: PdGrainDrumPatch? = null
+    val additivePatch: AdditiveDrumPatch? = null,
+    val westCoastPatch: WestCoastDrumPatch? = null,
+    val chordPatch: ChordStabPatch? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -26,7 +28,9 @@ data class KitPad(
             fmPatch == other.fmPatch &&
             modalPatch == other.modalPatch &&
             chipPatch == other.chipPatch &&
-            pdGrainPatch == other.pdGrainPatch
+            additivePatch == other.additivePatch &&
+            westCoastPatch == other.westCoastPatch &&
+            chordPatch == other.chordPatch
     }
 
     override fun hashCode(): Int {
@@ -39,36 +43,39 @@ data class KitPad(
         result = 31 * result + (fmPatch?.hashCode() ?: 0)
         result = 31 * result + (modalPatch?.hashCode() ?: 0)
         result = 31 * result + (chipPatch?.hashCode() ?: 0)
-        result = 31 * result + (pdGrainPatch?.hashCode() ?: 0)
+        result = 31 * result + (additivePatch?.hashCode() ?: 0)
+        result = 31 * result + (westCoastPatch?.hashCode() ?: 0)
+        result = 31 * result + (chordPatch?.hashCode() ?: 0)
         return result
     }
 }
 
 enum class KitFlavor(val label: String, val shortLabel: String, val tagline: String = "") {
     RANDOM("Any VA Genre (Wildcard)", "Any VA", "Picks a fresh analog drum genre on each roll"),
-    ACID_RAVE("Acid 909 & 303 Rave", "Acid Rave", "Pounding 909 rave drums, squelchy 303 bass & open hats"),
-    AFROBEATS("Afrobeats Bounce", "Afrobeats", "Warm syncopated rim/shaker groove, woody log & bouncy sub"),
-    AMAPIANO_LOG("Amapiano Log & Shaker", "Amapiano", "Log-drum 808s, persistent shakers, rim clicks & conga bounce"),
+    ACID_RAVE("Acid 909 & 303 Rave", "Acid Rave", "Pounding 909 rave drums, acid claves, zaps & crash cymbals"),
+    AFROBEATS("Afrobeats Bounce", "Afrobeats", "Warm syncopated rim/shaker groove, talking congas, agogo & splash"),
+    AMAPIANO_LOG("Amapiano Log & Shaker", "Amapiano", "Log-drum 808s, persistent shakers, log blocks & club agogos"),
     BAILE_FUNK("Baile Funk", "Baile Funk", "Tamborzao chest kicks, dry slap snares, agogo & sub 808"),
-    BOOM_BAP("Boom-Bap 90s", "Boom-Bap", "Gritty 12-bit dusty kicks, crack snares & hats"),
-    BREAKCORE_IDM("Breakcore / IDM", "Breakcore", "Hyper-chopped amen snare snap, metallic drill & glitch perc"),
-    DNB_JUNGLE("DnB & Jungle", "DnB/Jungle", "Fast tight kicks, break snares & sub rollers"),
-    DUB_REGGAE("Dub & Dancehall", "Dub/Dancehall", "One-drop & stepper kicks, rim snares, congas & dub sub"),
-    ELECTRO_808("Electro / 808 Classic", "Electro 808", "Iconic analog 808 kicks, cowbell & clave"),
-    FOOTWORK_JUKE("Footwork / Juke", "Footwork", "Stutter-ready 808 kicks, razor claps, chopped hats & fast 808"),
-    HOUSE_909("House & Club 909", "House/Club", "909 club punch, wide claps & open hats"),
-    JERSEY_CLUB("Jersey Club", "Jersey", "Bouncy club kicks, tight snaps & metallic perc drops"),
-    LOFI_CHILL("Lo-Fi Chillhop", "Lo-Fi", "Warm tape wobble, soft thump & dusty texture"),
-    MIAMI_BASS("Miami Bass 808", "Miami Bass", "Trunk-rattling extended 808 boom, crispy electro hats & bells"),
-    NEO_SOUL("Neo-Soul & R&B", "Neo-Soul", "Dampened pocket kicks, dry sidesticks, snaps & silk sub"),
-    PHONK_DRIFT("Phonk & Drift", "Phonk", "Memphis cowbells, distorted 808s & lo-fi crunch"),
-    RAGE_HYPER("Rage / Hyperpop", "Rage", "Distorted wavefold 808s, laser kicks & bright hats"),
-    REGGAETON("Reggaeton / Dembow", "Reggaeton", "Punchy dembow kicks, woody snares, timbales & clean sub"),
-    SYNTHWAVE_80S("Synthwave 80s", "Synthwave", "Retro Linn/DX punch, gated toms & warm hats"),
-    TECHNO_CLUB("Techno / Industrial", "Techno", "Pounding warehouse 909 kicks, rumble subs & clangs"),
-    TRAP_DRILL("Trap & Drill", "Trap/Drill", "Hard clipping 808s, crisp tight hats & snaps"),
-    UK_GARAGE("UK Garage / 2-Step", "UKG", "Knocky 2-step kicks, tight rim snares & skippy hats"),
-    WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth sine glides, thick claps & tight kicks")
+    BOOM_BAP("Boom-Bap 90s", "Boom-Bap", "Gritty 12-bit dusty kicks, brush ghost snares & dusty woodblocks"),
+    BREAKCORE_IDM("Breakcore / IDM", "Breakcore", "Hyper-chopped amen ghost snares, analog zaps & drill crashes"),
+    DANCEHALL_90S("90s Dancehall / Bashment", "90s Dancehall", "Punchy digital riddim kicks, crisp crack snares, timbales, zaps & sub"),
+    DNB_JUNGLE("DnB & Jungle", "DnB/Jungle", "Fast tight kicks, break ghost snares, jungle claves & cowbells"),
+    DUB_REGGAE("Dub & Dancehall", "Dub/Dancehall", "One-drop & stepper kicks, roots ghost snares, woodblocks & dub bells"),
+    ELECTRO_808("Electro / 808 Classic", "Electro 808", "Iconic analog 808 kicks, 808 ghost snares, claves & splash cymbals"),
+    FOOTWORK_JUKE("Footwork / Juke", "Footwork", "Stutter-ready 808 kicks, juke ghost snares, claves & analog zaps"),
+    HOUSE_909("House & Club 909", "House/Club", "909 club punch, ghost snares, club claves & 909 splash cymbals"),
+    JERSEY_CLUB("Jersey Club", "Jersey", "Bouncy club kicks, tight snaps, 2-step blocks & club crashes"),
+    LOFI_CHILL("Lo-Fi Chillhop", "Lo-Fi", "Warm tape wobble, brush ghost snares, tape wood & soft bells"),
+    MIAMI_BASS("Miami Bass 808", "Miami Bass", "Trunk-rattling extended 808 boom, 808 claves, zaps & splash cymbals"),
+    NEO_SOUL("Neo-Soul & R&B", "Neo-Soul", "Dampened pocket kicks, brush ghosts, pocket blocks & silk bells"),
+    PHONK_DRIFT("Phonk & Drift", "Phonk", "Memphis cowbells, roll snares, phonk blocks & trap crashes"),
+    RAGE_HYPER("Rage / Hyperpop", "Rage", "Distorted wavefold 808s, roll snares, hyper claves & analog zaps"),
+    REGGAETON("Reggaeton / Dembow", "Reggaeton", "Punchy dembow kicks, dembow claves, high agogos & crashes"),
+    SYNTHWAVE_80S("Synthwave 80s", "Synthwave", "Retro Linn/DX punch, gated ghost snares, zaps & 80s crashes"),
+    TECHNO_CLUB("Techno / Industrial", "Techno", "Pounding warehouse 909 kicks, metal blocks, zaps & acid crashes"),
+    TRAP_DRILL("Trap & Drill", "Trap/Drill", "Hard clipping 808s, roll snares, trap woods, trap bells & crashes"),
+    UK_GARAGE("UK Garage / 2-Step", "UKG", "Knocky 2-step kicks, 2-step ghost snares, skippy blocks & splash"),
+    WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth sine glides, G-funk ghost snares, west claves & splash")
 }
 
 object KitGenerator {
@@ -100,7 +107,10 @@ object KitGenerator {
      * - Pad 9: Low Floor Tom / Conga
      * - Pad 10: High Rack Tom / Shaker
      * - Pad 11: Cowbell / Ride Cymbal
-     * - Pads 12..15: 4 Scale-Quantized In-Key 808 / Synth Bass Stabs (3rd, 5th, 7th, Octave Root; STB lane = Pad 12)
+     * - Pad 12: Ghost / Brush Snare
+     * - Pad 13: Woodblock / Clave Perc
+     * - Pad 14: Agogo / Analog Zap Perc
+     * - Pad 15: Splash Cymbal / Accent Cowbell
      */
     fun generateRandomKit(
         flavor: KitFlavor = KitFlavor.RANDOM,
@@ -113,7 +123,6 @@ object KitGenerator {
         val targetFlavor = resolveFlavor(flavor, random)
 
         val pads = mutableListOf<KitPad>()
-        val scaleNotes = Sub808Synth.padNotes(rootNote, scale)
         val genre808 = when (targetFlavor) {
             KitFlavor.ACID_RAVE -> Sub808Genre.ACID_303
             KitFlavor.AMAPIANO_LOG -> Sub808Genre.AMAPIANO_LOG
@@ -129,6 +138,7 @@ object KitGenerator {
             KitFlavor.RAGE_HYPER -> Sub808Genre.RAGE_HYPER
             KitFlavor.TECHNO_CLUB -> Sub808Genre.TECHNO_RUMBLE
             KitFlavor.DUB_REGGAE -> Sub808Genre.DUB_REGGAE
+            KitFlavor.DANCEHALL_90S -> Sub808Genre.DANCEHALL_90S
             KitFlavor.BAILE_FUNK -> Sub808Genre.BAILE_FUNK
             KitFlavor.NEO_SOUL -> Sub808Genre.NEO_SOUL
             KitFlavor.REGGAETON -> Sub808Genre.BAILE_FUNK
@@ -152,6 +162,7 @@ object KitGenerator {
             KitFlavor.RAGE_HYPER -> "Rage 808"
             KitFlavor.TECHNO_CLUB -> "Rumble Sub"
             KitFlavor.DUB_REGGAE -> "Dub Bass"
+            KitFlavor.DANCEHALL_90S -> "Yard Sub"
             KitFlavor.BAILE_FUNK -> "Tambor 808"
             KitFlavor.NEO_SOUL -> "Silk Sub"
             KitFlavor.REGGAETON -> "Dembow Sub"
@@ -173,8 +184,8 @@ object KitGenerator {
         // Pad 1: Genre-tailored Slide / Octave Bass
         val isOctaveBassGenre = targetFlavor in setOf(
             KitFlavor.HOUSE_909, KitFlavor.SYNTHWAVE_80S, KitFlavor.UK_GARAGE, KitFlavor.TECHNO_CLUB,
-            KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON, KitFlavor.AMAPIANO_LOG,
-            KitFlavor.AFROBEATS
+            KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON,
+            KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS
         )
         if (isOctaveBassGenre) {
             val octaveNote = scale.octaveNote(rootNote, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
@@ -183,6 +194,7 @@ object KitGenerator {
                 KitFlavor.AFROBEATS -> "Afro ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.AMAPIANO_LOG -> "Log ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.DUB_REGGAE -> "Dub ${Sub808Synth.noteName(octaveNote)}"
+                KitFlavor.DANCEHALL_90S -> "Yard ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.NEO_SOUL -> "Silk ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.REGGAETON -> "Perreo ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.UK_GARAGE -> "2-Step ${Sub808Synth.noteName(octaveNote)}"
@@ -227,6 +239,7 @@ object KitGenerator {
             KitFlavor.JERSEY_CLUB -> "Jersey Kick"
             KitFlavor.UK_GARAGE -> "2-Step Kick"
             KitFlavor.DUB_REGGAE -> "One-Drop Kick"
+            KitFlavor.DANCEHALL_90S -> "Riddim Kick"
             KitFlavor.BAILE_FUNK -> "Tambor Kick"
             KitFlavor.NEO_SOUL -> "Pocket Kick"
             KitFlavor.REGGAETON -> "Dembow Kick"
@@ -254,6 +267,7 @@ object KitGenerator {
             KitFlavor.RAGE_HYPER -> "Rage Snare"
             KitFlavor.JERSEY_CLUB, KitFlavor.UK_GARAGE -> "Tight Snare"
             KitFlavor.DUB_REGGAE -> "Roots Snare"
+            KitFlavor.DANCEHALL_90S -> "Bashment Snare"
             KitFlavor.BAILE_FUNK -> "Baile Snare"
             KitFlavor.NEO_SOUL -> "Dry Snare"
             KitFlavor.REGGAETON -> "Dembow Snare"
@@ -292,6 +306,7 @@ object KitGenerator {
             KitFlavor.AMAPIANO_LOG -> "Amapiano Rim"
             KitFlavor.UK_GARAGE -> "2-Step Rim"
             KitFlavor.DUB_REGGAE -> "Dub Cross"
+            KitFlavor.DANCEHALL_90S -> "Timbale Rim"
             KitFlavor.BAILE_FUNK -> "Favela Rim"
             KitFlavor.NEO_SOUL -> "Sidestick"
             KitFlavor.REGGAETON -> "Dembow Rim"
@@ -311,6 +326,7 @@ object KitGenerator {
             KitFlavor.BAILE_FUNK -> "Funk Clap"
             KitFlavor.NEO_SOUL -> "Finger Snap"
             KitFlavor.REGGAETON -> "Club Clap"
+            KitFlavor.DANCEHALL_90S -> "90s Yard Clap"
             KitFlavor.FOOTWORK_JUKE -> "Juke Clap"
             KitFlavor.ELECTRO_808 -> "808 Clap"
             else -> "Clap"
@@ -318,7 +334,7 @@ object KitGenerator {
         pads.add(KitPad(8, clapLabel, if (8 in activePadIndices) DrumSynth.render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = clap))
 
         // Pad 9: Low Floor Tom / Conga
-        val useCongaOn9 = targetFlavor in setOf(KitFlavor.AMAPIANO_LOG, KitFlavor.DUB_REGGAE, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON)
+        val useCongaOn9 = targetFlavor in setOf(KitFlavor.AMAPIANO_LOG, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON)
         val pad9Patch = if (useCongaOn9) {
             DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(percMode = PercMode.CONGA)
         } else {
@@ -341,6 +357,7 @@ object KitGenerator {
             KitFlavor.ELECTRO_808 -> "808 Tom"
             KitFlavor.JERSEY_CLUB -> "Club Tom"
             KitFlavor.DUB_REGGAE -> "Roots Conga"
+            KitFlavor.DANCEHALL_90S -> "Yard Conga"
             KitFlavor.BAILE_FUNK -> "Atabaque Conga"
             KitFlavor.REGGAETON -> "Timbale Conga"
             KitFlavor.FOOTWORK_JUKE -> "Juke Tom"
@@ -351,7 +368,7 @@ object KitGenerator {
         // Pad 10: High Rack Tom / Shaker
         val useShaker = when (targetFlavor) {
             KitFlavor.AMAPIANO_LOG, KitFlavor.LOFI_CHILL,
-            KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON -> true
+            KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON -> true
             KitFlavor.SYNTHWAVE_80S, KitFlavor.JERSEY_CLUB, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE -> false
             else -> random.nextBoolean()
         }
@@ -368,6 +385,7 @@ object KitGenerator {
             when (targetFlavor) {
                 KitFlavor.AMAPIANO_LOG -> "Log Shaker"
                 KitFlavor.DUB_REGGAE -> "Dub Shaker"
+                KitFlavor.DANCEHALL_90S -> "Yard Shaker"
                 KitFlavor.BAILE_FUNK -> "Baile Shaker"
                 KitFlavor.NEO_SOUL -> "Silk Shaker"
                 KitFlavor.REGGAETON -> "Maraca Shk"
@@ -397,6 +415,7 @@ object KitGenerator {
                 KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE -> "Metal Clang"
                 KitFlavor.RAGE_HYPER -> "Rage Bell"
                 KitFlavor.BAILE_FUNK -> "Baile Bell"
+                KitFlavor.DANCEHALL_90S -> "Riddim Cowbell"
                 KitFlavor.REGGAETON -> "Timbale Bell"
                 KitFlavor.FOOTWORK_JUKE -> "Juke Cowbell"
                 KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL -> "808 Cowbell"
@@ -406,54 +425,164 @@ object KitGenerator {
         }
         pads.add(KitPad(11, pad11Label, if (11 in activePadIndices) DrumSynth.render(pad11, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = pad11))
 
-        // Pads 12..15: 4 Scale-Quantized In-Key 808 / Synth Bass Stabs (Root+Oct, 3rd/Color, 5th, 2-Oct; STB lane = Pad 12)
-        val stabPrefix = when (targetFlavor) {
-            KitFlavor.ACID_RAVE -> "303"
-            KitFlavor.AFROBEATS -> "Afro"
-            KitFlavor.AMAPIANO_LOG -> "Log"
-            KitFlavor.BREAKCORE_IDM -> "IDM"
-            KitFlavor.MIAMI_BASS -> "Miami"
-            KitFlavor.PHONK_DRIFT -> "Phonk"
-            KitFlavor.UK_GARAGE -> "UKG"
-            KitFlavor.DNB_JUNGLE -> "Reese"
-            KitFlavor.NEO_SOUL -> "Silk"
-            else -> "Sub"
+        // Pads 12..15: 4 VA Drum & Percussion Voices (Ghost Snare, Woodblock/Clave, Agogo/Zap, Splash/Cowbell contrast)
+        val ghostSnareArticulation = when (targetFlavor) {
+            KitFlavor.NEO_SOUL, KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.WEST_COAST ->
+                VoiceArticulation.MUTED
+            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.FOOTWORK_JUKE ->
+                if (random.nextBoolean()) VoiceArticulation.STANDARD else VoiceArticulation.MUTED
+            else -> if (random.nextDouble() < 0.72) VoiceArticulation.SLAP else VoiceArticulation.MUTED
         }
-        val stabMidiNotes = scale.stabNotes(rootNote, baseOctaveShift = 12)
-        stabMidiNotes.forEachIndexed { idx, note ->
+        val ghostSnarePatch = DrumSynth.randomPatch(DrumVoice.SNARE, targetFlavor, random).let {
+            it.copy(
+                pitchHz = random.nextDouble(225.0, 325.0).toFloat(),
+                decayMs = random.nextDouble(52.0, 108.0).toFloat(),
+                noiseDecayMs = random.nextDouble(42.0, 92.0).toFloat(),
+                snareSnappy = random.nextDouble(0.60, 0.94).toFloat(),
+                drive = (it.drive * 0.72f).coerceIn(0f, 1f),
+                articulation = ghostSnareArticulation
+            ).validated()
+        }
+        val ghostSnareLabel = when (targetFlavor) {
+            KitFlavor.ACID_RAVE, KitFlavor.HOUSE_909 -> "909 Ghost Snr"
+            KitFlavor.TECHNO_CLUB -> "909 Tight Ghost"
+            KitFlavor.DNB_JUNGLE, KitFlavor.BREAKCORE_IDM -> "Break Ghost"
+            KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL -> "Brush Ghost"
+            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER -> "Roll Snare"
+            KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS -> "808 Ghost Snr"
+            KitFlavor.AFROBEATS -> "Afro Ghost"
+            KitFlavor.AMAPIANO_LOG -> "Log Ghost"
+            KitFlavor.BAILE_FUNK -> "Tambor Ghost"
+            KitFlavor.DANCEHALL_90S -> "Yard Ghost"
+            KitFlavor.REGGAETON -> "Dembow Ghost"
+            KitFlavor.DUB_REGGAE -> "Roots Ghost"
+            KitFlavor.UK_GARAGE -> "2-Step Ghost"
+            KitFlavor.JERSEY_CLUB -> "Club Ghost"
+            KitFlavor.FOOTWORK_JUKE -> "Juke Ghost"
+            KitFlavor.SYNTHWAVE_80S -> "Gated Ghost"
+            KitFlavor.WEST_COAST -> "G-Funk Ghost"
+            KitFlavor.RANDOM -> "Ghost Snare"
+        }
+
+        val woodblockPatch = DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
+            pitchHz = random.nextDouble(440.0, 780.0).toFloat(),
+            decayMs = random.nextDouble(54.0, 120.0).toFloat(),
+            sweep = random.nextDouble(0.16, 0.44).toFloat(),
+            percMode = PercMode.WOODBLOCK
+        ).validated()
+        val woodblockLabel = when (targetFlavor) {
+            KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.FOOTWORK_JUKE -> "808 Clave"
+            KitFlavor.ACID_RAVE -> "Acid Clave"
+            KitFlavor.HOUSE_909 -> "Club Clave"
+            KitFlavor.TECHNO_CLUB -> "Metal Block"
+            KitFlavor.REGGAETON, KitFlavor.BAILE_FUNK, KitFlavor.AFROBEATS -> "Dembow Clave"
+            KitFlavor.DANCEHALL_90S -> "Yard Clave"
+            KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> "2-Step Block"
+            KitFlavor.AMAPIANO_LOG -> "Log Block"
+            KitFlavor.DUB_REGGAE -> "Roots Wood"
+            KitFlavor.BOOM_BAP -> "Dusty Block"
+            KitFlavor.LOFI_CHILL -> "Tape Wood"
+            KitFlavor.NEO_SOUL -> "Pocket Block"
+            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "Trap Wood"
+            KitFlavor.DNB_JUNGLE -> "Jungle Clave"
+            KitFlavor.BREAKCORE_IDM -> "Drill Block"
+            KitFlavor.RAGE_HYPER -> "Hyper Clave"
+            KitFlavor.SYNTHWAVE_80S -> "DX Woodblock"
+            KitFlavor.WEST_COAST -> "West Clave"
+            KitFlavor.RANDOM -> "Woodblock"
+        }
+
+        val isZapPercGenre = targetFlavor in setOf(
+            KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER,
+            KitFlavor.SYNTHWAVE_80S, KitFlavor.BREAKCORE_IDM, KitFlavor.FOOTWORK_JUKE, KitFlavor.MIAMI_BASS,
+            KitFlavor.JERSEY_CLUB, KitFlavor.DANCEHALL_90S
+        )
+        val agogoPatch = DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
+            pitchHz = random.nextDouble(if (isZapPercGenre) 620.0 else 540.0, if (isZapPercGenre) 940.0 else 860.0).toFloat(),
+            decayMs = random.nextDouble(if (isZapPercGenre) 105.0 else 125.0, if (isZapPercGenre) 200.0 else 235.0).toFloat(),
+            sweep = random.nextDouble(if (isZapPercGenre) 0.45 else 0.20, if (isZapPercGenre) 0.80 else 0.48).toFloat(),
+            drive = random.nextDouble(if (isZapPercGenre) 0.22 else 0.10, if (isZapPercGenre) 0.48 else 0.28).toFloat(),
+            percMode = PercMode.AGOGO
+        ).validated()
+        val agogoLabel = when (targetFlavor) {
+            KitFlavor.DANCEHALL_90S -> "Riddim Zap"
+            KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB,
+            KitFlavor.RAGE_HYPER, KitFlavor.SYNTHWAVE_80S, KitFlavor.BREAKCORE_IDM,
+            KitFlavor.FOOTWORK_JUKE -> "Analog Zap"
+            KitFlavor.MIAMI_BASS -> "Miami Zap"
+            KitFlavor.JERSEY_CLUB -> "Club Zap"
+            KitFlavor.BAILE_FUNK, KitFlavor.AFROBEATS, KitFlavor.REGGAETON -> "Agogo High"
+            KitFlavor.AMAPIANO_LOG, KitFlavor.HOUSE_909 -> "Club Agogo"
+            KitFlavor.UK_GARAGE -> "Skip Agogo"
+            KitFlavor.DUB_REGGAE -> "Dub Agogo"
+            KitFlavor.TRAP_DRILL -> "Trap Bell"
+            KitFlavor.PHONK_DRIFT -> "Memphis Perc"
+            KitFlavor.DNB_JUNGLE -> "Jungle Perc"
+            KitFlavor.BOOM_BAP -> "Boom Agogo"
+            KitFlavor.LOFI_CHILL -> "Dusty Agogo"
+            KitFlavor.NEO_SOUL -> "Pocket Agogo"
+            KitFlavor.WEST_COAST -> "G-Funk Perc"
+            KitFlavor.RANDOM -> "Agogo Bell"
+        }
+
+        val pad15Pair = if (preferCymbal) {
+            val bellPatch = DrumSynth.randomPatch(DrumVoice.COWBELL, targetFlavor, random)
+            val bellLabel = when (targetFlavor) {
+                KitFlavor.DNB_JUNGLE -> "Break Cowbell"
+                KitFlavor.DUB_REGGAE -> "Dub Cowbell"
+                KitFlavor.NEO_SOUL -> "Silk Bell"
+                KitFlavor.LOFI_CHILL -> "Lo-Fi Bell"
+                KitFlavor.BOOM_BAP -> "Boom Cowbell"
+                else -> "Cowbell"
+            }
+            bellPatch to bellLabel
+        } else {
+            val splashPatch = DrumSynth.randomPatch(DrumVoice.CYMBAL, targetFlavor, random).copy(
+                decayMs = random.nextDouble(210.0, 395.0).toFloat(),
+                toneHz = random.nextDouble(12800.0, 16800.0).toFloat(),
+                articulation = if (targetFlavor in setOf(KitFlavor.HOUSE_909, KitFlavor.UK_GARAGE, KitFlavor.WEST_COAST) && random.nextBoolean()) {
+                    VoiceArticulation.RIDE
+                } else {
+                    VoiceArticulation.STANDARD
+                }
+            ).validated()
+            val splashLabel = when (targetFlavor) {
+                KitFlavor.DANCEHALL_90S -> "Yard Splash"
+                KitFlavor.HOUSE_909 -> "909 Splash"
+                KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS -> "808 Splash"
+                KitFlavor.ACID_RAVE, KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER -> "Acid Crash"
+                KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "Trap Crash"
+                KitFlavor.BREAKCORE_IDM -> "Amen Crash"
+                KitFlavor.SYNTHWAVE_80S -> "80s Crash"
+                KitFlavor.REGGAETON -> "Dembow Crash"
+                KitFlavor.JERSEY_CLUB -> "Club Crash"
+                KitFlavor.UK_GARAGE -> "2-Step Splash"
+                KitFlavor.AFROBEATS -> "Afro Splash"
+                KitFlavor.AMAPIANO_LOG -> "Log Splash"
+                KitFlavor.BAILE_FUNK -> "Baile Splash"
+                KitFlavor.FOOTWORK_JUKE -> "Juke Splash"
+                KitFlavor.WEST_COAST -> "West Splash"
+                else -> "Splash Cym"
+            }
+            splashPatch to splashLabel
+        }
+
+        val upperDrumPads = listOf(
+            ghostSnarePatch to ghostSnareLabel,
+            woodblockPatch to woodblockLabel,
+            agogoPatch to agogoLabel,
+            pad15Pair
+        )
+        upperDrumPads.forEachIndexed { idx, (patch, label) ->
             checkCancelled()
-            val pStab = when (idx) {
-                0 -> p808Root.copy(
-                    rootNote = note,
-                    decayMs = (p808Root.decayMs * 0.78f).coerceIn(140f, 950f)
-                )
-                1 -> p808Root.copy(
-                    rootNote = note,
-                    decayMs = (p808Root.decayMs * 0.62f).coerceIn(110f, 760f),
-                    filterEnvSemi = (p808Root.filterEnvSemi + 8f).coerceIn(-24f, 36f),
-                    punchSemi = (p808Root.punchSemi + 3f).coerceIn(-24f, 24f)
-                )
-                2 -> p808Root.copy(
-                    rootNote = note,
-                    decayMs = (p808Root.decayMs * 0.70f).coerceIn(130f, 880f),
-                    secondHarmonic = (p808Root.secondHarmonic + 0.14f).coerceIn(0f, 1f),
-                    waveShapeMix = (p808Root.waveShapeMix + 0.16f).coerceIn(0f, 1f)
-                )
-                else -> p808Root.copy(
-                    rootNote = note,
-                    decayMs = (p808Root.decayMs * 0.85f).coerceIn(160f, 1100f),
-                    detuneCents = (p808Root.detuneCents + 8f).coerceIn(0f, 40f),
-                    thirdHarmonic = (p808Root.thirdHarmonic + 0.10f).coerceIn(0f, 1f)
-                )
-            }.validated()
             val padIdx = 12 + idx
             pads.add(
                 KitPad(
                     padIndex = padIdx,
-                    name = "$stabPrefix ${Sub808Synth.noteName(note)}",
-                    pcm = if (padIdx in activePadIndices) Sub808Synth.render(pStab, overrideNote = note, checkCancelled = checkCancelled) else ShortArray(0),
+                    name = label,
+                    pcm = if (padIdx in activePadIndices) DrumSynth.render(patch, checkCancelled = checkCancelled) else ShortArray(0),
                     muteGroup = 0,
-                    sub808Patch = pStab
+                    drumPatch = patch
                 )
             )
         }

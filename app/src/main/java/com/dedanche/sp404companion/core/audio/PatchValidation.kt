@@ -154,39 +154,102 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
     )
 }
 
-fun PdGrainDrumPatch.validated(): PdGrainDrumPatch {
+fun AdditiveDrumPatch.validated(): AdditiveDrumPatch {
     requireFinite(
-        carrierHz, decayMs, pdAmount, pdDecayMs, pdResonanceHarm, pitchSweepSemi, pitchDecayMs,
-        grainMix, grainDecayMs, grainSizeMs, grainDensityHz, grainCenterHz, grainQ, grainSkew, grainSweepSemi, grainJitterHz,
-        toneHz, resonance, drive, attackMs, transientPunch, level,
-        dualLineMix, dualLineDetuneCents, grainParallelBypass, grainScrubChirp
+        fundamentalHz, decayMs, harmonicStretch, oddEvenBalance,
+        spectralTilt, highPartialDecayExp, formantCenter, formantDepth, formantSweep, combRate, combDepth,
+        spectralShiftHz, pitchSweepSemi, pitchDecayMs, noiseMix,
+        noiseDecayMs, noiseHpHz, toneHz, resonance, drive,
+        attackMs, transientPunch, level
     )
     return copy(
-        carrierHz = carrierHz.coerceIn(28f, 10000f),
-        decayMs = decayMs.coerceIn(20f, 1400f),
-        pdAmount = pdAmount.coerceIn(0f, 1f),
-        pdDecayMs = pdDecayMs.coerceIn(3f, 800f),
-        pdResonanceHarm = pdResonanceHarm.coerceIn(1f, 12f),
-        pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 42f),
-        pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f),
-        grainMix = grainMix.coerceIn(0f, 1f),
-        grainDecayMs = grainDecayMs.coerceIn(10f, 900f),
-        grainSizeMs = grainSizeMs.coerceIn(4f, 50f),
-        grainDensityHz = grainDensityHz.coerceIn(20f, 650f),
-        grainCenterHz = grainCenterHz.coerceIn(300f, 15000f),
-        grainQ = grainQ.coerceIn(0.6f, 8f),
-        grainSkew = grainSkew.coerceIn(0.08f, 0.85f),
-        grainSweepSemi = grainSweepSemi.coerceIn(-24f, 24f),
-        grainJitterHz = grainJitterHz.coerceIn(0f, 4000f),
-        toneHz = toneHz.coerceIn(400f, 18000f),
+        fundamentalHz = fundamentalHz.coerceIn(28f, 8000f),
+        decayMs = decayMs.coerceIn(25f, 1800f),
+        partialCount = partialCount.coerceIn(4, 24),
+        harmonicStretch = harmonicStretch.coerceIn(-0.35f, 1.5f),
+        oddEvenBalance = oddEvenBalance.coerceIn(-1f, 1f),
+        spectralTilt = spectralTilt.coerceIn(0f, 1f),
+        highPartialDecayExp = highPartialDecayExp.coerceIn(0.2f, 4.0f),
+        formantCenter = formantCenter.coerceIn(1f, 20f),
+        formantDepth = formantDepth.coerceIn(0f, 1f),
+        formantSweep = formantSweep.coerceIn(-12f, 12f),
+        combRate = combRate.coerceIn(0f, 8f),
+        combDepth = combDepth.coerceIn(0f, 1f),
+        spectralShiftHz = spectralShiftHz.coerceIn(-350f, 700f),
+        pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 48f),
+        pitchDecayMs = pitchDecayMs.coerceIn(2f, 400f),
+        noiseMix = noiseMix.coerceIn(0f, 1f),
+        noiseDecayMs = noiseDecayMs.coerceIn(5f, 900f),
+        noiseHpHz = noiseHpHz.coerceIn(200f, 14000f),
+        toneHz = toneHz.coerceIn(400f, 18500f),
         resonance = resonance.coerceIn(0.5f, 8f),
+        drive = drive.coerceIn(0f, 1f),
+        attackMs = attackMs.coerceIn(0.2f, 40f),
+        transientPunch = transientPunch.coerceIn(-1f, 1f),
+        level = level.coerceIn(0f, 1f)
+    )
+}
+
+fun WestCoastDrumPatch.validated(): WestCoastDrumPatch {
+    requireFinite(
+        carrierHz, decayMs, foldDrive, foldSymmetry, symmetryModDepth, foldEnvAmount, modRatio, modIndex, modDecayMs,
+        modFeedback, subMix, steppedModRateHz, vactrolRingMs, lpgResonance, pitchSweepSemi, pitchDecayMs, noiseMix, noiseDecayMs, noiseHpHz,
+        toneHz, drive, attackMs, transientPunch, level
+    )
+    return copy(
+        carrierHz = carrierHz.coerceIn(24f, 10000f),
+        decayMs = decayMs.coerceIn(20f, 1600f),
+        foldDrive = foldDrive.coerceIn(0f, 8f),
+        foldSymmetry = foldSymmetry.coerceIn(-0.6f, 0.6f),
+        symmetryModDepth = symmetryModDepth.coerceIn(0f, 1f),
+        foldEnvAmount = foldEnvAmount.coerceIn(0f, 1f),
+        modRatio = modRatio.coerceIn(0.25f, 16f),
+        modIndex = modIndex.coerceIn(0f, 10f),
+        modDecayMs = modDecayMs.coerceIn(4f, 600f),
+        modFeedback = modFeedback.coerceIn(0f, 0.75f),
+        subMix = subMix.coerceIn(0f, 0.8f),
+        steppedModRateHz = steppedModRateHz.coerceIn(0f, 120f),
+        vactrolRingMs = vactrolRingMs.coerceIn(15f, 900f),
+        lpgResonance = lpgResonance.coerceIn(0.6f, 6.5f),
+        pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 48f),
+        pitchDecayMs = pitchDecayMs.coerceIn(2f, 300f),
+        noiseMix = noiseMix.coerceIn(0f, 1f),
+        noiseDecayMs = noiseDecayMs.coerceIn(5f, 800f),
+        noiseHpHz = noiseHpHz.coerceIn(200f, 14000f),
+        toneHz = toneHz.coerceIn(350f, 18500f),
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.1f, 30f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f),
-        dualLineMix = dualLineMix.coerceIn(0f, 1f),
-        dualLineDetuneCents = dualLineDetuneCents.coerceIn(-100f, 100f),
-        grainParallelBypass = grainParallelBypass.coerceIn(0f, 1f),
-        grainScrubChirp = grainScrubChirp.coerceIn(0f, 1f)
+        level = level.coerceIn(0f, 1f)
+    )
+}
+
+fun ChordStabPatch.validated(): ChordStabPatch {
+    requireFinite(
+        decayMs, unisonDetuneCents, chorusMix, tapeEchoMix, tapeEchoMs, wowFlutter,
+        strumMs, cutoffHz, resonance, filterEnvSemi, filterDecayMs, pitchSweepSemi, pitchDecayMs,
+        attackMs, noiseMix, drive, transientPunch, level
+    )
+    return copy(
+        rootMidi = rootMidi.coerceIn(24, 84),
+        inversion = inversion.coerceIn(-3, 3),
+        decayMs = decayMs.coerceIn(45f, 2200f),
+        unisonDetuneCents = unisonDetuneCents.coerceIn(0f, 45f),
+        chorusMix = chorusMix.coerceIn(0f, 1f),
+        tapeEchoMix = tapeEchoMix.coerceIn(0f, 0.85f),
+        tapeEchoMs = tapeEchoMs.coerceIn(40f, 450f),
+        wowFlutter = wowFlutter.coerceIn(0f, 1f),
+        strumMs = strumMs.coerceIn(0f, 28f),
+        cutoffHz = cutoffHz.coerceIn(280f, 18500f),
+        resonance = resonance.coerceIn(0.5f, 5.5f),
+        filterEnvSemi = filterEnvSemi.coerceIn(-24f, 48f),
+        filterDecayMs = filterDecayMs.coerceIn(8f, 1200f),
+        pitchSweepSemi = pitchSweepSemi.coerceIn(-12f, 24f),
+        pitchDecayMs = pitchDecayMs.coerceIn(4f, 300f),
+        attackMs = attackMs.coerceIn(0.3f, 120f),
+        noiseMix = noiseMix.coerceIn(0f, 0.6f),
+        drive = drive.coerceIn(0f, 1f),
+        transientPunch = transientPunch.coerceIn(-1f, 1f),
+        level = level.coerceIn(0f, 1f)
     )
 }

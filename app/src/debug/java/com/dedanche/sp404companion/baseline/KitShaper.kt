@@ -114,19 +114,6 @@ fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
 }
 
 
-fun PdGrainGenre.suggestedBpm(): Int = when (this) {
-    PdGrainGenre.CASIO_CZ_CLASSIC -> 124
-    PdGrainGenre.INDUSTRIAL_FORMANT -> 138
-    PdGrainGenre.IDM_MICRO_GRAIN -> 146
-    PdGrainGenre.JUNGLE_GRAIN_BREAK -> 170
-    PdGrainGenre.RAGE_SYNC -> 152
-    PdGrainGenre.TAPE_GRAIN_CLOUD -> 86
-    PdGrainGenre.GLITCH_FOLEY -> 134
-    PdGrainGenre.ACID_PHASE -> 132
-    PdGrainGenre.WAREHOUSE_TECHNO -> 136
-    PdGrainGenre.ANY -> 132
-}
-
 fun HybridKitGenre.suggestedBpm(): Int = when (this) {
     HybridKitGenre.ACID_TECHNO_HYBRID -> 136
     HybridKitGenre.PHONK_MEMPHIS_HYBRID -> 130
@@ -165,7 +152,6 @@ object KitShaper {
                     pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch, velocity = vel, checkCancelled = checkCancelled)
                     pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch, velocity = vel, checkCancelled = checkCancelled)
                     pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch, velocity = vel, checkCancelled = checkCancelled)
-                    pad.pdGrainPatch != null -> PdGrainDrumSynth.render(pad.pdGrainPatch, velocity = vel, checkCancelled = checkCancelled)
                     pad.sub808Patch != null -> Sub808Synth.render(
                         patch = pad.sub808Patch,
                         overrideNote = pad.sub808Patch.rootNote,
@@ -193,7 +179,6 @@ object KitShaper {
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice
             ?: pad.chipPatch?.voice
-            ?: pad.pdGrainPatch?.voice
         return when (voice) {
             DrumVoice.KICK -> -13.5f
             DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f

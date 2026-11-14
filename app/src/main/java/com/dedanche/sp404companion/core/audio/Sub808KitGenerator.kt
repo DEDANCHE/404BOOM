@@ -44,6 +44,7 @@ object Sub808KitGenerator {
             Sub808Genre.RAGE_HYPER -> "RAGE"
             Sub808Genre.TECHNO_RUMBLE -> "RUMBLE"
             Sub808Genre.DUB_REGGAE -> "DUB"
+            Sub808Genre.DANCEHALL_90S -> "YARD"
             Sub808Genre.BAILE_FUNK -> "TAMBOR"
             Sub808Genre.NEO_SOUL -> "SILK"
             Sub808Genre.FOOTWORK_JUKE -> "JUKE"
@@ -87,7 +88,7 @@ object Sub808KitGenerator {
             val noteLabel = Sub808Synth.noteName(note)
             val label = if (idx == 1) "$prefix ALT $noteLabel" else "$prefix $noteLabel"
             val pcm = ShortArray(0)
-            pads.add(KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
+            pads.add(KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
 
         val highNotes = scale.stabNotes(rootNote, baseOctaveShift = 12)
@@ -101,7 +102,7 @@ object Sub808KitGenerator {
             )
             val label = "$prefix ${Sub808Synth.noteName(note)}"
             val pcm = ShortArray(0)
-            pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
+            pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
 
         val rootLow = rootNote.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
@@ -132,7 +133,7 @@ object Sub808KitGenerator {
             )
             val label = "$tag ${Sub808Synth.noteName(fromN)}>${Sub808Synth.noteName(toN)}"
             val pcm = ShortArray(0)
-            pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
+            pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
 
         return AudioRenderWorkers.render808Pads(pads, activePadIndices, checkCancelled)

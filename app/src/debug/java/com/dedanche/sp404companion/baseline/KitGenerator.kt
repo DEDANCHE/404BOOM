@@ -11,8 +11,7 @@ data class KitPad(
     val sub808Patch: Sub808Patch? = null,
     val fmPatch: FmDrumPatch? = null,
     val modalPatch: ModalDrumPatch? = null,
-    val chipPatch: ChipDrumPatch? = null,
-    val pdGrainPatch: PdGrainDrumPatch? = null
+    val chipPatch: ChipDrumPatch? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -25,8 +24,7 @@ data class KitPad(
             sub808Patch == other.sub808Patch &&
             fmPatch == other.fmPatch &&
             modalPatch == other.modalPatch &&
-            chipPatch == other.chipPatch &&
-            pdGrainPatch == other.pdGrainPatch
+            chipPatch == other.chipPatch
     }
 
     override fun hashCode(): Int {
@@ -39,7 +37,6 @@ data class KitPad(
         result = 31 * result + (fmPatch?.hashCode() ?: 0)
         result = 31 * result + (modalPatch?.hashCode() ?: 0)
         result = 31 * result + (chipPatch?.hashCode() ?: 0)
-        result = 31 * result + (pdGrainPatch?.hashCode() ?: 0)
         return result
     }
 }

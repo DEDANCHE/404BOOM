@@ -1,0 +1,1073 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.*
+import kotlin.random.Random
+
+/**
+ * Spectral distribution and partial behavior for the Additive Synthesis Engine.
+ */
+enum class AdditiveSpectralMode(val label: String) {
+    HARMONIC_ORGAN("Harmonic Drawbar"),
+    ODD_HOLLOW_SQUARE("Odd Hollow Square"),
+    METALLIC_INHARMONIC("Stretched Inharmonic"),
+    FORMANT_RESONANT("Spectral Formant"),
+    COMB_PHASER("Animated Comb Notch"),
+    CLUSTER_STACK("Unison Cluster")
+}
+
+/**
+ * 10 distinct sound-design genres (+ ANY wildcard) for the Spectral Additive Engine.
+ */
+enum class AdditiveDrumGenre(
+    val label: String,
+    val shortLabel: String,
+    val tagline: String = ""
+) {
+    ANY("Any Additive Genre (Wildcard)", "Any ADD", "Picks a fresh spectral additive genre on each roll"),
+    CRYSTAL_GLASS("Crystal Glass & Ice", "Glass", "Pure harmonic partials, shimmering glass hits & bright hats"),
+    METALLIC_GONG("Metallic Gong & Bronze", "Gong", "Stretched inharmonic partials, bronze resonance & dark chimes"),
+    LASER_SPECTRAL("Laser & Spectral Zap", "Laser", "Ultra-fast harmonic chirp kicks, laser zaps & comb hats"),
+    DRILL_BELL_DARK("Dark Drill Spectral Bell", "Drill Bell", "Minor inharmonic drill bells, sub-harmonic kicks & crisp snares"),
+    DANCEHALL_90S("90s Dancehall Formant / Zap", "90s Dancehall", "Formant-swept yard sirens, hollow organ sub kicks & crisp 12-bit rims"),
+    DUB_CHORD_PARTIAL("Dub Spectral Perc", "Dub Perc", "Formant-swept additive dub hits, warm rims & deep sub kicks"),
+    IDM_PARTIAL_GLITCH("IDM Partial Glitch", "IDM Spec", "Extreme spectral stretch, comb-phased transients & micro-perc"),
+    HOLLOW_CHIME("Hollow Odd-Harmonic Chime", "Hollow", "Odd-harmonic woody chimes, hollow clacks & tight claps"),
+    WAREHOUSE_CLANK("Warehouse Steel Clank", "Clank", "Wavefolded spectral steel, industrial kicks & comb clangs"),
+    AMBIENT_SHIMMER("Ambient Harmonic Shimmer", "Shimmer", "Unison-detuned crystalline tails, slow partials & airy clicks"),
+    SYNTH_ORGAN_BASS("Harmonic Organ & Sub", "Organ Sub", "Drawbar-stacked sub kicks, organ percussion & mallet hits")
+}
+
+data class AdditiveDrumPatch(
+    val voice: DrumVoice,
+    val fundamentalHz: Float,
+    val decayMs: Float,
+    val spectralMode: AdditiveSpectralMode = AdditiveSpectralMode.HARMONIC_ORGAN,
+    val partialCount: Int = 18,
+    val harmonicStretch: Float = 0.0f,
+    val oddEvenBalance: Float = 0.0f,
+    val spectralTilt: Float = 0.55f,
+    val highPartialDecayExp: Float = 1.35f,
+    val formantCenter: Float = 4.0f,
+    val formantDepth: Float = 0.0f,
+    val formantSweep: Float = 0.0f,
+    val combRate: Float = 0.0f,
+    val combDepth: Float = 0.0f,
+    val spectralShiftHz: Float = 0.0f,
+    val pitchSweepSemi: Float = 0.0f,
+    val pitchDecayMs: Float = 25.0f,
+    val noiseMix: Float = 0.10f,
+    val noiseDecayMs: Float = 45.0f,
+    val noiseHpHz: Float = 1800.0f,
+    val toneHz: Float = 12000.0f,
+    val resonance: Float = 1.0f,
+    val drive: Float = 0.15f,
+    val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
+    val attackMs: Float = 0.8f,
+    val transientPunch: Float = 0.15f,
+    val level: Float = 0.88f,
+    val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
+    val filter: AntiAliasFilter = AntiAliasFilter.BUTTERWORTH_IIR,
+    val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
+    val seed: Int = 1
+)
+
+/**
+ * Pure Kotlin Spectral Additive Drum & Percussion Synthesizer.
+ *
+ * Synthesizes 4..24 individual sine partials per voice with controllable inharmonicity/stretching,
+ * odd/even harmonic balancing, spectral formant sculpting, log-frequency comb phasing, pitch
+ * envelope sweeps, transient strike dispersion, filtered transient noise, and oversampled post-processing.
+ */
+object AdditiveDrumSynth {
+    private const val SAMPLE_RATE = 48000
+    private const val TWO_PI = 2.0 * PI
+    private const val MAX_PARTIALS = 24
+
+    // Irrational bronze bell / plate modal ratios for METALLIC_INHARMONIC
+    private val INHARMONIC_RATIOS = doubleArrayOf(
+        1.000, 1.482, 2.091, 2.564, 3.162, 3.841,
+        4.433, 5.184, 5.912, 6.724, 7.648, 8.485
+    )
+
+    private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
+        (if (isFinite()) this else fallback).coerceIn(min, max)
+
+    fun resolveGenre(genre: AdditiveDrumGenre, random: Random = Random.Default): AdditiveDrumGenre {
+        if (genre != AdditiveDrumGenre.ANY) return genre
+        val candidates = AdditiveDrumGenre.entries.filter { it != AdditiveDrumGenre.ANY }
+        return candidates[random.nextInt(candidates.size)]
+    }
+
+    /**
+     * Renders an [AdditiveDrumPatch] at 2x oversampling (96 kHz) and decimates to 48 kHz mono 16-bit PCM.
+     */
+    fun render(patch: AdditiveDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        val rng = FastAudioRng(patch.seed.toLong() xor 0x6A09E667F3BCC909L)
+        val baseHz = patch.fundamentalHz.bounded(140f, 28f, 8000f).toDouble()
+        val decaySec = patch.decayMs.bounded(260f, 25f, 1800f) / 1000.0
+        val partialCount = patch.partialCount.coerceIn(4, MAX_PARTIALS)
+        val stretch = patch.harmonicStretch.bounded(0f, -0.35f, 1.5f).toDouble()
+        val oddEven = patch.oddEvenBalance.bounded(0f, -1f, 1f).toDouble()
+        val rawTilt = patch.spectralTilt.bounded(0.55f, 0f, 1f).toDouble()
+        val highDecayExp = patch.highPartialDecayExp.bounded(1.35f, 0.2f, 4.0f).toDouble()
+        val formantCenter = patch.formantCenter.bounded(4f, 1f, 20f).toDouble()
+        val formantDepth = patch.formantDepth.bounded(0f, 0f, 1f).toDouble()
+        val formantSweep = patch.formantSweep.bounded(0f, -12f, 12f).toDouble()
+        val combRate = patch.combRate.bounded(0f, 0f, 8f).toDouble()
+        val combDepth = patch.combDepth.bounded(0f, 0f, 1f).toDouble()
+        val shiftHz = patch.spectralShiftHz.bounded(0f, -350f, 700f).toDouble()
+        val pitchSweepSemi = patch.pitchSweepSemi.bounded(0f, -24f, 48f).toDouble()
+        val pitchDecaySec = patch.pitchDecayMs.bounded(25f, 2f, 400f) / 1000.0
+        val noiseMix = patch.noiseMix.bounded(0.1f, 0f, 1f).toDouble()
+        val noiseDecaySec = patch.noiseDecayMs.bounded(45f, 5f, 900f) / 1000.0
+        val noiseHpHz = patch.noiseHpHz.bounded(1800f, 200f, 14000f).toDouble()
+        val dynamic = velocity.coerceIn(1, 127) / 127.0
+        val velGain = 0.28 + 0.72 * dynamic.pow(1.25)
+        // Velocity brightens upper partials and opens the tone filter
+        val tilt = (rawTilt * (0.62 + 0.38 * dynamic)).coerceIn(0.0, 1.0)
+        val baseCutoffHz = patch.toneHz.bounded(12000f, 400f, 18500f).toDouble() * (0.72 + 0.28 * dynamic)
+        val resonanceQ = patch.resonance.bounded(1f, 0.5f, 8f).toDouble()
+        val drive = patch.drive.bounded(0.15f, 0f, 1f).toDouble()
+        val attackSec = (patch.attackMs.bounded(0.8f, 0.2f, 40f) / 1000.0) * (1.0 + (1.0 - dynamic) * 1.1)
+        val level = patch.level.bounded(0.88f, 0f, 1f).toDouble()
+
+        val oversample = 2
+        val renderRate = SAMPLE_RATE * oversample
+        val maxTailSec = max(decaySec * 2.5, if (noiseMix > 0.05) noiseDecaySec * 2.4 else 0.0)
+        val totalSec = (maxTailSec + 0.045).coerceIn(0.06, 2.2)
+        val length = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(1)
+        val renderLen = length * oversample
+        val pcm = ShortArray(length)
+
+        // Precompute per-partial frequencies, spectral weights, decay multipliers, and phase state
+        val partialBaseInc = DoubleArray(partialCount)
+        val partialShiftInc = DoubleArray(partialCount)
+        val partialAmp = DoubleArray(partialCount)
+        val partialDecayStep = DoubleArray(partialCount)
+        val partialEnv = DoubleArray(partialCount) { 1.0 }
+        val partialPhase = DoubleArray(partialCount)
+        val partialCombGain = DoubleArray(partialCount) { 1.0 }
+        val partialFormantGain = DoubleArray(partialCount) { 1.0 }
+        val partialSpecHarm = DoubleArray(partialCount)
+        val partialLogFreq = DoubleArray(partialCount)
+        val partialDispersion = DoubleArray(partialCount)
+
+        val formantWidth = 1.6 + tilt * 3.0
+        val effFormantMix = when {
+            patch.spectralMode == AdditiveSpectralMode.FORMANT_RESONANT -> max(0.85, formantDepth)
+            formantDepth > 0.01 -> formantDepth
+            combDepth > 0.02 && combRate <= 0.02 -> combDepth * 0.55
+            else -> 0.0
+        }
+        val sweepFormantActive = abs(formantSweep) > 0.05 && effFormantMix > 0.01
+        var activeCount = 0
+        var energySumSq = 0.0
+
+        for (p in 0 until partialCount) {
+            val harmonicNum = p + 1
+            val specIdx = if (patch.spectralMode == AdditiveSpectralMode.CLUSTER_STACK) (p / 2) else p
+            val specHarm = specIdx + 1
+            val rawRatio = when (patch.spectralMode) {
+                AdditiveSpectralMode.HARMONIC_ORGAN -> harmonicNum.toDouble()
+                AdditiveSpectralMode.ODD_HOLLOW_SQUARE -> harmonicNum.toDouble()
+                AdditiveSpectralMode.METALLIC_INHARMONIC -> {
+                    val baseR = if (p < INHARMONIC_RATIOS.size) INHARMONIC_RATIOS[p] else 8.5 + (p - 11) * 0.91
+                    val jitter = if (p == 0) 1.0 else 1.0 + rng.nextSignedDouble() * 0.018
+                    baseR * jitter
+                }
+                AdditiveSpectralMode.FORMANT_RESONANT -> {
+                    if (p == 0) 1.0 else harmonicNum.toDouble() * (1.0 + rng.nextSignedDouble() * 0.004)
+                }
+                AdditiveSpectralMode.COMB_PHASER -> {
+                    val beatOffset = if (p == 0) 0.0 else (if (p % 2 == 0) 0.0045 else -0.0045)
+                    harmonicNum.toDouble() * (1.0 + beatOffset)
+                }
+                AdditiveSpectralMode.CLUSTER_STACK -> {
+                    if (p == 0) 1.0 else {
+                        val octHarm = (p / 2) + 1
+                        val detune = if (p % 2 == 1) (0.006 + 0.014 * combDepth) else -(0.004 + 0.009 * combDepth)
+                        octHarm.toDouble() * (1.0 + detune)
+                    }
+                }
+            }
+
+            // Stretch partials above fundamental while preserving partial 0 pitch integrity;
+            // blend stiff-bar Chladni dispersion on positive stretch for organic bell/wood partials.
+            val stretchedRatio = if (p == 0 || rawRatio <= 1.0) {
+                rawRatio
+            } else if (stretch > 0.0) {
+                val chladni = rawRatio * sqrt(1.0 + stretch * 0.014 * specIdx * specIdx)
+                val powStretch = rawRatio.pow((1.0 + stretch * 0.42).coerceIn(1.0, 2.0))
+                powStretch * 0.65 + chladni * 0.35
+            } else {
+                rawRatio.pow((1.0 + stretch * 0.55).coerceIn(0.45, 1.0))
+            }
+
+            // Keep kick/tom/bass fundamental strictly anchored without spectral frequency shift
+            val anchorFund = patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || baseHz < 120.0
+            val pShift = if ((p == 0 || (patch.spectralMode == AdditiveSpectralMode.CLUSTER_STACK && specIdx == 0)) && anchorFund) {
+                0.0
+            } else {
+                shiftHz * (1.0 + specIdx * 0.08)
+            }
+            val nominalHz = baseHz * stretchedRatio + pShift
+            if (nominalHz < 22.0 || nominalHz >= 18600.0) continue
+
+            // Roll off approaching Nyquist (16 kHz -> 18.6 kHz)
+            val nyquistGuard = ((18600.0 - nominalHz) / 2600.0).coerceIn(0.0, 1.0)
+
+            // Spectral tilt & harmonic weighting (paired consistently in CLUSTER_STACK)
+            val tiltPower = 1.45 - tilt * 1.15
+            var weight = 1.0 / (1.0 + specIdx).toDouble().pow(tiltPower)
+
+            val isEven = (specHarm % 2) == 0
+            weight *= when (patch.spectralMode) {
+                AdditiveSpectralMode.ODD_HOLLOW_SQUARE -> {
+                    if (isEven) (0.12 + oddEven.coerceAtLeast(0.0) * 0.55) else (1.15 - oddEven.coerceAtLeast(0.0) * 0.25)
+                }
+                else -> {
+                    if (isEven) (1.0 + oddEven * 0.85).coerceIn(0.04, 1.85)
+                    else (1.0 - oddEven * 0.50).coerceIn(0.15, 1.65)
+                }
+            }
+
+            // Formant emphasis peak around formantCenter (dynamic if formantSweep != 0, else static weighting)
+            if (effFormantMix > 0.01 && !sweepFormantActive) {
+                val dist = (specHarm - formantCenter) / formantWidth
+                val formantBump = exp(-0.5 * dist * dist)
+                weight *= (1.0 - effFormantMix * 0.55) + effFormantMix * 1.65 * formantBump
+            }
+
+            // Hat / Cymbal voice shaping naturally attenuates the fundamental so upper shimmer dominates
+            if (patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL) {
+                if (specIdx < 2) weight *= 0.22
+                else weight *= 1.25
+            } else if (patch.voice == DrumVoice.KICK && specIdx == 0) {
+                weight *= 1.45
+            }
+
+            val finalWeight = weight * nyquistGuard
+            if (finalWeight <= 1e-4) continue
+
+            partialBaseInc[activeCount] = (baseHz * stretchedRatio) / renderRate
+            partialShiftInc[activeCount] = pShift / renderRate
+            partialAmp[activeCount] = finalWeight
+            partialSpecHarm[activeCount] = specHarm.toDouble()
+            partialLogFreq[activeCount] = ln((nominalHz / 40.0).coerceAtLeast(1.0))
+            partialDispersion[activeCount] = if (specIdx == 0 && anchorFund) 0.0 else specIdx * 0.0022
+            if (sweepFormantActive) {
+                val dist = (specHarm - formantCenter) / formantWidth
+                val formantBump = exp(-0.5 * dist * dist)
+                partialFormantGain[activeCount] = (1.0 - effFormantMix * 0.55) + effFormantMix * 1.65 * formantBump
+            }
+            energySumSq += finalWeight * finalWeight
+
+            // Individual partial decay rate
+            val pTau = (decaySec / (1.0 + specIdx * 0.20 * highDecayExp)).coerceAtLeast(0.0025)
+            partialDecayStep[activeCount] = exp(-1.0 / (renderRate * pTau))
+
+            // Keep sub/kick/tom fundamental phase zeroed for consistent low-end punch; decorrelate higher partials
+            partialPhase[activeCount] = if (p == 0 && (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || baseHz < 160.0)) {
+                0.0
+            } else {
+                rng.nextUnitDouble()
+            }
+            activeCount++
+        }
+
+        // Normalize spectral bank power so gain remains predictable regardless of tilt/partialCount
+        val normScale = if (energySumSq > 1e-6) 0.72 / sqrt(energySumSq) else 0.72
+        for (p in 0 until activeCount) {
+            partialAmp[p] *= normScale
+        }
+
+        // Noise / Transient Exciter setup
+        val isHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT ||
+            patch.voice == DrumVoice.OPEN_HAT ||
+            patch.voice == DrumVoice.CYMBAL
+        val noiseDecayStep = exp(-1.0 / (renderRate * noiseDecaySec.coerceAtLeast(0.002)))
+        var noiseEnv = 1.0
+        val noiseHpAlpha = 1.0 - exp(-TWO_PI * noiseHpHz / renderRate)
+        var noiseLpState = 0.0
+        val noiseBandCutoff = if (effFormantMix > 0.15 && !isHatOrCymbal) {
+            (baseHz * formantCenter).coerceIn(max(600.0, noiseHpHz * 1.15), 14000.0)
+        } else {
+            (noiseHpHz * 1.45).coerceIn(600.0, 14000.0)
+        }
+        val noiseBandFilter = ResonantSvf(
+            cutoffHz = noiseBandCutoff,
+            resonanceQ = when {
+                patch.voice == DrumVoice.CLAP -> 1.4
+                effFormantMix > 0.35 && !isHatOrCymbal -> 2.15
+                else -> 0.85
+            },
+            sampleRate = renderRate
+        )
+
+        // Pitch envelope setup
+        val pitchDecayStep = exp(-1.0 / (renderRate * pitchDecaySec.coerceAtLeast(0.002)))
+        var pitchEnv = if (abs(pitchSweepSemi) > 0.05) 1.0 else 0.0
+        var cachedPitchEnv = -2.0
+        var cachedPitchRatio = 1.0
+
+        // Clap multi-tap burst offsets in samples (0 ms, 11 ms, 22 ms, tail at 33 ms)
+        val isClap = patch.voice == DrumVoice.CLAP
+        val tap1 = (0.011 * renderRate).roundToInt()
+        val tap2 = (0.022 * renderRate).roundToInt()
+        val tap3 = (0.032 * renderRate).roundToInt()
+
+        // Main output resonant filter (updated at control rate / 8 ticks to save trig cost)
+        val svf = ResonantSvf(baseCutoffHz, resonanceQ, renderRate)
+        val subProtect = (patch.voice == DrumVoice.KICK || baseHz < 110.0) && !isHatOrCymbal
+        val postChain = PostChainProcessor(
+            drive = drive,
+            driveCharacter = patch.driveCharacter,
+            vintageMode = patch.vintageMode,
+            filterType = patch.filter,
+            sampleRate = SAMPLE_RATE,
+            oversample = oversample,
+            subProtect = subProtect
+        )
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
+        val releaseSamples = minOf(240, length / 6).toDouble().coerceAtLeast(8.0)
+
+        var combPhase = 0.0
+        val combPhaseInc = combRate / renderRate
+        val combActive = patch.spectralMode == AdditiveSpectralMode.COMB_PHASER || (combDepth > 0.02 && combRate > 0.02)
+        val combDepthEff = if (patch.spectralMode == AdditiveSpectralMode.COMB_PHASER) max(0.55, combDepth) else combDepth * 0.7
+        if (combActive) {
+            for (p in 0 until activeCount) {
+                val notchArg = partialLogFreq[p] * 2.4 + combPhase * TWO_PI
+                partialCombGain[p] = (1.0 - combDepthEff * 0.5) + combDepthEff * 0.5 * sin(notchArg)
+            }
+        }
+        val strikeDecayStep = exp(-1.0 / (0.0055 * renderRate))
+        var strikeEnv = 1.0
+        val earlyStrikeScale = 0.24 + patch.transientPunch.coerceAtLeast(0f) * 0.30
+
+        for (i in 0 until renderLen) {
+            if ((i and 2047) == 0) checkCancelled()
+            val t = i.toDouble() / renderRate
+
+            // Update pitch ratio & comb/filter curves smoothly at 12 kHz control sub-rate (every 8 render samples)
+            if ((i and 7) == 0) {
+                if (pitchEnv > 1e-4 && abs(pitchEnv - cachedPitchEnv) > 1e-4) {
+                    cachedPitchRatio = 2.0.pow((pitchSweepSemi * pitchEnv) / 12.0)
+                    cachedPitchEnv = pitchEnv
+                } else if (pitchEnv <= 1e-4) {
+                    cachedPitchRatio = 1.0
+                }
+                if (combActive && i > 0) {
+                    for (p in 0 until activeCount) {
+                        val notchArg = partialLogFreq[p] * 2.4 + combPhase * TWO_PI
+                        partialCombGain[p] = (1.0 - combDepthEff * 0.5) + combDepthEff * 0.5 * sin(notchArg)
+                    }
+                }
+                if (sweepFormantActive && i > 0) {
+                    val curFormant = (formantCenter + formantSweep * (1.0 - partialEnv[0])).coerceIn(1.0, 20.0)
+                    for (p in 0 until activeCount) {
+                        val dist = (partialSpecHarm[p] - curFormant) / formantWidth
+                        val formantBump = exp(-0.5 * dist * dist)
+                        partialFormantGain[p] = (1.0 - effFormantMix * 0.55) + effFormantMix * 1.65 * formantBump
+                    }
+                }
+                val envCutoff = if (isHatOrCymbal) {
+                    // Tighten hat/cymbal HPF slightly as the tail decays rather than sweeping downward
+                    (baseCutoffHz * (1.0 + 0.16 * (1.0 - partialEnv[0]))).coerceIn(220.0, 18500.0)
+                } else {
+                    (baseCutoffHz * (0.45 + 0.55 * partialEnv[0].coerceAtLeast(0.05))).coerceIn(220.0, 18500.0)
+                }
+                svf.setCutoff(envCutoff)
+            }
+
+            // Sum additive partials with strike bloom, dynamic Nyquist guard, and mallet dispersion
+            var additiveSum = 0.0
+            for (p in 0 until activeCount) {
+                val env = partialEnv[p]
+                if (env > 1e-5) {
+                    val disp = if (strikeEnv > 1e-4) (1.0 + partialDispersion[p] * strikeEnv) else 1.0
+                    val incRaw = partialBaseInc[p] * cachedPitchRatio * disp + partialShiftInc[p]
+                    // Smoothly fade partials crossing 16.3 -> 19.7 kHz during positive pitch sweeps
+                    val nyquistSoft = ((0.205 - incRaw) / 0.035).coerceIn(0.0, 1.0)
+                    val strikeBloom = if (p == 0 || strikeEnv <= 1e-4) 1.0 else (1.0 + strikeEnv * earlyStrikeScale * min(1.0, p * 0.14))
+                    val amp = partialAmp[p] * partialCombGain[p] * partialFormantGain[p] * env * nyquistSoft * strikeBloom
+                    val phase = partialPhase[p]
+                    additiveSum += SynthAudioCommon.fastSinNorm(phase) * amp
+                    val inc = incRaw.coerceIn(0.0, 0.44)
+                    val nextPhase = phase + inc
+                    partialPhase[p] = nextPhase - floor(nextPhase)
+                    partialEnv[p] = env * partialDecayStep[p]
+                }
+            }
+
+            // Optional transient noise + clap burst layer
+            val noiseSig = if (noiseMix > 1e-4 && noiseEnv > 1e-5) {
+                val white = rng.nextSignedDouble()
+                noiseLpState += noiseHpAlpha * (white - noiseLpState)
+                val hpNoise = white - noiseLpState
+                val shapedNoise = noiseBandFilter.processBandPass(hpNoise) * 0.65 + hpNoise * 0.35
+                val clapMult = if (!isClap) {
+                    1.0
+                } else {
+                    when {
+                        i < tap1 -> exp(-(i.toDouble()) / (0.0032 * renderRate))
+                        i < tap2 -> exp(-((i - tap1).toDouble()) / (0.0034 * renderRate))
+                        i < tap3 -> exp(-((i - tap2).toDouble()) / (0.0038 * renderRate))
+                        else -> 0.85
+                    }
+                }
+                val outNoise = shapedNoise * noiseEnv * clapMult * noiseMix * 0.95
+                noiseEnv *= noiseDecayStep
+                outNoise
+            } else 0.0
+
+            val combined = additiveSum + noiseSig
+            val filtered = if (isHatOrCymbal) {
+                svf.processHighPass(combined) * 0.72 + combined * 0.35
+            } else {
+                svf.process(combined)
+            }
+
+            val pitchInstHz = (baseHz * cachedPitchRatio).coerceIn(24.0, 12000.0)
+            val attackGain = if (t < attackSec) 0.5 * (1.0 - cos(PI * (t / attackSec))) else 1.0
+            val frame = i / oversample
+            val tailRelease = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+            val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.014, 0f)
+            val totalGain = attackGain * tailRelease * level * velGain * punch
+
+            if (postChain.step(i, voiceRefinement.process(filtered, t, pitchInstHz), totalGain)) {
+                val limited = postChain.outputSample
+                pcm[frame] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
+
+            pitchEnv *= pitchDecayStep
+            strikeEnv *= strikeDecayStep
+            combPhase = (combPhase + combPhaseInc).let { it - floor(it) }
+        }
+
+        pcm[0] = 0
+        pcm[pcm.lastIndex] = 0
+        return SynthAudioCommon.trimRenderedTail(pcm)
+    }
+
+    /**
+     * Generates a 16-pad Spectral Additive drum & metallic percussion kit following the canonical
+     * 16-pad SP-404 layout.
+     */
+    fun generateRandomAdditiveKit(
+        genre: AdditiveDrumGenre = AdditiveDrumGenre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        val targetGenre = resolveGenre(genre, random)
+        val pads = ArrayList<KitPad>(16)
+
+        val vintage = when (targetGenre) {
+            AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S -> VintageMode.VINTAGE_12BIT
+            else -> VintageMode.CLEAN_16BIT
+        }
+        val driveChar = when (targetGenre) {
+            AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> DriveCharacter.WAVEFOLD
+            AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.DRILL_BELL_DARK -> DriveCharacter.TUBE_ASYMMETRIC
+            else -> DriveCharacter.TAPE_WARMTH
+        }
+        val mainMode = when (targetGenre) {
+            AdditiveDrumGenre.CRYSTAL_GLASS -> AdditiveSpectralMode.HARMONIC_ORGAN
+            AdditiveDrumGenre.METALLIC_GONG -> AdditiveSpectralMode.METALLIC_INHARMONIC
+            AdditiveDrumGenre.LASER_SPECTRAL -> AdditiveSpectralMode.COMB_PHASER
+            AdditiveDrumGenre.DRILL_BELL_DARK -> AdditiveSpectralMode.METALLIC_INHARMONIC
+            AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S -> AdditiveSpectralMode.FORMANT_RESONANT
+            AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> AdditiveSpectralMode.COMB_PHASER
+            AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+            AdditiveDrumGenre.WAREHOUSE_CLANK -> AdditiveSpectralMode.METALLIC_INHARMONIC
+            AdditiveDrumGenre.AMBIENT_SHIMMER -> AdditiveSpectralMode.CLUSTER_STACK
+            AdditiveDrumGenre.SYNTH_ORGAN_BASS -> AdditiveSpectralMode.HARMONIC_ORGAN
+            AdditiveDrumGenre.ANY -> AdditiveSpectralMode.HARMONIC_ORGAN
+        }
+
+        fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
+        fun renderPad(idx: Int, patch: AdditiveDrumPatch): ShortArray {
+            checkCancelled()
+            if (idx !in activePadIndices) return ShortArray(0)
+            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+        }
+
+        // Pad 01: Key-Locked Harmonic Sub Kick
+        val subKickMidi = MusicalScale.subKickMidiNote(rootNote)
+        val subKickBaseHz = Sub808Synth.noteToHz(subKickMidi).toFloat()
+        val kick1 = AdditiveDrumPatch(
+            voice = DrumVoice.KICK,
+            fundamentalHz = (subKickBaseHz * random.nextDouble(0.99, 1.01).toFloat()).coerceIn(36f, 65f),
+            decayMs = when (targetGenre) {
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DRILL_BELL_DARK -> random.nextDouble(340.0, 560.0).toFloat()
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(160.0, 260.0).toFloat()
+                else -> random.nextDouble(220.0, 380.0).toFloat()
+            },
+            spectralMode = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) AdditiveSpectralMode.ODD_HOLLOW_SQUARE else AdditiveSpectralMode.HARMONIC_ORGAN,
+            partialCount = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) 14 else 10,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.14f else 0.0f,
+            oddEvenBalance = if (targetGenre == AdditiveDrumGenre.SYNTH_ORGAN_BASS) 0.35f else -0.15f,
+            spectralTilt = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 0.25f else 0.42f,
+            highPartialDecayExp = 2.6f,
+            pitchSweepSemi = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL -> random.nextDouble(28.0, 42.0).toFloat()
+                AdditiveDrumGenre.WAREHOUSE_CLANK -> random.nextDouble(20.0, 30.0).toFloat()
+                else -> random.nextDouble(16.0, 26.0).toFloat()
+            },
+            pitchDecayMs = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL -> random.nextDouble(18.0, 35.0).toFloat()
+                else -> random.nextDouble(10.0, 22.0).toFloat()
+            },
+            noiseMix = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.18f else 0.06f,
+            noiseDecayMs = 14f,
+            noiseHpHz = 2200f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 1600f else 3600f,
+            resonance = 1.25f,
+            drive = if (targetGenre in setOf(AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.DRILL_BELL_DARK)) 0.38f else 0.18f,
+            driveCharacter = driveChar,
+            attackMs = 0.4f,
+            transientPunch = 0.45f,
+            level = 0.94f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(0, "Add Kk ${Sub808Synth.noteName(subKickMidi)}", renderPad(0, kick1), muteGroup = 0, additivePatch = kick1))
+
+        // Pad 02: Genre-Shaped Secondary / Zap Kick
+        val kick2 = AdditiveDrumPatch(
+            voice = DrumVoice.KICK,
+            fundamentalHz = (subKickBaseHz * if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 1.05f else 1.18f).coerceIn(46f, 92f),
+            decayMs = when (targetGenre) {
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL -> random.nextDouble(220.0, 360.0).toFloat()
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(115.0, 195.0).toFloat()
+                else -> random.nextDouble(140.0, 245.0).toFloat()
+            },
+            spectralMode = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> AdditiveSpectralMode.COMB_PHASER
+                AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+                AdditiveDrumGenre.SYNTH_ORGAN_BASS -> AdditiveSpectralMode.HARMONIC_ORGAN
+                else -> mainMode
+            },
+            partialCount = if (targetGenre == AdditiveDrumGenre.SYNTH_ORGAN_BASS) 12 else 14,
+            harmonicStretch = if (targetGenre in setOf(AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.WAREHOUSE_CLANK)) 0.28f else 0.06f,
+            oddEvenBalance = if (targetGenre == AdditiveDrumGenre.SYNTH_ORGAN_BASS) 0.42f else -0.15f,
+            spectralTilt = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) 0.50f else 0.62f,
+            highPartialDecayExp = 2.0f,
+            combRate = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) 4.4f else 1.8f,
+            combDepth = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) 0.48f else 0.22f,
+            pitchSweepSemi = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL -> random.nextDouble(30.0, 44.0).toFloat()
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL -> random.nextDouble(14.0, 24.0).toFloat()
+                else -> random.nextDouble(22.0, 34.0).toFloat()
+            },
+            pitchDecayMs = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) random.nextDouble(26.0, 52.0).toFloat() else random.nextDouble(16.0, 32.0).toFloat(),
+            noiseMix = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.20f else 0.10f,
+            noiseDecayMs = 18f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 2400f else 5400f,
+            resonance = 1.8f,
+            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.40f else 0.24f,
+            driveCharacter = driveChar,
+            attackMs = 0.4f,
+            transientPunch = 0.50f,
+            level = 0.90f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        val kick2Name = when (targetGenre) {
+            AdditiveDrumGenre.LASER_SPECTRAL -> "Laser Kick"
+            AdditiveDrumGenre.WAREHOUSE_CLANK -> "Clank Kick"
+            AdditiveDrumGenre.DUB_CHORD_PARTIAL -> "Dub Sub Kick"
+            AdditiveDrumGenre.SYNTH_ORGAN_BASS -> "Organ Kick"
+            else -> "Spec Kick 2"
+        }
+        pads.add(KitPad(1, kick2Name, renderPad(1, kick2), muteGroup = 0, additivePatch = kick2))
+
+        // Pad 03: Spectral Snare
+        val snare = AdditiveDrumPatch(
+            voice = DrumVoice.SNARE,
+            fundamentalHz = random.nextDouble(165.0, 224.0).toFloat(),
+            decayMs = when (targetGenre) {
+                AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(105.0, 175.0).toFloat()
+                AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.DUB_CHORD_PARTIAL -> random.nextDouble(175.0, 275.0).toFloat()
+                else -> random.nextDouble(130.0, 225.0).toFloat()
+            },
+            spectralMode = when (targetGenre) {
+                AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> AdditiveSpectralMode.COMB_PHASER
+                AdditiveDrumGenre.AMBIENT_SHIMMER -> AdditiveSpectralMode.CLUSTER_STACK
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL -> AdditiveSpectralMode.FORMANT_RESONANT
+                else -> AdditiveSpectralMode.METALLIC_INHARMONIC
+            },
+            partialCount = 16,
+            harmonicStretch = when (targetGenre) {
+                AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(0.24, 0.52).toFloat()
+                AdditiveDrumGenre.HOLLOW_CHIME -> 0.08f
+                else -> random.nextDouble(0.10, 0.30).toFloat()
+            },
+            oddEvenBalance = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) -0.45f else 0.0f,
+            spectralTilt = if (targetGenre == AdditiveDrumGenre.DRILL_BELL_DARK) 0.78f else 0.70f,
+            highPartialDecayExp = if (targetGenre == AdditiveDrumGenre.AMBIENT_SHIMMER) 1.05f else 1.65f,
+            formantDepth = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 0.58f else 0.25f,
+            combRate = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) 3.2f else 0.6f,
+            combDepth = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.AMBIENT_SHIMMER)) 0.45f else 0.18f,
+            spectralShiftHz = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 55f else 0f,
+            pitchSweepSemi = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) 16f else 11f,
+            pitchDecayMs = 18f,
+            noiseMix = random.nextDouble(0.42, 0.68).toFloat(),
+            noiseDecayMs = random.nextDouble(95.0, 175.0).toFloat(),
+            noiseHpHz = if (targetGenre == AdditiveDrumGenre.DRILL_BELL_DARK) 2200f else 1650f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 7800f else 11200f,
+            resonance = 1.35f,
+            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.34f else 0.22f,
+            driveCharacter = driveChar,
+            attackMs = 0.4f,
+            transientPunch = 0.35f,
+            level = 0.88f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        val snareName = when (targetGenre) {
+            AdditiveDrumGenre.WAREHOUSE_CLANK -> "Clank Snare"
+            AdditiveDrumGenre.CRYSTAL_GLASS -> "Glass Snare"
+            AdditiveDrumGenre.HOLLOW_CHIME -> "Hollow Snare"
+            else -> "Spec Snare"
+        }
+        pads.add(KitPad(2, snareName, renderPad(2, snare), muteGroup = 0, additivePatch = snare))
+
+        // Pad 04: Spectral Comb / Formant Clap
+        val clap = AdditiveDrumPatch(
+            voice = DrumVoice.CLAP,
+            fundamentalHz = random.nextDouble(280.0, 420.0).toFloat(),
+            decayMs = random.nextDouble(135.0, 235.0).toFloat(),
+            spectralMode = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> AdditiveSpectralMode.COMB_PHASER
+                AdditiveDrumGenre.AMBIENT_SHIMMER -> AdditiveSpectralMode.CLUSTER_STACK
+                AdditiveDrumGenre.WAREHOUSE_CLANK -> AdditiveSpectralMode.METALLIC_INHARMONIC
+                else -> AdditiveSpectralMode.FORMANT_RESONANT
+            },
+            partialCount = 14,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) 0.14f else 0.42f,
+            spectralTilt = 0.84f,
+            highPartialDecayExp = 1.3f,
+            formantCenter = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 4.0f else 5.8f,
+            formantDepth = 0.60f,
+            combRate = if (targetGenre == AdditiveDrumGenre.IDM_PARTIAL_GLITCH) 4.2f else 1.4f,
+            combDepth = 0.55f,
+            noiseMix = 0.82f,
+            noiseDecayMs = random.nextDouble(115.0, 205.0).toFloat(),
+            noiseHpHz = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) 1950f else 1350f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) 7600f else 11800f,
+            resonance = 1.65f,
+            drive = 0.22f,
+            driveCharacter = driveChar,
+            attackMs = 0.5f,
+            transientPunch = 0.28f,
+            level = 0.86f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(3, "Spec Clap", renderPad(3, clap), muteGroup = 0, additivePatch = clap))
+
+        // Pads 05, 06, 07: Genre-Shaped Metallic Hats (MG 1)
+        val hatStretch = random.nextDouble(0.35, 0.82).toFloat()
+        val hatShift = random.nextDouble(160.0, 420.0).toFloat()
+        val hatMode = when (targetGenre) {
+            AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> AdditiveSpectralMode.COMB_PHASER
+            AdditiveDrumGenre.AMBIENT_SHIMMER -> AdditiveSpectralMode.CLUSTER_STACK
+            else -> AdditiveSpectralMode.METALLIC_INHARMONIC
+        }
+        val hatTag = when (targetGenre) {
+            AdditiveDrumGenre.LASER_SPECTRAL -> "Laser"
+            AdditiveDrumGenre.WAREHOUSE_CLANK -> "Steel"
+            AdditiveDrumGenre.HOLLOW_CHIME -> "Hollow"
+            AdditiveDrumGenre.DRILL_BELL_DARK -> "Drill"
+            AdditiveDrumGenre.AMBIENT_SHIMMER -> "Shmr"
+            else -> "Glass"
+        }
+        val hatClosed = AdditiveDrumPatch(
+            voice = DrumVoice.CLOSED_HAT,
+            fundamentalHz = random.nextDouble(410.0, 620.0).toFloat(),
+            decayMs = if (targetGenre in setOf(AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) {
+                random.nextDouble(34.0, 58.0).toFloat()
+            } else {
+                random.nextDouble(45.0, 82.0).toFloat()
+            },
+            spectralMode = hatMode,
+            partialCount = 20,
+            harmonicStretch = hatStretch,
+            spectralTilt = 0.94f,
+            highPartialDecayExp = 0.85f,
+            combRate = if (hatMode == AdditiveSpectralMode.COMB_PHASER) 3.8f else 0.8f,
+            combDepth = if (hatMode == AdditiveSpectralMode.COMB_PHASER) 0.55f else 0.2f,
+            spectralShiftHz = hatShift,
+            noiseMix = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) 0.42f else 0.52f,
+            noiseDecayMs = 45f,
+            noiseHpHz = 6200f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 5800f else 8400f,
+            resonance = 1.35f,
+            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.24f else 0.14f,
+            attackMs = 0.3f,
+            level = 0.82f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(4, "$hatTag Cl Hat", renderPad(4, hatClosed), muteGroup = ChokeGroups.HATS, additivePatch = hatClosed))
+
+        val hatPedal = hatClosed.copy(
+            decayMs = random.nextDouble(62.0, 108.0).toFloat(),
+            articulation = VoiceArticulation.PEDAL,
+            noiseMix = 0.54f,
+            toneHz = 6600f,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(5, "$hatTag Pd Hat", renderPad(5, hatPedal), muteGroup = ChokeGroups.HATS, additivePatch = hatPedal))
+
+        val hatOpen = hatClosed.copy(
+            voice = DrumVoice.OPEN_HAT,
+            decayMs = random.nextDouble(220.0, 420.0).toFloat(),
+            combRate = 2.6f,
+            combDepth = 0.40f,
+            noiseDecayMs = 280f,
+            toneHz = 7600f,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(6, "$hatTag Op Hat", renderPad(6, hatOpen), muteGroup = ChokeGroups.HATS, additivePatch = hatOpen))
+
+        // Pad 08: Hollow / Glass / Clank Rimshot
+        val rim = AdditiveDrumPatch(
+            voice = DrumVoice.RIMSHOT,
+            fundamentalHz = random.nextDouble(460.0, 760.0).toFloat(),
+            decayMs = random.nextDouble(46.0, 95.0).toFloat(),
+            spectralMode = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) AdditiveSpectralMode.METALLIC_INHARMONIC else AdditiveSpectralMode.ODD_HOLLOW_SQUARE,
+            partialCount = 12,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) 0.10f else 0.28f,
+            oddEvenBalance = -0.75f,
+            spectralTilt = 0.72f,
+            highPartialDecayExp = 1.85f,
+            pitchSweepSemi = 8f,
+            pitchDecayMs = 8f,
+            noiseMix = 0.22f,
+            noiseDecayMs = 15f,
+            toneHz = 8800f,
+            resonance = 2.1f,
+            drive = 0.20f,
+            attackMs = 0.3f,
+            transientPunch = 0.42f,
+            level = 0.85f,
+            vintageMode = vintage,
+            articulation = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.AMBIENT_SHIMMER)) {
+                VoiceArticulation.SIDESTICK
+            } else {
+                VoiceArticulation.STANDARD
+            },
+            seed = nextSeed()
+        )
+        pads.add(KitPad(7, "Hollow Rim", renderPad(7, rim), muteGroup = 0, additivePatch = rim))
+
+        // Pad 09: Low Formant / Harmonic Tom
+        val lowTomMidi = subKickMidi + 12
+        val tomMode = when (targetGenre) {
+            AdditiveDrumGenre.DUB_CHORD_PARTIAL -> AdditiveSpectralMode.FORMANT_RESONANT
+            AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+            AdditiveDrumGenre.AMBIENT_SHIMMER -> AdditiveSpectralMode.CLUSTER_STACK
+            else -> AdditiveSpectralMode.HARMONIC_ORGAN
+        }
+        val lowTom = AdditiveDrumPatch(
+            voice = DrumVoice.TOM,
+            fundamentalHz = Sub808Synth.noteToHz(lowTomMidi).toFloat(),
+            decayMs = random.nextDouble(165.0, 285.0).toFloat(),
+            spectralMode = tomMode,
+            partialCount = 12,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.16f else 0.06f,
+            spectralTilt = 0.56f,
+            highPartialDecayExp = 1.75f,
+            formantCenter = 3.2f,
+            formantDepth = if (tomMode == AdditiveSpectralMode.FORMANT_RESONANT) 0.68f else 0.35f,
+            formantSweep = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 2.4f else 0f,
+            combDepth = 0.4f,
+            pitchSweepSemi = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) 16f else 12f,
+            pitchDecayMs = 34f,
+            noiseMix = 0.06f,
+            noiseDecayMs = 18f,
+            toneHz = 4400f,
+            resonance = 1.4f,
+            drive = 0.16f,
+            attackMs = 0.6f,
+            transientPunch = 0.25f,
+            level = 0.88f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(8, "Harm Tom Lo", renderPad(8, lowTom), muteGroup = 0, additivePatch = lowTom))
+
+        // Pad 10: High Formant / Harmonic Tom
+        val hiTom = lowTom.copy(
+            fundamentalHz = (lowTom.fundamentalHz * 1.498f).coerceIn(95f, 380f),
+            decayMs = random.nextDouble(135.0, 225.0).toFloat(),
+            formantCenter = 4.5f,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(9, "Harm Tom Hi", renderPad(9, hiTom), muteGroup = 0, additivePatch = hiTom))
+
+        // Pad 11: Signature Genre Spectral Perc
+        val sigPerc = AdditiveDrumPatch(
+            voice = DrumVoice.PERC,
+            fundamentalHz = random.nextDouble(240.0, 560.0).toFloat(),
+            decayMs = when (targetGenre) {
+                AdditiveDrumGenre.AMBIENT_SHIMMER -> random.nextDouble(340.0, 580.0).toFloat()
+                AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(85.0, 175.0).toFloat()
+                else -> random.nextDouble(140.0, 280.0).toFloat()
+            },
+            spectralMode = mainMode,
+            partialCount = 18,
+            harmonicStretch = when (targetGenre) {
+                AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.METALLIC_GONG -> random.nextDouble(0.28, 0.72).toFloat()
+                else -> random.nextDouble(0.0, 0.24).toFloat()
+            },
+            spectralTilt = 0.74f,
+            highPartialDecayExp = if (targetGenre == AdditiveDrumGenre.AMBIENT_SHIMMER) 0.65f else 1.35f,
+            formantCenter = random.nextDouble(3.0, 9.0).toFloat(),
+            formantDepth = when (targetGenre) {
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL -> 0.78f
+                AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.HOLLOW_CHIME -> 0.48f
+                AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> 0.55f
+                else -> 0.25f
+            },
+            formantSweep = when (targetGenre) {
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL -> -2.8f
+                AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> 4.2f
+                AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 1.8f
+                else -> 0f
+            },
+            combRate = if (mainMode == AdditiveSpectralMode.COMB_PHASER) 3.8f else 1.2f,
+            combDepth = 0.58f,
+            pitchSweepSemi = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) 18f else 0f,
+            pitchDecayMs = 28f,
+            noiseMix = 0.08f,
+            noiseDecayMs = 24f,
+            toneHz = 12500f,
+            resonance = 1.9f,
+            drive = 0.22f,
+            driveCharacter = driveChar,
+            attackMs = if (targetGenre == AdditiveDrumGenre.AMBIENT_SHIMMER) 4.0f else 0.5f,
+            transientPunch = 0.22f,
+            level = 0.86f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        pads.add(KitPad(10, "${targetGenre.shortLabel} Perc", renderPad(10, sigPerc), muteGroup = 0, additivePatch = sigPerc))
+
+        // Pad 12: Bronze Gong / Crystal Bell
+        val gongBell = AdditiveDrumPatch(
+            voice = if (targetGenre == AdditiveDrumGenre.METALLIC_GONG || targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) DrumVoice.CYMBAL else DrumVoice.COWBELL,
+            fundamentalHz = when (targetGenre) {
+                AdditiveDrumGenre.METALLIC_GONG -> random.nextDouble(150.0, 240.0).toFloat()
+                AdditiveDrumGenre.DRILL_BELL_DARK -> random.nextDouble(340.0, 520.0).toFloat()
+                else -> random.nextDouble(420.0, 760.0).toFloat()
+            },
+            decayMs = when (targetGenre) {
+                AdditiveDrumGenre.METALLIC_GONG, AdditiveDrumGenre.AMBIENT_SHIMMER -> random.nextDouble(460.0, 760.0).toFloat()
+                else -> random.nextDouble(220.0, 420.0).toFloat()
+            },
+            spectralMode = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) AdditiveSpectralMode.HARMONIC_ORGAN else AdditiveSpectralMode.METALLIC_INHARMONIC,
+            partialCount = 22,
+            harmonicStretch = random.nextDouble(0.18, 0.55).toFloat(),
+            spectralTilt = 0.82f,
+            highPartialDecayExp = 0.78f,
+            spectralShiftHz = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 140f else 35f,
+            combRate = 1.6f,
+            combDepth = 0.32f,
+            noiseMix = 0.05f,
+            noiseDecayMs = 20f,
+            toneHz = 13500f,
+            resonance = 1.4f,
+            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.42f else 0.14f,
+            driveCharacter = driveChar,
+            attackMs = 0.8f,
+            transientPunch = 0.16f,
+            level = 0.85f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        )
+        val bellName = if (targetGenre == AdditiveDrumGenre.METALLIC_GONG) "Bronze Gong" else "Spec Bell"
+        pads.add(KitPad(11, bellName, renderPad(11, gongBell), muteGroup = 0, additivePatch = gongBell))
+
+        // Pads 13..16: 4 Pure Additive Drum & Percussion Voices (Ghost Snare, Partial Shaker, Signature Second Perc, Crash/Ride/Gong)
+        val ghostSnare = snare.copy(
+            fundamentalHz = (snare.fundamentalHz * random.nextDouble(1.16, 1.38).toFloat()).coerceIn(195f, 340f),
+            decayMs = random.nextDouble(52.0, 96.0).toFloat(),
+            partialCount = 12,
+            noiseMix = random.nextDouble(0.50, 0.75).toFloat(),
+            noiseDecayMs = random.nextDouble(45.0, 88.0).toFloat(),
+            level = 0.78f,
+            articulation = if (targetGenre in setOf(
+                    AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL,
+                    AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.AMBIENT_SHIMMER
+                )
+            ) VoiceArticulation.MUTED else VoiceArticulation.SLAP,
+            seed = nextSeed()
+        ).validated()
+        val ghostSnareName = when (targetGenre) {
+            AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.AMBIENT_SHIMMER -> "Glass Brush Ghst"
+            AdditiveDrumGenre.WAREHOUSE_CLANK -> "Clank Ghost Snr"
+            AdditiveDrumGenre.HOLLOW_CHIME -> "Hollow Ghost Snr"
+            AdditiveDrumGenre.DANCEHALL_90S -> "Yard Ghost Snr"
+            else -> "Spec Ghost Snr"
+        }
+
+        val partialShaker = AdditiveDrumPatch(
+            voice = DrumVoice.SHAKER,
+            fundamentalHz = random.nextDouble(880.0, 1750.0).toFloat(),
+            decayMs = random.nextDouble(68.0, 130.0).toFloat(),
+            spectralMode = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) {
+                AdditiveSpectralMode.COMB_PHASER
+            } else {
+                AdditiveSpectralMode.METALLIC_INHARMONIC
+            },
+            partialCount = 16,
+            harmonicStretch = random.nextDouble(0.28, 0.72).toFloat(),
+            spectralTilt = 0.92f,
+            highPartialDecayExp = 0.75f,
+            combRate = 4.5f,
+            combDepth = 0.45f,
+            spectralShiftHz = 260f,
+            noiseMix = random.nextDouble(0.72, 0.88).toFloat(),
+            noiseDecayMs = random.nextDouble(65.0, 120.0).toFloat(),
+            noiseHpHz = random.nextDouble(6200.0, 9400.0).toFloat(),
+            toneHz = random.nextDouble(11000.0, 16200.0).toFloat(),
+            resonance = 1.45f,
+            drive = 0.14f,
+            attackMs = random.nextDouble(6.5, 14.0).toFloat(),
+            transientPunch = 0.10f,
+            level = 0.82f,
+            vintageMode = vintage,
+            articulation = if (random.nextBoolean()) VoiceArticulation.FORWARD else VoiceArticulation.BACKWARD,
+            seed = nextSeed()
+        ).validated()
+        val shakerName = when (targetGenre) {
+            AdditiveDrumGenre.CRYSTAL_GLASS -> "Crystal Shaker"
+            AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> "Comb Cabasa"
+            AdditiveDrumGenre.METALLIC_GONG, AdditiveDrumGenre.WAREHOUSE_CLANK -> "Bronze Maraca"
+            else -> "Spec Shaker"
+        }
+
+        val secondPerc = AdditiveDrumPatch(
+            voice = DrumVoice.PERC,
+            fundamentalHz = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(340.0, 620.0).toFloat()
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.HOLLOW_CHIME -> random.nextDouble(220.0, 380.0).toFloat()
+                else -> random.nextDouble(280.0, 520.0).toFloat()
+            },
+            decayMs = when (targetGenre) {
+                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> random.nextDouble(85.0, 165.0).toFloat()
+                AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.METALLIC_GONG -> random.nextDouble(240.0, 440.0).toFloat()
+                else -> random.nextDouble(125.0, 240.0).toFloat()
+            },
+            spectralMode = when (targetGenre) {
+                AdditiveDrumGenre.AMBIENT_SHIMMER -> AdditiveSpectralMode.CLUSTER_STACK
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL -> AdditiveSpectralMode.FORMANT_RESONANT
+                AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+                AdditiveDrumGenre.LASER_SPECTRAL -> AdditiveSpectralMode.COMB_PHASER
+                else -> AdditiveSpectralMode.METALLIC_INHARMONIC
+            },
+            partialCount = 14,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) 0.12f else 0.34f,
+            oddEvenBalance = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) -0.7f else 0.0f,
+            spectralTilt = 0.68f,
+            highPartialDecayExp = 1.45f,
+            formantCenter = 4.2f,
+            formantDepth = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.DANCEHALL_90S)) 0.62f else 0.30f,
+            formantSweep = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S)) 3.2f else 0f,
+            combRate = 3.2f,
+            combDepth = 0.48f,
+            spectralShiftHz = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 85f else 0f,
+            pitchSweepSemi = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.DANCEHALL_90S)) 22f else 9f,
+            pitchDecayMs = 24f,
+            noiseMix = 0.07f,
+            noiseDecayMs = 18f,
+            toneHz = 9600f,
+            resonance = 1.85f,
+            drive = 0.18f,
+            driveCharacter = driveChar,
+            attackMs = 0.5f,
+            transientPunch = 0.28f,
+            level = 0.85f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val secondPercName = when (targetGenre) {
+            AdditiveDrumGenre.LASER_SPECTRAL -> "Laser Zap"
+            AdditiveDrumGenre.DANCEHALL_90S -> "Yard Siren"
+            AdditiveDrumGenre.METALLIC_GONG -> "Bronze Bowl"
+            AdditiveDrumGenre.DUB_CHORD_PARTIAL -> "Dub Formant"
+            AdditiveDrumGenre.HOLLOW_CHIME -> "Hollow Block"
+            AdditiveDrumGenre.SYNTH_ORGAN_BASS -> "Organ Clave"
+            AdditiveDrumGenre.AMBIENT_SHIMMER -> "Shmr Mallet"
+            else -> "Spec Perc 2"
+        }
+
+        val isRide = targetGenre in setOf(
+            AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL
+        )
+        val cymbal = AdditiveDrumPatch(
+            voice = DrumVoice.CYMBAL,
+            fundamentalHz = random.nextDouble(480.0, 820.0).toFloat(),
+            decayMs = if (isRide) random.nextDouble(420.0, 720.0).toFloat() else random.nextDouble(260.0, 480.0).toFloat(),
+            spectralMode = if (targetGenre == AdditiveDrumGenre.AMBIENT_SHIMMER) {
+                AdditiveSpectralMode.CLUSTER_STACK
+            } else {
+                AdditiveSpectralMode.METALLIC_INHARMONIC
+            },
+            partialCount = 24,
+            harmonicStretch = random.nextDouble(0.28, 0.68).toFloat(),
+            spectralTilt = 0.90f,
+            highPartialDecayExp = if (isRide) 0.62f else 0.78f,
+            combRate = 1.9f,
+            combDepth = 0.36f,
+            spectralShiftHz = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 190f else 110f,
+            noiseMix = random.nextDouble(0.38, 0.62).toFloat(),
+            noiseDecayMs = random.nextDouble(240.0, 480.0).toFloat(),
+            noiseHpHz = 7200f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DRILL_BELL_DARK) 11500f else 15600f,
+            resonance = 1.55f,
+            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.32f else 0.14f,
+            driveCharacter = driveChar,
+            attackMs = if (targetGenre == AdditiveDrumGenre.AMBIENT_SHIMMER) 8.0f else 0.8f,
+            transientPunch = 0.16f,
+            level = 0.84f,
+            vintageMode = vintage,
+            articulation = if (isRide && random.nextBoolean()) VoiceArticulation.RIDE else VoiceArticulation.STANDARD,
+            seed = nextSeed()
+        ).validated()
+        val cymbalName = when {
+            targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK -> "Clank Trash"
+            targetGenre == AdditiveDrumGenre.METALLIC_GONG -> "Bronze Crash"
+            isRide -> "Spec Ride Cym"
+            else -> "Spec Crash"
+        }
+
+        listOf(
+            ghostSnare to ghostSnareName,
+            partialShaker to shakerName,
+            secondPerc to secondPercName,
+            cymbal to cymbalName
+        ).forEachIndexed { idx, (patch, label) ->
+            checkCancelled()
+            val padIdx = 12 + idx
+            pads.add(
+                KitPad(
+                    padIdx,
+                    label,
+                    renderPad(padIdx, patch),
+                    muteGroup = 0,
+                    additivePatch = patch
+                )
+            )
+        }
+
+        return pads
+    }
+}
