@@ -1674,6 +1674,7 @@ private fun AsciiPadMatrix(
         contentAlignment = Alignment.Center
     ) {
         val squareGridSize = minOf(maxWidth, maxHeight)
+        val compactPad = squareGridSize < 260.dp
         Column(
             modifier = Modifier.size(squareGridSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1775,7 +1776,7 @@ private fun AsciiPadMatrix(
                                     }
                                 }
                             }
-                            .padding(4.dp)
+                            .padding(if (compactPad) 3.dp else 4.dp)
                     ) {
                         Column(
                             modifier = Modifier.fillMaxSize(),
@@ -1789,21 +1790,25 @@ private fun AsciiPadMatrix(
                                     text = "%02d".format(Locale.ROOT, idx + 1),
                                     color = cellHeaderFg,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = if (compactPad) 9.sp else 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (isLocked) "[LCK]" else "[   ]",
+                                    text = if (compactPad) {
+                                        if (isLocked) "[L]" else "[ ]"
+                                    } else {
+                                        if (isLocked) "[LCK]" else "[   ]"
+                                    },
                                     color = if (isLocked) cellHeaderFg else cellDim,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp
+                                    fontSize = if (compactPad) 8.sp else 10.sp
                                 )
                             }
                             Text(
                                 text = slot?.kitPad?.name?.uppercase() ?: "---",
                                 color = cellNameFg,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = if (compactPad) 9.sp else 11.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )

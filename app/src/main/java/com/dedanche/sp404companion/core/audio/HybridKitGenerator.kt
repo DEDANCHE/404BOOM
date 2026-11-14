@@ -91,9 +91,9 @@ object HybridKitGenerator {
         val vaNeeded = buildSet {
             if (!usePdKick) add(2)
             if (!useFmSnare) add(4)
-            if (!useChipHat && !usePdHat) add(6)
+            if (!useChipHat && !usePdHat) add(5)
+            add(6)
             add(7)
-            add(8)
         }
         val subNeeded = setOf(0, 12)
         val fmNeeded = buildSet {
@@ -150,10 +150,10 @@ object HybridKitGenerator {
                 HybridKitGenre.INDUSTRIAL_HYBRID ->
                     pdKit[4].copy(padIndex = 4, muteGroup = 1, name = "GRN:${pdKit[4].name}")
                 else ->
-                    vaKit[6].copy(padIndex = 4, muteGroup = 1, name = "VA:${vaKit[6].name}")
+                    vaKit[5].copy(padIndex = 4, muteGroup = 1, name = "VA:${vaKit[5].name}")
             },
-            vaKit[7].copy(padIndex = 5, muteGroup = 1, name = "VA:${vaKit[7].name}"),
-            vaKit[8].copy(padIndex = 6, muteGroup = 1, name = "VA:${vaKit[8].name}"),
+            vaKit[6].copy(padIndex = 5, muteGroup = 1, name = "VA:${vaKit[6].name}"),
+            vaKit[7].copy(padIndex = 6, muteGroup = 1, name = "VA:${vaKit[7].name}"),
             // 08: Rimshot from Modal or Chip
             if (target == HybridKitGenre.HYPER_GLITCH_HYBRID) {
                 chipKit[7].copy(padIndex = 7, name = "CHP:${chipKit[7].name}")

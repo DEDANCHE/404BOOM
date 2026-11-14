@@ -127,8 +127,14 @@ class PresetVaultStorage(context: Context) {
         return if (targetCanonical.parentFile == vaultCanonical) target else null
     }
 
+    private var cachedIndex: List<SavedUserKit>? = null
+
     fun listKits(): List<SavedUserKit> = synchronized(ioLock) {
-        if (!indexFile.exists()) return emptyList()
+        cachedIndex?.let { return@synchronized it }
+        if (!indexFile.exists()) {
+            cachedIndex = emptyList()
+            return emptyList()
+        }
         return runCatching {
             val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
             val out = ArrayList<SavedUserKit>(arr.length())
@@ -160,7 +166,9 @@ class PresetVaultStorage(context: Context) {
                     )
                 )
             }
-            out.sortedByDescending { it.createdAtMs }
+            val sorted = out.sortedByDescending { it.createdAtMs }
+            cachedIndex = sorted
+            sorted
         }.getOrElse { emptyList() }
     }
 
@@ -408,5 +416,6 @@ class PresetVaultStorage(context: Context) {
             indexFile.writeText(arr.toString(), Charsets.UTF_8)
             tmp.delete()
         }
+        cachedIndex = kits
     }
 }

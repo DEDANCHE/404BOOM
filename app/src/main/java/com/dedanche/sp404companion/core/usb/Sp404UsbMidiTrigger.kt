@@ -69,8 +69,10 @@ class Sp404UsbMidiTrigger(
         val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), vel.toByte())
         val noteOff = byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0x00)
 
-        activeNoteJobs.remove(noteKey)?.cancel()
+        val prevJob = activeNoteJobs.remove(noteKey)
+        prevJob?.cancel()
         val job = scope.launch(Dispatchers.IO) {
+            prevJob?.join()
             var port = inputPort
             if (port == null) {
                 // Allow a brief window for async MidiManager.openDevice completion so the first hit isn't dropped
@@ -82,10 +84,12 @@ class Sp404UsbMidiTrigger(
             }
             val activePort = port ?: return@launch
 
+            var noteOnSent = false
             val ok = try {
                 synchronized(sendLock) {
                     if (inputPort !== activePort) return@synchronized
                     activePort.send(noteOn, 0, noteOn.size)
+                    noteOnSent = true
                 }
                 delay(40)
                 synchronized(sendLock) {
@@ -95,11 +99,13 @@ class Sp404UsbMidiTrigger(
                 }
                 true
             } catch (c: CancellationException) {
-                // Send immediate NoteOff when superseded by a re-trigger before firing next NoteOn, then propagate
-                runCatching {
-                    synchronized(sendLock) {
-                        if (inputPort === activePort) {
-                            activePort.send(noteOff, 0, noteOff.size)
+                // Send immediate NoteOff only if NoteOn was already sent; prevJob.join() serializes before next NoteOn.
+                if (noteOnSent) {
+                    runCatching {
+                        synchronized(sendLock) {
+                            if (inputPort === activePort) {
+                                activePort.send(noteOff, 0, noteOff.size)
+                            }
                         }
                     }
                 }

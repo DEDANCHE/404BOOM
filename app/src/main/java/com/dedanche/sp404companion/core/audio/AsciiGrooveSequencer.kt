@@ -299,6 +299,7 @@ object AsciiGrooveSequencer {
             }
             2 -> when (fmGenre) {
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
+                FmDrumGenre.AMBIENT_BELL -> BOOM_BAP_GROOVE
                 FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
@@ -314,6 +315,7 @@ object AsciiGrooveSequencer {
             }
             5 -> when (pdGenre) {
                 PdGrainGenre.WAREHOUSE_TECHNO, PdGrainGenre.INDUSTRIAL_FORMANT, PdGrainGenre.ACID_PHASE -> FOUR_FLOOR_GROOVE
+                PdGrainGenre.IDM_MICRO_GRAIN -> DNB_BREAK_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             6 -> when (hybridGenre) {
