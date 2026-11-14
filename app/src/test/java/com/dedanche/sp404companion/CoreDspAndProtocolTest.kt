@@ -40,6 +40,7 @@ import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.validated
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
+import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -511,5 +512,123 @@ class CoreDspAndProtocolTest {
             nanRejected = true
         }
         assertTrue(nanRejected)
+    }
+
+    @Test
+    fun sp404BestOfBothProtocolAndFramerTests() {
+        // 1. Signed septet (-1 == [0x7F; 5]) and FLAG_LAST (0x40) decoding
+        val negOne = Sp404UsbProtocol.encodeSeptet(-1)
+        assertArrayEquals(byteArrayOf(0x7F, 0x7F, 0x7F, 0x7F, 0x7F), negOne)
+        assertEquals(-1, Sp404UsbProtocol.decodeSeptetOrNull(negOne, 0))
+
+        val lenWithLast = Sp404UsbProtocol.encodeSeptet(8, topFlags = 0x40)
+        val decodedFull = Sp404UsbProtocol.decodeSeptetFullOrNull(lenWithLast, 0)
+        assertNotNull(decodedFull)
+        assertEquals(8, decodedFull!!.value)
+        assertTrue(decodedFull.isLast)
+
+        // 2. SysEx Status (-1, EEXIST=17) and Data (8-byte Stat -> size) decoding
+        val statusSysex = byteArrayOf(
+            0xF0.toByte(), 0x41, 0x7A, Sp404UsbProtocol.SYSEX_CMD_STATUS,
+            *negOne,
+            *Sp404UsbProtocol.encodeSeptet(Sp404UsbProtocol.ERRNO_EEXIST),
+            0xF7.toByte()
+        )
+        val parsedStatus = Sp404UsbProtocol.parseFileApiReplyOrNull(statusSysex) as? Sp404UsbProtocol.FileApiReply.Status
+        assertNotNull(parsedStatus)
+        assertEquals(-1, parsedStatus!!.result)
+        assertEquals(Sp404UsbProtocol.ERRNO_EEXIST, parsedStatus.extra)
+
+        val statBytes = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0x8000) // MODE_FILE
+            .putInt(123456)
+            .array()
+        val dataSysex = byteArrayOf(
+            0xF0.toByte(), 0x41, 0x7A, Sp404UsbProtocol.SYSEX_CMD_DATA,
+            *Sp404UsbProtocol.encodeSeptet(0),
+            *Sp404UsbProtocol.encodeSeptet(statBytes.size, topFlags = 0x40),
+            *statBytes,
+            0xF7.toByte()
+        )
+        val parsedData = Sp404UsbProtocol.parseFileApiReplyOrNull(dataSysex) as? Sp404UsbProtocol.FileApiReply.Data
+        assertNotNull(parsedData)
+        assertTrue(parsedData!!.isLast)
+        assertEquals(123456L, Sp404UsbProtocol.parseStatSizeOrNull(parsedData.data))
+
+        // 3. fileStat frame uses FILE_OP_STAT (0x12)
+        val statFrame = Sp404UsbProtocol.fileStat(42, "/IMPORT/test.wav")
+        assertEquals(Sp404UsbProtocol.FILE_OP_STAT.toByte(), statFrame[16 + 4])
+
+        // 4. Device error decoding (32 code:i32)
+        val memFullPayload = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+            .put(Sp404UsbProtocol.REPLY_ERROR)
+            .putInt(-103)
+            .array()
+        val devErrCode = Sp404UsbProtocol.parseDeviceErrorCodeOrNull(memFullPayload)
+        assertEquals(-103, devErrCode)
+        assertEquals("device memory full", Sp404UsbProtocol.deviceErrorMessage(devErrCode!!))
+
+        // 5. SerialStreamFramer: split reads, garbage/bad-channel resync, latest 0x7E dedupe, 0x32 queue, SysEx file replies
+        fun devShortFrame(channel: Byte, vararg payload: Int): ByteArray {
+            val f = ByteArray(12)
+            f[0] = Sp404UsbProtocol.KIND_SHORT
+            f[1] = Sp404UsbProtocol.ADDR_DEVICE
+            f[2] = Sp404UsbProtocol.ADDR_HOST
+            f[3] = channel
+            for (i in payload.indices) f[4 + i] = (payload[i] and 0xFF).toByte()
+            f[11] = payload.size.toByte()
+            return f
+        }
+
+        fun devLongFrame(channel: Byte, payload: ByteArray): ByteArray {
+            val b = ByteBuffer.allocate(16 + payload.size).order(ByteOrder.LITTLE_ENDIAN)
+            b.put(Sp404UsbProtocol.KIND_LONG)
+            b.put(Sp404UsbProtocol.ADDR_DEVICE)
+            b.put(Sp404UsbProtocol.ADDR_HOST)
+            b.put(channel)
+            b.putInt(0)
+            b.putInt(0)
+            b.putInt(payload.size)
+            b.put(payload)
+            return b.array()
+        }
+
+        val framer = Sp404UsbBankExporter.SerialStreamFramer()
+        val bogusLong = byteArrayOf(
+            Sp404UsbProtocol.KIND_LONG, Sp404UsbProtocol.ADDR_DEVICE, Sp404UsbProtocol.ADDR_HOST, 0x7F
+        )
+        val statusOld = devShortFrame(Sp404UsbProtocol.CH_CONTROL, 0x7E, 0x01, 0x00, 0x00, 0x00, 0x00)
+        val statusNew = devShortFrame(Sp404UsbProtocol.CH_CONTROL, 0x7E, 0x03, 0x00, 0x00, 0x00, 0x00)
+        val errFrame = devShortFrame(
+            Sp404UsbProtocol.CH_CONTROL,
+            0x32,
+            (-92 and 0xFF), 0xFF, 0xFF, 0xFF
+        ) // -92 = bank protected
+        val shortFileNotify = devShortFrame(Sp404UsbProtocol.CH_FILE, 0x00, 0x01) // ignored
+        val fileStatusFrame = devLongFrame(Sp404UsbProtocol.CH_FILE, statusSysex)
+
+        val stream = bogusLong + statusOld + shortFileNotify + statusNew + errFrame + fileStatusFrame
+        // Push in arbitrary odd slices to exercise split-frame reassembly
+        var pos = 0
+        while (pos < stream.size) {
+            val step = minOf(7, stream.size - pos)
+            val slice = stream.copyOfRange(pos, pos + step)
+            framer.push(slice, slice.size)
+            pos += step
+        }
+
+        val polledErr = framer.pollDeviceError()
+        assertEquals(-92, polledErr)
+        assertEquals("bank protected", Sp404UsbProtocol.deviceErrorMessage(polledErr!!))
+
+        val latestStatus = framer.pollControl { it.isNotEmpty() && it[0] == Sp404UsbProtocol.REPLY_STATUS }
+        assertNotNull(latestStatus)
+        assertEquals(3, latestStatus!![1].toInt() and 0xFF)
+        assertNull(framer.pollControl { it.isNotEmpty() && it[0] == Sp404UsbProtocol.REPLY_STATUS })
+
+        val fileReply = framer.pollFileReply() as? Sp404UsbProtocol.FileApiReply.Status
+        assertNotNull(fileReply)
+        assertEquals(-1, fileReply!!.result)
+        assertEquals(Sp404UsbProtocol.ERRNO_EEXIST, fileReply.extra)
     }
 }

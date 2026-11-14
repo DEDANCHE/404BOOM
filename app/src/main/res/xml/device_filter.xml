@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Roland SP-404MKII VID: 0x0582 (1410), PID: 0x02E7 (743) -->
+    <!-- Roland SP-404MKII CDC-ACM VID: 0x0582 (1410), PID: 0x02E7 (743) -->
     <usb-device vendor-id="1410" product-id="743" />
-    <usb-device vendor-id="1410" />
+    <!-- Roland SP-404MKII Composite Audio + MIDI VID: 0x0582 (1410), PID: 0x0281 (641) -->
+    <usb-device vendor-id="1410" product-id="641" />
 </resources>

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbManager
 import android.os.BatteryManager
 import android.os.Build
@@ -50,9 +51,14 @@ class UsbPowerMonitor(private val context: Context) {
     fun checkConnectedDevices() {
         val devices = usbManager?.deviceList ?: emptyMap()
         val foundSp404 = devices.values.any { device ->
-            device.vendorId == Sp404UsbProtocol.VENDOR_ID &&
-                (device.productId == Sp404UsbProtocol.PRODUCT_ID ||
-                    device.productName?.contains("SP-404", ignoreCase = true) == true)
+            if (device.vendorId != Sp404UsbProtocol.VENDOR_ID) return@any false
+            val isCdcControlDevice = device.productId == Sp404UsbProtocol.PRODUCT_ID &&
+                (0 until device.interfaceCount).any { idx ->
+                    device.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_CDC_DATA
+                }
+            val isAudioMidiDevice = device.productId == Sp404UsbProtocol.AUDIO_MIDI_PRODUCT_ID &&
+                device.productName?.contains("SP-404", ignoreCase = true) != false
+            isCdcControlDevice || isAudioMidiDevice
         }
         val wasConnected = _isSp404Connected.value
         _isSp404Connected.value = foundSp404

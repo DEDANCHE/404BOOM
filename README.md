@@ -18,3 +18,13 @@ Minimalist Android companion app for the **Roland SP-404MKII** featuring **6 ded
 ```bash
 ./gradlew assembleDebug
 ```
+
+## Credits & Protocol References
+- **[SparkyMK2](https://github.com/spl33t/SparkyMK2)** (`GPL-3.0-or-later`): Reverse-engineered SP-404MKII USB CDC-ACM protocol specification (`docs/re/` — Channel `0x05`/`0x06` framing, `RFWV` header layout, Channel `0x06` File-API opcodes, project/pad metadata offsets, and device state machine), reimplemented cleanly in Kotlin.
+- **[open404](https://github.com/iare-digital/open404)** (`MIT`, Copyright (c) 2026 Joe Amorosa `<404@iare.digital>`): Reference for SP-404MKII USB serial transport patterns, periodic `500 ms` keepalive heartbeat locking, and transfer/diagnostic error handling.
+
+## License & Trademark Notice
+- Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`).
+- You may study, build, modify, and redistribute this repository for **personal, educational, research, or qualifying non-profit** purposes, provided you retain all `Required Notice:` and license notices.
+- **Commercial use, resale, paid/ad-supported redistribution, or commercial app-store publication** by third parties is not permitted without a separate commercial license from the copyright holder (`DEDANCHE`). Commercial/Play Store releases are reserved exclusively to the author.
+- *404BOOM is an independent third-party companion utility and is not affiliated with or endorsed by Roland Corporation.*

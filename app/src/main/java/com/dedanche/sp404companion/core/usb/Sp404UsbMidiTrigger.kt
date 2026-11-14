@@ -9,10 +9,13 @@ import android.media.midi.MidiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 enum class UsbMidiLiveTarget(val label: String, val bankIndex: Int?) {
     OFF("OFF", null),
@@ -51,6 +54,7 @@ class Sp404UsbMidiTrigger(
     private val openLock = Any()
     private val sendLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val activeNoteJobs = ConcurrentHashMap<Int, Job>()
 
     fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int = 120) {
         if (padIndex !in 0..15 || bankIndex !in 0..9) return
@@ -58,7 +62,15 @@ class Sp404UsbMidiTrigger(
             ensureConnected()
         }
 
-        scope.launch(Dispatchers.IO) {
+        val channel = bankIndex and 0x0F
+        val note = (36 + padIndex) and 0x7F
+        val noteKey = (channel shl 8) or note
+        val vel = velocity.coerceIn(1, 127)
+        val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), vel.toByte())
+        val noteOff = byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0x00)
+
+        activeNoteJobs.remove(noteKey)?.cancel()
+        val job = scope.launch(Dispatchers.IO) {
             var port = inputPort
             if (port == null) {
                 // Allow a brief window for async MidiManager.openDevice completion so the first hit isn't dropped
@@ -70,13 +82,7 @@ class Sp404UsbMidiTrigger(
             }
             val activePort = port ?: return@launch
 
-            val channel = bankIndex and 0x0F
-            val note = (36 + padIndex) and 0x7F
-            val vel = velocity.coerceIn(1, 127)
-            val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), vel.toByte())
-            val noteOff = byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0x00)
-
-            val ok = runCatching {
+            val ok = try {
                 synchronized(sendLock) {
                     if (inputPort !== activePort) return@synchronized
                     activePort.send(noteOn, 0, noteOn.size)
@@ -87,13 +93,27 @@ class Sp404UsbMidiTrigger(
                         activePort.send(noteOff, 0, noteOff.size)
                     }
                 }
-            }.isSuccess
+                true
+            } catch (c: CancellationException) {
+                // Send immediate NoteOff when superseded by a re-trigger before firing next NoteOn, then propagate
+                runCatching {
+                    synchronized(sendLock) {
+                        if (inputPort === activePort) {
+                            activePort.send(noteOff, 0, noteOff.size)
+                        }
+                    }
+                }
+                throw c
+            } catch (_: Exception) {
+                false
+            }
 
             if (!ok) {
                 close()
                 ensureConnected()
             }
         }
+        activeNoteJobs[noteKey] = job
     }
 
     fun ensureConnected() {
@@ -129,7 +149,8 @@ class Sp404UsbMidiTrigger(
                         isOpening = false
                         if (device == null) return@synchronized
                         var port: MidiInputPort? = null
-                        for (pIdx in 0 until device.inputPortCount) {
+                        val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
+                        for (pIdx in 0 until inputCount) {
                             port = device.openInputPort(pIdx)
                             if (port != null) break
                         }
@@ -147,6 +168,8 @@ class Sp404UsbMidiTrigger(
     }
 
     fun close() {
+        activeNoteJobs.values.forEach { it.cancel() }
+        activeNoteJobs.clear()
         val p = inputPort
         val d = openDevice
         inputPort = null
