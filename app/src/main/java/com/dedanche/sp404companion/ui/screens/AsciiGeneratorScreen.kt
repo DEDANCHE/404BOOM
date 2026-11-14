@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.ui.screens
 
 import android.hardware.usb.UsbDevice
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -114,7 +115,7 @@ fun AsciiGeneratorScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, headerBorderBrush)
+                    .border(BorderStroke(1.dp, headerBorderBrush))
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -173,7 +174,7 @@ fun AsciiGeneratorScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, statusBorderBrush)
+                    .border(BorderStroke(1.dp, statusBorderBrush))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -508,7 +509,7 @@ fun AsciiGeneratorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(bg.copy(alpha = 0.96f))
-                    .border(2.dp, headerBorderBrush)
+                    .border(BorderStroke(2.dp, headerBorderBrush))
                     .padding(10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -562,7 +563,7 @@ fun AsciiGeneratorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(bg.copy(alpha = 0.96f))
-                    .border(2.dp, headerBorderBrush)
+                    .border(BorderStroke(2.dp, headerBorderBrush))
                     .padding(10.dp)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -690,7 +691,7 @@ fun AsciiGeneratorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(bg.copy(alpha = 0.97f))
-                    .border(2.dp, headerBorderBrush)
+                    .border(BorderStroke(2.dp, headerBorderBrush))
                     .padding(10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -915,7 +916,7 @@ fun AsciiGeneratorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(bg.copy(alpha = 0.97f))
-                    .border(2.dp, headerBorderBrush)
+                    .border(BorderStroke(2.dp, headerBorderBrush))
                     .padding(10.dp)
             ) {
                 Column(
@@ -1234,7 +1235,7 @@ fun AsciiGeneratorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(bg.copy(alpha = 0.97f))
-                    .border(2.dp, headerBorderBrush)
+                    .border(BorderStroke(2.dp, headerBorderBrush))
                     .padding(10.dp)
             ) {
                 Column(
@@ -1391,9 +1392,11 @@ fun AsciiGeneratorScreen(
                                 .background(if (state.batchQueue.isNotEmpty()) accent else dim)
                                 .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting) {
                                     showBatchModal = false
-                                    viewModel.exportBatchQueueToSp404 { device ->
-                                        onRequestBatchUsbPermission(device)
-                                    }
+                                    viewModel.exportBatchQueueToSp404(
+                                        onNeedUsbPermission = { device ->
+                                            onRequestBatchUsbPermission(device)
+                                        }
+                                    )
                                 }
                                 .padding(vertical = 8.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center

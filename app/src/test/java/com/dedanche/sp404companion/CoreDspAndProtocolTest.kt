@@ -90,7 +90,7 @@ class CoreDspAndProtocolTest {
     fun modalWaveguideRespondsToVelocityWithoutSilentFailure() {
         val soft = ModalDrumSynth.render(
             ModalDrumPatch(
-                voice = DrumVoice.TOM_LOW,
+                voice = DrumVoice.TOM,
                 fundamentalHz = 110f,
                 decayMs = 260f,
                 exciter = ModalExciter.PLUCK_WAVEGUIDE,
@@ -100,7 +100,7 @@ class CoreDspAndProtocolTest {
         )
         val hard = ModalDrumSynth.render(
             ModalDrumPatch(
-                voice = DrumVoice.TOM_LOW,
+                voice = DrumVoice.TOM,
                 fundamentalHz = 110f,
                 decayMs = 260f,
                 exciter = ModalExciter.PLUCK_WAVEGUIDE,

@@ -671,6 +671,7 @@ object KitGenerator {
     fun generate16PadKit(
         sub808BasePatch: Sub808Patch = Sub808Patch(),
         drumPatches: Map<DrumVoice, DrumPatch>? = null,
+        activePadIndices: Set<Int> = (0..15).toSet(),
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val pads = mutableListOf<KitPad>()
