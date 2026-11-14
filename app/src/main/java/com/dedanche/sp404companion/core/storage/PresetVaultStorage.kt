@@ -276,91 +276,105 @@ class PresetVaultStorage(context: Context) {
 
     fun importVaultFromZip(inputStream: InputStream): Int = synchronized(ioLock) {
         var importedIndexBytes: ByteArray? = null
-        val extractedFiles = mutableMapOf<String, ByteArray>()
+        val stagingDir = File(vaultDir, ".import_staging_${System.nanoTime()}").apply { mkdirs() }
+        val stagingRootCanonical = stagingDir.canonicalPath
+        val stagedFiles = mutableMapOf<String, File>()
         var totalUncompressedBytes = 0
 
-        ZipInputStream(inputStream).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                val name = entry.name
-                if (!entry.isDirectory && !name.contains("..") && !name.contains('\\')) {
-                    val isIndex = name == "vault_index.json"
-                    val isValidPcm = VALID_ZIP_PCM_REGEX.matches(name)
-                    if (isIndex || isValidPcm) {
-                        val remainingBudget = (MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes).coerceAtLeast(0)
-                        val maxForEntry = minOf(MAX_ZIP_ENTRY_BYTES, remainingBudget)
-                        val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
-                            ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
-                        totalUncompressedBytes += bytes.size
-                        if (isIndex) {
-                            importedIndexBytes = bytes
-                        } else {
-                            extractedFiles[name] = bytes
+        try {
+            ZipInputStream(inputStream).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val name = entry.name
+                    if (!entry.isDirectory && !name.contains("..") && !name.contains('\\')) {
+                        val isIndex = name == "vault_index.json"
+                        val isValidPcm = VALID_ZIP_PCM_REGEX.matches(name)
+                        if (isIndex || isValidPcm) {
+                            val remainingBudget = (MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes).coerceAtLeast(0)
+                            val maxForEntry = minOf(MAX_ZIP_ENTRY_BYTES, remainingBudget)
+                            val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
+                                ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
+                            totalUncompressedBytes += bytes.size
+                            if (isIndex) {
+                                importedIndexBytes = bytes
+                            } else {
+                                val stagedFile = File(stagingDir, name)
+                                if (stagedFile.canonicalPath.startsWith(stagingRootCanonical + File.separator)) {
+                                    stagedFile.parentFile?.mkdirs()
+                                    stagedFile.writeBytes(bytes)
+                                    stagedFiles[name] = stagedFile
+                                }
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+
+            val rawJson = importedIndexBytes?.toString(Charsets.UTF_8) ?: return@synchronized 0
+            val importedArr = JSONArray(rawJson)
+            val existing = listKits().associateBy { it.id }.toMutableMap()
+            var addedCount = 0
+
+            for (i in 0 until importedArr.length()) {
+                val obj = importedArr.getJSONObject(i)
+                val id = obj.optString("id")
+                val kitFolder = resolveSafeKitDir(id) ?: continue
+
+                val pendingPads = Array<File?>(16) { null }
+                var allPadsOk = true
+                for (p in 0 until 16) {
+                    val rel = "$id/pad_%02d.pcm".format(Locale.ROOT, p)
+                    val stagedPad = stagedFiles[rel]
+                    if (stagedPad != null && stagedPad.length() > 0L && stagedPad.length() % 2L == 0L) {
+                        pendingPads[p] = stagedPad
+                    } else {
+                        val existingPad = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p))
+                        if (!existingPad.exists() || existingPad.length() <= 0L || existingPad.length() % 2L != 0L) {
+                            allPadsOk = false
+                            break
                         }
                     }
                 }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
-        }
-
-        val rawJson = importedIndexBytes?.toString(Charsets.UTF_8) ?: return@synchronized 0
-        val importedArr = JSONArray(rawJson)
-        val existing = listKits().associateBy { it.id }.toMutableMap()
-        var addedCount = 0
-
-        for (i in 0 until importedArr.length()) {
-            val obj = importedArr.getJSONObject(i)
-            val id = obj.optString("id")
-            val kitFolder = resolveSafeKitDir(id) ?: continue
-
-            val pendingPads = Array<ByteArray?>(16) { null }
-            var allPadsOk = true
-            for (p in 0 until 16) {
-                val rel = "$id/pad_%02d.pcm".format(Locale.ROOT, p)
-                val pcmData = extractedFiles[rel]
-                if (pcmData != null && pcmData.isNotEmpty() && pcmData.size % 2 == 0) {
-                    pendingPads[p] = pcmData
-                } else {
-                    val existingPad = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p))
-                    if (!existingPad.exists() || existingPad.length() <= 0L || existingPad.length() % 2L != 0L) {
-                        allPadsOk = false
-                        break
+                if (!allPadsOk) {
+                    continue
+                }
+                kitFolder.mkdirs()
+                for (p in 0 until 16) {
+                    val stagedPad = pendingPads[p] ?: continue
+                    val targetPad = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p))
+                    if (!stagedPad.renameTo(targetPad)) {
+                        stagedPad.copyTo(targetPad, overwrite = true)
                     }
                 }
+                val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
+                val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
+                val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
+                existing[id] = SavedUserKit(
+                    id = id,
+                    name = obj.optString("name", "IMPORTED KIT"),
+                    engineTag = obj.optString("engineTag", "VA"),
+                    genreShort = obj.optString("genreShort", "CUSTOM"),
+                    genreEnumName = obj.optString("genreEnumName", ""),
+                    seedHex = obj.optString("seedHex", "0404"),
+                    rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
+                    scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
+                    suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
+                    shareCode = obj.optString("shareCode", ""),
+                    createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                    padNames = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) },
+                    padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) },
+                    padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
+                )
+                addedCount++
             }
-            if (!allPadsOk) {
-                continue
-            }
-            kitFolder.mkdirs()
-            for (p in 0 until 16) {
-                val bytes = pendingPads[p] ?: continue
-                File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p)).writeBytes(bytes)
-            }
-            val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
-            val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
-            val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
-            existing[id] = SavedUserKit(
-                id = id,
-                name = obj.optString("name", "IMPORTED KIT"),
-                engineTag = obj.optString("engineTag", "VA"),
-                genreShort = obj.optString("genreShort", "CUSTOM"),
-                genreEnumName = obj.optString("genreEnumName", ""),
-                seedHex = obj.optString("seedHex", "0404"),
-                rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
-                scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
-                suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
-                shareCode = obj.optString("shareCode", ""),
-                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
-                padNames = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) },
-                padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) },
-                padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
-            )
-            addedCount++
-        }
 
-        writeIndex(existing.values.sortedByDescending { it.createdAtMs })
-        addedCount
+            writeIndex(existing.values.sortedByDescending { it.createdAtMs })
+            addedCount
+        } finally {
+            stagingDir.deleteRecursively()
+        }
     }
 
     private fun writeIndex(kits: List<SavedUserKit>) {

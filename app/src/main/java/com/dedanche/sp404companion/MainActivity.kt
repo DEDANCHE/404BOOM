@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false) {
         if (device.vendorId != Sp404UsbProtocol.VENDOR_ID || device.productId != Sp404UsbProtocol.PRODUCT_ID) return
+        if (pendingExportBank != null || pendingBatchExport) return
         pendingExportBank = bankToRetry
         pendingBatchExport = isBatch
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)

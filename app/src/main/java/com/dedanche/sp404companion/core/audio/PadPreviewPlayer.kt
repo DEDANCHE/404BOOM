@@ -73,6 +73,12 @@ class PadPreviewPlayer(
 
     fun play(pcm: ShortArray, muteGroup: Int = 0, sampleRate: Int = DrumSynth.SAMPLE_RATE) {
         if (pcm.isEmpty() || released) return
+        val playbackPcm = if (sampleRate > 0 && sampleRate != DrumSynth.SAMPLE_RATE) {
+            AudioDecoder.resampleLinear(pcm, channels = 1, srcRate = sampleRate, dstRate = DrumSynth.SAMPLE_RATE)
+        } else {
+            pcm
+        }
+        if (playbackPcm.isEmpty()) return
 
         synchronized(voiceLock) {
             for (slot in voices) {
@@ -97,7 +103,7 @@ class PadPreviewPlayer(
                 nextSlot = (nextSlot + 1) % MAX_VOICES
             }
 
-            chosen.pcm = pcm
+            chosen.pcm = playbackPcm
             chosen.position = 0
             chosen.muteGroup = muteGroup
             chosen.choking = false
@@ -145,19 +151,30 @@ class PadPreviewPlayer(
         try {
             while (scope.isActive && !released) {
                 var hasAnyActive = false
+                var needsPauseFlush = false
                 synchronized(voiceLock) {
-                    while (!released && voices.none { it.active } && drainBlocksRemaining <= 0) {
+                    if (!released && voices.none { it.active } && drainBlocksRemaining <= 0) {
                         if (isPlaying) {
-                            runCatching {
-                                track.pause()
-                                track.flush()
-                            }
+                            needsPauseFlush = true
                             isPlaying = false
                         }
                         _peakLevel.value = 0f
-                        voiceLock.wait(250L)
                     }
                     hasAnyActive = voices.any { it.active }
+                }
+                if (needsPauseFlush) {
+                    runCatching {
+                        track.pause()
+                        track.flush()
+                    }
+                }
+                if (!hasAnyActive && drainBlocksRemaining <= 0 && !released) {
+                    synchronized(voiceLock) {
+                        if (!released && voices.none { it.active } && drainBlocksRemaining <= 0) {
+                            voiceLock.wait(250L)
+                        }
+                        hasAnyActive = voices.any { it.active }
+                    }
                 }
 
                 if (released) break

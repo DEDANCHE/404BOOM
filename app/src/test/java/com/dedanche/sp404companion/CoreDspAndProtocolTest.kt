@@ -168,6 +168,7 @@ class CoreDspAndProtocolTest {
         )
         assertEquals(16 + Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN, framed.size)
         val blockBuf = ByteBuffer.wrap(framed, 16, Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN)
+            .slice()
             .order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(8192, blockBuf.getInt(3))
         assertEquals(3, blockBuf.getInt(3 + 7 * 4))
@@ -213,14 +214,22 @@ class CoreDspAndProtocolTest {
 
     @Test
     fun matchHeadroomAvoidsClippingSpikyShortTransientsWithSilenceTail() {
-        val pcm = ShortArray(24000)
+        val loud = ShortArray(24000)
+        val quiet = ShortArray(24000)
         // 100-sample transient followed by trailing near-silence
         for (i in 0 until 100) {
-            pcm[i] = 18000
+            loud[i] = 18000
+            quiet[i] = 4000
         }
-        val normalized = AudioDecoder.matchHeadroom(pcm, targetRmsDbfs = -12f)
-        val postPeak = normalized.maxOf { abs(it.toInt()) }
-        assertTrue(postPeak in 18000..32767)
+        val normLoud = AudioDecoder.matchHeadroom(loud, targetRmsDbfs = -12f)
+        val loudPostPeak = normLoud.maxOf { abs(it.toInt()) }
+        // Active RMS of 18000 (~ -5.2 dBFS) attenuates toward -12 dBFS (~8226) without clipping
+        assertTrue(loudPostPeak in 7500..9000)
+
+        val normQuiet = AudioDecoder.matchHeadroom(quiet, targetRmsDbfs = -12f)
+        val quietPostPeak = normQuiet.maxOf { abs(it.toInt()) }
+        // Active RMS of 4000 (~ -18.3 dBFS) boosts toward -12 dBFS (~8226) without clipping
+        assertTrue(quietPostPeak in 7500..9000)
     }
 
     @Test

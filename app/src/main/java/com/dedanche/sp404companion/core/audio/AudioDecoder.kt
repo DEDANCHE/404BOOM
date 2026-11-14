@@ -197,7 +197,7 @@ object AudioDecoder {
         }
     }
 
-    private fun resampleLinear(
+    internal fun resampleLinear(
         input: ShortArray,
         channels: Int,
         srcRate: Int,

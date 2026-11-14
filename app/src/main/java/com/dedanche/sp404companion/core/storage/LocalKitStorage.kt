@@ -68,8 +68,19 @@ class LocalKitStorage(context: Context) {
     private val stateFile = File(appContext.filesDir, "sp404_ascii_state.json")
     private val kitDir = File(appContext.filesDir, "current_kit").apply { mkdirs() }
     private val ioLock = Any()
-    // Keyed by filename -> (pcm.size, pcm.contentHashCode()) so metadata-only saves skip redundant PCM disk writes.
-    private val lastSavedPcmFingerprints = HashMap<String, Pair<Int, Int>>()
+    // Keyed by filename -> (pcm.size, 64-bit FNV-1a) so metadata-only saves skip redundant PCM disk writes.
+    private val lastSavedPcmFingerprints = HashMap<String, Pair<Int, Long>>()
+
+    private fun pcmFingerprint(pcm: ShortArray): Pair<Int, Long> {
+        var hash = -3750763034362895579L // 0xcbf29ce484222325L
+        val prime = 1099511628211L
+        for (sample in pcm) {
+            val v = sample.toInt()
+            hash = (hash xor (v and 0xFF).toLong()) * prime
+            hash = (hash xor ((v ushr 8) and 0xFF).toLong()) * prime
+        }
+        return pcm.size to hash
+    }
 
     fun save(state: GeneratorUiState) {
         synchronized(ioLock) {
@@ -128,7 +139,7 @@ class LocalKitStorage(context: Context) {
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, slot.index)
             val pcmFile = File(kitDir, fileName)
             val pcm = slot.kitPad.pcm
-            val fp = pcm.size to pcm.contentHashCode()
+            val fp = pcmFingerprint(pcm)
             if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
                 PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
                 lastSavedPcmFingerprints[fileName] = fp
@@ -238,7 +249,7 @@ class LocalKitStorage(context: Context) {
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
             val pcmFile = File(kitDir, fileName)
             val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
-            lastSavedPcmFingerprints[fileName] = pcm.size to pcm.contentHashCode()
+            lastSavedPcmFingerprints[fileName] = pcmFingerprint(pcm)
             val pad = KitPad(
                 padIndex = idx,
                 name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),

@@ -116,7 +116,7 @@ fun AsciiGeneratorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(BorderStroke(1.dp, headerBorderBrush))
-                    .padding(2.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -124,7 +124,7 @@ fun AsciiGeneratorScreen(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AsciiTabButton(label = "[VA]", selected = state.activeTab == 0, fg = fg, bg = bg) { viewModel.setTab(0) }
                     AsciiTabButton(label = "[808]", selected = state.activeTab == 1, fg = accent, bg = bg) { viewModel.setTab(1) }
@@ -140,10 +140,11 @@ fun AsciiGeneratorScreen(
                     text = if (state.usbConnected) "[404]" else "[---]",
                     color = if (state.usbConnected) accent else dim,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
 
@@ -1668,10 +1669,15 @@ private fun AsciiPadMatrix(
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        contentAlignment = Alignment.Center
     ) {
+        val squareGridSize = minOf(maxWidth, maxHeight)
+        Column(
+            modifier = Modifier.size(squareGridSize),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
         for (row in 0 until 4) {
             Row(
                 modifier = Modifier
@@ -1805,6 +1811,7 @@ private fun AsciiPadMatrix(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -2075,14 +2082,14 @@ private fun AsciiTabButton(label: String, selected: Boolean, fg: Color, bg: Colo
         text = label,
         color = if (selected) bg else fg,
         fontFamily = FontFamily.Monospace,
-        fontSize = 8.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
         modifier = Modifier
             .background(if (selected) fg else bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .padding(horizontal = 6.dp, vertical = 8.dp)
     )
 }
 
