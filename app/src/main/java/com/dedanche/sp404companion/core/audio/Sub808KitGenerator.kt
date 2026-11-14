@@ -33,7 +33,8 @@ object Sub808KitGenerator {
             Sub808Genre.ELECTRO_808 -> "808"
             Sub808Genre.DETROIT_REESE -> "REESE"
             Sub808Genre.FUTURE_SCOOP -> "SCOOP"
-            Sub808Genre.CLEAN_SUB -> "SUB"
+            Sub808Genre.ACID_303 -> "303"
+            Sub808Genre.DONK_BOUNCE -> "DONK"
             Sub808Genre.PHONK_DRIFT -> "PHONK"
             Sub808Genre.DNB_ROLLER -> "ROLLER"
             Sub808Genre.WEST_COAST -> "GFUNK"
@@ -46,6 +47,8 @@ object Sub808KitGenerator {
             Sub808Genre.BAILE_FUNK -> "TAMBOR"
             Sub808Genre.NEO_SOUL -> "SILK"
             Sub808Genre.FOOTWORK_JUKE -> "JUKE"
+            Sub808Genre.AFROBEATS -> "AFRO"
+            Sub808Genre.MIAMI_BASS -> "MIAMI"
             Sub808Genre.ANY -> "808"
         }
 
@@ -87,27 +90,24 @@ object Sub808KitGenerator {
             pads.add(KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
         }
 
-        val highIndices = listOf(7, 9, 11, 13)
-        highIndices.forEachIndexed { offset, scaleIdx ->
+        val highNotes = scale.stabNotes(rootNote, baseOctaveShift = 12)
+        highNotes.forEachIndexed { offset, note ->
             checkCancelled()
             val padIdx = 8 + offset
-            val note = scaleNotes.getOrElse(scaleIdx) {
-                (rootNote + 12).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-            }
-            val patch = analogVariation(note)
+            val patch = analogVariation(
+                note,
+                extraDrive = if (offset == 2) 0.08f else 0.03f,
+                extraPunch = if (offset == 1) 2.5f else 0f
+            )
             val label = "$prefix ${Sub808Synth.noteName(note)}"
             val pcm = if (padIdx in activePadIndices) Sub808Synth.render(patch, overrideNote = note, checkCancelled = checkCancelled) else ShortArray(0)
             pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = 1, sub808Patch = patch))
         }
 
-        val rootLow = scaleNotes.getOrElse(0) { rootNote }
-        val fifthLow = scaleNotes.getOrElse(4) { rootNote + 7 }
-        val rootHigh = scaleNotes.getOrElse(7) {
-            (rootNote + 12).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        }
-        val fifthHigh = scaleNotes.getOrElse(11) {
-            (rootNote + 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        }
+        val rootLow = rootNote.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val fifthLow = scale.fifthNote(rootNote).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val rootHigh = scale.octaveNote(rootNote, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val fifthHigh = scale.quantizeSemitoneOffset(rootNote, 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
 
         val slidePairs = listOf(
             Triple("SLD", fifthLow, rootLow),

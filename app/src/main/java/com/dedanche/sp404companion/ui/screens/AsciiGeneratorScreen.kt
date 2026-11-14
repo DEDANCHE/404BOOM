@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,7 +48,10 @@ import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
+import com.dedanche.sp404companion.ui.viewmodel.TweakDisplayValues
 import com.dedanche.sp404companion.ui.viewmodel.shortAsciiLabel
+import com.dedanche.sp404companion.ui.viewmodel.tweakDisplayValues
+import com.dedanche.sp404companion.ui.viewmodel.telemetrySummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -137,7 +141,7 @@ fun AsciiGeneratorScreen(
                 }
 
                 Text(
-                    text = if (state.usbConnected) "[404]" else "[---]",
+                    text = if (state.usbConnected) "[404]" else "[-->]",
                     color = if (state.usbConnected) accent else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
@@ -216,21 +220,6 @@ fun AsciiGeneratorScreen(
                         modifier = Modifier.padding(start = 4.dp)
                     ) {
                         Text(
-                            text = "[TWK]",
-                            color = if (state.showPadTweak) bg else accent,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(if (state.showPadTweak) accent else bg)
-                                .border(1.dp, accent)
-                                .clickable {
-                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.togglePadTweak()
-                                }
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                        )
-                        Text(
                             text = "[VLT:${state.savedKits.size}]",
                             color = fg,
                             fontFamily = FontFamily.Monospace,
@@ -297,55 +286,71 @@ fun AsciiGeneratorScreen(
 
             // === 16-STEP ASCII GROOVE AUDITIONER BAR ===
             if (state.activeTab in 0..6) {
-                Spacer(modifier = Modifier.height(4.dp))
-                AsciiGrooveTransportBar(
-                    state = state,
-                    viewModel = viewModel,
-                    fg = fg,
-                    bg = bg,
-                    dim = dim,
-                    accent = accent,
-                    onTogglePlay = {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.toggleGroovePlay()
-                    },
-                    onCyclePreset = {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.cycleGroovePreset()
-                    },
-                    onNudgeBpm = {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.nudgeGrooveBpm()
-                    },
-                    onCycleSwing = {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.cycleGrooveSwing()
-                    },
-                    onToggleGrid = {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.toggleGrooveGrid()
-                    },
-                    onExportMidi = onLaunchMidiExport
-                )
-                if (state.showPadTweak) {
+                // Hidden from GUI; code preserved
+                if (false) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    AsciiPadTweakBar(
+                    AsciiGrooveTransportBar(
                         state = state,
+                        viewModel = viewModel,
                         fg = fg,
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        onTweak = { pitch, decay, tone, drive ->
+                        onTogglePlay = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.tweakSelectedPad(
-                                pitchDeltaSemis = pitch,
-                                decayMult = decay,
-                                toneMult = tone,
-                                driveDelta = drive
-                            )
-                        }
+                            viewModel.toggleGroovePlay()
+                        },
+                        onCyclePreset = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleGroovePreset()
+                        },
+                        onNudgeBpm = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.nudgeGrooveBpm()
+                        },
+                        onCycleSwing = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleGrooveSwing()
+                        },
+                        onToggleGrid = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleGrooveGrid()
+                        },
+                        onExportMidi = onLaunchMidiExport
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                AsciiPadTweakBar(
+                    state = state,
+                    isLandscape = isLandscape,
+                    fg = fg,
+                    bg = bg,
+                    dim = dim,
+                    accent = accent,
+                    onTweak = { pitch, decay, tone, drive, punch, res ->
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.tweakSelectedPad(
+                            pitchDeltaSemis = pitch,
+                            decayMult = decay,
+                            toneMult = tone,
+                            driveDelta = drive,
+                            punchDelta = punch,
+                            resDelta = res
+                        )
+                    },
+                    onRerollPad = {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.rerollSelectedPad()
+                    },
+                    onMutatePad = {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.mutateSelectedPad()
+                    },
+                    onToggleMuteGroup = {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleSelectedPadMuteGroup()
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(5.dp))
@@ -397,6 +402,7 @@ fun AsciiGeneratorScreen(
                     ) {
                         AsciiPadMatrix(
                             state = state,
+                            isLandscape = true,
                             fg = primaryGridColor,
                             bg = bg,
                             dim = dim,
@@ -1639,42 +1645,132 @@ private fun AsciiGrooveTransportBar(
 @Composable
 private fun AsciiPadTweakBar(
     state: GeneratorUiState,
+    isLandscape: Boolean,
     fg: Color,
     bg: Color,
     dim: Color,
     accent: Color,
-    onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float) -> Unit
+    onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
+    onRerollPad: () -> Unit,
+    onMutatePad: () -> Unit,
+    onToggleMuteGroup: () -> Unit
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
-    val padName = state.activePads.getOrNull(idx)?.kitPad?.name?.uppercase() ?: "---"
+    val kitPad = state.activePads.getOrNull(idx)?.kitPad
+    val padName = kitPad?.name?.uppercase() ?: "---"
+    val telemetry = kitPad?.telemetrySummary() ?: "---"
+    val tweakVals = kitPad?.tweakDisplayValues() ?: TweakDisplayValues("---", "---", "---", "---", "---", "---")
+    val isChoke = kitPad?.muteGroup == 1
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, accent)
             .background(bg)
             .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = "TWEAK PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
-            color = accent,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TweakStepGroup("PIT", fg, dim, onMinus = { onTweak(-1f, 1f, 1f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f) })
-            TweakStepGroup("DEC", fg, dim, onMinus = { onTweak(0f, 0.80f, 1f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f) })
-            TweakStepGroup("TON", fg, dim, onMinus = { onTweak(0f, 1f, 0.78f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f) })
-            TweakStepGroup("DRV", fg, dim, onMinus = { onTweak(0f, 1f, 1f, -0.12f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f) })
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = telemetry,
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isChoke) "[MG1]" else "[FREE]",
+                    color = if (isChoke) bg else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, if (isChoke) accent else dim)
+                        .background(if (isChoke) accent else Color.Transparent)
+                        .clickable(onClick = onToggleMuteGroup)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[MUTATE]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(onClick = onMutatePad)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                val rerollRed = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
+                Text(
+                    text = "[REROLL]",
+                    color = rerollRed,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, rerollRed)
+                        .clickable(onClick = onRerollPad)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        if (isLandscape) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
+                TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
+                TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                TweakStepGroup("DRV", tweakVals.drv, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
+                TweakStepGroup("PNC", tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
+                    TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
+                    TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TweakStepGroup("DRV", tweakVals.drv, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
+                    TweakStepGroup("PNC", tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                    TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+                }
+            }
         }
     }
 }
@@ -1682,33 +1778,62 @@ private fun AsciiPadTweakBar(
 @Composable
 private fun TweakStepGroup(
     label: String,
+    value: String,
     fg: Color,
     dim: Color,
+    accent: Color,
+    modifier: Modifier = Modifier,
     onMinus: () -> Unit,
     onPlus: () -> Unit
 ) {
     Row(
-        modifier = Modifier.border(1.dp, dim).padding(horizontal = 3.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier.border(1.dp, dim).padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = dim, fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Text(
-            "[-]",
-            color = fg,
+            label,
+            color = dim,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.clickable(onClick = onMinus).padding(horizontal = 2.dp)
+            maxLines = 1,
+            softWrap = false
         )
-        Text(
-            "[+]",
-            color = fg,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.clickable(onClick = onPlus).padding(horizontal = 2.dp)
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "[-]",
+                color = fg,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clickable(onClick = onMinus).padding(horizontal = 1.dp)
+            )
+            Text(
+                value,
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                "[+]",
+                color = fg,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clickable(onClick = onPlus).padding(horizontal = 1.dp)
+            )
+        }
     }
 }
 
@@ -1773,31 +1898,38 @@ private fun AsciiPadMatrix(
     dim: Color,
     prismColors: List<Color>,
     viewModel: RandomPadGeneratorViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLandscape: Boolean = false
 ) {
     val haptics = LocalHapticFeedback.current
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
+    val rows = if (isLandscape) 2 else 4
+    val cols = if (isLandscape) 8 else 4
 
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         val squareGridSize = minOf(maxWidth, maxHeight)
-        val compactPad = squareGridSize < 260.dp
+        val compactPad = if (isLandscape) {
+            (maxWidth / cols) < 76.dp || (maxHeight / rows) < 64.dp
+        } else {
+            squareGridSize < 260.dp
+        }
         Column(
-            modifier = Modifier.size(squareGridSize),
+            modifier = if (isLandscape) Modifier.fillMaxSize() else Modifier.size(squareGridSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-        for (row in 0 until 4) {
+        for (row in 0 until rows) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                for (col in 0 until 4) {
-                    val idx = row * 4 + col
+                for (col in 0 until cols) {
+                    val idx = row * cols + col
                     val slot = slots.getOrNull(idx)
                     val isLocked = slot?.isLocked == true
                     val isTriggered = idx in state.activePadIndices
@@ -1805,7 +1937,7 @@ private fun AsciiPadMatrix(
                     val padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg
                     val padBorder = when {
                         isTriggered || isLocked -> padPrimary
-                        isPrism -> padPrimary.copy(alpha = 0.55f)
+                        isPrism -> padPrimary.copy(alpha = 0.72f)
                         else -> dim
                     }
                     val cellBg = when {
@@ -1820,9 +1952,9 @@ private fun AsciiPadMatrix(
                         else -> padPrimary
                     }
                     val cellDim = if (isTriggered) {
-                        bg.copy(alpha = 0.75f)
+                        bg.copy(alpha = 0.85f)
                     } else if (isPrism) {
-                        padPrimary.copy(alpha = 0.45f)
+                        padPrimary.copy(alpha = 0.72f)
                     } else {
                         dim
                     }

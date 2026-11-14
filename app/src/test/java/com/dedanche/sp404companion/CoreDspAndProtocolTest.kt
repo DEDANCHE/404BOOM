@@ -665,4 +665,133 @@ class CoreDspAndProtocolTest {
             }
         }
     }
+
+    @Test
+    fun fmModBloomChipContinuousFilterPdZeroMeanAndShaperVelocityPreserveDspInvariants() {
+        // 1. FmDrumSynth SERIAL_3_2_1 honors modAttackMs (bloom)
+        val fmInstant = FmDrumSynth.render(
+            FmDrumPatch(
+                voice = DrumVoice.COWBELL,
+                algorithm = FmAlgorithm.SERIAL_3_2_1,
+                carrierHz = 440f,
+                decayMs = 260f,
+                mod1Index = 5.5f,
+                mod2Index = 3.2f,
+                modAttackMs = 0f
+            ).validated()
+        )
+        val fmBloom = FmDrumSynth.render(
+            FmDrumPatch(
+                voice = DrumVoice.COWBELL,
+                algorithm = FmAlgorithm.SERIAL_3_2_1,
+                carrierHz = 440f,
+                decayMs = 260f,
+                mod1Index = 5.5f,
+                mod2Index = 3.2f,
+                modAttackMs = 55f
+            ).validated()
+        )
+        assertFalse("SERIAL_3_2_1 should respond to modAttackMs bloom", fmInstant.contentEquals(fmBloom))
+
+        // 2. ChipDrumSynth updates filterEnvSemi even when tickRateHz == 0f (continuous PSG mode)
+        val chipNoEnv = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.PERC,
+                baseHz = 220f,
+                decayMs = 240f,
+                waveform = ChipWaveform.PULSE_25,
+                tickRateHz = 0f,
+                toneHz = 900f,
+                resonance = 2.6f,
+                filterEnvSemi = 0f
+            ).validated()
+        )
+        val chipWithEnv = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.PERC,
+                baseHz = 220f,
+                decayMs = 240f,
+                waveform = ChipWaveform.PULSE_25,
+                tickRateHz = 0f,
+                toneHz = 900f,
+                resonance = 2.6f,
+                filterEnvSemi = 32f
+            ).validated()
+        )
+        assertFalse("ChipDrumSynth tickRateHz=0f should sweep filterEnvSemi", chipNoEnv.contentEquals(chipWithEnv))
+
+        // 3. PdCurve.RESONANT_SAW sweeps fractional harmonics without DC thump
+        val pdSaw = PdGrainDrumSynth.render(
+            PdGrainDrumPatch(
+                voice = DrumVoice.TOM,
+                carrierHz = 95f,
+                decayMs = 260f,
+                pdCurve = PdCurve.RESONANT_SAW,
+                pdAmount = 0.92f,
+                pdDecayMs = 60f,
+                pdResonanceHarm = 5.4f,
+                dualLineMix = 0.48f
+            ).validated()
+        )
+        val pdMean = abs(pdSaw.sumOf { it.toLong() }.toDouble() / pdSaw.size)
+        assertTrue("PdCurve.RESONANT_SAW DC mean ($pdMean) should remain near zero", pdMean < 32767.0 * 0.01)
+
+        // 4. KitShaper preserves velocity dynamics in WARM vs HARD_127
+        val basePad = KitPad(
+            padIndex = 2,
+            name = "Test Snare",
+            pcm = DrumSynth.render(DrumPatch(voice = DrumVoice.SNARE, pitchHz = 190f, decayMs = 180f).validated()),
+            drumPatch = DrumPatch(voice = DrumVoice.SNARE, pitchHz = 190f, decayMs = 180f).validated()
+        )
+        val hardShaped = KitShaper.shapeKit(listOf(basePad), KitDynamicsMode.HARD_127, TailLimitMode.FULL, 42).first()
+        val warmShaped = KitShaper.shapeKit(listOf(basePad), KitDynamicsMode.WARM, TailLimitMode.FULL, 42).first()
+        val hardEnergy = hardShaped.pcm.sumOf { val v = it.toLong(); v * v }.toDouble() / hardShaped.pcm.size
+        val warmEnergy = warmShaped.pcm.sumOf { val v = it.toLong(); v * v }.toDouble() / warmShaped.pcm.size
+        assertTrue("HARD_127 energy ($hardEnergy) should exceed WARM energy ($warmEnergy)", hardEnergy > warmEnergy * 1.15)
+    }
+
+    @Test
+    fun unifiedVaLayoutNewGenresAndScalesRenderCorrectly() {
+        val rng = Random(4042026)
+        // 1. Verify unified 16-pad layout in KitGenerator.generateRandomKit
+        val acidKit = KitGenerator.generateRandomKit(KitFlavor.ACID_RAVE, 36, MusicalScale.PHRYGIAN, rng)
+        assertEquals(16, acidKit.size)
+        assertNotNull(acidKit[0].sub808Patch)
+        assertNotNull(acidKit[1].sub808Patch)
+        assertEquals(DrumVoice.KICK, acidKit[2].drumPatch?.voice)
+        assertEquals(DrumVoice.SNARE, acidKit[3].drumPatch?.voice)
+        assertEquals(DrumVoice.CLOSED_HAT, acidKit[4].drumPatch?.voice)
+        assertEquals(1, acidKit[4].muteGroup)
+        assertEquals(DrumVoice.CLOSED_HAT, acidKit[5].drumPatch?.voice)
+        assertEquals(1, acidKit[5].muteGroup)
+        assertEquals(DrumVoice.OPEN_HAT, acidKit[6].drumPatch?.voice)
+        assertEquals(1, acidKit[6].muteGroup)
+        assertEquals(DrumVoice.RIMSHOT, acidKit[7].drumPatch?.voice)
+        assertEquals(DrumVoice.CLAP, acidKit[8].drumPatch?.voice)
+        for (idx in 12..15) {
+            assertNotNull("Pad $idx should be a scale-quantized sub808 stab", acidKit[idx].sub808Patch)
+            assertTrue(acidKit[idx].pcm.isNotEmpty())
+        }
+
+        // 2. Verify new genres & scales across Sub808,VA, PD/Grain, and Hybrid
+        val amapianoKit = KitGenerator.generateRandomKit(KitFlavor.AMAPIANO_LOG, 38, MusicalScale.HIRAJOSHI, rng, setOf(0, 3, 9, 10, 12))
+        assertTrue(amapianoKit[0].pcm.isNotEmpty())
+        assertTrue(amapianoKit[9].pcm.isNotEmpty())
+        assertTrue(amapianoKit[12].pcm.isNotEmpty())
+
+        val sub303 = Sub808KitGenerator.generateRandom808Kit(Sub808Genre.ACID_303, 36, MusicalScale.PHRYGIAN, rng, setOf(0, 12))
+        val subDonk = Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DONK_BOUNCE, 36, MusicalScale.BLUES_MINOR, rng, setOf(0, 8))
+        assertTrue(sub303[0].pcm.isNotEmpty())
+        assertTrue(subDonk[0].pcm.isNotEmpty())
+
+        val pdTape = PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.TAPE_GRAIN_CLOUD, 36, MusicalScale.HIRAJOSHI, rng, setOf(0, 2, 12))
+        val pdJungle = PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.JUNGLE_GRAIN_BREAK, 36, MusicalScale.BLUES_MINOR, rng, setOf(0, 2, 4))
+        assertTrue(pdTape[0].pcm.isNotEmpty())
+        assertTrue(pdJungle[2].pcm.isNotEmpty())
+
+        val hybAcid = HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.ACID_TECHNO_HYBRID, 36, MusicalScale.PHRYGIAN, rng, setOf(0, 2, 3, 4))
+        val hybPhonk = HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.PHONK_MEMPHIS_HYBRID, 36, MusicalScale.BLUES_MINOR, rng, setOf(0, 2, 3, 7, 11))
+        assertTrue(hybAcid[3].pcm.isNotEmpty())
+        assertTrue(hybPhonk[11].pcm.isNotEmpty())
+    }
 }

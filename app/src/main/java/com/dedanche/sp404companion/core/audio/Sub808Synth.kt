@@ -96,7 +96,7 @@ object Sub808Synth {
         val targetGenre = resolveGenre(genre, random)
         val note = rootNote.coerceIn(MIN_NOTE, MAX_NOTE)
 
-        return when (targetGenre) {
+        val rawPatch = when (targetGenre) {
             Sub808Genre.TRAP_DRILL -> {
                 val drive = random.nextDouble(0.65, 0.90).toFloat()
                 val driveChar = if (random.nextBoolean()) DriveCharacter.WAVEFOLD else DriveCharacter.TUBE_ASYMMETRIC
@@ -255,29 +255,54 @@ object Sub808Synth {
                     subProtect = true
                 )
             }
-            Sub808Genre.CLEAN_SUB -> {
+            Sub808Genre.ACID_303 -> {
                 Sub808Patch(
                     rootNote = note,
-                    attackMs = random.nextDouble(2.0, 6.0).toFloat(),
-                    decayMs = random.nextDouble(1000.0, 2000.0).toFloat(),
-                    sustainLevel = random.nextDouble(0.70, 0.88).toFloat(),
-                    releaseMs = random.nextDouble(140.0, 240.0).toFloat(),
-                    punchSemi = random.nextDouble(2.0, 8.0).toFloat(),
-                    punchDecayMs = random.nextDouble(18.0, 30.0).toFloat(),
-                    drive = 0.0f, // 100% Pure, transparent clean sub sine
-                    driveCharacter = DriveCharacter.CLEAN,
-                    toneHz = 12000f,
-                    resonance = 0.707f,
-                    subOsc = 0f,
-                    secondHarmonic = 0f,
-                    thirdHarmonic = 0f,
-                    noiseGrit = 0f,
-                    clickType = Sub808Click.NONE,
-                    clickLevel = 0f,
-                    phaseStartDeg = 0f,
-                    transientPunch = 0f,
-                    sustainPunch = 0f,
-                    subProtect = false
+                    attackMs = random.nextDouble(0.8, 2.4).toFloat(),
+                    decayMs = random.nextDouble(280.0, 560.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.20, 0.45).toFloat(),
+                    releaseMs = random.nextDouble(55.0, 120.0).toFloat(),
+                    punchSemi = random.nextDouble(4.0, 12.0).toFloat(),
+                    punchDecayMs = random.nextDouble(16.0, 32.0).toFloat(),
+                    drive = random.nextDouble(0.38, 0.68).toFloat(),
+                    driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                    toneHz = random.nextDouble(360.0, 820.0).toFloat(),
+                    resonance = random.nextDouble(3.4, 5.2).toFloat(),
+                    filterEnvSemi = random.nextDouble(22.0, 34.0).toFloat(),
+                    filterDecayMs = random.nextDouble(75.0, 145.0).toFloat(),
+                    waveShapeMix = random.nextDouble(0.75, 1.0).toFloat(),
+                    secondHarmonic = random.nextDouble(0.28, 0.48).toFloat(),
+                    thirdHarmonic = random.nextDouble(0.22, 0.40).toFloat(),
+                    glideCurve = GlideCurve.EXPONENTIAL,
+                    glideMs = random.nextDouble(45.0, 85.0).toFloat(),
+                    clickType = Sub808Click.ANALOG_TICK,
+                    clickLevel = random.nextDouble(0.15, 0.32).toFloat(),
+                    transientPunch = random.nextDouble(0.25, 0.55).toFloat(),
+                    subProtect = true
+                )
+            }
+            Sub808Genre.DONK_BOUNCE -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(0.5, 1.4).toFloat(),
+                    decayMs = random.nextDouble(210.0, 380.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.10, 0.25).toFloat(),
+                    releaseMs = random.nextDouble(40.0, 85.0).toFloat(),
+                    punchSemi = random.nextDouble(14.0, 22.0).toFloat(),
+                    punchDecayMs = random.nextDouble(22.0, 42.0).toFloat(),
+                    drive = random.nextDouble(0.32, 0.58).toFloat(),
+                    driveCharacter = DriveCharacter.WAVEFOLD,
+                    toneHz = random.nextDouble(950.0, 2200.0).toFloat(),
+                    resonance = random.nextDouble(2.4, 3.6).toFloat(),
+                    filterEnvSemi = random.nextDouble(16.0, 24.0).toFloat(),
+                    filterDecayMs = random.nextDouble(38.0, 68.0).toFloat(),
+                    waveShapeMix = random.nextDouble(0.35, 0.65).toFloat(),
+                    secondHarmonic = random.nextDouble(0.50, 0.72).toFloat(),
+                    thirdHarmonic = random.nextDouble(0.28, 0.48).toFloat(),
+                    clickType = Sub808Click.WOOD_THUD,
+                    clickLevel = random.nextDouble(0.35, 0.60).toFloat(),
+                    transientPunch = random.nextDouble(0.45, 0.78).toFloat(),
+                    subProtect = true
                 )
             }
             Sub808Genre.PHONK_DRIFT -> {
@@ -564,8 +589,98 @@ object Sub808Synth {
                     subProtect = true
                 )
             }
+            Sub808Genre.AFROBEATS -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(2.5, 6.0).toFloat(),
+                    decayMs = random.nextDouble(280.0, 520.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.18, 0.38).toFloat(),
+                    releaseMs = random.nextDouble(160.0, 320.0).toFloat(),
+                    punchSemi = random.nextDouble(12.0, 20.0).toFloat(),
+                    punchDecayMs = random.nextDouble(22.0, 42.0).toFloat(),
+                    drive = random.nextDouble(0.18, 0.36).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    toneHz = random.nextDouble(420.0, 950.0).toFloat(),
+                    resonance = random.nextDouble(1.4, 2.3).toFloat(),
+                    filterEnvSemi = random.nextDouble(10.0, 18.0).toFloat(),
+                    filterDecayMs = random.nextDouble(32.0, 65.0).toFloat(),
+                    secondHarmonic = random.nextDouble(0.22, 0.42).toFloat(),
+                    thirdHarmonic = random.nextDouble(0.06, 0.16).toFloat(),
+                    subOsc = random.nextDouble(0.20, 0.40).toFloat(),
+                    waveShapeMix = random.nextDouble(0.12, 0.28).toFloat(),
+                    glideCurve = GlideCurve.EXPONENTIAL,
+                    glideMs = random.nextDouble(35.0, 75.0).toFloat(),
+                    clickType = Sub808Click.WOOD_THUD,
+                    clickLevel = random.nextDouble(0.22, 0.42).toFloat(),
+                    transientPunch = random.nextDouble(0.28, 0.50).toFloat(),
+                    subProtect = true
+                )
+            }
+            Sub808Genre.MIAMI_BASS -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(1.5, 4.0).toFloat(),
+                    decayMs = random.nextDouble(950.0, 1850.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.45, 0.72).toFloat(),
+                    releaseMs = random.nextDouble(450.0, 920.0).toFloat(),
+                    punchSemi = random.nextDouble(14.0, 22.0).toFloat(),
+                    punchDecayMs = random.nextDouble(28.0, 52.0).toFloat(),
+                    drive = random.nextDouble(0.14, 0.30).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    toneHz = random.nextDouble(320.0, 780.0).toFloat(),
+                    secondHarmonic = random.nextDouble(0.10, 0.24).toFloat(),
+                    subOsc = random.nextDouble(0.25, 0.48).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.15, 0.35).toFloat(),
+                    glideCurve = GlideCurve.EXPONENTIAL,
+                    glideMs = random.nextDouble(45.0, 95.0).toFloat(),
+                    clickType = Sub808Click.ANALOG_TICK,
+                    clickLevel = random.nextDouble(0.18, 0.35).toFloat(),
+                    transientPunch = random.nextDouble(0.32, 0.55).toFloat(),
+                    subProtect = true
+                )
+            }
             Sub808Genre.ANY -> error("Unreachable")
-        }.validated()
+        }
+
+        val enriched = when (targetGenre) {
+            Sub808Genre.DETROIT_REESE -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.45, 0.85).toFloat(),
+                filterDecayMs = random.nextDouble(120.0, 260.0).toFloat()
+            )
+            Sub808Genre.DNB_ROLLER -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.28, 0.58).toFloat(),
+                filterDecayMs = random.nextDouble(95.0, 210.0).toFloat()
+            )
+            Sub808Genre.RAGE_HYPER -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.50, 0.90).toFloat(),
+                filterEnvSemi = random.nextDouble(12.0, 26.0).toFloat(),
+                filterDecayMs = random.nextDouble(35.0, 75.0).toFloat()
+            )
+            Sub808Genre.PHONK_DRIFT -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.25, 0.55).toFloat(),
+                filterEnvSemi = random.nextDouble(8.0, 18.0).toFloat(),
+                filterDecayMs = random.nextDouble(30.0, 65.0).toFloat()
+            )
+            Sub808Genre.TECHNO_RUMBLE -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.20, 0.45).toFloat(),
+                filterEnvSemi = random.nextDouble(6.0, 14.0).toFloat(),
+                filterDecayMs = random.nextDouble(80.0, 180.0).toFloat()
+            )
+            Sub808Genre.AMAPIANO_LOG -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.12, 0.30).toFloat(),
+                filterDecayMs = random.nextDouble(22.0, 42.0).toFloat()
+            )
+            Sub808Genre.UK_GARAGE -> rawPatch.copy(
+                filterEnvSemi = random.nextDouble(10.0, 20.0).toFloat(),
+                filterDecayMs = random.nextDouble(28.0, 55.0).toFloat()
+            )
+            Sub808Genre.TRAP_DRILL, Sub808Genre.BAILE_FUNK, Sub808Genre.JERSEY_CLUB, Sub808Genre.FOOTWORK_JUKE -> rawPatch.copy(
+                waveShapeMix = random.nextDouble(0.08, 0.28).toFloat(),
+                filterDecayMs = random.nextDouble(24.0, 52.0).toFloat()
+            )
+            else -> rawPatch
+        }
+        return enriched.validated()
     }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
@@ -613,7 +728,7 @@ object Sub808Synth {
         val lfoRate = patch.lfoRate.bounded(0f, 0f, 10f).toDouble()
         val lfoDepth = patch.lfoDepth.bounded(0f, 0f, 1f).toDouble()
         val noiseGrit = patch.noiseGrit.bounded(0f, 0f, 1f).toDouble()
-        val random = Random(note * 1000 + (patch.tuneCents * 10).toInt())
+        val random = FastAudioRng((note * 1000L + (patch.tuneCents * 10).toLong()) xor 0xBB67AE8584CAA73BUL.toLong())
         val level = patch.level.bounded(0.85f, 0f, 1f) * (1.0 - velSens * (1.0 - dynamic) * 0.7)
 
         val totalSec = attackSec + decaySec + releaseSec + 0.05
@@ -808,18 +923,19 @@ object Sub808Synth {
                 }
             } else 0.0
 
-            // Fundamental waveform morph (Sine <-> PolyBLEP Triangle <-> PolyBLEP Saw)
+            // Fundamental waveform morph (Phase-aligned Sine <-> Triangle <-> PolyBLEP Saw)
             val oscCore = if (waveShape > 0.0) {
                 val sineWave = sin(phase)
                 val pNorm = (phase / TWO_PI).let { if (it >= 1.0) it - floor(it) else it }
                 val inc = (currentHz / renderRate).coerceAtMost(0.45)
-                val triWave = 1.0 - 4.0 * abs(pNorm - 0.5)
+                val triPhase = (pNorm + 0.25).let { if (it >= 1.0) it - 1.0 else it }
+                val triWave = 1.0 - 4.0 * abs(triPhase - 0.5)
                 if (waveShape <= 0.5) {
                     val m = waveShape * 2.0
                     sineWave * (1.0 - m) + triWave * m
                 } else {
                     val m = (waveShape - 0.5) * 2.0
-                    val sawWave = (2.0 * pNorm - 1.0) - SynthAudioCommon.polyBlep(pNorm, inc)
+                    val sawWave = (1.0 - 2.0 * pNorm) + SynthAudioCommon.polyBlep(pNorm, inc)
                     triWave * (1.0 - m) + sawWave * m
                 }
             } else {
@@ -839,15 +955,17 @@ object Sub808Synth {
                 } else pureSub
                 shapedSub * subOscLevel
             } else 0.0
-            val oscSecondHarm = if (secondHarmLevel > 0.0) sin(secondHarmPhase) * secondHarmLevel else 0.0
-            val oscThirdHarm = if (thirdHarmLevel > 0.0) sin(thirdHarmPhase) * thirdHarmLevel else 0.0
+            val oscSecondHarm = if (secondHarmLevel > 0.0) SynthAudioCommon.fastSinNorm(secondHarmPhase / TWO_PI) * secondHarmLevel else 0.0
+            val oscThirdHarm = if (thirdHarmLevel > 0.0) SynthAudioCommon.fastSinNorm(thirdHarmPhase / TWO_PI) * thirdHarmLevel else 0.0
             val oscOrgan = if (organDrawbars) {
                 val percEnv = 0.25 + 0.75 * organDrawEnv
                 organDrawEnv *= organDrawStep
-                (sin(secondHarmPhase) * 0.42 + sin(thirdHarmPhase) * 0.28 +
-                    sin(fourthHarmPhase) * 0.22 + sin(sixthHarmPhase) * 0.14) * percEnv
+                (SynthAudioCommon.fastSinNorm(secondHarmPhase / TWO_PI) * 0.42 +
+                    SynthAudioCommon.fastSinNorm(thirdHarmPhase / TWO_PI) * 0.28 +
+                    SynthAudioCommon.fastSinNorm(fourthHarmPhase / TWO_PI) * 0.22 +
+                    SynthAudioCommon.fastSinNorm(sixthHarmPhase / TWO_PI) * 0.14) * percEnv
             } else 0.0
-            val gritWhite = if (noiseGrit > 0.0) random.nextDouble(-1.0, 1.0) * noiseGrit * 0.22 else 0.0
+            val gritWhite = if (noiseGrit > 0.0) random.nextSignedDouble() * noiseGrit * 0.22 else 0.0
             if (noiseGrit > 0.0) {
                 gritFilter += alpha * (gritWhite - gritFilter)
             }

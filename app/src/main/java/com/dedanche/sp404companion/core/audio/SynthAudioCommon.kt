@@ -40,18 +40,21 @@ enum class Sub808Genre(
     val tagline: String = ""
 ) {
     ANY("Any 808 Style (Wildcard)", "Any 808", "Surprise cross-genre 808 sub randomization"),
+    ACID_303("Acid 303 Squelch", "Acid 303", "Resonant 303 saw/square filter sweep & squelch"),
+    AFROBEATS("Afrobeats Sub Bounce", "Afrobeats", "Warm syncopated bounce sub, soft knock & round body"),
     AMAPIANO_LOG("Amapiano Log Sub", "Log Drum", "Woody knock transient, bouncy 2nd/3rd harmonics"),
     BAILE_FUNK("Baile Funk Sub", "Baile Funk", "Tamborzao trunk punch, tube fuzz & bouncy fast drop"),
     BOOM_BAP("Boom-Bap 12-Bit Sub", "Boom-Bap", "Warm SP-1200 12-bit punch & tape saturation"),
-    CLEAN_SUB("Clean Studio Sub", "Clean Sub", "Pure sub weight with 90Hz protection"),
     DETROIT_REESE("Detroit Reese", "Reese", "Tube saturation, 5th grit & LFO wobble"),
     DNB_ROLLER("DnB Sub Roller", "DnB", "Sustained sub pressure & modulated filter"),
+    DONK_BOUNCE("UK Donk / Hard Bounce", "Donk Bounce", "Hollow FM-like octave bounce bass & steep pitch drop"),
     DUB_REGGAE("Dub & Dancehall Sub", "Dub Sub", "Heavyweight warm sine weight & bashment low-end"),
     ELECTRO_808("Electro / TR-808", "Electro 808", "Authentic clean TR-808 long boom"),
     FOOTWORK_JUKE("Footwork / Juke 808", "Footwork", "Ultra-tight 160 BPM Chicago 808 punch & crisp click"),
     FUTURE_SCOOP("Future Pitch Scoop", "Scoop", "Reverse pitch rise & resonant snap"),
     JERSEY_CLUB("Jersey Club Sub", "Jersey", "Fast bouncing club sub, sharp pitch drop & tight release"),
     LOFI_CHILL("Lo-Fi Tape Sub", "Lo-Fi", "Dusty 8-bit grit, soft attack & vinyl sub"),
+    MIAMI_BASS("Miami Bass 808", "Miami Bass", "Extended booming trunk 808 sine & punchy attack"),
     NEO_SOUL("Neo-Soul Pocket Sub", "Neo-Soul", "Silky warm pocket sine sub, soft attack & tape glow"),
     PHONK_DRIFT("Phonk & Drift 808", "Phonk", "Memphis heavy overdrive & analog tick"),
     RAGE_HYPER("Rage / Hyperpop 808", "Rage", "Extreme wavefold fuzz, bright harmonics & fast S-slides"),
@@ -66,7 +69,10 @@ enum class MusicalScale(val label: String, val intervals: IntArray) {
     NATURAL_MINOR("Natural Minor (Aeolian)", intArrayOf(0, 2, 3, 5, 7, 8, 10)),
     MINOR_PENTATONIC("Minor Pentatonic", intArrayOf(0, 3, 5, 7, 10)),
     HARMONIC_MINOR("Harmonic Minor", intArrayOf(0, 2, 3, 5, 7, 8, 11)),
+    PHRYGIAN("Phrygian (Dark b2)", intArrayOf(0, 1, 3, 5, 7, 8, 10)),
     DORIAN("Dorian", intArrayOf(0, 2, 3, 5, 7, 9, 10)),
+    BLUES_MINOR("Minor Blues (b5)", intArrayOf(0, 3, 5, 6, 7, 10)),
+    HIRAJOSHI("Hirajoshi (Japanese)", intArrayOf(0, 2, 3, 7, 8)),
     MAJOR("Major", intArrayOf(0, 2, 4, 5, 7, 9, 11));
 
     fun generateNotes(rootNote: Int, count: Int = 16): List<Int> {
@@ -84,6 +90,56 @@ enum class MusicalScale(val label: String, val intervals: IntArray) {
             }
         }
         return notes
+    }
+
+    /**
+     * Quantizes a target semitone offset relative to [rootNote] onto the nearest scale degree
+     * across octaves, avoiding index-assumption bugs on 5-, 6-, 7-, or 12-note scales.
+     */
+    fun quantizeSemitoneOffset(rootNote: Int, targetOffsetSemis: Int): Int {
+        var bestSemi = targetOffsetSemis
+        var bestDist = Int.MAX_VALUE
+        for (oct in -2..4) {
+            for (iv in intervals) {
+                val candidate = oct * 12 + iv
+                val dist = abs(candidate - targetOffsetSemis)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestSemi = candidate
+                }
+            }
+        }
+        return (rootNote + bestSemi).coerceIn(12, 84)
+    }
+
+    fun fifthNote(rootNote: Int): Int = quantizeSemitoneOffset(rootNote, 7)
+
+    fun octaveNote(rootNote: Int, octaves: Int = 1): Int = (rootNote + 12 * octaves).coerceIn(12, 84)
+
+    /**
+     * Returns 4 distinct, scale-quantized melodic stab MIDI notes for Pads 13..16
+     * ([Root, 3rd/Color, 5th, Octave] shifted by [baseOctaveShift] semitones).
+     */
+    fun stabNotes(rootNote: Int, baseOctaveShift: Int = 12): IntArray {
+        val colorTarget = if (this == MAJOR) 4 else 3
+        val n0 = quantizeSemitoneOffset(rootNote, baseOctaveShift)
+        val n1 = quantizeSemitoneOffset(rootNote, baseOctaveShift + colorTarget)
+        val n2 = quantizeSemitoneOffset(rootNote, baseOctaveShift + 7)
+        val n3 = quantizeSemitoneOffset(rootNote, baseOctaveShift + 12)
+        return intArrayOf(n0, n1, n2, n3)
+    }
+
+    companion object {
+        /**
+         * Folds [rootNote] into the sub-kick fundamental octave (MIDI 28..39, ~41.2..77.8 Hz)
+         * so drum kicks sit in key with the sub-bass and melodic pads.
+         */
+        fun subKickMidiNote(rootNote: Int): Int {
+            var n = rootNote
+            while (n > 39) n -= 12
+            while (n < 28) n += 12
+            return n
+        }
     }
 }
 
@@ -257,10 +313,12 @@ class ResonantSvf(
 class WavefoldAdaa {
     private var prevX = 0.0
     private var prevF = -2.0 / PI
+    private var initialized = false
 
     fun reset() {
         prevX = 0.0
         prevF = -2.0 / PI
+        initialized = false
     }
 
     private fun antiderivative(x: Double): Double =
@@ -272,11 +330,16 @@ class WavefoldAdaa {
         val gain = 1.0 + drive * 6.0
         val x = sample * gain
         val fX = antiderivative(x)
-        val dx = x - prevX
-        val wet = if (abs(dx) > 1e-6) {
-            (fX - prevF) / dx
+        val wet = if (!initialized) {
+            initialized = true
+            sin(x * (PI * 0.5))
         } else {
-            sin(0.5 * (x + prevX) * (PI * 0.5))
+            val dx = x - prevX
+            if (abs(dx) > 1e-6) {
+                (fX - prevF) / dx
+            } else {
+                sin(0.5 * (x + prevX) * (PI * 0.5))
+            }
         }
         prevX = x
         prevF = fX
@@ -312,6 +375,7 @@ class PostChainProcessor(
 
     private val aaIir1 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(18500.0, renderRate) else null
     private val aaIir2 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(18500.0, renderRate) else null
+    private val aaIir3 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR && oversample == 4) BiquadFilter(18500.0, renderRate) else null
     private val firStage1 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
     private val firStage2 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR && oversample == 4) HalfBandFir() else null
 
@@ -359,7 +423,8 @@ class PostChainProcessor(
                 }
             }
         } else {
-            val filtered = aaIir2!!.process(aaIir1!!.process(dc))
+            val stage2 = aaIir2!!.process(aaIir1!!.process(dc))
+            val filtered = aaIir3?.process(stage2) ?: stage2
             if (tick % oversample == oversample - 1) {
                 outputSample = filtered
                 true

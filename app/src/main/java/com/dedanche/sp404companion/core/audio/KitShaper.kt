@@ -33,19 +33,27 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.NEO_SOUL -> 84
     KitFlavor.REGGAETON -> 94
     KitFlavor.FOOTWORK_JUKE -> 160
+    KitFlavor.ACID_RAVE -> 136
+    KitFlavor.AFROBEATS -> 104
+    KitFlavor.AMAPIANO_LOG -> 113
+    KitFlavor.BREAKCORE_IDM -> 178
+    KitFlavor.MIAMI_BASS -> 128
     KitFlavor.SYNTHWAVE_80S -> 108
     KitFlavor.WEST_COAST -> 95
-    KitFlavor.DEFAULT, KitFlavor.RANDOM -> 115
+    KitFlavor.RANDOM -> 115
 }
 
 fun Sub808Genre.suggestedBpm(): Int = when (this) {
+    Sub808Genre.ACID_303 -> 134
+    Sub808Genre.AFROBEATS -> 104
+    Sub808Genre.DONK_BOUNCE -> 148
+    Sub808Genre.MIAMI_BASS -> 128
     Sub808Genre.TRAP_DRILL -> 142
     Sub808Genre.BOOM_BAP -> 92
     Sub808Genre.LOFI_CHILL -> 78
     Sub808Genre.ELECTRO_808 -> 124
     Sub808Genre.DETROIT_REESE -> 128
     Sub808Genre.FUTURE_SCOOP -> 130
-    Sub808Genre.CLEAN_SUB -> 120
     Sub808Genre.PHONK_DRIFT -> 130
     Sub808Genre.DNB_ROLLER -> 174
     Sub808Genre.WEST_COAST -> 95
@@ -72,6 +80,7 @@ fun FmDrumGenre.suggestedBpm(): Int = when (this) {
     FmDrumGenre.HYPER_ZAP -> 152
     FmDrumGenre.AMBIENT_BELL -> 90
     FmDrumGenre.LIQUID_DNB -> 174
+    FmDrumGenre.PC98_ARCADE_FM -> 132
     FmDrumGenre.ANY -> 126
 }
 
@@ -109,7 +118,9 @@ fun PdGrainGenre.suggestedBpm(): Int = when (this) {
     PdGrainGenre.CASIO_CZ_CLASSIC -> 124
     PdGrainGenre.INDUSTRIAL_FORMANT -> 138
     PdGrainGenre.IDM_MICRO_GRAIN -> 146
+    PdGrainGenre.JUNGLE_GRAIN_BREAK -> 170
     PdGrainGenre.RAGE_SYNC -> 152
+    PdGrainGenre.TAPE_GRAIN_CLOUD -> 86
     PdGrainGenre.GLITCH_FOLEY -> 134
     PdGrainGenre.ACID_PHASE -> 132
     PdGrainGenre.WAREHOUSE_TECHNO -> 136
@@ -117,6 +128,8 @@ fun PdGrainGenre.suggestedBpm(): Int = when (this) {
 }
 
 fun HybridKitGenre.suggestedBpm(): Int = when (this) {
+    HybridKitGenre.ACID_TECHNO_HYBRID -> 136
+    HybridKitGenre.PHONK_MEMPHIS_HYBRID -> 130
     HybridKitGenre.TRAP_DRILL_HYBRID -> 142
     HybridKitGenre.UKG_2STEP_HYBRID -> 134
     HybridKitGenre.AMAPIANO_AFRO_HYBRID -> 113
@@ -136,13 +149,15 @@ object KitShaper {
         tailLimit: TailLimitMode,
         seed: Int,
         masterColor: MasterColorMode = MasterColorMode.CLEAN,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val rng = Random(seed xor 0x5A17)
         return pads.map { pad ->
             checkCancelled()
             val vel = pickVelocityForPad(pad.padIndex, dynamics, rng)
-            val basePcm = if (vel == 127) {
+            if (pad.padIndex !in activePadIndices) return@map pad
+            val basePcm = if (vel == 127 && pad.pcm.isNotEmpty()) {
                 pad.pcm
             } else {
                 when {
@@ -163,7 +178,9 @@ object KitShaper {
             }
             val trimmed = applyTailLimit(basePcm, tailLimit.maxSeconds, DrumSynth.SAMPLE_RATE)
             val voiceBaseDbfs = voiceHeadroomDbfs(pad)
-            val targetDbfs = voiceBaseDbfs - ((127 - vel).coerceAtLeast(0) * 0.06f)
+            val dynamic = vel.coerceIn(1, 127) / 127.0
+            val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
+            val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
             val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
             pad.copy(pcm = normalized)
@@ -188,7 +205,7 @@ object KitShaper {
     private fun pickVelocityForPad(padIndex: Int, mode: KitDynamicsMode, rng: Random): Int = when (mode) {
         KitDynamicsMode.HARD_127 -> 127
         KitDynamicsMode.DYNAMIC -> {
-            if (padIndex in setOf(0, 2, 4)) rng.nextInt(118, 128) else rng.nextInt(85, 115)
+            if (padIndex in setOf(0, 2, 3)) rng.nextInt(118, 128) else rng.nextInt(85, 115)
         }
         KitDynamicsMode.WARM -> rng.nextInt(70, 101)
     }

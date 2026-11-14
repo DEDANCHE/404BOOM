@@ -21,7 +21,9 @@ enum class PdGrainGenre(
     GLITCH_FOLEY("Glitch & Foley Texture", "Glitch Grn", "Dense micro-grain foley claps, scrapes & modulated phase"),
     IDM_MICRO_GRAIN("IDM Micro-Grain & Click", "IDM Grain", "Windowed micro-grain bursts, surgical clicks & sync zaps"),
     INDUSTRIAL_FORMANT("Industrial Formant", "Industrial", "Vocal formant kicks, metallic sync snares & heavy grit"),
+    JUNGLE_GRAIN_BREAK("Jungle Granular Break", "Jungle Grn", "Chopped high-density granular break snares, fast hats & CZ sub"),
     RAGE_SYNC("Rage / Hyper-Sync Perc", "Rage Sync", "Aggressive hard-sync phase sweeps, wavefold & bright grains"),
+    TAPE_GRAIN_CLOUD("Lo-Fi Tape Grain Cloud", "Tape Grain", "Warm dusty 12-bit granular clouds, soft phase kicks & foley hats"),
     WAREHOUSE_TECHNO("Warehouse Techno PD", "Techno PD", "Pounding phase-distorted kicks, dark grain hats & clangs")
 }
 
@@ -73,8 +75,10 @@ object PdGrainDrumSynth {
     ): Double = when (curve) {
         PdCurve.RESONANT_SAW -> {
             val cycles = 1.0 + dIndex * (maxHarm - 1.0)
+            val twoPiC = TWO_PI * cycles
+            val dcMean = (1.0 - sin(twoPiC) / twoPiC) / twoPiC
             val window = 1.0 - phase
-            sin(TWO_PI * phase * cycles) * window
+            sin(twoPiC * phase) * window - dcMean * 6.0 * phase * window
         }
         PdCurve.DOUBLE_SINE -> {
             val knee = (0.5 - dIndex * 0.42).coerceIn(0.06, 0.5)
@@ -193,6 +197,25 @@ object PdGrainDrumSynth {
         val expectedOverlap = (grainDensityHz * grainSizeSec).coerceIn(1.0, MAX_GRAINS.toDouble())
         val grainPoolNorm = 1.0 / sqrt(expectedOverlap * 0.5)
         val grainBpf = if (grainMix > 0.0) ResonantSvf(grainCenterHz, grainQ, renderRate) else null
+        val isHatVoice = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL
+        val hatPdHpf = if (isHatVoice) {
+            val hpfHz = if (patch.voice == DrumVoice.CYMBAL) 2400.0 else 3200.0
+            ResonantSvf(hpfHz, 0.85, renderRate)
+        } else null
+        val isOpenHat = patch.voice == DrumVoice.OPEN_HAT
+        var openHatFastEnv = 1.0
+        val openHatFastStep = exp(-dt / 0.026)
+        val isSnare = patch.voice == DrumVoice.SNARE
+        var snareBodyEnv = 1.0
+        val snareBodyStep = exp(-dt / (decaySec * 0.45).coerceIn(0.025, 0.068))
+        val isCowbell = patch.voice == DrumVoice.COWBELL
+        val effDualMix = if (isCowbell) maxOf(dualLineMix, 0.52) else dualLineMix
+        val effDualRatio = if (isCowbell) 1.4815 else dualDetuneRatio
+        val cowbellPdHpf = if (isCowbell) {
+            ResonantSvf((carrierHz * 0.78).coerceIn(320.0, 520.0), 0.75, renderRate)
+        } else null
+        val tonalGrainRatio = if (patch.voice == DrumVoice.PERC) 0.58 else 0.35
+        val noiseGrainRatio = 1.0 - tonalGrainRatio
 
         val resonantSvf = ResonantSvf(cutoff, patch.resonance.bounded(1.1f, 0.5f, 8.0f).toDouble(), renderRate)
         val postChain = PostChainProcessor(
@@ -236,8 +259,8 @@ object PdGrainDrumSynth {
 
             masterPhase += phaseInc
             if (masterPhase >= 1.0) masterPhase -= floor(masterPhase)
-            if (dualLineMix > 0.0) {
-                dualPhase += phaseInc * dualDetuneRatio
+            if (effDualMix > 0.0) {
+                dualPhase += phaseInc * effDualRatio
                 if (dualPhase >= 1.0) dualPhase -= floor(dualPhase)
             }
 
@@ -245,12 +268,22 @@ object PdGrainDrumSynth {
             val dIndex = effPdAmount * pdEnv
             val maxHarm = (24000.0 / instHz).coerceIn(1.0, pdResHarm)
             val line1 = evalPdCurve(patch.pdCurve, masterPhase, dIndex, maxHarm)
-            val pdBody = if (dualLineMix > 0.0) {
+            val pdBody = if (effDualMix > 0.0) {
                 val line2 = evalPdCurve(patch.pdCurve, dualPhase, (dIndex * 0.88).coerceIn(0.0, 1.0), maxHarm)
                 val ringCross = line1 * line2
-                line1 * (1.0 - dualLineMix * 0.45) + (line2 * 0.65 + ringCross * 0.35) * dualLineMix
+                line1 * (1.0 - effDualMix * 0.45) + (line2 * 0.65 + ringCross * 0.35) * effDualMix
             } else line1
-            val pdOut = pdBody * carrierEnv
+            val pdEnvEff = when {
+                isOpenHat -> openHatFastEnv * 0.28 + carrierEnv * 0.72
+                isSnare -> snareBodyEnv
+                else -> carrierEnv
+            }
+            val pdRaw = pdBody * pdEnvEff
+            val pdOut = when {
+                hatPdHpf != null -> hatPdHpf.processHighPass(pdRaw)
+                cowbellPdHpf != null -> cowbellPdHpf.processHighPass(pdRaw)
+                else -> pdRaw
+            }
 
             // 2. Micro-Grain Cloud (randomized phase + chirp scrubbing + parallel bypass for pitched jitter)
             val grainOut = if (grainMix > 0.0 && grainEnv > 0.002) {
@@ -294,8 +327,8 @@ object PdGrainDrumSynth {
                             val chirpFactor = if (grainScrubChirp > 0.0) 1.0 + grainScrubChirp * (1.0 - 2.0 * u) * 0.65 else 1.0
                             grainPhase[g] += (grainPitch[g] * chirpFactor) / renderRate
                             if (grainPhase[g] >= 1.0) grainPhase[g] -= floor(grainPhase[g])
-                            val noiseGrain = random.nextSignedDouble() * 0.65 +
-                                SynthAudioCommon.fastSinNorm(grainPhase[g]) * 0.35 * grainPol[g]
+                            val noiseGrain = random.nextSignedDouble() * noiseGrainRatio +
+                                SynthAudioCommon.fastSinNorm(grainPhase[g]) * tonalGrainRatio * grainPol[g]
                             gSum += noiseGrain * win
                             grainAge[g] += dt
                         }
@@ -317,12 +350,19 @@ object PdGrainDrumSynth {
                 }
                 val normG = gSum * grainPoolNorm
                 val bpfG = grainBpf?.processBandPass(normG) ?: normG
-                val pitchedBypassBlend = if (grainJitterHz > 0.0) grainParallelBypass else 0.0
+                // For hat voices, keep parallel bypass inside the high-passed path so low-end grain noise doesn't leak
+                val pitchedBypassBlend = if (grainJitterHz > 0.0) (if (isHatVoice) grainParallelBypass * 0.35 else grainParallelBypass) else 0.0
                 val blendedGrain = bpfG * (1.0 - pitchedBypassBlend * 0.6) + normG * pitchedBypassBlend
-                blendedGrain * burstEnv * 1.15
+                val grainEnvEff = if (isOpenHat) (openHatFastEnv * 0.25 + burstEnv * 0.75) else burstEnv
+                val snareCoupling = if (isSnare) (1.0 + 0.22 * line1 * snareBodyEnv) else 1.0
+                blendedGrain * grainEnvEff * snareCoupling * 1.15
             } else 0.0
 
-            val mixed = pdOut * (1.0 - grainMix * 0.5) + grainOut * grainMix
+            val snareSnap = if (isSnare && t < 0.0024) {
+                val snapEnv = 1.0 - t / 0.0024
+                sin(TWO_PI * 2100.0 * t) * snapEnv * snapEnv * 0.26
+            } else 0.0
+            val mixed = pdOut * (1.0 - grainMix * 0.5) + grainOut * grainMix + snareSnap
             val filterOutput = resonantSvf.process(mixed)
 
             if (postChain.step(i, filterOutput)) {
@@ -338,6 +378,8 @@ object PdGrainDrumSynth {
             carrierEnv *= carrierStep
             pdEnv *= pdStep
             grainEnv *= grainStep
+            if (isOpenHat) openHatFastEnv *= openHatFastStep
+            if (isSnare) snareBodyEnv *= snareBodyStep
         }
 
         pcm[0] = 0
@@ -360,30 +402,32 @@ object PdGrainDrumSynth {
         val scaleNotes = Sub808Synth.padNotes(rootNote, scale)
         val pads = ArrayList<KitPad>(16)
 
-        val vintage = VintageMode.CLEAN_16BIT
+        val vintage = if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
         val driveChar = when (targetGenre) {
             PdGrainGenre.RAGE_SYNC, PdGrainGenre.INDUSTRIAL_FORMANT -> DriveCharacter.WAVEFOLD
-            PdGrainGenre.WAREHOUSE_TECHNO, PdGrainGenre.ACID_PHASE -> DriveCharacter.TUBE_ASYMMETRIC
+            PdGrainGenre.WAREHOUSE_TECHNO, PdGrainGenre.ACID_PHASE, PdGrainGenre.JUNGLE_GRAIN_BREAK -> DriveCharacter.TUBE_ASYMMETRIC
             else -> DriveCharacter.TAPE_WARMTH
         }
         val genreGrainBoost = when (targetGenre) {
-            PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY -> 1.35f
+            PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.TAPE_GRAIN_CLOUD, PdGrainGenre.JUNGLE_GRAIN_BREAK -> 1.35f
             PdGrainGenre.ACID_PHASE, PdGrainGenre.CASIO_CZ_CLASSIC -> 0.65f
             else -> 1.0f
         }
         val primaryCurve = when (targetGenre) {
             PdGrainGenre.INDUSTRIAL_FORMANT -> PdCurve.FORMANT_PULSE
-            PdGrainGenre.RAGE_SYNC -> PdCurve.HARD_SYNC_SWEEP
-            PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY -> PdCurve.DOUBLE_SINE
+            PdGrainGenre.RAGE_SYNC, PdGrainGenre.JUNGLE_GRAIN_BREAK -> PdCurve.HARD_SYNC_SWEEP
+            PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.TAPE_GRAIN_CLOUD -> PdCurve.DOUBLE_SINE
             else -> PdCurve.RESONANT_SAW
         }
 
         fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFF).toInt()
 
-        // Pad 01: Genre-Calibrated PD Kick
+        // Pad 01: Genre-Calibrated Key-Locked PD Kick
+        val subKickMidi = MusicalScale.subKickMidiNote(rootNote)
+        val subKickBaseHz = Sub808Synth.noteToHz(subKickMidi).toFloat()
         val kick1 = PdGrainDrumPatch(
             voice = DrumVoice.KICK,
-            carrierHz = if (targetGenre == PdGrainGenre.WAREHOUSE_TECHNO) random.nextDouble(44.0, 52.0).toFloat() else random.nextDouble(46.0, 58.0).toFloat(),
+            carrierHz = (subKickBaseHz * random.nextDouble(0.985, 1.015).toFloat()).coerceIn(38f, 68f),
             decayMs = if (targetGenre == PdGrainGenre.WAREHOUSE_TECHNO) random.nextDouble(230.0, 360.0).toFloat() else random.nextDouble(160.0, 280.0).toFloat(),
             pdCurve = primaryCurve,
             pdAmount = random.nextDouble(0.55, 0.88).toFloat(),
@@ -394,6 +438,8 @@ object PdGrainDrumSynth {
             grainMix = (0.12f * genreGrainBoost).coerceIn(0f, 0.45f),
             grainDecayMs = 18f,
             grainCenterHz = 2400f,
+            dualLineMix = if (targetGenre in setOf(PdGrainGenre.CASIO_CZ_CLASSIC, PdGrainGenre.ACID_PHASE, PdGrainGenre.WAREHOUSE_TECHNO)) 0.42f else 0.18f,
+            dualLineDetuneCents = random.nextDouble(10.0, 20.0).toFloat(),
             toneHz = 3800f,
             resonance = if (targetGenre == PdGrainGenre.ACID_PHASE) 2.6f else 1.2f,
             drive = random.nextDouble(0.24, 0.52).toFloat(),
@@ -402,12 +448,13 @@ object PdGrainDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(0, "PD Formant Kk", if (0 in activePadIndices) render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = kick1))
+        pads.add(KitPad(0, "PDKick ${Sub808Synth.noteName(subKickMidi)}", if (0 in activePadIndices) render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = kick1))
 
-        // Pad 02: Hard-Sync Phase Kick
+        // Pad 02: Hard-Sync Phase Kick (5th or Octave Punch)
+        val kick2Hz = (subKickBaseHz * if (targetGenre in setOf(PdGrainGenre.RAGE_SYNC, PdGrainGenre.JUNGLE_GRAIN_BREAK)) 1.33f else 1.18f).coerceIn(48f, 82f)
         val kick2 = PdGrainDrumPatch(
             voice = DrumVoice.KICK,
-            carrierHz = random.nextDouble(52.0, 68.0).toFloat(),
+            carrierHz = kick2Hz,
             decayMs = random.nextDouble(130.0, 220.0).toFloat(),
             pdCurve = PdCurve.HARD_SYNC_SWEEP,
             pdAmount = random.nextDouble(0.65, 0.95).toFloat(),
@@ -428,23 +475,59 @@ object PdGrainDrumSynth {
         // Pad 03: Phase-Distortion + Micro-Grain Snare
         val snare = PdGrainDrumPatch(
             voice = DrumVoice.SNARE,
-            carrierHz = random.nextDouble(175.0, 245.0).toFloat(),
-            decayMs = random.nextDouble(115.0, 195.0).toFloat(),
-            pdCurve = if (targetGenre == PdGrainGenre.INDUSTRIAL_FORMANT) PdCurve.FORMANT_PULSE else PdCurve.DOUBLE_SINE,
+            carrierHz = when (targetGenre) {
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> random.nextDouble(162.0, 205.0).toFloat()
+                PdGrainGenre.JUNGLE_GRAIN_BREAK -> random.nextDouble(195.0, 238.0).toFloat()
+                else -> random.nextDouble(175.0, 240.0).toFloat()
+            },
+            decayMs = when (targetGenre) {
+                PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.JUNGLE_GRAIN_BREAK -> random.nextDouble(105.0, 165.0).toFloat()
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> random.nextDouble(140.0, 220.0).toFloat()
+                else -> random.nextDouble(115.0, 195.0).toFloat()
+            },
+            pdCurve = when (targetGenre) {
+                PdGrainGenre.INDUSTRIAL_FORMANT -> PdCurve.FORMANT_PULSE
+                PdGrainGenre.RAGE_SYNC -> PdCurve.HARD_SYNC_SWEEP
+                else -> PdCurve.DOUBLE_SINE
+            },
             pdAmount = random.nextDouble(0.60, 0.90).toFloat(),
-            pdDecayMs = random.nextDouble(40.0, 85.0).toFloat(),
-            pdResonanceHarm = if (targetGenre == PdGrainGenre.RAGE_SYNC) 6.4f else 4.2f,
-            pitchSweepSemi = 11f,
+            pdDecayMs = if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) 55f else random.nextDouble(38.0, 80.0).toFloat(),
+            pdResonanceHarm = if (targetGenre in setOf(PdGrainGenre.RAGE_SYNC, PdGrainGenre.INDUSTRIAL_FORMANT)) 6.4f else 4.2f,
+            pitchSweepSemi = if (targetGenre == PdGrainGenre.JUNGLE_GRAIN_BREAK) 13f else 11f,
             pitchDecayMs = 14f,
-            grainMix = (random.nextDouble(0.45, 0.68).toFloat() * genreGrainBoost).coerceIn(0.25f, 0.90f),
-            grainDecayMs = random.nextDouble(105.0, 175.0).toFloat(),
-            grainSizeMs = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 8f else 15f,
-            grainDensityHz = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 420f else 280f,
-            grainCenterHz = if (targetGenre == PdGrainGenre.INDUSTRIAL_FORMANT) 2400f else 3400f,
-            grainQ = 1.6f,
-            toneHz = 11500f,
-            drive = 0.28f,
+            grainMix = (random.nextDouble(0.45, 0.68).toFloat() * genreGrainBoost).coerceIn(0.28f, 0.90f),
+            grainDecayMs = when (targetGenre) {
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> random.nextDouble(130.0, 205.0).toFloat()
+                else -> random.nextDouble(105.0, 175.0).toFloat()
+            },
+            grainSizeMs = when (targetGenre) {
+                PdGrainGenre.IDM_MICRO_GRAIN -> 7f
+                PdGrainGenre.JUNGLE_GRAIN_BREAK -> 11f
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> 19f
+                else -> 15f
+            },
+            grainDensityHz = when (targetGenre) {
+                PdGrainGenre.IDM_MICRO_GRAIN -> 440f
+                PdGrainGenre.JUNGLE_GRAIN_BREAK -> 380f
+                else -> 280f
+            },
+            grainCenterHz = when (targetGenre) {
+                PdGrainGenre.INDUSTRIAL_FORMANT -> 2400f
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> 2650f
+                PdGrainGenre.JUNGLE_GRAIN_BREAK -> 3850f
+                else -> 3400f
+            },
+            grainQ = if (targetGenre == PdGrainGenre.ACID_PHASE) 2.2f else 1.55f,
+            grainSkew = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.JUNGLE_GRAIN_BREAK)) 0.18f else 0.32f,
+            grainJitterHz = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY)) 420f else 120f,
+            grainParallelBypass = 0.20f,
+            dualLineMix = 0.35f,
+            dualLineDetuneCents = 18f,
+            grainScrubChirp = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY)) 0.42f else 0.14f,
+            toneHz = if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) 8400f else 11800f,
+            drive = if (targetGenre in setOf(PdGrainGenre.RAGE_SYNC, PdGrainGenre.INDUSTRIAL_FORMANT)) 0.38f else 0.28f,
             driveCharacter = driveChar,
+            transientPunch = if (targetGenre == PdGrainGenre.JUNGLE_GRAIN_BREAK) 0.42f else 0.28f,
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
@@ -463,6 +546,7 @@ object PdGrainDrumSynth {
             grainDensityHz = 360f,
             grainCenterHz = 2100f,
             grainQ = 1.8f,
+            grainScrubChirp = if (targetGenre == PdGrainGenre.GLITCH_FOLEY) 0.45f else 0.22f,
             toneHz = 10500f,
             drive = 0.22f,
             vintageMode = vintage,
@@ -471,30 +555,58 @@ object PdGrainDrumSynth {
         pads.add(KitPad(3, "Foley Grn Clap", if (3 in activePadIndices) render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = clap))
 
         // Pad 05: Micro-Grain Closed Hat (Mute Group 1)
+        val hatClosedDecayMs = when (targetGenre) {
+            PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.JUNGLE_GRAIN_BREAK -> random.nextDouble(18.0, 38.0).toFloat()
+            PdGrainGenre.TAPE_GRAIN_CLOUD -> random.nextDouble(32.0, 62.0).toFloat()
+            else -> random.nextDouble(24.0, 48.0).toFloat()
+        }
         val hatClosed = PdGrainDrumPatch(
             voice = DrumVoice.CLOSED_HAT,
-            carrierHz = 480f,
-            decayMs = random.nextDouble(24.0, 48.0).toFloat(),
-            pdCurve = PdCurve.HARD_SYNC_SWEEP,
+            carrierHz = when (targetGenre) {
+                PdGrainGenre.CASIO_CZ_CLASSIC -> random.nextDouble(520.0, 680.0).toFloat()
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> random.nextDouble(360.0, 460.0).toFloat()
+                else -> random.nextDouble(440.0, 580.0).toFloat()
+            },
+            decayMs = hatClosedDecayMs,
+            pdCurve = if (targetGenre == PdGrainGenre.CASIO_CZ_CLASSIC) PdCurve.RESONANT_SAW else PdCurve.HARD_SYNC_SWEEP,
             pdAmount = 0.85f,
-            pdResonanceHarm = 8.5f,
-            grainMix = 0.72f,
-            grainDecayMs = random.nextDouble(24.0, 46.0).toFloat(),
-            grainSizeMs = 7f,
-            grainDensityHz = 480f,
-            grainCenterHz = if (targetGenre == PdGrainGenre.WAREHOUSE_TECHNO) 7400f else 9200f,
-            grainQ = 2.4f,
-            toneHz = 16000f,
+            pdDecayMs = (hatClosedDecayMs * 0.90f).coerceIn(14f, 45f),
+            pdResonanceHarm = if (targetGenre == PdGrainGenre.RAGE_SYNC) 10.5f else 8.5f,
+            grainMix = (0.72f * genreGrainBoost).coerceIn(0.45f, 0.92f),
+            grainDecayMs = (hatClosedDecayMs * 0.95f).coerceIn(18f, 58f),
+            grainSizeMs = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 5.5f else if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) 12f else 7f,
+            grainDensityHz = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 620f else 480f,
+            grainCenterHz = when (targetGenre) {
+                PdGrainGenre.WAREHOUSE_TECHNO -> 7400f
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> 6400f
+                else -> 9200f
+            },
+            grainQ = if (targetGenre == PdGrainGenre.ACID_PHASE) 3.4f else 2.4f,
+            grainSkew = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.JUNGLE_GRAIN_BREAK)) 0.14f else 0.24f,
+            grainJitterHz = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY)) 650f else 180f,
+            grainParallelBypass = 0.08f,
+            grainScrubChirp = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.RAGE_SYNC)) 0.28f else 0.12f,
+            toneHz = if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) 11500f else 16000f,
             drive = 0.14f,
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
         pads.add(KitPad(4, "Grain Cl Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, pdGrainPatch = hatClosed))
 
-        // Pad 06: Micro-Grain Pedal Hat (Mute Group 1)
+        // Pad 06: Micro-Grain Pedal Hat (Mute Group 1 — heel-to-toe foot chick)
+        val hatPedalDecayMs = random.nextDouble(58.0, 105.0).toFloat()
         val hatPedal = hatClosed.copy(
-            decayMs = random.nextDouble(65.0, 115.0).toFloat(),
-            grainDecayMs = random.nextDouble(60.0, 110.0).toFloat(),
+            decayMs = hatPedalDecayMs,
+            pdDecayMs = (hatPedalDecayMs * 0.65f).coerceIn(32f, 72f),
+            pdAmount = (hatClosed.pdAmount * 0.85f).coerceIn(0.4f, 0.9f),
+            pitchSweepSemi = -6f,
+            pitchDecayMs = 24f,
+            grainDecayMs = (hatPedalDecayMs * 0.92f).coerceIn(52f, 100f),
+            grainCenterHz = (hatClosed.grainCenterHz * 0.84f).coerceIn(4600f, 10500f),
+            grainSkew = 0.35f,
+            grainSweepSemi = -5f,
+            attackMs = random.nextDouble(2.0, 4.5).toFloat(),
+            toneHz = (hatClosed.toneHz * 0.78f).coerceIn(6500f, 12500f),
             seed = nextSeed()
         ).validated()
         pads.add(KitPad(5, "Grain Pd Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, pdGrainPatch = hatPedal))
@@ -503,7 +615,14 @@ object PdGrainDrumSynth {
         val hatOpen = hatClosed.copy(
             voice = DrumVoice.OPEN_HAT,
             decayMs = random.nextDouble(210.0, 380.0).toFloat(),
+            pdDecayMs = random.nextDouble(120.0, 220.0).toFloat(),
             grainDecayMs = random.nextDouble(200.0, 360.0).toFloat(),
+            grainSizeMs = (hatClosed.grainSizeMs * 1.45f).coerceIn(6f, 28f),
+            grainSkew = 0.38f,
+            grainSweepSemi = 3f,
+            grainJitterHz = (hatClosed.grainJitterHz * 1.35f).coerceAtLeast(220f),
+            dualLineMix = 0.28f,
+            dualLineDetuneCents = 24f,
             seed = nextSeed()
         ).validated()
         pads.add(KitPad(6, "Grain Op Hat", if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, pdGrainPatch = hatOpen))
@@ -513,12 +632,13 @@ object PdGrainDrumSynth {
             voice = DrumVoice.RIMSHOT,
             carrierHz = random.nextDouble(390.0, 620.0).toFloat(),
             decayMs = random.nextDouble(40.0, 85.0).toFloat(),
-            pdCurve = PdCurve.FORMANT_PULSE,
+            pdCurve = if (targetGenre == PdGrainGenre.RAGE_SYNC) PdCurve.HARD_SYNC_SWEEP else PdCurve.FORMANT_PULSE,
             pdAmount = 0.78f,
             pdDecayMs = 18f,
-            grainMix = 0.22f,
+            grainMix = (0.22f * genreGrainBoost).coerceIn(0.10f, 0.55f),
             grainDecayMs = 25f,
             grainCenterHz = 4600f,
+            grainScrubChirp = if (targetGenre in setOf(PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.IDM_MICRO_GRAIN)) 0.45f else 0.15f,
             toneHz = 11500f,
             drive = 0.20f,
             vintageMode = vintage,
@@ -526,18 +646,21 @@ object PdGrainDrumSynth {
         ).validated()
         pads.add(KitPad(7, "CZ Rim Click", if (7 in activePadIndices) render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = rim))
 
-        // Pad 09: PD Resonant Low Tom
+        // Pad 09: PD Resonant Low Tom (Scale-Root Tuned)
+        val tomLowHz = Sub808Synth.noteToHz(scale.octaveNote(subKickMidi, 1)).toFloat().coerceIn(72f, 130f)
         val tomLow = PdGrainDrumPatch(
             voice = DrumVoice.TOM,
-            carrierHz = random.nextDouble(78.0, 115.0).toFloat(),
+            carrierHz = tomLowHz,
             decayMs = random.nextDouble(170.0, 290.0).toFloat(),
             pdCurve = if (targetGenre == PdGrainGenre.ACID_PHASE) PdCurve.RESONANT_SAW else primaryCurve,
             pdAmount = 0.62f,
             pdDecayMs = 55f,
-            pdResonanceHarm = 3.6f,
-            pitchSweepSemi = 12f,
+            pdResonanceHarm = if (targetGenre == PdGrainGenre.ACID_PHASE) 5.0f else 3.6f,
+            pitchSweepSemi = if (targetGenre == PdGrainGenre.CASIO_CZ_CLASSIC) 16f else 12f,
             pitchDecayMs = 28f,
-            grainMix = 0.10f,
+            grainMix = (0.10f * genreGrainBoost).coerceIn(0.04f, 0.35f),
+            dualLineMix = 0.38f,
+            dualLineDetuneCents = 14f,
             toneHz = 4600f,
             resonance = if (targetGenre == PdGrainGenre.ACID_PHASE) 2.5f else 1.2f,
             drive = 0.18f,
@@ -546,9 +669,10 @@ object PdGrainDrumSynth {
         ).validated()
         pads.add(KitPad(8, "PD Low Tom", if (8 in activePadIndices) render(tomLow, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = tomLow))
 
-        // Pad 10: PD Resonant High Tom
+        // Pad 10: PD Resonant High Tom (Scale-5th Tuned)
+        val tomHighHz = Sub808Synth.noteToHz(scale.fifthNote(scale.octaveNote(subKickMidi, 1))).toFloat().coerceIn(108f, 240f)
         val tomHigh = tomLow.copy(
-            carrierHz = (tomLow.carrierHz * 1.55f).coerceIn(110f, 250f),
+            carrierHz = tomHighHz,
             decayMs = (tomLow.decayMs * 0.78f).coerceIn(85f, 230f),
             seed = nextSeed()
         ).validated()
@@ -557,21 +681,47 @@ object PdGrainDrumSynth {
         // Pad 11: IDM Micro-Grain Perc Burst
         val grainPerc = PdGrainDrumPatch(
             voice = DrumVoice.PERC,
-            carrierHz = random.nextDouble(320.0, 560.0).toFloat(),
+            carrierHz = when (targetGenre) {
+                PdGrainGenre.ACID_PHASE -> random.nextDouble(280.0, 440.0).toFloat()
+                PdGrainGenre.IDM_MICRO_GRAIN -> random.nextDouble(380.0, 660.0).toFloat()
+                else -> random.nextDouble(320.0, 560.0).toFloat()
+            },
             decayMs = random.nextDouble(110.0, 220.0).toFloat(),
-            pdCurve = PdCurve.DOUBLE_SINE,
-            pdAmount = 0.70f,
-            grainMix = (0.76f * genreGrainBoost).coerceIn(0.40f, 0.95f),
+            pdCurve = when (targetGenre) {
+                PdGrainGenre.ACID_PHASE -> PdCurve.RESONANT_SAW
+                PdGrainGenre.RAGE_SYNC -> PdCurve.HARD_SYNC_SWEEP
+                else -> PdCurve.DOUBLE_SINE
+            },
+            pdAmount = 0.72f,
+            pdDecayMs = if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) 85f else 52f,
+            pdResonanceHarm = if (targetGenre == PdGrainGenre.ACID_PHASE) 6.2f else 4.0f,
+            pitchSweepSemi = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.RAGE_SYNC)) 14f else 6f,
+            pitchDecayMs = 18f,
+            grainMix = (0.76f * genreGrainBoost).coerceIn(0.42f, 0.95f),
             grainDecayMs = random.nextDouble(110.0, 210.0).toFloat(),
-            grainSizeMs = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 9f else 18f,
-            grainDensityHz = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 380f else 220f,
+            grainSizeMs = when (targetGenre) {
+                PdGrainGenre.IDM_MICRO_GRAIN -> 8.5f
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> 26f
+                else -> 16f
+            },
+            grainDensityHz = when (targetGenre) {
+                PdGrainGenre.IDM_MICRO_GRAIN -> 410f
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> 160f
+                else -> 240f
+            },
             grainCenterHz = random.nextDouble(2400.0, 5800.0).toFloat(),
-            grainQ = 3.8f,
-            grainSkew = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 0.12f else 0.45f,
+            grainQ = if (targetGenre == PdGrainGenre.ACID_PHASE) 4.4f else 3.6f,
+            grainSkew = if (targetGenre == PdGrainGenre.IDM_MICRO_GRAIN) 0.12f else 0.38f,
             grainSweepSemi = if (targetGenre in setOf(PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.RAGE_SYNC)) 16f else -8f,
-            grainJitterHz = if (targetGenre in setOf(PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.IDM_MICRO_GRAIN)) 950f else 220f,
-            toneHz = 12000f,
+            grainJitterHz = if (targetGenre in setOf(PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.IDM_MICRO_GRAIN)) 980f else 280f,
+            grainParallelBypass = 0.32f,
+            grainScrubChirp = if (targetGenre in setOf(PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.IDM_MICRO_GRAIN)) 0.62f else 0.30f,
+            dualLineMix = 0.25f,
+            dualLineDetuneCents = 16f,
+            toneHz = if (targetGenre == PdGrainGenre.TAPE_GRAIN_CLOUD) 8800f else 12500f,
+            resonance = if (targetGenre == PdGrainGenre.ACID_PHASE) 2.4f else 1.2f,
             drive = 0.24f,
+            driveCharacter = driveChar,
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
@@ -590,6 +740,8 @@ object PdGrainDrumSynth {
             grainDecayMs = 180f,
             grainCenterHz = 5200f,
             grainQ = 4.2f,
+            grainFreeze = targetGenre in setOf(PdGrainGenre.GLITCH_FOLEY, PdGrainGenre.IDM_MICRO_GRAIN),
+            grainScrubChirp = 0.42f,
             toneHz = 13500f,
             drive = 0.30f,
             driveCharacter = driveChar,
@@ -610,6 +762,8 @@ object PdGrainDrumSynth {
             grainMix = 0.14f,
             grainDecayMs = 90f,
             grainCenterHz = 4200f,
+            dualLineMix = 0.56f,
+            dualLineDetuneCents = 19f,
             toneHz = if (targetGenre == PdGrainGenre.ACID_PHASE) 3200f else 8500f,
             resonance = if (targetGenre == PdGrainGenre.ACID_PHASE) 3.4f else 1.5f,
             drive = 0.24f,
@@ -624,14 +778,40 @@ object PdGrainDrumSynth {
             else -> "CZ"
         }
 
-        // Scale indices: Octave Root (7), Octave 3rd (9), Octave 5th (11), 2-Octave Root (14)
-        listOf(7, 9, 11, 14).forEachIndexed { idx, scaleIdx ->
+        // Scale-quantized melodic stabs (Root, 3rd/Color, 5th, Octave) with per-pad articulation
+        val stabMidiNotes = scale.stabNotes(rootNote, baseOctaveShift = 12)
+        stabMidiNotes.forEachIndexed { idx, note ->
             checkCancelled()
-            val note = scaleNotes.getOrElse(scaleIdx) {
-                (rootNote + 12 + idx * 3).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-            }
             val hz = Sub808Synth.noteToHz(note).toFloat()
-            val pNote = baseMelodicPd.copy(carrierHz = hz, seed = nextSeed()).validated()
+            val pNote = when (idx) {
+                0 -> baseMelodicPd.copy(
+                    carrierHz = hz,
+                    decayMs = (baseMelodicPd.decayMs * 1.05f).coerceIn(160f, 700f),
+                    seed = nextSeed()
+                )
+                1 -> baseMelodicPd.copy(
+                    carrierHz = hz,
+                    decayMs = (baseMelodicPd.decayMs * 0.76f).coerceIn(110f, 520f),
+                    pdDecayMs = (baseMelodicPd.pdDecayMs * 0.75f).coerceIn(40f, 250f),
+                    pdResonanceHarm = (baseMelodicPd.pdResonanceHarm * 1.25f).coerceIn(1.5f, 12f),
+                    seed = nextSeed()
+                )
+                2 -> baseMelodicPd.copy(
+                    carrierHz = hz,
+                    dualLineMix = (baseMelodicPd.dualLineMix + 0.16f).coerceIn(0f, 1f),
+                    dualLineDetuneCents = (baseMelodicPd.dualLineDetuneCents + 6f).coerceIn(-50f, 50f),
+                    grainMix = (baseMelodicPd.grainMix + 0.12f).coerceIn(0f, 0.85f),
+                    seed = nextSeed()
+                )
+                else -> baseMelodicPd.copy(
+                    carrierHz = hz,
+                    decayMs = (baseMelodicPd.decayMs * 1.22f).coerceIn(180f, 800f),
+                    pdCurve = if (baseMelodicPd.pdCurve == PdCurve.RESONANT_SAW) PdCurve.DOUBLE_SINE else PdCurve.RESONANT_SAW,
+                    grainMix = (baseMelodicPd.grainMix + 0.18f).coerceIn(0f, 0.85f),
+                    grainParallelBypass = 0.45f,
+                    seed = nextSeed()
+                )
+            }.validated()
             val label = "$melodicPrefix ${Sub808Synth.noteName(note)}"
             pads.add(KitPad(12 + idx, label, if (12 + idx in activePadIndices) render(pNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, pdGrainPatch = pNote))
         }

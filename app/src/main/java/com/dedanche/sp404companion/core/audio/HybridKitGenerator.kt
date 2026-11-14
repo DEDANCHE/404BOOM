@@ -8,12 +8,14 @@ enum class HybridKitGenre(
     val tagline: String = ""
 ) {
     ANY("Any Hybrid Fusion (Wildcard)", "Any Hybrid", "Surprise cross-engine 6-synth fusion bank"),
-    BOOMBAP_90S_HYBRID("90s Dusty: VA + MDL + 808 + CZ", "90s Hybrid", "12-bit VA punch, brush claps, sub 808 & CZ stabs"),
+    ACID_TECHNO_HYBRID("Acid Rave: 303 + 909 + PD + FM + SID", "Acid Hybrid", "303 squelch sub, 909 kick, acid PD snare, FM clang & SID hats"),
     AMAPIANO_AFRO_HYBRID("Afro/Log: MDL + 808 + FM", "Afro Hybrid", "Log-drum 808, talking drum, shakers & FM glass bells"),
+    BOOMBAP_90S_HYBRID("90s Dusty: VA + MDL + 808 + CZ", "90s Hybrid", "12-bit VA punch, brush claps, sub 808 & CZ stabs"),
     DNB_JUNGLE_HYBRID("DnB/Jungle: 808 + FM + VA + GRN", "DnB Hybrid", "Reese 808, break snares, liquid FM toms & grain rides"),
     DUB_SOUNDSYSTEM_HYBRID("Dub Yard: 808 + MDL + VA + FM", "Dub Hybrid", "Heavy dub sub, rimshot, nyabinghi congas & dub chord"),
     HYPER_GLITCH_HYBRID("Hyper/Glitch: CHP + GRN + FM + 808", "Glitch Hyb", "Wavefold 808, laser PD kicks, 7-bit hats & IDM grains"),
     INDUSTRIAL_HYBRID("Industrial: GRN + FM + VA", "Ind Hybrid", "Formant PD kicks, metallic FM clangs & grain hats"),
+    PHONK_MEMPHIS_HYBRID("Phonk Memphis: 808 + VA + FM + CHP", "Phonk Hyb", "Phonk 808, VA kick, FM cowbell, chip perc & grain clap"),
     TRAP_DRILL_HYBRID("Trap/Drill: 808 + VA + FM + CHP", "Trap Hybrid", "808 subs, VA hats, FM bells & 8-bit zaps"),
     UKG_2STEP_HYBRID("UKG 2-Step: 808 + VA + MDL + FM", "UKG Hybrid", "Organ-sub 808, skippy VA hats, modal rims & FM chords")
 }
@@ -41,11 +43,20 @@ object HybridKitGenerator {
         rootNote: Int = 36,
         scale: MusicalScale = MusicalScale.NATURAL_MINOR,
         random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val target = resolveGenre(genre, random)
 
         val (vaFlavor, subGenre, fmGenre, modalGenre, chipGenre, pdGenre) = when (target) {
+            HybridKitGenre.ACID_TECHNO_HYBRID -> HybridBlueprint(
+                KitFlavor.ACID_RAVE, Sub808Genre.ACID_303, FmDrumGenre.INDUSTRIAL_CLANG,
+                ModalDrumGenre.INDUSTRIAL_PIPE, ChipDrumGenre.SID_C64, PdGrainGenre.ACID_PHASE
+            )
+            HybridKitGenre.PHONK_MEMPHIS_HYBRID -> HybridBlueprint(
+                KitFlavor.PHONK_DRIFT, Sub808Genre.PHONK_DRIFT, FmDrumGenre.DIGITONE_CLUB,
+                ModalDrumGenre.NEO_SOUL_WOOD, ChipDrumGenre.CHIP_PHONK, PdGrainGenre.TAPE_GRAIN_CLOUD
+            )
             HybridKitGenre.TRAP_DRILL_HYBRID -> HybridBlueprint(
                 KitFlavor.TRAP_DRILL, Sub808Genre.TRAP_DRILL, FmDrumGenre.DIGITONE_CLUB,
                 ModalDrumGenre.NEO_SOUL_WOOD, ChipDrumGenre.CHIP_PHONK, PdGrainGenre.RAGE_SYNC
@@ -55,7 +66,7 @@ object HybridKitGenerator {
                 ModalDrumGenre.AMAPIANO_LOG, ChipDrumGenre.MEGA_DRIVE_PSG, PdGrainGenre.CASIO_CZ_CLASSIC
             )
             HybridKitGenre.AMAPIANO_AFRO_HYBRID -> HybridBlueprint(
-                KitFlavor.DUB_REGGAE, Sub808Genre.AMAPIANO_LOG, FmDrumGenre.AMBIENT_BELL,
+                KitFlavor.AMAPIANO_LOG, Sub808Genre.AMAPIANO_LOG, FmDrumGenre.AMBIENT_BELL,
                 ModalDrumGenre.AFRO_TALKING, ChipDrumGenre.GAMEBOY_DMG, PdGrainGenre.GLITCH_FOLEY
             )
             HybridKitGenre.INDUSTRIAL_HYBRID -> HybridBlueprint(
@@ -68,7 +79,7 @@ object HybridKitGenerator {
             )
             HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridBlueprint(
                 KitFlavor.BOOM_BAP, Sub808Genre.BOOM_BAP, FmDrumGenre.DX_80S_ELECTRO,
-                ModalDrumGenre.NEO_SOUL_WOOD, ChipDrumGenre.GAMEBOY_DMG, PdGrainGenre.CASIO_CZ_CLASSIC
+                ModalDrumGenre.NEO_SOUL_WOOD, ChipDrumGenre.GAMEBOY_DMG, PdGrainGenre.TAPE_GRAIN_CLOUD
             )
             HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> HybridBlueprint(
                 KitFlavor.DUB_REGGAE, Sub808Genre.DUB_REGGAE, FmDrumGenre.DUB_TECHNO_STAB,
@@ -76,48 +87,53 @@ object HybridKitGenerator {
             )
             HybridKitGenre.DNB_JUNGLE_HYBRID -> HybridBlueprint(
                 KitFlavor.DNB_JUNGLE, Sub808Genre.DNB_ROLLER, FmDrumGenre.LIQUID_DNB,
-                ModalDrumGenre.TABLA_INDIAN, ChipDrumGenre.FOOTWORK_8BIT, PdGrainGenre.IDM_MICRO_GRAIN
+                ModalDrumGenre.TABLA_INDIAN, ChipDrumGenre.FOOTWORK_8BIT, PdGrainGenre.JUNGLE_GRAIN_BREAK
             )
             HybridKitGenre.ANY -> error("Unreachable")
         }
 
         val usePdKick = target in setOf(HybridKitGenre.INDUSTRIAL_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID)
         val useFmSnare = target == HybridKitGenre.INDUSTRIAL_HYBRID
-        val useChipHat = target in setOf(HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID)
+        val usePdSnare = target == HybridKitGenre.ACID_TECHNO_HYBRID
+        val useChipHat = target in setOf(HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID)
         val usePdHat = target == HybridKitGenre.INDUSTRIAL_HYBRID
-        val useChipRim = target == HybridKitGenre.HYPER_GLITCH_HYBRID
-        val useChipPerc = target in setOf(HybridKitGenre.TRAP_DRILL_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID)
+        val useChipRim = target in setOf(HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID)
+        val useChipPerc = target in setOf(HybridKitGenre.TRAP_DRILL_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID)
 
         val vaNeeded = buildSet {
-            if (!usePdKick) add(2)
-            if (!useFmSnare) add(4)
-            if (!useChipHat && !usePdHat) add(5)
-            add(6)
-            add(7)
+            if (!usePdKick && 2 in activePadIndices) add(2)
+            if (!useFmSnare && !usePdSnare && 3 in activePadIndices) add(3)
+            if (!useChipHat && !usePdHat && 4 in activePadIndices) add(4)
+            if (5 in activePadIndices) add(5)
+            if (6 in activePadIndices) add(6)
         }
-        val subNeeded = setOf(0, 12)
+        val subNeeded = buildSet {
+            if (0 in activePadIndices) add(0)
+            if (1 in activePadIndices) add(12)
+        }
         val fmNeeded = buildSet {
-            if (useFmSnare) add(2)
-            add(11)
-            add(12)
+            if (useFmSnare && 3 in activePadIndices) add(2)
+            if (10 in activePadIndices) add(11)
+            if (12 in activePadIndices) add(12)
         }
         val modalNeeded = buildSet {
-            if (!useChipRim) add(7)
-            add(8)
-            add(9)
-            add(13)
+            if (!useChipRim && 7 in activePadIndices) add(7)
+            if (8 in activePadIndices) add(8)
+            if (9 in activePadIndices) add(9)
+            if (13 in activePadIndices) add(13)
         }
         val chipNeeded = buildSet {
-            if (useChipHat) add(4)
-            if (useChipRim) add(7)
-            if (useChipPerc) add(10)
-            add(14)
+            if (useChipHat && 4 in activePadIndices) add(4)
+            if (useChipRim && 7 in activePadIndices) add(7)
+            if (useChipPerc && 11 in activePadIndices) add(10)
+            if (14 in activePadIndices) add(14)
         }
         val pdNeeded = buildSet {
-            if (usePdKick) add(0)
-            if (usePdHat) add(4)
-            if (!useChipPerc) add(10)
-            add(15)
+            if (usePdKick && 2 in activePadIndices) add(0)
+            if (usePdSnare && 3 in activePadIndices) add(2)
+            if (usePdHat && 4 in activePadIndices) add(4)
+            if (!useChipPerc && 11 in activePadIndices) add(10)
+            if (15 in activePadIndices) add(15)
         }
 
         checkCancelled()
@@ -128,34 +144,33 @@ object HybridKitGenerator {
         val chipKit = ChipDrumSynth.generateRandomChipKit(chipGenre, rootNote, scale, random, chipNeeded, checkCancelled)
         val pdKit = PdGrainDrumSynth.generateRandomPdGrainKit(pdGenre, rootNote, scale, random, pdNeeded, checkCancelled)
 
-        val raw16 = listOf(
+        // Note: each sub-engine already normalizes active pads via matchHeadroom(-15 dBFS),
+        // and KitShaper.shapeKit applies the final kit-wide normalization pass.
+        return listOf(
             // 01-02: 808 Sub Root + Pitch Slide
             subKit[0].copy(padIndex = 0, name = "808:${subKit[0].name}"),
             subKit[12].copy(padIndex = 1, name = "808:${subKit[12].name}"),
-            // 03-04: Kick + Snare from VA or PD/Grain
-            if (target in setOf(HybridKitGenre.INDUSTRIAL_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID)) {
+            // 03-04: Kick + Snare from VA, FM, or PD/Grain
+            if (usePdKick) {
                 pdKit[0].copy(padIndex = 2, name = "PD:${pdKit[0].name}")
             } else {
                 vaKit[2].copy(padIndex = 2, name = "VA:${vaKit[2].name}")
             },
-            if (target == HybridKitGenre.INDUSTRIAL_HYBRID) {
-                fmKit[2].copy(padIndex = 3, name = "FM:${fmKit[2].name}")
-            } else {
-                vaKit[4].copy(padIndex = 3, name = "VA:${vaKit[4].name}")
+            when {
+                useFmSnare -> fmKit[2].copy(padIndex = 3, name = "FM:${fmKit[2].name}")
+                usePdSnare -> pdKit[2].copy(padIndex = 3, name = "PD:${pdKit[2].name}")
+                else -> vaKit[3].copy(padIndex = 3, name = "VA:${vaKit[3].name}")
             },
             // 05-07: Hats (Mute Group 1) from Chip, Grain, or VA
-            when (target) {
-                HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID ->
-                    chipKit[4].copy(padIndex = 4, muteGroup = 1, name = "CHP:${chipKit[4].name}")
-                HybridKitGenre.INDUSTRIAL_HYBRID ->
-                    pdKit[4].copy(padIndex = 4, muteGroup = 1, name = "GRN:${pdKit[4].name}")
-                else ->
-                    vaKit[5].copy(padIndex = 4, muteGroup = 1, name = "VA:${vaKit[5].name}")
+            when {
+                useChipHat -> chipKit[4].copy(padIndex = 4, muteGroup = 1, name = "CHP:${chipKit[4].name}")
+                usePdHat -> pdKit[4].copy(padIndex = 4, muteGroup = 1, name = "GRN:${pdKit[4].name}")
+                else -> vaKit[4].copy(padIndex = 4, muteGroup = 1, name = "VA:${vaKit[4].name}")
             },
-            vaKit[6].copy(padIndex = 5, muteGroup = 1, name = "VA:${vaKit[6].name}"),
-            vaKit[7].copy(padIndex = 6, muteGroup = 1, name = "VA:${vaKit[7].name}"),
+            vaKit[5].copy(padIndex = 5, muteGroup = 1, name = "VA:${vaKit[5].name}"),
+            vaKit[6].copy(padIndex = 6, muteGroup = 1, name = "VA:${vaKit[6].name}"),
             // 08: Rimshot from Modal or Chip
-            if (target == HybridKitGenre.HYPER_GLITCH_HYBRID) {
+            if (useChipRim) {
                 chipKit[7].copy(padIndex = 7, name = "CHP:${chipKit[7].name}")
             } else {
                 modalKit[7].copy(padIndex = 7, name = "MDL:${modalKit[7].name}")
@@ -165,7 +180,7 @@ object HybridKitGenerator {
             modalKit[9].copy(padIndex = 9, name = "MDL:${modalKit[9].name}"),
             // 11-12: Signature Perc / Clang / Cowbell from FM & Chip/PD
             fmKit[11].copy(padIndex = 10, name = "FM:${fmKit[11].name}"),
-            if (target in setOf(HybridKitGenre.TRAP_DRILL_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID)) {
+            if (useChipPerc) {
                 chipKit[10].copy(padIndex = 11, name = "CHP:${chipKit[10].name}")
             } else {
                 pdKit[10].copy(padIndex = 11, name = "GRN:${pdKit[10].name}")
@@ -176,10 +191,6 @@ object HybridKitGenerator {
             chipKit[14].copy(padIndex = 14, name = "CHP:${chipKit[14].name}"),
             pdKit[15].copy(padIndex = 15, name = "PD:${pdKit[15].name}")
         )
-
-        return raw16.map { pad ->
-            pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
-        }
     }
 
     private data class HybridBlueprint(

@@ -110,7 +110,7 @@ object DrumSynth {
 
     /** checkCancelled is called periodically so superseded preview jobs stop promptly. */
     fun render(patch: DrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
-        val random = Random(patch.seed)
+        val random = FastAudioRng(patch.seed.toLong() xor 0x6A09E667F3BCC908UL.toLong())
         val drift = patch.analogDrift.bounded(0f, 0f, 1f).toDouble()
         val driftPitch = if (drift > 0) 1.0 + random.nextDouble(-0.015, 0.015) * drift else 1.0
         val driftCutoff = if (drift > 0) 1.0 + random.nextDouble(-0.02, 0.02) * drift else 1.0
@@ -187,8 +187,10 @@ object DrumSynth {
             null
         }
         val bridgeMix = patch.bridgeMix.bounded(0.25f, 0f, 1f).toDouble()
+        val bridgeQ = if (patch.voice == DrumVoice.KICK) 4.5 + bridgeMix * 5.5 else 3.8 + bridgeMix * 4.2
+        val bridgeGainComp = bridgeQ * 0.45
         val twinTResonator = if (bridgeMix > 0.0 && (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.SNARE)) {
-            ResonantSvf(pitch.toDouble(), if (patch.voice == DrumVoice.KICK) 7.5 else 6.0, renderRate)
+            ResonantSvf(pitch.toDouble(), bridgeQ, renderRate)
         } else {
             null
         }
@@ -213,7 +215,8 @@ object DrumSynth {
         val clapBpf = if (patch.voice == DrumVoice.CLAP) ResonantSvf((pitch * 3.4).coerceIn(850.0, 2200.0), 1.85, renderRate) else null
         val noiseColorQ = patch.noiseColorQ.bounded(0f, 0f, 6f).toDouble()
         val noiseColorBpf = if (noiseColorQ > 0.5 && noiseMix > 0f) ResonantSvf((cutoff * 0.72).coerceIn(400.0, 14000.0), noiseColorQ, renderRate) else null
-        val cowbellBpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 1.45).coerceIn(650.0, 1800.0), 1.6, renderRate) else null
+        val cowbellHpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 0.82).coerceIn(360.0, 560.0), 0.75, renderRate) else null
+        val cowbellBpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 1.48).coerceIn(650.0, 1850.0), 1.65, renderRate) else null
 
         // Precomputed incremental decay multipliers (eliminates per-sample exp() calls)
         val mainDecayStep = exp(-dt / decay)
@@ -288,6 +291,7 @@ object DrumSynth {
         var percPhase2 = 0.0
         var clickPhase = 0.0
         var shakerLowNoise = 0.0
+        var shakerAlpha = 1.0 - exp(-2 * PI * pitch.coerceIn(1000f, 18000f).toDouble() / renderRate)
         val hat = isHat || isCymbal || patch.voice == DrumVoice.SHAKER
 
         val bellRatios = doubleArrayOf(1.0, patch.bellRatio.bounded(1.48f, 1f, 3f).toDouble())
@@ -316,7 +320,7 @@ object DrumSynth {
         // Humanized multi-clap: random palm strength + subtle timing jitter prevents metallic comb-filtering
         val spreadSec = patch.clapSpreadMs.bounded(12f, 4f, 28f) / 1000.0
         val clapStepSec = spreadSec * 0.75
-        val clapBurstGain = DoubleArray(4) { if (patch.voice == DrumVoice.CLAP) 0.88 + random.nextDouble() * 0.24 else 1.0 }
+        val clapBurstGain = DoubleArray(4) { if (patch.voice == DrumVoice.CLAP) 0.88 + random.nextUnitDouble() * 0.24 else 1.0 }
         val clapBurstStart = DoubleArray(4) { b ->
             if (patch.voice == DrumVoice.CLAP && b > 0) {
                 (b * clapStepSec + random.nextDouble(-0.0016, 0.0016)).coerceAtLeast(0.0)
@@ -387,10 +391,13 @@ object DrumSynth {
                     twinTResonator.setCutoff(oscPitch.coerceIn(28.0, 1200.0))
                     lastTwinTCutoff = oscPitch
                 }
+                if (patch.voice == DrumVoice.SHAKER) {
+                    shakerAlpha = 1.0 - exp(-2 * PI * oscPitch.coerceIn(1000.0, 18000.0) / renderRate)
+                }
             }
             val dPhase = TWO_PI * oscPitch / renderRate
             phase = (phase + dPhase).let { if (it >= TWO_PI) it % TWO_PI else it }
-            val white = random.nextDouble(-1.0, 1.0)
+            val white = random.nextSignedDouble()
             lowNoise += highPassAlpha * (white - lowNoise)
             val highNoise = white - lowNoise
 
@@ -419,7 +426,7 @@ object DrumSynth {
                     val sweptBody = (sin(phase) + bodyHarm) * 0.95
                     val bodyOut = if (twinTResonator != null) {
                         val trigger = (if (t < 0.002) sin(PI * t / 0.002) * 1.4 else 0.0) + highNoise * 0.03
-                        val bridgeBody = twinTResonator.processBandPass(trigger)
+                        val bridgeBody = twinTResonator.processBandPass(trigger) * bridgeGainComp
                         sweptBody * (1.0 - bridgeMix * 0.35) + bridgeBody * (bridgeMix * 0.75)
                     } else sweptBody
                     bodyOut + kickClick
@@ -429,42 +436,49 @@ object DrumSynth {
                     0.82 * sin(phase) + 0.24 * sin(tomPhase) * tomHarmEnv
                 }
                 DrumVoice.SNARE -> {
-                    snarePhase = (snarePhase + dPhase * 1.85).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    snarePhase2 = (snarePhase2 + dPhase * 2.30).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    snarePhase = (snarePhase + dPhase * 1.52).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    snarePhase2 = (snarePhase2 + dPhase * 2.14).let { if (it >= TWO_PI) it % TWO_PI else it }
                     val stickSnap = if (t < 0.0025) {
                         val win = 0.5 * (1.0 + cos(PI * t / 0.0025))
                         sin(TWO_PI * 2400.0 * t) * win * 0.25
                     } else 0.0
-                    val modalShell = 0.74 * sin(phase) + 0.30 * sin(snarePhase) * snareHarm1Env +
-                        0.18 * sin(snarePhase2) * snareHarm2Env
+                    val modalShell = 0.72 * sin(phase) + 0.36 * sin(snarePhase) * snareHarm1Env +
+                        0.16 * sin(snarePhase2) * snareHarm2Env
                     val bridgeShell = if (twinTResonator != null) {
                         val trigger = if (t < 0.0018) sin(PI * t / 0.0018) * 1.35 else 0.0
-                        val twin = twinTResonator.processBandPass(trigger + white * 0.04)
+                        val twin = twinTResonator.processBandPass(trigger + white * 0.04) * bridgeGainComp
                         modalShell * (1.0 - bridgeMix * 0.35) + twin * (bridgeMix * 0.70)
                     } else modalShell
                     bridgeShell + stickSnap
                 }
                 DrumVoice.COWBELL -> {
-                    var bell = 0.0
+                    var bell0 = 0.0
+                    var bell1 = 0.0
                     var pIdx = 0
+                    val dPhaseNorm = oscPitch / renderRate
                     for (rIdx in bellRatios.indices) {
                         val ratio = bellRatios[rIdx]
                         val upperDamping = bellUpperEnv[rIdx]
+                        var rSum = 0.0
                         for (hIdx in 0 until 5) {
                             val harmonic = hIdx * 2 + 1
                             val mult = ratio * harmonic
-                            val bp = (bellPhases[pIdx] + dPhase * mult).let { if (it >= TWO_PI) it % TWO_PI else it }
+                            val bp = (bellPhases[pIdx] + dPhaseNorm * mult).let { if (it >= 1.0) it - floor(it) else it }
                             bellPhases[pIdx] = bp
-                            bell += sin(bp) / harmonic * partialGain(oscPitch * mult) * bellHarmEnv[hIdx] * upperDamping
+                            rSum += SynthAudioCommon.fastSinNorm(bp) / harmonic * partialGain(oscPitch * mult) * bellHarmEnv[hIdx] * upperDamping
                             pIdx++
                         }
+                        if (rIdx == 0) bell0 = rSum else bell1 = rSum
                         bellUpperEnv[rIdx] *= bellUpperStep[rIdx]
                     }
                     for (hIdx in 0 until 5) {
                         bellHarmEnv[hIdx] *= bellHarmStep[hIdx]
                     }
-                    val rawBell = bell * 0.52
-                    rawBell * 0.65 + (cowbellBpf?.processBandPass(rawBell) ?: rawBell) * 0.65
+                    // Authentic TR-808 diode-bridge intermodulation between 540 Hz and 800 Hz (1.48x) bell voices
+                    val interMod = bell0 * bell1 * (0.28 * cowbellFastEnv + 0.08)
+                    val rawBell = (bell0 * 0.54 + bell1 * 0.50 + interMod) * 0.85
+                    val hpBell = cowbellHpf?.processHighPass(rawBell) ?: rawBell
+                    hpBell * 0.58 + (cowbellBpf?.processBandPass(hpBell) ?: hpBell) * 0.72
                 }
                 DrumVoice.CLAP -> sin(phase) * 0.35 * clapToneEnv
                 DrumVoice.RIMSHOT -> {
@@ -547,8 +561,10 @@ object DrumSynth {
                         prevSq = sq
                     }
                     metal /= ratios.size
-                    val bandpassed = hatBpf?.processBandPass(metal) ?: metal
-                    (hatHpf?.processHighPass(bandpassed + metal * 0.25) ?: bandpassed) * 2.5
+                    val hpMetal = hatHpf?.processHighPass(metal) ?: metal
+                    val bandpassed = hatBpf?.processBandPass(hpMetal) ?: hpMetal
+                    val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.14 * sin(TWO_PI * 7.2 * t)) else 1.0
+                    (bandpassed * 0.72 + hpMetal * 0.58) * 2.5 * openShimmer
                 }
             }
 
@@ -592,7 +608,8 @@ object DrumSynth {
                 patch.voice == DrumVoice.SNARE -> {
                     val shell = tonal * (0.85 - snappy * 0.22) * envelope
                     val wireMid = snareWireBpf?.processBandPass(white) ?: white
-                    val wireSource = wireMid * 0.45 + highNoise * 0.65
+                    val wireMod = (1.0 - 0.38 * kickFastPitchEnv) * (1.0 + 0.24 * sin(phase))
+                    val wireSource = (wireMid * 0.48 + highNoise * 0.62) * wireMod
                     val wEnv = if (customNoiseDecay || patch.voice == DrumVoice.SNARE) snareWireNoiseEnv else noiseEnvelope
                     shell + wireSource * noiseMix * wEnv * (0.42 + snappy * 0.72)
                 }
@@ -602,7 +619,6 @@ object DrumSynth {
                     tonal * (1.0 - noiseMix * 0.8) * envelope + clapNoise * noiseMix * noiseEnvelope
                 }
                 patch.voice == DrumVoice.SHAKER -> {
-                    val shakerAlpha = 1.0 - exp(-2 * PI * oscPitch.coerceIn(1000.0, 18000.0) / renderRate)
                     shakerLowNoise += shakerAlpha * (white - shakerLowNoise)
                     val bright = white - shakerLowNoise
                     (white * (1 - noiseMix) * 0.75 + bright * (0.25 + 0.85 * noiseMix)) * noiseEnvelope * 1.5
@@ -684,7 +700,7 @@ object DrumSynth {
 
     fun randomPatchWithFlavor(
         voice: DrumVoice,
-        flavor: KitFlavor = KitFlavor.DEFAULT,
+        flavor: KitFlavor = KitFlavor.RANDOM,
         random: Random = Random.Default
     ): Pair<DrumPatch, KitFlavor> {
         val resolved = resolveFlavor(flavor, random)
@@ -693,14 +709,14 @@ object DrumSynth {
 
     fun randomPatch(
         voice: DrumVoice,
-        flavor: KitFlavor = KitFlavor.DEFAULT,
+        flavor: KitFlavor = KitFlavor.RANDOM,
         random: Random = Random.Default
     ): DrumPatch {
         val targetFlavor = resolveFlavor(flavor, random)
 
         val seed = (random.nextLong() and 0x7FFFFFFF).toInt()
 
-        return when (voice) {
+        val rawPatch = when (voice) {
             DrumVoice.KICK -> when (targetFlavor) {
                 KitFlavor.TRAP_DRILL -> DrumPatch(
                     voice = voice,
@@ -1010,6 +1026,97 @@ object DrumSynth {
                     velocityAttack = 0.28f,
                     seed = seed
                 )
+                KitFlavor.AMAPIANO_LOG -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(52.0, 62.0).toFloat(),
+                    decayMs = random.nextDouble(145.0, 225.0).toFloat(),
+                    sweep = random.nextDouble(0.68, 0.82).toFloat(),
+                    noise = random.nextDouble(0.01, 0.03).toFloat(),
+                    toneHz = random.nextDouble(1600.0, 2800.0).toFloat(),
+                    drive = random.nextDouble(0.18, 0.34).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    attackMs = random.nextDouble(0.6, 1.5).toFloat(),
+                    pitchDecayMs = random.nextDouble(16.0, 26.0).toFloat(),
+                    clickType = Sub808Click.WOOD_THUD,
+                    clickLevel = random.nextDouble(0.35, 0.65).toFloat(),
+                    transientPunch = random.nextDouble(0.25, 0.50).toFloat(),
+                    velocityTone = 0.42f,
+                    velocityAttack = 0.28f,
+                    seed = seed
+                )
+                KitFlavor.ACID_RAVE -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(48.0, 58.0).toFloat(),
+                    decayMs = random.nextDouble(230.0, 350.0).toFloat(),
+                    sweep = random.nextDouble(0.80, 0.92).toFloat(),
+                    noise = random.nextDouble(0.02, 0.05).toFloat(),
+                    toneHz = random.nextDouble(2800.0, 5200.0).toFloat(),
+                    resonance = random.nextDouble(1.8, 3.0).toFloat(),
+                    drive = random.nextDouble(0.35, 0.65).toFloat(),
+                    driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                    attackMs = random.nextDouble(0.25, 0.65).toFloat(),
+                    pitchDecayMs = random.nextDouble(14.0, 24.0).toFloat(),
+                    clickType = Sub808Click.TOP_KICK,
+                    clickLevel = random.nextDouble(0.45, 0.78).toFloat(),
+                    transientPunch = random.nextDouble(0.35, 0.65).toFloat(),
+                    velocityTone = 0.42f,
+                    velocityAttack = 0.28f,
+                    seed = seed
+                )
+                KitFlavor.AFROBEATS -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(50.0, 60.0).toFloat(),
+                    decayMs = random.nextDouble(160.0, 250.0).toFloat(),
+                    sweep = random.nextDouble(0.65, 0.80).toFloat(),
+                    noise = random.nextDouble(0.01, 0.04).toFloat(),
+                    toneHz = random.nextDouble(1800.0, 3200.0).toFloat(),
+                    drive = random.nextDouble(0.16, 0.32).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    attackMs = random.nextDouble(0.5, 1.4).toFloat(),
+                    pitchDecayMs = random.nextDouble(16.0, 26.0).toFloat(),
+                    clickType = Sub808Click.WOOD_THUD,
+                    clickLevel = random.nextDouble(0.30, 0.55).toFloat(),
+                    transientPunch = random.nextDouble(0.28, 0.52).toFloat(),
+                    velocityTone = 0.42f,
+                    velocityAttack = 0.28f,
+                    seed = seed
+                )
+                KitFlavor.MIAMI_BASS -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(44.0, 54.0).toFloat(),
+                    decayMs = random.nextDouble(280.0, 440.0).toFloat(),
+                    sweep = random.nextDouble(0.76, 0.90).toFloat(),
+                    noise = random.nextDouble(0.02, 0.05).toFloat(),
+                    toneHz = random.nextDouble(2200.0, 3800.0).toFloat(),
+                    drive = random.nextDouble(0.20, 0.38).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    attackMs = random.nextDouble(0.3, 0.8).toFloat(),
+                    pitchDecayMs = random.nextDouble(18.0, 30.0).toFloat(),
+                    clickType = Sub808Click.ANALOG_TICK,
+                    clickLevel = random.nextDouble(0.35, 0.65).toFloat(),
+                    transientPunch = random.nextDouble(0.32, 0.58).toFloat(),
+                    velocityTone = 0.42f,
+                    velocityAttack = 0.28f,
+                    seed = seed
+                )
+                KitFlavor.BREAKCORE_IDM -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(54.0, 72.0).toFloat(),
+                    decayMs = random.nextDouble(95.0, 175.0).toFloat(),
+                    sweep = random.nextDouble(0.84, 0.96).toFloat(),
+                    noise = random.nextDouble(0.03, 0.08).toFloat(),
+                    toneHz = random.nextDouble(3400.0, 6800.0).toFloat(),
+                    drive = random.nextDouble(0.38, 0.72).toFloat(),
+                    driveCharacter = DriveCharacter.WAVEFOLD,
+                    attackMs = random.nextDouble(0.15, 0.45).toFloat(),
+                    pitchDecayMs = random.nextDouble(9.0, 18.0).toFloat(),
+                    clickType = Sub808Click.TOP_KICK,
+                    clickLevel = random.nextDouble(0.50, 0.85).toFloat(),
+                    transientPunch = random.nextDouble(0.45, 0.80).toFloat(),
+                    velocityTone = 0.42f,
+                    velocityAttack = 0.28f,
+                    seed = seed
+                )
                 else -> DrumPatch(
                     voice = voice,
                     pitchHz = random.nextDouble(48.0, 62.0).toFloat(),
@@ -1261,6 +1368,35 @@ object DrumSynth {
                     velocityAttack = 0.22f,
                     seed = seed
                 )
+                KitFlavor.AMAPIANO_LOG -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(195.0, 245.0).toFloat(),
+                    decayMs = random.nextDouble(85.0, 130.0).toFloat(),
+                    sweep = random.nextDouble(0.14, 0.28).toFloat(),
+                    noise = random.nextDouble(0.60, 0.80).toFloat(),
+                    toneHz = random.nextDouble(6500.0, 10200.0).toFloat(),
+                    drive = random.nextDouble(0.12, 0.26).toFloat(),
+                    snareSnappy = random.nextDouble(0.68, 0.88).toFloat(),
+                    attackMs = random.nextDouble(0.25, 0.60).toFloat(),
+                    velocityTone = 0.48f,
+                    velocityAttack = 0.22f,
+                    seed = seed
+                )
+                KitFlavor.ACID_RAVE -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(190.0, 255.0).toFloat(),
+                    decayMs = random.nextDouble(120.0, 190.0).toFloat(),
+                    sweep = random.nextDouble(0.18, 0.34).toFloat(),
+                    noise = random.nextDouble(0.75, 0.94).toFloat(),
+                    toneHz = random.nextDouble(8500.0, 14000.0).toFloat(),
+                    resonance = random.nextDouble(1.5, 2.5).toFloat(),
+                    drive = random.nextDouble(0.28, 0.52).toFloat(),
+                    driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                    snareSnappy = random.nextDouble(0.78, 0.96).toFloat(),
+                    velocityTone = 0.48f,
+                    velocityAttack = 0.22f,
+                    seed = seed
+                )
                 KitFlavor.LOFI_CHILL -> DrumPatch(
                     voice = voice,
                     pitchHz = random.nextDouble(160.0, 195.0).toFloat(),
@@ -1271,6 +1407,47 @@ object DrumSynth {
                     vintageMode = VintageMode.LOFI_8BIT,
                     attackMs = random.nextDouble(1.0, 3.5).toFloat(),
                     snareSnappy = random.nextDouble(0.50, 0.75).toFloat(),
+                    velocityTone = 0.48f,
+                    velocityAttack = 0.22f,
+                    seed = seed
+                )
+                KitFlavor.AFROBEATS -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(200.0, 250.0).toFloat(),
+                    decayMs = random.nextDouble(90.0, 145.0).toFloat(),
+                    sweep = random.nextDouble(0.15, 0.28).toFloat(),
+                    noise = random.nextDouble(0.58, 0.78).toFloat(),
+                    toneHz = random.nextDouble(6800.0, 10500.0).toFloat(),
+                    drive = random.nextDouble(0.14, 0.28).toFloat(),
+                    snareSnappy = random.nextDouble(0.65, 0.86).toFloat(),
+                    velocityTone = 0.48f,
+                    velocityAttack = 0.22f,
+                    seed = seed
+                )
+                KitFlavor.MIAMI_BASS -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(175.0, 220.0).toFloat(),
+                    decayMs = random.nextDouble(135.0, 210.0).toFloat(),
+                    sweep = random.nextDouble(0.18, 0.32).toFloat(),
+                    noise = random.nextDouble(0.72, 0.90).toFloat(),
+                    toneHz = random.nextDouble(8500.0, 13500.0).toFloat(),
+                    drive = random.nextDouble(0.18, 0.36).toFloat(),
+                    snareSnappy = random.nextDouble(0.75, 0.92).toFloat(),
+                    velocityTone = 0.48f,
+                    velocityAttack = 0.22f,
+                    seed = seed
+                )
+                KitFlavor.BREAKCORE_IDM -> DrumPatch(
+                    voice = voice,
+                    pitchHz = random.nextDouble(215.0, 285.0).toFloat(),
+                    decayMs = random.nextDouble(85.0, 165.0).toFloat(),
+                    sweep = random.nextDouble(0.24, 0.42).toFloat(),
+                    noise = random.nextDouble(0.78, 0.96).toFloat(),
+                    toneHz = random.nextDouble(9500.0, 15500.0).toFloat(),
+                    drive = random.nextDouble(0.32, 0.62).toFloat(),
+                    driveCharacter = DriveCharacter.WAVEFOLD,
+                    snareSnappy = random.nextDouble(0.82, 0.98).toFloat(),
+                    transientPunch = random.nextDouble(0.45, 0.80).toFloat(),
                     velocityTone = 0.48f,
                     velocityAttack = 0.22f,
                     seed = seed
@@ -1292,32 +1469,32 @@ object DrumSynth {
                 voice = voice,
                 pitchHz = random.nextDouble(280.0, 420.0).toFloat(),
                 decayMs = when (targetFlavor) {
-                    KitFlavor.NEO_SOUL -> random.nextDouble(58.0, 95.0).toFloat()
-                    KitFlavor.FOOTWORK_JUKE -> random.nextDouble(65.0, 112.0).toFloat()
+                    KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(58.0, 98.0).toFloat()
+                    KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(62.0, 112.0).toFloat()
                     KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK -> random.nextDouble(75.0, 128.0).toFloat()
                     KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER -> random.nextDouble(85.0, 145.0).toFloat()
                     KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.REGGAETON -> random.nextDouble(92.0, 155.0).toFloat()
-                    KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB -> random.nextDouble(160.0, 250.0).toFloat()
+                    KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.MIAMI_BASS -> random.nextDouble(160.0, 250.0).toFloat()
                     else -> random.nextDouble(115.0, 210.0).toFloat()
                 },
                 noise = random.nextDouble(0.88, 0.98).toFloat(),
                 toneHz = when (targetFlavor) {
                     KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE -> random.nextDouble(4400.0, 7200.0).toFloat()
-                    KitFlavor.NEO_SOUL -> random.nextDouble(5400.0, 8600.0).toFloat()
-                    KitFlavor.HOUSE_909, KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER, KitFlavor.FOOTWORK_JUKE -> random.nextDouble(7500.0, 12500.0).toFloat()
+                    KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(5400.0, 8600.0).toFloat()
+                    KitFlavor.HOUSE_909, KitFlavor.ACID_RAVE, KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM, KitFlavor.MIAMI_BASS -> random.nextDouble(7500.0, 12500.0).toFloat()
                     else -> random.nextDouble(5500.0, 9500.0).toFloat()
                 },
                 drive = when (targetFlavor) {
-                    KitFlavor.RAGE_HYPER, KitFlavor.TECHNO_CLUB -> random.nextDouble(0.32, 0.58).toFloat()
-                    KitFlavor.PHONK_DRIFT, KitFlavor.TRAP_DRILL, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE -> random.nextDouble(0.22, 0.45).toFloat()
+                    KitFlavor.RAGE_HYPER, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(0.32, 0.58).toFloat()
+                    KitFlavor.PHONK_DRIFT, KitFlavor.TRAP_DRILL, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE, KitFlavor.MIAMI_BASS -> random.nextDouble(0.22, 0.45).toFloat()
                     else -> random.nextDouble(0.08, 0.25).toFloat()
                 },
-                driveCharacter = if (targetFlavor == KitFlavor.RAGE_HYPER) DriveCharacter.WAVEFOLD else DriveCharacter.TAPE_WARMTH,
+                driveCharacter = if (targetFlavor in setOf(KitFlavor.RAGE_HYPER, KitFlavor.BREAKCORE_IDM)) DriveCharacter.WAVEFOLD else DriveCharacter.TAPE_WARMTH,
                 clapSpreadMs = when (targetFlavor) {
-                    KitFlavor.NEO_SOUL -> random.nextDouble(5.0, 10.0).toFloat()
-                    KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE -> random.nextDouble(6.0, 13.0).toFloat()
+                    KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(5.0, 10.0).toFloat()
+                    KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(6.0, 13.0).toFloat()
                     KitFlavor.BOOM_BAP, KitFlavor.WEST_COAST, KitFlavor.DUB_REGGAE, KitFlavor.REGGAETON -> random.nextDouble(9.0, 17.0).toFloat()
-                    KitFlavor.HOUSE_909, KitFlavor.SYNTHWAVE_80S, KitFlavor.TECHNO_CLUB -> random.nextDouble(15.0, 26.0).toFloat()
+                    KitFlavor.HOUSE_909, KitFlavor.SYNTHWAVE_80S, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.MIAMI_BASS -> random.nextDouble(15.0, 26.0).toFloat()
                     else -> random.nextDouble(12.0, 24.0).toFloat()
                 },
                 analogDrift = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.SYNTHWAVE_80S, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) random.nextDouble(0.18, 0.40).toFloat() else random.nextDouble(0.04, 0.14).toFloat(),
@@ -1386,23 +1563,24 @@ object DrumSynth {
             DrumVoice.TOM -> DrumPatch(
                 voice = voice,
                 pitchHz = when (targetFlavor) {
-                    KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK -> random.nextDouble(95.0, 195.0).toFloat()
+                    KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON, KitFlavor.AFROBEATS -> random.nextDouble(105.0, 215.0).toFloat()
+                    KitFlavor.AMAPIANO_LOG -> random.nextDouble(82.0, 155.0).toFloat()
                     else -> random.nextDouble(75.0, 185.0).toFloat()
                 },
                 decayMs = when (targetFlavor) {
-                    KitFlavor.DNB_JUNGLE, KitFlavor.TRAP_DRILL, KitFlavor.UK_GARAGE, KitFlavor.FOOTWORK_JUKE, KitFlavor.REGGAETON -> random.nextDouble(115.0, 195.0).toFloat()
-                    KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.DUB_REGGAE, KitFlavor.BAILE_FUNK -> random.nextDouble(215.0, 355.0).toFloat()
+                    KitFlavor.DNB_JUNGLE, KitFlavor.TRAP_DRILL, KitFlavor.UK_GARAGE, KitFlavor.FOOTWORK_JUKE, KitFlavor.REGGAETON, KitFlavor.BREAKCORE_IDM -> random.nextDouble(115.0, 195.0).toFloat()
+                    KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.ACID_RAVE, KitFlavor.MIAMI_BASS, KitFlavor.DUB_REGGAE, KitFlavor.BAILE_FUNK, KitFlavor.AMAPIANO_LOG -> random.nextDouble(215.0, 355.0).toFloat()
                     else -> random.nextDouble(160.0, 320.0).toFloat()
                 },
                 sweep = when (targetFlavor) {
-                    KitFlavor.SYNTHWAVE_80S, KitFlavor.ELECTRO_808, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE -> random.nextDouble(0.45, 0.72).toFloat()
+                    KitFlavor.SYNTHWAVE_80S, KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.ACID_RAVE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE -> random.nextDouble(0.45, 0.72).toFloat()
                     else -> random.nextDouble(0.26, 0.50).toFloat()
                 },
                 noise = random.nextDouble(0.01, 0.05).toFloat(),
                 toneHz = random.nextDouble(2000.0, 4500.0).toFloat(),
-                drive = if (targetFlavor == KitFlavor.TECHNO_CLUB || targetFlavor == KitFlavor.RAGE_HYPER || targetFlavor == KitFlavor.BAILE_FUNK) random.nextDouble(0.22, 0.45).toFloat() else random.nextDouble(0.08, 0.25).toFloat(),
+                drive = if (targetFlavor in setOf(KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.RAGE_HYPER, KitFlavor.BAILE_FUNK, KitFlavor.BREAKCORE_IDM)) random.nextDouble(0.22, 0.45).toFloat() else random.nextDouble(0.08, 0.25).toFloat(),
                 pitchDecayMs = random.nextDouble(18.0, 35.0).toFloat(),
-                analogDrift = if (targetFlavor == KitFlavor.SYNTHWAVE_80S || targetFlavor == KitFlavor.LOFI_CHILL || targetFlavor == KitFlavor.NEO_SOUL) random.nextDouble(0.20, 0.40).toFloat() else 0f,
+                analogDrift = if (targetFlavor in setOf(KitFlavor.SYNTHWAVE_80S, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.AFROBEATS)) random.nextDouble(0.20, 0.40).toFloat() else 0f,
                 vintageMode = if (targetFlavor in setOf(KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.SYNTHWAVE_80S, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL)) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
                 velocityTone = 0.40f,
                 velocityAttack = 0.25f,
@@ -1411,8 +1589,8 @@ object DrumSynth {
             DrumVoice.COWBELL -> DrumPatch(
                 voice = voice,
                 pitchHz = when (targetFlavor) {
-                    KitFlavor.PHONK_DRIFT, KitFlavor.TECHNO_CLUB -> random.nextDouble(580.0, 860.0).toFloat()
-                    KitFlavor.BAILE_FUNK -> random.nextDouble(560.0, 760.0).toFloat()
+                    KitFlavor.PHONK_DRIFT, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(580.0, 860.0).toFloat()
+                    KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON, KitFlavor.MIAMI_BASS -> random.nextDouble(540.0, 760.0).toFloat()
                     else -> random.nextDouble(480.0, 680.0).toFloat()
                 },
                 decayMs = random.nextDouble(65.0, 140.0).toFloat(),
@@ -1420,16 +1598,16 @@ object DrumSynth {
                 noise = random.nextDouble(0.01, 0.04).toFloat(),
                 toneHz = random.nextDouble(7500.0, 12000.0).toFloat(),
                 drive = when (targetFlavor) {
-                    KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER, KitFlavor.TECHNO_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE -> random.nextDouble(0.32, 0.65).toFloat()
+                    KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.BAILE_FUNK, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(0.32, 0.65).toFloat()
                     else -> random.nextDouble(0.12, 0.35).toFloat()
                 },
                 bellRatio = when (targetFlavor) {
-                    KitFlavor.TECHNO_CLUB -> random.nextDouble(1.54, 1.78).toFloat()
+                    KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(1.54, 1.78).toFloat()
                     else -> random.nextDouble(1.42, 1.62).toFloat()
                 },
                 bellDamping = when (targetFlavor) {
-                    KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL -> random.nextDouble(0.35, 0.75).toFloat()
-                    KitFlavor.FOOTWORK_JUKE, KitFlavor.BAILE_FUNK -> random.nextDouble(0.0, 0.28).toFloat()
+                    KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.AFROBEATS -> random.nextDouble(0.35, 0.75).toFloat()
+                    KitFlavor.FOOTWORK_JUKE, KitFlavor.BAILE_FUNK, KitFlavor.MIAMI_BASS -> random.nextDouble(0.0, 0.28).toFloat()
                     else -> random.nextDouble(0.0, 0.55).toFloat()
                 },
                 velocityTone = 0.25f,
@@ -1540,7 +1718,51 @@ object DrumSynth {
                     seed = seed
                 )
             }
-        }.validated()
+        }
+
+        val enriched = when (voice) {
+            DrumVoice.KICK -> {
+                val bridge = when (targetFlavor) {
+                    KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.BOOM_BAP,
+                    KitFlavor.WEST_COAST, KitFlavor.PHONK_DRIFT, KitFlavor.FOOTWORK_JUKE ->
+                        random.nextDouble(0.45, 0.78).toFloat()
+                    KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER ->
+                        random.nextDouble(0.08, 0.22).toFloat()
+                    else -> random.nextDouble(0.22, 0.45).toFloat()
+                }
+                val fEnv = if (targetFlavor in setOf(
+                        KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.RAGE_HYPER,
+                        KitFlavor.SYNTHWAVE_80S, KitFlavor.DNB_JUNGLE, KitFlavor.BAILE_FUNK
+                    )
+                ) random.nextDouble(10.0, 24.0).toFloat() else 0f
+                val fDec = random.nextDouble(22.0, 55.0).toFloat()
+                rawPatch.copy(bridgeMix = bridge, filterEnvSemi = fEnv, filterDecayMs = fDec)
+            }
+            DrumVoice.SNARE -> {
+                val bridge = random.nextDouble(0.22, 0.52).toFloat()
+                val nColorQ = random.nextDouble(1.1, 2.6).toFloat()
+                val fEnv = if (targetFlavor in setOf(KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER, KitFlavor.DNB_JUNGLE)) {
+                    random.nextDouble(8.0, 18.0).toFloat()
+                } else 0f
+                rawPatch.copy(bridgeMix = bridge, noiseColorQ = nColorQ, filterEnvSemi = fEnv, filterDecayMs = random.nextDouble(30.0, 65.0).toFloat())
+            }
+            DrumVoice.CLAP -> rawPatch.copy(
+                noiseColorQ = random.nextDouble(1.6, 3.4).toFloat(),
+                filterEnvSemi = random.nextDouble(6.0, 14.0).toFloat(),
+                filterDecayMs = random.nextDouble(35.0, 75.0).toFloat()
+            )
+            DrumVoice.TOM -> {
+                val fEnv = if (targetFlavor in setOf(KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB)) {
+                    random.nextDouble(10.0, 22.0).toFloat()
+                } else 0f
+                rawPatch.copy(filterEnvSemi = fEnv, filterDecayMs = random.nextDouble(35.0, 80.0).toFloat())
+            }
+            DrumVoice.SHAKER -> rawPatch.copy(
+                noiseColorQ = random.nextDouble(1.4, 2.8).toFloat()
+            )
+            else -> rawPatch
+        }
+        return enriched.validated()
     }
 
     fun renderMultiVelocity(

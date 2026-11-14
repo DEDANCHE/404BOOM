@@ -11,12 +11,16 @@ Minimalist Android companion app for the **Roland SP-404MKII** featuring **6 ded
   - **`[GRN]`**: Dedicated 16-pad **Casio CZ Phase-Distortion & Micro-Grain** generator (`PdGrainDrumSynth`) across 9 industrial/IDM/acid styles
   - **`[HYB]`**: **Cross-Engine Hybrid Kit Mode** (`HybridKitGenerator`) combining `808`, `VA`, `FM`, `MDL`, `CHP`, and `GRN` into a single 16-pad SP-404MKII bank
   - **`[OPT]`**: Export mode, Target Project (`01`–`16`), **Master Color FX** (`CLEAN BYPASS`, `SP-303 VINYL SIM`, `SP-404 CASSETTE`, `SP-1200 26KHZ`, `MASTER GLUE`), Bus FX routing, USB MIDI Live trigger channel, Root Key (`C2`–`B2`), Musical Scale, Max Sample Tail, Kit Dynamics, Screen Layout, and Color Theme
-- **16-Step ASCII Groove Auditioner**: Live `[> PLAY]` / `[# STOP]` bar with genre-authentic patterns, swing, step cursor, and tap-BPM nudge
-- **Hardware-Synced Export (`A`..`J`)**: `DIRECT BANK SMP` (USB-C CDC-ACM `0582:02E7` with bank-protect pre-check, Bus FX routing, auto-set Bank Tempo, and auto bank select), `USB SD /IMPORT`, or offline `LOCAL SD / ZIP`
+- **16-Step ASCII Groove Auditioner**: Live `[> PLAY]` / `[# STOP]` bar with genre-authentic patterns, swing, step cursor, tap-BPM nudge, editable step grid (`[GRD]`), and Format-0 `.mid` export (`[MID]`)
+- **Square 16-Pad Matrix & `[TWK]` Per-Pad Tweak**: Exact 1:1 square pad grid in both portrait and landscape, enlarged top tab bar, tap-to-preview, long-press-to-lock (`[LCK]`), and real-time `[TWK]` per-pad `PIT` / `DEC` / `TON` / `DRV` sculpting across all 6 synth engines
+- **Kit Vault, Share Codes & Multi-Bank Queue**: Save/load kits in `[VLT]` with disk-staged `.zip` backup/restore, copy/import compact `SP404K1` share codes, and queue up to 10 banks (`A`–`J`) in `[Q]` for batch export
+- **High-Headroom DSP Core**: 2x/4x oversampled `PostChainProcessor` with Cytomic `ResonantSvf`, ADAA `WavefoldAdaa`, LR4 clean-sub crossover, `PolyBLEP` anti-aliasing, and zero-allocation `FastAudioRng` + `SIN_LUT`
+- **Hardware-Synced Export (`A`..`J`)**: `DIRECT BANK SMP` (USB-C CDC-ACM `0582:02E7` with bank-protect pre-check, Bus FX routing, auto-set Bank Tempo, and auto bank select), `USB SD /IMPORT`, or offline `LOCAL SD / ZIP` (16-bit/24-bit/32-bit float WAV)
 
-## Build
+## Build & Test
 ```bash
 ./gradlew assembleDebug
+./gradlew testDebugUnitTest
 ```
 
 ## Credits & Protocol References

@@ -291,16 +291,16 @@ object AsciiGrooveSequencer {
         return when (activeTab) {
             0 -> when (drumGenre) {
                 KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
-                KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S -> FOUR_FLOOR_GROOVE
+                KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS -> FOUR_FLOOR_GROOVE
                 KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> UKG_2STEP_GROOVE
-                KitFlavor.DNB_JUNGLE, KitFlavor.FOOTWORK_JUKE -> DNB_BREAK_GROOVE
-                KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON, KitFlavor.DUB_REGGAE -> AFRO_DEMBOW_GROOVE
+                KitFlavor.DNB_JUNGLE, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> DNB_BREAK_GROOVE
+                KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON, KitFlavor.DUB_REGGAE -> AFRO_DEMBOW_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             2 -> when (fmGenre) {
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
                 FmDrumGenre.AMBIENT_BELL -> BOOM_BAP_GROOVE
-                FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO -> FOUR_FLOOR_GROOVE
+                FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (modalGenre) {
@@ -315,13 +315,14 @@ object AsciiGrooveSequencer {
             }
             5 -> when (pdGenre) {
                 PdGrainGenre.WAREHOUSE_TECHNO, PdGrainGenre.INDUSTRIAL_FORMANT, PdGrainGenre.ACID_PHASE -> FOUR_FLOOR_GROOVE
-                PdGrainGenre.IDM_MICRO_GRAIN -> DNB_BREAK_GROOVE
+                PdGrainGenre.IDM_MICRO_GRAIN, PdGrainGenre.JUNGLE_GRAIN_BREAK -> DNB_BREAK_GROOVE
+                PdGrainGenre.TAPE_GRAIN_CLOUD -> BOOM_BAP_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             6 -> when (hybridGenre) {
                 HybridKitGenre.UKG_2STEP_HYBRID -> UKG_2STEP_GROOVE
                 HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> AFRO_DEMBOW_GROOVE
-                HybridKitGenre.INDUSTRIAL_HYBRID -> FOUR_FLOOR_GROOVE
+                HybridKitGenre.INDUSTRIAL_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> FOUR_FLOOR_GROOVE
                 HybridKitGenre.DNB_JUNGLE_HYBRID -> DNB_BREAK_GROOVE
                 HybridKitGenre.BOOMBAP_90S_HYBRID -> BOOM_BAP_GROOVE
                 else -> TRAP_DRILL_GROOVE
