@@ -30,7 +30,7 @@ fun Sub808Patch.validated(): Sub808Patch {
     requireFinite(tuneCents, attackMs, decayMs, sustainLevel, releaseMs, punchSemi, punchDecayMs,
         drive, toneHz, subOsc, secondHarmonic, velocitySens, level, resonance, glideMs,
         transientPunch, clickLevel, thirdHarmonic, sustainPunch, phaseStartDeg, lfoRate,
-        lfoDepth, noiseGrit, detuneCents, filterEnvSemi, subHarmonicShape, filterDecayMs, waveShapeMix)
+        lfoDepth, noiseGrit, detuneCents, filterEnvSemi, subHarmonicShape, filterDecayMs, waveShapeMix, tempoBpm, accent)
     return copy(rootNote = rootNote.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE),
         tuneCents = tuneCents.coerceIn(-50f, 50f), attackMs = attackMs.coerceIn(.5f, 500f),
         decayMs = decayMs.coerceIn(50f, 3000f), sustainLevel = sustainLevel.coerceIn(0f, 1f),
@@ -49,7 +49,7 @@ fun Sub808Patch.validated(): Sub808Patch {
         subHarmonicShape = subHarmonicShape.coerceIn(0f, 1f),
         glideFromNote = glideFromNote?.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE),
         filterDecayMs = filterDecayMs.coerceIn(4f, 600f),
-        waveShapeMix = waveShapeMix.coerceIn(0f, 1f))
+        waveShapeMix = waveShapeMix.coerceIn(0f, 1f), tempoBpm = tempoBpm.coerceIn(60f, 200f), accent = accent.coerceIn(0f, 1f))
 }
 
 fun FmDrumPatch.validated(): FmDrumPatch {

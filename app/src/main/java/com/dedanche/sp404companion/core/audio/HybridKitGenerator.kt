@@ -148,8 +148,8 @@ object HybridKitGenerator {
         // and KitShaper.shapeKit applies the final kit-wide normalization pass.
         return listOf(
             // 01-02: 808 Sub Root + Pitch Slide
-            subKit[0].copy(padIndex = 0, name = "808:${subKit[0].name}"),
-            subKit[12].copy(padIndex = 1, name = "808:${subKit[12].name}"),
+            subKit[0].copy(padIndex = 0, muteGroup = ChokeGroups.BASS, name = "808:${subKit[0].name}"),
+            subKit[12].copy(padIndex = 1, muteGroup = ChokeGroups.BASS, name = "808:${subKit[12].name}"),
             // 03-04: Kick + Snare from VA, FM, or PD/Grain
             if (usePdKick) {
                 pdKit[0].copy(padIndex = 2, name = "PD:${pdKit[0].name}")

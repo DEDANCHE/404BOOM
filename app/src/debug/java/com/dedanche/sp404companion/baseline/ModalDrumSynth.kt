@@ -1,0 +1,970 @@
+package com.dedanche.sp404companion.baseline
+
+import kotlin.math.*
+import kotlin.random.Random
+
+enum class ModalGeometry(val label: String, val ratios: DoubleArray) {
+    MEMBRANE_CIRCULAR(
+        "Circular Membrane",
+        doubleArrayOf(1.000, 1.594, 2.136, 2.296, 2.653, 2.918, 3.155, 3.500, 3.600, 4.060, 4.154, 4.602)
+    ),
+    BAR_MARIMBA(
+        "Struck Wood Bar",
+        doubleArrayOf(1.000, 2.756, 5.404, 8.933, 13.340, 18.640, 24.820, 31.880, 39.830, 48.660, 58.370, 68.970)
+    ),
+    PLATE_METAL(
+        "Metallic Plate/Pan",
+        doubleArrayOf(1.000, 1.414, 1.879, 2.414, 3.172, 4.195, 4.862, 5.618, 6.440, 7.310, 8.240, 9.280)
+    ),
+    TUBE_HOLLOW(
+        "Hollow Log / Pipe",
+        doubleArrayOf(1.000, 1.500, 2.000, 2.756, 3.000, 4.133, 5.000, 5.404, 6.798, 7.500, 8.933, 10.200)
+    ),
+    BELL_BRONZE(
+        "Bronze Bell / Gong",
+        doubleArrayOf(1.000, 1.500, 2.000, 2.400, 3.000, 4.200, 5.400, 6.800, 8.200, 9.800, 11.500, 13.400)
+    )
+}
+
+enum class ModalExciter(val label: String) {
+    MALLET_IMPULSE("Mallet Strike"),
+    BRUSH_BURST("Brush / Wire Burst"),
+    PLUCK_WAVEGUIDE("Karplus-Strong Waveguide"),
+    BOW_FRICTION("Bowed / Friction Swell")
+}
+
+enum class ModalDrumGenre(
+    val label: String,
+    val shortLabel: String = label,
+    val tagline: String = ""
+) {
+    ANY("Any Modal Style (Wildcard)", "Any Modal", "Surprise cross-culture physical modeling roll"),
+    AFRO_TALKING("Afro Talking Drum & Djembe", "Afro Modal", "Pitch-bending talking drum, djembe slaps & wooden balafon"),
+    AMAPIANO_LOG("Amapiano Log & Perc", "Amapiano", "Woody hollow log drums, rim clicks, shakers & tuned log plucks"),
+    BAILE_ATABAQUE("Baile Atabaque & Cuica", "Baile Modal", "Chesty atabaque drum, agogo bells, cuica squeak & berimbau"),
+    CARIBBEAN_STEEL("Caribbean Steel Pan", "Steel Pan", "Bright harmonic steel-pan resonators, timbales & marimba"),
+    DUB_ROOTS("Dub & Nyabinghi", "Dub Modal", "Deep resonant acoustic kick, rimshot, congas & kalimba"),
+    GAMELAN_BRONZE("Gamelan & Bronze Gong", "Gamelan", "Shimmering bronze gongs, bonang chimes & kendang drums"),
+    INDUSTRIAL_PIPE("Industrial Pipe & Anvil", "Pipe/Anvil", "Metallic waveguide pipes, resonant springs & steel strikes"),
+    JAPANESE_TAIKO("Japanese Taiko & Koto", "Taiko", "Thunderous odaiko membrane, wooden clappers & koto plucks"),
+    NEO_SOUL_WOOD("Neo-Soul Organic Wood", "Neo-Soul", "Dampened felt-beater kick, dry maple sidestick & kalimba"),
+    TABLA_INDIAN("Tabla & Dholak", "Tabla", "Pitched bayan/dayan tabla bends, crisp na/tin strokes & plucks")
+}
+
+data class ModalDrumPatch(
+    val voice: DrumVoice,
+    val fundamentalHz: Float,
+    val decayMs: Float,
+    val geometry: ModalGeometry = ModalGeometry.MEMBRANE_CIRCULAR,
+    val exciter: ModalExciter = ModalExciter.MALLET_IMPULSE,
+    val resonanceQ: Float = 28f,          // 3..140 modal Q scaling factor
+    val damping: Float = 0.45f,           // 0..1 high-mode decay damping
+    val malletHardness: Float = 0.55f,    // 0..1 strike pulse sharpness (0 = soft felt, 1 = hard wood/metal)
+    val pitchBendSemi: Float = 0f,        // -18..+24 semitones tension pitch bend (tabla / talking drum / cuica)
+    val pitchBendMs: Float = 45f,
+    val pitchBendUp: Boolean = false,     // false = downward drop, true = upward tension squeeze
+    val wireMix: Float = 0f,              // 0..1 sympathetic snare wire / brush rattle blend
+    val wireDecayMs: Float = 110f,
+    val wireHpHz: Float = 2400f,
+    val waveguideMix: Float = 0f,         // 0..1 Karplus-Strong fractional delay string/tube resonance
+    val waveguideFeedback: Float = 0.965f,// 0.75..0.997 loop sustain
+    val waveguideDamp: Float = 0.35f,     // 0.02..0.92 loop lowpass damping
+    val stiffness: Float = 0.015f,        // 0..0.15 dispersion stiffness stretching upper partials
+    val shellRoomMix: Float = 0.14f,      // 0..0.5 2-tap acoustic shell early reflections
+    val toneHz: Float = 11000f,
+    val drive: Float = 0.14f,
+    val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
+    val attackMs: Float = 0.5f,
+    val transientPunch: Float = 0.20f,
+    val level: Float = 0.85f,
+    val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
+    val filter: AntiAliasFilter = AntiAliasFilter.BUTTERWORTH_IIR,
+    val seed: Int = 404,
+    val strikePosition: Float = 0.28f      // 0.05..0.50 normalized mallet strike point for spatial partial weighting
+)
+
+object ModalDrumSynth {
+    const val SAMPLE_RATE = 48000
+    private const val TWO_PI = 2.0 * PI
+    private const val MODE_COUNT = 12
+    private const val WG_BUFFER_SIZE = 4096
+    private const val WG_BUFFER_MASK = WG_BUFFER_SIZE - 1
+
+    /**
+     * High-Q 2-Pole Cytomic State Variable Bandpass Resonator (supports Q up to 4000).
+     * Uses impulse-energy scaling `1 / (1 + 6 * g)` for strikes and `sqrt(Q)` normalization for sustained bowing.
+     */
+    private class ModalResonator(
+        freqHz: Double,
+        q: Double,
+        private val sampleRate: Int,
+        private val sustainedNorm: Boolean = false
+    ) {
+        private var a1 = 0.0
+        private var a2 = 0.0
+        private var a3 = 0.0
+        private var impScale = 1.0
+        private var ic1eq = 0.0
+        private var ic2eq = 0.0
+
+        init {
+            setFrequencyAndQ(freqHz, q)
+        }
+
+        fun setFrequencyAndQ(freqHz: Double, q: Double) {
+            val safeF = freqHz.coerceIn(20.0, sampleRate * 0.45)
+            val safeQ = q.coerceIn(0.5, 4000.0)
+            val k = 1.0 / safeQ
+            val g = tan(PI * safeF / sampleRate)
+            a1 = 1.0 / (1.0 + g * (g + k))
+            a2 = g * a1
+            a3 = g * a2
+            impScale = if (sustainedNorm) {
+                1.0 / (sqrt(safeQ) * (1.0 + 4.0 * g))
+            } else {
+                1.0 / (1.0 + 6.0 * g)
+            }
+        }
+
+        fun process(v0: Double): Double {
+            val v3 = v0 - ic2eq
+            val v1 = a1 * ic1eq + a2 * v3
+            val v2 = ic2eq + a2 * ic1eq + a3 * v3
+            ic1eq = 2.0 * v1 - ic1eq
+            ic2eq = 2.0 * v2 - ic2eq
+            return (v1 * impScale).coerceIn(-4.0, 4.0)
+        }
+    }
+
+    private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
+        (if (isFinite()) this else fallback).coerceIn(min, max)
+
+    fun resolveGenre(genre: ModalDrumGenre, random: Random = Random.Default): ModalDrumGenre {
+        if (genre != ModalDrumGenre.ANY) return genre
+        val candidates = ModalDrumGenre.entries.filter { it != ModalDrumGenre.ANY }
+        return candidates[random.nextInt(candidates.size)]
+    }
+
+    /**
+     * Renders a physical-modeling modal resonator + Karplus-Strong waveguide percussion patch
+     * at 96 kHz oversampled rate and decimates to 48 kHz.
+     */
+    fun render(patch: ModalDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        val random = FastAudioRng(patch.seed.toLong() xor 0xA54FF53A5F1D36F1UL.toLong())
+        val baseHz = patch.fundamentalHz.bounded(160f, 32f, 8000f).toDouble()
+        val decaySec = patch.decayMs.bounded(220f, 25f, 1600f) / 1000.0
+        val baseQ = patch.resonanceQ.bounded(28f, 3f, 140f).toDouble()
+        val damping = patch.damping.bounded(0.45f, 0f, 1f).toDouble()
+        val hardness = patch.malletHardness.bounded(0.55f, 0f, 1f).toDouble()
+        val tensionDroop = if (patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR && !patch.pitchBendUp) (2.5 * (velocity.coerceIn(1, 127) / 127.0)) else 0.0
+        val bendSemi = (patch.pitchBendSemi.bounded(0f, -18f, 24f).toDouble() + tensionDroop).coerceIn(-18.0, 26.0)
+        val bendSec = patch.pitchBendMs.bounded(45f, 4f, 400f) / 1000.0
+        val wireMix = patch.wireMix.bounded(0f, 0f, 1f).toDouble()
+        val wireDecaySec = patch.wireDecayMs.bounded(110f, 10f, 800f) / 1000.0
+        val wireHpHz = patch.wireHpHz.bounded(2400f, 400f, 14000f).toDouble()
+        val wgMix = patch.waveguideMix.bounded(0f, 0f, 1f).toDouble()
+        val wgFb = patch.waveguideFeedback.bounded(0.965f, 0.75f, 0.997f).toDouble()
+        val dynamic = velocity.coerceIn(1, 127) / 127.0
+        val velGain = 0.28 + 0.72 * dynamic.pow(1.3)
+        // Harder velocity increases upper modal excitation brightness and shortens mallet contact time
+        val effHardness = (hardness * (0.55 + 0.45 * dynamic)).coerceIn(0.05, 1.0)
+        val rawWgDamp = patch.waveguideDamp.bounded(0.35f, 0.02f, 0.92f).toDouble()
+        val wgDamp = (rawWgDamp * (1.28 - 0.56 * effHardness)).coerceIn(0.02, 0.92)
+        val stiffness = patch.stiffness.bounded(0.015f, 0f, 0.15f).toDouble()
+        val shellRoomMix = patch.shellRoomMix.bounded(0.14f, 0f, 0.5f).toDouble()
+
+        val cutoff = patch.toneHz.bounded(11000f, 500f, 18000f) * (0.75 + 0.25 * dynamic)
+        val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
+        val attackSeconds = (patch.attackMs.bounded(0.5f, 0.1f, 30f) / 1000.0) *
+            (1.0 + (1.0 - dynamic) * 1.4)
+        val level = patch.level.bounded(0.85f, 0f, 1f)
+
+        val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
+        val renderRate = SAMPLE_RATE * oversample
+        val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.8 else 6.5
+        val length = ((maxOf(decaySec, wireDecaySec) * tailFactor + 0.03) * SAMPLE_RATE)
+            .toInt()
+            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 3)
+        val pcm = ShortArray(length)
+
+        val dt = 1.0 / renderRate
+        val controlDt = dt * oversample
+        val isSustainedExciter = patch.exciter == ModalExciter.BOW_FRICTION
+        val strikePos = patch.strikePosition.bounded(0.28f, 0.05f, 0.50f).toDouble()
+
+        // Mallet strike pulse duration: soft felt = 4.2ms, hard wood/metal = 0.65ms
+        val pulseDurSec = (0.0042 - effHardness * 0.00355).coerceIn(0.0005, 0.006)
+        val burstDecaySec = when (patch.exciter) {
+            ModalExciter.BRUSH_BURST -> (decaySec * 0.35).coerceIn(0.015, 0.14)
+            ModalExciter.PLUCK_WAVEGUIDE -> 0.0035
+            ModalExciter.BOW_FRICTION -> (decaySec * 0.55).coerceIn(0.04, 0.45)
+            ModalExciter.MALLET_IMPULSE -> 0.0022
+        }
+        val burstStep = exp(-dt / burstDecaySec)
+        var burstEnv = 1.0
+
+        // 12-Mode Parallel Bessel/Bar/Plate Resonator Bank with physical Q_m and spatial strike weighting
+        val ratios = patch.geometry.ratios
+        val isModalHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL
+        val isModalCowbell = patch.voice == DrumVoice.COWBELL
+        val modalHatHpf = if (isModalHatOrCymbal) {
+            val hpfHz = if (patch.voice == DrumVoice.CYMBAL) 2600.0 else 3800.0
+            ResonantSvf(hpfHz, 0.85, renderRate)
+        } else null
+        val modalCowbellHpf = if (isModalCowbell) {
+            ResonantSvf((baseHz * 0.78).coerceIn(300.0, 560.0), 0.75, renderRate)
+        } else null
+        val qScaleFactor = baseQ / 28.0
+        val modeTaus = DoubleArray(MODE_COUNT) { m ->
+            (decaySec / (1.0 + m * (0.42 + 1.85 * damping))).coerceAtLeast(0.004)
+        }
+        val modeStretch = DoubleArray(MODE_COUNT) { m ->
+            val r = if (isModalCowbell && m == 1) 1.4815 else ratios[m]
+            r * sqrt(1.0 + stiffness * m * m)
+        }
+        val resonators = Array(MODE_COUNT) { m ->
+            val modeFreq = (baseHz * modeStretch[m]).coerceIn(24.0, 18500.0)
+            val geomQBoost = when (patch.geometry) {
+                ModalGeometry.BELL_BRONZE -> 1.15 + m * 0.16
+                ModalGeometry.PLATE_METAL -> 1.0 + m * 0.14
+                ModalGeometry.TUBE_HOLLOW -> 1.10 + m * 0.06
+                ModalGeometry.BAR_MARIMBA -> 1.0 + m * 0.08
+                ModalGeometry.MEMBRANE_CIRCULAR -> 1.0 / (1.0 + m * 0.10 * damping)
+            }
+            val qM = (PI * modeFreq * modeTaus[m] * qScaleFactor * geomQBoost).coerceIn(1.5, 4000.0)
+            ModalResonator(modeFreq, qM, renderRate, sustainedNorm = isSustainedExciter)
+        }
+
+        val modeGains = DoubleArray(MODE_COUNT) { m ->
+            val modeFreq = baseHz * modeStretch[m]
+            // Smooth Nyquist roll-off prevents high ratios (e.g. BAR_MARIMBA upper modes) from aliasing
+            val nyquistGuard = ((22000.0 - modeFreq) / 6000.0).coerceIn(0.0, 1.0)
+            val tilt = (0.35 + 0.65 * effHardness).pow(m * 0.55)
+            val geomWeight = when (patch.geometry) {
+                ModalGeometry.BAR_MARIMBA -> if (m == 1) 0.72 else 1.0 / (1.0 + m * 0.55)
+                ModalGeometry.TUBE_HOLLOW -> if (m <= 2) 0.88 else 1.0 / (1.0 + m * 0.45)
+                ModalGeometry.BELL_BRONZE -> if (m == 3) 0.85 else 1.0 / (1.0 + m * 0.30)
+                ModalGeometry.PLATE_METAL -> 1.0 / (1.0 + m * 0.35)
+                ModalGeometry.MEMBRANE_CIRCULAR -> 1.0 / (1.0 + m * 0.55)
+            }
+            val lowFreqComp = if (!isSustainedExciter && m == 0 && modeFreq < 180.0) {
+                (180.0 / modeFreq.coerceAtLeast(32.0)).pow(0.36)
+            } else 1.0
+            val voiceModeScale = when {
+                isModalHatOrCymbal -> when (m) {
+                    0 -> 0.06
+                    1 -> 0.18
+                    2 -> 0.42
+                    else -> 1.35
+                }
+                isModalCowbell && (m == 0 || m == 1) -> 1.45
+                else -> 1.0
+            }
+            val spatialWeight = abs(sin((m + 1) * PI * strikePos)).coerceAtLeast(0.12)
+            tilt * geomWeight * spatialWeight * nyquistGuard * lowFreqComp * voiceModeScale
+        }
+        val modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
+
+        // Karplus-Strong Fractional-Delay Waveguide (bitmask ring buffer + 2nd-order Thiran allpass + loop DC guard)
+        val wgBuffer = DoubleArray(WG_BUFFER_SIZE)
+        var wgWriteIdx = 0
+        var wgLpState = 0.0
+        var wgApX1 = 0.0
+        var wgApX2 = 0.0
+        var wgApY1 = 0.0
+        var wgApY2 = 0.0
+        var prevIntDelay = -1
+        var wgDcPrevIn = 0.0
+        var wgDcPrevOut = 0.0
+        val wgDcCoeff = exp(-2.0 * PI * 8.0 / renderRate)
+
+        // Sympathetic snare wire / brush rattle noise layer
+        val wireHpAlpha = 1.0 - exp(-2.0 * PI * wireHpHz / renderRate)
+        var wireLowNoise = 0.0
+        val wireStep = exp(-dt / wireDecaySec.coerceAtLeast(1e-4))
+        var wireEnv = 1.0
+        val wireBpf = if (wireMix > 0.0) {
+            ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.45, renderRate)
+        } else null
+
+        // Control-rate (48 kHz) pitch-bend envelope
+        val bendControlStep = exp(-controlDt / bendSec.coerceAtLeast(1e-4))
+        var bendEnv = 1.0
+        val bendLn2Scale = (bendSemi / 12.0) * ln(2.0)
+
+        // 4-Channel Hadamard Feedback Delay Network (FDN) acoustic cavity resonator
+        val fdnScale = oversample / 2
+        val fdnLen0 = 137 * fdnScale
+        val fdnLen1 = 211 * fdnScale
+        val fdnLen2 = 307 * fdnScale
+        val fdnLen3 = 439 * fdnScale
+        val fdnBuf0 = DoubleArray(fdnLen0)
+        val fdnBuf1 = DoubleArray(fdnLen1)
+        val fdnBuf2 = DoubleArray(fdnLen2)
+        val fdnBuf3 = DoubleArray(fdnLen3)
+        var fdnIdx0 = 0
+        var fdnIdx1 = 0
+        var fdnIdx2 = 0
+        var fdnIdx3 = 0
+        var fdnLp0 = 0.0
+        var fdnLp1 = 0.0
+        var fdnLp2 = 0.0
+        var fdnLp3 = 0.0
+        val fdnDamp = 0.35
+        val fdnFb = 0.44
+
+        val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / renderRate)
+        var filtered = 0.0
+
+        val postChain = PostChainProcessor(
+            drive = drive,
+            driveCharacter = patch.driveCharacter,
+            vintageMode = patch.vintageMode,
+            filterType = patch.filter,
+            sampleRate = SAMPLE_RATE,
+            oversample = oversample,
+            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0),
+            subCutoffHz = 95.0,
+            dcCutoffHz = 4.0,
+            applyVintageQuantize = true
+        )
+
+        val releaseSamples = SAMPLE_RATE * 0.022
+        var instHz = baseHz
+        var lastUpdatedHz = baseHz
+        var lastModalOut = 0.0
+
+        // Clap multi-burst jitter if ModalExciter.BRUSH_BURST is used on a clap voice
+        val isClap = patch.voice == DrumVoice.CLAP
+        val clapBurstStart = DoubleArray(4) { b ->
+            if (isClap && b > 0) (b * 0.011 + random.nextDouble(-0.0015, 0.0015)).coerceAtLeast(0.0) else b * 0.011
+        }
+        val clapBurstEnv = DoubleArray(4)
+        val clapBurstStep = exp(-dt / 0.0045)
+
+        for (i in 0 until length * oversample) {
+            if (i % 1024 == 0) checkCancelled()
+            val t = i * dt
+
+            // Control-rate (48 kHz) pitch-bend update across all 12 modal resonators
+            if (i % oversample == 0 && bendSemi != 0.0) {
+                val mult = if (patch.pitchBendUp) {
+                    val squeeze = (1.0 - bendEnv) * bendEnv * 4.0
+                    exp(bendLn2Scale * squeeze)
+                } else {
+                    exp(bendLn2Scale * bendEnv)
+                }
+                bendEnv *= bendControlStep
+                instHz = (baseHz * mult).coerceIn(24.0, 14000.0)
+                val stepThresh = (instHz * 0.002).coerceIn(0.05, 0.35)
+                if (abs(instHz - lastUpdatedHz) > stepThresh) {
+                    for (m in 0 until MODE_COUNT) {
+                        val mf = (instHz * modeStretch[m]).coerceIn(24.0, 18500.0)
+                        val geomQBoost = when (patch.geometry) {
+                            ModalGeometry.BELL_BRONZE -> 1.15 + m * 0.16
+                            ModalGeometry.PLATE_METAL -> 1.0 + m * 0.14
+                            ModalGeometry.TUBE_HOLLOW -> 1.10 + m * 0.06
+                            ModalGeometry.BAR_MARIMBA -> 1.0 + m * 0.08
+                            ModalGeometry.MEMBRANE_CIRCULAR -> 1.0 / (1.0 + m * 0.10 * damping)
+                        }
+                        val qM = (PI * mf * modeTaus[m] * qScaleFactor * geomQBoost).coerceIn(1.5, 4000.0)
+                        resonators[m].setFrequencyAndQ(mf, qM)
+                    }
+                    lastUpdatedHz = instHz
+                }
+            }
+
+            // 1. Zero-Mean Exciter Signal
+            val white = random.nextSignedDouble()
+            val exciterSig = when (patch.exciter) {
+                ModalExciter.MALLET_IMPULSE -> {
+                    val pulse = if (t < pulseDurSec) {
+                        0.5 * (1.0 - cos(TWO_PI * (t / pulseDurSec)))
+                    } else 0.0
+                    val stickNoise = white * burstEnv * (0.12 + 0.25 * effHardness)
+                    burstEnv *= burstStep
+                    pulse * 1.35 + stickNoise
+                }
+                ModalExciter.BRUSH_BURST -> {
+                    val env = if (isClap) {
+                        var bursts = 0.0
+                        for (b in 0..3) {
+                            if (t >= clapBurstStart[b]) {
+                                if (clapBurstEnv[b] == 0.0) clapBurstEnv[b] = 1.0
+                                bursts += clapBurstEnv[b] * 0.72
+                                clapBurstEnv[b] *= clapBurstStep
+                            }
+                        }
+                        minOf(bursts + if (t >= clapBurstStart[3]) 0.45 * burstEnv else 0.0, 1.15)
+                    } else {
+                        burstEnv
+                    }
+                    burstEnv *= burstStep
+                    white * env * 0.85
+                }
+                ModalExciter.PLUCK_WAVEGUIDE -> {
+                    val pluckDur = pulseDurSec * 1.4
+                    val pluckBurst = if (t < pluckDur) {
+                        val phaseNorm = t / pluckDur
+                        val win = 0.5 * (1.0 - cos(TWO_PI * phaseNorm))
+                        // Zero-mean bipolar pluck excitation prevents DC drift in feedback loop
+                        val bipolarPulse = sin(TWO_PI * phaseNorm)
+                        (white * 0.65 + bipolarPulse * 0.45) * win
+                    } else 0.0
+                    burstEnv *= burstStep
+                    pluckBurst * 1.35
+                }
+                ModalExciter.BOW_FRICTION -> {
+                    val bowVel = (0.35 + 0.55 * effHardness) * burstEnv
+                    val relVel = bowVel - lastModalOut * 0.85
+                    val slipStick = tanh(relVel * 3.2) * (0.28 + 0.14 * white) * burstEnv
+                    burstEnv *= burstStep
+                    slipStick
+                }
+            }
+
+            // 2. Parallel 12-Mode Resonator Bank
+            var modalSum = 0.0
+            for (m in 0 until MODE_COUNT) {
+                val gain = modeGains[m]
+                if (gain > 0.0) {
+                    modalSum += resonators[m].process(exciterSig) * gain
+                }
+            }
+            val modalOut = modalSum * modeNorm * 0.68
+            lastModalOut = modalOut
+
+            // 3. Frequency-Phase-Compensated Karplus-Strong Waveguide + 2nd-Order Thiran Allpass
+            val totalResonator = if (wgMix > 0.0) {
+                val omega = TWO_PI * instHz / renderRate
+                val lpPhaseDelay = if (omega > 1e-6) {
+                    atan2(wgDamp * sin(omega), 1.0 - wgDamp * cos(omega)) / omega
+                } else {
+                    wgDamp / (1.0 - wgDamp)
+                }
+                val rawDelay = (renderRate / instHz - lpPhaseDelay - 1.5).coerceIn(2.0, (WG_BUFFER_SIZE - 8).toDouble())
+                val intDelay = rawDelay.toInt()
+                val dFrac = (rawDelay - intDelay) + 1.5 // Strictly in [1.5, 2.5] for 2nd-order Thiran stability
+                val delayed = wgBuffer[(wgWriteIdx - intDelay) and WG_BUFFER_MASK]
+
+                // 1-pole loop damping + 2nd-order Thiran allpass fractional interpolator
+                wgLpState += (1.0 - wgDamp) * (delayed - wgLpState)
+                if (prevIntDelay >= 0 && intDelay != prevIntDelay) {
+                    // Re-seed Thiran allpass state on integer delay boundary crossings during pitch-bend
+                    wgApX1 = wgLpState
+                    wgApX2 = wgLpState
+                    wgApY1 = wgLpState
+                    wgApY2 = wgLpState
+                }
+                prevIntDelay = intDelay
+                val c1 = -2.0 * (dFrac - 2.0) / (dFrac + 1.0)
+                val c2 = (dFrac - 2.0) * (dFrac - 1.0) / ((dFrac + 1.0) * (dFrac + 2.0))
+                val apOut = c2 * wgLpState + c1 * wgApX1 + wgApX2 - c1 * wgApY1 - c2 * wgApY2
+                wgApX2 = wgApX1
+                wgApX1 = wgLpState
+                wgApY2 = wgApY1
+                wgApY1 = apOut
+
+                val rawLoopIn = exciterSig * 0.65 + apOut * wgFb
+                val loopDc = rawLoopIn - wgDcPrevIn + wgDcCoeff * wgDcPrevOut
+                wgDcPrevIn = rawLoopIn
+                wgDcPrevOut = loopDc
+                wgBuffer[wgWriteIdx] = loopDc.coerceIn(-2.0, 2.0)
+                wgWriteIdx = (wgWriteIdx + 1) and WG_BUFFER_MASK
+
+                modalOut * (1.0 - wgMix * 0.55) + apOut * wgMix * 1.15
+            } else {
+                modalOut
+            }
+
+            // 4. Sympathetic Snare Wire / Rattle Layer + Hat/Cowbell High-Pass Shaping
+            val shapedResonator = when {
+                modalHatHpf != null -> modalHatHpf.processHighPass(totalResonator) * 1.45
+                modalCowbellHpf != null -> modalCowbellHpf.processHighPass(totalResonator) * 1.12
+                else -> totalResonator
+            }
+            val withWires = if (wireMix > 0.0) {
+                wireLowNoise += wireHpAlpha * (white - wireLowNoise)
+                val hpWire = white - wireLowNoise
+                val sympMod = if (patch.voice == DrumVoice.SNARE) (1.0 + 0.30 * tanh(shapedResonator * 2.5)) else 1.0
+                val rattle = ((wireBpf?.processBandPass(hpWire) ?: hpWire) * 0.6 + hpWire * 0.4) * sympMod
+                val v = shapedResonator * (1.0 - wireMix * 0.4) + rattle * wireMix * wireEnv * 1.35
+                wireEnv *= wireStep
+                v
+            } else {
+                shapedResonator
+            }
+
+            // 5. 4-Channel Hadamard FDN Acoustic Shell Cavity + Tone Low-Pass
+            val shellOut = if (shellRoomMix > 0.0) {
+                fdnLp0 += (1.0 - fdnDamp) * (fdnBuf0[fdnIdx0] - fdnLp0)
+                fdnLp1 += (1.0 - fdnDamp) * (fdnBuf1[fdnIdx1] - fdnLp1)
+                fdnLp2 += (1.0 - fdnDamp) * (fdnBuf2[fdnIdx2] - fdnLp2)
+                fdnLp3 += (1.0 - fdnDamp) * (fdnBuf3[fdnIdx3] - fdnLp3)
+                val h0 = 0.5 * (fdnLp0 + fdnLp1 + fdnLp2 + fdnLp3)
+                val h1 = 0.5 * (fdnLp0 - fdnLp1 + fdnLp2 - fdnLp3)
+                val h2 = 0.5 * (fdnLp0 + fdnLp1 - fdnLp2 - fdnLp3)
+                val h3 = 0.5 * (fdnLp0 - fdnLp1 - fdnLp2 + fdnLp3)
+                val inj = withWires * 0.5
+                fdnBuf0[fdnIdx0] = inj + h0 * fdnFb
+                fdnBuf1[fdnIdx1] = -inj + h1 * fdnFb
+                fdnBuf2[fdnIdx2] = inj + h2 * fdnFb
+                fdnBuf3[fdnIdx3] = -inj + h3 * fdnFb
+                fdnIdx0 = if (fdnIdx0 + 1 >= fdnLen0) 0 else fdnIdx0 + 1
+                fdnIdx1 = if (fdnIdx1 + 1 >= fdnLen1) 0 else fdnIdx1 + 1
+                fdnIdx2 = if (fdnIdx2 + 1 >= fdnLen2) 0 else fdnIdx2 + 1
+                fdnIdx3 = if (fdnIdx3 + 1 >= fdnLen3) 0 else fdnIdx3 + 1
+                val fdnWet = 0.5 * (h0 + h1 - h2 + h3)
+                withWires * (1.0 - shellRoomMix * 0.35) + fdnWet * shellRoomMix * 0.85
+            } else withWires
+            filtered += lpAlpha * (shellOut - filtered)
+
+            if (postChain.step(i, filtered)) {
+                val frame = i / oversample
+                val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
+                val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+                val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
+                val rawSample = postChain.outputSample.coerceIn(-1.0, 1.0) * attack * release * level * velGain * punch
+                val limited = SynthAudioCommon.softLimit(rawSample)
+                pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
+
+        pcm[0] = 0
+        pcm[pcm.lastIndex] = 0
+        return pcm
+    }
+
+    /**
+     * Generates a 16-pad physical modeling & world percussion kit tailored to [genre], [rootNote], and [scale].
+     */
+    fun generateRandomModalKit(
+        genre: ModalDrumGenre = ModalDrumGenre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        val targetGenre = resolveGenre(genre, random)
+        val scaleNotes = Sub808Synth.padNotes(rootNote, scale)
+        val pads = ArrayList<KitPad>(16)
+
+        val vintage = when (targetGenre) {
+            ModalDrumGenre.DUB_ROOTS -> VintageMode.VINTAGE_12BIT
+            else -> VintageMode.CLEAN_16BIT
+        }
+        val driveChar = when (targetGenre) {
+            ModalDrumGenre.INDUSTRIAL_PIPE -> DriveCharacter.WAVEFOLD
+            ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.JAPANESE_TAIKO -> DriveCharacter.TUBE_ASYMMETRIC
+            else -> DriveCharacter.TAPE_WARMTH
+        }
+
+        fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFF).toInt()
+
+        // Pad 01: Key-Locked Modal Acoustic Kick
+        val subKickMidi = MusicalScale.subKickMidiNote(rootNote)
+        val subKickBaseHz = Sub808Synth.noteToHz(subKickMidi).toFloat()
+        val kick1 = ModalDrumPatch(
+            voice = DrumVoice.KICK,
+            fundamentalHz = when (targetGenre) {
+                ModalDrumGenre.JAPANESE_TAIKO -> (subKickBaseHz * 0.96f).coerceIn(38f, 58f)
+                ModalDrumGenre.NEO_SOUL_WOOD -> (subKickBaseHz * 1.04f).coerceIn(44f, 64f)
+                else -> (subKickBaseHz * random.nextDouble(0.98, 1.02).toFloat()).coerceIn(40f, 65f)
+            },
+            decayMs = when (targetGenre) {
+                ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(280.0, 440.0).toFloat()
+                ModalDrumGenre.NEO_SOUL_WOOD -> random.nextDouble(125.0, 185.0).toFloat()
+                else -> random.nextDouble(160.0, 260.0).toFloat()
+            },
+            geometry = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) ModalGeometry.TUBE_HOLLOW else ModalGeometry.MEMBRANE_CIRCULAR,
+            exciter = ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(18.0, 30.0).toFloat(),
+            damping = random.nextDouble(0.55, 0.80).toFloat(),
+            malletHardness = if (targetGenre == ModalDrumGenre.NEO_SOUL_WOOD) 0.25f else random.nextDouble(0.40, 0.72).toFloat(),
+            pitchBendSemi = random.nextDouble(10.0, 18.0).toFloat(),
+            pitchBendMs = random.nextDouble(18.0, 32.0).toFloat(),
+            strikePosition = 0.45f,
+            stiffness = 0.01f,
+            shellRoomMix = 0.22f,
+            toneHz = if (targetGenre == ModalDrumGenre.NEO_SOUL_WOOD) 1900f else 3600f,
+            drive = random.nextDouble(0.14, 0.34).toFloat(),
+            driveCharacter = driveChar,
+            transientPunch = 0.30f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val kick1Label = if (targetGenre == ModalDrumGenre.JAPANESE_TAIKO) "Taiko ${Sub808Synth.noteName(subKickMidi)}" else "MdlKick ${Sub808Synth.noteName(subKickMidi)}"
+        pads.add(KitPad(0, kick1Label, if (0 in activePadIndices) render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = kick1))
+
+        // Pad 02: Modal Resonant / Dub Kick
+        val kick2 = ModalDrumPatch(
+            voice = DrumVoice.KICK,
+            fundamentalHz = random.nextDouble(42.0, 54.0).toFloat(),
+            decayMs = random.nextDouble(230.0, 390.0).toFloat(),
+            geometry = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) ModalGeometry.PLATE_METAL else ModalGeometry.MEMBRANE_CIRCULAR,
+            exciter = ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(24.0, 42.0).toFloat(),
+            damping = random.nextDouble(0.45, 0.70).toFloat(),
+            malletHardness = random.nextDouble(0.30, 0.60).toFloat(),
+            pitchBendSemi = random.nextDouble(6.0, 14.0).toFloat(),
+            pitchBendMs = random.nextDouble(24.0, 42.0).toFloat(),
+            waveguideMix = if (targetGenre in setOf(ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.INDUSTRIAL_PIPE)) 0.32f else 0.12f,
+            waveguideFeedback = 0.94f,
+            toneHz = 2800f,
+            drive = random.nextDouble(0.16, 0.38).toFloat(),
+            driveCharacter = driveChar,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(1, "Reso Dub Kick", if (1 in activePadIndices) render(kick2, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = kick2))
+
+        // Pad 03: Genre-Differentiated Modal Snare
+        val snare = when (targetGenre) {
+            ModalDrumGenre.NEO_SOUL_WOOD -> ModalDrumPatch(
+                voice = DrumVoice.SNARE,
+                fundamentalHz = random.nextDouble(155.0, 195.0).toFloat(),
+                decayMs = random.nextDouble(105.0, 165.0).toFloat(),
+                geometry = ModalGeometry.MEMBRANE_CIRCULAR,
+                exciter = ModalExciter.MALLET_IMPULSE,
+                resonanceQ = random.nextDouble(16.0, 26.0).toFloat(),
+                damping = 0.62f,
+                malletHardness = 0.38f,
+                pitchBendSemi = 4f,
+                pitchBendMs = 14f,
+                wireMix = 0.30f,
+                wireDecayMs = 90f,
+                wireHpHz = 1900f,
+                toneHz = 5400f,
+                drive = 0.22f,
+                vintageMode = vintage,
+                seed = nextSeed()
+            )
+            ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.CARIBBEAN_STEEL -> ModalDrumPatch(
+                voice = DrumVoice.SNARE,
+                fundamentalHz = random.nextDouble(210.0, 280.0).toFloat(),
+                decayMs = random.nextDouble(140.0, 230.0).toFloat(),
+                geometry = ModalGeometry.PLATE_METAL,
+                exciter = ModalExciter.MALLET_IMPULSE,
+                resonanceQ = random.nextDouble(34.0, 56.0).toFloat(),
+                damping = 0.28f,
+                malletHardness = 0.88f,
+                pitchBendSemi = 8f,
+                pitchBendMs = 18f,
+                wireMix = 0.52f,
+                wireDecayMs = 140f,
+                wireHpHz = 2800f,
+                toneHz = 13500f,
+                drive = 0.34f,
+                driveCharacter = driveChar,
+                transientPunch = 0.35f,
+                vintageMode = vintage,
+                seed = nextSeed()
+            )
+            else -> ModalDrumPatch(
+                voice = DrumVoice.SNARE,
+                fundamentalHz = random.nextDouble(165.0, 230.0).toFloat(),
+                decayMs = random.nextDouble(120.0, 210.0).toFloat(),
+                geometry = ModalGeometry.MEMBRANE_CIRCULAR,
+                exciter = ModalExciter.MALLET_IMPULSE,
+                resonanceQ = random.nextDouble(20.0, 36.0).toFloat(),
+                damping = random.nextDouble(0.38, 0.62).toFloat(),
+                malletHardness = random.nextDouble(0.55, 0.85).toFloat(),
+                pitchBendSemi = random.nextDouble(4.0, 9.0).toFloat(),
+                pitchBendMs = 16f,
+                wireMix = random.nextDouble(0.42, 0.70).toFloat(),
+                wireDecayMs = random.nextDouble(95.0, 175.0).toFloat(),
+                wireHpHz = random.nextDouble(2000.0, 3400.0).toFloat(),
+                toneHz = random.nextDouble(7500.0, 13500.0).toFloat(),
+                drive = random.nextDouble(0.15, 0.35).toFloat(),
+                driveCharacter = driveChar,
+                transientPunch = 0.25f,
+                vintageMode = vintage,
+                seed = nextSeed()
+            )
+        }.validated()
+        pads.add(KitPad(2, "Modal Snare", if (2 in activePadIndices) render(snare, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = snare))
+
+        // Pad 04: Modal Brush / Hand Clap
+        val clap = ModalDrumPatch(
+            voice = DrumVoice.CLAP,
+            fundamentalHz = random.nextDouble(260.0, 390.0).toFloat(),
+            decayMs = random.nextDouble(130.0, 220.0).toFloat(),
+            geometry = if (targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.GAMELAN_BRONZE)) ModalGeometry.PLATE_METAL else ModalGeometry.BAR_MARIMBA,
+            exciter = ModalExciter.BRUSH_BURST,
+            resonanceQ = random.nextDouble(14.0, 28.0).toFloat(),
+            damping = 0.50f,
+            wireMix = if (targetGenre == ModalDrumGenre.NEO_SOUL_WOOD) 0.55f else 0.42f,
+            wireDecayMs = random.nextDouble(110.0, 190.0).toFloat(),
+            wireHpHz = 1800f,
+            toneHz = random.nextDouble(6500.0, 12000.0).toFloat(),
+            drive = 0.16f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val clapLabel = if (targetGenre == ModalDrumGenre.NEO_SOUL_WOOD) "Brush Clap" else "Modal Clap"
+        pads.add(KitPad(3, clapLabel, if (3 in activePadIndices) render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = clap))
+
+        // Pad 05: Modal Closed Hat / Shaker (Mute Group 1)
+        val isWoodShaker = targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.DUB_ROOTS)
+        val hatClosed = ModalDrumPatch(
+            voice = DrumVoice.CLOSED_HAT,
+            fundamentalHz = if (isWoodShaker) random.nextDouble(620.0, 880.0).toFloat() else random.nextDouble(420.0, 680.0).toFloat(),
+            decayMs = random.nextDouble(28.0, 55.0).toFloat(),
+            geometry = if (isWoodShaker) ModalGeometry.BAR_MARIMBA else ModalGeometry.PLATE_METAL,
+            exciter = ModalExciter.BRUSH_BURST,
+            resonanceQ = random.nextDouble(22.0, 45.0).toFloat(),
+            damping = if (isWoodShaker) 0.48f else 0.28f,
+            wireMix = if (isWoodShaker) 0.55f else 0.38f,
+            wireDecayMs = 34f,
+            wireHpHz = if (isWoodShaker) 6200f else 7500f,
+            toneHz = random.nextDouble(12500.0, 17000.0).toFloat(),
+            drive = 0.10f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(4, if (isWoodShaker) "Seed Cl Hat" else "Plate Cl Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, modalPatch = hatClosed))
+
+        // Pad 06: Modal Pedal Hat (Mute Group 1) - Foot-clamped chick articulation
+        val hatPedal = hatClosed.copy(
+            decayMs = random.nextDouble(52.0, 92.0).toFloat(),
+            wireDecayMs = random.nextDouble(48.0, 82.0).toFloat(),
+            pitchBendSemi = -5f,
+            pitchBendMs = 20f,
+            damping = (hatClosed.damping + 0.18f).coerceAtMost(0.85f),
+            attackMs = random.nextDouble(2.2, 4.2).toFloat(),
+            toneHz = (hatClosed.toneHz * 0.78f).coerceIn(6800f, 13000f),
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(5, if (isWoodShaker) "Seed Pd Hat" else "Plate Pd Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, modalPatch = hatPedal))
+
+        // Pad 07: Modal Open Hat / Ride (Mute Group 1)
+        val hatOpen = hatClosed.copy(
+            voice = DrumVoice.OPEN_HAT,
+            decayMs = random.nextDouble(240.0, 420.0).toFloat(),
+            wireDecayMs = 260f,
+            resonanceQ = random.nextDouble(34.0, 64.0).toFloat(),
+            seed = nextSeed()
+        ).validated()
+        val openLabel = if (targetGenre in setOf(ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS)) "Modal Ride" else "Plate Op Hat"
+        pads.add(KitPad(6, openLabel, if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, modalPatch = hatOpen))
+
+        // Pad 08: Maple Sidestick / Rimshot
+        val rim = ModalDrumPatch(
+            voice = DrumVoice.RIMSHOT,
+            fundamentalHz = random.nextDouble(340.0, 520.0).toFloat(),
+            decayMs = random.nextDouble(55.0, 110.0).toFloat(),
+            geometry = if (targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) ModalGeometry.PLATE_METAL else ModalGeometry.BAR_MARIMBA,
+            exciter = ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(28.0, 52.0).toFloat(),
+            damping = 0.42f,
+            malletHardness = 0.85f,
+            pitchBendSemi = 5f,
+            pitchBendMs = 10f,
+            strikePosition = 0.12f,
+            stiffness = 0.035f,
+            shellRoomMix = 0.16f,
+            toneHz = 9500f,
+            drive = 0.18f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        pads.add(KitPad(7, if (targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) "Timbale Rim" else "Maple Rimshot", if (7 in activePadIndices) render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = rim))
+
+        // Pad 09: Conga / Bayan Low Drum
+        val conga = ModalDrumPatch(
+            voice = DrumVoice.PERC,
+            fundamentalHz = when (targetGenre) {
+                ModalDrumGenre.TABLA_INDIAN -> random.nextDouble(95.0, 145.0).toFloat()
+                ModalDrumGenre.BAILE_ATABAQUE -> random.nextDouble(115.0, 165.0).toFloat()
+                else -> random.nextDouble(140.0, 210.0).toFloat()
+            },
+            decayMs = random.nextDouble(200.0, 360.0).toFloat(),
+            geometry = ModalGeometry.MEMBRANE_CIRCULAR,
+            exciter = ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(22.0, 38.0).toFloat(),
+            damping = 0.48f,
+            malletHardness = 0.50f,
+            pitchBendSemi = random.nextDouble(3.0, 8.0).toFloat(),
+            pitchBendMs = 45f,
+            toneHz = 5500f,
+            drive = 0.15f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val congaLabel = when (targetGenre) {
+            ModalDrumGenre.TABLA_INDIAN -> "Tabla Bayan"
+            ModalDrumGenre.BAILE_ATABAQUE -> "Atabaque Low"
+            ModalDrumGenre.AFRO_TALKING -> "Djembe Bass"
+            else -> "Modal Conga"
+        }
+        pads.add(KitPad(8, congaLabel, if (8 in activePadIndices) render(conga, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = conga))
+
+        // Pad 10: Tabla / Talking Drum / Cuica (Expressive Pitch-Bend)
+        val isSqueezeUp = targetGenre in setOf(ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TABLA_INDIAN)
+        val talkingDrum = ModalDrumPatch(
+            voice = DrumVoice.PERC,
+            fundamentalHz = random.nextDouble(190.0, 310.0).toFloat(),
+            decayMs = random.nextDouble(220.0, 390.0).toFloat(),
+            geometry = ModalGeometry.MEMBRANE_CIRCULAR,
+            exciter = if (targetGenre == ModalDrumGenre.BAILE_ATABAQUE) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(26.0, 48.0).toFloat(),
+            damping = 0.36f,
+            malletHardness = 0.65f,
+            pitchBendSemi = random.nextDouble(7.0, 14.0).toFloat(),
+            pitchBendMs = random.nextDouble(75.0, 150.0).toFloat(),
+            pitchBendUp = isSqueezeUp,
+            strikePosition = 0.34f,
+            shellRoomMix = 0.20f,
+            toneHz = 6800f,
+            drive = 0.16f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val talkLabel = when (targetGenre) {
+            ModalDrumGenre.TABLA_INDIAN -> "Tabla Dayan"
+            ModalDrumGenre.AFRO_TALKING -> "Talking Drum"
+            ModalDrumGenre.BAILE_ATABAQUE -> "Cuica Bend"
+            else -> "Bend Conga"
+        }
+        pads.add(KitPad(9, talkLabel, if (9 in activePadIndices) render(talkingDrum, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = talkingDrum))
+
+        // Pad 11: Hollow Woodblock / Log Drum / Hyoshigi
+        val woodLog = ModalDrumPatch(
+            voice = DrumVoice.PERC,
+            fundamentalHz = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(110.0, 165.0).toFloat() else random.nextDouble(380.0, 640.0).toFloat(),
+            decayMs = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(240.0, 420.0).toFloat() else random.nextDouble(90.0, 180.0).toFloat(),
+            geometry = if (targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.AFRO_TALKING)) ModalGeometry.TUBE_HOLLOW else ModalGeometry.BAR_MARIMBA,
+            exciter = ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(32.0, 62.0).toFloat(),
+            damping = 0.44f,
+            malletHardness = 0.78f,
+            pitchBendSemi = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 7f else 2f,
+            pitchBendMs = 24f,
+            toneHz = 6200f,
+            drive = 0.22f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val woodLabel = when (targetGenre) {
+            ModalDrumGenre.AMAPIANO_LOG -> "Log Drum"
+            ModalDrumGenre.JAPANESE_TAIKO -> "Hyoshigi"
+            else -> "Modal Wood"
+        }
+        pads.add(KitPad(10, woodLabel, if (10 in activePadIndices) render(woodLog, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = woodLog))
+
+        // Pad 12: Bronze Gong / Steel Bell / Agogo
+        val metalBell = ModalDrumPatch(
+            voice = DrumVoice.COWBELL,
+            fundamentalHz = when (targetGenre) {
+                ModalDrumGenre.GAMELAN_BRONZE -> random.nextDouble(240.0, 420.0).toFloat()
+                ModalDrumGenre.INDUSTRIAL_PIPE -> random.nextDouble(310.0, 560.0).toFloat()
+                else -> random.nextDouble(480.0, 740.0).toFloat()
+            },
+            decayMs = if (targetGenre == ModalDrumGenre.GAMELAN_BRONZE) random.nextDouble(420.0, 760.0).toFloat() else random.nextDouble(160.0, 320.0).toFloat(),
+            geometry = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.JAPANESE_TAIKO)) ModalGeometry.BELL_BRONZE else ModalGeometry.PLATE_METAL,
+            exciter = if (targetGenre == ModalDrumGenre.GAMELAN_BRONZE && random.nextBoolean()) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            resonanceQ = random.nextDouble(45.0, 95.0).toFloat(),
+            damping = 0.24f,
+            malletHardness = 0.88f,
+            waveguideMix = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) 0.45f else 0.15f,
+            waveguideFeedback = 0.975f,
+            strikePosition = 0.18f,
+            stiffness = 0.065f,
+            shellRoomMix = 0.28f,
+            toneHz = 12500f,
+            drive = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) 0.38f else 0.16f,
+            driveCharacter = driveChar,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+        val bellLabel = when (targetGenre) {
+            ModalDrumGenre.GAMELAN_BRONZE -> "Bronze Gong"
+            ModalDrumGenre.INDUSTRIAL_PIPE -> "Anvil Pipe"
+            ModalDrumGenre.BAILE_ATABAQUE -> "Agogo Bell"
+            else -> "Modal Bell"
+        }
+        pads.add(KitPad(11, bellLabel, if (11 in activePadIndices) render(metalBell, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = metalBell))
+
+        // Pads 13..16: 4 Tuned Karplus-Strong / Modal Melodic Percussion Notes quantized to Root Key & Scale
+        val baseMelodicModal = ModalDrumPatch(
+            voice = DrumVoice.PERC,
+            fundamentalHz = 261.63f,
+            decayMs = when (targetGenre) {
+                ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.CARIBBEAN_STEEL -> random.nextDouble(360.0, 620.0).toFloat()
+                else -> random.nextDouble(240.0, 440.0).toFloat()
+            },
+            geometry = when (targetGenre) {
+                ModalDrumGenre.GAMELAN_BRONZE -> ModalGeometry.BELL_BRONZE
+                ModalDrumGenre.CARIBBEAN_STEEL -> ModalGeometry.PLATE_METAL
+                ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE -> ModalGeometry.TUBE_HOLLOW
+                else -> ModalGeometry.BAR_MARIMBA
+            },
+            exciter = ModalExciter.PLUCK_WAVEGUIDE,
+            resonanceQ = random.nextDouble(42.0, 82.0).toFloat(),
+            damping = 0.30f,
+            malletHardness = 0.68f,
+            waveguideMix = 0.62f,
+            waveguideFeedback = 0.978f,
+            waveguideDamp = if (targetGenre == ModalDrumGenre.NEO_SOUL_WOOD) 0.48f else 0.28f,
+            strikePosition = 0.22f,
+            stiffness = 0.04f,
+            shellRoomMix = 0.24f,
+            toneHz = 9500f,
+            drive = 0.12f,
+            vintageMode = vintage,
+            seed = nextSeed()
+        ).validated()
+
+        val melodicPrefix = when (targetGenre) {
+            ModalDrumGenre.CARIBBEAN_STEEL -> "PAN"
+            ModalDrumGenre.GAMELAN_BRONZE -> "GONG"
+            ModalDrumGenre.JAPANESE_TAIKO -> "KOTO"
+            ModalDrumGenre.INDUSTRIAL_PIPE -> "PIPE"
+            ModalDrumGenre.AMAPIANO_LOG -> "LOG"
+            ModalDrumGenre.AFRO_TALKING -> "BALA"
+            else -> "KLMB"
+        }
+
+        // Scale-quantized melodic stabs (Root, 3rd/Color, 5th, Octave) with per-pad articulation
+        val stabMidiNotes = scale.stabNotes(rootNote, baseOctaveShift = 12)
+        stabMidiNotes.forEachIndexed { idx, note ->
+            checkCancelled()
+            val hz = Sub808Synth.noteToHz(note).toFloat()
+            val pNote = when (idx) {
+                0 -> baseMelodicModal.copy(
+                    fundamentalHz = hz,
+                    strikePosition = 0.34f,
+                    malletHardness = (baseMelodicModal.malletHardness * 0.85f).coerceIn(0.15f, 1f),
+                    seed = nextSeed()
+                )
+                1 -> baseMelodicModal.copy(
+                    fundamentalHz = hz,
+                    decayMs = (baseMelodicModal.decayMs * 0.78f).coerceIn(110f, 620f),
+                    strikePosition = 0.16f,
+                    malletHardness = (baseMelodicModal.malletHardness * 1.15f).coerceIn(0.20f, 1f),
+                    seed = nextSeed()
+                )
+                2 -> baseMelodicModal.copy(
+                    fundamentalHz = hz,
+                    waveguideMix = (baseMelodicModal.waveguideMix + 0.18f).coerceIn(0f, 1f),
+                    resonanceQ = (baseMelodicModal.resonanceQ * 1.18f).coerceIn(6f, 140f),
+                    seed = nextSeed()
+                )
+                else -> baseMelodicModal.copy(
+                    fundamentalHz = hz,
+                    decayMs = (baseMelodicModal.decayMs * 1.25f).coerceIn(160f, 900f),
+                    shellRoomMix = (baseMelodicModal.shellRoomMix + 0.12f).coerceIn(0f, 0.5f),
+                    stiffness = (baseMelodicModal.stiffness + 0.02f).coerceIn(0f, 0.15f),
+                    seed = nextSeed()
+                )
+            }.validated()
+            val label = "$melodicPrefix ${Sub808Synth.noteName(note)}"
+            pads.add(KitPad(12 + idx, label, if (12 + idx in activePadIndices) render(pNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = pNote))
+        }
+
+        return pads.map { pad ->
+            if (pad.pcm.isEmpty()) pad else pad.copy(pcm = AudioDecoder.matchHeadroom(pad.pcm, targetRmsDbfs = -15f))
+        }
+    }
+}

@@ -149,7 +149,8 @@ enum class MusicalScale(val label: String, val intervals: IntArray) {
 class BiquadFilter(
     cutoffHz: Double,
     sampleRate: Int,
-    highPass: Boolean = false
+    highPass: Boolean = false,
+    q: Double = 1.0 / sqrt(2.0)
 ) {
     private val b0: Double
     private val b1: Double
@@ -163,7 +164,7 @@ class BiquadFilter(
         val safeCutoff = if (cutoffHz.isFinite()) cutoffHz.coerceIn(15.0, sampleRate * 0.45) else 1000.0
         val omega = 2.0 * PI * safeCutoff / sampleRate
         val cosW = cos(omega)
-        val alpha = sin(omega) / sqrt(2.0)
+        val alpha = sin(omega) / (2.0 * q.coerceIn(.5, 8.0))
         val norm = 1.0 + alpha
         if (highPass) {
             b0 = (1.0 + cosW) * 0.5 / norm
@@ -188,34 +189,31 @@ class BiquadFilter(
 }
 
 /**
- * 23-tap Half-Band FIR decimation filter with linear phase (constant group delay of 11 samples).
+ * 127-tap Blackman half-band FIR with linear phase (63 internal samples of group delay).
  * Supports push() every oversampled tick and decimate() every 2nd tick to halve FIR CPU work.
  */
 class HalfBandFir {
-    private val buffer = DoubleArray(23)
-    private var writeIdx = 0
-
-    fun push(input: Double) {
-        buffer[writeIdx] = if (input.isFinite()) input else 0.0
-        writeIdx = (writeIdx + 1) % 23
+    companion object {
+        private const val CENTER = 63
+        private val taps = DoubleArray(127) { i ->
+            val n = i - CENTER
+            val ideal = if (n == 0) .5 else sin(PI * .5 * n) / (PI * n)
+            val window = .42 - .5 * cos(2 * PI * i / 126) + .08 * cos(4 * PI * i / 126)
+            ideal * window
+        }.also { coefficients -> val sum = coefficients.sum(); for (i in coefficients.indices) coefficients[i] /= sum }
     }
-
+    private val buffer = DoubleArray(128)
+    private var write = 0
+    fun push(input: Double) { buffer[write] = if (input.isFinite()) input else 0.0; write = (write + 1) and 127 }
     fun decimate(): Double {
-        // writeIdx points to oldest sample; latest pushed sample is at (writeIdx - 1 + 23) % 23
-        val w = (writeIdx + 22) % 23
-        return buffer[(w + 12) % 23] * 0.5 +
-            (buffer[(w + 13) % 23] + buffer[(w + 11) % 23]) * 0.313922 +
-            (buffer[(w + 15) % 23] + buffer[(w + 9) % 23]) * -0.089619 +
-            (buffer[(w + 17) % 23] + buffer[(w + 7) % 23]) * 0.038745 +
-            (buffer[(w + 19) % 23] + buffer[(w + 5) % 23]) * -0.016644 +
-            (buffer[(w + 21) % 23] + buffer[(w + 3) % 23]) * 0.005921 +
-            (buffer[w] + buffer[(w + 1) % 23]) * -0.002325
+        val latest = (write - 1) and 127
+        var y = taps[CENTER] * buffer[(latest - CENTER) and 127]
+        for (distance in 1..CENTER step 2) {
+            y += taps[CENTER - distance] * (buffer[(latest - CENTER + distance) and 127] + buffer[(latest - CENTER - distance) and 127])
+        }
+        return y
     }
-
-    fun process(input: Double): Double {
-        push(input)
-        return decimate()
-    }
+    fun process(input: Double): Double { push(input); return decimate() }
 }
 
 /**
@@ -229,11 +227,22 @@ class CleanSubCrossover(cutoffHz: Double = 90.0, sampleRate: Int = 96000) {
     private val hp2 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = true)
 
     /** Returns Pair(cleanSubLowPass, midHighPass) */
-    fun process(input: Double): Pair<Double, Double> {
+    var low: Double = 0.0
+        private set
+    var high: Double = 0.0
+        private set
+
+    fun split(input: Double) {
         val safeInput = if (input.isFinite()) input else 0.0
         val sub = lp2.process(lp1.process(safeInput))
         val upper = hp2.process(hp1.process(safeInput))
-        return Pair(sub, upper)
+        low = sub
+        high = upper
+    }
+
+    fun process(input: Double): Pair<Double, Double> {
+        split(input)
+        return low to high
     }
 }
 
@@ -349,6 +358,28 @@ class WavefoldAdaa {
     }
 }
 
+/** Fixed patch drive constants are computed once, outside the sample loop. */
+internal class FixedDriveSaturator(private val drive: Double, private val character: DriveCharacter) {
+    private val autoGain = if (drive > 0 && drive.isFinite()) 1.0 / sqrt(1.0 + .6 * drive) else 1.0
+    private val gain = 1.0 + drive * if (character == DriveCharacter.CLEAN) 2.0 else if (character == DriveCharacter.WAVEFOLD) 6.0 else 5.0
+    private val norm = if (character == DriveCharacter.TAPE_WARMTH || character == DriveCharacter.TUBE_ASYMMETRIC) tanh(gain) else 1.0
+    fun process(sample: Double): Double {
+        if (!sample.isFinite()) return 0.0
+        if (drive <= 0 || !drive.isFinite()) return sample
+        val value = when (character) {
+            DriveCharacter.CLEAN -> (sample * gain).coerceIn(-1.0, 1.0)
+            DriveCharacter.TAPE_WARMTH -> sample + drive * (tanh(sample * gain) / norm - sample)
+            DriveCharacter.TUBE_ASYMMETRIC -> {
+                val x = sample * gain
+                val wet = if (x >= 0) tanh(x) else tanh(x * .6) / .6
+                sample + drive * (wet / (if (gain > 1) norm else 1.0) - sample)
+            }
+            DriveCharacter.WAVEFOLD -> sample * (1.0 - drive * .7) + sin(sample * gain * (PI * .5)) * (drive * .7)
+        }
+        return value * autoGain
+    }
+}
+
 /**
  * Shared post-processing chain unified across all six synthesis engines:
  * LR4 Sub Crossover -> ADAA Wavefold / Saturation -> Optional Vintage DAC Quantizer ->
@@ -366,30 +397,36 @@ class PostChainProcessor(
     dcCutoffHz: Double = 4.0,
     private val applyVintageQuantize: Boolean = true
 ) {
+    private val saturator = FixedDriveSaturator(drive, driveCharacter)
     private val renderRate = sampleRate * oversample
     private val subCrossover = if (subProtect && drive > 0.0) CleanSubCrossover(subCutoffHz, renderRate) else null
     private val wavefoldAdaa = if (driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
     private val dcCoeff = exp(-2.0 * PI * dcCutoffHz / renderRate)
     private var lastDcIn = 0.0
     private var lastDcOut = 0.0
+    private var finalDcIn = 0.0
+    private var finalDcOut = 0.0
 
-    private val aaIir1 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(18500.0, renderRate) else null
-    private val aaIir2 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(18500.0, renderRate) else null
-    private val aaIir3 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR && oversample == 4) BiquadFilter(18500.0, renderRate) else null
+    private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
+        val qs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
+        Array(4) { BiquadFilter(18500.0, renderRate, q = qs[it]) }
+    } else null
     private val firStage1 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
     private val firStage2 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR && oversample == 4) HalfBandFir() else null
 
     var outputSample: Double = 0.0
         private set
 
-    fun step(tick: Int, inputSignal: Double): Boolean {
+    fun step(tick: Int, inputSignal: Double, outputGain: Double = 1.0): Boolean {
         val driven = if (subCrossover != null) {
-            val (cleanSub, upperBody) = subCrossover.process(inputSignal)
+            subCrossover.split(inputSignal)
+            val cleanSub = subCrossover.low
+            val upperBody = subCrossover.high
             cleanSub + (wavefoldAdaa?.process(upperBody, drive)
-                ?: SynthAudioCommon.saturate(upperBody, drive, driveCharacter))
+                ?: saturator.process(upperBody))
         } else {
             wavefoldAdaa?.process(inputSignal, drive)
-                ?: SynthAudioCommon.saturate(inputSignal, drive, driveCharacter)
+                ?: saturator.process(inputSignal)
         }
 
         val quantized = if (applyVintageQuantize) {
@@ -402,8 +439,14 @@ class PostChainProcessor(
         lastDcIn = quantized
         lastDcOut = dc
 
+        // The safety nonlinearity must precede decimation, including envelope/gain boosts.
+        val limited = SynthAudioCommon.softLimit(dc * outputGain)
+        // Asymmetric clipping and time-varying gain can introduce a new mean after the first blocker.
+        val gainStaged = limited - finalDcIn + dcCoeff * finalDcOut
+        finalDcIn = limited
+        finalDcOut = gainStaged
         return if (firStage1 != null) {
-            firStage1.push(dc)
+            firStage1.push(gainStaged)
             if (oversample == 4) {
                 if ((tick and 1) == 1) {
                     firStage2!!.push(firStage1.decimate())
@@ -423,8 +466,8 @@ class PostChainProcessor(
                 }
             }
         } else {
-            val stage2 = aaIir2!!.process(aaIir1!!.process(dc))
-            val filtered = aaIir3?.process(stage2) ?: stage2
+            var filtered = gainStaged
+            for (filter in aaIir!!) filtered = filter.process(filtered)
             if (tick % oversample == oversample - 1) {
                 outputSample = filtered
                 true
@@ -462,6 +505,26 @@ class FastAudioRng(seed: Long) {
 }
 
 object SynthAudioCommon {
+    /** Retain a short floor tail; avoid keeping multi-second buffers of inaudible resonator state. */
+    fun trimRenderedTail(pcm: ShortArray): ShortArray {
+        if (pcm.size <= 4800) return pcm
+        val peak = pcm.maxOf { abs(it.toInt()) }
+        val threshold = maxOf(2.0, peak * .0002511886)
+        var last = pcm.lastIndex
+        while (last > 0 && abs(pcm[last].toInt()) <= threshold) last--
+        val length = (last + 481).coerceAtLeast(3000).coerceAtMost(pcm.size)
+        if (pcm.size - length < 2048) return pcm
+        val out = pcm.copyOf(length)
+        val fade = minOf(240, length / 4)
+        for (i in 0 until fade) {
+            val idx = out.lastIndex - i
+            out[idx] = (out[idx] * (i.toDouble() / fade)).roundToInt().toShort()
+        }
+        out[0] = 0
+        out[out.lastIndex] = 0
+        return out
+    }
+
 
     private const val SIN_LUT_SIZE = 1024
     private const val SIN_LUT_MASK = SIN_LUT_SIZE - 1
@@ -485,6 +548,22 @@ object SynthAudioCommon {
     /**
      * PolyBLEP (Polynomial Band-Limited Step) residual for anti-aliased rectangular/sawtooth edges.
      */
+    /** Integrated BLEP corrects triangle slope changes without truncating its fundamental. */
+    fun bandLimitedTriangle(phase: Double, dt: Double): Double {
+        val p = phase - floor(phase)
+        val shifted = (p + .25).let { it - floor(it) }
+        val naive = 1.0 - 4.0 * abs(shifted - .5)
+        fun blamp(t: Double): Double = when {
+            t < dt -> (1.0 - t / dt).pow(3.0) / 3.0
+            t > 1.0 - dt -> (1.0 + (t - 1.0) / dt).pow(3.0) / 3.0
+            else -> 0.0
+        }
+        if (dt <= 0.0) return naive
+        val valley = (p - .75).let { it - floor(it) }
+        val peak = (p - .25).let { it - floor(it) }
+        return naive + 4.0 * dt * (blamp(valley) - blamp(peak))
+    }
+
     fun polyBlep(t: Double, dt: Double): Double {
         if (dt <= 0.0 || !dt.isFinite()) return 0.0
         return when {
