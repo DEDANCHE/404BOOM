@@ -118,7 +118,7 @@ object PdGrainDrumSynth {
      * - Genre-calibrated phase curves, harmonic multipliers, and grain cloud densities across all 16 pads
      */
     fun render(patch: PdGrainDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
-        val random = Random(patch.seed)
+        val random = FastAudioRng(patch.seed.toLong() xor 0x9E3779B97F4A7C15UL.toLong())
         val carrierHz = patch.carrierHz.bounded(140f, 28f, 10000f).toDouble()
         val decaySec = patch.decayMs.bounded(170f, 20f, 1400f) / 1000.0
         val pdAmount = patch.pdAmount.bounded(0.65f, 0f, 1f).toDouble()
@@ -271,7 +271,7 @@ object PdGrainDrumSynth {
                             grainDur[g] = (grainSizeSec * random.nextDouble(0.7, 1.35)).coerceIn(0.003, 0.055)
                             val jitterOffset = if (grainJitterHz > 0.0) random.nextDouble(-grainJitterHz, grainJitterHz) else 0.0
                             grainPitch[g] = (grainCenterHz * random.nextDouble(0.75, 1.30) + jitterOffset).coerceIn(120.0, 16000.0)
-                            grainPhase[g] = random.nextDouble()
+                            grainPhase[g] = random.nextUnitDouble()
                             grainPol[g] = if (random.nextBoolean()) 1.0 else -1.0
                             break
                         }
@@ -290,12 +290,12 @@ object PdGrainDrumSynth {
                             } else {
                                 0.5 + 0.5 * ((u - grainSkew) / (1.0 - grainSkew))
                             }
-                            val win = 0.5 * (1.0 - cos(TWO_PI * warpedU))
+                            val win = 0.5 * (1.0 - SynthAudioCommon.fastCosNorm(warpedU))
                             val chirpFactor = if (grainScrubChirp > 0.0) 1.0 + grainScrubChirp * (1.0 - 2.0 * u) * 0.65 else 1.0
                             grainPhase[g] += (grainPitch[g] * chirpFactor) / renderRate
                             if (grainPhase[g] >= 1.0) grainPhase[g] -= floor(grainPhase[g])
-                            val noiseGrain = random.nextDouble(-1.0, 1.0) * 0.65 +
-                                sin(TWO_PI * grainPhase[g]) * 0.35 * grainPol[g]
+                            val noiseGrain = random.nextSignedDouble() * 0.65 +
+                                SynthAudioCommon.fastSinNorm(grainPhase[g]) * 0.35 * grainPol[g]
                             gSum += noiseGrain * win
                             grainAge[g] += dt
                         }

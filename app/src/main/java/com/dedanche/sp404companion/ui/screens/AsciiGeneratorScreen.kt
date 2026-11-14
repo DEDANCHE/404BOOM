@@ -216,6 +216,21 @@ fun AsciiGeneratorScreen(
                         modifier = Modifier.padding(start = 4.dp)
                     ) {
                         Text(
+                            text = "[TWK]",
+                            color = if (state.showPadTweak) bg else accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(if (state.showPadTweak) accent else bg)
+                                .border(1.dp, accent)
+                                .clickable {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.togglePadTweak()
+                                }
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        )
+                        Text(
                             text = "[VLT:${state.savedKits.size}]",
                             color = fg,
                             fontFamily = FontFamily.Monospace,
@@ -312,6 +327,25 @@ fun AsciiGeneratorScreen(
                     },
                     onExportMidi = onLaunchMidiExport
                 )
+                if (state.showPadTweak) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    AsciiPadTweakBar(
+                        state = state,
+                        fg = fg,
+                        bg = bg,
+                        dim = dim,
+                        accent = accent,
+                        onTweak = { pitch, decay, tone, drive ->
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.tweakSelectedPad(
+                                pitchDeltaSemis = pitch,
+                                decayMult = decay,
+                                toneMult = tone,
+                                driveDelta = drive
+                            )
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(5.dp))
@@ -1599,6 +1633,82 @@ private fun AsciiGrooveTransportBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AsciiPadTweakBar(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float) -> Unit
+) {
+    val idx = state.selectedPadIndex.coerceIn(0, 15)
+    val padName = state.activePads.getOrNull(idx)?.kitPad?.name?.uppercase() ?: "---"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, accent)
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "TWEAK PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
+            color = accent,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TweakStepGroup("PIT", fg, dim, onMinus = { onTweak(-1f, 1f, 1f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f) })
+            TweakStepGroup("DEC", fg, dim, onMinus = { onTweak(0f, 0.80f, 1f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f) })
+            TweakStepGroup("TON", fg, dim, onMinus = { onTweak(0f, 1f, 0.78f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f) })
+            TweakStepGroup("DRV", fg, dim, onMinus = { onTweak(0f, 1f, 1f, -0.12f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f) })
+        }
+    }
+}
+
+@Composable
+private fun TweakStepGroup(
+    label: String,
+    fg: Color,
+    dim: Color,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    Row(
+        modifier = Modifier.border(1.dp, dim).padding(horizontal = 3.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = dim, fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "[-]",
+            color = fg,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable(onClick = onMinus).padding(horizontal = 2.dp)
+        )
+        Text(
+            "[+]",
+            color = fg,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable(onClick = onPlus).padding(horizontal = 2.dp)
+        )
     }
 }
 

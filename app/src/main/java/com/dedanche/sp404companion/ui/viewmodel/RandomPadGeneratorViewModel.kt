@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
+import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumSynth
 import com.dedanche.sp404companion.core.audio.HybridKitGenre
@@ -34,6 +35,7 @@ import com.dedanche.sp404companion.core.audio.Sub808KitGenerator
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.suggestedBpm
+import com.dedanche.sp404companion.core.audio.validated
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
@@ -46,6 +48,7 @@ import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.UsbPowerMonitor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,6 +60,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 enum class AsciiTheme(
@@ -205,6 +210,8 @@ data class GeneratorUiState(
     val grooveSwingOverride: Int? = null,
     val customGrooveSteps: List<List<Int>>? = null,
     val showGrooveGrid: Boolean = false,
+    val selectedPadIndex: Int = 0,
+    val showPadTweak: Boolean = false,
     // Shared Runtime & Options
     val selectedScale: MusicalScale = MusicalScale.NATURAL_MINOR,
     val rootNote: Int = 36, // C2 (36..47)
@@ -578,7 +585,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val pat = resolveActiveGroovePattern(st)
         val midiBytes = AsciiGrooveSequencer.exportPatternToMidi(pat, st.activeBpm, st.grooveSwingOverride)
         viewModelScope.launch(Dispatchers.IO) {
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(midiBytes) }
                     ?: throw IllegalStateException("Cannot open MIDI URI")
             }
@@ -671,7 +678,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun writeVaultBackupToUri(uri: Uri?) {
         if (uri == null) return
         viewModelScope.launch(Dispatchers.IO) {
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 val out = getApplication<Application>().contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Cannot open backup URI")
                 out.use { vaultStorage.exportVaultToZip(it) }
@@ -690,7 +697,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreVaultFromUri(uri: Uri?) {
         if (uri == null) return
         viewModelScope.launch(Dispatchers.IO) {
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 val inp = getApplication<Application>().contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("Cannot open restore URI")
                 inp.use { vaultStorage.importVaultFromZip(it) }
@@ -1258,6 +1265,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padFlashJobs[padIndex] = viewModelScope.launch {
             _state.update {
                 it.copy(
+                    selectedPadIndex = if (fromSequencer) it.selectedPadIndex else padIndex,
                     activePadIndices = it.activePadIndices + padIndex,
                     statusMessage = if (it.isExporting || fromSequencer) it.statusMessage else "TRIG %02d: %s".format(Locale.ROOT, padIndex + 1, slot.kitPad.name.uppercase())
                 )
@@ -1267,6 +1275,115 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 st.copy(activePadIndices = st.activePadIndices - padIndex)
             }
         }
+    }
+
+    fun togglePadTweak() {
+        _state.update { it.copy(showPadTweak = !it.showPadTweak) }
+    }
+
+    fun tweakSelectedPad(
+        pitchDeltaSemis: Float = 0f,
+        decayMult: Float = 1f,
+        toneMult: Float = 1f,
+        driveDelta: Float = 0f
+    ) {
+        val current = _state.value
+        val tab = current.activeTab.takeIf { it in 0..6 } ?: return
+        val padIdx = current.selectedPadIndex.coerceIn(0, 15)
+        val pads = current.activePads
+        val slot = pads.getOrNull(padIdx) ?: return
+        val kp = slot.kitPad
+        val pitchRatio = 2.0.pow(pitchDeltaSemis / 12.0).toFloat()
+
+        val updatedKitPad: KitPad? = when {
+            kp.drumPatch != null -> {
+                val p = kp.drumPatch.copy(
+                    pitchHz = kp.drumPatch.pitchHz * pitchRatio,
+                    decayMs = kp.drumPatch.decayMs * decayMult,
+                    toneHz = kp.drumPatch.toneHz * toneMult,
+                    drive = kp.drumPatch.drive + driveDelta
+                ).validated()
+                kp.copy(drumPatch = p, pcm = DrumSynth.render(p))
+            }
+            kp.sub808Patch != null -> {
+                val semiInt = pitchDeltaSemis.roundToInt()
+                val p = kp.sub808Patch.copy(
+                    rootNote = kp.sub808Patch.rootNote + semiInt,
+                    decayMs = kp.sub808Patch.decayMs * decayMult,
+                    toneHz = kp.sub808Patch.toneHz * toneMult,
+                    drive = kp.sub808Patch.drive + driveDelta
+                ).validated()
+                kp.copy(sub808Patch = p, pcm = Sub808Synth.render(p, overrideNote = p.rootNote, fromNote = p.glideFromNote))
+            }
+            kp.fmPatch != null -> {
+                val p = kp.fmPatch.copy(
+                    carrierHz = kp.fmPatch.carrierHz * pitchRatio,
+                    decayMs = kp.fmPatch.decayMs * decayMult,
+                    toneHz = kp.fmPatch.toneHz * toneMult,
+                    drive = kp.fmPatch.drive + driveDelta
+                ).validated()
+                kp.copy(fmPatch = p, pcm = FmDrumSynth.render(p))
+            }
+            kp.modalPatch != null -> {
+                val p = kp.modalPatch.copy(
+                    fundamentalHz = kp.modalPatch.fundamentalHz * pitchRatio,
+                    decayMs = kp.modalPatch.decayMs * decayMult,
+                    toneHz = kp.modalPatch.toneHz * toneMult,
+                    drive = kp.modalPatch.drive + driveDelta
+                ).validated()
+                kp.copy(modalPatch = p, pcm = ModalDrumSynth.render(p))
+            }
+            kp.chipPatch != null -> {
+                val p = kp.chipPatch.copy(
+                    baseHz = kp.chipPatch.baseHz * pitchRatio,
+                    decayMs = kp.chipPatch.decayMs * decayMult,
+                    toneHz = kp.chipPatch.toneHz * toneMult,
+                    drive = kp.chipPatch.drive + driveDelta
+                ).validated()
+                kp.copy(chipPatch = p, pcm = ChipDrumSynth.render(p))
+            }
+            kp.pdGrainPatch != null -> {
+                val p = kp.pdGrainPatch.copy(
+                    carrierHz = kp.pdGrainPatch.carrierHz * pitchRatio,
+                    decayMs = kp.pdGrainPatch.decayMs * decayMult,
+                    toneHz = kp.pdGrainPatch.toneHz * toneMult,
+                    drive = kp.pdGrainPatch.drive + driveDelta
+                ).validated()
+                kp.copy(pdGrainPatch = p, pcm = PdGrainDrumSynth.render(p))
+            }
+            else -> null
+        }
+
+        if (updatedKitPad == null) {
+            _state.update { it.copy(statusMessage = "PAD %02d: IMPORTED WAV (NO SYNTH PATCH)".format(Locale.ROOT, padIdx + 1)) }
+            return
+        }
+
+        val shaped = KitShaper.shapeKit(
+            pads = listOf(updatedKitPad),
+            dynamics = current.dynamicsMode,
+            tailLimit = current.tailLimitMode,
+            seed = (padIdx + 1) * 7919,
+            masterColor = current.masterColorMode
+        ).first()
+
+        val updatedPads = pads.toMutableList().apply {
+            this[padIdx] = slot.copy(kitPad = shaped)
+        }
+
+        _state.update { st ->
+            when (tab) {
+                1 -> st.copy(sub808Pads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+                2 -> st.copy(fmPads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+                3 -> st.copy(modalPads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+                4 -> st.copy(chipPads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+                5 -> st.copy(pdPads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+                6 -> st.copy(hybridPads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+                else -> st.copy(drumPads = updatedPads, statusMessage = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase()))
+            }
+        }
+        previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
+        persistAsync()
     }
 
 
@@ -1669,7 +1786,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(isExporting = true, statusMessage = "WRITING WAV FOLDER $bank...") }
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 exporter.exportUnzippedToTreeUri(
                     treeUri = treeUri,
                     folderName = folderName,
@@ -1705,7 +1822,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(isExporting = true, statusMessage = "WRITING ${entries.size}-BANK WAV FOLDERS...") }
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 exporter.exportBatchUnzippedToTreeUri(treeUri, current.targetProject, entries, formats)
             }
             val fmtTags = formats.joinToString("+") { it.shortTag }
@@ -1738,7 +1855,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(isExporting = true, statusMessage = "WRITING ${entries.size}-BANK ZIP...") }
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 val out = getApplication<Application>().contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Cannot open destination URI")
                 out.use { stream ->
@@ -1863,7 +1980,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(isExporting = true, statusMessage = "WRITING ZIP BANK $bank...") }
-            val res = runCatching {
+            val res = runCatchingCancellable {
                 val out = getApplication<Application>().contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Cannot open destination URI")
                 out.use { stream ->
@@ -2030,4 +2147,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         powerMonitor.cleanup()
         super.onCleared()
     }
+
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
 }

@@ -35,6 +35,7 @@ import com.dedanche.sp404companion.core.audio.PdGrainDrumPatch
 import com.dedanche.sp404companion.core.audio.PdGrainDrumSynth
 import com.dedanche.sp404companion.core.audio.PdGrainGenre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
+import com.dedanche.sp404companion.core.audio.Sub808KitGenerator
 import com.dedanche.sp404companion.core.audio.Sub808Patch
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
@@ -639,5 +640,29 @@ class CoreDspAndProtocolTest {
         assertNotNull(fileReply)
         assertEquals(-1, fileReply!!.result)
         assertEquals(Sp404UsbProtocol.ERRNO_EEXIST, fileReply.extra)
+    }
+
+    @Test
+    fun allSixEnginesHaveLowDcOffsetClickFreeEdgesAndAudiblePeak() {
+        val rng = Random(2026)
+        val kits = listOf(
+            KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 4, 5)),
+            Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DETROIT_REESE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 12)),
+            FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11)),
+            ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.TABLA_INDIAN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 8, 9)),
+            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11)),
+            PdGrainDrumSynth.generateRandomPdGrainKit(PdGrainGenre.IDM_MICRO_GRAIN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 10))
+        )
+        for (kit in kits) {
+            for (pad in kit) {
+                if (pad.pcm.isEmpty()) continue
+                assertEquals("Pad ${pad.name} start click", 0, pad.pcm.first().toInt())
+                assertEquals("Pad ${pad.name} end click", 0, pad.pcm.last().toInt())
+                val peak = pad.pcm.maxOf { abs(it.toInt()) }
+                assertTrue("Pad ${pad.name} too quiet: $peak", peak > 500)
+                val meanAbs = abs(pad.pcm.sumOf { it.toLong() }.toDouble() / pad.pcm.size)
+                assertTrue("Pad ${pad.name} DC offset too high: $meanAbs", meanAbs < 32767.0 * 0.02)
+            }
+        }
     }
 }

@@ -370,7 +370,52 @@ class PostChainProcessor(
     }
 }
 
+/**
+ * Zero-allocation primitive XorShift64 PRNG for hot audio synthesis loops.
+ */
+class FastAudioRng(seed: Long) {
+    private var state: Long = if (seed == 0L) -0x61c8864680b583ebL else seed
+
+    fun nextLong(): Long {
+        var x = state
+        x = x xor (x shl 13)
+        x = x xor (x ushr 7)
+        x = x xor (x shl 17)
+        state = x
+        return x
+    }
+
+    /** Returns uniform Double in [0.0, 1.0). */
+    fun nextUnitDouble(): Double = ((nextLong() ushr 11) * (1.0 / 9007199254740992.0))
+
+    /** Returns uniform Double in [-1.0, 1.0). */
+    fun nextSignedDouble(): Double = nextUnitDouble() * 2.0 - 1.0
+
+    fun nextDouble(min: Double, max: Double): Double = min + (max - min) * nextUnitDouble()
+
+    fun nextBoolean(): Boolean = (nextLong() and 1L) != 0L
+}
+
 object SynthAudioCommon {
+
+    private const val SIN_LUT_SIZE = 1024
+    private const val SIN_LUT_MASK = SIN_LUT_SIZE - 1
+    private val SIN_LUT = DoubleArray(SIN_LUT_SIZE) { i ->
+        sin(2.0 * PI * i.toDouble() / SIN_LUT_SIZE)
+    }
+
+    /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0). */
+    fun fastSinNorm(phaseNorm: Double): Double {
+        val wrapped = phaseNorm - floor(phaseNorm)
+        val pos = wrapped * SIN_LUT_SIZE
+        val i0 = pos.toInt() and SIN_LUT_MASK
+        val i1 = (i0 + 1) and SIN_LUT_MASK
+        val frac = pos - floor(pos)
+        return SIN_LUT[i0] + (SIN_LUT[i1] - SIN_LUT[i0]) * frac
+    }
+
+    /** Fast linearly interpolated cosine for normalized phase in [0.0, 1.0). */
+    fun fastCosNorm(phaseNorm: Double): Double = fastSinNorm(phaseNorm + 0.25)
 
     /**
      * PolyBLEP (Polynomial Band-Limited Step) residual for anti-aliased rectangular/sawtooth edges.
