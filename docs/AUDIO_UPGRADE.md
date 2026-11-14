@@ -1,6 +1,6 @@
 # Audio upgrade and validation
 
-Local branch: `audio/oboe-synthesis-upgrades`. Baseline: `86c208f8d3f07762ae23ada98bdc7111a1bdf6a2`. Work dated 14 November 2026. No push, pull request, or merge is part of this work. Export and USB implementations are outside the scope.
+Branch: `audio/oboe-synthesis-upgrades`. Baseline: `86c208f8d3f07762ae23ada98bdc7111a1bdf6a2`. Work dated 14 November 2026. The work was initially kept local; the user subsequently authorized committing, pushing, and merging to main on the same date. Export and USB implementations are outside the scope.
 
 ## Playback
 

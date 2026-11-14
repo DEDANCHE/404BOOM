@@ -1,6 +1,6 @@
 # Phone validation — 14 November 2026
 
-Device: connected Pixel 8 Pro. Test package: `com.dedanche.sp404companion.audio`. Normal release package and GitHub/main were not modified.
+Device: connected Pixel 8 Pro. Test package: `com.dedanche.sp404companion.audio`. The original installed app was preserved. These checks were completed on the audio branch before the user authorized publishing and merging it to main.
 
 ## Generation
 
