@@ -100,7 +100,7 @@ object ClubStabSynth {
             )
         }
 
-        return (0 until 16).map { idx ->
+        val specs = (0 until 16).map { idx ->
             checkCancelled()
             val isOrganSub = idx < 4
             val midi = when {
@@ -112,8 +112,12 @@ object ClubStabSynth {
             val patch = buildPatch(g, midi, isOrganSub, q, random).validated()
             val noteLabel = Sub808Synth.noteName(midi)
             val name = if (isOrganSub) "M1Sub $noteLabel" else "Stb ${noteLabel}${q.shortLabel}"
-            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
             val muteGroup = if (isOrganSub) ChokeGroups.BASS else ChokeGroups.CHORDS
+            Triple(name, muteGroup, patch)
+        }
+        return AudioRenderWorkers.mapIndexed(specs) { idx, (name, muteGroup, patch) ->
+            checkCancelled()
+            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
             KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = muteGroup, clubStabPatch = patch)
         }
     }
@@ -227,33 +231,53 @@ object ClubStabSynth {
         val svfEnvStep = exp(-1.0 / (SR * (decayTau * 0.72)))
         var svfEnv = 1.0
         val atkSamples = (SR * 0.0012).roundToInt().coerceAtLeast(10)
+        val invAtkSamples = 1.0 / atkSamples
         val voiceNorm = 1.0 / sqrt(voiceFreqs.size.toDouble())
+        val voiceDts = DoubleArray(voiceFreqs.size) { voiceFreqs[it] / SR }
+        val useOrgan = p.organMix > 0.001f
+        val useSaw = p.organMix < 0.999f
+        val useHammer = p.pianoHammer > 0.001f
+        val useSlap = p.slapEchoMix > 0.001f
+        val invFade160 = 1.0 / 160.0
+        val organMixD = p.organMix.toDouble()
+        val sawMixD = 1.0 - organMixD
+        var phaserLfoPhase = phaserStartPhase
+        val phaserLfoInc = 1.6 / SR
 
         for (n in 0 until totalSamples) {
-            val t = n.toDouble() / SR
-            val atk = if (n < atkSamples) n.toDouble() / atkSamples else 1.0
+            val atk = if (n < atkSamples) n * invAtkSamples else 1.0
             val env = atk * expEnv
             expEnv *= envStep
 
             var organSum = 0.0
             var sawSum = 0.0
-            for (i in voiceFreqs.indices) {
-                val f = voiceFreqs[i]
-                val dt = f / SR
-                phases[i] += dt
-                if (phases[i] >= 1.0) phases[i] -= floor(phases[i])
-                val ph = phases[i]
-                // True Korg M1 organ drawbars: 16' sub-octave (0.5x) + 8' (1x) + 4' (2x) + percussive 2-2/3' (3x)
-                val org = SynthAudioCommon.fastSinNorm(ph * 0.5) * 0.58 +
-                    SynthAudioCommon.fastSinNorm(ph) * 0.48 +
-                    SynthAudioCommon.fastSinNorm((ph * 2.0) % 1.0) * 0.30 * (0.40 + 0.60 * percClickEnv) +
-                    SynthAudioCommon.fastSinNorm((ph * 3.0 + 0.12) % 1.0) * 0.24 * percClickEnv
-                organSum += org
-                sawSum += (2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt))
+            val percActive = percClickEnv > 1e-4
+            val percFactor = if (percActive) 0.40 + 0.60 * percClickEnv else 0.40
+            for (i in voiceDts.indices) {
+                val dt = voiceDts[i]
+                var ph = phases[i] + dt
+                if (ph >= 1.0) ph -= floor(ph)
+                phases[i] = ph
+                if (useOrgan) {
+                    val ph2 = ph * 2.0
+                    val ph2Wrap = if (ph2 >= 1.0) ph2 - 1.0 else ph2
+                    // True Korg M1 organ drawbars: 16' sub-octave (0.5x) + 8' (1x) + 4' (2x) + percussive 2-2/3' (3x)
+                    var org = SynthAudioCommon.fastSinNorm(ph * 0.5) * 0.58 +
+                        SynthAudioCommon.fastSinNorm(ph) * 0.48 +
+                        SynthAudioCommon.fastSinNorm(ph2Wrap) * 0.30 * percFactor
+                    if (percActive) {
+                        val ph3 = ph * 3.0 + 0.12
+                        org += SynthAudioCommon.fastSinNorm(ph3 - ph3.toInt()) * 0.24 * percClickEnv
+                    }
+                    organSum += org
+                }
+                if (useSaw) {
+                    sawSum += (2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt))
+                }
             }
             percClickEnv *= percStep
-            val source = (organSum * p.organMix + sawSum * (1.0 - p.organMix)) * voiceNorm
-            val hammer = rng.nextSigned() * 0.22 * p.pianoHammer * hammerEnv
+            val source = (organSum * organMixD + sawSum * sawMixD) * voiceNorm
+            val hammer = if (useHammer && hammerEnv > 1e-4) rng.nextSigned() * 0.22 * p.pianoHammer * hammerEnv else 0.0
             hammerEnv *= hammerStep
 
             if ((n and 7) == 0) {
@@ -262,7 +286,9 @@ object ClubStabSynth {
             svfEnv *= svfEnvStep
             var dry = svf.process((source + hammer) * 0.55) * 1.75 * env
             if (p.isFrenchPhased) {
-                val sweep = 0.35 + 0.52 * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm((phaserStartPhase + t * 1.6) % 1.0))
+                val sweep = 0.35 + 0.52 * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm(phaserLfoPhase))
+                phaserLfoPhase += phaserLfoInc
+                if (phaserLfoPhase >= 1.0) phaserLfoPhase -= 1.0
                 val y1 = -sweep * dry + ap1X1 + sweep * ap1Y1; ap1X1 = dry; ap1Y1 = y1
                 val y2 = -sweep * y1 + ap2X1 + sweep * ap2Y1; ap2X1 = y1; ap2Y1 = y2
                 val y3 = -sweep * y2 + ap3X1 + sweep * ap3Y1; ap3X1 = y2; ap3Y1 = y3
@@ -270,19 +296,24 @@ object ClubStabSynth {
                 dry = dry * 0.5 + y4 * 0.5
             }
 
-            val slapSend = slapHp.processHighPass(dry)
-            val rawSlap = slapBuf[slapIdx]
-            slapLpState += slapLpAlpha * (rawSlap - slapLpState)
-            slapBuf[slapIdx] = (slapSend * 0.75 + slapLpState * 0.24).coerceIn(-2.0, 2.0)
-            slapIdx = (slapIdx + 1) % slapSamples
+            val wet = if (useSlap) {
+                val slapSend = slapHp.processHighPass(dry)
+                val rawSlap = slapBuf[slapIdx]
+                slapLpState += slapLpAlpha * (rawSlap - slapLpState)
+                slapBuf[slapIdx] = (slapSend * 0.75 + slapLpState * 0.24).coerceIn(-2.0, 2.0)
+                slapIdx = (slapIdx + 1) % slapSamples
+                dry + slapLpState * p.slapEchoMix
+            } else {
+                dry
+            }
 
-            val driven = saturator.process(dry + slapLpState * p.slapEchoMix)
+            val driven = saturator.process(wet)
             val dc = driven - dcIn + dcCoeff * dcOut
             dcIn = driven
             dcOut = dc
             val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
             val limited = SynthAudioCommon.softLimit(quant) * p.level
-            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
+            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) * invFade160 else 1.0
             out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
         }
         val microFade = minOf(32, out.size / 4)

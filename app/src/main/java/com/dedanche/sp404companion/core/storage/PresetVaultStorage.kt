@@ -49,7 +49,8 @@ data class BatchBankEntry(
     val seedHex: String,
     val suggestedBpm: Int,
     val is808Kit: Boolean,
-    val pads: List<KitPad>
+    val pads: List<KitPad>,
+    val sourceCollectorBankIndex: Int? = null
 )
 
 object KitShareCodec {
@@ -70,9 +71,12 @@ object KitShareCodec {
                 lockMask = lockMask or (1 shl slot.index)
             }
         }
+        val cleanEngine = engineTag.replace("|", "").trim()
+        val cleanGenre = genreEnumName.replace("|", "").trim()
+        val cleanSeed = seedHex.replace("|", "").trim()
         val keyName = Sub808Synth.noteName(rootNote)
         val maskHex = "%04X".format(Locale.ROOT, lockMask)
-        return "$PREFIX|$engineTag|$genreEnumName|$keyName|${scale.name}|$bpm|$seedHex|$maskHex"
+        return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|$bpm|$cleanSeed|$maskHex"
     }
 
     fun decode(raw: String): DecodedKitShareCode? {
@@ -80,7 +84,7 @@ object KitShareCodec {
         val parts = clean.split("|")
         if (parts.size < 7 || parts[0] != PREFIX) return null
         val engineTag = parts[1].uppercase(Locale.ROOT)
-        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "CRD", "PER", "BRK", "SFX", "BNT", "DRM", "BRS", "BCH", "PLK", "STB", "AFR", "ASI", "HYB")) return null
+        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "CRD", "LAT", "PER", "BRK", "SFX", "BNT", "PRC", "DRM", "BRS", "PLK", "STB", "AFR", "ASI", "HYB")) return null
         val genreName = parts[2].trim()
         val rootNote = parseKeyName(parts[3].trim()) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4].trim()) }.getOrElse { MusicalScale.NATURAL_MINOR }
@@ -99,7 +103,7 @@ object KitShareCodec {
     }
 
     private fun parseKeyName(token: String): Int? {
-        for (note in 36..47) {
+        for (note in 24..84) {
             if (Sub808Synth.noteName(note).equals(token, ignoreCase = true)) return note
         }
         return null
@@ -139,32 +143,36 @@ class PresetVaultStorage(context: Context) {
             val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
             val out = ArrayList<SavedUserKit>(arr.length())
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val id = obj.getString("id")
-                val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
-                val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
-                val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
-                val names = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) }
-                val mutes = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) }
-                val locks = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
-                out.add(
-                    SavedUserKit(
-                        id = id,
-                        name = obj.optString("name", "USER KIT"),
-                        engineTag = obj.optString("engineTag", "VA"),
-                        genreShort = obj.optString("genreShort", "CUSTOM"),
-                        genreEnumName = obj.optString("genreEnumName", ""),
-                        seedHex = obj.optString("seedHex", "0404"),
-                        rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
-                        scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
-                        suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
-                        shareCode = obj.optString("shareCode", ""),
-                        createdAtMs = obj.optLong("createdAtMs", 0L),
-                        padNames = names,
-                        padMuteGroups = mutes,
-                        padLocked = locks
-                    )
-                )
+                val obj = arr.optJSONObject(i) ?: continue
+                runCatching {
+                    val id = obj.getString("id")
+                    if (VALID_KIT_ID_REGEX.matches(id)) {
+                        val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
+                        val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
+                        val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
+                        val names = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) }
+                        val mutes = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) }
+                        val locks = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
+                        out.add(
+                            SavedUserKit(
+                                id = id,
+                                name = obj.optString("name", "USER KIT"),
+                                engineTag = obj.optString("engineTag", "VA"),
+                                genreShort = obj.optString("genreShort", "CUSTOM"),
+                                genreEnumName = obj.optString("genreEnumName", ""),
+                                seedHex = obj.optString("seedHex", "0404"),
+                                rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
+                                scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
+                                suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
+                                shareCode = obj.optString("shareCode", ""),
+                                createdAtMs = obj.optLong("createdAtMs", 0L),
+                                padNames = names,
+                                padMuteGroups = mutes,
+                                padLocked = locks
+                            )
+                        )
+                    }
+                }
             }
             val sorted = out.sortedByDescending { it.createdAtMs }
             cachedIndex = sorted
@@ -277,7 +285,6 @@ class PresetVaultStorage(context: Context) {
                     }
                 }
             }
-            zip.finish()
         }
         kits.size
     }
@@ -326,7 +333,7 @@ class PresetVaultStorage(context: Context) {
             var addedCount = 0
 
             for (i in 0 until importedArr.length()) {
-                val obj = importedArr.getJSONObject(i)
+                val obj = importedArr.optJSONObject(i) ?: continue
                 val id = obj.optString("id")
                 val kitFolder = resolveSafeKitDir(id) ?: continue
 
@@ -348,13 +355,20 @@ class PresetVaultStorage(context: Context) {
                 if (!allPadsOk) {
                     continue
                 }
+                val folderCreated = !kitFolder.exists()
                 kitFolder.mkdirs()
-                for (p in 0 until 16) {
-                    val stagedPad = pendingPads[p] ?: continue
-                    val targetPad = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p))
-                    if (!stagedPad.renameTo(targetPad)) {
-                        stagedPad.copyTo(targetPad, overwrite = true)
+                val movedAll = runCatching {
+                    for (p in 0 until 16) {
+                        val stagedPad = pendingPads[p] ?: continue
+                        val targetPad = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, p))
+                        if (!stagedPad.renameTo(targetPad)) {
+                            stagedPad.copyTo(targetPad, overwrite = true)
+                        }
                     }
+                }.isSuccess
+                if (!movedAll) {
+                    if (folderCreated) kitFolder.deleteRecursively()
+                    continue
                 }
                 val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
                 val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()

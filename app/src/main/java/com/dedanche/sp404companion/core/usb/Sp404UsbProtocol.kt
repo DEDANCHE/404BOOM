@@ -12,7 +12,7 @@ enum class WavBitFormat(
 ) {
     PCM_16BIT("16-BIT 48KHZ (SP-404MK2)", "16B", "16bit_48kHz_SP404MK2", 16),
     PCM_24BIT("24-BIT 48KHZ", "24B", "24bit_48kHz", 24),
-    FLOAT_32BIT("32-BIT FLOAT 48KHZ", "32F", "32bit_float_48kHz", 32)
+    FLOAT_32BIT("32-BIT FLOAT", "32F", "32bit_float_48kHz", 32)
 }
 
 enum class BusFxRoutingMode(val label: String) {
@@ -335,19 +335,22 @@ object Sp404UsbProtocol {
         return out
     }
 
-    fun pcmToStandardWav(pcm: ShortArray, sampleRate: Int = 48000): ByteArray =
-        pcmToWav(pcm, WavBitFormat.PCM_16BIT, sampleRate)
+    fun pcmToStandardWav(pcm: ShortArray, sampleRate: Int = 48000, channels: Int = 1): ByteArray =
+        pcmToWav(pcm, WavBitFormat.PCM_16BIT, sampleRate, channels)
 
     fun pcmToWav(
         pcm: ShortArray,
         format: WavBitFormat = WavBitFormat.PCM_16BIT,
-        sampleRate: Int = 48000
+        sampleRate: Int = 48000,
+        channels: Int = 1
     ): ByteArray {
+        val ch = channels.coerceIn(1, 2)
         val bytesPerSample = when (format) {
             WavBitFormat.PCM_16BIT -> 2
             WavBitFormat.PCM_24BIT -> 3
             WavBitFormat.FLOAT_32BIT -> 4
         }
+        val blockAlign = ch * bytesPerSample
         val audioFormatCode: Short = if (format == WavBitFormat.FLOAT_32BIT) 3 else 1 // 1 = PCM, 3 = IEEE Float
         val dataSize = pcm.size * bytesPerSample
         val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
@@ -357,10 +360,10 @@ object Sp404UsbProtocol {
         buf.put("fmt ".toByteArray(Charsets.US_ASCII))
         buf.putInt(16)
         buf.putShort(audioFormatCode)
-        buf.putShort(1) // Mono
+        buf.putShort(ch.toShort())
         buf.putInt(sampleRate)
-        buf.putInt(sampleRate * bytesPerSample)
-        buf.putShort(bytesPerSample.toShort())
+        buf.putInt(sampleRate * blockAlign)
+        buf.putShort(blockAlign.toShort())
         buf.putShort(format.bitsPerSample.toShort())
         buf.put("data".toByteArray(Charsets.US_ASCII))
         buf.putInt(dataSize)

@@ -31,6 +31,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private var foreground = true
     private var serviceRetry = 0
     private var poll = 0
+    private val maxNativeFrames = DrumSynth.SAMPLE_RATE * 30
     private var cacheBytes = 0L
     private val cache = LinkedHashMap<ShortArray, Long>(16, .75f, true)
     private data class Request(val pads: List<KitPad>, val pattern: GroovePattern, val bpm: Int)
@@ -95,12 +96,13 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private fun accepted(ok: Boolean) { if (!ok) publishError("Audio command queue full; event skipped") }
     private fun sample(pcm: ShortArray): Long {
         cache[pcm]?.let { return it }
+        val loadPcm = if (pcm.size > maxNativeFrames) pcm.copyOf(maxNativeFrames) else pcm
         val bytes = pcm.size * 4L
         while (cache.isNotEmpty() && (cacheBytes + bytes > 64L * 1024 * 1024 || cache.size >= 128)) {
             val oldest = cache.entries.iterator().next()
             NativeAudio.retire(handle, oldest.value); cacheBytes -= oldest.key.size * 4L; cache.remove(oldest.key)
         }
-        val id = NativeAudio.load(handle, pcm)
+        val id = NativeAudio.load(handle, loadPcm)
         require(id != 0L) { "Audio sample exceeds engine limits" }
         cache[pcm] = id; cacheBytes += bytes
         return id
@@ -137,18 +139,26 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         }
     }
     private fun installGroove() {
-        val request = requestedGroove ?: return
-        val ids = LongArray(16); val groups = IntArray(16); val notes = IntArray(16) { -1 }; val values = FloatArray(640)
-        request.pads.take(16).forEachIndexed { i, pad ->
-            groups[i] = pad.muteGroup
-            val bass = pad.sub808Patch
-            if (performance.live808 && bass != null) {
-                notes[i] = bass.rootNote; bass.liveValues().copyInto(values, i * 40)
-            } else if (pad.pcm.isNotEmpty()) ids[i] = sample(pad.pcm)
+        val request = requestedGroove ?: run {
+            needsGrooveInstall = false
+            return
         }
-        val masks = IntArray(16) { step -> request.pattern.steps.getOrElse(step) { emptyList() }.fold(0) { mask, pad -> if (pad in 0..15) mask or (1 shl pad) else mask } }
-        needsGrooveInstall = !NativeAudio.groove(handle, ids, groups, masks, request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes, performance.legato)
-        if (needsGrooveInstall) publishError("Audio command queue full; groove update deferred")
+        val ids = LongArray(16); val groups = IntArray(16); val notes = IntArray(16) { -1 }; val values = FloatArray(640)
+        try {
+            request.pads.take(16).forEachIndexed { i, pad ->
+                groups[i] = pad.muteGroup
+                val bass = pad.sub808Patch
+                if (performance.live808 && bass != null) {
+                    notes[i] = bass.rootNote; bass.liveValues().copyInto(values, i * 40)
+                } else if (pad.pcm.isNotEmpty()) ids[i] = sample(pad.pcm)
+            }
+            val masks = IntArray(16) { step -> request.pattern.steps.getOrElse(step) { emptyList() }.fold(0) { mask, pad -> if (pad in 0..15) mask or (1 shl pad) else mask } }
+            needsGrooveInstall = !NativeAudio.groove(handle, ids, groups, masks, request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes, performance.legato)
+            if (needsGrooveInstall) publishError("Audio command queue full; groove update deferred")
+        } catch (t: Throwable) {
+            needsGrooveInstall = false
+            publishError(t.message ?: "Groove sample load failed")
+        }
     }
     fun stopGroove() { submit { requestedGroove = null; needsGrooveInstall = false; accepted(NativeAudio.command(handle, 1, -1)) } }
     fun releaseAll() { submit { accepted(NativeAudio.command(handle, 0, -1)) } }

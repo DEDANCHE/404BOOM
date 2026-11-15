@@ -109,6 +109,25 @@ class PresetVaultAndShareCodecTest {
     }
 
     @Test
+    fun stereoPadAndWavEncoderProduceValidStereoHeader() {
+        val mono = ShortArray(2400) { i -> (kotlin.math.sin(i * 0.08) * 18000.0).toInt().toShort() }
+        val pad = com.dedanche.sp404companion.core.audio.KitPad(
+            padIndex = 6,
+            name = "Hat",
+            pcm = mono
+        )
+        val (resolved, ch) = pad.resolvedPcm(stereo = true)
+        assertEquals(2, ch)
+        assertEquals(mono.size * 2, resolved.size)
+
+        val wavStereo = Sp404UsbProtocol.pcmToWav(resolved, WavBitFormat.PCM_16BIT, 48000, channels = ch)
+        val buf = ByteBuffer.wrap(wavStereo).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(2, buf.getShort(22).toInt())
+        assertEquals(48000 * 4, buf.getInt(28))
+        assertEquals(4, buf.getShort(32).toInt())
+    }
+
+    @Test
     fun advancedSynthUpgradesRenderCleanly() {
         val fmRing = FmDrumSynth.render(
             com.dedanche.sp404companion.core.audio.FmDrumPatch(
@@ -195,5 +214,55 @@ class PresetVaultAndShareCodecTest {
         assertEquals(84, decoded.bpm)
         assertEquals("0C4D", decoded.seedHex)
         assertEquals((1 shl 0) or (1 shl 7) or (1 shl 15), decoded.lockMask)
+    }
+
+    @Test
+    fun shareCodecSanitizesPipesAndSupportsLatPrcAndWideRootNotes() {
+        val pads = (0 until 16).map { idx ->
+            PadSlotUi(index = idx, kitPad = KitPad(idx, "P$idx", ShortArray(8)), isLocked = idx == 2)
+        }
+        val code = KitShareCodec.encode(
+            engineTag = "LA|T",
+            genreEnumName = "BAILE|FUNK",
+            rootNote = 50, // D3 (octave 3)
+            scale = MusicalScale.DORIAN,
+            bpm = 130,
+            seedHex = "BE|EF",
+            pads = pads
+        )
+        val decoded = KitShareCodec.decode(code)
+        assertNotNull(decoded)
+        assertEquals("LAT", decoded!!.engineTag)
+        assertEquals("BAILEFUNK", decoded.genreName)
+        assertEquals(50, decoded.rootNote)
+        assertEquals("BEEF", decoded.seedHex)
+        assertEquals(1 shl 2, decoded.lockMask)
+        assertNotNull(KitShareCodec.decode("SP404K1|PRC|TAIKO_CINEMA|C2|NATURAL_MINOR|120|0102|0000"))
+    }
+
+    @Test
+    fun exportWavNamingSchemeFormatsEngineVoicePadAndSequence() {
+        val fmPad = KitPad(padIndex = 0, name = "Metallic Snare #2", pcm = shortArrayOf(0, 100, 0))
+        val name1 = com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter.formatExportWavName(
+            engineTag = "FM",
+            pad = fmPad,
+            padIndex = 0,
+            sequenceNumber = 1L
+        )
+        assertEquals("metallic_snare_sharp2_FM_P01_00000001.wav", name1)
+
+        val latPad = KitPad(
+            padIndex = 15,
+            name = "Conga Slap",
+            pcm = shortArrayOf(0, 100, 0),
+            percPatch = com.dedanche.sp404companion.core.audio.HandPercPatch()
+        )
+        val name2 = com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter.formatExportWavName(
+            engineTag = "PADS",
+            pad = latPad,
+            padIndex = 15,
+            sequenceNumber = 42L
+        )
+        assertEquals("conga_slap_LAT_P16_00000042.wav", name2)
     }
 }

@@ -99,7 +99,8 @@ object BrassHornSynth {
             )
         }
 
-        return (0 until 16).map { idx ->
+        data class PadSpec(val name: String, val muteGroup: Int, val patch: BrassHornPatch)
+        val specs = (0 until 16).map { idx ->
             checkCancelled()
             val isSubBlast = idx < 4
             val isChord = idx >= 9 || (idx in 6..8 && random.nextFloat() < 0.35f)
@@ -109,7 +110,7 @@ object BrassHornSynth {
                 else -> (pickMidi(7, 19) + 12).coerceIn(44, 80)
             }
             val quality = qualities[random.nextInt(qualities.size)]
-            val patch = buildPatch(g, midi, isSubBlast, isChord, quality, random).validated()
+            val patch = buildPatch(g, idx, midi, isSubBlast, isChord, quality, random).validated()
             val noteLabel = Sub808Synth.noteName(midi)
             val name = when {
                 isSubBlast -> if (g == BrassHornGenre.AFROBEAT_HORNS) "Bari $noteLabel" else "Tuba $noteLabel"
@@ -118,25 +119,41 @@ object BrassHornSynth {
                 g == BrassHornGenre.REGGAE_STEPPERS_HORN -> "DubBrs $noteLabel"
                 else -> "Brs $noteLabel"
             }
-            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
             val muteGroup = when {
                 isSubBlast -> ChokeGroups.BASS
                 isChord -> ChokeGroups.CHORDS
                 else -> 0
             }
-            KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = muteGroup, brassPatch = patch)
+            PadSpec(name, muteGroup, patch)
+        }
+        return AudioRenderWorkers.mapIndexed(specs) { idx, spec ->
+            checkCancelled()
+            val pcm = if (idx in activePadIndices) renderPad(spec.patch) else ShortArray(0)
+            KitPad(padIndex = idx, name = spec.name, pcm = pcm, muteGroup = spec.muteGroup, brassPatch = spec.patch)
         }
     }
 
     private fun buildPatch(
         genre: BrassHornGenre,
+        padIdx: Int,
         midi: Int,
         isSubBlast: Boolean,
         isChord: Boolean,
         quality: ChordQuality,
         rng: Random
     ): BrassHornPatch {
-        val (lipBuzz, flareHz, scoop, detune, decay) = when (genre) {
+        val isStaccatoPop = padIdx in 4..5 && genre in setOf(
+            BrassHornGenre.FUNK_SECTION,
+            BrassHornGenre.AFROBEAT_HORNS,
+            BrassHornGenre.JAZZ_MUTED
+        )
+        val isBrassSwell = padIdx >= 12 && genre in setOf(
+            BrassHornGenre.TRAP_TUBA,
+            BrassHornGenre.DRILL_DARK_BRASS,
+            BrassHornGenre.ORCH_STAB,
+            BrassHornGenre.REGGAE_STEPPERS_HORN
+        )
+        val (lipBuzz, flareHz, scoop, detune, baseDecay) = when (genre) {
             BrassHornGenre.TRAP_TUBA -> listOf(0.78f, if (isSubBlast) 1650f else 3400f, -2.4f, 18f, if (isSubBlast) 520f + rng.nextFloat() * 140f else 310f + rng.nextFloat() * 140f)
             BrassHornGenre.FUNK_SECTION -> listOf(0.68f, 4800f, -1.2f, 12f, 190f + rng.nextFloat() * 150f)
             BrassHornGenre.MIAMI_BASS_HORN -> listOf(0.84f, 4400f, -2.0f, 24f, 360f + rng.nextFloat() * 200f)
@@ -147,21 +164,33 @@ object BrassHornSynth {
             BrassHornGenre.DRILL_DARK_BRASS -> listOf(0.82f, if (isSubBlast) 1800f else 3200f, -3.2f, 20f, 440f + rng.nextFloat() * 220f)
             BrassHornGenre.ANY -> listOf(0.65f, 3600f, -1.5f, 14f, 320f)
         }
+        val decay = when {
+            isStaccatoPop -> (baseDecay * 0.48f).coerceIn(85f, 165f)
+            isBrassSwell -> (baseDecay * 1.25f).coerceIn(280f, 820f)
+            else -> baseDecay
+        }
+        val baseAttack = when (genre) {
+            BrassHornGenre.FUNK_SECTION, BrassHornGenre.AFROBEAT_HORNS -> 5f + rng.nextFloat() * 7f
+            BrassHornGenre.DRILL_DARK_BRASS, BrassHornGenre.REGGAE_STEPPERS_HORN -> 22f + rng.nextFloat() * 26f
+            else -> 12f + rng.nextFloat() * 16f
+        }
+        val attackMs = when {
+            isStaccatoPop -> (baseAttack * 0.7f).coerceIn(3f, 10f)
+            isBrassSwell -> (baseAttack + 22f + rng.nextFloat() * 18f).coerceIn(20f, 78f)
+            else -> baseAttack
+        }
+        val growlBoost = if (isSubBlast && padIdx >= 2 && genre in setOf(BrassHornGenre.TRAP_TUBA, BrassHornGenre.DRILL_DARK_BRASS)) 0.12f else 0f
         return BrassHornPatch(
             rootMidi = midi,
             isChordStab = isChord,
             chordQuality = quality,
-            lipBuzz = (lipBuzz + (rng.nextFloat() - 0.3f) * 0.18f).coerceIn(0.2f, 0.98f),
+            lipBuzz = (lipBuzz + growlBoost + (rng.nextFloat() - 0.3f) * 0.16f).coerceIn(0.2f, 0.98f),
             flareCutoffHz = flareHz * (0.80f + rng.nextFloat() * 0.40f),
             scoopSemis = scoop * (0.75f + rng.nextFloat() * 0.50f),
-            scoopMs = 14f + rng.nextFloat() * 28f,
+            scoopMs = if (isStaccatoPop) 8f + rng.nextFloat() * 12f else 14f + rng.nextFloat() * 28f,
             sectionDetuneCents = (detune + (rng.nextFloat() - 0.5f) * 8f).coerceIn(2f, 38f),
             decayMs = decay,
-            attackMs = when (genre) {
-                BrassHornGenre.FUNK_SECTION, BrassHornGenre.AFROBEAT_HORNS -> 6f + rng.nextFloat() * 8f
-                BrassHornGenre.DRILL_DARK_BRASS, BrassHornGenre.REGGAE_STEPPERS_HORN -> 22f + rng.nextFloat() * 26f
-                else -> 12f + rng.nextFloat() * 16f
-            },
+            attackMs = attackMs,
             resonanceQ = if (genre == BrassHornGenre.JAZZ_MUTED) 2.2f + rng.nextFloat() * 0.7f else 1.25f + rng.nextFloat() * 0.6f,
             drive = when (genre) {
                 BrassHornGenre.TRAP_TUBA, BrassHornGenre.DRILL_DARK_BRASS -> 0.32f + rng.nextFloat() * 0.12f
@@ -189,10 +218,14 @@ object BrassHornSynth {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = 0.65 + 0.35 * velNorm
-        val totalSamples = ((p.decayMs + p.attackMs + 60f) * SR / 1000f).roundToInt().coerceIn(2400, SR * 2)
+        val oversample = 2
+        val renderRate = SR * oversample
+        val attackSec = p.attackMs / 1000.0
+        val decayTau = (p.decayMs / 1000.0 * 0.42).coerceAtLeast(0.025)
+        val totalSamples = ((attackSec + decayTau * 5.2 + 0.04) * SR).roundToInt().coerceIn(2400, SR * 3)
         val rng = FastAudioRng(p.seed.toLong() * 1315423911L + 7L)
 
-        val intervals = if (p.isChordStab) p.chordQuality.intervals.take(3) else listOf(0)
+        val intervals = if (p.isChordStab) p.chordQuality.intervals.take(4) else listOf(0)
         val detuneRatios = doubleArrayOf(
             2.0.pow(-p.sectionDetuneCents / 1200.0),
             1.0,
@@ -211,85 +244,115 @@ object BrassHornSynth {
             }
         }
 
-        val flareSvf = ResonantSvf(p.flareCutoffHz.toDouble(), p.resonanceQ.toDouble(), SR)
-        val hornBody = ResonantSvf(1150.0, 1.8, SR)
-        val muteFormant = ResonantSvf(1820.0, 2.7, SR)
+        val rootHz = Sub808Synth.midiToHz(p.rootMidi).toDouble()
+        val bodyCenterHz = when {
+            rootHz < 95.0 -> 320.0
+            rootHz < 220.0 -> 680.0
+            else -> 1220.0
+        }
+        val flareSvf = ResonantSvf(p.flareCutoffHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
+        val boreSvf = ResonantSvf((p.flareCutoffHz * 1.35).coerceIn(500.0, 15000.0), 0.72, renderRate)
+        val hornBody = ResonantSvf(bodyCenterHz, 1.75, renderRate)
+        val breathChiff = ResonantSvf(2400.0, 1.4, renderRate)
+        val muteCenterHz = 1480.0 + (abs(p.seed) % 780).toDouble()
+        val muteFormant = ResonantSvf(muteCenterHz, 2.6, renderRate)
         val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
-        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
+        val dcCoeff = exp(-2.0 * PI * 4.0 / renderRate)
         var dcIn = 0.0
         var dcOut = 0.0
 
-        val attackSec = p.attackMs / 1000.0
-        val decayTau = p.decayMs / 1000.0 * 0.42
         val scoopTau = p.scoopMs / 1000.0
-        val envStep = exp(-1.0 / (SR * decayTau))
+        val envStep = exp(-1.0 / (renderRate * decayTau))
         var expEnv = 1.0
-        val scoopStep = exp(-1.0 / (SR * scoopTau))
+        val scoopStep = exp(-1.0 / (renderRate * scoopTau))
         var scoopEnv = 1.0
-        val breathStep = exp(-1.0 / (SR * (attackSec * 2.2 + 0.015)))
+        val breathStep = exp(-1.0 / (renderRate * (attackSec * 1.8 + 0.012)))
         var breathEnv = 1.0
-        val flareStep = exp(-1.0 / (SR * (decayTau * 0.85)))
+        val flareStep = exp(-1.0 / (renderRate * (decayTau * 0.85)))
         var flareEnv = 1.0
 
         val out = ShortArray(totalSamples)
-        var dcX1 = 0.0
-        var dcY1 = 0.0
         val voiceNorm = 1.0 / sqrt(voiceCount.toDouble())
+        val fadeSamples = (totalSamples * 0.14).roundToInt().coerceIn((SR * 0.030).roundToInt(), (SR * 0.140).roundToInt())
+        val invFadeSamples = 1.0 / fadeSamples
+        val invRenderRate = 1.0 / renderRate
+        val invAttackSec = 1.0 / attackSec
+        val invVibTau = -1.0 / 0.11
+        val invSr038 = 1.0 / (SR * 0.38)
+        val minDt = 20.0 * invRenderRate
+        val voiceBaseDts = DoubleArray(voiceCount) { voiceFreqs[it] * invRenderRate }
+        val vibRateIncs = DoubleArray(voiceCount) { vibRates[it] * invRenderRate }
+        val vibPhases = DoubleArray(voiceCount)
+        var osAccum = 0.0
 
-        for (n in 0 until totalSamples) {
-            val t = n.toDouble() / SR
-            val atk = (t / attackSec).coerceIn(0.0, 1.0)
+        for (i in 0 until totalSamples * oversample) {
+            val t = i * invRenderRate
+            val atk = (t * invAttackSec).coerceIn(0.0, 1.0)
             val env = atk * expEnv
             expEnv *= envStep
-            val scoopMult = 2.0.pow((p.scoopSemis * scoopEnv) / 12.0)
+            val scoopMult = if (scoopEnv > 1e-4) 2.0.pow((p.scoopSemis * scoopEnv) / 12.0) else 1.0
             scoopEnv *= scoopStep
+            val vibDepth = 0.0016 * (1.0 - exp(t * invVibTau))
+            val brassBloom = 0.35 + 0.65 * atk * flareEnv
+            val lipBias = 0.16 * atk * flareEnv
+            val lipDriveScale = p.lipBuzz * (0.75 + 1.55 * brassBloom)
 
             var sum = 0.0
-            for (i in 0 until voiceCount) {
-                val microVib = 1.0 + 0.001617 * SynthAudioCommon.fastSinNorm((t * vibRates[i]) % 1.0)
-                val freq = (voiceFreqs[i] * scoopMult * microVib).coerceIn(20.0, SR * 0.42)
-                val dt = freq / SR
-                phases[i] += dt
-                if (phases[i] >= 1.0) phases[i] -= 1.0
-                val ph = phases[i]
-                // PolyBLEP sawtooth + nonlinear lip-reed pressure waveshaping
+            for (v in 0 until voiceCount) {
+                var vp = vibPhases[v] + vibRateIncs[v]
+                if (vp >= 1.0) vp -= 1.0
+                vibPhases[v] = vp
+                val microVib = 1.0 + vibDepth * SynthAudioCommon.fastSinNorm(vp)
+                val dt = (voiceBaseDts[v] * scoopMult * microVib).coerceIn(minDt, 0.24)
+                var ph = phases[v] + dt
+                if (ph >= 1.0) ph -= 1.0
+                phases[v] = ph
+                // PolyBLEP sawtooth + asymmetric envelope-coupled lip-reed waveshaping (even + odd harmonics)
                 val saw = 2.0 * ph - 1.0 - polyBlep(ph, dt)
-                val hfTame = (1.0 - (freq / (SR * 0.35)).coerceIn(0.0, 0.55))
-                val reed = tanh((saw + 0.35 * SynthAudioCommon.fastSinNorm(ph)) * (1.2 + p.lipBuzz * 2.2 * hfTame))
+                val freq = dt * renderRate
+                val hfTame = (1.0 - (freq * invSr038).coerceIn(0.0, 0.55))
+                val dynLipDrive = 1.05 + lipDriveScale * hfTame
+                val reed = tanh((saw + 0.35 * SynthAudioCommon.fastSinNorm(ph) + lipBias) * dynLipDrive)
                 sum += reed
             }
             sum *= voiceNorm
 
-            // 4 Hz DC blocker preserves 32-38 Hz Trap Tuba fundamentals without phase-gutting
-            val dcFree = sum - dcX1 + 0.9995 * dcY1
-            dcX1 = sum
-            dcY1 = dcFree
-
-            val breath = rng.nextSigned() * 0.08 * breathEnv
+            val breath = if (breathEnv > 1e-4) breathChiff.processBandPass(rng.nextSigned() * 0.14) * breathEnv else 0.0
             breathEnv *= breathStep
-            // Control-rate dynamic brass flare cutoff update (every 8 samples)
-            if ((n and 7) == 0) {
+            // Control-rate dynamic 24 dB/oct brass bell flare cutoff update
+            if ((i and 15) == 0) {
                 val flareFreq = (p.flareCutoffHz * velBright * (0.35 + 0.85 * atk * flareEnv)).coerceIn(280.0, 14000.0)
                 flareSvf.setCutoff(flareFreq)
+                boreSvf.setCutoff((flareFreq * 1.35).coerceIn(400.0, 15000.0))
             }
             flareEnv *= flareStep
 
-            val bellFlare = flareSvf.process(dcFree + breath)
-            val bodyColor = bellFlare + hornBody.processBandPass(bellFlare) * 0.25
+            val bellFlare = boreSvf.process(flareSvf.process(sum + breath))
+            val bodyColor = bellFlare + hornBody.processBandPass(bellFlare) * 0.28
             // Series Harmon/cup mute: attenuates open bell and routes through resonant mute formant
             val filtered = if (p.isMuted) {
                 bodyColor * 0.22 + muteFormant.processBandPass(bodyColor) * 0.88
             } else {
                 bodyColor
             }
-            val driven = saturator.process(filtered * env)
+            val driven = saturator.process(filtered * env * 0.72)
             val dc = driven - dcIn + dcCoeff * dcOut
             dcIn = driven
             dcOut = dc
-            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
-            val limited = SynthAudioCommon.softLimit(quant) * p.level
-            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
-            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            osAccum += dc
+
+            if ((i and 1) == 1) {
+                val n = i shr 1
+                val decimated = osAccum * 0.5
+                osAccum = 0.0
+                val quant = SynthAudioCommon.quantizeVintage(decimated, p.vintageMode)
+                val limited = SynthAudioCommon.softLimit(quant) * p.level
+                val fadeOut = if (n >= totalSamples - fadeSamples) {
+                    val rem = (totalSamples - 1 - n).coerceAtLeast(0).toDouble() * invFadeSamples
+                    0.5 * (1.0 - cos(PI * rem))
+                } else 1.0
+                out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
         }
         val microFade = minOf(32, out.size / 4)
         for (f in 0 until microFade) {

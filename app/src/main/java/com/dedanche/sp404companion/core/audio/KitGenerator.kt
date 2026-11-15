@@ -20,12 +20,18 @@ data class KitPad(
     val bentPatch: CircuitBentPatch? = null,
     val membranePatch: MembraneDrumPatch? = null,
     val brassPatch: BrassHornPatch? = null,
-    val bowedPatch: BowedStringPatch? = null,
     val pluckPatch: SuperPluckPatch? = null,
     val clubStabPatch: ClubStabPatch? = null,
     val africanPercPatch: AfricanPercPatch? = null,
-    val asianPercPatch: AsianPercPatch? = null
+    val asianPercPatch: AsianPercPatch? = null,
+    val stereoPcm: ShortArray? = null
 ) {
+    fun resolvedPcm(stereo: Boolean): Pair<ShortArray, Int> {
+        if (!stereo || pcm.isEmpty()) return pcm to 1
+        val st = stereoPcm ?: SynthAudioCommon.renderStereoFromMonoPad(this)
+        return if (st.size >= 2) st to 2 else pcm to 1
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is KitPad) return false
@@ -33,6 +39,7 @@ data class KitPad(
             name == other.name &&
             muteGroup == other.muteGroup &&
             pcm.contentEquals(other.pcm) &&
+            (stereoPcm?.contentEquals(other.stereoPcm) ?: (other.stereoPcm == null)) &&
             drumPatch == other.drumPatch &&
             sub808Patch == other.sub808Patch &&
             fmPatch == other.fmPatch &&
@@ -46,7 +53,6 @@ data class KitPad(
             bentPatch == other.bentPatch &&
             membranePatch == other.membranePatch &&
             brassPatch == other.brassPatch &&
-            bowedPatch == other.bowedPatch &&
             pluckPatch == other.pluckPatch &&
             clubStabPatch == other.clubStabPatch &&
             africanPercPatch == other.africanPercPatch &&
@@ -58,6 +64,7 @@ data class KitPad(
         result = 31 * result + name.hashCode()
         result = 31 * result + muteGroup
         result = 31 * result + pcm.contentHashCode()
+        result = 31 * result + (stereoPcm?.contentHashCode() ?: 0)
         result = 31 * result + (drumPatch?.hashCode() ?: 0)
         result = 31 * result + (sub808Patch?.hashCode() ?: 0)
         result = 31 * result + (fmPatch?.hashCode() ?: 0)
@@ -71,7 +78,6 @@ data class KitPad(
         result = 31 * result + (bentPatch?.hashCode() ?: 0)
         result = 31 * result + (membranePatch?.hashCode() ?: 0)
         result = 31 * result + (brassPatch?.hashCode() ?: 0)
-        result = 31 * result + (bowedPatch?.hashCode() ?: 0)
         result = 31 * result + (pluckPatch?.hashCode() ?: 0)
         result = 31 * result + (clubStabPatch?.hashCode() ?: 0)
         result = 31 * result + (africanPercPatch?.hashCode() ?: 0)

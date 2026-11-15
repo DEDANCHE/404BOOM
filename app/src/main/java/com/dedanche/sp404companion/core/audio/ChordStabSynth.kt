@@ -322,13 +322,29 @@ object ChordStabSynth {
         val reverseDecayStep = exp(-1.0 / (0.014 * renderRate))
         var reverseTailEnv = 1.0
 
+        val invRenderRate = 1.0 / renderRate
+        val invAttackSec = 1.0 / attackSec
+        val invDecaySec = 1.0 / decaySec
+        val invReleaseSamples = 1.0 / releaseSamples
+        val invStrumOnset = 1.0 / strumOnsetSamples.coerceAtLeast(1)
+        val invNyquistFade = 1.0 / 0.035
+        val maxBbdDelay = (chorusBufLen - 2).toDouble()
+        val usePwm = patch.timbre == PolyStackTimbre.DARK_DRILL_CHOIR
+        val useFifthHit = patch.timbre == PolyStackTimbre.BRASS_ORCH_HIT
+        val useChorus = chorusMix > 0.01
+        val useEcho = tapeEchoMix > 0.01
+        val useWow = wowFlutter > 0.01
+        val useAzimuthDip = patch.timbre == PolyStackTimbre.LOFI_VINYL_SAMPLE && wowFlutter > 0.05
+        val isVinyl = patch.timbre == PolyStackTimbre.LOFI_VINYL_SAMPLE
+        val useNoise = noiseMix > 1e-4
+
         for (i in 0 until renderLen) {
             if ((i and 2047) == 0) checkCancelled()
-            val t = i.toDouble() / renderRate
+            val t = i * invRenderRate
 
             // Control sub-rate pitch & filter updates
             if ((i and 7) == 0) {
-                val wowOffset = if (wowFlutter > 0.01) {
+                val wowOffset = if (useWow) {
                     val w = SynthAudioCommon.fastSinNorm(wowPhaseSlow) * 0.72 + SynthAudioCommon.fastSinNorm(wowPhaseFast) * 0.28
                     w * 0.0085 * wowFlutter
                 } else 0.0
@@ -339,7 +355,7 @@ object ChordStabSynth {
                     cachedPitchRatio = 1.0 + wowOffset
                 }
 
-                val curFilterEnv = if (isReverse) (t / decaySec).coerceIn(0.0, 1.0) else filterEnv
+                val curFilterEnv = if (isReverse) (t * invDecaySec).coerceIn(0.0, 1.0) else filterEnv
                 if (abs(curFilterEnv - cachedFilterEnv) > 1e-4) {
                     val envRatio = 2.0.pow((filterEnvSemi * curFilterEnv) / 12.0)
                     cachedCutoffHz = (baseCutoffHz * envRatio).coerceIn(180.0, 18500.0)
@@ -350,19 +366,19 @@ object ChordStabSynth {
 
             // Sum polyphonic chord stack according to PolyStackTimbre with click-free note strum, per-voice tine, & Nyquist guard
             var chordSum = 0.0
-            val pwmPos = SynthAudioCommon.fastSinNorm(choirPwmPhase)
+            val pwmPos = if (usePwm) SynthAudioCommon.fastSinNorm(choirPwmPhase) else 0.0
             for (v in 0 until voiceCount) {
                 val localSamples = i - voiceStartSample[v]
                 if (localSamples < 0) continue
                 val voiceOnsetRamp = if (localSamples < strumOnsetSamples) {
-                    0.5 * (1.0 - cos(PI * localSamples / strumOnsetSamples))
+                    0.5 * (1.0 - cos(PI * localSamples * invStrumOnset))
                 } else 1.0
                 val vTine = voiceTineEnv[v]
                 val incARaw = voiceBaseInc[v] * cachedPitchRatio
                 val incBRaw = incARaw * voiceDetuneMult[v]
                 val incA = incARaw.coerceIn(0.0, 0.44)
                 val incB = incBRaw.coerceIn(0.0, 0.44)
-                val nyquistFade = ((0.205 - max(incARaw, incBRaw)) / 0.035).coerceIn(0.0, 1.0)
+                val nyquistFade = ((0.205 - max(incARaw, incBRaw)) * invNyquistFade).coerceIn(0.0, 1.0)
                 val pa = voicePhaseA[v]
                 val pb = voicePhaseB[v]
                 val pc = voicePhaseC[v]
@@ -370,8 +386,10 @@ object ChordStabSynth {
                 val osc = when (patch.timbre) {
                     PolyStackTimbre.JAZZ_TAPE_RHODES -> {
                         val fund = SynthAudioCommon.fastSinNorm(pa)
-                        val body2 = SynthAudioCommon.fastSinNorm((pa * 2.0).let { it - floor(it) }) * 0.24 * harmAtten
-                        val tine = SynthAudioCommon.fastSinNorm((pb * 7.0).let { it - floor(it) }) * 0.42 * vTine * harmAtten
+                        val p2 = pa * 2.0
+                        val body2 = SynthAudioCommon.fastSinNorm(if (p2 >= 1.0) p2 - 1.0 else p2) * 0.24 * harmAtten
+                        val p7 = pb * 7.0
+                        val tine = SynthAudioCommon.fastSinNorm(p7 - p7.toInt()) * 0.42 * vTine * harmAtten
                         tanh((fund + body2) * 1.15) + tine
                     }
                     PolyStackTimbre.JUNO_CHORUS_SAW -> {
@@ -383,9 +401,12 @@ object ChordStabSynth {
                     PolyStackTimbre.M1_HOUSE_ORGAN -> {
                         // Percussive 90s organ drawbars (8', 4', 2 2/3', 2') + fast key click harmonic
                         val d1 = SynthAudioCommon.fastSinNorm(pa) * 0.56
-                        val d2 = SynthAudioCommon.fastSinNorm((pa * 2.0).let { it - floor(it) }) * 0.42
-                        val d3 = SynthAudioCommon.fastSinNorm((pa * 3.0).let { it - floor(it) }) * (0.28 + 0.38 * vTine) * harmAtten
-                        val d4 = SynthAudioCommon.fastSinNorm((pb * 4.0).let { it - floor(it) }) * 0.18 * harmAtten
+                        val p2 = pa * 2.0
+                        val d2 = SynthAudioCommon.fastSinNorm(if (p2 >= 1.0) p2 - 1.0 else p2) * 0.42
+                        val p3 = pa * 3.0
+                        val d3 = SynthAudioCommon.fastSinNorm(p3 - p3.toInt()) * (0.28 + 0.38 * vTine) * harmAtten
+                        val p4 = pb * 4.0
+                        val d4 = SynthAudioCommon.fastSinNorm(p4 - p4.toInt()) * 0.18 * harmAtten
                         d1 + d2 + d3 + d4
                     }
                     PolyStackTimbre.DUB_TECHNO_CHORD -> {
@@ -402,7 +423,8 @@ object ChordStabSynth {
                     PolyStackTimbre.LOFI_VINYL_SAMPLE -> {
                         val tri = SynthAudioCommon.bandLimitedTriangle(pa, incA)
                         val warmSin = SynthAudioCommon.fastSinNorm(pb)
-                        val horn = SynthAudioCommon.fastSinNorm((pa * 3.0).let { it - floor(it) }) * 0.22 * harmAtten
+                        val p3 = pa * 3.0
+                        val horn = SynthAudioCommon.fastSinNorm(p3 - p3.toInt()) * 0.22 * harmAtten
                         tanh((tri * 0.55 + warmSin * 0.48 + horn) * 1.28)
                     }
                     PolyStackTimbre.DARK_DRILL_CHOIR -> {
@@ -419,19 +441,27 @@ object ChordStabSynth {
                     }
                 }
                 chordSum += osc * voiceGain[v] * voiceOnsetRamp * nyquistFade
-                voicePhaseA[v] = (pa + incA).let { it - floor(it) }
-                voicePhaseB[v] = (pb + incB).let { it - floor(it) }
-                val incC = (incA * 1.498307).coerceIn(0.0, 0.44)
-                voicePhaseC[v] = (pc + incC).let { it - floor(it) }
+                var nextPa = pa + incA
+                if (nextPa >= 1.0) nextPa -= 1.0
+                voicePhaseA[v] = nextPa
+                var nextPb = pb + incB
+                if (nextPb >= 1.0) nextPb -= 1.0
+                voicePhaseB[v] = nextPb
+                if (useFifthHit) {
+                    val incC = (incA * 1.498307).coerceIn(0.0, 0.44)
+                    var nextPc = pc + incC
+                    if (nextPc >= 1.0) nextPc -= 1.0
+                    voicePhaseC[v] = nextPc
+                }
                 voiceTineEnv[v] = vTine * tineDecayStep
             }
 
             // Optional vinyl crackle / brass lip breath transient noise
-            val noiseSig = if (noiseMix > 1e-4) {
+            val noiseSig = if (useNoise) {
                 val white = rng.nextSignedDouble()
                 noiseLpState += noiseHpAlpha * (white - noiseLpState)
                 val hpNoise = white - noiseLpState
-                if (patch.timbre == PolyStackTimbre.LOFI_VINYL_SAMPLE) {
+                if (isVinyl) {
                     val crackle = if (rng.nextUnitDouble() < 0.0045) hpNoise * 1.8 else 0.0
                     (hpNoise * 0.28 + crackle) * noiseMix * ampEnv
                 } else {
@@ -441,15 +471,15 @@ object ChordStabSynth {
 
             val filtered = svf.process(chordSum * voiceNorm + noiseSig)
 
-            val attackGain = if (t < attackSec) 0.5 * (1.0 - cos(PI * (t / attackSec))) else 1.0
-            val tapeAzimuthDip = if (patch.timbre == PolyStackTimbre.LOFI_VINYL_SAMPLE && wowFlutter > 0.05) {
+            val attackGain = if (t < attackSec) 0.5 * (1.0 - cos(PI * (t * invAttackSec))) else 1.0
+            val tapeAzimuthDip = if (useAzimuthDip) {
                 1.0 - 0.10 * wowFlutter * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm(wowPhaseSlow))
             } else 1.0
             val effectiveAmp = if (!isReverse) {
                 ampEnv * attackGain * tapeAzimuthDip
             } else {
                 if (t <= decaySec) {
-                    (t / decaySec).coerceIn(0.0, 1.0).pow(1.85) * attackGain * tapeAzimuthDip
+                    (t * invDecaySec).coerceIn(0.0, 1.0).pow(1.85) * attackGain * tapeAzimuthDip
                 } else {
                     reverseTailEnv *= reverseDecayStep
                     reverseTailEnv * tapeAzimuthDip
@@ -458,9 +488,8 @@ object ChordStabSynth {
             val gatedVoice = filtered * effectiveAmp
 
             // 3-Phase Solina/Juno BBD Ensemble Chorus line (120-degree LFO phase spread, zero-allocation)
-            chorusBuf[chorusWrite] = gatedVoice
-            val chorusOut = if (chorusMix > 0.01) {
-                val maxBbdDelay = (chorusBufLen - 2).toDouble()
+            val chorusOut = if (useChorus) {
+                chorusBuf[chorusWrite] = gatedVoice
 
                 val ph0 = chorusPhase
                 val delay0 = ((8.2 + 3.0 * SynthAudioCommon.fastSinNorm(ph0)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
@@ -486,15 +515,16 @@ object ChordStabSynth {
                 val frac2 = pos2 - floor(pos2)
                 val tap2 = chorusBuf[i2a] * (1.0 - frac2) + chorusBuf[i2b] * frac2
 
+                chorusWrite = (chorusWrite + 1) % chorusBufLen
+                chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
                 val ensemble = (tap0 + tap1 + tap2) / 3.0
                 gatedVoice * (1.0 - chorusMix * 0.30) + ensemble * chorusMix * 0.68
             } else {
                 gatedVoice
             }
-            chorusWrite = (chorusWrite + 1) % chorusBufLen
 
             // RE-201 dual-tap tape echo: warm LPF + feedback HPF applied cleanly on all repeats including the first
-            val wetSignal = if (tapeEchoMix > 0.01) {
+            val wetSignal = if (useEcho) {
                 val mainTap = echoBuf[echoIdx]
                 val echoReadOut = if (patch.stereoPingPongTap) {
                     val secIdx = (echoIdx + echoDelaySamples - echoSecondaryOffset) % echoDelaySamples
@@ -512,8 +542,8 @@ object ChordStabSynth {
                 chorusOut
             }
 
-            val frame = i / oversample
-            val tailRelease = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+            val frame = if (oversample == 2) i shr 1 else i / oversample
+            val tailRelease = ((length - 1 - frame) * invReleaseSamples).coerceIn(0.0, 1.0)
             val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.016, 0f)
             val totalGain = tailRelease * level * velGain * punch
 
@@ -526,10 +556,13 @@ object ChordStabSynth {
             filterEnv *= filterDecayStep
             pitchEnv *= pitchDecayStep
             tineEnv *= tineDecayStep
-            chorusPhase = (chorusPhase + chorusInc).let { it - floor(it) }
-            choirPwmPhase = (choirPwmPhase + choirPwmInc).let { it - floor(it) }
-            wowPhaseSlow = (wowPhaseSlow + wowIncSlow).let { it - floor(it) }
-            wowPhaseFast = (wowPhaseFast + wowIncFast).let { it - floor(it) }
+            if (usePwm) {
+                choirPwmPhase = (choirPwmPhase + choirPwmInc).let { if (it >= 1.0) it - 1.0 else it }
+            }
+            if (useWow) {
+                wowPhaseSlow = (wowPhaseSlow + wowIncSlow).let { if (it >= 1.0) it - 1.0 else it }
+                wowPhaseFast = (wowPhaseFast + wowIncFast).let { if (it >= 1.0) it - 1.0 else it }
+            }
         }
 
         val microFade = minOf(32, pcm.size / 4)
@@ -742,7 +775,8 @@ object ChordStabSynth {
             seed = nextSeed()
         ).validated()
 
-        val pads = ArrayList<KitPad>(16)
+        data class ChordPadSpec(val padIndex: Int, val name: String, val muteGroup: Int, val patch: ChordStabPatch)
+        val specs = ArrayList<ChordPadSpec>(16)
 
         // Smooth voice-leading anchor around tonic centroid so consecutive scale chords stay cohesive
         val targetCentroid = chordBaseRoot + 7.5
@@ -771,33 +805,31 @@ object ChordStabSynth {
                 inversion = if (deg == 0) 0 else bestVoiceLedInversion(degMidi, q)
             )
             val padLabel = "${degreeRomans[deg]} ${Sub808Synth.noteName(degMidi).dropLast(1)}${q.shortLabel}"
-            pads.add(KitPad(deg, padLabel, renderPad(deg, patch), muteGroup = chopMuteGroup, chordPatch = patch))
+            specs.add(ChordPadSpec(deg, padLabel, chopMuteGroup, patch))
         }
 
         // Pad 08: Tonic +Octave Lift Chord Chop
         val liftMidi = (scaleNotes.getOrElse(0) { chordBaseRoot } + 12).coerceAtMost(76)
         val liftQuality = diatonicQualityForDegree(liftMidi, chordBaseRoot, scale, targetGenre, preferExt = true)
         val liftPatch = makeChop(midi = liftMidi, quality = liftQuality, decayMult = 0.9f, cutoffMult = 1.18f)
-        pads.add(
-            KitPad(
+        specs.add(
+            ChordPadSpec(
                 7,
                 "I+ ${Sub808Synth.noteName(liftMidi).dropLast(1)}${liftQuality.shortLabel}",
-                renderPad(7, liftPatch),
-                muteGroup = chopMuteGroup,
-                chordPatch = liftPatch
+                chopMuteGroup,
+                liftPatch
             )
         )
 
         // Pad 09: Drop-2+4 Spread Bass Inversion Root Chop
         val rootQ = diatonicQualityForDegree(chordBaseRoot, chordBaseRoot, scale, targetGenre, preferExt = true)
         val drop2Patch = makeChop(midi = chordBaseRoot, quality = rootQ, inversion = -1, decayMult = 1.08f).copy(spreadVoicing = true)
-        pads.add(
-            KitPad(
+        specs.add(
+            ChordPadSpec(
                 8,
                 "Drop2 ${Sub808Synth.noteName(chordBaseRoot).dropLast(1)}${rootQ.shortLabel}",
-                renderPad(8, drop2Patch),
-                muteGroup = chopMuteGroup,
-                chordPatch = drop2Patch
+                chopMuteGroup,
+                drop2Patch
             )
         )
 
@@ -805,13 +837,12 @@ object ChordStabSynth {
         val upperDegMidi = scaleNotes.getOrElse(3) { chordBaseRoot + 5 }
         val upperQ = diatonicQualityForDegree(upperDegMidi, chordBaseRoot, scale, targetGenre, preferExt = true)
         val inv1Patch = makeChop(midi = upperDegMidi, quality = upperQ, inversion = 1, cutoffMult = 1.15f).copy(spreadVoicing = true)
-        pads.add(
-            KitPad(
+        specs.add(
+            ChordPadSpec(
                 9,
                 "Inv1 ${Sub808Synth.noteName(upperDegMidi).dropLast(1)}${upperQ.shortLabel}",
-                renderPad(9, inv1Patch),
-                muteGroup = chopMuteGroup,
-                chordPatch = inv1Patch
+                chopMuteGroup,
+                inv1Patch
             )
         )
 
@@ -823,13 +854,12 @@ object ChordStabSynth {
             ChordQuality.SUS2
         }
         val susPatch = makeChop(midi = domMidi, quality = susQ, inversion = 0, articulation = VoiceArticulation.SLAP)
-        pads.add(
-            KitPad(
+        specs.add(
+            ChordPadSpec(
                 10,
                 "Sus ${Sub808Synth.noteName(domMidi).dropLast(1)}${susQ.shortLabel}",
-                renderPad(10, susPatch),
-                muteGroup = chopMuteGroup,
-                chordPatch = susPatch
+                chopMuteGroup,
+                susPatch
             )
         )
 
@@ -841,13 +871,12 @@ object ChordStabSynth {
             else -> diatonicQualityForDegree(turnMidi, chordBaseRoot, scale, targetGenre, preferExt = true)
         }
         val turnPatch = makeChop(midi = turnMidi, quality = turnQ, inversion = bestVoiceLedInversion(turnMidi, turnQ), cutoffMult = 0.92f)
-        pads.add(
-            KitPad(
+        specs.add(
+            ChordPadSpec(
                 11,
                 "Turn ${Sub808Synth.noteName(turnMidi).dropLast(1)}${turnQ.shortLabel}",
-                renderPad(11, turnPatch),
-                muteGroup = chopMuteGroup,
-                chordPatch = turnPatch
+                chopMuteGroup,
+                turnPatch
             )
         )
 
@@ -860,7 +889,7 @@ object ChordStabSynth {
             cutoffMult = 1.22f,
             articulation = VoiceArticulation.MUTED
         )
-        pads.add(KitPad(12, "Stab ${Sub808Synth.noteName(chordBaseRoot).dropLast(1)}${rootQ.shortLabel}", renderPad(12, staccPatch), muteGroup = chopMuteGroup, chordPatch = staccPatch))
+        specs.add(ChordPadSpec(12, "Stab ${Sub808Synth.noteName(chordBaseRoot).dropLast(1)}${rootQ.shortLabel}", chopMuteGroup, staccPatch))
 
         // Pad 14: Contrast Poly-Timbre Layer Chop (Orch Hit / Brass / Juno / Vinyl alt)
         val altMidi = scaleNotes.getOrElse(2) { chordBaseRoot + 3 }
@@ -874,13 +903,12 @@ object ChordStabSynth {
             cutoffMult = 1.15f,
             articulation = VoiceArticulation.SLAP
         )
-        pads.add(
-            KitPad(
+        specs.add(
+            ChordPadSpec(
                 13,
                 "${contrastTimbre.shortLabel.take(4)} ${Sub808Synth.noteName(altMidi).dropLast(1)}${altQ.shortLabel}",
-                renderPad(13, altPatch),
-                muteGroup = chopMuteGroup,
-                chordPatch = altPatch
+                chopMuteGroup,
+                altPatch
             )
         )
 
@@ -893,7 +921,7 @@ object ChordStabSynth {
             decayMult = 1.05f,
             cutoffMult = 0.82f
         )
-        pads.add(KitPad(14, "Pow ${Sub808Synth.noteName(subPowMidi)}5", renderPad(14, powPatch), muteGroup = chopMuteGroup, chordPatch = powPatch))
+        specs.add(ChordPadSpec(14, "Pow ${Sub808Synth.noteName(subPowMidi)}5", chopMuteGroup, powPatch))
 
         // Pad 16: Tape Echo Swell / Dub Wash Chop
         val washMidi = scaleNotes.getOrElse(6) { chordBaseRoot + 10 }
@@ -907,8 +935,16 @@ object ChordStabSynth {
             echoBonus = 0.34f,
             attackMs = if (targetGenre in setOf(ChordStabGenre.DETROIT_RAVE, ChordStabGenre.UKG_SPEED_CHORD)) 12f else 28f
         ).copy(spreadVoicing = true)
-        pads.add(KitPad(15, "DubWash ${Sub808Synth.noteName(washMidi).dropLast(1)}", renderPad(15, washPatch), muteGroup = 0, chordPatch = washPatch))
+        specs.add(ChordPadSpec(15, "DubWash ${Sub808Synth.noteName(washMidi).dropLast(1)}", 0, washPatch))
 
-        return pads
+        return AudioRenderWorkers.mapIndexed(specs) { _, spec ->
+            KitPad(
+                padIndex = spec.padIndex,
+                name = spec.name,
+                pcm = renderPad(spec.padIndex, spec.patch),
+                muteGroup = spec.muteGroup,
+                chordPatch = spec.patch
+            )
+        }
     }
 }

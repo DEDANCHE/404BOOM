@@ -14,7 +14,6 @@ import com.dedanche.sp404companion.core.audio.HybridKitGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.AfricanPercGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
-import com.dedanche.sp404companion.core.audio.BowedStringGenre
 import com.dedanche.sp404companion.core.audio.BrassHornGenre
 import com.dedanche.sp404companion.core.audio.ClubStabGenre
 import com.dedanche.sp404companion.core.audio.KitFlavor
@@ -33,6 +32,7 @@ import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
+import com.dedanche.sp404companion.ui.viewmodel.emptyCollectorBank
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -52,7 +52,6 @@ data class RestoredAppSnapshot(
     val selectedBentGenre: CircuitBentGenre,
     val selectedMembraneGenre: MembraneDrumGenre,
     val selectedBrassGenre: BrassHornGenre,
-    val selectedBowedGenre: BowedStringGenre,
     val selectedPluckGenre: SuperPluckGenre,
     val selectedClubStabGenre: ClubStabGenre,
     val selectedAfricanPercGenre: AfricanPercGenre,
@@ -74,7 +73,6 @@ data class RestoredAppSnapshot(
     val hybridSeedHex: String,
     val membraneSeedHex: String,
     val brassSeedHex: String,
-    val bowedSeedHex: String,
     val pluckSeedHex: String,
     val clubStabSeedHex: String,
     val africanPercSeedHex: String,
@@ -105,11 +103,12 @@ data class RestoredAppSnapshot(
     val hybridPads: List<PadSlotUi>,
     val membranePads: List<PadSlotUi>,
     val brassPads: List<PadSlotUi>,
-    val bowedPads: List<PadSlotUi>,
     val pluckPads: List<PadSlotUi>,
     val clubStabPads: List<PadSlotUi>,
     val africanPercPads: List<PadSlotUi>,
-    val asianPercPads: List<PadSlotUi>
+    val asianPercPads: List<PadSlotUi>,
+    val collectorBanks: List<List<PadSlotUi>> = emptyList(),
+    val activeCollectorBankIndex: Int = 0
 )
 
 class LocalKitStorage(context: Context) {
@@ -148,7 +147,6 @@ class LocalKitStorage(context: Context) {
                     put("selectedBentGenre", state.selectedBentGenre.name)
                     put("selectedMembraneGenre", state.selectedMembraneGenre.name)
                     put("selectedBrassGenre", state.selectedBrassGenre.name)
-                    put("selectedBowedGenre", state.selectedBowedGenre.name)
                     put("selectedPluckGenre", state.selectedPluckGenre.name)
                     put("selectedClubStabGenre", state.selectedClubStabGenre.name)
                     put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
@@ -170,7 +168,6 @@ class LocalKitStorage(context: Context) {
                     put("hybridSeedHex", state.hybridSeedHex)
                     put("membraneSeedHex", state.membraneSeedHex)
                     put("brassSeedHex", state.brassSeedHex)
-                    put("bowedSeedHex", state.bowedSeedHex)
                     put("pluckSeedHex", state.pluckSeedHex)
                     put("clubStabSeedHex", state.clubStabSeedHex)
                     put("africanPercSeedHex", state.africanPercSeedHex)
@@ -202,11 +199,18 @@ class LocalKitStorage(context: Context) {
                     put("hybridPads", serializePads("hybrid", state.hybridPads))
                     put("membranePads", serializePads("membrane", state.membranePads))
                     put("brassPads", serializePads("brass", state.brassPads))
-                    put("bowedPads", serializePads("bowed", state.bowedPads))
                     put("pluckPads", serializePads("pluck", state.pluckPads))
                     put("clubStabPads", serializePads("clubStab", state.clubStabPads))
                     put("africanPercPads", serializePads("africanPerc", state.africanPercPads))
                     put("asianPercPads", serializePads("asianPerc", state.asianPercPads))
+                    put("collectorBanksCount", state.collectorBanks.size)
+                    put("activeCollectorBankIndex", state.activeCollectorBankIndex)
+                    val collectorArr = JSONArray()
+                    state.collectorBanks.forEachIndexed { bIdx, bank ->
+                        collectorArr.put(serializeCollectorBank(bIdx, bank))
+                    }
+                    cleanupOrphanCollectorPcm(state.collectorBanks.size)
+                    put("collectorBanks", collectorArr)
                 }
                 val tmp = File(appContext.filesDir, "sp404_ascii_state.json.tmp")
                 tmp.writeText(root.toString(), Charsets.UTF_8)
@@ -214,6 +218,50 @@ class LocalKitStorage(context: Context) {
                     stateFile.writeText(root.toString(), Charsets.UTF_8)
                     tmp.delete()
                 }
+            }
+        }
+    }
+
+    private fun serializeCollectorBank(bankIndex: Int, pads: List<PadSlotUi>): JSONArray {
+        val arr = JSONArray()
+        pads.forEach { slot ->
+            val pcm = slot.kitPad.pcm
+            val isEmpty = pcm.isEmpty()
+            val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, slot.index)
+            val pcmFile = File(kitDir, fileName)
+            if (isEmpty) {
+                if (pcmFile.exists()) pcmFile.delete()
+                lastSavedPcmFingerprints.remove(fileName)
+            } else {
+                val fp = pcmFingerprint(pcm)
+                if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
+                    PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
+                    lastSavedPcmFingerprints[fileName] = fp
+                }
+            }
+            arr.put(
+                JSONObject().apply {
+                    put("index", slot.index)
+                    put("name", if (isEmpty) "---" else slot.kitPad.name)
+                    put("muteGroup", if (isEmpty) 0 else slot.kitPad.muteGroup)
+                    put("isLocked", !isEmpty && slot.isLocked)
+                    put("empty", isEmpty)
+                }
+            )
+        }
+        return arr
+    }
+
+    private fun cleanupOrphanCollectorPcm(activeBankCount: Int) {
+        val prefix = "collector_"
+        val marker = "_pad_"
+        kitDir.listFiles { f -> f.isFile && f.name.startsWith(prefix) && f.name.endsWith(".pcm") }?.forEach { file ->
+            val name = file.name
+            val markerIdx = name.indexOf(marker, startIndex = prefix.length)
+            val bankIdx = if (markerIdx > prefix.length) name.substring(prefix.length, markerIdx).toIntOrNull() else null
+            if (bankIdx == null || bankIdx >= activeBankCount) {
+                file.delete()
+                lastSavedPcmFingerprints.remove(name)
             }
         }
     }
@@ -255,13 +303,12 @@ class LocalKitStorage(context: Context) {
             val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
             val chordGenre = enumOrDefault(json.optString("selectedChordGenre"), ChordStabGenre.LOFI_JAZZ_SP)
-            val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.AFROBEATS_PERC)
+            val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.SALSA_CUBANA)
             val breakbeatGenre = enumOrDefault(json.optString("selectedBreakbeatGenre"), BreakbeatGenre.SOUL_BREAK_70S)
             val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), DubSirenGenre.ROOTS_DUB_SIREN)
             val bentGenre = enumOrDefault(json.optString("selectedBentGenre"), CircuitBentGenre.SPEAK_BENT)
             val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
             val brassGenre = enumOrDefault(json.optString("selectedBrassGenre"), BrassHornGenre.TRAP_TUBA)
-            val bowedGenre = enumOrDefault(json.optString("selectedBowedGenre"), BowedStringGenre.DRILL_CELLO)
             val pluckGenre = enumOrDefault(json.optString("selectedPluckGenre"), SuperPluckGenre.PROG_HOUSE_PLK)
             val clubStabGenre = enumOrDefault(json.optString("selectedClubStabGenre"), ClubStabGenre.HOUSE_90S_M1)
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
@@ -283,7 +330,6 @@ class LocalKitStorage(context: Context) {
             val hybridSeedHex = json.optString("hybridSeedHex", "0704")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val brassSeedHex = json.optString("brassSeedHex", "0B85")
-            val bowedSeedHex = json.optString("bowedSeedHex", "0BC4")
             val pluckSeedHex = json.optString("pluckSeedHex", "091C")
             val clubStabSeedHex = json.optString("clubStabSeedHex", "057B")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
@@ -315,11 +361,23 @@ class LocalKitStorage(context: Context) {
             val hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads"))
             val membranePads = deserializePads("membrane", json.optJSONArray("membranePads"))
             val brassPads = deserializePads("brass", json.optJSONArray("brassPads"))
-            val bowedPads = deserializePads("bowed", json.optJSONArray("bowedPads"))
             val pluckPads = deserializePads("pluck", json.optJSONArray("pluckPads"))
             val clubStabPads = deserializePads("clubStab", json.optJSONArray("clubStabPads"))
             val africanPercPads = deserializePads("africanPerc", json.optJSONArray("africanPercPads"))
             val asianPercPads = deserializePads("asianPerc", json.optJSONArray("asianPercPads"))
+            val collectorArr = json.optJSONArray("collectorBanks")
+            val restoredCollectorBanks = if (collectorArr != null && collectorArr.length() > 0) {
+                val out = mutableListOf<List<PadSlotUi>>()
+                for (bIdx in 0 until collectorArr.length()) {
+                    val bank = deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx))
+                    if (bank.size == 16) out.add(bank)
+                }
+                out.ifEmpty { listOf(emptyCollectorBank()) }
+            } else {
+                listOf(emptyCollectorBank())
+            }
+            val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
+                .coerceIn(0, (restoredCollectorBanks.size - 1).coerceAtLeast(0))
 
             RestoredAppSnapshot(
                 selectedDrumGenre = drumGenre,
@@ -335,7 +393,6 @@ class LocalKitStorage(context: Context) {
                 selectedBentGenre = bentGenre,
                 selectedMembraneGenre = membraneGenre,
                 selectedBrassGenre = brassGenre,
-                selectedBowedGenre = bowedGenre,
                 selectedPluckGenre = pluckGenre,
                 selectedClubStabGenre = clubStabGenre,
                 selectedAfricanPercGenre = africanPercGenre,
@@ -357,7 +414,6 @@ class LocalKitStorage(context: Context) {
                 hybridSeedHex = hybridSeedHex,
                 membraneSeedHex = membraneSeedHex,
                 brassSeedHex = brassSeedHex,
-                bowedSeedHex = bowedSeedHex,
                 pluckSeedHex = pluckSeedHex,
                 clubStabSeedHex = clubStabSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
@@ -388,21 +444,50 @@ class LocalKitStorage(context: Context) {
                 hybridPads = hybridPads,
                 membranePads = membranePads,
                 brassPads = brassPads,
-                bowedPads = bowedPads,
                 pluckPads = pluckPads,
                 clubStabPads = clubStabPads,
                 africanPercPads = africanPercPads,
-                asianPercPads = asianPercPads
+                asianPercPads = asianPercPads,
+                collectorBanks = restoredCollectorBanks,
+                activeCollectorBankIndex = activeCollectorBankIdx
             )
         }.getOrNull()
+    }
+
+    private fun deserializeCollectorBank(bankIndex: Int, arr: JSONArray?): List<PadSlotUi> {
+        if (arr == null || arr.length() != 16) return emptyList()
+        val list = ArrayList<PadSlotUi>(16)
+        for (i in 0 until 16) {
+            val obj = arr.optJSONObject(i) ?: return emptyList()
+            val idx = obj.optInt("index", i)
+            if (idx !in 0..15) return emptyList()
+            val isEmpty = obj.optBoolean("empty", false)
+            if (isEmpty) {
+                list.add(PadSlotUi(index = idx, kitPad = KitPad(idx, "---", ShortArray(0)), isLocked = false))
+            } else {
+                val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, idx)
+                val pcmFile = File(kitDir, fileName)
+                val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: ShortArray(0)
+                if (pcm.isNotEmpty()) lastSavedPcmFingerprints[fileName] = pcmFingerprint(pcm)
+                val pad = KitPad(
+                    padIndex = idx,
+                    name = if (pcm.isEmpty()) "---" else obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
+                    pcm = pcm,
+                    muteGroup = if (pcm.isEmpty()) 0 else obj.optInt("muteGroup", 0)
+                )
+                list.add(PadSlotUi(index = idx, kitPad = pad, isLocked = pcm.isNotEmpty() && obj.optBoolean("isLocked", false)))
+            }
+        }
+        return list
     }
 
     private fun deserializePads(prefix: String, arr: JSONArray?): List<PadSlotUi> {
         if (arr == null || arr.length() != 16) return emptyList()
         val list = ArrayList<PadSlotUi>(16)
         for (i in 0 until 16) {
-            val obj = arr.getJSONObject(i)
+            val obj = arr.optJSONObject(i) ?: return emptyList()
             val idx = obj.optInt("index", i)
+            if (idx !in 0..15) return emptyList()
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
             val pcmFile = File(kitDir, fileName)
             val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()

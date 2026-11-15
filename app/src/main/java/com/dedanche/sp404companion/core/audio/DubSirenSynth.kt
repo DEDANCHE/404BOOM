@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
@@ -183,6 +184,7 @@ object DubSirenSynth {
 
         val fadeIn = (0.004 * renderRate).roundToInt().coerceAtLeast(16)
         val fadeOut = (0.024 * renderRate).roundToInt().coerceAtLeast(32)
+        val tailFadeOut = (totalOut * oversample * 0.14).roundToInt().coerceIn((0.030 * renderRate).roundToInt(), (0.140 * renderRate).roundToInt())
         val totalRender = totalOut * oversample
         val gainScale = p.level * velScale * 0.78
 
@@ -339,7 +341,7 @@ object DubSirenSynth {
                     postSpring
                 }
                 val tailRem = totalRender - 1 - sampleIdx
-                val endFade = if (tailRem < fadeOut) tailRem.toDouble() / fadeOut else 1.0
+                val endFade = if (tailRem < tailFadeOut) 0.5 * (1.0 - cos(PI * tailRem.toDouble() / tailFadeOut)) else 1.0
                 if (postChain.step(sampleIdx, wet, gainScale * endFade)) {
                     pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }

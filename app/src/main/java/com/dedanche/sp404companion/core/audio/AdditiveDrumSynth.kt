@@ -133,7 +133,7 @@ object AdditiveDrumSynth {
 
         val oversample = 2
         val renderRate = SAMPLE_RATE * oversample
-        val maxTailSec = max(decaySec * 2.5, if (noiseMix > 0.05) noiseDecaySec * 2.4 else 0.0)
+        val maxTailSec = max(decaySec * 5.2, if (noiseMix > 0.02) noiseDecaySec * 4.8 else 0.0)
         val totalSec = (maxTailSec + 0.045).coerceIn(0.06, 6.0)
         val length = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(1)
         val renderLen = length * oversample
@@ -176,7 +176,8 @@ object AdditiveDrumSynth {
                     baseR * jitter
                 }
                 AdditiveSpectralMode.FORMANT_RESONANT -> {
-                    if (p == 0) 1.0 else harmonicNum.toDouble() * (1.0 + rng.nextSignedDouble() * 0.004)
+                    if (p == 0 || patch.voice == DrumVoice.KICK) harmonicNum.toDouble()
+                    else harmonicNum.toDouble() * (1.0 + rng.nextSignedDouble() * 0.004)
                 }
                 AdditiveSpectralMode.COMB_PHASER -> {
                     val beatOffset = if (p == 0) 0.0 else (if (p % 2 == 0) 0.0045 else -0.0045)
@@ -254,7 +255,7 @@ object AdditiveDrumSynth {
             partialAmp[activeCount] = finalWeight
             partialSpecHarm[activeCount] = specHarm.toDouble()
             partialLogFreq[activeCount] = ln((nominalHz / 40.0).coerceAtLeast(1.0))
-            partialDispersion[activeCount] = if (specIdx == 0 && anchorFund) 0.0 else specIdx * 0.0022
+            partialDispersion[activeCount] = if ((specIdx == 0 && anchorFund) || patch.voice == DrumVoice.KICK) 0.0 else specIdx * 0.0022
             if (sweepFormantActive) {
                 val dist = (specHarm - formantCenter) / formantWidth
                 val formantBump = exp(-0.5 * dist * dist)
@@ -266,17 +267,15 @@ object AdditiveDrumSynth {
             val pTau = (decaySec / (1.0 + specIdx * 0.20 * highDecayExp)).coerceAtLeast(0.0025)
             partialDecayStep[activeCount] = exp(-1.0 / (renderRate * pTau))
 
-            // Keep sub/kick/tom fundamental phase zeroed for consistent low-end punch; decorrelate higher partials
-            partialPhase[activeCount] = if (p == 0 && (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || baseHz < 160.0)) {
-                0.0
-            } else {
-                rng.nextUnitDouble()
-            }
+            // Keep sub/kick harmonic phases aligned for clean transient punch without phase-smear hash
+            val phaseZeroed = (patch.voice == DrumVoice.KICK && patch.spectralMode != AdditiveSpectralMode.METALLIC_INHARMONIC && p < 6) ||
+                (p == 0 && (patch.voice == DrumVoice.TOM || baseHz < 160.0))
+            partialPhase[activeCount] = if (phaseZeroed) 0.0 else rng.nextUnitDouble()
             activeCount++
         }
 
-        // Normalize spectral bank power so gain remains predictable regardless of tilt/partialCount
-        val normScale = if (energySumSq > 1e-6) 0.72 / sqrt(energySumSq) else 0.72
+        // Normalize spectral bank power with extra headroom for harmonic phase alignment & formant peak boost
+        val normScale = if (energySumSq > 1e-6) 0.56 / sqrt(energySumSq) else 0.56
         for (p in 0 until activeCount) {
             partialAmp[p] *= normScale
         }
@@ -285,10 +284,15 @@ object AdditiveDrumSynth {
         val isHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT ||
             patch.voice == DrumVoice.OPEN_HAT ||
             patch.voice == DrumVoice.CYMBAL
+        val hatHpf = if (isHatOrCymbal) {
+            ResonantSvf(if (patch.voice == DrumVoice.CYMBAL) 1800.0 else 3200.0, 0.75, renderRate)
+        } else null
         val noiseDecayStep = exp(-1.0 / (renderRate * noiseDecaySec.coerceAtLeast(0.002)))
         var noiseEnv = 1.0
         val noiseHpAlpha = 1.0 - exp(-TWO_PI * noiseHpHz / renderRate)
+        val noiseUpperLpAlpha = 1.0 - exp(-TWO_PI * (if (isHatOrCymbal) 13000.0 else 10500.0) / renderRate)
         var noiseLpState = 0.0
+        var noiseUpperLpState = 0.0
         val noiseBandCutoff = if (effFormantMix > 0.15 && !isHatOrCymbal) {
             (baseHz * formantCenter).coerceIn(max(600.0, noiseHpHz * 1.15), 14000.0)
         } else {
@@ -326,14 +330,16 @@ object AdditiveDrumSynth {
             filterType = patch.filter,
             sampleRate = SAMPLE_RATE,
             oversample = oversample,
-            subProtect = subProtect
+            subProtect = subProtect,
+            applyVintageQuantize = true
         )
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
-        val releaseSamples = minOf(240, length / 6).toDouble().coerceAtLeast(8.0)
+        val releaseSamples = (length * 0.14).coerceIn(SAMPLE_RATE * 0.025, SAMPLE_RATE * 0.120)
 
         var combPhase = 0.0
         val combPhaseInc = combRate / renderRate
-        val combActive = patch.spectralMode == AdditiveSpectralMode.COMB_PHASER || (combDepth > 0.02 && combRate > 0.02)
+        val combActive = patch.voice != DrumVoice.KICK &&
+            (patch.spectralMode == AdditiveSpectralMode.COMB_PHASER || (combDepth > 0.02 && combRate > 0.02))
         val combDepthEff = if (patch.spectralMode == AdditiveSpectralMode.COMB_PHASER) max(0.55, combDepth) else combDepth * 0.7
         if (combActive) {
             for (p in 0 until activeCount) {
@@ -343,7 +349,7 @@ object AdditiveDrumSynth {
         }
         val strikeDecayStep = exp(-1.0 / (0.0055 * renderRate))
         var strikeEnv = 1.0
-        val earlyStrikeScale = 0.24 + patch.transientPunch.coerceAtLeast(0f) * 0.30
+        val earlyStrikeScale = 0.16 + patch.transientPunch.coerceAtLeast(0f) * 0.22
 
         for (i in 0 until renderLen) {
             if ((i and 2047) == 0) checkCancelled()
@@ -372,8 +378,7 @@ object AdditiveDrumSynth {
                     }
                 }
                 val envCutoff = if (isHatOrCymbal) {
-                    // Tighten hat/cymbal HPF slightly as the tail decays rather than sweeping downward
-                    (baseCutoffHz * (1.0 + 0.16 * (1.0 - partialEnv[0]))).coerceIn(220.0, 18500.0)
+                    baseCutoffHz.coerceIn(1800.0, 18500.0)
                 } else {
                     (baseCutoffHz * (0.45 + 0.55 * partialEnv[0].coerceAtLeast(0.05))).coerceIn(220.0, 18500.0)
                 }
@@ -405,7 +410,9 @@ object AdditiveDrumSynth {
                 val white = rng.nextSignedDouble()
                 noiseLpState += noiseHpAlpha * (white - noiseLpState)
                 val hpNoise = white - noiseLpState
-                val shapedNoise = noiseBandFilter.processBandPass(hpNoise) * 0.65 + hpNoise * 0.35
+                noiseUpperLpState += noiseUpperLpAlpha * (hpNoise - noiseUpperLpState)
+                val lpHpNoise = noiseUpperLpState
+                val shapedNoise = noiseBandFilter.processBandPass(lpHpNoise) * 0.78 + lpHpNoise * 0.22
                 val clapMult = if (!isClap) {
                     1.0
                 } else {
@@ -416,26 +423,33 @@ object AdditiveDrumSynth {
                         else -> 0.85 * exp(-((i - tap3).toDouble()) / (0.048 * renderRate)) + 0.12
                     }
                 }
-                val outNoise = shapedNoise * noiseEnv * clapMult * noiseMix * 0.95
+                val outNoise = shapedNoise * noiseEnv * clapMult * noiseMix * 0.85
                 noiseEnv *= noiseDecayStep
                 outNoise
             } else 0.0
 
             val combined = additiveSum + noiseSig
-            val filtered = if (isHatOrCymbal) {
-                svf.processHighPass(combined) * 1.15
+            val preFilter = if (hatHpf != null) {
+                hatHpf.processHighPass(combined) * 1.15
             } else {
-                svf.process(combined)
+                combined
             }
+            val filtered = svf.process(preFilter)
 
             val pitchInstHz = (baseHz * cachedPitchRatio).coerceIn(24.0, 12000.0)
             val attackGain = if (t < attackSec) 0.5 * (1.0 - cos(PI * (t / attackSec))) else 1.0
             val frame = i / oversample
-            val tailRelease = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+            val tailRem = (length - 1 - frame).toDouble()
+            val tailRelease = if (tailRem >= releaseSamples) {
+                1.0
+            } else {
+                0.5 * (1.0 - cos(PI * (tailRem / releaseSamples).coerceIn(0.0, 1.0)))
+            }
             val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.014, 0f)
+            val headroomScale = 0.70 / (1.0 + maxOf(0.0, patch.transientPunch.toDouble()) * 0.45)
             val totalGain = attackGain * tailRelease * level * velGain * punch
 
-            if (postChain.step(i, voiceRefinement.process(filtered, t, pitchInstHz), totalGain)) {
+            if (postChain.step(i, voiceRefinement.process(filtered, t, pitchInstHz) * headroomScale, totalGain)) {
                 val limited = postChain.outputSample
                 pcm[frame] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
             }
@@ -465,10 +479,7 @@ object AdditiveDrumSynth {
         val targetGenre = resolveGenre(genre, random)
         val pads = ArrayList<KitPad>(16)
 
-        val vintage = when (targetGenre) {
-            AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S -> VintageMode.VINTAGE_12BIT
-            else -> VintageMode.CLEAN_16BIT
-        }
+        val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (targetGenre) {
             AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> DriveCharacter.WAVEFOLD
             AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.DRILL_BELL_DARK -> DriveCharacter.TUBE_ASYMMETRIC
@@ -507,11 +518,11 @@ object AdditiveDrumSynth {
                 else -> random.nextDouble(220.0, 380.0).toFloat()
             },
             spectralMode = if (targetGenre == AdditiveDrumGenre.HOLLOW_CHIME) AdditiveSpectralMode.ODD_HOLLOW_SQUARE else AdditiveSpectralMode.HARMONIC_ORGAN,
-            partialCount = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) 14 else 10,
-            harmonicStretch = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.14f else 0.0f,
+            partialCount = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) 10 else 8,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.03f else 0.0f,
             oddEvenBalance = if (targetGenre == AdditiveDrumGenre.SYNTH_ORGAN_BASS) 0.35f else -0.15f,
-            spectralTilt = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 0.25f else 0.42f,
-            highPartialDecayExp = 2.6f,
+            spectralTilt = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 0.22f else 0.34f,
+            highPartialDecayExp = 3.0f,
             pitchSweepSemi = when (targetGenre) {
                 AdditiveDrumGenre.LASER_SPECTRAL -> random.nextDouble(28.0, 42.0).toFloat()
                 AdditiveDrumGenre.WAREHOUSE_CLANK -> random.nextDouble(20.0, 30.0).toFloat()
@@ -521,12 +532,12 @@ object AdditiveDrumSynth {
                 AdditiveDrumGenre.LASER_SPECTRAL -> random.nextDouble(18.0, 35.0).toFloat()
                 else -> random.nextDouble(10.0, 22.0).toFloat()
             },
-            noiseMix = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.18f else 0.06f,
-            noiseDecayMs = 14f,
-            noiseHpHz = 2200f,
-            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 1600f else 3600f,
-            resonance = 1.25f,
-            drive = if (targetGenre in setOf(AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.DRILL_BELL_DARK)) 0.38f else 0.18f,
+            noiseMix = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.035f else 0.015f,
+            noiseDecayMs = 5.5f,
+            noiseHpHz = 2600f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 1600f else 2800f,
+            resonance = 1.05f,
+            drive = if (targetGenre in setOf(AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.DRILL_BELL_DARK)) 0.24f else 0.14f,
             driveCharacter = driveChar,
             attackMs = 0.4f,
             transientPunch = 0.45f,
@@ -546,29 +557,29 @@ object AdditiveDrumSynth {
                 else -> random.nextDouble(140.0, 245.0).toFloat()
             },
             spectralMode = when (targetGenre) {
-                AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> AdditiveSpectralMode.COMB_PHASER
-                AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
-                AdditiveDrumGenre.SYNTH_ORGAN_BASS -> AdditiveSpectralMode.HARMONIC_ORGAN
-                else -> mainMode
+                AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.METALLIC_GONG, AdditiveDrumGenre.WAREHOUSE_CLANK -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S -> AdditiveSpectralMode.FORMANT_RESONANT
+                else -> AdditiveSpectralMode.HARMONIC_ORGAN
             },
-            partialCount = if (targetGenre == AdditiveDrumGenre.SYNTH_ORGAN_BASS) 12 else 14,
-            harmonicStretch = if (targetGenre in setOf(AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.WAREHOUSE_CLANK)) 0.28f else 0.06f,
+            partialCount = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.SYNTH_ORGAN_BASS)) 12 else 10,
+            harmonicStretch = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.04f else 0.0f,
             oddEvenBalance = if (targetGenre == AdditiveDrumGenre.SYNTH_ORGAN_BASS) 0.42f else -0.15f,
-            spectralTilt = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) 0.50f else 0.62f,
-            highPartialDecayExp = 2.0f,
-            combRate = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) 4.4f else 1.8f,
-            combDepth = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH)) 0.48f else 0.22f,
+            spectralTilt = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) 0.36f else 0.42f,
+            highPartialDecayExp = 2.6f,
+            combRate = 0f,
+            combDepth = 0f,
             pitchSweepSemi = when (targetGenre) {
                 AdditiveDrumGenre.LASER_SPECTRAL -> random.nextDouble(30.0, 44.0).toFloat()
                 AdditiveDrumGenre.DUB_CHORD_PARTIAL -> random.nextDouble(14.0, 24.0).toFloat()
                 else -> random.nextDouble(22.0, 34.0).toFloat()
             },
             pitchDecayMs = if (targetGenre == AdditiveDrumGenre.LASER_SPECTRAL) random.nextDouble(26.0, 52.0).toFloat() else random.nextDouble(16.0, 32.0).toFloat(),
-            noiseMix = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.20f else 0.10f,
-            noiseDecayMs = 18f,
-            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 2400f else 5400f,
-            resonance = 1.8f,
-            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.40f else 0.24f,
+            noiseMix = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.04f else 0.02f,
+            noiseDecayMs = 6.5f,
+            noiseHpHz = 2600f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 2000f else 3400f,
+            resonance = 1.15f,
+            drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.26f else 0.16f,
             driveCharacter = driveChar,
             attackMs = 0.4f,
             transientPunch = 0.50f,
@@ -935,10 +946,10 @@ object AdditiveDrumSynth {
             combRate = 4.5f,
             combDepth = 0.45f,
             spectralShiftHz = 260f,
-            noiseMix = random.nextDouble(0.72, 0.88).toFloat(),
+            noiseMix = random.nextDouble(0.45, 0.65).toFloat(),
             noiseDecayMs = random.nextDouble(65.0, 120.0).toFloat(),
-            noiseHpHz = random.nextDouble(6200.0, 9400.0).toFloat(),
-            toneHz = random.nextDouble(11000.0, 16200.0).toFloat(),
+            noiseHpHz = random.nextDouble(3800.0, 5600.0).toFloat(),
+            toneHz = random.nextDouble(7200.0, 10200.0).toFloat(),
             resonance = 1.45f,
             drive = 0.14f,
             attackMs = random.nextDouble(6.5, 14.0).toFloat(),
@@ -1029,10 +1040,10 @@ object AdditiveDrumSynth {
             combRate = 1.9f,
             combDepth = 0.36f,
             spectralShiftHz = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 190f else 110f,
-            noiseMix = random.nextDouble(0.38, 0.62).toFloat(),
-            noiseDecayMs = random.nextDouble(240.0, 480.0).toFloat(),
-            noiseHpHz = 7200f,
-            toneHz = if (targetGenre == AdditiveDrumGenre.DRILL_BELL_DARK) 11500f else 15600f,
+            noiseMix = random.nextDouble(0.24, 0.40).toFloat(),
+            noiseDecayMs = random.nextDouble(220.0, 420.0).toFloat(),
+            noiseHpHz = 3600f,
+            toneHz = if (targetGenre == AdditiveDrumGenre.DRILL_BELL_DARK) 9800f else 11800f,
             resonance = 1.55f,
             drive = if (targetGenre == AdditiveDrumGenre.WAREHOUSE_CLANK) 0.32f else 0.14f,
             driveCharacter = driveChar,

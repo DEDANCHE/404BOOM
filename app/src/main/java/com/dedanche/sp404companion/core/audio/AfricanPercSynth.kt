@@ -492,20 +492,28 @@ object AfricanPercSynth {
     fun renderPad(patch: AfricanPercPatch, velocity: Int = 127): ShortArray {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
+        val oversample = 2
+        val renderRate = SR * oversample
         val decayTau = (p.decayMs / 1000.0) * 0.38
-        val totalSec = (decayTau * 3.4 + 0.06).coerceIn(0.09, 2.2)
+        val totalSec = (decayTau * 6.8 + 0.06).coerceIn(0.10, 3.2)
         val totalSamples = (totalSec * SR).roundToInt().coerceAtLeast(1024)
+        val renderLen = totalSamples * oversample
         val rng = FastAudioRng(p.seed.toLong() * 51782911L + 7L)
 
         val dynCutoff = (p.cutoffHz * (0.55 + 0.45 * velNorm)).coerceIn(350.0, 16000.0)
-        val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), SR)
-        val cavitySvf = ResonantSvf(p.cavityHz.toDouble(), if (p.voiceType == AfricanPercVoice.BALAFON_BAR) 8.5 else 3.2, SR)
-        val beadBp = ResonantSvf(4200.0, 1.8, SR)
-        val buzzBp = ResonantSvf(1350.0, 2.4, SR)
-        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
-        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
-        var dcIn = 0.0
-        var dcOut = 0.0
+        val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), renderRate)
+        val cavitySvf = ResonantSvf(p.cavityHz.toDouble(), if (p.voiceType == AfricanPercVoice.BALAFON_BAR) 8.5 else 3.2, renderRate)
+        val beadBp = ResonantSvf(4400.0, 1.8, renderRate)
+        val buzzBp = ResonantSvf(1350.0, 2.0, renderRate)
+        val postChain = PostChainProcessor(
+            drive = p.drive.toDouble(),
+            driveCharacter = p.driveCharacter,
+            vintageMode = p.vintageMode,
+            filterType = AntiAliasFilter.BUTTERWORTH_IIR,
+            sampleRate = SR,
+            oversample = oversample,
+            subProtect = p.fundamentalHz < 120f
+        )
 
         val ratios = when (p.voiceType) {
             AfricanPercVoice.LOG_DRUM -> doubleArrayOf(1.0, 1.98, 2.97, 4.02)
@@ -528,31 +536,42 @@ object AfricanPercSynth {
         }
         val phases = DoubleArray(4)
         val modeEnvs = DoubleArray(4) { 1.0 }
-        val modeSteps = DoubleArray(4) { m -> exp(-1.0 / (SR * (decayTau / modeDamp[m]))) }
+        val modeSteps = DoubleArray(4) { m -> exp(-1.0 / (renderRate * (decayTau / modeDamp[m]))) }
 
         val bendTau = (p.pitchBendMs / 1000.0) * 0.45
-        val bendStep = exp(-1.0 / (SR * bendTau.coerceAtLeast(0.002)))
+        val bendStep = exp(-1.0 / (renderRate * bendTau.coerceAtLeast(0.002)))
         var bendEnv = 1.0
-        val slapNoiseStep = exp(-1.0 / (SR * 0.011))
+        val slapNoiseStep = exp(-1.0 / (renderRate * 0.009))
         var slapNoiseEnv = 1.0
-        val rattleStep = exp(-1.0 / (SR * (decayTau * 0.58)))
+        val rattleStep = exp(-1.0 / (renderRate * (decayTau * 0.52)))
         var rattleEnv = 1.0
-        val flamOffset = if (p.rattleDensity > 0.6f && p.voiceType == AfricanPercVoice.DJEMBE_SLAP) (0.024 * SR).roundToInt() else -1
-        val shekereDoubleOffset = if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE && p.rattleDensity > 0.7f) (0.045 * SR).roundToInt() else -1
-        val targetRms = if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE) -18.0f else -14.5f
+        val flamOffset = if (p.rattleDensity > 0.6f && p.voiceType == AfricanPercVoice.DJEMBE_SLAP) (0.024 * renderRate).roundToInt() else -1
+        val flamRampSamples = (0.0015 * renderRate).roundToInt().coerceAtLeast(8)
+        var flamModeScale = 0.0
+        val flamStep = exp(-1.0 / (renderRate * (decayTau * 0.65)))
+        var flamSlapEnv = 0.0
+        val shekereDoubleOffset = if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE && p.rattleDensity > 0.7f) (0.045 * renderRate).roundToInt() else -1
+        val doubleRattleStep = exp(-1.0 / (renderRate * (decayTau * 0.45)))
+        var doubleRattleEnv = 0.0
 
         val out = ShortArray(totalSamples)
-        val atkSamples = (SR * 0.0012).roundToInt().coerceAtLeast(8)
+        val atkSamples = (renderRate * 0.0014).roundToInt().coerceAtLeast(16)
+        val releaseSamples = (totalSamples * 0.14).coerceIn(SR * 0.025, SR * 0.140)
+        var slapLow = 0.0
+        val slapHpAlpha = 1.0 - exp(-2.0 * PI * 2800.0 / renderRate)
+        var beadGrain = 0.0
+        val beadGrainDecay = exp(-1.0 / (renderRate * 0.0005))
 
-        for (n in 0 until totalSamples) {
-            val atk = if (n < atkSamples) n.toDouble() / atkSamples else 1.0
-            if (n == flamOffset) {
-                for (m in 0 until 4) modeEnvs[m] = (modeEnvs[m] + 0.78).coerceAtMost(1.15)
-                slapNoiseEnv = (slapNoiseEnv + 0.85).coerceAtMost(1.1)
-                bendEnv = 1.0
+        for (n in 0 until renderLen) {
+            val atk = if (n < atkSamples) 0.5 * (1.0 - cos(PI * n / atkSamples)) else 1.0
+            if (flamOffset >= 0 && n in flamOffset until (flamOffset + flamRampSamples)) {
+                val ramp = 1.0 / flamRampSamples
+                flamModeScale = (flamModeScale + 0.72 * ramp).coerceAtMost(0.75)
+                flamSlapEnv = (flamSlapEnv + 0.75 * ramp).coerceAtMost(0.80)
+                bendEnv = (bendEnv + 0.45 * ramp).coerceAtMost(1.0)
             }
-            if (n == shekereDoubleOffset) {
-                rattleEnv = (rattleEnv + 0.72).coerceAtMost(1.0)
+            if (shekereDoubleOffset >= 0 && n in shekereDoubleOffset until (shekereDoubleOffset + flamRampSamples)) {
+                doubleRattleEnv = (doubleRattleEnv + 0.68 / flamRampSamples).coerceAtMost(0.72)
             }
             val pitchMult = if (p.pitchBendUp) {
                 2.0.pow((p.pitchBendSemi * (1.0 - bendEnv)) / 12.0)
@@ -565,58 +584,68 @@ object AfricanPercSynth {
             if (p.voiceType != AfricanPercVoice.SHEKERE_RATTLE) {
                 for (m in 0 until 4) {
                     val freq = p.fundamentalHz * ratios[m] * pitchMult
-                    phases[m] += freq / SR
+                    phases[m] += freq / renderRate
                     if (phases[m] >= 1.0) phases[m] -= floor(phases[m])
                     val nyq = ((22000.0 - freq) / 2000.0).coerceIn(0.0, 1.0)
                     if (nyq > 0.0) {
-                        modalSum += SynthAudioCommon.fastSinNorm(phases[m]) * modeWeights[m] * modeEnvs[m] * nyq
+                        modalSum += SynthAudioCommon.fastSinNorm(phases[m]) * modeWeights[m] * (modeEnvs[m] + flamModeScale * 0.5) * nyq
                     }
                     modeEnvs[m] *= modeSteps[m]
                 }
             }
+            flamModeScale *= flamStep
 
-            // Coupled Helmholtz cavity (djembe goblet / balafon calabash / shekere gourd)
-            val gourdKnock = if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE && n < (0.018 * SR).roundToInt()) {
-                sin(2.0 * PI * p.cavityHz * n / SR) * exp(-n / (SR * 0.006)) * p.cavityMix * 0.65
+            // Coupled Helmholtz cavity (djembe goblet / balafon calabash / shekere gourd knock)
+            val gourdKnock = if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE && n < (0.018 * renderRate).roundToInt()) {
+                sin(2.0 * PI * p.cavityHz * n / renderRate) * exp(-n / (renderRate * 0.006)) * p.cavityMix * 0.60
             } else 0.0
-            val cavity = cavitySvf.processBandPass(modalSum + if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE) rng.nextSigned() * rattleEnv * 0.6 else 0.0) * p.cavityMix * 1.35 + gourdKnock
+            val cavity = cavitySvf.processBandPass(modalSum) * p.cavityMix * 1.35 + gourdKnock
 
-            val beadNoise = if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE || p.rattleDensity > 0.05f) {
-                val grain = if (rng.nextUnitDouble() < (0.28 + p.rattleDensity * 0.64)) rng.nextSigned() else 0.0
-                beadBp.processBandPass(grain) * rattleEnv * (if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE) 1.55 else p.rattleDensity * 0.35)
+            val effRattleEnv = rattleEnv + doubleRattleEnv
+            val white = rng.nextSigned()
+            slapLow += slapHpAlpha * (white - slapLow)
+            val hpWhite = white - slapLow
+            val beadNoise = if ((p.voiceType == AfricanPercVoice.SHEKERE_RATTLE || p.rattleDensity > 0.05f) && effRattleEnv > 1e-5) {
+                if (rng.nextUnitDouble() < (0.18 + p.rattleDensity * 0.45) / oversample) {
+                    beadGrain = white
+                }
+                val b = beadBp.processBandPass((beadGrain * 0.55 + hpWhite * 0.45) * effRattleEnv) *
+                    (if (p.voiceType == AfricanPercVoice.SHEKERE_RATTLE) 1.35 else p.rattleDensity * 0.28)
+                beadGrain *= beadGrainDecay
+                b
             } else 0.0
             rattleEnv *= rattleStep
+            doubleRattleEnv *= doubleRattleStep
 
-            val slapSnap = if (p.voiceType == AfricanPercVoice.DJEMBE_SLAP) {
-                rng.nextSigned() * slapNoiseEnv * 0.60
+            val effSlapEnv = slapNoiseEnv + flamSlapEnv
+            val slapSnap = if (p.voiceType == AfricanPercVoice.DJEMBE_SLAP && effSlapEnv > 1e-5) {
+                hpWhite * effSlapEnv * 0.52
             } else 0.0
             slapNoiseEnv *= slapNoiseStep
+            flamSlapEnv *= slapNoiseStep
 
-            // Asymmetric threshold mirliton / bottle-cap sizzle buzz
+            // Organic mirliton / bottle-cap membrane buzz (harmonic nonlinearity + subtle gated sizzle)
             val buzz = if (p.buzzAmount > 0.02f) {
                 val envRect = (abs(modalSum) - 0.035).coerceAtLeast(0.0)
-                val sizzleSrc = envRect * (0.65 + 0.55 * rng.nextSigned())
-                buzzBp.processBandPass(sizzleSrc) * p.buzzAmount * 2.4
+                if (envRect > 1e-4) {
+                    val mirlitonHarm = tanh(modalSum * 3.6) - modalSum * 0.82
+                    val sizzleSrc = envRect * (0.72 + 0.14 * hpWhite)
+                    (mirlitonHarm * 0.28 + buzzBp.processBandPass(sizzleSrc) * 0.65) * p.buzzAmount
+                } else 0.0
             } else 0.0
 
             val combined = (modalSum + cavity + buzz) * atk + (beadNoise + slapSnap) * atk
-            val filtered = mainSvf.process(combined * 0.72) * 1.25
-            val driven = saturator.process(filtered)
-            val dc = driven - dcIn + dcCoeff * dcOut
-            dcIn = driven
-            dcOut = dc
-            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
-            val limited = SynthAudioCommon.softLimit(quant) * p.level
-            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
-            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            val filtered = mainSvf.process(combined * 0.62)
+            val frame = n / oversample
+            val rem = (totalSamples - 1 - frame).toDouble()
+            val fadeOut = if (rem >= releaseSamples) 1.0 else 0.5 * (1.0 - cos(PI * (rem / releaseSamples).coerceIn(0.0, 1.0)))
+            if (postChain.step(n, filtered, fadeOut * p.level * velNorm)) {
+                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
         }
 
-        val microFade = minOf(32, out.size / 4)
-        for (f in 0 until microFade) {
-            val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
-        }
-        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = targetRms)
+        out[0] = 0
+        out[out.lastIndex] = 0
+        return SynthAudioCommon.trimRenderedTail(out)
     }
 }

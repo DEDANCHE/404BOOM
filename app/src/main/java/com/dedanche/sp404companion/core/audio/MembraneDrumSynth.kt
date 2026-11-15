@@ -297,7 +297,12 @@ object MembraneDrumSynth {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = (0.65 + 0.35 * velNorm).toFloat()
-        val totalSamples = ((p.decayMs * 1.35f + 45f) * SR / 1000f).roundToInt().coerceIn(2200, SR * 2)
+        val oversample = 2
+        val renderRate = SR * oversample
+        val decayTau = (p.decayMs / 1000.0) * 0.34
+        val totalSec = (decayTau * 6.8 + 0.05).coerceIn(0.08, 3.2)
+        val totalSamples = (totalSec * SR).roundToInt().coerceIn(2200, SR * 4)
+        val renderLen = totalSamples * oversample
         val rng = FastAudioRng(p.seed.toLong() * 2654435761L + 17L)
         val phases = DoubleArray(MODE_RATIOS.size) { i -> (i * 0.137) % 1.0 }
 
@@ -313,44 +318,51 @@ object MembraneDrumSynth {
             radialGain / (1.0 + i * 0.32)
         }
 
-        val svf = ResonantSvf((p.cutoffHz * velBright).coerceIn(200f, 16000f).toDouble(), p.resonanceQ.toDouble(), SR)
-        val shellSvf = ResonantSvf((p.fundamentalHz * 1.48).coerceIn(60.0, 1800.0), 2.8, SR)
-        val wireHp = ResonantSvf(2100.0, 1.4, SR)
-        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
-        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
-        var dcIn = 0.0
-        var dcOut = 0.0
+        val svf = ResonantSvf((p.cutoffHz * velBright).coerceIn(200f, 16000f).toDouble(), p.resonanceQ.toDouble(), renderRate)
+        val shellSvf = ResonantSvf((p.fundamentalHz * 1.48).coerceIn(60.0, 1800.0), 2.8, renderRate)
+        val wireHp = ResonantSvf(2400.0, 1.4, renderRate)
+        val postChain = PostChainProcessor(
+            drive = p.drive.toDouble(),
+            driveCharacter = p.driveCharacter,
+            vintageMode = p.vintageMode,
+            filterType = AntiAliasFilter.BUTTERWORTH_IIR,
+            sampleRate = SR,
+            oversample = oversample,
+            subProtect = p.fundamentalHz < 120f
+        )
 
         val out = ShortArray(totalSamples)
-        val attackSamples = (SR * (0.0012 + (1.0 - p.malletHardness) * 0.006)).roundToInt().coerceAtLeast(16)
-        val decayTau = (p.decayMs / 1000.0) * 0.34
+        val attackSamples = (renderRate * (0.0012 + (1.0 - p.malletHardness) * 0.006)).roundToInt().coerceAtLeast(16)
         val bloomTau = 0.022 + p.tensionBloom * 0.045
+        val releaseSamples = (totalSamples * 0.14).coerceIn(SR * 0.025, SR * 0.140)
 
         // Recursive 1-pole multipliers eliminate ~13 exp() calls per sample
-        val bloomStep = exp(-1.0 / (SR * bloomTau))
+        val bloomStep = exp(-1.0 / (renderRate * bloomTau))
         var bloomEnv = 1.0
-        val modeSteps = DoubleArray(MODE_RATIOS.size) { m -> exp(-1.0 / (SR * (decayTau / MODE_DAMPING[m]))) }
+        val modeSteps = DoubleArray(MODE_RATIOS.size) { m -> exp(-1.0 / (renderRate * (decayTau / MODE_DAMPING[m]))) }
         val modeEnvs = DoubleArray(MODE_RATIOS.size) { 1.0 }
-        val clickStep = exp(-1.0 / (SR * (0.002 + (1.0 - p.malletHardness) * 0.005)))
+        val clickStep = exp(-1.0 / (renderRate * (0.0018 + (1.0 - p.malletHardness) * 0.0045)))
         var clickBaseEnv = 1.0
-        val rimStep = exp(-1.0 / (SR * 0.006))
+        val rimStep = exp(-1.0 / (renderRate * 0.006))
         var rimEnv = 1.0
-        val wireStep = exp(-1.0 / (SR * (decayTau * 0.65)))
+        val wireStep = exp(-1.0 / (renderRate * (decayTau * 0.58)))
         var wireEnv = 1.0
-        val roll1Idx = (0.044 * SR).roundToInt()
-        val roll2Idx = (0.092 * SR).roundToInt()
-        val rollRampSamples = (0.002 * SR).roundToInt().coerceAtLeast(1)
-        val roll1Step = exp(-1.0 / (SR * 0.032))
-        val roll2Step = exp(-1.0 / (SR * 0.028))
+        val roll1Idx = (0.044 * renderRate).roundToInt()
+        val roll2Idx = (0.092 * renderRate).roundToInt()
+        val rollRampSamples = (0.002 * renderRate).roundToInt().coerceAtLeast(1)
+        val roll1Step = exp(-1.0 / (renderRate * 0.032))
+        val roll2Step = exp(-1.0 / (renderRate * 0.028))
         var roll1Env = 1.0
         var roll2Env = 1.0
 
         val shellScale = if (p.role == MembranePadRole.RIM_CLICK) 0.25 else 1.0
         val syahi = p.syahiHarmonic.coerceIn(0f, 1f).toDouble()
+        var clickLp = 0.0
+        val clickLpAlpha = 1.0 - exp(-2.0 * PI * 3200.0 / renderRate)
 
-        for (n in 0 until totalSamples) {
-            val t = n.toDouble() / SR
-            val atk = if (n < attackSamples) n.toDouble() / attackSamples else 1.0
+        for (n in 0 until renderLen) {
+            val t = n.toDouble() / renderRate
+            val atk = if (n < attackSamples) 0.5 * (1.0 - cos(PI * n / attackSamples)) else 1.0
 
             // Tension pitch bloom: rises slightly on impact or drops smoothly like a taiko/tabla
             val pitchMult = 1.0 + p.tensionBloom * 0.42 * bloomEnv
@@ -382,7 +394,7 @@ object MembraneDrumSynth {
                     else -> MODE_RATIOS[m]
                 }
                 val freq = p.fundamentalHz * ratio * pitchMult
-                phases[m] += freq / SR
+                phases[m] += freq / renderRate
                 if (phases[m] >= 1.0) phases[m] -= floor(phases[m])
                 // Smooth Nyquist rolloff between 20 kHz and 22 kHz prevents step-click turn-on
                 val nyqAtten = ((22000.0 - freq) / 2000.0).coerceIn(0.0, 1.0)
@@ -392,41 +404,39 @@ object MembraneDrumSynth {
                 modeEnvs[m] *= modeSteps[m]
             }
 
-            // Mallet impact transient (uncoupled from membrane attack ramp for crisp impact punch)
+            // Mallet impact transient with band-limited noise onset (no raw sample-0 white spike)
             val clickEnv = clickBaseEnv + rollReHit1 * 0.45 + rollReHit2 * 0.4
             clickBaseEnv *= clickStep
-            val malletClick = (rng.nextSigned() * 0.35 + SynthAudioCommon.fastSinNorm((t * p.fundamentalHz * 3.1) % 1.0) * 0.65) * clickEnv * p.malletHardness * 0.55
-            val rimWood = if (p.role == MembranePadRole.RIM_CLICK) {
-                val r = SynthAudioCommon.fastSinNorm((t * 1950.0) % 1.0) * rimEnv * 0.32
+            clickLp += clickLpAlpha * (rng.nextSigned() - clickLp)
+            val malletClick = if (clickEnv > 1e-4) {
+                (clickLp * 0.18 + SynthAudioCommon.fastSinNorm((t * p.fundamentalHz * 3.1) % 1.0) * 0.65) * clickEnv * p.malletHardness * 0.52 * atk
+            } else 0.0
+            val rimWood = if (p.role == MembranePadRole.RIM_CLICK && rimEnv > 1e-4) {
+                val r = SynthAudioCommon.fastSinNorm((t * 1950.0) % 1.0) * rimEnv * 0.32 * atk
                 rimEnv *= rimStep
                 r
             } else 0.0
 
             val shell = shellSvf.processBandPass(membraneSum) * p.shellResonance * 0.85 * shellScale
 
-            val wireNoise = if (p.wireBuzz > 0.01f) {
-                val w = wireHp.processHighPass(rng.nextSigned()) * wireEnv * p.wireBuzz * (0.45 + 0.55 * abs(membraneSum).coerceIn(0.0, 1.0))
+            val wireNoise = if (p.wireBuzz > 0.01f && wireEnv > 1e-5) {
+                val src = rng.nextSigned() * wireEnv
+                val w = wireHp.processHighPass(src) * p.wireBuzz * (0.25 + 0.75 * abs(membraneSum).coerceIn(0.0, 1.0))
                 wireEnv *= wireStep
                 w
             } else 0.0
 
             val raw = (membraneSum * rollExcite + shell) * atk + malletClick + rimWood + wireNoise * atk
             val filtered = svf.process(raw)
-            val driven = saturator.process(filtered)
-            val dc = driven - dcIn + dcCoeff * dcOut
-            dcIn = driven
-            dcOut = dc
-            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
-            val limited = SynthAudioCommon.softLimit(quant) * p.level
-            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
-            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            val frame = n / oversample
+            val rem = (totalSamples - 1 - frame).toDouble()
+            val fadeOut = if (rem >= releaseSamples) 1.0 else 0.5 * (1.0 - cos(PI * (rem / releaseSamples).coerceIn(0.0, 1.0)))
+            if (postChain.step(n, filtered * 0.68, fadeOut * p.level * velNorm)) {
+                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
         }
-        val microFade = minOf(32, out.size / 4)
-        for (f in 0 until microFade) {
-            val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
-        }
-        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = -14.5f - ((1.0 - velNorm) * 7.5).toFloat())
+        out[0] = 0
+        out[out.lastIndex] = 0
+        return SynthAudioCommon.trimRenderedTail(out)
     }
 }

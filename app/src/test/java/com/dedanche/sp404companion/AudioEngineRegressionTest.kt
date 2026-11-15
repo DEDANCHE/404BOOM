@@ -364,7 +364,7 @@ class AudioEngineRegressionTest {
     @Test fun perBrkEnginesGenerateShapeAndGroove() {
         val rng = Random(4042026)
         val percKit = HandPercSynth.generateRandomPercKit(
-            genre = HandPercGenre.AFROBEATS_PERC,
+            genre = HandPercGenre.SALSA_CUBANA,
             rootNote = 36,
             scale = MusicalScale.NATURAL_MINOR,
             random = rng,
@@ -391,7 +391,7 @@ class AudioEngineRegressionTest {
             }
         }
 
-        assertTrue(HandPercGenre.AFROBEATS_PERC.suggestedBpm() in 80..145)
+        assertTrue(HandPercGenre.SALSA_CUBANA.suggestedBpm() in 80..145)
         assertTrue(BreakbeatGenre.SOUL_BREAK_70S.suggestedBpm() in 80..180)
 
         val percGroove = AsciiGrooveSequencer.patternForTab(
@@ -401,7 +401,7 @@ class AudioEngineRegressionTest {
             modalGenre = ModalDrumGenre.ANY,
             chipGenre = ChipDrumGenre.ANY,
             additiveGenre = AdditiveDrumGenre.ANY,
-            percGenre = HandPercGenre.AFROBEATS_PERC,
+            percGenre = HandPercGenre.SALSA_CUBANA,
             hybridGenre = HybridKitGenre.ANY
         )
         val brkGroove = AsciiGrooveSequencer.patternForTab(
@@ -466,7 +466,6 @@ class AudioEngineRegressionTest {
         val kits = listOf(
             MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 12)),
             BrassHornSynth.generateRandomBrassKit(BrassHornGenre.ORCH_STAB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
-            BowedStringSynth.generateRandomBowedKit(BowedStringGenre.CINEMATIC_ARCO, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
             SuperPluckSynth.generateRandomPluckKit(SuperPluckGenre.PROG_HOUSE_PLK, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
             ClubStabSynth.generateRandomClubStabKit(ClubStabGenre.HOUSE_90S_M1, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
             AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
@@ -495,13 +494,12 @@ class AudioEngineRegressionTest {
 
         assertTrue(MembraneDrumGenre.TAIKO_CINEMA.suggestedBpm() in 70..175)
         assertTrue(BrassHornGenre.ORCH_STAB.suggestedBpm() in 70..175)
-        assertTrue(BowedStringGenre.CINEMATIC_ARCO.suggestedBpm() in 70..175)
         assertTrue(SuperPluckGenre.PROG_HOUSE_PLK.suggestedBpm() in 70..175)
         assertTrue(ClubStabGenre.HOUSE_90S_M1.suggestedBpm() in 70..175)
         assertTrue(AfricanPercGenre.WEST_AFRICAN_MANDE.suggestedBpm() in 70..175)
         assertTrue(AsianPercGenre.TAIKO_MATSURI.suggestedBpm() in 70..175)
 
-        for (tab in 12..18) {
+        for (tab in listOf(12, 13, 15, 16, 17, 18, 20)) {
             val g = AsciiGrooveSequencer.patternForTab(
                 activeTab = tab,
                 drumGenre = KitFlavor.BOOM_BAP,
@@ -512,6 +510,77 @@ class AudioEngineRegressionTest {
                 hybridGenre = HybridKitGenre.ANY
             )
             assertEquals(16, g.steps.size)
+        }
+    }
+
+    @Test fun latLatinPercussionGenresAndHighFreqNyquistRolloff() {
+        val rng = Random(40419)
+        for (genre in HandPercGenre.entries) {
+            val kit = HandPercSynth.generateRandomPercKit(
+                genre = genre,
+                rootNote = 36,
+                scale = MusicalScale.NATURAL_MINOR,
+                random = rng,
+                activePadIndices = setOf(0, 4, 8, 12)
+            )
+            assertEquals(16, kit.size)
+            val active = kit.filter { it.pcm.isNotEmpty() }
+            assertEquals(4, active.size)
+            active.forEach { pad ->
+                assertTrue("LAT $genre pad ${pad.name} silent", rms(pad.pcm) > 0.001)
+                assertTrue("LAT $genre pad ${pad.name} end click", abs(pad.pcm.last().toInt()) < 32)
+            }
+        }
+        val highClave = HandPercSynth.render(
+            HandPercPatch(body = HandPercBody.CLAVE_WOOD, carrierHz = 3200f, squeezeSemi = 24f, decayMs = 80f).validated()
+        )
+        assertTrue(highClave.isNotEmpty())
+        assertTrue(rms(highClave) in 0.001..0.98)
+    }
+
+    @Test fun padsCollectorTargetTracksEmptyAndOverflowBanks() {
+        val base = GeneratorUiState(activeTab = 20)
+        assertTrue(base.isPadsTab)
+        assertEquals(1, base.collectorBanks.size)
+        assertEquals(0, base.nextCollectorTarget().bankIndex)
+        assertEquals(0, base.nextCollectorTarget().slotIndex)
+
+        val bank0Partial = base.collectorBanks[0].mapIndexed { idx, slot ->
+            if (idx < 3) slot.copy(kitPad = KitPad(idx, "HIT_$idx", shortArrayOf(0, 1200, 0))) else slot
+        }
+        val partialState = base.copy(collectorBanks = listOf(bank0Partial), activeCollectorBankIndex = 0)
+        val t1 = partialState.nextCollectorTarget()
+        assertEquals(0, t1.bankIndex)
+        assertEquals(3, t1.slotIndex)
+        assertEquals(3, t1.filledInBank)
+
+        val bank0Full = base.collectorBanks[0].mapIndexed { idx, slot ->
+            slot.copy(kitPad = KitPad(idx, "FULL_$idx", shortArrayOf(0, 1200, 0)))
+        }
+        val overflowState = base.copy(collectorBanks = listOf(bank0Full), activeCollectorBankIndex = 0)
+        val t2 = overflowState.nextCollectorTarget()
+        assertEquals(1, t2.bankIndex)
+        assertEquals(0, t2.slotIndex)
+        assertEquals(0, t2.filledInBank)
+        assertEquals(1, t2.bankCount)
+    }
+
+    @Test fun modalEngineTailDecaysCleanlyWithoutNoiseFloor() {
+        val rng = Random(40433)
+        for (genre in listOf(ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.DANCEHALL_90S)) {
+            val kit = ModalDrumSynth.generateRandomModalKit(
+                genre = genre,
+                rootNote = 36,
+                scale = MusicalScale.NATURAL_MINOR,
+                random = rng,
+                activePadIndices = setOf(2, 3, 6, 9, 11, 13, 15)
+            )
+            kit.filter { it.pcm.isNotEmpty() }.forEach { pad ->
+                val tailStart = (pad.pcm.size * 0.90).toInt().coerceAtMost(pad.pcm.size - 1)
+                val tailRms = rms(pad.pcm, from = tailStart, until = pad.pcm.size)
+                assertTrue("MDL $genre ${pad.name} noisy tail RMS=$tailRms", tailRms < 0.01)
+                assertTrue("MDL $genre ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 16)
+            }
         }
     }
 }

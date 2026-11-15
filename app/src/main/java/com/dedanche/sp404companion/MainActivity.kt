@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val viewModel: RandomPadGeneratorViewModel by viewModels()
-    private lateinit var usbManager: UsbManager
+    private var usbManager: UsbManager? = null
     private var pendingExportBank: Char? = null
     private var pendingBatchExport: Boolean = false
     private var pendingFollowUpFileExportBank: Char? = null
@@ -85,11 +85,12 @@ class MainActivity : ComponentActivity() {
                     viewModel.refreshUsbStatus()
                 }
                 ACTION_USB_PERMISSION -> {
-                    val hasRealSp404Perm = usbManager.deviceList.values.any { device ->
+                    val mgr = usbManager
+                    val hasRealSp404Perm = mgr?.deviceList?.values?.any { device ->
                         device.vendorId == Sp404UsbProtocol.VENDOR_ID &&
                             device.productId == Sp404UsbProtocol.PRODUCT_ID &&
-                            usbManager.hasPermission(device)
-                    }
+                            mgr.hasPermission(device)
+                    } == true
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && hasRealSp404Perm
                     viewModel.refreshUsbStatus()
                     val bank = pendingExportBank
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
                         pendingFollowUpBatchFileExport = false
                         viewModel.exportBatchQueueToSp404(
                             onNeedUsbPermission = { viewModel.notifyUsbPermissionDenied() },
+                            deferCollectorCleanup = launchFollowUp,
                             onCompleted = {
                                 if (launchFollowUp) {
                                     runOnUiThread {
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.exportActiveKitToSp404Bank(
                             bankChar = bank,
                             onNeedUsbPermission = { viewModel.notifyUsbPermissionDenied() },
+                            deferCollectorCleanup = followUpBank != null,
                             onCompleted = {
                                 if (followUpBank != null) {
                                     runOnUiThread {
@@ -146,7 +149,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
-        usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+        usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
 
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_PERMISSION)
@@ -222,7 +225,8 @@ class MainActivity : ComponentActivity() {
 
     private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false) {
         if (device.vendorId != Sp404UsbProtocol.VENDOR_ID || device.productId != Sp404UsbProtocol.PRODUCT_ID) return
-        if (pendingExportBank != null || pendingBatchExport) return
+        val mgr = usbManager ?: return
+        if (viewModel.state.value.isExporting) return
         pendingExportBank = bankToRetry
         pendingBatchExport = isBatch
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
@@ -232,6 +236,6 @@ class MainActivity : ComponentActivity() {
             PendingIntent.FLAG_UPDATE_CURRENT
         }
         val pi = PendingIntent.getBroadcast(this, usbPermissionRequestCode++, intent, flags)
-        usbManager.requestPermission(device, pi)
+        mgr.requestPermission(device, pi)
     }
 }

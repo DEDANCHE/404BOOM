@@ -50,6 +50,7 @@ class Sp404UsbMidiTrigger(
 
     @Volatile
     private var isOpening = false
+    private var openGeneration = 0L
 
     private val openLock = Any()
     private val sendLock = Any()
@@ -148,39 +149,53 @@ class Sp404UsbMidiTrigger(
             } ?: return
 
             isOpening = true
-            mgr.openDevice(
-                sp404Info,
-                { device ->
-                    synchronized(openLock) {
-                        isOpening = false
-                        if (device == null) return@synchronized
-                        var port: MidiInputPort? = null
-                        val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
-                        for (pIdx in 0 until inputCount) {
-                            port = device.openInputPort(pIdx)
-                            if (port != null) break
+            val requestGen = openGeneration
+            try {
+                mgr.openDevice(
+                    sp404Info,
+                    { device ->
+                        synchronized(openLock) {
+                            isOpening = false
+                            if (device == null) return@synchronized
+                            if (requestGen != openGeneration) {
+                                runCatching { device.close() }
+                                return@synchronized
+                            }
+                            var port: MidiInputPort? = null
+                            val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
+                            for (pIdx in 0 until inputCount) {
+                                port = device.openInputPort(pIdx)
+                                if (port != null) break
+                            }
+                            if (port == null) {
+                                runCatching { device.close() }
+                            } else {
+                                openDevice = device
+                                inputPort = port
+                            }
                         }
-                        if (port == null) {
-                            runCatching { device.close() }
-                        } else {
-                            openDevice = device
-                            inputPort = port
-                        }
-                    }
-                },
-                mainHandler
-            )
+                    },
+                    mainHandler
+                )
+            } catch (_: Throwable) {
+                isOpening = false
+            }
         }
     }
 
     fun close() {
         activeNoteJobs.values.forEach { it.cancel() }
         activeNoteJobs.clear()
-        val p = inputPort
-        val d = openDevice
-        inputPort = null
-        openDevice = null
-        isOpening = false
+        val p: MidiInputPort?
+        val d: MidiDevice?
+        synchronized(openLock) {
+            openGeneration++
+            p = inputPort
+            d = openDevice
+            inputPort = null
+            openDevice = null
+            isOpening = false
+        }
         runCatching { p?.close() }
         runCatching { d?.close() }
     }

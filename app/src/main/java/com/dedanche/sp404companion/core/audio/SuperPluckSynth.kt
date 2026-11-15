@@ -105,7 +105,8 @@ object SuperPluckSynth {
             ChordQuality.POWER_OCT
         )
 
-        return (0 until 16).map { idx ->
+        data class PadSpec(val name: String, val muteGroup: Int, val patch: SuperPluckPatch)
+        val specs = (0 until 16).map { idx ->
             checkCancelled()
             val isBassPlk = idx < 4
             val isChord = idx >= 10 || (idx in 7..9 && random.nextFloat() < 0.35f)
@@ -124,8 +125,12 @@ object SuperPluckSynth {
                 g == SuperPluckGenre.AFRO_DANCEHALL_PLK -> "Trop $noteLabel"
                 else -> "Plk $noteLabel"
             }
-            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
-            KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = if (isBassPlk) ChokeGroups.BASS else 0, pluckPatch = patch)
+            PadSpec(name, if (isBassPlk) ChokeGroups.BASS else 0, patch)
+        }
+        return AudioRenderWorkers.mapIndexed(specs) { idx, spec ->
+            checkCancelled()
+            val pcm = if (idx in activePadIndices) renderPad(spec.patch) else ShortArray(0)
+            KitPad(padIndex = idx, name = spec.name, pcm = pcm, muteGroup = spec.muteGroup, pluckPatch = spec.patch)
         }
     }
 
@@ -242,8 +247,14 @@ object SuperPluckSynth {
         val trackedFilterStart = (p.filterStartHz * keyTrack).coerceIn(800.0, 16000.0)
         val oscNorm = 1.0 / sqrt(totalOsc.toDouble())
 
+        val invAtkSamples = 1.0 / atkSamples
+        val oscDts = DoubleArray(totalOsc) { oscFreqs[it] / SR }
+        val subDt = subHz / SR
+        val useSub = p.subMix > 0.001f
+        val useEcho = p.echoMix > 0.001f
+
         for (n in 0 until totalSamples) {
-            val atk = if (n < atkSamples) n.toDouble() / atkSamples else 1.0
+            val atk = if (n < atkSamples) n * invAtkSamples else 1.0
             val ampEnv = atk * ampExpEnv
             ampExpEnv *= ampDecayStep
             if ((n and 7) == 0) {
@@ -255,22 +266,24 @@ object SuperPluckSynth {
 
             var oscSum = 0.0
             for (i in 0 until totalOsc) {
-                val dt = oscFreqs[i] / SR
-                phases[i] += dt
-                if (phases[i] >= 1.0) phases[i] -= 1.0
-                val saw = 2.0 * phases[i] - 1.0 - SynthAudioCommon.polyBlep(phases[i], dt)
+                val dt = oscDts[i]
+                var ph = phases[i] + dt
+                if (ph >= 1.0) ph -= 1.0
+                phases[i] = ph
+                val saw = 2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt)
                 oscSum += saw
             }
             oscSum *= oscNorm
 
-            subPhase += subHz / SR
+            subPhase += subDt
             if (subPhase >= 1.0) subPhase -= 1.0
-            val sub = SynthAudioCommon.fastSinNorm(subPhase) * p.subMix
+            val sub = if (useSub) SynthAudioCommon.fastSinNorm(subPhase) * p.subMix else 0.0
 
-            val click = rng.nextSigned() * 0.14 * clickEnv
+            val click = if (clickEnv > 1e-4) rng.nextSigned() * 0.14 * clickEnv else 0.0
             clickEnv *= clickStep
-            val ukgTransient = if (p.isUkgClick) {
-                val u = SynthAudioCommon.fastSinNorm((subPhase * 6.0) % 1.0) * 0.25 * ukgEnv
+            val ukgTransient = if (p.isUkgClick && ukgEnv > 1e-4) {
+                val ph6 = subPhase * 6.0
+                val u = SynthAudioCommon.fastSinNorm(ph6 - ph6.toInt()) * 0.25 * ukgEnv
                 ukgEnv *= ukgStep
                 u
             } else 0.0
@@ -300,13 +313,14 @@ object SuperPluckSynth {
                 dry * 0.72 + (tap1 + tap2) * 0.28
             } else dry
 
-            val echoSend = echoHp.processHighPass(chorused)
-            val delayed = echoBuf[echoIdx]
-            echoLp = echoLp * 0.45 + delayed * 0.55
-            echoBuf[echoIdx] = (echoSend + echoLp * 0.38).coerceIn(-2.0, 2.0)
-            echoIdx = (echoIdx + 1) % echoSamples
-
-            val mixed = chorused + echoLp * p.echoMix
+            val mixed = if (useEcho) {
+                val echoSend = echoHp.processHighPass(chorused)
+                val delayed = echoBuf[echoIdx]
+                echoLp = echoLp * 0.45 + delayed * 0.55
+                echoBuf[echoIdx] = (echoSend + echoLp * 0.38).coerceIn(-2.0, 2.0)
+                echoIdx = (echoIdx + 1) % echoSamples
+                chorused + echoLp * p.echoMix
+            } else chorused
             val driven = saturator.process(mixed)
             val dc = driven - dcIn + dcCoeff * dcOut
             dcIn = driven

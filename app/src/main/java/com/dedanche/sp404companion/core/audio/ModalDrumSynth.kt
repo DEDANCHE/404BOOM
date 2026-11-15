@@ -92,15 +92,22 @@ object ModalDrumSynth {
     private const val WG_BUFFER_SIZE = 16384
     private const val WG_BUFFER_MASK = WG_BUFFER_SIZE - 1
 
+    private enum class ModalNormMode {
+        IMPULSE,
+        NOISE_BURST,
+        BOWED
+    }
+
     /**
      * High-Q 2-Pole Cytomic State Variable Bandpass Resonator (supports Q up to 4000).
-     * Uses impulse-energy scaling `1 / (1 + 6 * g)` for strikes and `sqrt(Q)` normalization for sustained bowing.
+     * Uses impulse scaling `1 / (1 + 6*g)` for strikes, noise-bandwidth scaling `1 / sqrt(1 + Q*g)`
+     * for brush bursts, and `sqrt(Q)` normalization for sustained bowing.
      */
     private class ModalResonator(
         freqHz: Double,
         q: Double,
         private val sampleRate: Int,
-        private val sustainedNorm: Boolean = false
+        private val normMode: ModalNormMode = ModalNormMode.IMPULSE
     ) {
         private var a1 = 0.0
         private var a2 = 0.0
@@ -121,10 +128,9 @@ object ModalDrumSynth {
             a1 = 1.0 / (1.0 + g * (g + k))
             a2 = g * a1
             a3 = g * a2
-            impScale = if (sustainedNorm) {
-                1.0 / (sqrt(safeQ) * (1.0 + 4.0 * g))
-            } else {
-                1.0 / (sqrt(1.0 + safeQ * 0.04) * (1.0 + 5.0 * g))
+            impScale = when (normMode) {
+                ModalNormMode.BOWED, ModalNormMode.NOISE_BURST -> 1.0 / (sqrt(safeQ) * (1.0 + 4.0 * g))
+                ModalNormMode.IMPULSE -> 1.0 / (sqrt(1.0 + safeQ * 0.04) * (1.0 + 5.0 * g))
             }
         }
 
@@ -183,30 +189,40 @@ object ModalDrumSynth {
 
         val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
-        val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.8 else 6.5
-        val modalTail = decaySec * (baseQ / 28.0).coerceAtLeast(1.0)
+        val qScaleFactor = sqrt((baseQ / 32.0).coerceIn(0.6, 1.35))
+        val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.6 else 5.4
+        val modalTail = decaySec * qScaleFactor
         val waveguideTail = if (wgMix > 0.0) -ln(1000.0) / ln(wgFb) / baseHz else 0.0
         val length = ((maxOf(modalTail * tailFactor, wireDecaySec * tailFactor, waveguideTail) + 0.05) * SAMPLE_RATE)
             .toInt()
-            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 12)
+            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 10)
         val pcm = ShortArray(length)
 
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
         val dt = 1.0 / renderRate
         val controlDt = dt * oversample
         val isSustainedExciter = patch.exciter == ModalExciter.BOW_FRICTION
+        val resonatorNormMode = when (patch.exciter) {
+            ModalExciter.BOW_FRICTION -> ModalNormMode.BOWED
+            ModalExciter.BRUSH_BURST -> ModalNormMode.NOISE_BURST
+            ModalExciter.MALLET_IMPULSE, ModalExciter.PLUCK_WAVEGUIDE -> ModalNormMode.IMPULSE
+        }
         val strikePos = patch.strikePosition.bounded(0.28f, 0.05f, 0.50f).toDouble()
 
-        // Mallet strike pulse duration: soft felt = 4.2ms, hard wood/metal = 0.65ms
-        val pulseDurSec = (0.0042 - effHardness * 0.00355).coerceIn(0.0005, 0.006)
+        // Mallet strike pulse duration: soft felt = 4.2ms, hard wood/metal = 0.65ms, capped under 0.35 start cycle
+        val startInstHz = if (!patch.pitchBendUp && bendSemi > 0.0) baseHz * exp(bendSemi / 12.0 * ln(2.0)) else baseHz
+        val maxSafePulseSec = (0.35 / startInstHz.coerceAtLeast(32.0)).coerceAtLeast(0.00045)
+        val pulseDurSec = minOf(0.0042 - effHardness * 0.00355, maxSafePulseSec).coerceIn(0.00045, 0.006)
         val burstDecaySec = when (patch.exciter) {
             ModalExciter.BRUSH_BURST -> (decaySec * 0.35).coerceIn(0.015, 0.14)
             ModalExciter.PLUCK_WAVEGUIDE -> 0.0035
             ModalExciter.BOW_FRICTION -> (decaySec * 0.55).coerceIn(0.04, 0.45)
-            ModalExciter.MALLET_IMPULSE -> 0.0022
+            ModalExciter.MALLET_IMPULSE -> 0.0014
         }
         val burstStep = exp(-dt / burstDecaySec)
         var burstEnv = 1.0
+        val stickDecayStep = exp(-dt / (pulseDurSec * 0.8 + 0.0006))
+        var stickNoiseEnv = 1.0
 
         // 12-Mode Parallel Bessel/Bar/Plate Resonator Bank with physical Q_m and spatial strike weighting
         val ratios = patch.geometry.ratios
@@ -219,7 +235,6 @@ object ModalDrumSynth {
         val modalCowbellHpf = if (isModalCowbell) {
             ResonantSvf((baseHz * 0.78).coerceIn(300.0, 560.0), 0.75, renderRate)
         } else null
-        val qScaleFactor = baseQ / 28.0
         val modeTaus = DoubleArray(MODE_COUNT) { m ->
             (decaySec / (1.0 + m * (0.42 + 1.85 * damping))).coerceAtLeast(0.004)
         }
@@ -237,7 +252,7 @@ object ModalDrumSynth {
                 ModalGeometry.MEMBRANE_CIRCULAR -> 1.0 / (1.0 + m * 0.10 * damping)
             }
             val qM = (PI * modeFreq * modeTaus[m] * qScaleFactor * geomQBoost).coerceIn(1.5, 4000.0)
-            ModalResonator(modeFreq, qM, renderRate, sustainedNorm = isSustainedExciter || patch.exciter == ModalExciter.BRUSH_BURST)
+            ModalResonator(modeFreq, qM, renderRate, normMode = resonatorNormMode)
         }
 
         val modeBaseGains = DoubleArray(MODE_COUNT)
@@ -286,11 +301,13 @@ object ModalDrumSynth {
 
         // Sympathetic snare wire / brush rattle noise layer
         val wireHpAlpha = 1.0 - exp(-2.0 * PI * wireHpHz / renderRate)
+        val wireLpAlpha = 1.0 - exp(-2.0 * PI * (if (isModalHatOrCymbal) 13500.0 else 10500.0) / renderRate)
         var wireLowNoise = 0.0
+        var wireHpLp = 0.0
         val wireStep = exp(-dt / wireDecaySec.coerceAtLeast(1e-4))
         var wireEnv = 1.0
         val wireBpf = if (wireMix > 0.0) {
-            ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.45, renderRate)
+            ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.35, renderRate)
         } else null
 
         // Control-rate (48 kHz) pitch-bend envelope
@@ -316,8 +333,8 @@ object ModalDrumSynth {
         var fdnLp1 = 0.0
         var fdnLp2 = 0.0
         var fdnLp3 = 0.0
-        val fdnDamp = 0.35
-        val fdnFb = 0.44
+        val fdnDamp = 0.38
+        val fdnFb = 0.34
 
         val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / renderRate)
         var filtered = 0.0
@@ -335,7 +352,7 @@ object ModalDrumSynth {
             applyVintageQuantize = true
         )
 
-        val releaseSamples = SAMPLE_RATE * 0.022
+        val releaseSamples = (length * 0.20).coerceIn(SAMPLE_RATE * 0.040, SAMPLE_RATE * 0.200)
         var instHz = baseHz
         var lastUpdatedHz = baseHz
         var lastModalOut = 0.0
@@ -391,8 +408,10 @@ object ModalDrumSynth {
                     val pulse = if (t < pulseDurSec) {
                         0.5 * (1.0 - cos(TWO_PI * (t / pulseDurSec)))
                     } else 0.0
-                    val stickNoise = white * burstEnv * (0.12 + 0.25 * effHardness)
+                    val stickAmt = if (patch.voice == DrumVoice.KICK) 0.015 else 0.03 + 0.09 * effHardness
+                    val stickNoise = white * stickNoiseEnv * stickAmt
                     burstEnv *= burstStep
+                    stickNoiseEnv *= stickDecayStep
                     pulse * 1.35 + stickNoise
                 }
                 ModalExciter.BRUSH_BURST -> {
@@ -409,8 +428,9 @@ object ModalDrumSynth {
                     } else {
                         burstEnv
                     }
+                    val activeBurst = if (env > 1e-5) env else 0.0
                     burstEnv *= burstStep
-                    white * env * 0.85
+                    white * activeBurst * 0.75
                 }
                 ModalExciter.PLUCK_WAVEGUIDE -> {
                     val pluckDur = pulseDurSec * 1.4
@@ -425,9 +445,11 @@ object ModalDrumSynth {
                     pluckBurst * 1.35
                 }
                 ModalExciter.BOW_FRICTION -> {
-                    val bowVel = (0.35 + 0.55 * effHardness) * burstEnv
+                    val effectiveBurst = if (burstEnv > 1e-5) burstEnv else 0.0
+                    val bowVel = (0.35 + 0.55 * effHardness) * effectiveBurst
                     val relVel = bowVel - lastModalOut * 0.85
-                    val slipStick = tanh(relVel * 3.2) * (0.28 + 0.14 * white) * burstEnv
+                    val bowNoise = 0.045 * white * effectiveBurst
+                    val slipStick = tanh(relVel * 3.2) * (0.28 * effectiveBurst + bowNoise)
                     burstEnv *= burstStep
                     slipStick
                 }
@@ -484,9 +506,11 @@ object ModalDrumSynth {
             val withWires = if (wireMix > 0.0) {
                 wireLowNoise += wireHpAlpha * (white - wireLowNoise)
                 val hpWire = white - wireLowNoise
-                val sympMod = if (patch.voice == DrumVoice.SNARE) (1.0 + 0.30 * tanh(shapedResonator * 2.5)) else 1.0
-                val rattle = ((wireBpf?.processBandPass(hpWire) ?: hpWire) * 0.6 + hpWire * 0.4) * sympMod
-                val v = shapedResonator * (1.0 - wireMix * 0.4) + rattle * wireMix * wireEnv * 1.35
+                wireHpLp += wireLpAlpha * (hpWire - wireHpLp)
+                val sympMod = if (patch.voice == DrumVoice.SNARE) (1.0 + 0.24 * tanh(shapedResonator * 2.2)) else 1.0
+                val rattle = ((wireBpf?.processBandPass(wireHpLp) ?: wireHpLp) * 0.92 + wireHpLp * 0.08) * sympMod
+                val activeWireEnv = if (wireEnv > 1e-5) wireEnv else 0.0
+                val v = shapedResonator * (1.0 - wireMix * 0.30) + rattle * wireMix * activeWireEnv * 0.90
                 wireEnv *= wireStep
                 v
             } else {
@@ -519,9 +543,12 @@ object ModalDrumSynth {
 
             val frame = i / oversample
             val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
-            val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+            val releaseNorm = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
+            val release = 0.5 * (1.0 - cos(PI * releaseNorm))
             val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
-            if (postChain.step(i, voiceRefinement.process(filtered, t, instHz.toDouble()), attack * release * level * velGain * punch)) {
+            val headroomScale = 0.72 / (1.0 + maxOf(0.0, patch.transientPunch.toDouble()) * 0.45)
+            val refinedOut = voiceRefinement.process(filtered, t, instHz.toDouble()) * headroomScale
+            if (postChain.step(i, refinedOut, attack * release * level * velGain * punch)) {
                 val limited = postChain.outputSample
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
@@ -546,10 +573,7 @@ object ModalDrumSynth {
         val targetGenre = resolveGenre(genre, random)
         val pads = ArrayList<KitPad>(16)
 
-        val vintage = when (targetGenre) {
-            ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.DANCEHALL_90S -> VintageMode.VINTAGE_12BIT
-            else -> VintageMode.CLEAN_16BIT
-        }
+        val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (targetGenre) {
             ModalDrumGenre.INDUSTRIAL_PIPE -> DriveCharacter.WAVEFOLD
             ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.JAPANESE_TAIKO -> DriveCharacter.TUBE_ASYMMETRIC
@@ -605,8 +629,8 @@ object ModalDrumSynth {
             malletHardness = random.nextDouble(0.30, 0.60).toFloat(),
             pitchBendSemi = random.nextDouble(6.0, 14.0).toFloat(),
             pitchBendMs = random.nextDouble(24.0, 42.0).toFloat(),
-            waveguideMix = if (targetGenre in setOf(ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.INDUSTRIAL_PIPE)) 0.32f else 0.12f,
-            waveguideFeedback = 0.94f,
+            waveguideMix = if (targetGenre in setOf(ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.INDUSTRIAL_PIPE)) 0.24f else 0.08f,
+            waveguideFeedback = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) 0.90f else 0.85f,
             toneHz = 2800f,
             drive = random.nextDouble(0.16, 0.38).toFloat(),
             driveCharacter = driveChar,
@@ -711,7 +735,7 @@ object ModalDrumSynth {
             exciter = ModalExciter.BRUSH_BURST,
             resonanceQ = random.nextDouble(22.0, 45.0).toFloat(),
             damping = if (isWoodShaker) 0.48f else 0.28f,
-            wireMix = if (isWoodShaker) 0.55f else 0.38f,
+            wireMix = if (isWoodShaker) 0.40f else 0.26f,
             wireDecayMs = 34f,
             wireHpHz = if (isWoodShaker) 6200f else 7500f,
             toneHz = random.nextDouble(12500.0, 17000.0).toFloat(),
@@ -739,7 +763,8 @@ object ModalDrumSynth {
         val hatOpen = hatClosed.copy(
             voice = DrumVoice.OPEN_HAT,
             decayMs = random.nextDouble(240.0, 420.0).toFloat(),
-            wireDecayMs = 260f,
+            wireMix = (hatClosed.wireMix * 0.78f).coerceIn(0.18f, 0.34f),
+            wireDecayMs = 220f,
             resonanceQ = random.nextDouble(34.0, 64.0).toFloat(),
             seed = nextSeed()
         ).validated()
@@ -885,7 +910,7 @@ object ModalDrumSynth {
         val ghostSnare = snare.copy(
             fundamentalHz = (snare.fundamentalHz * random.nextDouble(1.26, 1.48).toFloat()).coerceIn(210f, 350f),
             decayMs = random.nextDouble(58.0, 105.0).toFloat(),
-            wireMix = (snare.wireMix * 1.15f).coerceIn(0.32f, 0.78f),
+            wireMix = (snare.wireMix * 1.05f).coerceIn(0.24f, 0.58f),
             wireDecayMs = random.nextDouble(52.0, 98.0).toFloat(),
             malletHardness = 0.72f,
             strikePosition = 0.14f,
@@ -923,11 +948,11 @@ object ModalDrumSynth {
             resonanceQ = random.nextDouble(18.0, 34.0).toFloat(),
             damping = if (isMetalShaker) 0.30f else 0.46f,
             malletHardness = 0.62f,
-            wireMix = random.nextDouble(0.65, 0.86).toFloat(),
+            wireMix = random.nextDouble(0.24, 0.38).toFloat(),
             wireDecayMs = random.nextDouble(75.0, 140.0).toFloat(),
-            wireHpHz = random.nextDouble(5600.0, 8400.0).toFloat(),
+            wireHpHz = random.nextDouble(3800.0, 5800.0).toFloat(),
             shellRoomMix = 0.18f,
-            toneHz = random.nextDouble(11000.0, 16500.0).toFloat(),
+            toneHz = random.nextDouble(6800.0, 9800.0).toFloat(),
             attackMs = random.nextDouble(8.0, 16.0).toFloat(),
             drive = 0.12f,
             driveCharacter = driveChar,
@@ -1000,8 +1025,8 @@ object ModalDrumSynth {
             resonanceQ = random.nextDouble(42.0, 78.0).toFloat(),
             damping = 0.18f,
             malletHardness = 0.82f,
-            wireMix = 0.36f,
-            wireDecayMs = 260f,
+            wireMix = 0.24f,
+            wireDecayMs = 220f,
             wireHpHz = 6800f,
             waveguideMix = 0.22f,
             waveguideFeedback = 0.97f,

@@ -416,6 +416,9 @@ class PostChainProcessor(
     private var lastDcOut = 0.0
     private var finalDcIn = 0.0
     private var finalDcOut = 0.0
+    private var vintageEnv = 0.0
+    private var vintageErr = 0.0
+    private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
 
     private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
         val qs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
@@ -440,9 +443,22 @@ class PostChainProcessor(
                 ?: saturator.process(inputSignal)
         }
 
-        val quantized = if (applyVintageQuantize) {
-            SynthAudioCommon.quantizeVintage(driven, vintageMode)
+        // Apply 1st-order noise-shaped vintage quantization only during loud transients/body;
+        // taper smoothly back to clean 16-bit below -27 dB and keep sub-bass clean.
+        val absDriven = abs(driven) * outputGain
+        vintageEnv = if (absDriven > vintageEnv) {
+            absDriven
         } else {
+            vintageEnv * vintageReleaseCoeff + absDriven * (1.0 - vintageReleaseCoeff)
+        }
+        val quantized = if (applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT && vintageEnv > 0.045) {
+            val target = driven - vintageErr * 0.88
+            val qOut = SynthAudioCommon.quantizeVintage(target, vintageMode)
+            vintageErr = (qOut - target).coerceIn(-0.02, 0.02)
+            val blend = ((vintageEnv - 0.045) / 0.090).coerceIn(0.0, 1.0)
+            driven + (qOut - driven) * blend
+        } else {
+            vintageErr *= 0.85
             driven
         }
 
@@ -677,5 +693,93 @@ object SynthAudioCommon {
         val excess = absVal - knee
         val compressed = knee + headroom * tanh(excess / headroom)
         return if (sample >= 0.0) compressed else -compressed
+    }
+
+    /**
+     * Renders a mono-compatible, engine-aware 48 kHz interleaved stereo [ShortArray] ([L0, R0, ...])
+     * from any [KitPad]'s mono PCM. Sub-bass below ~135 Hz stays dead-center for phase coherence,
+     * while upper frequencies receive role-based panning and complementary L/R stereo decorrelation.
+     */
+    fun renderStereoFromMonoPad(pad: KitPad, sampleRate: Int = 48000): ShortArray {
+        val mono = pad.pcm
+        if (mono.isEmpty()) return ShortArray(0)
+
+        val isMelodic = pad.chordPatch != null || pad.clubStabPatch != null ||
+            pad.pluckPatch != null || pad.brassPatch != null
+        val isFx = pad.sfxPatch != null || pad.bentPatch != null
+        val isLowAnchor = !isMelodic && !isFx && (
+            pad.sub808Patch != null ||
+                pad.padIndex in 0..1 ||
+                pad.drumPatch?.voice == DrumVoice.KICK
+            )
+
+        val panTable = doubleArrayOf(
+            0.0, 0.0, 0.06, -0.06,
+            -0.22, 0.22, -0.32, 0.32,
+            -0.16, 0.16, -0.26, 0.26,
+            -0.12, 0.12, -0.34, 0.34
+        )
+        val pan = when {
+            isMelodic || isLowAnchor -> 0.0
+            isFx -> ((pad.padIndex % 5) - 2) * 0.08
+            else -> panTable[pad.padIndex and 15]
+        }
+        val width = when {
+            isFx -> 0.50
+            isMelodic -> 0.42
+            isLowAnchor -> 0.0
+            else -> 0.30
+        }
+
+        val angle = (pan + 1.0) * (PI * 0.25)
+        val sqrt2 = sqrt(2.0)
+        val leftGain = cos(angle) * sqrt2
+        val rightGain = sin(angle) * sqrt2
+
+        val lowAlpha = 1.0 - exp(-2.0 * PI * 135.0 / sampleRate)
+        val ap1Coeff = 0.42
+        val ap2Coeff = -0.34
+        val haasDelay = (0.0065 * sampleRate).roundToInt().coerceIn(32, 768)
+        val haasBuf = DoubleArray(haasDelay)
+        var haasIdx = 0
+
+        var lowState = 0.0
+        var ap1X1 = 0.0
+        var ap1Y1 = 0.0
+        var ap2X1 = 0.0
+        var ap2Y1 = 0.0
+
+        val out = ShortArray(mono.size * 2)
+        val inv32768 = 1.0 / 32768.0
+        val tailFade = minOf(32, mono.size / 4)
+        for (i in mono.indices) {
+            val s = mono[i] * inv32768
+            lowState += lowAlpha * (s - lowState)
+            val high = s - lowState
+
+            val ap1Out = -ap1Coeff * high + ap1X1 + ap1Coeff * ap1Y1
+            ap1X1 = high
+            ap1Y1 = ap1Out
+            val ap2Out = -ap2Coeff * ap1Out + ap2X1 + ap2Coeff * ap2Y1
+            ap2X1 = ap1Out
+            ap2Y1 = ap2Out
+
+            val haasTap = haasBuf[haasIdx]
+            haasBuf[haasIdx] = ap2Out
+            haasIdx = if (haasIdx + 1 >= haasDelay) 0 else haasIdx + 1
+
+            val side = (haasTap * 0.55 + ap2Out * 0.45) * width
+            val l = lowState + high * leftGain + side
+            val r = lowState + high * rightGain - side
+
+            val endWin = if (tailFade > 0 && i >= mono.size - tailFade) {
+                0.5 * (1.0 - cos(PI * (mono.size - 1 - i).toDouble() / tailFade))
+            } else {
+                1.0
+            }
+            out[i * 2] = (softLimit(l, ceiling = 0.98, knee = 0.88) * endWin * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            out[i * 2 + 1] = (softLimit(r, ceiling = 0.98, knee = 0.88) * endWin * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
     }
 }

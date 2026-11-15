@@ -858,7 +858,7 @@ class CoreDspAndProtocolTest {
                         k[idx].africanPercPatch != null || k[idx].asianPercPatch != null ||
                         k[idx].membranePatch != null || k[idx].breakbeatPatch != null ||
                         k[idx].clubStabPatch != null || k[idx].brassPatch != null ||
-                        k[idx].pluckPatch != null || k[idx].bowedPatch != null ||
+                        k[idx].pluckPatch != null ||
                         k[idx].sfxPatch != null || k[idx].bentPatch != null
                 )
             }
@@ -980,5 +980,30 @@ class CoreDspAndProtocolTest {
             assertEquals(0, pad.pcm.first().toInt())
             assertEquals(0, pad.pcm.last().toInt())
         }
+    }
+
+    @Test
+    fun fmEngineTailDecaysCleanlyWithoutNoiseFloor() {
+        val patch = FmDrumPatch(
+            voice = DrumVoice.SNARE,
+            carrierHz = 185f,
+            decayMs = 150f,
+            algorithm = FmAlgorithm.Y_BRANCH_3_TO_12,
+            mod1Ratio = 1.87f,
+            mod1Index = 4.2f,
+            mod1DecayMs = 80f,
+            noiseMix = 0.68f,
+            noiseDecayMs = 160f,
+            noiseHpHz = 1900f,
+            vintageMode = com.dedanche.sp404companion.core.audio.VintageMode.VINTAGE_12BIT,
+            articulation = com.dedanche.sp404companion.core.audio.VoiceArticulation.RIDE,
+            seed = 404
+        )
+        val pcm = FmDrumSynth.render(patch)
+        assertTrue(pcm.size > 4800)
+        assertEquals(0, pcm.last().toInt())
+        val tailStart = (pcm.size - 1200).coerceAtLeast(pcm.size / 2)
+        val tailMaxAbs = (tailStart until pcm.size).maxOf { kotlin.math.abs(pcm[it].toInt()) }
+        assertTrue("Expected clean FM tail decay without noise floor, got tailMaxAbs=$tailMaxAbs", tailMaxAbs < 40)
     }
 }

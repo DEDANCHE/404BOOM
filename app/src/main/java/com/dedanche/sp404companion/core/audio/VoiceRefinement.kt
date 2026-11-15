@@ -32,12 +32,15 @@ internal class VoiceRefinement(
     private val collisionStep = exp(-1.0 / (sampleRate * .0018))
     private var collision = 0.0
     private var low = 0.0
+    private var brightLp = 0.0
     private val noiseAlpha = 1.0 - exp(-2.0 * PI * 2500 / sampleRate)
+    private val brightLpAlpha = 1.0 - exp(-2.0 * PI * 9500 / sampleRate)
     fun process(input: Double, t: Double, pitch: Double): Double {
         if (articulation == VoiceArticulation.STANDARD && voice != DrumVoice.SHAKER) return input
         val noise = rng.nextSignedDouble()
         low += noiseAlpha * (noise - low)
-        val bright = noise - low
+        brightLp += brightLpAlpha * ((noise - low) - brightLp)
+        val bright = brightLp
         var signal = input
         if (voice == DrumVoice.SHAKER) {
             if (rng.nextUnitDouble() < collisionProbability) collision += rng.nextDouble(.3, 1.0)
@@ -47,19 +50,23 @@ internal class VoiceRefinement(
         return when (articulation) {
             VoiceArticulation.STANDARD -> signal
             VoiceArticulation.MUTED -> signal * exp(-t / (decay * .32).coerceAtLeast(.012))
-            VoiceArticulation.SLAP -> signal * (.65 + .35 * exp(-t / .025)) + bright * exp(-t / .0025) * .25
+            VoiceArticulation.SLAP -> signal * (.65 + .35 * exp(-t / .025)) + bright * exp(-t / .0025) * .12
             VoiceArticulation.PEDAL -> {
                 val contact = exp(-t / .003) + if (t >= .006) .45 * exp(-(t - .006) / .004) else 0.0
-                signal * exp(-t / .022) + (bright * .12 + sin(2 * PI * 950 * t) * .10) * contact
+                signal * exp(-t / .022) + (bright * .10 + sin(2 * PI * 950 * t) * .10) * contact
             }
             VoiceArticulation.SIDESTICK -> signal * .45 * exp(-t / .032) +
                 (sin(2 * PI * pitch * 1.84 * t) * .22 + sin(2 * PI * pitch * 3.85 * t) * .12) * exp(-t / .018)
-            VoiceArticulation.RIDE -> signal * .82 + (sin(2 * PI * 3100 * t) + .42 * sin(2 * PI * 4813 * t)) * exp(-t / .45) * .09
+            VoiceArticulation.RIDE -> {
+                val bellTau = (decay * 0.55).coerceIn(0.10, 0.28)
+                val bellEnv = if (t < bellTau * 7.0) exp(-t / bellTau) * 0.09 else 0.0
+                signal * .82 + (sin(2 * PI * 3100 * t) + .42 * sin(2 * PI * 4813 * t)) * bellEnv
+            }
             VoiceArticulation.FORWARD, VoiceArticulation.BACKWARD -> {
                 val peak = if (articulation == VoiceArticulation.FORWARD) .16 else .48
                 val u = t / (decay * peak).coerceAtLeast(.006)
                 val stroke = if (u > 0.0) u.pow(1.3) * exp(1.3 * (1-u)) else 0.0
-                (signal * .6 + bright * collision.coerceAtMost(1.0) * .35) * stroke
+                (signal * .75 + bright * collision.coerceAtMost(1.0) * .16) * stroke
             }
         }
     }

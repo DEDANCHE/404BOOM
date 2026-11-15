@@ -12,9 +12,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class UsbPowerMonitor(private val context: Context) {
+class UsbPowerMonitor(context: Context) {
 
-    private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+    private val appContext = context.applicationContext
+    private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
 
     private val _isSp404Connected = MutableStateFlow(false)
     val isSp404Connected: StateFlow<Boolean> = _isSp404Connected.asStateFlow()
@@ -41,9 +42,9 @@ class UsbPowerMonitor(private val context: Context) {
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         } else {
-            context.registerReceiver(receiver, filter)
+            appContext.registerReceiver(receiver, filter)
         }
         checkConnectedDevices()
     }
@@ -57,7 +58,7 @@ class UsbPowerMonitor(private val context: Context) {
                     device.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_CDC_DATA
                 }
             val isAudioMidiDevice = device.productId == Sp404UsbProtocol.AUDIO_MIDI_PRODUCT_ID &&
-                device.productName?.contains("SP-404", ignoreCase = true) != false
+                device.productName?.contains("SP-404", ignoreCase = true) == true
             isCdcControlDevice || isAudioMidiDevice
         }
         val wasConnected = _isSp404Connected.value
@@ -73,7 +74,7 @@ class UsbPowerMonitor(private val context: Context) {
             _isPowerDrainWarningActive.value = false
             return
         }
-        val batteryStatusIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryStatusIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val status = batteryStatusIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val isDischarging = status == BatteryManager.BATTERY_STATUS_DISCHARGING ||
             status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
@@ -87,6 +88,6 @@ class UsbPowerMonitor(private val context: Context) {
     }
 
     fun cleanup() {
-        runCatching { context.unregisterReceiver(receiver) }
+        runCatching { appContext.unregisterReceiver(receiver) }
     }
 }

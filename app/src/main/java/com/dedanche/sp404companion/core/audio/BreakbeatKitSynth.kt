@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
@@ -89,7 +90,7 @@ object BreakbeatKitSynth {
         val renderRate = SAMPLE_RATE * oversample
         val decaySec = p.decayMs / 1000.0
         val roomTail = p.roomMix * 0.24
-        val totalSec = (decaySec * 3.5 + roomTail + 0.05).coerceIn(0.08, 2.2)
+        val totalSec = (decaySec * 5.6 + roomTail + 0.06).coerceIn(0.10, 2.8)
         val totalOut = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(256)
         val pcm = ShortArray(totalOut)
 
@@ -161,6 +162,8 @@ object BreakbeatKitSynth {
         val releaseSec = if (p.busMode == BreakbeatBusMode.SP303_VINYL_SIM) (0.055 + p.busCrush * 0.075) else 0.085
         val compRelease = 1.0 - exp(-1.0 / (releaseSec * renderRate))
         var hpPrev = 0.0
+        var hpNoiseLp = 0.0
+        val hpNoiseLpAlpha = 1.0 - exp(-TWO_PI * 12500.0 / renderRate)
 
         val postChain = PostChainProcessor(
             drive = p.drive.toDouble(),
@@ -172,17 +175,19 @@ object BreakbeatKitSynth {
             subProtect = p.voice == DrumVoice.KICK || baseHz < 120.0
         )
 
-        val fadeSamples = (0.006 * renderRate).roundToInt().coerceAtLeast(16)
         val totalRender = totalOut * oversample
-        val gainScale = p.level * velScale * 0.90
+        val fadeSamples = (totalRender * 0.16).roundToInt().coerceIn((0.025 * renderRate).roundToInt(), (0.160 * renderRate).roundToInt())
+        val gainScale = p.level * velScale * 0.78
 
         for (outIdx in 0 until totalOut) {
             if ((outIdx and 255) == 0) checkCancelled()
             for (os in 0 until oversample) {
                 val sampleIdx = outIdx * oversample + os
                 val white = rng.nextSignedDouble()
-                val hpNoise = white - hpPrev * 0.85
+                val rawHpNoise = white - hpPrev * 0.85
                 hpPrev = white
+                hpNoiseLp += hpNoiseLpAlpha * (rawHpNoise - hpNoiseLp)
+                val hpNoise = hpNoiseLp
 
                 val dry = when {
                     isHatOrCymbal -> {
@@ -197,7 +202,7 @@ object BreakbeatKitSynth {
                             sq -= SynthAudioCommon.polyBlep((ph + 0.5).let { if (it >= 1.0) it - 1.0 else it }, dt)
                             metal += sq
                         }
-                        val sizzle = wireSvf.processHighPass((metal / CYMBAL_RATIOS.size) * 0.45 + hpNoise * 0.55)
+                        val sizzle = wireSvf.processHighPass((metal / CYMBAL_RATIOS.size) * 0.58 + hpNoise * 0.42)
                         val rideBell = if (p.voice == DrumVoice.CYMBAL) {
                             val bFreq = (baseHz * 2.546).coerceIn(400.0, 6500.0)
                             brushPhase = (brushPhase + bFreq / renderRate) % 1.0
@@ -227,7 +232,7 @@ object BreakbeatKitSynth {
                     p.voice == DrumVoice.CLAP -> {
                         if (sampleIdx in clapBurstOffsets) clapBurstEnv = 1.0
                         val bpNoise = wireSvf.processBandPass(hpNoise)
-                        val burst = bpNoise * clapBurstEnv * 1.35
+                        val burst = bpNoise * clapBurstEnv * 1.05
                         val tailGate = if (sampleIdx >= clapBurstOffsets[2]) 1.0 else 0.22
                         val bodyTail = bpNoise * wireEnv * p.wireSnareMix * 0.58 * tailGate
                         clapBurstEnv *= clapBurstStep
@@ -313,7 +318,7 @@ object BreakbeatKitSynth {
 
                 val attackFade = if (sampleIdx < 20) sampleIdx / 20.0 else 1.0
                 val tailRem = totalRender - 1 - sampleIdx
-                val endFade = if (tailRem < fadeSamples) tailRem.toDouble() / fadeSamples else 1.0
+                val endFade = if (tailRem < fadeSamples) 0.5 * (1.0 - cos(PI * tailRem.toDouble() / fadeSamples)) else 1.0
                 if (postChain.step(sampleIdx, busDriven, gainScale * attackFade * endFade)) {
                     pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }

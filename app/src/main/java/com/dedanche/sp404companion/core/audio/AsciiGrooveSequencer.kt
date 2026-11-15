@@ -339,6 +339,8 @@ object AsciiGrooveSequencer {
             17 -> intArrayOf(0, 8, 0, 5, 12, 10, 13, 4, 1, 2, 6, 7, 9, 11, 14, 15)
             // [ASI]: 0 Odaiko Boom, 15 Dora Gong, 2 Shime-Daiko, 6..7 Chappa Hats, 3 Rim Kaka, 5 Mokugyo
             18 -> intArrayOf(0, 15, 0, 2, 6, 3, 7, 5, 1, 4, 8, 9, 10, 11, 12, 13)
+            // [PADS]: collector holds heterogeneous pads in literal slots 0..15
+            20 -> return pattern
             else -> return pattern
         }
         return pattern.copy(steps = pattern.steps.map { step -> step.map { roles[it.coerceIn(0, 15)] }.distinct() })
@@ -358,7 +360,6 @@ object AsciiGrooveSequencer {
         bentGenre: CircuitBentGenre = CircuitBentGenre.ANY,
         membraneGenre: MembraneDrumGenre = MembraneDrumGenre.ANY,
         brassGenre: BrassHornGenre = BrassHornGenre.ANY,
-        bowedGenre: BowedStringGenre = BowedStringGenre.ANY,
         pluckGenre: SuperPluckGenre = SuperPluckGenre.ANY,
         clubStabGenre: ClubStabGenre = ClubStabGenre.ANY,
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
@@ -366,10 +367,9 @@ object AsciiGrooveSequencer {
         hybridGenre: HybridKitGenre
     ): GroovePattern {
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
-        if (activeTab in 13..16) {
+        if (activeTab in setOf(13, 15, 16)) {
             val label = when (activeTab) {
                 13 -> "BRS"
-                14 -> "BCH"
                 15 -> "PLK"
                 else -> "STB"
             }
@@ -425,8 +425,8 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             7 -> when (percGenre) {
-                HandPercGenre.DANCEHALL_NYABINGHI -> DANCEHALL_90S_GROOVE
-                HandPercGenre.DUB_PERC -> BOOM_BAP_GROOVE
+                HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MERENGUE_BACHATA -> FOUR_FLOOR_GROOVE
+                HandPercGenre.BOSSA_NOVA, HandPercGenre.AFRO_PERUVIAN -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             8 -> when (breakbeatGenre) {
@@ -465,6 +465,7 @@ object AsciiGrooveSequencer {
                 AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.VIETNAMESE_DAN_DA -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
+            20 -> TRAP_DRILL_GROOVE.copy(name = "PADS KIT")
             else -> TRAP_DRILL_GROOVE
         }
         return forEngineLayout(pattern, activeTab)

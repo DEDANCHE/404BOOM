@@ -15,13 +15,13 @@ enum class HybridKitGenre(
     DANCEHALL_90S_HYBRID("90s Dancehall: VA + 808 + SFX + BRS", "90s Dancehall", "Punchy riddim kick/snare, 808 yard weight, dub siren & horn hit"),
     DNB_JUNGLE_HYBRID("DnB/Jungle: BRK + 808 + STB + SFX", "DnB Hybrid", "Reese 808, Amen break snares, rave chord stab & jungle dub siren"),
     DUB_SOUNDSYSTEM_HYBRID("Dub Yard: 808 + AFR + SFX + BRS", "Dub Hybrid", "Heavy dub sub, nyabinghi perc, dub siren echo & steppers horn"),
-    EAST_ASIAN_CINEMA("East Cinema: ASI + DRM + BCH + 808", "EastCinema", "Taiko/gamelan gongs, membrane toms, bowed strings & sub weight"),
+    EAST_ASIAN_CINEMA("East Cinema: ASI + PRC + PLK + 808", "EastCinema", "Taiko/gamelan gongs, membrane toms, plucked strings & sub weight"),
     GLITCH_CIRCUIT_HYB("Circuit Glitch: BNT + CHP + FM + 808", "GlitchCirc", "Circuit-bent data glitches, 8-bit zaps, FM clangs & wavefold 808"),
     HYPER_GLITCH_HYBRID("Hyper/Glitch: CHP + BNT + PLK + 808", "Glitch Hyb", "Wavefold 808, bent glitch toys, 7-bit hats & hyperpop super-pluck"),
     INDUSTRIAL_HYBRID("Industrial: FM + DRM + BNT + ADD", "Ind Hybrid", "Heavy FM kicks, industrial membrane toms, bent noise & metal gong"),
     PHONK_MEMPHIS_HYBRID("Phonk Memphis: 808 + VA + BRS + CHP", "Phonk Hyb", "Phonk 808, cowbell, trap brass tuba stab, roll snare & crash"),
     RAVE_CLUB_90S("90s Rave Club: BRK + STB + 808 + SFX", "RaveClub90", "90s breakbeats, Korg M1 house piano/organ stabs, rave siren & sub"),
-    TRAP_DRILL_HYBRID("Trap/Drill: 808 + VA + BCH + BRS + ADD", "Trap Hybrid", "808 subs, VA hats, dark drill cello, trap brass stab & spec bell"),
+    TRAP_DRILL_HYBRID("Trap/Drill: 808 + VA + BRS + PLK + ADD", "Trap Hybrid", "808 subs, VA hats, trap brass stab, dark pluck & spec bell"),
     UKG_2STEP_HYBRID("UKG 2-Step: 808 + VA + STB + PLK", "UKG Hybrid", "Organ-sub 808, 2-step ghost snares, UKG chord stab & pluck")
 }
 
@@ -144,7 +144,7 @@ object HybridKitGenerator {
         }
         val pad13Engine = when (target) {
             HybridKitGenre.AFRO_WORLD_HYBRID -> "AFR"
-            HybridKitGenre.EAST_ASIAN_CINEMA -> "DRM"
+            HybridKitGenre.EAST_ASIAN_CINEMA -> "PRC"
             HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> "STB"
             HybridKitGenre.GLITCH_CIRCUIT_HYB -> "BNT"
             HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID -> "CHP"
@@ -152,9 +152,8 @@ object HybridKitGenerator {
             else -> "MDL"
         }
         val pad14Engine = when (target) {
-            HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID -> "PLK"
-            HybridKitGenre.EAST_ASIAN_CINEMA, HybridKitGenre.TRAP_DRILL_HYBRID -> "BCH"
-            HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> "BRS"
+            HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.EAST_ASIAN_CINEMA -> "PLK"
+            HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID -> "BRS"
             HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> "STB"
             HybridKitGenre.GLITCH_CIRCUIT_HYB -> "CHP"
             HybridKitGenre.ACID_TECHNO_HYBRID -> "FM"
@@ -238,7 +237,7 @@ object HybridKitGenerator {
         val asiKit = if (useAsiPerc89 || "ASI" in upperEngines) {
             AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rootNote, scale, random, setOf(0, 8, 12, 15), checkCancelled)
         } else null
-        val drmKit = if ("DRM" in upperEngines) {
+        val drmKit = if ("PRC" in upperEngines || "DRM" in upperEngines) {
             val g = if (target == HybridKitGenre.EAST_ASIAN_CINEMA) MembraneDrumGenre.TAIKO_CINEMA else MembraneDrumGenre.INDUSTRIAL_MEM
             MembraneDrumSynth.generateRandomMembraneKit(g, rootNote, scale, random, setOf(12, 13), checkCancelled)
         } else null
@@ -270,10 +269,6 @@ object HybridKitGenerator {
             }
             SuperPluckSynth.generateRandomPluckKit(g, rootNote, scale, random, setOf(0), checkCancelled)
         } else null
-        val bchKit = if ("BCH" in upperEngines) {
-            val g = if (target == HybridKitGenre.TRAP_DRILL_HYBRID) BowedStringGenre.DRILL_CELLO else BowedStringGenre.CINEMATIC_ARCO
-            BowedStringSynth.generateRandomBowedKit(g, rootNote, scale, random, setOf(0), checkCancelled)
-        } else null
         val sfxKit = if ("SFX" in upperEngines) {
             val g = if (target == HybridKitGenre.DANCEHALL_90S_HYBRID) DubSirenGenre.DANCEHALL_LASER else DubSirenGenre.ROOTS_DUB_SIREN
             DubSirenSynth.generateRandomSfxKit(g, rootNote, scale, random, setOf(0), checkCancelled)
@@ -295,9 +290,9 @@ object HybridKitGenerator {
                 val p = asiKit!![srcIdx.coerceIn(0, 15)]
                 p.copy(padIndex = targetIdx, name = "ASI:${p.name}")
             }
-            "DRM" -> {
+            "PRC", "DRM" -> {
                 val p = drmKit!![srcIdx.coerceIn(0, 15)]
-                p.copy(padIndex = targetIdx, name = "DRM:${p.name}")
+                p.copy(padIndex = targetIdx, name = "PRC:${p.name}")
             }
             "BRK" -> {
                 val p = brkKit!![2]
@@ -314,10 +309,6 @@ object HybridKitGenerator {
             "PLK" -> {
                 val p = plkKit!![0]
                 p.copy(padIndex = targetIdx, name = "PLK:${p.name}")
-            }
-            "BCH" -> {
-                val p = bchKit!![0]
-                p.copy(padIndex = targetIdx, name = "BCH:${p.name}")
             }
             "SFX" -> {
                 val p = sfxKit!![0]

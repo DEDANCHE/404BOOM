@@ -39,7 +39,7 @@ internal object AudioRenderWorkers {
             if (Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
             checkCancelled()
             if (pad.padIndex !in active) return pad
-            val patch = requireNotNull(pad.sub808Patch)
+            val patch = pad.sub808Patch ?: return pad
             return pad.copy(pcm = Sub808Synth.render(patch, checkCancelled = {
                 if (Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
                 checkCancelled()

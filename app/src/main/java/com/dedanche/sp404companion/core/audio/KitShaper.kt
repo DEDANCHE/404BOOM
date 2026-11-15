@@ -149,13 +149,17 @@ fun ChordStabGenre.suggestedBpm(): Int = when (this) {
 }
 
 fun HandPercGenre.suggestedBpm(): Int = when (this) {
-    HandPercGenre.AFROBEATS_PERC -> 108
-    HandPercGenre.DANCEHALL_NYABINGHI -> 96
-    HandPercGenre.AMAPIANO_SHAKER -> 113
-    HandPercGenre.LATIN_CONGA_SET -> 118
-    HandPercGenre.TABLA_FUSION -> 94
-    HandPercGenre.DUB_PERC -> 88
-    HandPercGenre.ANY -> 108
+    HandPercGenre.SALSA_CUBANA -> 118
+    HandPercGenre.SAMBA_BATUCADA -> 132
+    HandPercGenre.CUMBIA_COLOMBIA -> 98
+    HandPercGenre.BOSSA_NOVA -> 124
+    HandPercGenre.AFRO_PERUVIAN -> 108
+    HandPercGenre.MERENGUE_BACHATA -> 136
+    HandPercGenre.REGGAETON_PERREO -> 94
+    HandPercGenre.BAILE_FUNK_RIO -> 130
+    HandPercGenre.TIMBA_TIMBALES -> 116
+    HandPercGenre.MARACATU_NORDESTE -> 104
+    HandPercGenre.ANY -> 116
 }
 
 fun BreakbeatGenre.suggestedBpm(): Int = when (this) {
@@ -229,18 +233,6 @@ fun BrassHornGenre.suggestedBpm(): Int = when (this) {
     BrassHornGenre.REGGAE_STEPPERS_HORN -> 82
     BrassHornGenre.DRILL_DARK_BRASS -> 144
     BrassHornGenre.ANY -> 120
-}
-
-fun BowedStringGenre.suggestedBpm(): Int = when (this) {
-    BowedStringGenre.DRILL_CELLO -> 142
-    BowedStringGenre.CINEMATIC_ARCO -> 92
-    BowedStringGenre.BOWED_GLASS -> 84
-    BowedStringGenre.PIZZ_CHAMBER -> 114
-    BowedStringGenre.DARK_AMBIENT_BOW -> 78
-    BowedStringGenre.ARABIC_MAQAM_STRINGS -> 96
-    BowedStringGenre.DISCO_STRINGS_70S -> 122
-    BowedStringGenre.NORDIC_TAGELHARPA -> 88
-    BowedStringGenre.ANY -> 110
 }
 
 fun SuperPluckGenre.suggestedBpm(): Int = when (this) {
@@ -328,7 +320,6 @@ object KitShaper {
                     pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel)
                     pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = vel)
-                    pad.bowedPatch != null -> BowedStringSynth.renderPad(pad.bowedPatch.copy(level = 1f), velocity = vel)
                     pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = vel)
                     pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = vel)
                     pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel)
@@ -350,15 +341,15 @@ object KitShaper {
             val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
             val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
-            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.breakbeatPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.bowedPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
-            pad.copy(pcm = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0)))
+            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.breakbeatPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
+            pad.copy(pcm = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0)), stereoPcm = null)
         }
     }
 
     private fun voiceHeadroomDbfs(pad: KitPad): Float {
         if (pad.sub808Patch != null) return -13.5f
         if (pad.chordPatch != null || pad.clubStabPatch != null) return -15.5f
-        if (pad.brassPatch != null || pad.bowedPatch != null || pad.pluckPatch != null) return -15.0f
+        if (pad.brassPatch != null || pad.pluckPatch != null) return -15.0f
         if (pad.africanPercPatch != null) {
             return if (pad.africanPercPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) -18.0f else -14.5f
         }

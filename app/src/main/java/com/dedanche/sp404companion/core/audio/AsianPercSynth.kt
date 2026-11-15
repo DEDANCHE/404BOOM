@@ -484,19 +484,27 @@ object AsianPercSynth {
     fun renderPad(patch: AsianPercPatch, velocity: Int = 127): ShortArray {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
+        val oversample = 2
+        val renderRate = SR * oversample
         val decayTau = (p.decayMs / 1000.0) * 0.42
-        val totalSec = (decayTau * 3.5 + 0.08).coerceIn(0.09, 3.2)
+        val totalSec = (decayTau * 6.8 + 0.08).coerceIn(0.10, 4.2)
         val totalSamples = (totalSec * SR).roundToInt().coerceAtLeast(1024)
+        val renderLen = totalSamples * oversample
         val rng = FastAudioRng(p.seed.toLong() * 83492791L + 11L)
 
         val dynCutoff = (p.cutoffHz * (0.55 + 0.45 * velNorm)).coerceIn(350.0, 16000.0)
-        val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), SR)
-        val barrelSvf = ResonantSvf((p.fundamentalHz * 1.42).coerceIn(55.0, 1600.0), 3.4, SR)
-        val chappaHpf = ResonantSvf(3800.0, 1.2, SR)
-        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
-        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
-        var dcIn = 0.0
-        var dcOut = 0.0
+        val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), renderRate)
+        val barrelSvf = ResonantSvf((p.fundamentalHz * 1.42).coerceIn(55.0, 1600.0), 3.4, renderRate)
+        val chappaHpf = ResonantSvf(4400.0, 1.1, renderRate)
+        val postChain = PostChainProcessor(
+            drive = p.drive.toDouble(),
+            driveCharacter = p.driveCharacter,
+            vintageMode = p.vintageMode,
+            filterType = AntiAliasFilter.BUTTERWORTH_IIR,
+            sampleRate = SR,
+            oversample = oversample,
+            subProtect = p.fundamentalHz < 120f
+        )
 
         val ratios = when (p.voiceType) {
             AsianPercVoice.GAMELAN_BRONZE -> doubleArrayOf(1.0, 1.48, 2.01, 2.67, 3.45)
@@ -519,32 +527,36 @@ object AsianPercSynth {
         val phasesA = DoubleArray(5)
         val phasesB = DoubleArray(5)
         val modeEnvs = DoubleArray(5) { 1.0 }
-        val modeSteps = DoubleArray(5) { m -> exp(-1.0 / (SR * (decayTau / modeDamp[m]))) }
+        val modeSteps = DoubleArray(5) { m -> exp(-1.0 / (renderRate * (decayTau / modeDamp[m]))) }
         val useOmbakPair = p.ombakBeatHz > 0.05f && p.voiceType in setOf(
             AsianPercVoice.GAMELAN_BRONZE, AsianPercVoice.OPERA_GONG, AsianPercVoice.CHAPPA_CYMBAL
         )
 
         val glideTau = (p.pitchGlideMs / 1000.0) * 0.45
-        val glideStep = exp(-1.0 / (SR * glideTau.coerceAtLeast(0.002)))
+        val glideStep = exp(-1.0 / (renderRate * glideTau.coerceAtLeast(0.002)))
         var glideEnv = 1.0
-        val impactStep = exp(-1.0 / (SR * 0.0045))
+        val impactStep = exp(-1.0 / (renderRate * 0.0040))
         var impactEnv = 1.0
-        val splashStep = exp(-1.0 / (SR * (decayTau * 0.65)))
+        val splashStep = exp(-1.0 / (renderRate * (decayTau * 0.55)))
         var splashEnv = 1.0
-        val hyoshigiBounceSample = if (p.voiceType == AsianPercVoice.HYOSHIGI_CLACK) (0.014 * SR).roundToInt() else -1
-        val targetRms = when (p.voiceType) {
-            AsianPercVoice.CHAPPA_CYMBAL, AsianPercVoice.TAIKO_RIM, AsianPercVoice.HYOSHIGI_CLACK -> -17.5f
-            else -> -14.5f
-        }
+        val hyoshigiBounceSample = if (p.voiceType == AsianPercVoice.HYOSHIGI_CLACK) (0.014 * renderRate).roundToInt() else -1
+        val bounceRampSamples = (0.0012 * renderRate).roundToInt().coerceAtLeast(8)
+        var bounceModeScale = 0.0
+        val bounceModeStep = exp(-1.0 / (renderRate * (decayTau * 0.72)))
+        var bounceImpactEnv = 0.0
 
         val out = ShortArray(totalSamples)
-        val atkSamples = (SR * 0.0014).roundToInt().coerceAtLeast(8)
+        val atkSamples = (renderRate * 0.0014).roundToInt().coerceAtLeast(16)
+        val releaseSamples = (totalSamples * 0.14).coerceIn(SR * 0.025, SR * 0.180)
+        var stickLp = 0.0
+        val stickLpAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
 
-        for (n in 0 until totalSamples) {
-            val atk = if (n < atkSamples) n.toDouble() / atkSamples else 1.0
-            if (n == hyoshigiBounceSample) {
-                for (m in 0 until 5) modeEnvs[m] = (modeEnvs[m] + 0.62).coerceAtMost(1.0)
-                impactEnv = 0.85
+        for (n in 0 until renderLen) {
+            val atk = if (n < atkSamples) 0.5 * (1.0 - cos(PI * n / atkSamples)) else 1.0
+            if (hyoshigiBounceSample >= 0 && n in hyoshigiBounceSample until (hyoshigiBounceSample + bounceRampSamples)) {
+                val ramp = 1.0 / bounceRampSamples
+                bounceModeScale = (bounceModeScale + 0.58 * ramp).coerceAtMost(0.60)
+                bounceImpactEnv = (bounceImpactEnv + 0.75 * ramp).coerceAtMost(0.80)
             }
             // Opera gongs glide smoothly *after* initial strike; drums drop from impact tension
             val pitchMult = if (p.voiceType == AsianPercVoice.OPERA_GONG) {
@@ -557,61 +569,62 @@ object AsianPercSynth {
             var modalSum = 0.0
             for (m in 0 until 5) {
                 val freqA = p.fundamentalHz * ratios[m] * pitchMult
-                phasesA[m] += freqA / SR
+                phasesA[m] += freqA / renderRate
                 if (phasesA[m] >= 1.0) phasesA[m] -= floor(phasesA[m])
                 val nyq = ((22000.0 - freqA) / 2000.0).coerceIn(0.0, 1.0)
                 if (nyq > 0.0) {
                     val fmJitter = if (p.voiceType == AsianPercVoice.OPERA_GONG || p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) {
-                        0.055 * SynthAudioCommon.fastSinNorm(phasesA[(m + 2) % 5]) * modeEnvs[0]
+                        0.042 * SynthAudioCommon.fastSinNorm(phasesA[(m + 2) % 5]) * modeEnvs[0] * nyq
                     } else 0.0
                     var s = SynthAudioCommon.fastSinNorm((phasesA[m] + fmJitter).let { it - floor(it) })
                     if (useOmbakPair) {
                         val freqB = freqA + p.ombakBeatHz * (1.0 + m * 0.25)
-                        phasesB[m] += freqB / SR
+                        phasesB[m] += freqB / renderRate
                         if (phasesB[m] >= 1.0) phasesB[m] -= floor(phasesB[m])
                         s = 0.55 * s + 0.45 * SynthAudioCommon.fastSinNorm(phasesB[m])
                     }
-                    modalSum += s * modeWeights[m] * modeEnvs[m] * nyq
+                    modalSum += s * modeWeights[m] * (modeEnvs[m] + bounceModeScale * 0.55) * nyq
                 }
                 modeEnvs[m] *= modeSteps[m]
             }
+            bounceModeScale *= bounceModeStep
 
             val barrel = if (p.barrelResonance > 0.01f) {
                 barrelSvf.processBandPass(modalSum) * p.barrelResonance * 1.1
             } else 0.0
 
-            val stickSnap = (rng.nextSigned() * 0.35 + SynthAudioCommon.fastSinNorm(phasesA[2]) * 0.25) * impactEnv * p.brightness * 0.45
+            val effImpact = impactEnv + bounceImpactEnv
+            val white = rng.nextSigned()
+            stickLp += stickLpAlpha * (white - stickLp)
+            val stickSnap = if (effImpact > 1e-4) {
+                (stickLp * 0.14 + SynthAudioCommon.fastSinNorm(phasesA[2]) * 0.22) * effImpact * p.brightness * 0.40 * atk
+            } else 0.0
             impactEnv *= impactStep
+            bounceImpactEnv *= impactStep
 
-            val metallicSplash = if (p.voiceType == AsianPercVoice.CHAPPA_CYMBAL || p.voiceType == AsianPercVoice.OPERA_GONG) {
-                val bronzeNoise = rng.nextSigned() * splashEnv * (if (p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) 0.55 else 0.16)
+            val metallicSplash = if ((p.voiceType == AsianPercVoice.CHAPPA_CYMBAL || p.voiceType == AsianPercVoice.OPERA_GONG) && splashEnv > 1e-5) {
+                val bronzeNoise = white * splashEnv * (if (p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) 0.26 else 0.05)
                 chappaHpf.processHighPass(bronzeNoise)
             } else 0.0
             splashEnv *= splashStep
 
             val raw = if (p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) {
-                chappaHpf.processHighPass(modalSum * 0.85 + stickSnap * 1.4) + metallicSplash * 1.25
+                (chappaHpf.processHighPass(modalSum * 0.85) + stickSnap * 1.15 + metallicSplash * 1.15) * atk
             } else {
                 (modalSum + barrel + metallicSplash) * atk + stickSnap
             }
 
-            val filtered = mainSvf.process(raw * 0.75) * 1.25
-            val driven = saturator.process(filtered)
-            val dc = driven - dcIn + dcCoeff * dcOut
-            dcIn = driven
-            dcOut = dc
-            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
-            val limited = SynthAudioCommon.softLimit(quant) * p.level
-            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
-            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            val filtered = mainSvf.process(raw * 0.56)
+            val frame = n / oversample
+            val rem = (totalSamples - 1 - frame).toDouble()
+            val fadeOut = if (rem >= releaseSamples) 1.0 else 0.5 * (1.0 - cos(PI * (rem / releaseSamples).coerceIn(0.0, 1.0)))
+            if (postChain.step(n, filtered, fadeOut * p.level * velNorm)) {
+                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
         }
 
-        val microFade = minOf(32, out.size / 4)
-        for (f in 0 until microFade) {
-            val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
-        }
-        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = targetRms)
+        out[0] = 0
+        out[out.lastIndex] = 0
+        return SynthAudioCommon.trimRenderedTail(out)
     }
 }
