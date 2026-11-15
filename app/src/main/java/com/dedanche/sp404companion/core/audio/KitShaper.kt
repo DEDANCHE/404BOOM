@@ -133,21 +133,6 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.ANY -> 128
 }
 
-fun WestCoastGenre.suggestedBpm(): Int = when (this) {
-    WestCoastGenre.BUCHLA_BONGO -> 120
-    WestCoastGenre.SERGE_MODULAR -> 128
-    WestCoastGenre.WEST_INDUSTRIAL -> 136
-    WestCoastGenre.DON_CONGA -> 118
-    WestCoastGenre.LIQUID_ACID_FOLD -> 132
-    WestCoastGenre.TAPE_MODULAR_LOFI -> 86
-    WestCoastGenre.COMPLEX_LASER_TRAP -> 140
-    WestCoastGenre.BRONZE_FOLD -> 124
-    WestCoastGenre.VACTROL_GLITCH -> 134
-    WestCoastGenre.CLUB_WEST_GROOVE -> 126
-    WestCoastGenre.DANCEHALL_90S -> 96
-    WestCoastGenre.ANY -> 126
-}
-
 fun ChordStabGenre.suggestedBpm(): Int = when (this) {
     ChordStabGenre.DUB_TECHNO -> 122
     ChordStabGenre.HOUSE_90S_M1 -> 124
@@ -163,6 +148,46 @@ fun ChordStabGenre.suggestedBpm(): Int = when (this) {
     ChordStabGenre.ANY -> 118
 }
 
+fun HandPercGenre.suggestedBpm(): Int = when (this) {
+    HandPercGenre.AFROBEATS_PERC -> 108
+    HandPercGenre.DANCEHALL_NYABINGHI -> 96
+    HandPercGenre.AMAPIANO_SHAKER -> 113
+    HandPercGenre.LATIN_CONGA_SET -> 118
+    HandPercGenre.TABLA_FUSION -> 94
+    HandPercGenre.DUB_PERC -> 88
+    HandPercGenre.ANY -> 108
+}
+
+fun BreakbeatGenre.suggestedBpm(): Int = when (this) {
+    BreakbeatGenre.SOUL_BREAK_70S -> 96
+    BreakbeatGenre.JUNGLE_AMEN -> 170
+    BreakbeatGenre.YARD_LIVE_RIDDIM -> 94
+    BreakbeatGenre.DUSTY_BOOM_BAP -> 90
+    BreakbeatGenre.JAZZ_BRUSHES -> 112
+    BreakbeatGenre.GARAGE_LIVE_KIT -> 132
+    BreakbeatGenre.ANY -> 96
+}
+
+fun DubSirenGenre.suggestedBpm(): Int = when (this) {
+    DubSirenGenre.ROOTS_DUB_SIREN -> 78
+    DubSirenGenre.STEPPERS_ALARM -> 136
+    DubSirenGenre.DANCEHALL_LASER -> 96
+    DubSirenGenre.SOUNDSYSTEM_DROP -> 84
+    DubSirenGenre.SPACE_ECHO_SFX -> 88
+    DubSirenGenre.JUNGLE_RUDEBOY -> 172
+    DubSirenGenre.ANY -> 96
+}
+
+fun CircuitBentGenre.suggestedBpm(): Int = when (this) {
+    CircuitBentGenre.SPEAK_BENT -> 110
+    CircuitBentGenre.CLOCK_STARVED_TOY -> 124
+    CircuitBentGenre.DATA_CORRUPTION -> 144
+    CircuitBentGenre.ATARI_PUNK_ZAP -> 136
+    CircuitBentGenre.GLITCH_TOY_PERC -> 150
+    CircuitBentGenre.LOFI_MODEM_CHAOS -> 132
+    CircuitBentGenre.ANY -> 128
+}
+
 fun HybridKitGenre.suggestedBpm(): Int = when (this) {
     HybridKitGenre.ACID_TECHNO_HYBRID -> 136
     HybridKitGenre.PHONK_MEMPHIS_HYBRID -> 130
@@ -175,7 +200,99 @@ fun HybridKitGenre.suggestedBpm(): Int = when (this) {
     HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> 84
     HybridKitGenre.DANCEHALL_90S_HYBRID -> 96
     HybridKitGenre.DNB_JUNGLE_HYBRID -> 174
+    HybridKitGenre.AFRO_WORLD_HYBRID -> 116
+    HybridKitGenre.EAST_ASIAN_CINEMA -> 104
+    HybridKitGenre.RAVE_CLUB_90S -> 136
+    HybridKitGenre.GLITCH_CIRCUIT_HYB -> 148
     HybridKitGenre.ANY -> 128
+}
+
+fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
+    MembraneDrumGenre.TAIKO_CINEMA -> 108
+    MembraneDrumGenre.FRAME_BODHRAN -> 116
+    MembraneDrumGenre.ORCHESTRAL_TOM -> 100
+    MembraneDrumGenre.TABLA_DOHOL -> 104
+    MembraneDrumGenre.INDUSTRIAL_MEM -> 136
+    MembraneDrumGenre.MARCHING_CORPS -> 124
+    MembraneDrumGenre.BRAZIL_BATUCADA -> 130
+    MembraneDrumGenre.TRIBAL_RITUAL -> 98
+    MembraneDrumGenre.ANY -> 112
+}
+
+fun BrassHornGenre.suggestedBpm(): Int = when (this) {
+    BrassHornGenre.TRAP_TUBA -> 142
+    BrassHornGenre.FUNK_SECTION -> 106
+    BrassHornGenre.MIAMI_BASS_HORN -> 128
+    BrassHornGenre.JAZZ_MUTED -> 90
+    BrassHornGenre.ORCH_STAB -> 132
+    BrassHornGenre.AFROBEAT_HORNS -> 112
+    BrassHornGenre.REGGAE_STEPPERS_HORN -> 82
+    BrassHornGenre.DRILL_DARK_BRASS -> 144
+    BrassHornGenre.ANY -> 120
+}
+
+fun BowedStringGenre.suggestedBpm(): Int = when (this) {
+    BowedStringGenre.DRILL_CELLO -> 142
+    BowedStringGenre.CINEMATIC_ARCO -> 92
+    BowedStringGenre.BOWED_GLASS -> 84
+    BowedStringGenre.PIZZ_CHAMBER -> 114
+    BowedStringGenre.DARK_AMBIENT_BOW -> 78
+    BowedStringGenre.ARABIC_MAQAM_STRINGS -> 96
+    BowedStringGenre.DISCO_STRINGS_70S -> 122
+    BowedStringGenre.NORDIC_TAGELHARPA -> 88
+    BowedStringGenre.ANY -> 110
+}
+
+fun SuperPluckGenre.suggestedBpm(): Int = when (this) {
+    SuperPluckGenre.PROG_HOUSE_PLK -> 126
+    SuperPluckGenre.MELODIC_TRAP -> 140
+    SuperPluckGenre.SYNTHWAVE_80S -> 112
+    SuperPluckGenre.UKG_PLUCK -> 134
+    SuperPluckGenre.TRANCE_ARP -> 138
+    SuperPluckGenre.AFRO_DANCEHALL_PLK -> 108
+    SuperPluckGenre.HYPERPOP_GLITCH_PLK -> 152
+    SuperPluckGenre.LOFI_TAPE_HARP -> 86
+    SuperPluckGenre.ANY -> 128
+}
+
+fun ClubStabGenre.suggestedBpm(): Int = when (this) {
+    ClubStabGenre.HOUSE_90S_M1 -> 124
+    ClubStabGenre.UKG_2STEP -> 134
+    ClubStabGenre.JUNGLE_RAVE -> 168
+    ClubStabGenre.DEEP_HOUSE -> 120
+    ClubStabGenre.FRENCH_TOUCH -> 125
+    ClubStabGenre.DETROIT_TECHNO_CHORD -> 132
+    ClubStabGenre.HARDCORE_BREAKBEAT_92 -> 154
+    ClubStabGenre.AMAPIANO_JAZZ_CHORD -> 113
+    ClubStabGenre.ANY -> 126
+}
+
+fun AfricanPercGenre.suggestedBpm(): Int = when (this) {
+    AfricanPercGenre.WEST_AFRICAN_MANDE -> 118
+    AfricanPercGenre.AFROBEAT_LAGOS -> 114
+    AfricanPercGenre.AMAPIANO_LOG -> 113
+    AfricanPercGenre.ETHIO_GROOVE -> 108
+    AfricanPercGenre.CONGOLESE_SOUKOUS -> 132
+    AfricanPercGenre.NYABINGHI_ROOTS -> 86
+    AfricanPercGenre.GNAGA_MOROCCAN -> 104
+    AfricanPercGenre.AFRO_HOUSE_TRIBAL -> 123
+    AfricanPercGenre.SHONA_MBIRA_ZIM -> 116
+    AfricanPercGenre.SENEGAL_SABAR -> 134
+    AfricanPercGenre.ANY -> 116
+}
+
+fun AsianPercGenre.suggestedBpm(): Int = when (this) {
+    AsianPercGenre.TAIKO_MATSURI -> 126
+    AsianPercGenre.JAVANESE_GAMELAN -> 88
+    AsianPercGenre.BALINESE_KECAK -> 136
+    AsianPercGenre.CHINESE_OPERA_PERC -> 122
+    AsianPercGenre.KOREAN_SAMULNORI -> 132
+    AsianPercGenre.ZEN_TEMPLE -> 74
+    AsianPercGenre.OKINAWA_EISA -> 118
+    AsianPercGenre.TIBETAN_SINGING -> 68
+    AsianPercGenre.INDIAN_MRIDANGAM -> 106
+    AsianPercGenre.VIETNAMESE_DAN_DA -> 94
+    AsianPercGenre.ANY -> 118
 }
 
 object KitShaper {
@@ -204,8 +321,18 @@ object KitShaper {
                     pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.westCoastPatch != null -> WestCoastDrumSynth.render(pad.westCoastPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.chordPatch != null -> ChordStabSynth.render(pad.chordPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.breakbeatPatch != null -> BreakbeatKitSynth.render(pad.breakbeatPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel)
+                    pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = vel)
+                    pad.bowedPatch != null -> BowedStringSynth.renderPad(pad.bowedPatch.copy(level = 1f), velocity = vel)
+                    pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = vel)
+                    pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = vel)
+                    pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel)
+                    pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel)
                     pad.sub808Patch != null -> Sub808Synth.render(
                         patch = pad.sub808Patch.copy(level = 1f),
                         overrideNote = pad.sub808Patch.rootNote,
@@ -223,20 +350,38 @@ object KitShaper {
             val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
             val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
-            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.westCoastPatch?.level ?: pad.chordPatch?.level ?: pad.sub808Patch?.level ?: 1f
+            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.breakbeatPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.bowedPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
             pad.copy(pcm = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0)))
         }
     }
 
     private fun voiceHeadroomDbfs(pad: KitPad): Float {
         if (pad.sub808Patch != null) return -13.5f
-        if (pad.chordPatch != null) return -15.5f
+        if (pad.chordPatch != null || pad.clubStabPatch != null) return -15.5f
+        if (pad.brassPatch != null || pad.bowedPatch != null || pad.pluckPatch != null) return -15.0f
+        if (pad.africanPercPatch != null) {
+            return if (pad.africanPercPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) -18.0f else -14.5f
+        }
+        if (pad.asianPercPatch != null) {
+            return when (pad.asianPercPatch.voiceType) {
+                AsianPercVoice.CHAPPA_CYMBAL, AsianPercVoice.TAIKO_RIM, AsianPercVoice.HYOSHIGI_CLACK -> -17.5f
+                else -> -14.5f
+            }
+        }
+        if (pad.membranePatch != null) {
+            return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
+        }
+        if (pad.sfxPatch != null) return -16.5f
+        if (pad.bentPatch != null) return -15.0f
+        if (pad.percPatch != null) {
+            return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
+        }
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice
             ?: pad.chipPatch?.voice
             ?: pad.additivePatch?.voice
-            ?: pad.westCoastPatch?.voice
+            ?: pad.breakbeatPatch?.voice
         return when (voice) {
             DrumVoice.KICK -> -13.5f
             DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f

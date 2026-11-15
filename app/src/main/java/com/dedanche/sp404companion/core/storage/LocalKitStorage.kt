@@ -2,20 +2,30 @@ package com.dedanche.sp404companion.core.storage
 
 import android.content.Context
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.BreakbeatGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.ChordStabGenre
+import com.dedanche.sp404companion.core.audio.CircuitBentGenre
+import com.dedanche.sp404companion.core.audio.DubSirenGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
+import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.HybridKitGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
+import com.dedanche.sp404companion.core.audio.AfricanPercGenre
+import com.dedanche.sp404companion.core.audio.AsianPercGenre
+import com.dedanche.sp404companion.core.audio.BowedStringGenre
+import com.dedanche.sp404companion.core.audio.BrassHornGenre
+import com.dedanche.sp404companion.core.audio.ClubStabGenre
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.MasterColorMode
+import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Sub808Genre
+import com.dedanche.sp404companion.core.audio.SuperPluckGenre
 import com.dedanche.sp404companion.core.audio.TailLimitMode
-import com.dedanche.sp404companion.core.audio.WestCoastGenre
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
@@ -35,8 +45,18 @@ data class RestoredAppSnapshot(
     val selectedModalGenre: ModalDrumGenre,
     val selectedChipGenre: ChipDrumGenre,
     val selectedAdditiveGenre: AdditiveDrumGenre,
-    val selectedWstGenre: WestCoastGenre,
     val selectedChordGenre: ChordStabGenre,
+    val selectedPercGenre: HandPercGenre,
+    val selectedBreakbeatGenre: BreakbeatGenre,
+    val selectedSfxGenre: DubSirenGenre,
+    val selectedBentGenre: CircuitBentGenre,
+    val selectedMembraneGenre: MembraneDrumGenre,
+    val selectedBrassGenre: BrassHornGenre,
+    val selectedBowedGenre: BowedStringGenre,
+    val selectedPluckGenre: SuperPluckGenre,
+    val selectedClubStabGenre: ClubStabGenre,
+    val selectedAfricanPercGenre: AfricanPercGenre,
+    val selectedAsianPercGenre: AsianPercGenre,
     val selectedHybridGenre: HybridKitGenre,
     val selectedScale: MusicalScale,
     val rootNote: Int,
@@ -46,9 +66,19 @@ data class RestoredAppSnapshot(
     val modalSeedHex: String,
     val chipSeedHex: String,
     val additiveSeedHex: String,
-    val wstSeedHex: String,
     val chordSeedHex: String,
+    val percSeedHex: String,
+    val breakbeatSeedHex: String,
+    val sfxSeedHex: String,
+    val bentSeedHex: String,
     val hybridSeedHex: String,
+    val membraneSeedHex: String,
+    val brassSeedHex: String,
+    val bowedSeedHex: String,
+    val pluckSeedHex: String,
+    val clubStabSeedHex: String,
+    val africanPercSeedHex: String,
+    val asianPercSeedHex: String,
     val exportTarget: UsbExportTarget,
     val busFxMode: BusFxRoutingMode,
     val midiLiveTarget: UsbMidiLiveTarget,
@@ -67,9 +97,19 @@ data class RestoredAppSnapshot(
     val modalPads: List<PadSlotUi>,
     val chipPads: List<PadSlotUi>,
     val additivePads: List<PadSlotUi>,
-    val wstPads: List<PadSlotUi>,
     val chordPads: List<PadSlotUi>,
-    val hybridPads: List<PadSlotUi>
+    val percPads: List<PadSlotUi>,
+    val breakbeatPads: List<PadSlotUi>,
+    val sfxPads: List<PadSlotUi>,
+    val bentPads: List<PadSlotUi>,
+    val hybridPads: List<PadSlotUi>,
+    val membranePads: List<PadSlotUi>,
+    val brassPads: List<PadSlotUi>,
+    val bowedPads: List<PadSlotUi>,
+    val pluckPads: List<PadSlotUi>,
+    val clubStabPads: List<PadSlotUi>,
+    val africanPercPads: List<PadSlotUi>,
+    val asianPercPads: List<PadSlotUi>
 )
 
 class LocalKitStorage(context: Context) {
@@ -101,8 +141,18 @@ class LocalKitStorage(context: Context) {
                     put("selectedModalGenre", state.selectedModalGenre.name)
                     put("selectedChipGenre", state.selectedChipGenre.name)
                     put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
-                    put("selectedWstGenre", state.selectedWstGenre.name)
                     put("selectedChordGenre", state.selectedChordGenre.name)
+                    put("selectedPercGenre", state.selectedPercGenre.name)
+                    put("selectedBreakbeatGenre", state.selectedBreakbeatGenre.name)
+                    put("selectedSfxGenre", state.selectedSfxGenre.name)
+                    put("selectedBentGenre", state.selectedBentGenre.name)
+                    put("selectedMembraneGenre", state.selectedMembraneGenre.name)
+                    put("selectedBrassGenre", state.selectedBrassGenre.name)
+                    put("selectedBowedGenre", state.selectedBowedGenre.name)
+                    put("selectedPluckGenre", state.selectedPluckGenre.name)
+                    put("selectedClubStabGenre", state.selectedClubStabGenre.name)
+                    put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
+                    put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
                     put("selectedHybridGenre", state.selectedHybridGenre.name)
                     put("selectedScale", state.selectedScale.name)
                     put("rootNote", state.rootNote)
@@ -112,9 +162,19 @@ class LocalKitStorage(context: Context) {
                     put("modalSeedHex", state.modalSeedHex)
                     put("chipSeedHex", state.chipSeedHex)
                     put("additiveSeedHex", state.additiveSeedHex)
-                    put("wstSeedHex", state.wstSeedHex)
                     put("chordSeedHex", state.chordSeedHex)
+                    put("percSeedHex", state.percSeedHex)
+                    put("breakbeatSeedHex", state.breakbeatSeedHex)
+                    put("sfxSeedHex", state.sfxSeedHex)
+                    put("bentSeedHex", state.bentSeedHex)
                     put("hybridSeedHex", state.hybridSeedHex)
+                    put("membraneSeedHex", state.membraneSeedHex)
+                    put("brassSeedHex", state.brassSeedHex)
+                    put("bowedSeedHex", state.bowedSeedHex)
+                    put("pluckSeedHex", state.pluckSeedHex)
+                    put("clubStabSeedHex", state.clubStabSeedHex)
+                    put("africanPercSeedHex", state.africanPercSeedHex)
+                    put("asianPercSeedHex", state.asianPercSeedHex)
                     put("exportTarget", state.exportTarget.name)
                     put("busFxMode", state.busFxMode.name)
                     put("midiLiveTarget", state.midiLiveTarget.name)
@@ -134,9 +194,19 @@ class LocalKitStorage(context: Context) {
                     put("modalPads", serializePads("modal", state.modalPads))
                     put("chipPads", serializePads("chip", state.chipPads))
                     put("additivePads", serializePads("additive", state.additivePads))
-                    put("wstPads", serializePads("wst", state.wstPads))
                     put("chordPads", serializePads("chord", state.chordPads))
+                    put("percPads", serializePads("perc", state.percPads))
+                    put("breakbeatPads", serializePads("breakbeat", state.breakbeatPads))
+                    put("sfxPads", serializePads("sfx", state.sfxPads))
+                    put("bentPads", serializePads("bent", state.bentPads))
                     put("hybridPads", serializePads("hybrid", state.hybridPads))
+                    put("membranePads", serializePads("membrane", state.membranePads))
+                    put("brassPads", serializePads("brass", state.brassPads))
+                    put("bowedPads", serializePads("bowed", state.bowedPads))
+                    put("pluckPads", serializePads("pluck", state.pluckPads))
+                    put("clubStabPads", serializePads("clubStab", state.clubStabPads))
+                    put("africanPercPads", serializePads("africanPerc", state.africanPercPads))
+                    put("asianPercPads", serializePads("asianPerc", state.asianPercPads))
                 }
                 val tmp = File(appContext.filesDir, "sp404_ascii_state.json.tmp")
                 tmp.writeText(root.toString(), Charsets.UTF_8)
@@ -184,8 +254,18 @@ class LocalKitStorage(context: Context) {
             val modalGenre = enumOrDefault(json.optString("selectedModalGenre"), ModalDrumGenre.AMAPIANO_LOG)
             val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
-            val wstGenre = enumOrDefault(json.optString("selectedWstGenre"), WestCoastGenre.BUCHLA_BONGO)
             val chordGenre = enumOrDefault(json.optString("selectedChordGenre"), ChordStabGenre.LOFI_JAZZ_SP)
+            val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.AFROBEATS_PERC)
+            val breakbeatGenre = enumOrDefault(json.optString("selectedBreakbeatGenre"), BreakbeatGenre.SOUL_BREAK_70S)
+            val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), DubSirenGenre.ROOTS_DUB_SIREN)
+            val bentGenre = enumOrDefault(json.optString("selectedBentGenre"), CircuitBentGenre.SPEAK_BENT)
+            val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
+            val brassGenre = enumOrDefault(json.optString("selectedBrassGenre"), BrassHornGenre.TRAP_TUBA)
+            val bowedGenre = enumOrDefault(json.optString("selectedBowedGenre"), BowedStringGenre.DRILL_CELLO)
+            val pluckGenre = enumOrDefault(json.optString("selectedPluckGenre"), SuperPluckGenre.PROG_HOUSE_PLK)
+            val clubStabGenre = enumOrDefault(json.optString("selectedClubStabGenre"), ClubStabGenre.HOUSE_90S_M1)
+            val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
+            val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
             val hybridGenre = enumOrDefault(json.optString("selectedHybridGenre"), HybridKitGenre.TRAP_DRILL_HYBRID)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
@@ -195,9 +275,19 @@ class LocalKitStorage(context: Context) {
             val modalSeedHex = json.optString("modalSeedHex", "0D04")
             val chipSeedHex = json.optString("chipSeedHex", "0C04")
             val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
-            val wstSeedHex = json.optString("wstSeedHex", "0E04")
             val chordSeedHex = json.optString("chordSeedHex", "0C4D")
+            val percSeedHex = json.optString("percSeedHex", "0E04")
+            val breakbeatSeedHex = json.optString("breakbeatSeedHex", "0B04")
+            val sfxSeedHex = json.optString("sfxSeedHex", "0504")
+            val bentSeedHex = json.optString("bentSeedHex", "0B97")
             val hybridSeedHex = json.optString("hybridSeedHex", "0704")
+            val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
+            val brassSeedHex = json.optString("brassSeedHex", "0B85")
+            val bowedSeedHex = json.optString("bowedSeedHex", "0BC4")
+            val pluckSeedHex = json.optString("pluckSeedHex", "091C")
+            val clubStabSeedHex = json.optString("clubStabSeedHex", "057B")
+            val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
+            val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
             val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
             val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.AUTO_MIX)
             val midiLiveTarget = enumOrDefault(json.optString("midiLiveTarget"), UsbMidiLiveTarget.OFF)
@@ -217,9 +307,19 @@ class LocalKitStorage(context: Context) {
             val modalPads = deserializePads("modal", json.optJSONArray("modalPads"))
             val chipPads = deserializePads("chip", json.optJSONArray("chipPads"))
             val additivePads = deserializePads("additive", json.optJSONArray("additivePads"))
-            val wstPads = deserializePads("wst", json.optJSONArray("wstPads"))
             val chordPads = deserializePads("chord", json.optJSONArray("chordPads"))
+            val percPads = deserializePads("perc", json.optJSONArray("percPads"))
+            val breakbeatPads = deserializePads("breakbeat", json.optJSONArray("breakbeatPads"))
+            val sfxPads = deserializePads("sfx", json.optJSONArray("sfxPads"))
+            val bentPads = deserializePads("bent", json.optJSONArray("bentPads"))
             val hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads"))
+            val membranePads = deserializePads("membrane", json.optJSONArray("membranePads"))
+            val brassPads = deserializePads("brass", json.optJSONArray("brassPads"))
+            val bowedPads = deserializePads("bowed", json.optJSONArray("bowedPads"))
+            val pluckPads = deserializePads("pluck", json.optJSONArray("pluckPads"))
+            val clubStabPads = deserializePads("clubStab", json.optJSONArray("clubStabPads"))
+            val africanPercPads = deserializePads("africanPerc", json.optJSONArray("africanPercPads"))
+            val asianPercPads = deserializePads("asianPerc", json.optJSONArray("asianPercPads"))
 
             RestoredAppSnapshot(
                 selectedDrumGenre = drumGenre,
@@ -228,8 +328,18 @@ class LocalKitStorage(context: Context) {
                 selectedModalGenre = modalGenre,
                 selectedChipGenre = chipGenre,
                 selectedAdditiveGenre = additiveGenre,
-                selectedWstGenre = wstGenre,
                 selectedChordGenre = chordGenre,
+                selectedPercGenre = percGenre,
+                selectedBreakbeatGenre = breakbeatGenre,
+                selectedSfxGenre = sfxGenre,
+                selectedBentGenre = bentGenre,
+                selectedMembraneGenre = membraneGenre,
+                selectedBrassGenre = brassGenre,
+                selectedBowedGenre = bowedGenre,
+                selectedPluckGenre = pluckGenre,
+                selectedClubStabGenre = clubStabGenre,
+                selectedAfricanPercGenre = africanPercGenre,
+                selectedAsianPercGenre = asianPercGenre,
                 selectedHybridGenre = hybridGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
@@ -239,9 +349,19 @@ class LocalKitStorage(context: Context) {
                 modalSeedHex = modalSeedHex,
                 chipSeedHex = chipSeedHex,
                 additiveSeedHex = additiveSeedHex,
-                wstSeedHex = wstSeedHex,
                 chordSeedHex = chordSeedHex,
+                percSeedHex = percSeedHex,
+                breakbeatSeedHex = breakbeatSeedHex,
+                sfxSeedHex = sfxSeedHex,
+                bentSeedHex = bentSeedHex,
                 hybridSeedHex = hybridSeedHex,
+                membraneSeedHex = membraneSeedHex,
+                brassSeedHex = brassSeedHex,
+                bowedSeedHex = bowedSeedHex,
+                pluckSeedHex = pluckSeedHex,
+                clubStabSeedHex = clubStabSeedHex,
+                africanPercSeedHex = africanPercSeedHex,
+                asianPercSeedHex = asianPercSeedHex,
                 exportTarget = exportTarget,
                 busFxMode = busFxMode,
                 midiLiveTarget = midiLiveTarget,
@@ -260,9 +380,19 @@ class LocalKitStorage(context: Context) {
                 modalPads = modalPads,
                 chipPads = chipPads,
                 additivePads = additivePads,
-                wstPads = wstPads,
                 chordPads = chordPads,
-                hybridPads = hybridPads
+                percPads = percPads,
+                breakbeatPads = breakbeatPads,
+                sfxPads = sfxPads,
+                bentPads = bentPads,
+                hybridPads = hybridPads,
+                membranePads = membranePads,
+                brassPads = brassPads,
+                bowedPads = bowedPads,
+                pluckPads = pluckPads,
+                clubStabPads = clubStabPads,
+                africanPercPads = africanPercPads,
+                asianPercPads = asianPercPads
             )
         }.getOrNull()
     }

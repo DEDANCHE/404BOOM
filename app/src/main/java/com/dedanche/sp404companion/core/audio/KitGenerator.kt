@@ -13,8 +13,18 @@ data class KitPad(
     val modalPatch: ModalDrumPatch? = null,
     val chipPatch: ChipDrumPatch? = null,
     val additivePatch: AdditiveDrumPatch? = null,
-    val westCoastPatch: WestCoastDrumPatch? = null,
-    val chordPatch: ChordStabPatch? = null
+    val chordPatch: ChordStabPatch? = null,
+    val percPatch: HandPercPatch? = null,
+    val breakbeatPatch: BreakbeatPatch? = null,
+    val sfxPatch: DubSirenPatch? = null,
+    val bentPatch: CircuitBentPatch? = null,
+    val membranePatch: MembraneDrumPatch? = null,
+    val brassPatch: BrassHornPatch? = null,
+    val bowedPatch: BowedStringPatch? = null,
+    val pluckPatch: SuperPluckPatch? = null,
+    val clubStabPatch: ClubStabPatch? = null,
+    val africanPercPatch: AfricanPercPatch? = null,
+    val asianPercPatch: AsianPercPatch? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -29,8 +39,18 @@ data class KitPad(
             modalPatch == other.modalPatch &&
             chipPatch == other.chipPatch &&
             additivePatch == other.additivePatch &&
-            westCoastPatch == other.westCoastPatch &&
-            chordPatch == other.chordPatch
+            chordPatch == other.chordPatch &&
+            percPatch == other.percPatch &&
+            breakbeatPatch == other.breakbeatPatch &&
+            sfxPatch == other.sfxPatch &&
+            bentPatch == other.bentPatch &&
+            membranePatch == other.membranePatch &&
+            brassPatch == other.brassPatch &&
+            bowedPatch == other.bowedPatch &&
+            pluckPatch == other.pluckPatch &&
+            clubStabPatch == other.clubStabPatch &&
+            africanPercPatch == other.africanPercPatch &&
+            asianPercPatch == other.asianPercPatch
     }
 
     override fun hashCode(): Int {
@@ -44,8 +64,18 @@ data class KitPad(
         result = 31 * result + (modalPatch?.hashCode() ?: 0)
         result = 31 * result + (chipPatch?.hashCode() ?: 0)
         result = 31 * result + (additivePatch?.hashCode() ?: 0)
-        result = 31 * result + (westCoastPatch?.hashCode() ?: 0)
         result = 31 * result + (chordPatch?.hashCode() ?: 0)
+        result = 31 * result + (percPatch?.hashCode() ?: 0)
+        result = 31 * result + (breakbeatPatch?.hashCode() ?: 0)
+        result = 31 * result + (sfxPatch?.hashCode() ?: 0)
+        result = 31 * result + (bentPatch?.hashCode() ?: 0)
+        result = 31 * result + (membranePatch?.hashCode() ?: 0)
+        result = 31 * result + (brassPatch?.hashCode() ?: 0)
+        result = 31 * result + (bowedPatch?.hashCode() ?: 0)
+        result = 31 * result + (pluckPatch?.hashCode() ?: 0)
+        result = 31 * result + (clubStabPatch?.hashCode() ?: 0)
+        result = 31 * result + (africanPercPatch?.hashCode() ?: 0)
+        result = 31 * result + (asianPercPatch?.hashCode() ?: 0)
         return result
     }
 }

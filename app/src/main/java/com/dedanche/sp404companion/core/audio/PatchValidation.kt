@@ -1,6 +1,11 @@
 package com.dedanche.sp404companion.core.audio
 
-/** Reject corrupt numbers before they reach UI formatting; normalize supported, finite patch values. */
+/**
+ * Reject corrupt numbers before they reach UI formatting; normalize supported, finite patch values.
+ * Note: newer engines (HandPercPatch, BreakbeatPatch, DubSirenPatch,
+ * CircuitBentPatch) define `.validated()` on their own patch classes using
+ * non-throwing `.bounded(...)` fallback clamping.
+ */
 private fun requireFinite(vararg values: Float) {
     require(values.all { it.isFinite() }) { "Preset contains non-finite numeric values" }
 }
@@ -185,40 +190,6 @@ fun AdditiveDrumPatch.validated(): AdditiveDrumPatch {
         resonance = resonance.coerceIn(0.5f, 8f),
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.2f, 40f),
-        transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f)
-    )
-}
-
-fun WestCoastDrumPatch.validated(): WestCoastDrumPatch {
-    requireFinite(
-        carrierHz, decayMs, foldDrive, foldSymmetry, symmetryModDepth, foldEnvAmount, modRatio, modIndex, modDecayMs,
-        modFeedback, subMix, steppedModRateHz, vactrolRingMs, lpgResonance, pitchSweepSemi, pitchDecayMs, noiseMix, noiseDecayMs, noiseHpHz,
-        toneHz, drive, attackMs, transientPunch, level
-    )
-    return copy(
-        carrierHz = carrierHz.coerceIn(24f, 10000f),
-        decayMs = decayMs.coerceIn(20f, 1600f),
-        foldDrive = foldDrive.coerceIn(0f, 8f),
-        foldSymmetry = foldSymmetry.coerceIn(-0.6f, 0.6f),
-        symmetryModDepth = symmetryModDepth.coerceIn(0f, 1f),
-        foldEnvAmount = foldEnvAmount.coerceIn(0f, 1f),
-        modRatio = modRatio.coerceIn(0.25f, 16f),
-        modIndex = modIndex.coerceIn(0f, 10f),
-        modDecayMs = modDecayMs.coerceIn(4f, 600f),
-        modFeedback = modFeedback.coerceIn(0f, 0.75f),
-        subMix = subMix.coerceIn(0f, 0.8f),
-        steppedModRateHz = steppedModRateHz.coerceIn(0f, 120f),
-        vactrolRingMs = vactrolRingMs.coerceIn(15f, 900f),
-        lpgResonance = lpgResonance.coerceIn(0.6f, 6.5f),
-        pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 48f),
-        pitchDecayMs = pitchDecayMs.coerceIn(2f, 300f),
-        noiseMix = noiseMix.coerceIn(0f, 1f),
-        noiseDecayMs = noiseDecayMs.coerceIn(5f, 800f),
-        noiseHpHz = noiseHpHz.coerceIn(200f, 14000f),
-        toneHz = toneHz.coerceIn(350f, 18500f),
-        drive = drive.coerceIn(0f, 1f),
-        attackMs = attackMs.coerceIn(0.1f, 30f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),
         level = level.coerceIn(0f, 1f)
     )

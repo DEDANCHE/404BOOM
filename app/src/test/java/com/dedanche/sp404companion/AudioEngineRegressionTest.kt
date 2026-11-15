@@ -23,17 +23,21 @@ class AudioEngineRegressionTest {
 
     @Test fun engineGroovesResolveKickAndSnareRoles() {
         val stock = AsciiGrooveSequencer.patternForPreset(GroovePreset.FOUR_FLOOR)!!
-        for (tab in 2..6) {
+        for (tab in listOf(2, 3, 4, 5, 7, 8)) {
             val mapped = AsciiGrooveSequencer.forEngineLayout(stock, tab)
             assertEquals(setOf(0, 4), mapped.steps[0].toSet())
             assertTrue(mapped.steps[4].contains(2))
             assertEquals(mapped.steps[0].distinct(), mapped.steps[0])
         }
         assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 0))
-        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 7))
-        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 8))
+        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 6))
+        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 9))
+        val bntMapped = AsciiGrooveSequencer.forEngineLayout(stock, 10)
+        assertEquals(setOf(8, 10), bntMapped.steps[0].toSet())
+        assertTrue(bntMapped.steps[4].contains(9))
+        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 11))
         val chordGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = 7,
+            activeTab = 6,
             drumGenre = KitFlavor.BOOM_BAP,
             fmGenre = FmDrumGenre.ANY,
             modalGenre = ModalDrumGenre.ANY,
@@ -162,69 +166,7 @@ class AudioEngineRegressionTest {
         assertTrue("Expected near-zero DC offset, got $meanAbs", meanAbs < 32.0)
     }
 
-    @Test fun westCoastVactrolLpgAndWavefolderTopologiesWork() {
-        val base = com.dedanche.sp404companion.core.audio.WestCoastDrumPatch(
-            voice = DrumVoice.TOM,
-            carrierHz = 110f,
-            decayMs = 240f,
-            topology = com.dedanche.sp404companion.core.audio.WavefolderTopology.BUCHLA_259,
-            lpgMode = com.dedanche.sp404companion.core.audio.LpgMode.COMBO,
-            foldDrive = 3.2f,
-            vactrolRingMs = 150f,
-            seed = 99
-        ).validated()
-        val buchlaPcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(base)
-        val sergePcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(
-            base.copy(topology = com.dedanche.sp404companion.core.audio.WavefolderTopology.SERGE_WAVEFOLD).validated()
-        )
-        val vcaPcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(
-            base.copy(lpgMode = com.dedanche.sp404companion.core.audio.LpgMode.VCA_ONLY).validated()
-        )
-
-        assertEquals(0, buchlaPcm.first().toInt())
-        assertEquals(0, buchlaPcm.last().toInt())
-        assertFalse(buchlaPcm.contentEquals(sergePcm))
-        assertFalse(buchlaPcm.contentEquals(vcaPcm))
-
-        val meanAbs = abs(buchlaPcm.sum().toDouble() / buchlaPcm.size)
-        assertTrue("Expected near-zero DC offset, got $meanAbs", meanAbs < 32.0)
-    }
-
-    @Test fun westCoastAdaaChebyshevDcAndLpgModesRemainClean() {
-        val wood = com.dedanche.sp404companion.core.audio.WestCoastDrumPatch(
-            voice = DrumVoice.PERC,
-            carrierHz = 320f,
-            decayMs = 140f,
-            topology = com.dedanche.sp404companion.core.audio.WavefolderTopology.CHEBYSHEV_WOOD,
-            lpgMode = com.dedanche.sp404companion.core.audio.LpgMode.COMBO,
-            foldDrive = 4.2f,
-            foldSymmetry = 0.42f,
-            symmetryModDepth = 0f,
-            modRatio = 1.618f,
-            modIndex = 2.4f,
-            lpgResonance = 2.8f,
-            seed = 314
-        ).validated()
-        val woodPcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(wood)
-        val woodDc = abs(woodPcm.sum().toDouble() / woodPcm.size)
-        assertTrue("Expected zero-DC balanced Chebyshev wood folder, got $woodDc", woodDc < 40.0)
-
-        val symModPcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(
-            wood.copy(symmetryModDepth = 0.75f).validated()
-        )
-        assertFalse(woodPcm.contentEquals(symModPcm))
-        val symModDc = abs(symModPcm.sum().toDouble() / symModPcm.size)
-        assertTrue("Expected low DC with dynamic symmetry modulation, got $symModDc", symModDc < 40.0)
-
-        val filterOnlyPcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(
-            wood.copy(lpgMode = com.dedanche.sp404companion.core.audio.LpgMode.FILTER_ONLY).validated()
-        )
-        val vcaOnlyPcm = com.dedanche.sp404companion.core.audio.WestCoastDrumSynth.render(
-            wood.copy(lpgMode = com.dedanche.sp404companion.core.audio.LpgMode.VCA_ONLY).validated()
-        )
-        assertFalse(woodPcm.contentEquals(filterOnlyPcm))
-        assertFalse(filterOnlyPcm.contentEquals(vcaOnlyPcm))
-
+    @Test fun additiveClusterStackRemainsClean() {
         val clusterPcm = AdditiveDrumSynth.render(
             AdditiveDrumPatch(
                 voice = DrumVoice.PERC,
@@ -290,7 +232,7 @@ class AudioEngineRegressionTest {
         assertTrue(wet.size > dry.size)
     }
 
-    @Test fun addWstAndChordUpgradesRenderCleanly() {
+    @Test fun addAndChordUpgradesRenderCleanly() {
         val addFormant0 = AdditiveDrumSynth.render(
             AdditiveDrumPatch(
                 voice = DrumVoice.PERC,
@@ -317,19 +259,6 @@ class AudioEngineRegressionTest {
         )
         assertTrue(addFormant0.isNotEmpty() && addFormantHi.isNotEmpty())
         assertFalse(addFormant0.contentEquals(addFormantHi))
-
-        val wstBase = WestCoastDrumPatch(
-            voice = DrumVoice.KICK,
-            carrierHz = 48f,
-            decayMs = 240f,
-            foldDrive = 3.2f,
-            modIndex = 1.8f,
-            seed = 29
-        ).validated()
-        val wstPcm = WestCoastDrumSynth.render(wstBase)
-        val wstSubFb = WestCoastDrumSynth.render(wstBase.copy(subMix = 0.45f, modFeedback = 0.4f).validated())
-        assertFalse(wstPcm.contentEquals(wstSubFb))
-        assertTrue(rms(wstPcm) > 0.01 && rms(wstSubFb) > 0.01)
 
         val crdBase = ChordStabPatch(
             rootMidi = 50,
@@ -381,22 +310,6 @@ class AudioEngineRegressionTest {
         )
         assertFalse(addSweptFormant.contentEquals(addStaticFormant))
 
-        val wstStepped = WestCoastDrumSynth.render(
-            wstBase.copy(steppedModRateHz = 36f).validated()
-        )
-        val wstHat = WestCoastDrumSynth.render(
-            WestCoastDrumPatch(
-                voice = DrumVoice.CLOSED_HAT,
-                carrierHz = 540f,
-                decayMs = 45f,
-                lpgMode = LpgMode.COMBO,
-                foldDrive = 4.2f,
-                seed = 83
-            ).validated()
-        )
-        assertFalse(wstPcm.contentEquals(wstStepped))
-        assertTrue(wstHat.isNotEmpty() && rms(wstHat) > 0.005)
-
         val crdSpread = ChordStabSynth.render(
             crdBase.copy(timbre = PolyStackTimbre.JAZZ_TAPE_RHODES, spreadVoicing = true, chorusMix = 0.55f).validated()
         )
@@ -412,7 +325,6 @@ class AudioEngineRegressionTest {
         assertEquals(96, ModalDrumGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, ChipDrumGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, AdditiveDrumGenre.DANCEHALL_90S.suggestedBpm())
-        assertEquals(96, WestCoastGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, ChordStabGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, HybridKitGenre.DANCEHALL_90S_HYBRID.suggestedBpm())
 
@@ -428,7 +340,6 @@ class AudioEngineRegressionTest {
             modalGenre = ModalDrumGenre.DANCEHALL_90S,
             chipGenre = ChipDrumGenre.DANCEHALL_90S,
             additiveGenre = AdditiveDrumGenre.DANCEHALL_90S,
-            westCoastGenre = WestCoastGenre.DANCEHALL_90S,
             chordGenre = ChordStabGenre.DANCEHALL_90S,
             hybridGenre = HybridKitGenre.DANCEHALL_90S_HYBRID
         )
@@ -441,13 +352,166 @@ class AudioEngineRegressionTest {
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 7, 14)),
             ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
             AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
-            WestCoastDrumSynth.generateRandomWestCoastKit(WestCoastGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 10, 14)),
             ChordStabSynth.generateRandomChordKit(ChordStabGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 12, 13)),
             HybridKitGenerator.generateRandomHybridKit(HybridKitGenre.DANCEHALL_90S_HYBRID, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11, 14))
         )
         kits.forEach { kit ->
             assertEquals(16, kit.size)
             assertTrue(kit.any { it.pcm.isNotEmpty() })
+        }
+    }
+
+    @Test fun perBrkEnginesGenerateShapeAndGroove() {
+        val rng = Random(4042026)
+        val percKit = HandPercSynth.generateRandomPercKit(
+            genre = HandPercGenre.AFROBEATS_PERC,
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = rng,
+            activePadIndices = setOf(0, 1, 2, 14)
+        )
+        val brkKit = BreakbeatKitSynth.generateRandomBreakbeatKit(
+            genre = BreakbeatGenre.SOUL_BREAK_70S,
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = rng,
+            activePadIndices = setOf(0, 2, 6, 14)
+        )
+
+        listOf(percKit, brkKit).forEach { rawKit ->
+            assertEquals(16, rawKit.size)
+            val activeIndices = rawKit.filter { it.pcm.isNotEmpty() }.map { it.padIndex }.toSet()
+            val shaped = KitShaper.shapeKit(rawKit, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed = 4042026, activePadIndices = activeIndices)
+            assertEquals(16, shaped.size)
+            val active = shaped.filter { it.pcm.isNotEmpty() }
+            assertEquals(4, active.size)
+            active.forEach { pad ->
+                assertTrue("Pad ${pad.name} silent", rms(pad.pcm) > 0.001)
+                assertTrue("Pad ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 32)
+            }
+        }
+
+        assertTrue(HandPercGenre.AFROBEATS_PERC.suggestedBpm() in 80..145)
+        assertTrue(BreakbeatGenre.SOUL_BREAK_70S.suggestedBpm() in 80..180)
+
+        val percGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = 7,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            percGenre = HandPercGenre.AFROBEATS_PERC,
+            hybridGenre = HybridKitGenre.ANY
+        )
+        val brkGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = 8,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            breakbeatGenre = BreakbeatGenre.SOUL_BREAK_70S,
+            hybridGenre = HybridKitGenre.ANY
+        )
+        assertTrue(percGroove.steps.isNotEmpty())
+        assertTrue(brkGroove.steps.isNotEmpty())
+    }
+
+    @Test fun sfxBentEnginesGenerateShapeAndGroove() {
+        val sfxPads = DubSirenSynth.generateRandomSfxKit(DubSirenGenre.ROOTS_DUB_SIREN, random = Random(1101))
+        val bentPads = CircuitBentSynth.generateRandomBentKit(CircuitBentGenre.SPEAK_BENT, random = Random(1202))
+
+        for (kit in listOf(sfxPads, bentPads)) {
+            assertEquals(16, kit.size)
+            val shaped = KitShaper.shapeKit(kit, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed = 4042026)
+            assertEquals(16, shaped.size)
+            for (pad in shaped) {
+                assertTrue("Pad ${pad.name} empty", pad.pcm.size >= 480)
+                val padRms = rms(pad.pcm)
+                assertTrue("Pad ${pad.name} RMS $padRms out of range", padRms in 0.002..0.95)
+                assertTrue("Pad ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 32)
+            }
+        }
+
+        assertTrue(DubSirenGenre.ROOTS_DUB_SIREN.suggestedBpm() in 70..175)
+        assertTrue(CircuitBentGenre.SPEAK_BENT.suggestedBpm() in 70..175)
+
+        val sfxGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = 9,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            sfxGenre = DubSirenGenre.ROOTS_DUB_SIREN,
+            hybridGenre = HybridKitGenre.ANY
+        )
+        val bentGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = 10,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            bentGenre = CircuitBentGenre.SPEAK_BENT,
+            hybridGenre = HybridKitGenre.ANY
+        )
+        assertTrue(sfxGroove.steps.isNotEmpty())
+        assertTrue(bentGroove.steps.isNotEmpty())
+    }
+
+    @Test fun fiveNewEnginesRenderShapeAndGroove() {
+        val rng = Random(40416)
+        val kits = listOf(
+            MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 12)),
+            BrassHornSynth.generateRandomBrassKit(BrassHornGenre.ORCH_STAB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
+            BowedStringSynth.generateRandomBowedKit(BowedStringGenre.CINEMATIC_ARCO, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
+            SuperPluckSynth.generateRandomPluckKit(SuperPluckGenre.PROG_HOUSE_PLK, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
+            ClubStabSynth.generateRandomClubStabKit(ClubStabGenre.HOUSE_90S_M1, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
+            AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
+            AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AMAPIANO_LOG, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 5, 13)),
+            AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 4, 12)),
+            AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.BALINESE_KECAK, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 6, 14)),
+            AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.CHINESE_OPERA_PERC, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 9, 10))
+        )
+        for (kit in kits) {
+            assertEquals(16, kit.size)
+            val shaped = KitShaper.shapeKit(
+                pads = kit,
+                dynamics = KitDynamicsMode.HARD_127,
+                tailLimit = TailLimitMode.FULL,
+                seed = 40416,
+                masterColor = MasterColorMode.CLEAN
+            )
+            assertEquals(16, shaped.size)
+            for (pad in shaped) {
+                assertTrue("Pad ${pad.name} empty", pad.pcm.size >= 480)
+                val padRms = rms(pad.pcm)
+                assertTrue("Pad ${pad.name} RMS $padRms out of range", padRms in 0.002..0.95)
+                assertTrue("Pad ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 32)
+            }
+        }
+
+        assertTrue(MembraneDrumGenre.TAIKO_CINEMA.suggestedBpm() in 70..175)
+        assertTrue(BrassHornGenre.ORCH_STAB.suggestedBpm() in 70..175)
+        assertTrue(BowedStringGenre.CINEMATIC_ARCO.suggestedBpm() in 70..175)
+        assertTrue(SuperPluckGenre.PROG_HOUSE_PLK.suggestedBpm() in 70..175)
+        assertTrue(ClubStabGenre.HOUSE_90S_M1.suggestedBpm() in 70..175)
+        assertTrue(AfricanPercGenre.WEST_AFRICAN_MANDE.suggestedBpm() in 70..175)
+        assertTrue(AsianPercGenre.TAIKO_MATSURI.suggestedBpm() in 70..175)
+
+        for (tab in 12..18) {
+            val g = AsciiGrooveSequencer.patternForTab(
+                activeTab = tab,
+                drumGenre = KitFlavor.BOOM_BAP,
+                fmGenre = FmDrumGenre.ANY,
+                modalGenre = ModalDrumGenre.ANY,
+                chipGenre = ChipDrumGenre.ANY,
+                additiveGenre = AdditiveDrumGenre.ANY,
+                hybridGenre = HybridKitGenre.ANY
+            )
+            assertEquals(16, g.steps.size)
         }
     }
 }

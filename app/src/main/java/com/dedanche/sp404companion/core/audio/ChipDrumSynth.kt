@@ -188,7 +188,7 @@ object ChipDrumSynth {
         val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.6 else 5.8
         val length = ((decaySec * tailFactor + 0.025) * SAMPLE_RATE)
             .toInt()
-            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 2)
+            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 4)
         val pcm = ShortArray(length)
 
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
@@ -422,7 +422,7 @@ object ChipDrumSynth {
                     dpcmPhase += dpcmClockStep
                     if (dpcmPhase >= 1.0) {
                         dpcmPhase -= floor(dpcmPhase)
-                        val target = (sin(2.0 * PI * oscPhase) * (1.0 - noiseMix * 0.5) + lfsrOut * noiseMix * 0.8) * activeEnv
+                        val target = sin(2.0 * PI * oscPhase) * (1.0 - noiseMix * 0.5) + lfsrOut * noiseMix * 0.8
                         dpcmAccum = if (target >= dpcmAccum) {
                             (dpcmAccum + dpcmDeltaStep).coerceAtMost(1.0)
                         } else {
@@ -704,7 +704,7 @@ object ChipDrumSynth {
         ).validated()
         pads.add(KitPad(10, "Bit Arp Zap", if (10 in activePadIndices) render(zap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = zap))
 
-        // Pad 12: Retro Cowbell / 8-Bit Noise Crash
+        // Pad 12: Retro Cowbell / Metallic Clank (canonical Pad 12)
         val cowbell = if (targetGenre == ChipDrumGenre.CHIP_PHONK) {
             ChipDrumPatch(
                 voice = DrumVoice.COWBELL,
@@ -721,19 +721,37 @@ object ChipDrumSynth {
             ).validated()
         } else {
             ChipDrumPatch(
-                voice = DrumVoice.CYMBAL,
-                baseHz = 620f,
-                decayMs = 340f,
-                waveform = ChipWaveform.LFSR_15BIT,
-                lfsrRateHz = 28000f,
+                voice = DrumVoice.COWBELL,
+                baseHz = random.nextDouble(520.0, 610.0).toFloat(),
+                decayMs = random.nextDouble(115.0, 210.0).toFloat(),
+                waveform = ChipWaveform.SID_RING_MOD,
+                ringModRatio = 1.4815f,
+                pitchSweepSemi = if (targetGenre in setOf(ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.HYPER_CHIP, ChipDrumGenre.DANCEHALL_90S)) 4f else 0f,
+                pitchDecayMs = 16f,
                 tickRateHz = tickRate,
                 bitDepth = 4,
-                toneHz = 15500f,
-                drive = 0.14f,
+                toneHz = 11500f,
+                resonance = if (useSidResonance) 2.2f else 1.1f,
+                drive = if (targetGenre == ChipDrumGenre.HYPER_CHIP) 0.34f else 0.22f,
+                driveCharacter = driveChar,
+                nonLinearDac = useNonlinearDac,
+                sidNonlinearFilter = (targetGenre == ChipDrumGenre.SID_C64),
                 seed = nextSeed()
             ).validated()
         }
-        val pad12Name = if (targetGenre == ChipDrumGenre.CHIP_PHONK) "8Bit Cowbell" else "LFSR Crash"
+        val pad12Name = when (targetGenre) {
+            ChipDrumGenre.CHIP_PHONK -> "8Bit Cowbell"
+            ChipDrumGenre.SID_C64 -> "SID Cowbell"
+            ChipDrumGenre.NES_2A03 -> "NES Clank"
+            ChipDrumGenre.GAMEBOY_DMG -> "DMG Bell"
+            ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Cowbell"
+            ChipDrumGenre.ARCADE_ZAP -> "Arcade Bell"
+            ChipDrumGenre.DANCEHALL_90S -> "Yard Cowbell"
+            ChipDrumGenre.HYPER_CHIP -> "Hyper Cowbell"
+            ChipDrumGenre.FOOTWORK_8BIT -> "Juke Bell"
+            ChipDrumGenre.YM2149_ATARI -> "YM Bell"
+            else -> "8Bit Cowbell"
+        }
         pads.add(KitPad(11, pad12Name, if (11 in activePadIndices) render(cowbell, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, chipPatch = cowbell))
 
         // Pads 13..16: 4 Console-Calibrated 8-Bit Drum & Percussion Voices (DPCM/Pulse Ghost Snare, LFSR Shaker, PSG Wood/Ring Perc, Cowbell/Crash contrast)
@@ -838,6 +856,7 @@ object ChipDrumSynth {
             ChipDrumGenre.ANY -> "8Bit Wood"
         }
 
+        // Pad 16: LFSR / 8-Bit Crash Cymbal (canonical Pad 16)
         val pad15Pair = if (targetGenre == ChipDrumGenre.CHIP_PHONK) {
             val phonkCrash = ChipDrumPatch(
                 voice = DrumVoice.CYMBAL,
@@ -854,37 +873,20 @@ object ChipDrumSynth {
             ).validated()
             phonkCrash to "8Bit Crash"
         } else {
-            val bell = ChipDrumPatch(
-                voice = DrumVoice.COWBELL,
-                baseHz = random.nextDouble(520.0, 610.0).toFloat(),
-                decayMs = random.nextDouble(115.0, 210.0).toFloat(),
-                waveform = ChipWaveform.SID_RING_MOD,
-                ringModRatio = 1.4815f,
-                pitchSweepSemi = if (targetGenre in setOf(ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.HYPER_CHIP, ChipDrumGenre.DANCEHALL_90S)) 4f else 0f,
-                pitchDecayMs = 16f,
+            val crash = ChipDrumPatch(
+                voice = DrumVoice.CYMBAL,
+                baseHz = 620f,
+                decayMs = 340f,
+                waveform = ChipWaveform.LFSR_15BIT,
+                lfsrRateHz = 28000f,
                 tickRateHz = tickRate,
                 bitDepth = 4,
-                toneHz = 11500f,
-                resonance = if (useSidResonance) 2.2f else 1.1f,
-                drive = if (targetGenre == ChipDrumGenre.HYPER_CHIP) 0.34f else 0.22f,
+                toneHz = 15500f,
+                drive = 0.14f,
                 driveCharacter = driveChar,
-                nonLinearDac = useNonlinearDac,
-                sidNonlinearFilter = (targetGenre == ChipDrumGenre.SID_C64),
                 seed = nextSeed()
             ).validated()
-            val bellLabel = when (targetGenre) {
-                ChipDrumGenre.SID_C64 -> "SID Cowbell"
-                ChipDrumGenre.NES_2A03 -> "NES Clank"
-                ChipDrumGenre.GAMEBOY_DMG -> "DMG Bell"
-                ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Cowbell"
-                ChipDrumGenre.ARCADE_ZAP -> "Arcade Bell"
-                ChipDrumGenre.DANCEHALL_90S -> "Yard Cowbell"
-                ChipDrumGenre.HYPER_CHIP -> "Hyper Cowbell"
-                ChipDrumGenre.FOOTWORK_8BIT -> "Juke Bell"
-                ChipDrumGenre.YM2149_ATARI -> "YM Bell"
-                else -> "8Bit Cowbell"
-            }
-            bell to bellLabel
+            crash to "LFSR Crash"
         }
 
         val upperChipPads = listOf(

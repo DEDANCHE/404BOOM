@@ -39,14 +39,18 @@ object MasterColorProcessor {
             MasterColorMode.CLEAN -> return pcm
 
             MasterColorMode.SP303_VINYL -> {
-                // SP-303 Vinyl Sim: 3:1 soft-knee compressor + warm low-shelf + fractional-delay turntable wow
+                // SP-303 Vinyl Sim: 3:1 soft-knee compressor + warm low-shelf + fractional-delay turntable wow + 5 Hz DC block
                 var env = 0.0
                 val attackCoeff = exp(-1.0 / (sampleRate * 0.004))
                 val releaseCoeff = exp(-1.0 / (sampleRate * 0.085))
                 var lowShelf = 0.0
                 val lowAlpha = 1.0 - exp(-2.0 * PI * 140.0 / sampleRate)
+                var dcIn = 0.0
+                var dcOut = 0.0
+                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
 
-                val delayBuf = DoubleArray(WOW_BUF_SIZE)
+                val firstVal = if (pcm.isNotEmpty()) pcm[0] / 32768.0 else 0.0
+                val delayBuf = DoubleArray(WOW_BUF_SIZE) { firstVal }
                 var writeIdx = 0
                 val twoPiOverFs = 2.0 * PI / sampleRate
 
@@ -73,7 +77,10 @@ object MasterColorProcessor {
                     val wowed = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
-                    out[i] = (wowed * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val dc = wowed - dcIn + dcCoeff * dcOut
+                    dcIn = wowed
+                    dcOut = dc
+                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }
 
@@ -85,7 +92,8 @@ object MasterColorProcessor {
                 var dcOut = 0.0
                 val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
 
-                val delayBuf = DoubleArray(WOW_BUF_SIZE)
+                val firstVal = if (pcm.isNotEmpty()) pcm[0] / 32768.0 else 0.0
+                val delayBuf = DoubleArray(WOW_BUF_SIZE) { firstVal }
                 var writeIdx = 0
                 val twoPiOverFs = 2.0 * PI / sampleRate
 
@@ -109,12 +117,15 @@ object MasterColorProcessor {
             }
 
             MasterColorMode.SP1200_26KHZ -> {
-                // E-mu SP-1200: 26.04 kHz sample-and-hold aliasing + 12-bit DAC quantization + warm filter
+                // E-mu SP-1200: 26.04 kHz sample-and-hold aliasing + 12-bit DAC quantization + SSM2044-style 4-pole filter + DC block
                 val holdPeriod = sampleRate / 26040.0
                 var holdTimer = 0.0
                 var heldSample = 0.0
-                var lp = 0.0
-                val lpAlpha = 1.0 - exp(-2.0 * PI * 11800.0 / sampleRate)
+                val ssmStage1 = ResonantSvf(11200.0, 0.82, sampleRate)
+                val ssmStage2 = ResonantSvf(11200.0, 0.82, sampleRate)
+                var dcIn = 0.0
+                var dcOut = 0.0
+                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
 
                 for (i in pcm.indices) {
                     if (holdTimer <= 0.0) {
@@ -123,18 +134,33 @@ object MasterColorProcessor {
                         holdTimer += holdPeriod
                     }
                     holdTimer -= 1.0
-                    lp += lpAlpha * (heldSample - lp)
+                    val lp = ssmStage2.process(ssmStage1.process(heldSample))
                     val sat = SynthAudioCommon.softLimit(lp)
-                    out[i] = (sat * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val dc = sat - dcIn + dcCoeff * dcOut
+                    dcIn = sat
+                    dcOut = dc
+                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }
 
             MasterColorMode.GLUE_LIMITER -> {
-                val drive = 1.45
-                val norm = tanh(drive)
+                // Bus Glue Limiter: 1 ms attack / 60 ms release peak envelope follower + soft ceiling
+                var peakEnv = 0.0
+                val att = exp(-1.0 / (sampleRate * 0.001))
+                val rel = exp(-1.0 / (sampleRate * 0.060))
+                val makeup = 1.25
                 for (i in pcm.indices) {
-                    val x = (pcm[i] / 32768.0) * drive
-                    val limited = tanh(x) / norm
+                    val x = (pcm[i] / 32768.0) * makeup
+                    val absX = abs(x)
+                    peakEnv = if (absX > peakEnv) {
+                        att * peakEnv + (1.0 - att) * absX
+                    } else {
+                        rel * peakEnv + (1.0 - rel) * absX
+                    }
+                    val compGain = if (peakEnv > 0.72) {
+                        (0.72 + (peakEnv - 0.72) * 0.22) / peakEnv
+                    } else 1.0
+                    val limited = SynthAudioCommon.softLimit(x * compGain)
                     out[i] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }

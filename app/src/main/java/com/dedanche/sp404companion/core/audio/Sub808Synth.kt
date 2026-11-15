@@ -74,6 +74,8 @@ object Sub808Synth {
         return 440.0 * 2.0.pow((note - 69.0 + tuneCents / 100.0) / 12.0)
     }
 
+    fun midiToHz(note: Int): Double = noteToHz(note)
+
     fun resolveGenre(
         genre: Sub808Genre = Sub808Genre.ANY,
         random: Random = Random.Default
@@ -750,7 +752,7 @@ object Sub808Synth {
         val subInfrasonicGuard = ((targetHz - 28.0) / 18.0).coerceIn(0.0, 1.0)
         val subOscLevel = patch.subOsc.bounded(0f, 0f, 1f).toDouble()
         var subGuard = subInfrasonicGuard
-        val subGuardAlpha = 1.0 - exp(-1.0 / (SAMPLE_RATE * 4.0 * .005))
+        val subGuardAlpha = 1.0 - exp(-1.0 / (SAMPLE_RATE * .005))
         val subShape = patch.subHarmonicShape.bounded(0f, 0f, 1f).toDouble()
         val secondHarmLevel = patch.secondHarmonic.bounded(0.15f, 0f, 1f).toDouble()
         val thirdHarmLevel = patch.thirdHarmonic.bounded(0f, 0f, 1f).toDouble()
@@ -823,7 +825,7 @@ object Sub808Synth {
         var decayEndLevel = 1.0
         var inRelease = false
 
-        val glideTau = (glideSec * 0.35).coerceAtLeast(1e-5)
+        val glideTau = (glideSec / 6.908).coerceAtLeast(1e-5)
         val glideStep = exp(-dt / glideTau)
         var glideExpEnv = 1.0
 
@@ -841,7 +843,7 @@ object Sub808Synth {
         var clickExpEnv = 1.0
 
         val unisonBlend = if (detuneCents > 0.0) 0.48 else 0.0
-        val organExtra = if (organDrawbars) 0.65 else 0.0
+        val organExtra = if (organDrawbars) 1.06 else 0.0
         val normFactor = 1.0 / (1.0 + unisonBlend * 0.65 + subOscLevel * 0.7 + secondHarmLevel * 0.7 + thirdHarmLevel * 0.7 + organExtra)
         val hasLfo = lfoRate > 0.0 && lfoDepth > 0.0
         val hasClick = patch.clickType != Sub808Click.NONE && clickLevel > 0.0
@@ -878,9 +880,13 @@ object Sub808Synth {
             val baseHz = if (isGliding) {
                 when (patch.glideCurve) {
                     GlideCurve.EXPONENTIAL -> {
-                        val hz = exp(logTargetHz + (logFromHz - logTargetHz) * glideExpEnv)
-                        glideExpEnv *= glideStep
-                        hz
+                        if (t >= glideSec) {
+                            targetHz
+                        } else {
+                            val hz = exp(logTargetHz + (logFromHz - logTargetHz) * glideExpEnv)
+                            glideExpEnv *= glideStep
+                            hz
+                        }
                     }
                     GlideCurve.LINEAR -> {
                         val x = (t / glideSec).coerceIn(0.0, 1.0)
@@ -972,7 +978,8 @@ object Sub808Synth {
                 } else {
                     val m = (waveShape - 0.5) * 2.0
                     val sawWave = (1.0 - 2.0 * pNorm) + SynthAudioCommon.polyBlep(pNorm, inc)
-                    triWave * (1.0 - m) + sawWave * m
+                    val sawGainComp = 1.0 + (PI / 2.0 - 1.0) * m
+                    triWave * (1.0 - m) + sawWave * m * sawGainComp
                 }
             } else {
                 sin(phase)

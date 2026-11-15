@@ -80,7 +80,7 @@ object KitShareCodec {
         val parts = clean.split("|")
         if (parts.size < 7 || parts[0] != PREFIX) return null
         val engineTag = parts[1].uppercase(Locale.ROOT)
-        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "WST", "CRD", "HYB")) return null
+        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "CRD", "PER", "BRK", "SFX", "BNT", "DRM", "BRS", "BCH", "PLK", "STB", "AFR", "ASI", "HYB")) return null
         val genreName = parts[2].trim()
         val rootNote = parseKeyName(parts[3].trim()) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4].trim()) }.getOrElse { MusicalScale.NATURAL_MINOR }

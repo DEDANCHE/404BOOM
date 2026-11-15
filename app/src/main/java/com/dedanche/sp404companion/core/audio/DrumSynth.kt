@@ -150,11 +150,11 @@ object DrumSynth {
 
         val isHat = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT
         val isCymbal = patch.voice == DrumVoice.CYMBAL
-        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) || isHat || isCymbal) 4 else 2
+        val isCowbell = patch.voice == DrumVoice.COWBELL
+        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) || isHat || isCymbal || isCowbell) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decay)
         val dt = 1.0 / renderRate
-        val alpha = 1.0 - exp(-2 * PI * cutoff / renderRate)
         val hpCutoff = when {
             isHat -> (patch.toneHz * 0.65f).bounded(7500f, 5500f, 12000f).toDouble()
             isCymbal -> (patch.toneHz * 0.45f).bounded(6000f, 4000f, 10000f).toDouble()
@@ -374,7 +374,23 @@ object DrumSynth {
                 val semiDrop = sweep * (26.0 * pitchDecayEnv + 14.0 * kickFastPitchEnv)
                 (pitch * exp(ln(2.0) * (semiDrop / 12.0))).coerceAtMost(1800.0)
             } else {
-                pitch * (1.0 + sweepDepth)
+                // Exponential semitone sweep for acoustic membrane/percussion drop
+                val semiDrop = sweep * when (patch.voice) {
+                    DrumVoice.TOM -> 18.0 * pitchDecayEnv
+                    DrumVoice.SNARE -> 12.0 * pitchDecayEnv
+                    DrumVoice.CLAP -> 10.0 * pitchDecayEnv
+                    DrumVoice.COWBELL -> 6.0 * pitchDecayEnv
+                    DrumVoice.RIMSHOT -> 8.0 * pitchDecayEnv
+                    DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 4.0 * pitchDecayEnv
+                    DrumVoice.SHAKER -> 10.0 * pitchDecayEnv
+                    DrumVoice.PERC -> when (patch.percMode) {
+                        PercMode.WOODBLOCK -> 7.0 * pitchDecayEnv
+                        PercMode.CONGA -> 14.0 * pitchDecayEnv
+                        PercMode.AGOGO -> 6.0 * pitchDecayEnv
+                    }
+                    else -> sweepDepth * 12.0
+                }
+                (pitch * exp(ln(2.0) * (semiDrop / 12.0))).coerceAtMost(16000.0)
             }
             if (i % oversample == 0) {
                 if (filterEnvSemi != 0.0) {
@@ -424,7 +440,8 @@ object DrumSynth {
                     val bodyHarm = 0.08 * sin(2.0 * phase) * kickBodyHarmEnv
                     val sweptBody = (sin(phase) + bodyHarm) * 0.95
                     val bodyOut = if (twinTResonator != null) {
-                        val trigger = (if (t < 0.002) sin(PI * t / 0.002) * 1.4 else 0.0) + highNoise * 0.03
+                        val noiseExciter = if (t < 0.006) (1.0 - t / 0.006) * highNoise * 0.03 else 0.0
+                        val trigger = (if (t < 0.002) sin(PI * t / 0.002) * 1.4 else 0.0) + noiseExciter
                         val bridgeBody = twinTResonator.processBandPass(trigger) * bridgeGainComp
                         sweptBody * (1.0 - bridgeMix * 0.35) + bridgeBody * (bridgeMix * 0.75)
                     } else sweptBody
@@ -444,8 +461,9 @@ object DrumSynth {
                     val modalShell = 0.72 * sin(phase) + 0.36 * sin(snarePhase) * snareHarm1Env +
                         0.16 * sin(snarePhase2) * snareHarm2Env
                     val bridgeShell = if (twinTResonator != null) {
-                        val trigger = if (t < 0.0018) sin(PI * t / 0.0018) * 1.35 else 0.0
-                        val twin = twinTResonator.processBandPass(trigger + white * 0.04) * bridgeGainComp
+                        val noiseExciter = if (t < 0.006) (1.0 - t / 0.006) * white * 0.04 else 0.0
+                        val trigger = (if (t < 0.0018) sin(PI * t / 0.0018) * 1.35 else 0.0) + noiseExciter
+                        val twin = twinTResonator.processBandPass(trigger) * bridgeGainComp
                         modalShell * (1.0 - bridgeMix * 0.35) + twin * (bridgeMix * 0.70)
                     } else modalShell
                     bridgeShell + stickSnap
@@ -629,17 +647,8 @@ object DrumSynth {
                 else -> tonal * (1 - noiseMix) * envelope + noiseSource * noiseMix * noiseEnvelope
             }
 
-            // Pre-drive fast/slow RMS transient punch detector
-            val sigSq = signal * signal
-            fastDetEnv += fastDetAlpha * (sigSq - fastDetEnv)
-            slowDetEnv += slowDetAlpha * (sigSq - slowDetEnv)
-            val preDriveSignal = if (transientAmt > 0.0) {
-                val transientDelta = (sqrt(fastDetEnv.coerceAtLeast(0.0)) - sqrt(slowDetEnv.coerceAtLeast(0.0))).coerceAtLeast(0.0)
-                signal * (1.0 + transientDelta * transientAmt * 1.45)
-            } else signal
-
-            // Filter stage: Resonant SVF if resonance is shaped, else standard 1-pole
-            val filterOutput = resonantSvf.process(preDriveSignal)
+            // Filter stage: Resonant SVF
+            val filterOutput = resonantSvf.process(signal)
 
             val frame = i / oversample
             val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
@@ -681,8 +690,12 @@ object DrumSynth {
             percAgogo2Env *= percAgogo2Step
             woodThudEnv *= woodThudStep
         }
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
+        val microFade = minOf(32, pcm.size / 4)
+        for (f in 0 until microFade) {
+            val w = 0.5 * (1.0 - cos(PI * f / microFade))
+            pcm[f] = (pcm[f] * w).roundToInt().toShort()
+            pcm[pcm.lastIndex - f] = (pcm[pcm.lastIndex - f] * w).roundToInt().toShort()
+        }
         return SynthAudioCommon.trimRenderedTail(pcm)
     }
 

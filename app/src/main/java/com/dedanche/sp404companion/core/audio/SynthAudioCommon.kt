@@ -122,11 +122,12 @@ enum class MusicalScale(val label: String, val intervals: IntArray) {
      * ([Root, 3rd/Color, 5th, Octave] shifted by [baseOctaveShift] semitones).
      */
     fun stabNotes(rootNote: Int, baseOctaveShift: Int = 12): IntArray {
+        val effectiveShift = if (rootNote + baseOctaveShift + 12 > 84) baseOctaveShift - 12 else baseOctaveShift
         val colorTarget = if (this == MAJOR) 4 else 3
-        val n0 = quantizeSemitoneOffset(rootNote, baseOctaveShift)
-        val n1 = quantizeSemitoneOffset(rootNote, baseOctaveShift + colorTarget)
-        val n2 = quantizeSemitoneOffset(rootNote, baseOctaveShift + 7)
-        val n3 = quantizeSemitoneOffset(rootNote, baseOctaveShift + 12)
+        val n0 = quantizeSemitoneOffset(rootNote, effectiveShift)
+        val n1 = quantizeSemitoneOffset(rootNote, effectiveShift + colorTarget)
+        val n2 = quantizeSemitoneOffset(rootNote, effectiveShift + 7)
+        val n3 = quantizeSemitoneOffset(rootNote, effectiveShift + 12)
         return intArrayOf(n0, n1, n2, n3)
     }
 
@@ -258,8 +259,8 @@ class ResonantSvf(
     private val sampleRate: Int = 96000,
     private val sidNonlinear: Boolean = false
 ) {
-    private val safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 8.0) else 1.0
-    private val k = 1.0 / safeQ
+    private var safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 8.0) else 1.0
+    private var k = 1.0 / safeQ
     private var g = 0.0
     private var a1 = 0.0
     private var a2 = 0.0
@@ -279,8 +280,16 @@ class ResonantSvf(
         a3 = g * a2
     }
 
+    fun setResonance(resonanceQ: Double) {
+        safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 30.0) else 1.0
+        k = 1.0 / safeQ
+        a1 = 1.0 / (1.0 + g * (g + k))
+        a2 = g * a1
+        a3 = g * a2
+    }
+
     private fun shapeSidNode(x: Double): Double =
-        if (sidNonlinear) tanh(x * 0.72 + 0.06 * x * x) / 0.72 else x
+        if (sidNonlinear) tanh(x * (if (x >= 0.0) 0.78 else 0.66)) / 0.72 else x
 
     fun process(v0: Double): Double {
         val input = if (v0.isFinite()) v0 else 0.0
@@ -368,11 +377,11 @@ internal class FixedDriveSaturator(private val drive: Double, private val charac
         if (!sample.isFinite()) return 0.0
         if (drive <= 0 || !drive.isFinite()) return sample
         val value = when (character) {
-            DriveCharacter.CLEAN -> (sample * gain).coerceIn(-1.0, 1.0)
+            DriveCharacter.CLEAN -> SynthAudioCommon.softLimit(sample * gain)
             DriveCharacter.TAPE_WARMTH -> sample + drive * (tanh(sample * gain) / norm - sample)
             DriveCharacter.TUBE_ASYMMETRIC -> {
                 val x = sample * gain
-                val wet = if (x >= 0) tanh(x) else tanh(x * .6) / .6
+                val wet = if (x >= 0) tanh(x) else tanh(x * 0.72)
                 sample + drive * (wet / (if (gain > 1) norm else 1.0) - sample)
             }
             DriveCharacter.WAVEFOLD -> sample * (1.0 - drive * .7) + sin(sample * gain * (PI * .5)) * (drive * .7)
@@ -410,7 +419,8 @@ class PostChainProcessor(
 
     private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
         val qs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
-        Array(4) { BiquadFilter(18500.0, renderRate, q = qs[it]) }
+        val aaCutoff = (sampleRate * 0.43).coerceIn(16000.0, 20500.0)
+        Array(4) { BiquadFilter(aaCutoff, renderRate, q = qs[it]) }
     } else null
     private val firStage1 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
     private val firStage2 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR && oversample == 4) HalfBandFir() else null
@@ -500,6 +510,9 @@ class FastAudioRng(seed: Long) {
     /** Returns uniform Double in [-1.0, 1.0). */
     fun nextSignedDouble(): Double = nextUnitDouble() * 2.0 - 1.0
 
+    /** Alias for nextSignedDouble() used by physical/synth engines. */
+    fun nextSigned(): Double = nextSignedDouble()
+
     fun nextDouble(min: Double, max: Double): Double = min + (max - min) * nextUnitDouble()
 
     fun nextBoolean(): Boolean = (nextLong() and 1L) != 0L
@@ -535,6 +548,7 @@ object SynthAudioCommon {
 
     /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0). */
     fun fastSinNorm(phaseNorm: Double): Double {
+        if (!phaseNorm.isFinite()) return 0.0
         val wrapped = phaseNorm - floor(phaseNorm)
         val pos = wrapped * SIN_LUT_SIZE
         val i0 = pos.toInt() and SIN_LUT_MASK
@@ -587,7 +601,7 @@ object SynthAudioCommon {
         val sat = when (character) {
             DriveCharacter.CLEAN -> {
                 val gain = 1.0 + drive * 2.0
-                (sample * gain).coerceIn(-1.0, 1.0)
+                softLimit(sample * gain)
             }
             DriveCharacter.TAPE_WARMTH -> {
                 val gain = 1.0 + drive * 5.0
@@ -595,10 +609,10 @@ object SynthAudioCommon {
                 sample + drive * (wet - sample)
             }
             DriveCharacter.TUBE_ASYMMETRIC -> {
-                // Asymmetric soft-clipping curve producing 2nd and 4th order even harmonics
+                // Asymmetric soft-clipping curve producing 2nd and 4th order even harmonics without DC blowup
                 val gain = 1.0 + drive * 5.0
                 val x = sample * gain
-                val wet = if (x >= 0.0) tanh(x) else (tanh(x * 0.6) / 0.6)
+                val wet = if (x >= 0.0) tanh(x) else tanh(x * 0.72)
                 val norm = if (gain > 1.0) tanh(gain) else 1.0
                 val saturated = wet / norm
                 sample + drive * (saturated - sample)

@@ -15,17 +15,50 @@ import com.dedanche.sp404companion.core.audio.articulation
 import com.dedanche.sp404companion.core.audio.articulations
 import com.dedanche.sp404companion.core.audio.voice
 import com.dedanche.sp404companion.core.audio.AudioDecoder
+import com.dedanche.sp404companion.core.audio.BentCircuitMode
 import com.dedanche.sp404companion.core.audio.BiquadFilter
+import com.dedanche.sp404companion.core.audio.BowArticulation
+import com.dedanche.sp404companion.core.audio.BowedStringGenre
+import com.dedanche.sp404companion.core.audio.BowedStringPatch
+import com.dedanche.sp404companion.core.audio.BowedStringSynth
+import com.dedanche.sp404companion.core.audio.BrassHornGenre
+import com.dedanche.sp404companion.core.audio.BrassHornPatch
+import com.dedanche.sp404companion.core.audio.BrassHornSynth
+import com.dedanche.sp404companion.core.audio.BreakbeatBusMode
+import com.dedanche.sp404companion.core.audio.BreakbeatGenre
+import com.dedanche.sp404companion.core.audio.BreakbeatKitSynth
+import com.dedanche.sp404companion.core.audio.BreakbeatPatch
+import com.dedanche.sp404companion.core.audio.BreakbeatRoomTone
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.ChordQuality
 import com.dedanche.sp404companion.core.audio.ChordStabGenre
 import com.dedanche.sp404companion.core.audio.ChordStabSynth
+import com.dedanche.sp404companion.core.audio.CircuitBentGenre
+import com.dedanche.sp404companion.core.audio.CircuitBentPatch
+import com.dedanche.sp404companion.core.audio.CircuitBentSynth
+import com.dedanche.sp404companion.core.audio.AfricanPercGenre
+import com.dedanche.sp404companion.core.audio.AfricanPercPatch
+import com.dedanche.sp404companion.core.audio.AfricanPercSynth
+import com.dedanche.sp404companion.core.audio.AsianPercGenre
+import com.dedanche.sp404companion.core.audio.AsianPercPatch
+import com.dedanche.sp404companion.core.audio.AsianPercSynth
+import com.dedanche.sp404companion.core.audio.ClubStabGenre
+import com.dedanche.sp404companion.core.audio.ClubStabPatch
+import com.dedanche.sp404companion.core.audio.ClubStabSynth
 import com.dedanche.sp404companion.core.audio.DriveCharacter
 import com.dedanche.sp404companion.core.audio.DrumSynth
+import com.dedanche.sp404companion.core.audio.DubSirenGenre
+import com.dedanche.sp404companion.core.audio.DubSirenPatch
+import com.dedanche.sp404companion.core.audio.DubSirenSynth
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumSynth
+import com.dedanche.sp404companion.core.audio.HandPercArticulation
+import com.dedanche.sp404companion.core.audio.HandPercBody
+import com.dedanche.sp404companion.core.audio.HandPercGenre
+import com.dedanche.sp404companion.core.audio.HandPercPatch
+import com.dedanche.sp404companion.core.audio.HandPercSynth
 import com.dedanche.sp404companion.core.audio.HybridKitGenre
 import com.dedanche.sp404companion.core.audio.HybridKitGenerator
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
@@ -35,6 +68,10 @@ import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MasterColorProcessor
+import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
+import com.dedanche.sp404companion.core.audio.MembraneDrumPatch
+import com.dedanche.sp404companion.core.audio.MembraneDrumSynth
+import com.dedanche.sp404companion.core.audio.MembranePadRole
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumSynth
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -44,15 +81,15 @@ import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
 import com.dedanche.sp404companion.core.audio.PolyStackTimbre
 import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
 import com.dedanche.sp404companion.core.audio.ResonantSvf
+import com.dedanche.sp404companion.core.audio.SuperPluckGenre
+import com.dedanche.sp404companion.core.audio.SuperPluckPatch
+import com.dedanche.sp404companion.core.audio.SuperPluckSynth
+import com.dedanche.sp404companion.core.audio.SirenWaveMode
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.Sub808KitGenerator
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.SynthAudioCommon
 import com.dedanche.sp404companion.core.audio.TailLimitMode
-import com.dedanche.sp404companion.core.audio.LpgMode
-import com.dedanche.sp404companion.core.audio.WavefolderTopology
-import com.dedanche.sp404companion.core.audio.WestCoastDrumSynth
-import com.dedanche.sp404companion.core.audio.WestCoastGenre
 import com.dedanche.sp404companion.core.audio.suggestedBpm
 import com.dedanche.sp404companion.core.audio.validated
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
@@ -229,13 +266,6 @@ fun KitPad.telemetrySummary(): String = when {
         additivePatch.toneHz / 1000f,
         (additivePatch.drive * 100f).roundToInt()
     )
-    westCoastPatch != null -> "%dHZ | FOLD %.1f | %.1fK | DRV %d%%".format(
-        Locale.ROOT,
-        westCoastPatch.carrierHz.roundToInt(),
-        westCoastPatch.foldDrive,
-        westCoastPatch.toneHz / 1000f,
-        (westCoastPatch.drive * 100f).roundToInt()
-    )
     chordPatch != null -> {
         val invTag = if (chordPatch.inversion >= 0) "+${chordPatch.inversion}" else "${chordPatch.inversion}"
         val sprTag = if (chordPatch.articulation == VoiceArticulation.BACKWARD) "REV" else if (chordPatch.spreadVoicing) "SPR" else "CLS"
@@ -250,6 +280,85 @@ fun KitPad.telemetrySummary(): String = when {
             (chordPatch.tapeEchoMix * 100f).roundToInt()
         )
     }
+    percPatch != null -> "%s %s | %dHZ | CAV %d%% | %.1fK".format(
+        Locale.ROOT,
+        percPatch.body.shortLabel.take(5),
+        percPatch.articulation.shortLabel.take(4),
+        percPatch.carrierHz.roundToInt(),
+        (percPatch.cavityMix * 100f).roundToInt(),
+        percPatch.toneHz / 1000f
+    )
+    breakbeatPatch != null -> "%s | %s | RM %d%% | CR %d%%".format(
+        Locale.ROOT,
+        breakbeatPatch.roomTone.shortLabel.take(5),
+        breakbeatPatch.busMode.shortLabel.take(5),
+        (breakbeatPatch.roomMix * 100f).roundToInt(),
+        (breakbeatPatch.busCrush * 100f).roundToInt()
+    )
+    sfxPatch != null -> "%s | %dHZ | SP %d%% | EC %d%%".format(
+        Locale.ROOT,
+        sfxPatch.mode.shortLabel.take(5),
+        sfxPatch.carrierHz.roundToInt(),
+        (sfxPatch.springMix * 100f).roundToInt(),
+        (sfxPatch.tapeEchoMix * 100f).roundToInt()
+    )
+    bentPatch != null -> "%s | %dHZ | STV %d%% | BND %d%%".format(
+        Locale.ROOT,
+        bentPatch.mode.shortLabel.take(5),
+        bentPatch.carrierHz.roundToInt(),
+        (bentPatch.clockStarve * 100f).roundToInt(),
+        (bentPatch.bendIntensity * 100f).roundToInt()
+    )
+    membranePatch != null -> "%s | %dHZ | BLM %d%% | SHL %d%%".format(
+        Locale.ROOT,
+        membranePatch.role.name.take(5),
+        membranePatch.fundamentalHz.roundToInt(),
+        (membranePatch.tensionBloom * 100f).roundToInt(),
+        (membranePatch.shellResonance * 100f).roundToInt()
+    )
+    brassPatch != null -> "%s | LIP %d%% | FLT %.1fK | DTN %dC".format(
+        Locale.ROOT,
+        Sub808Synth.noteName(brassPatch.rootMidi),
+        (brassPatch.lipBuzz * 100f).roundToInt(),
+        brassPatch.flareCutoffHz / 1000f,
+        brassPatch.sectionDetuneCents.roundToInt()
+    )
+    bowedPatch != null -> "%s %s | PRS %d%% | RSN %d%%".format(
+        Locale.ROOT,
+        Sub808Synth.noteName(bowedPatch.rootMidi),
+        bowedPatch.articulation.name.take(4),
+        (bowedPatch.bowPressure * 100f).roundToInt(),
+        (bowedPatch.rosinGrit * 100f).roundToInt()
+    )
+    pluckPatch != null -> "%s | %dV | FLT %.1fK | ECH %d%%".format(
+        Locale.ROOT,
+        Sub808Synth.noteName(pluckPatch.rootMidi),
+        pluckPatch.unisonVoices,
+        pluckPatch.filterStartHz / 1000f,
+        (pluckPatch.echoMix * 100f).roundToInt()
+    )
+    clubStabPatch != null -> "%s%s | %.1fK | ORG %d%% | SLP %d%%".format(
+        Locale.ROOT,
+        Sub808Synth.noteName(clubStabPatch.rootMidi),
+        clubStabPatch.quality.shortLabel,
+        clubStabPatch.cutoffHz / 1000f,
+        (clubStabPatch.organMix * 100f).roundToInt(),
+        (clubStabPatch.slapEchoMix * 100f).roundToInt()
+    )
+    africanPercPatch != null -> "%s | %.0fHZ | BUZ %d%% | %dMS".format(
+        Locale.ROOT,
+        africanPercPatch.voiceType.shortLabel,
+        africanPercPatch.fundamentalHz,
+        (africanPercPatch.buzzAmount * 100f).roundToInt(),
+        africanPercPatch.decayMs.roundToInt()
+    )
+    asianPercPatch != null -> "%s | %.0fHZ | OMB %.1f | %dMS".format(
+        Locale.ROOT,
+        asianPercPatch.voiceType.shortLabel,
+        asianPercPatch.fundamentalHz,
+        asianPercPatch.ombakBeatHz,
+        asianPercPatch.decayMs.roundToInt()
+    )
     else -> "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000) / DrumSynth.SAMPLE_RATE)
 }
 
@@ -317,14 +426,6 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pnc = "%d%%".format(Locale.ROOT, (additivePatch.transientPunch * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, additivePatch.resonance)
     )
-    westCoastPatch != null -> TweakDisplayValues(
-        pit = formatCompactHz(westCoastPatch.carrierHz),
-        dec = formatCompactMs(westCoastPatch.decayMs),
-        ton = formatCompactHz(westCoastPatch.toneHz),
-        drv = "%d%%".format(Locale.ROOT, (westCoastPatch.drive * 100f).roundToInt()),
-        pnc = "%d%%".format(Locale.ROOT, (westCoastPatch.transientPunch * 100f).roundToInt()),
-        res = "%.1f".format(Locale.ROOT, westCoastPatch.lpgResonance)
-    )
     chordPatch != null -> TweakDisplayValues(
         pit = Sub808Synth.noteName(chordPatch.rootMidi),
         dec = formatCompactMs(chordPatch.decayMs),
@@ -332,6 +433,94 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         drv = "%d%%".format(Locale.ROOT, (chordPatch.drive * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (chordPatch.transientPunch * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, chordPatch.resonance)
+    )
+    percPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(percPatch.carrierHz),
+        dec = formatCompactMs(percPatch.decayMs),
+        ton = formatCompactHz(percPatch.toneHz),
+        drv = "%d%%".format(Locale.ROOT, (percPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (percPatch.slapSnap * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, percPatch.resonanceQ)
+    )
+    breakbeatPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(breakbeatPatch.carrierHz),
+        dec = formatCompactMs(breakbeatPatch.decayMs),
+        ton = formatCompactHz(breakbeatPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (breakbeatPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (breakbeatPatch.busCrush * 100f).roundToInt()),
+        res = "R%d%%".format(Locale.ROOT, (breakbeatPatch.roomMix * 100f).roundToInt())
+    )
+    sfxPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(sfxPatch.carrierHz),
+        dec = formatCompactMs(sfxPatch.durationMs),
+        ton = formatCompactHz(sfxPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (sfxPatch.drive * 100f).roundToInt()),
+        pnc = "S%d%%".format(Locale.ROOT, (sfxPatch.springMix * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, sfxPatch.resonanceQ)
+    )
+    bentPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(bentPatch.carrierHz),
+        dec = formatCompactMs(bentPatch.decayMs),
+        ton = formatCompactHz(bentPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (bentPatch.drive * 100f).roundToInt()),
+        pnc = "B%d%%".format(Locale.ROOT, (bentPatch.bendIntensity * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, bentPatch.resonanceQ)
+    )
+    membranePatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(membranePatch.fundamentalHz),
+        dec = formatCompactMs(membranePatch.decayMs),
+        ton = formatCompactHz(membranePatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (membranePatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (membranePatch.malletHardness * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, membranePatch.resonanceQ)
+    )
+    brassPatch != null -> TweakDisplayValues(
+        pit = Sub808Synth.noteName(brassPatch.rootMidi),
+        dec = formatCompactMs(brassPatch.decayMs),
+        ton = formatCompactHz(brassPatch.flareCutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (brassPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (brassPatch.lipBuzz * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, brassPatch.resonanceQ)
+    )
+    bowedPatch != null -> TweakDisplayValues(
+        pit = Sub808Synth.noteName(bowedPatch.rootMidi),
+        dec = formatCompactMs(bowedPatch.decayMs),
+        ton = formatCompactHz(bowedPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (bowedPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (bowedPatch.bowPressure * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, bowedPatch.resonanceQ)
+    )
+    pluckPatch != null -> TweakDisplayValues(
+        pit = Sub808Synth.noteName(pluckPatch.rootMidi),
+        dec = formatCompactMs(pluckPatch.decayMs),
+        ton = formatCompactHz(pluckPatch.filterStartHz),
+        drv = "%d%%".format(Locale.ROOT, (pluckPatch.drive * 100f).roundToInt()),
+        pnc = "%dms".format(Locale.ROOT, pluckPatch.filterDecayMs.roundToInt()),
+        res = "%.1f".format(Locale.ROOT, pluckPatch.resonanceQ)
+    )
+    clubStabPatch != null -> TweakDisplayValues(
+        pit = Sub808Synth.noteName(clubStabPatch.rootMidi),
+        dec = formatCompactMs(clubStabPatch.decayMs),
+        ton = formatCompactHz(clubStabPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (clubStabPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (clubStabPatch.pianoHammer * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, clubStabPatch.resonanceQ)
+    )
+    africanPercPatch != null -> TweakDisplayValues(
+        pit = "%.0fHz".format(Locale.ROOT, africanPercPatch.fundamentalHz),
+        dec = formatCompactMs(africanPercPatch.decayMs),
+        ton = formatCompactHz(africanPercPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (africanPercPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (africanPercPatch.buzzAmount * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, africanPercPatch.resonanceQ)
+    )
+    asianPercPatch != null -> TweakDisplayValues(
+        pit = "%.0fHz".format(Locale.ROOT, asianPercPatch.fundamentalHz),
+        dec = formatCompactMs(asianPercPatch.decayMs),
+        ton = formatCompactHz(asianPercPatch.cutoffHz),
+        drv = "%d%%".format(Locale.ROOT, (asianPercPatch.drive * 100f).roundToInt()),
+        pnc = "%.1f".format(Locale.ROOT, asianPercPatch.ombakBeatHz),
+        res = "%.1f".format(Locale.ROOT, asianPercPatch.resonanceQ)
     )
     else -> TweakDisplayValues(
         pit = "PCM",
@@ -356,7 +545,7 @@ private data class KitHistoryEntry<G>(
 )
 
 data class GeneratorUiState(
-    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 6=WST, 7=CRD, 8=HYB, 9=OPT
+    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 6=CRD, 7=PER, 8=BRK, 9=SFX, 10=BNT, 11=HYB, 12=DRM, 13=BRS, 14=BCH, 15=PLK, 16=STB, 17=AFR, 18=ASI, 19=OPT
     // Tab 0: Virtual Analog Drum Synth State
     val selectedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
     val resolvedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
@@ -399,27 +588,97 @@ data class GeneratorUiState(
     val additivePads: List<PadSlotUi> = emptyList(),
     val canPrevAdditiveKit: Boolean = false,
     val canNextAdditiveKit: Boolean = false,
-    // Tab 6: West-Coast Wavefolder & LPG Engine State
-    val selectedWstGenre: WestCoastGenre = WestCoastGenre.BUCHLA_BONGO,
-    val resolvedWstGenre: WestCoastGenre = WestCoastGenre.BUCHLA_BONGO,
-    val wstSeedHex: String = "0E04",
-    val wstPads: List<PadSlotUi> = emptyList(),
-    val canPrevWstKit: Boolean = false,
-    val canNextWstKit: Boolean = false,
-    // Tab 7: Chord Stab & Tape/Rompler Poly-Stack Engine State
+    // Tab 6: Chord Stab & Tape/Rompler Poly-Stack Engine State
     val selectedChordGenre: ChordStabGenre = ChordStabGenre.DUB_TECHNO,
     val resolvedChordGenre: ChordStabGenre = ChordStabGenre.DUB_TECHNO,
     val chordSeedHex: String = "0C4D",
     val chordPads: List<PadSlotUi> = emptyList(),
     val canPrevChordKit: Boolean = false,
     val canNextChordKit: Boolean = false,
-    // Tab 8: Cross-Engine Hybrid Kit Mode State
+    // Tab 7: Afro-Latin & Hand-Percussion Specialist Engine State
+    val selectedPercGenre: HandPercGenre = HandPercGenre.AFROBEATS_PERC,
+    val resolvedPercGenre: HandPercGenre = HandPercGenre.AFROBEATS_PERC,
+    val percSeedHex: String = "0B3C",
+    val percPads: List<PadSlotUi> = emptyList(),
+    val canPrevPercKit: Boolean = false,
+    val canNextPercKit: Boolean = false,
+    // Tab 8: Breakbeat / Acoustic Room-Kit & Vinyl-Bus Engine State
+    val selectedBreakbeatGenre: BreakbeatGenre = BreakbeatGenre.SOUL_BREAK_70S,
+    val resolvedBreakbeatGenre: BreakbeatGenre = BreakbeatGenre.SOUL_BREAK_70S,
+    val breakbeatSeedHex: String = "1973",
+    val breakbeatPads: List<PadSlotUi> = emptyList(),
+    val canPrevBreakbeatKit: Boolean = false,
+    val canNextBreakbeatKit: Boolean = false,
+    // Tab 9: Dub Siren, Spring-Reverb & Sound-System FX State
+    val selectedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
+    val resolvedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
+    val sfxSeedHex: String = "1979",
+    val sfxPads: List<PadSlotUi> = emptyList(),
+    val canPrevSfxKit: Boolean = false,
+    val canNextSfxKit: Boolean = false,
+    // Tab 10: Circuit-Bent Toy & Clock-Starved Glitch State
+    val selectedBentGenre: CircuitBentGenre = CircuitBentGenre.SPEAK_BENT,
+    val resolvedBentGenre: CircuitBentGenre = CircuitBentGenre.SPEAK_BENT,
+    val bentSeedHex: String = "8008",
+    val bentPads: List<PadSlotUi> = emptyList(),
+    val canPrevBentKit: Boolean = false,
+    val canNextBentKit: Boolean = false,
+    // Tab 11: Cross-Engine Hybrid Kit Mode State
     val selectedHybridGenre: HybridKitGenre = HybridKitGenre.TRAP_DRILL_HYBRID,
     val resolvedHybridGenre: HybridKitGenre = HybridKitGenre.TRAP_DRILL_HYBRID,
     val hybridSeedHex: String = "0704",
     val hybridPads: List<PadSlotUi> = emptyList(),
     val canPrevHybridKit: Boolean = false,
     val canNextHybridKit: Boolean = false,
+    // Tab 12: 2D Bessel Membrane & Taiko/Frame-Drum Engine State
+    val selectedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
+    val resolvedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
+    val membraneSeedHex: String = "0D12",
+    val membranePads: List<PadSlotUi> = emptyList(),
+    val canPrevMembraneKit: Boolean = false,
+    val canNextMembraneKit: Boolean = false,
+    // Tab 13: Brass / Lip-Reed & Horn Section Engine State
+    val selectedBrassGenre: BrassHornGenre = BrassHornGenre.ORCH_STAB,
+    val resolvedBrassGenre: BrassHornGenre = BrassHornGenre.ORCH_STAB,
+    val brassSeedHex: String = "0B13",
+    val brassPads: List<PadSlotUi> = emptyList(),
+    val canPrevBrassKit: Boolean = false,
+    val canNextBrassKit: Boolean = false,
+    // Tab 14: Bowed String & Stick-Slip Friction Engine State
+    val selectedBowedGenre: BowedStringGenre = BowedStringGenre.CINEMATIC_ARCO,
+    val resolvedBowedGenre: BowedStringGenre = BowedStringGenre.CINEMATIC_ARCO,
+    val bowedSeedHex: String = "0B14",
+    val bowedPads: List<PadSlotUi> = emptyList(),
+    val canPrevBowedKit: Boolean = false,
+    val canNextBowedKit: Boolean = false,
+    // Tab 15: Super-Pluck & Snappy Filter-Pluck Engine State
+    val selectedPluckGenre: SuperPluckGenre = SuperPluckGenre.PROG_HOUSE_PLK,
+    val resolvedPluckGenre: SuperPluckGenre = SuperPluckGenre.PROG_HOUSE_PLK,
+    val pluckSeedHex: String = "0P15",
+    val pluckPads: List<PadSlotUi> = emptyList(),
+    val canPrevPluckKit: Boolean = false,
+    val canNextPluckKit: Boolean = false,
+    // Tab 16: 90s Club / UKG / House Stab Engine State
+    val selectedClubStabGenre: ClubStabGenre = ClubStabGenre.HOUSE_90S_M1,
+    val resolvedClubStabGenre: ClubStabGenre = ClubStabGenre.HOUSE_90S_M1,
+    val clubStabSeedHex: String = "0C16",
+    val clubStabPads: List<PadSlotUi> = emptyList(),
+    val canPrevClubStabKit: Boolean = false,
+    val canNextClubStabKit: Boolean = false,
+    // Tab 17: African Percussion & Poly-Rhythmic Ensemble State
+    val selectedAfricanPercGenre: AfricanPercGenre = AfricanPercGenre.WEST_AFRICAN_MANDE,
+    val resolvedAfricanPercGenre: AfricanPercGenre = AfricanPercGenre.WEST_AFRICAN_MANDE,
+    val africanPercSeedHex: String = "0A17",
+    val africanPercPads: List<PadSlotUi> = emptyList(),
+    val canPrevAfricanPercKit: Boolean = false,
+    val canNextAfricanPercKit: Boolean = false,
+    // Tab 18: Asian Percussion, Gamelan & Taiko Ensemble State
+    val selectedAsianPercGenre: AsianPercGenre = AsianPercGenre.TAIKO_MATSURI,
+    val resolvedAsianPercGenre: AsianPercGenre = AsianPercGenre.TAIKO_MATSURI,
+    val asianPercSeedHex: String = "0A18",
+    val asianPercPads: List<PadSlotUi> = emptyList(),
+    val canPrevAsianPercKit: Boolean = false,
+    val canNextAsianPercKit: Boolean = false,
     // 16-Step ASCII Groove Auditioner & Pattern Grid State
     val isGroovePlaying: Boolean = false,
     val currentGrooveStep: Int = -1,
@@ -464,9 +723,19 @@ data class GeneratorUiState(
     val isModalTab: Boolean get() = activeTab == 3
     val isChipTab: Boolean get() = activeTab == 4
     val isAdditiveTab: Boolean get() = activeTab == 5
-    val isWstTab: Boolean get() = activeTab == 6
-    val isChordTab: Boolean get() = activeTab == 7
-    val isHybridTab: Boolean get() = activeTab == 8
+    val isChordTab: Boolean get() = activeTab == 6
+    val isPercTab: Boolean get() = activeTab == 7
+    val isBreakbeatTab: Boolean get() = activeTab == 8
+    val isSfxTab: Boolean get() = activeTab == 9
+    val isBentTab: Boolean get() = activeTab == 10
+    val isHybridTab: Boolean get() = activeTab == 11
+    val isMembraneTab: Boolean get() = activeTab == 12
+    val isBrassTab: Boolean get() = activeTab == 13
+    val isBowedTab: Boolean get() = activeTab == 14
+    val isPluckTab: Boolean get() = activeTab == 15
+    val isClubStabTab: Boolean get() = activeTab == 16
+    val isAfricanPercTab: Boolean get() = activeTab == 17
+    val isAsianPercTab: Boolean get() = activeTab == 18
 
     val activeBpm: Int
         get() = grooveBpmOverride ?: when (activeTab) {
@@ -475,9 +744,19 @@ data class GeneratorUiState(
             3 -> resolvedModalGenre.suggestedBpm()
             4 -> resolvedChipGenre.suggestedBpm()
             5 -> resolvedAdditiveGenre.suggestedBpm()
-            6 -> resolvedWstGenre.suggestedBpm()
-            7 -> resolvedChordGenre.suggestedBpm()
-            8 -> resolvedHybridGenre.suggestedBpm()
+            6 -> resolvedChordGenre.suggestedBpm()
+            7 -> resolvedPercGenre.suggestedBpm()
+            8 -> resolvedBreakbeatGenre.suggestedBpm()
+            9 -> resolvedSfxGenre.suggestedBpm()
+            10 -> resolvedBentGenre.suggestedBpm()
+            11 -> resolvedHybridGenre.suggestedBpm()
+            12 -> resolvedMembraneGenre.suggestedBpm()
+            13 -> resolvedBrassGenre.suggestedBpm()
+            14 -> resolvedBowedGenre.suggestedBpm()
+            15 -> resolvedPluckGenre.suggestedBpm()
+            16 -> resolvedClubStabGenre.suggestedBpm()
+            17 -> resolvedAfricanPercGenre.suggestedBpm()
+            18 -> resolvedAsianPercGenre.suggestedBpm()
             else -> resolvedDrumGenre.suggestedBpm()
         }
 
@@ -488,9 +767,19 @@ data class GeneratorUiState(
             3 -> modalPads
             4 -> chipPads
             5 -> additivePads
-            6 -> wstPads
-            7 -> chordPads
-            8 -> hybridPads
+            6 -> chordPads
+            7 -> percPads
+            8 -> breakbeatPads
+            9 -> sfxPads
+            10 -> bentPads
+            11 -> hybridPads
+            12 -> membranePads
+            13 -> brassPads
+            14 -> bowedPads
+            15 -> pluckPads
+            16 -> clubStabPads
+            17 -> africanPercPads
+            18 -> asianPercPads
             else -> drumPads
         }
     val canPrevActive: Boolean
@@ -500,9 +789,19 @@ data class GeneratorUiState(
             3 -> canPrevModalKit
             4 -> canPrevChipKit
             5 -> canPrevAdditiveKit
-            6 -> canPrevWstKit
-            7 -> canPrevChordKit
-            8 -> canPrevHybridKit
+            6 -> canPrevChordKit
+            7 -> canPrevPercKit
+            8 -> canPrevBreakbeatKit
+            9 -> canPrevSfxKit
+            10 -> canPrevBentKit
+            11 -> canPrevHybridKit
+            12 -> canPrevMembraneKit
+            13 -> canPrevBrassKit
+            14 -> canPrevBowedKit
+            15 -> canPrevPluckKit
+            16 -> canPrevClubStabKit
+            17 -> canPrevAfricanPercKit
+            18 -> canPrevAsianPercKit
             else -> canPrevDrumKit
         }
     val canNextActive: Boolean
@@ -512,9 +811,19 @@ data class GeneratorUiState(
             3 -> canNextModalKit
             4 -> canNextChipKit
             5 -> canNextAdditiveKit
-            6 -> canNextWstKit
-            7 -> canNextChordKit
-            8 -> canNextHybridKit
+            6 -> canNextChordKit
+            7 -> canNextPercKit
+            8 -> canNextBreakbeatKit
+            9 -> canNextSfxKit
+            10 -> canNextBentKit
+            11 -> canNextHybridKit
+            12 -> canNextMembraneKit
+            13 -> canNextBrassKit
+            14 -> canNextBowedKit
+            15 -> canNextPluckKit
+            16 -> canNextClubStabKit
+            17 -> canNextAfricanPercKit
+            18 -> canNextAsianPercKit
             else -> canNextDrumKit
         }
 }
@@ -585,9 +894,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var modalRollJob: Job? = null
     private var chipRollJob: Job? = null
     private var additiveRollJob: Job? = null
-    private var wstRollJob: Job? = null
     private var chordRollJob: Job? = null
+    private var percRollJob: Job? = null
+    private var breakbeatRollJob: Job? = null
+    private var sfxRollJob: Job? = null
+    private var bentRollJob: Job? = null
     private var hybridRollJob: Job? = null
+    private var membraneRollJob: Job? = null
+    private var brassRollJob: Job? = null
+    private var bowedRollJob: Job? = null
+    private var pluckRollJob: Job? = null
+    private var clubStabRollJob: Job? = null
+    private var africanPercRollJob: Job? = null
+    private var asianPercRollJob: Job? = null
     private var grooveJob: Job? = null
     private var tweakJob: Job? = null
     private var persistJob: Job? = null
@@ -600,9 +919,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private val modalHistory = EngineHistory<ModalDrumGenre>(MAX_HISTORY)
     private val chipHistory = EngineHistory<ChipDrumGenre>(MAX_HISTORY)
     private val additiveHistory = EngineHistory<AdditiveDrumGenre>(MAX_HISTORY)
-    private val wstHistory = EngineHistory<WestCoastGenre>(MAX_HISTORY)
     private val chordHistory = EngineHistory<ChordStabGenre>(MAX_HISTORY)
+    private val percHistory = EngineHistory<HandPercGenre>(MAX_HISTORY)
+    private val breakbeatHistory = EngineHistory<BreakbeatGenre>(MAX_HISTORY)
+    private val sfxHistory = EngineHistory<DubSirenGenre>(MAX_HISTORY)
+    private val bentHistory = EngineHistory<CircuitBentGenre>(MAX_HISTORY)
     private val hybridHistory = EngineHistory<HybridKitGenre>(MAX_HISTORY)
+    private val membraneHistory = EngineHistory<MembraneDrumGenre>(MAX_HISTORY)
+    private val brassHistory = EngineHistory<BrassHornGenre>(MAX_HISTORY)
+    private val bowedHistory = EngineHistory<BowedStringGenre>(MAX_HISTORY)
+    private val pluckHistory = EngineHistory<SuperPluckGenre>(MAX_HISTORY)
+    private val clubStabHistory = EngineHistory<ClubStabGenre>(MAX_HISTORY)
+    private val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
+    private val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
 
     private var pendingLocalZipBank: Char = 'A'
     private var pendingLocalZipTab: Int = 0
@@ -616,9 +945,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableModalGenres: List<ModalDrumGenre> = ModalDrumGenre.entries.toList()
     val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
     val availableAdditiveGenres: List<AdditiveDrumGenre> = AdditiveDrumGenre.entries.toList()
-    val availableWstGenres: List<WestCoastGenre> = WestCoastGenre.entries.toList()
     val availableChordGenres: List<ChordStabGenre> = ChordStabGenre.entries.toList()
+    val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
+    val availableBreakbeatGenres: List<BreakbeatGenre> = BreakbeatGenre.entries.toList()
+    val availableSfxGenres: List<DubSirenGenre> = DubSirenGenre.entries.toList()
+    val availableBentGenres: List<CircuitBentGenre> = CircuitBentGenre.entries.toList()
     val availableHybridGenres: List<HybridKitGenre> = HybridKitGenre.entries.toList()
+    val availableMembraneGenres: List<MembraneDrumGenre> = MembraneDrumGenre.entries.toList()
+    val availableBrassGenres: List<BrassHornGenre> = BrassHornGenre.entries.toList()
+    val availableBowedGenres: List<BowedStringGenre> = BowedStringGenre.entries.toList()
+    val availablePluckGenres: List<SuperPluckGenre> = SuperPluckGenre.entries.toList()
+    val availableClubStabGenres: List<ClubStabGenre> = ClubStabGenre.entries.toList()
+    val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
+    val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
 
     init {
         viewModelScope.launch {
@@ -637,9 +976,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resModal = if (restored.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.AMAPIANO_LOG else restored.selectedModalGenre
                 val resChip = if (restored.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.GAMEBOY_DMG else restored.selectedChipGenre
                 val resAdditive = if (restored.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.CRYSTAL_GLASS else restored.selectedAdditiveGenre
-                val resWst = if (restored.selectedWstGenre == WestCoastGenre.ANY) WestCoastGenre.BUCHLA_BONGO else restored.selectedWstGenre
                 val resChord = if (restored.selectedChordGenre == ChordStabGenre.ANY) ChordStabGenre.DUB_TECHNO else restored.selectedChordGenre
+                val resPerc = if (restored.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.AFROBEATS_PERC else restored.selectedPercGenre
+                val resBreakbeat = if (restored.selectedBreakbeatGenre == BreakbeatGenre.ANY) BreakbeatGenre.SOUL_BREAK_70S else restored.selectedBreakbeatGenre
+                val resSfx = if (restored.selectedSfxGenre == DubSirenGenre.ANY) DubSirenGenre.ROOTS_DUB_SIREN else restored.selectedSfxGenre
+                val resBent = if (restored.selectedBentGenre == CircuitBentGenre.ANY) CircuitBentGenre.SPEAK_BENT else restored.selectedBentGenre
                 val resHybrid = if (restored.selectedHybridGenre == HybridKitGenre.ANY) HybridKitGenre.TRAP_DRILL_HYBRID else restored.selectedHybridGenre
+                val resMembrane = if (restored.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.TAIKO_CINEMA else restored.selectedMembraneGenre
+                val resBrass = if (restored.selectedBrassGenre == BrassHornGenre.ANY) BrassHornGenre.ORCH_STAB else restored.selectedBrassGenre
+                val resBowed = if (restored.selectedBowedGenre == BowedStringGenre.ANY) BowedStringGenre.CINEMATIC_ARCO else restored.selectedBowedGenre
+                val resPluck = if (restored.selectedPluckGenre == SuperPluckGenre.ANY) SuperPluckGenre.PROG_HOUSE_PLK else restored.selectedPluckGenre
+                val resClubStab = if (restored.selectedClubStabGenre == ClubStabGenre.ANY) ClubStabGenre.HOUSE_90S_M1 else restored.selectedClubStabGenre
+                val resAfricanPerc = if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre
+                val resAsianPerc = if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre
 
                 if (restored.drumPads.size == 16) drumHistory.push(restored.drumSeedHex, resDrum, restored.drumPads)
                 if (restored.sub808Pads.size == 16) sub808History.push(restored.sub808SeedHex, res808, restored.sub808Pads)
@@ -647,9 +996,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 if (restored.modalPads.size == 16) modalHistory.push(restored.modalSeedHex, resModal, restored.modalPads)
                 if (restored.chipPads.size == 16) chipHistory.push(restored.chipSeedHex, resChip, restored.chipPads)
                 if (restored.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, restored.additivePads)
-                if (restored.wstPads.size == 16) wstHistory.push(restored.wstSeedHex, resWst, restored.wstPads)
                 if (restored.chordPads.size == 16) chordHistory.push(restored.chordSeedHex, resChord, restored.chordPads)
+                if (restored.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, restored.percPads)
+                if (restored.breakbeatPads.size == 16) breakbeatHistory.push(restored.breakbeatSeedHex, resBreakbeat, restored.breakbeatPads)
+                if (restored.sfxPads.size == 16) sfxHistory.push(restored.sfxSeedHex, resSfx, restored.sfxPads)
+                if (restored.bentPads.size == 16) bentHistory.push(restored.bentSeedHex, resBent, restored.bentPads)
                 if (restored.hybridPads.size == 16) hybridHistory.push(restored.hybridSeedHex, resHybrid, restored.hybridPads)
+                if (restored.membranePads.size == 16) membraneHistory.push(restored.membraneSeedHex, resMembrane, restored.membranePads)
+                if (restored.brassPads.size == 16) brassHistory.push(restored.brassSeedHex, resBrass, restored.brassPads)
+                if (restored.bowedPads.size == 16) bowedHistory.push(restored.bowedSeedHex, resBowed, restored.bowedPads)
+                if (restored.pluckPads.size == 16) pluckHistory.push(restored.pluckSeedHex, resPluck, restored.pluckPads)
+                if (restored.clubStabPads.size == 16) clubStabHistory.push(restored.clubStabSeedHex, resClubStab, restored.clubStabPads)
+                if (restored.africanPercPads.size == 16) africanPercHistory.push(restored.africanPercSeedHex, resAfricanPerc, restored.africanPercPads)
+                if (restored.asianPercPads.size == 16) asianPercHistory.push(restored.asianPercSeedHex, resAsianPerc, restored.asianPercPads)
 
                 _state.update {
                     it.copy(
@@ -678,18 +1037,58 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         resolvedAdditiveGenre = resAdditive,
                         additiveSeedHex = restored.additiveSeedHex,
                         additivePads = restored.additivePads,
-                        selectedWstGenre = restored.selectedWstGenre,
-                        resolvedWstGenre = resWst,
-                        wstSeedHex = restored.wstSeedHex,
-                        wstPads = restored.wstPads,
                         selectedChordGenre = restored.selectedChordGenre,
                         resolvedChordGenre = resChord,
                         chordSeedHex = restored.chordSeedHex,
                         chordPads = restored.chordPads,
+                        selectedPercGenre = restored.selectedPercGenre,
+                        resolvedPercGenre = resPerc,
+                        percSeedHex = restored.percSeedHex,
+                        percPads = restored.percPads,
+                        selectedBreakbeatGenre = restored.selectedBreakbeatGenre,
+                        resolvedBreakbeatGenre = resBreakbeat,
+                        breakbeatSeedHex = restored.breakbeatSeedHex,
+                        breakbeatPads = restored.breakbeatPads,
+                        selectedSfxGenre = restored.selectedSfxGenre,
+                        resolvedSfxGenre = resSfx,
+                        sfxSeedHex = restored.sfxSeedHex,
+                        sfxPads = restored.sfxPads,
+                        selectedBentGenre = restored.selectedBentGenre,
+                        resolvedBentGenre = resBent,
+                        bentSeedHex = restored.bentSeedHex,
+                        bentPads = restored.bentPads,
                         selectedHybridGenre = restored.selectedHybridGenre,
                         resolvedHybridGenre = resHybrid,
                         hybridSeedHex = restored.hybridSeedHex,
                         hybridPads = restored.hybridPads,
+                        selectedMembraneGenre = restored.selectedMembraneGenre,
+                        resolvedMembraneGenre = resMembrane,
+                        membraneSeedHex = restored.membraneSeedHex,
+                        membranePads = restored.membranePads,
+                        selectedBrassGenre = restored.selectedBrassGenre,
+                        resolvedBrassGenre = resBrass,
+                        brassSeedHex = restored.brassSeedHex,
+                        brassPads = restored.brassPads,
+                        selectedBowedGenre = restored.selectedBowedGenre,
+                        resolvedBowedGenre = resBowed,
+                        bowedSeedHex = restored.bowedSeedHex,
+                        bowedPads = restored.bowedPads,
+                        selectedPluckGenre = restored.selectedPluckGenre,
+                        resolvedPluckGenre = resPluck,
+                        pluckSeedHex = restored.pluckSeedHex,
+                        pluckPads = restored.pluckPads,
+                        selectedClubStabGenre = restored.selectedClubStabGenre,
+                        resolvedClubStabGenre = resClubStab,
+                        clubStabSeedHex = restored.clubStabSeedHex,
+                        clubStabPads = restored.clubStabPads,
+                        selectedAfricanPercGenre = restored.selectedAfricanPercGenre,
+                        resolvedAfricanPercGenre = resAfricanPerc,
+                        africanPercSeedHex = restored.africanPercSeedHex,
+                        africanPercPads = restored.africanPercPads,
+                        selectedAsianPercGenre = restored.selectedAsianPercGenre,
+                        resolvedAsianPercGenre = resAsianPerc,
+                        asianPercSeedHex = restored.asianPercSeedHex,
+                        asianPercPads = restored.asianPercPads,
                         selectedScale = restored.selectedScale,
                         rootNote = restored.rootNote,
                         exportTarget = restored.exportTarget,
@@ -732,8 +1131,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTab(tabIndex: Int) {
         refreshUsbStatus()
-        val next = tabIndex.coerceIn(0, 9)
-        if (next in 0..8) {
+        val next = tabIndex.coerceIn(0, 19)
+        if (next in 0..18) {
             lastKitTab = next
         } else {
             stopGroove()
@@ -746,9 +1145,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 3 -> "MDL: ${current.resolvedModalGenre.shortLabel.uppercase()} #${current.modalSeedHex}"
                 4 -> "CHP: ${current.resolvedChipGenre.shortLabel.uppercase()} #${current.chipSeedHex}"
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
-                6 -> "WST: ${current.resolvedWstGenre.shortLabel.uppercase()} #${current.wstSeedHex}"
-                7 -> "CRD: ${current.resolvedChordGenre.shortLabel.uppercase()} #${current.chordSeedHex}"
-                8 -> "HYB: ${current.resolvedHybridGenre.shortLabel.uppercase()} #${current.hybridSeedHex}"
+                6 -> "CRD: ${current.resolvedChordGenre.shortLabel.uppercase()} #${current.chordSeedHex}"
+                7 -> "PER: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
+                8 -> "BRK: ${current.resolvedBreakbeatGenre.shortLabel.uppercase()} #${current.breakbeatSeedHex}"
+                9 -> "SFX: ${current.resolvedSfxGenre.shortLabel.uppercase()} #${current.sfxSeedHex}"
+                10 -> "BNT: ${current.resolvedBentGenre.shortLabel.uppercase()} #${current.bentSeedHex}"
+                11 -> "HYB: ${current.resolvedHybridGenre.shortLabel.uppercase()} #${current.hybridSeedHex}"
+                12 -> "DRM: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
+                13 -> "BRS: ${current.resolvedBrassGenre.shortLabel.uppercase()} #${current.brassSeedHex}"
+                14 -> "BCH: ${current.resolvedBowedGenre.shortLabel.uppercase()} #${current.bowedSeedHex}"
+                15 -> "PLK: ${current.resolvedPluckGenre.shortLabel.uppercase()} #${current.pluckSeedHex}"
+                16 -> "STB: ${current.resolvedClubStabGenre.shortLabel.uppercase()} #${current.clubStabSeedHex}"
+                17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
+                18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
                 else -> current.statusMessage
             }
             current.copy(
@@ -767,9 +1176,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> if (st.modalPads.size != 16) rollModalKit(initial = true)
             4 -> if (st.chipPads.size != 16) rollChipKit(initial = true)
             5 -> if (st.additivePads.size != 16) rollAdditiveKit(initial = true)
-            6 -> if (st.wstPads.size != 16) rollWstKit(initial = true)
-            7 -> if (st.chordPads.size != 16) rollChordKit(initial = true)
-            8 -> if (st.hybridPads.size != 16) rollHybridKit(initial = true)
+            6 -> if (st.chordPads.size != 16) rollChordKit(initial = true)
+            7 -> if (st.percPads.size != 16) rollPercKit(initial = true)
+            8 -> if (st.breakbeatPads.size != 16) rollBreakbeatKit(initial = true)
+            9 -> if (st.sfxPads.size != 16) rollSfxKit(initial = true)
+            10 -> if (st.bentPads.size != 16) rollBentKit(initial = true)
+            11 -> if (st.hybridPads.size != 16) rollHybridKit(initial = true)
+            12 -> if (st.membranePads.size != 16) rollMembraneKit(initial = true)
+            13 -> if (st.brassPads.size != 16) rollBrassKit(initial = true)
+            14 -> if (st.bowedPads.size != 16) rollBowedKit(initial = true)
+            15 -> if (st.pluckPads.size != 16) rollPluckKit(initial = true)
+            16 -> if (st.clubStabPads.size != 16) rollClubStabKit(initial = true)
+            17 -> if (st.africanPercPads.size != 16) rollAfricanPercKit(initial = true)
+            18 -> if (st.asianPercPads.size != 16) rollAsianPercKit(initial = true)
         }
     }
 
@@ -782,9 +1201,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 modalGenre = st.resolvedModalGenre,
                 chipGenre = st.resolvedChipGenre,
                 additiveGenre = st.resolvedAdditiveGenre,
-                westCoastGenre = st.resolvedWstGenre,
                 chordGenre = st.resolvedChordGenre,
-                hybridGenre = st.resolvedHybridGenre
+                percGenre = st.resolvedPercGenre,
+                breakbeatGenre = st.resolvedBreakbeatGenre,
+                sfxGenre = st.resolvedSfxGenre,
+                bentGenre = st.resolvedBentGenre,
+                hybridGenre = st.resolvedHybridGenre,
+                membraneGenre = st.resolvedMembraneGenre,
+                brassGenre = st.resolvedBrassGenre,
+                bowedGenre = st.resolvedBowedGenre,
+                pluckGenre = st.resolvedPluckGenre,
+                clubStabGenre = st.resolvedClubStabGenre,
+                africanPercGenre = st.resolvedAfricanPercGenre,
+                asianPercGenre = st.resolvedAsianPercGenre
             )
         val steps = st.customGrooveSteps ?: base.steps
         val swing = st.grooveSwingOverride ?: base.swingPercent
@@ -878,7 +1307,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value
         val tab = current.activeTab
         val basePads = current.activePads
-        if (tab !in 0..8 || basePads.size != 16) return
+        if (tab !in 0..18 || basePads.size != 16) return
 
         viewModelScope.launch(Dispatchers.IO) {
             val donorPads = vaultStorage.loadKitPads(kit) ?: return@launch
@@ -896,16 +1325,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value
         val tab = current.activeTab
         val basePads = current.activePads
-        if (tab !in 0..8 || basePads.size != 16) return
+        if (tab !in 0..18 || basePads.size != 16) return
         val prevPads = when (tab) {
             1 -> sub808History.prevPads()
             2 -> fmHistory.prevPads()
             3 -> modalHistory.prevPads()
             4 -> chipHistory.prevPads()
             5 -> additiveHistory.prevPads()
-            6 -> wstHistory.prevPads()
-            7 -> chordHistory.prevPads()
-            8 -> hybridHistory.prevPads()
+            6 -> chordHistory.prevPads()
+            7 -> percHistory.prevPads()
+            8 -> breakbeatHistory.prevPads()
+            9 -> sfxHistory.prevPads()
+            10 -> bentHistory.prevPads()
+            11 -> hybridHistory.prevPads()
+            12 -> membraneHistory.prevPads()
+            13 -> brassHistory.prevPads()
+            14 -> bowedHistory.prevPads()
+            15 -> pluckHistory.prevPads()
+            16 -> clubStabHistory.prevPads()
+            17 -> africanPercHistory.prevPads()
+            18 -> asianPercHistory.prevPads()
             else -> drumHistory.prevPads()
         } ?: return
         val morphed = (0 until 16).map { idx ->
@@ -922,9 +1361,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> modalHistory.updateCurrentPads(pads)
             4 -> chipHistory.updateCurrentPads(pads)
             5 -> additiveHistory.updateCurrentPads(pads)
-            6 -> wstHistory.updateCurrentPads(pads)
-            7 -> chordHistory.updateCurrentPads(pads)
-            8 -> hybridHistory.updateCurrentPads(pads)
+            6 -> chordHistory.updateCurrentPads(pads)
+            7 -> percHistory.updateCurrentPads(pads)
+            8 -> breakbeatHistory.updateCurrentPads(pads)
+            9 -> sfxHistory.updateCurrentPads(pads)
+            10 -> bentHistory.updateCurrentPads(pads)
+            11 -> hybridHistory.updateCurrentPads(pads)
+            12 -> membraneHistory.updateCurrentPads(pads)
+            13 -> brassHistory.updateCurrentPads(pads)
+            14 -> bowedHistory.updateCurrentPads(pads)
+            15 -> pluckHistory.updateCurrentPads(pads)
+            16 -> clubStabHistory.updateCurrentPads(pads)
+            17 -> africanPercHistory.updateCurrentPads(pads)
+            18 -> asianPercHistory.updateCurrentPads(pads)
             else -> drumHistory.updateCurrentPads(pads)
         }
         _state.update { cur ->
@@ -934,9 +1383,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 3 -> cur.copy(modalPads = pads, statusMessage = msg)
                 4 -> cur.copy(chipPads = pads, statusMessage = msg)
                 5 -> cur.copy(additivePads = pads, statusMessage = msg)
-                6 -> cur.copy(wstPads = pads, statusMessage = msg)
-                7 -> cur.copy(chordPads = pads, statusMessage = msg)
-                8 -> cur.copy(hybridPads = pads, statusMessage = msg)
+                6 -> cur.copy(chordPads = pads, statusMessage = msg)
+                7 -> cur.copy(percPads = pads, statusMessage = msg)
+                8 -> cur.copy(breakbeatPads = pads, statusMessage = msg)
+                9 -> cur.copy(sfxPads = pads, statusMessage = msg)
+                10 -> cur.copy(bentPads = pads, statusMessage = msg)
+                11 -> cur.copy(hybridPads = pads, statusMessage = msg)
+                12 -> cur.copy(membranePads = pads, statusMessage = msg)
+                13 -> cur.copy(brassPads = pads, statusMessage = msg)
+                14 -> cur.copy(bowedPads = pads, statusMessage = msg)
+                15 -> cur.copy(pluckPads = pads, statusMessage = msg)
+                16 -> cur.copy(clubStabPads = pads, statusMessage = msg)
+                17 -> cur.copy(africanPercPads = pads, statusMessage = msg)
+                18 -> cur.copy(asianPercPads = pads, statusMessage = msg)
                 else -> cur.copy(drumPads = pads, statusMessage = msg)
             }
         }
@@ -1015,7 +1474,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 var previousColor: MasterColorMode? = null
                 state.collect { st ->
                     if (!st.isGroovePlaying) return@collect
-                    if (st.activeTab !in 0..8) {
+                    if (st.activeTab !in 0..18) {
                         stopGroove()
                         return@collect
                     }
@@ -1119,14 +1578,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.autoRollOnGenreChange) rollAdditiveKit() else persistAsync()
     }
 
-    fun selectWstGenre(genre: WestCoastGenre) {
-        _state.update { current ->
-            val updatedPads = if (current.keepLocksOnGenreChange) current.wstPads else current.wstPads.map { it.copy(isLocked = false) }
-            current.copy(selectedWstGenre = genre, wstPads = updatedPads, grooveBpmOverride = null, statusMessage = "WST GENRE: ${genre.shortLabel.uppercase()}")
-        }
-        if (_state.value.autoRollOnGenreChange) rollWstKit() else persistAsync()
-    }
-
     fun selectChordGenre(genre: ChordStabGenre) {
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.chordPads else current.chordPads.map { it.copy(isLocked = false) }
@@ -1135,12 +1586,100 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.autoRollOnGenreChange) rollChordKit() else persistAsync()
     }
 
+    fun selectPercGenre(genre: HandPercGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.percPads else current.percPads.map { it.copy(isLocked = false) }
+            current.copy(selectedPercGenre = genre, percPads = updatedPads, grooveBpmOverride = null, statusMessage = "PER GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollPercKit() else persistAsync()
+    }
+
+    fun selectBreakbeatGenre(genre: BreakbeatGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.breakbeatPads else current.breakbeatPads.map { it.copy(isLocked = false) }
+            current.copy(selectedBreakbeatGenre = genre, breakbeatPads = updatedPads, grooveBpmOverride = null, statusMessage = "BRK GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollBreakbeatKit() else persistAsync()
+    }
+
+    fun selectSfxGenre(genre: DubSirenGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.sfxPads else current.sfxPads.map { it.copy(isLocked = false) }
+            current.copy(selectedSfxGenre = genre, sfxPads = updatedPads, grooveBpmOverride = null, statusMessage = "SFX GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollSfxKit() else persistAsync()
+    }
+
+    fun selectBentGenre(genre: CircuitBentGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.bentPads else current.bentPads.map { it.copy(isLocked = false) }
+            current.copy(selectedBentGenre = genre, bentPads = updatedPads, grooveBpmOverride = null, statusMessage = "BNT GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollBentKit() else persistAsync()
+    }
+
     fun selectHybridGenre(genre: HybridKitGenre) {
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.hybridPads else current.hybridPads.map { it.copy(isLocked = false) }
             current.copy(selectedHybridGenre = genre, hybridPads = updatedPads, grooveBpmOverride = null, statusMessage = "HYB GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollHybridKit() else persistAsync()
+    }
+
+    fun selectMembraneGenre(genre: MembraneDrumGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.membranePads else current.membranePads.map { it.copy(isLocked = false) }
+            current.copy(selectedMembraneGenre = genre, membranePads = updatedPads, grooveBpmOverride = null, statusMessage = "DRM GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollMembraneKit() else persistAsync()
+    }
+
+    fun selectBrassGenre(genre: BrassHornGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.brassPads else current.brassPads.map { it.copy(isLocked = false) }
+            current.copy(selectedBrassGenre = genre, brassPads = updatedPads, grooveBpmOverride = null, statusMessage = "BRS GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollBrassKit() else persistAsync()
+    }
+
+    fun selectBowedGenre(genre: BowedStringGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.bowedPads else current.bowedPads.map { it.copy(isLocked = false) }
+            current.copy(selectedBowedGenre = genre, bowedPads = updatedPads, grooveBpmOverride = null, statusMessage = "BCH GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollBowedKit() else persistAsync()
+    }
+
+    fun selectPluckGenre(genre: SuperPluckGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.pluckPads else current.pluckPads.map { it.copy(isLocked = false) }
+            current.copy(selectedPluckGenre = genre, pluckPads = updatedPads, grooveBpmOverride = null, statusMessage = "PLK GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollPluckKit() else persistAsync()
+    }
+
+    fun selectClubStabGenre(genre: ClubStabGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.clubStabPads else current.clubStabPads.map { it.copy(isLocked = false) }
+            current.copy(selectedClubStabGenre = genre, clubStabPads = updatedPads, grooveBpmOverride = null, statusMessage = "STB GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollClubStabKit() else persistAsync()
+    }
+
+    fun selectAfricanPercGenre(genre: AfricanPercGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.africanPercPads else current.africanPercPads.map { it.copy(isLocked = false) }
+            current.copy(selectedAfricanPercGenre = genre, africanPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "AFR GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollAfricanPercKit() else persistAsync()
+    }
+
+    fun selectAsianPercGenre(genre: AsianPercGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.asianPercPads else current.asianPercPads.map { it.copy(isLocked = false) }
+            current.copy(selectedAsianPercGenre = genre, asianPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "ASI GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollAsianPercKit() else persistAsync()
     }
 
     fun selectScale(scale: MusicalScale) {
@@ -1162,7 +1701,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleActivePadLock(padIndex: Int) {
-        val tab = _state.value.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        val tab = _state.value.activeTab.takeIf { it in 0..18 } ?: lastKitTab
         _state.update { current ->
             when (tab) {
                 1 -> {
@@ -1191,19 +1730,69 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     current.copy(additivePads = updated, statusMessage = "ADD PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
                 6 -> {
-                    val updated = current.wstPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
-                    wstHistory.updateCurrentPads(updated)
-                    current.copy(wstPads = updated, statusMessage = "WST PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
-                }
-                7 -> {
                     val updated = current.chordPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     chordHistory.updateCurrentPads(updated)
                     current.copy(chordPads = updated, statusMessage = "CRD PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
+                7 -> {
+                    val updated = current.percPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    percHistory.updateCurrentPads(updated)
+                    current.copy(percPads = updated, statusMessage = "PER PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
                 8 -> {
+                    val updated = current.breakbeatPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    breakbeatHistory.updateCurrentPads(updated)
+                    current.copy(breakbeatPads = updated, statusMessage = "BRK PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                9 -> {
+                    val updated = current.sfxPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    sfxHistory.updateCurrentPads(updated)
+                    current.copy(sfxPads = updated, statusMessage = "SFX PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                10 -> {
+                    val updated = current.bentPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    bentHistory.updateCurrentPads(updated)
+                    current.copy(bentPads = updated, statusMessage = "BNT PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                11 -> {
                     val updated = current.hybridPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     hybridHistory.updateCurrentPads(updated)
                     current.copy(hybridPads = updated, statusMessage = "HYB PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                12 -> {
+                    val updated = current.membranePads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    membraneHistory.updateCurrentPads(updated)
+                    current.copy(membranePads = updated, statusMessage = "DRM PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                13 -> {
+                    val updated = current.brassPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    brassHistory.updateCurrentPads(updated)
+                    current.copy(brassPads = updated, statusMessage = "BRS PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                14 -> {
+                    val updated = current.bowedPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    bowedHistory.updateCurrentPads(updated)
+                    current.copy(bowedPads = updated, statusMessage = "BCH PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                15 -> {
+                    val updated = current.pluckPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    pluckHistory.updateCurrentPads(updated)
+                    current.copy(pluckPads = updated, statusMessage = "PLK PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                16 -> {
+                    val updated = current.clubStabPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    clubStabHistory.updateCurrentPads(updated)
+                    current.copy(clubStabPads = updated, statusMessage = "STB PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                17 -> {
+                    val updated = current.africanPercPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    africanPercHistory.updateCurrentPads(updated)
+                    current.copy(africanPercPads = updated, statusMessage = "AFR PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
+                18 -> {
+                    val updated = current.asianPercPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    asianPercHistory.updateCurrentPads(updated)
+                    current.copy(asianPercPads = updated, statusMessage = "ASI PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
                 else -> {
                     val updated = current.drumPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
@@ -1223,18 +1812,38 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val u3 = current.modalPads.map { it.copy(isLocked = false) }
             val u4 = current.chipPads.map { it.copy(isLocked = false) }
             val u5 = current.additivePads.map { it.copy(isLocked = false) }
-            val u6 = current.wstPads.map { it.copy(isLocked = false) }
-            val u7 = current.chordPads.map { it.copy(isLocked = false) }
-            val u8 = current.hybridPads.map { it.copy(isLocked = false) }
+            val u6 = current.chordPads.map { it.copy(isLocked = false) }
+            val u7 = current.percPads.map { it.copy(isLocked = false) }
+            val u8 = current.breakbeatPads.map { it.copy(isLocked = false) }
+            val u9 = current.sfxPads.map { it.copy(isLocked = false) }
+            val u10 = current.bentPads.map { it.copy(isLocked = false) }
+            val u11 = current.hybridPads.map { it.copy(isLocked = false) }
+            val u12 = current.membranePads.map { it.copy(isLocked = false) }
+            val u13 = current.brassPads.map { it.copy(isLocked = false) }
+            val u14 = current.bowedPads.map { it.copy(isLocked = false) }
+            val u15 = current.pluckPads.map { it.copy(isLocked = false) }
+            val u16 = current.clubStabPads.map { it.copy(isLocked = false) }
+            val u17 = current.africanPercPads.map { it.copy(isLocked = false) }
+            val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
             drumHistory.updateCurrentPads(u0)
             sub808History.updateCurrentPads(u1)
             fmHistory.updateCurrentPads(u2)
             modalHistory.updateCurrentPads(u3)
             chipHistory.updateCurrentPads(u4)
             additiveHistory.updateCurrentPads(u5)
-            wstHistory.updateCurrentPads(u6)
-            chordHistory.updateCurrentPads(u7)
-            hybridHistory.updateCurrentPads(u8)
+            chordHistory.updateCurrentPads(u6)
+            percHistory.updateCurrentPads(u7)
+            breakbeatHistory.updateCurrentPads(u8)
+            sfxHistory.updateCurrentPads(u9)
+            bentHistory.updateCurrentPads(u10)
+            hybridHistory.updateCurrentPads(u11)
+            membraneHistory.updateCurrentPads(u12)
+            brassHistory.updateCurrentPads(u13)
+            bowedHistory.updateCurrentPads(u14)
+            pluckHistory.updateCurrentPads(u15)
+            clubStabHistory.updateCurrentPads(u16)
+            africanPercHistory.updateCurrentPads(u17)
+            asianPercHistory.updateCurrentPads(u18)
             current.copy(
                 drumPads = u0,
                 sub808Pads = u1,
@@ -1242,26 +1851,46 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 modalPads = u3,
                 chipPads = u4,
                 additivePads = u5,
-                wstPads = u6,
-                chordPads = u7,
-                hybridPads = u8,
-                statusMessage = "ALL PADS UNLOCKED (ALL 9 KITS)"
+                chordPads = u6,
+                percPads = u7,
+                breakbeatPads = u8,
+                sfxPads = u9,
+                bentPads = u10,
+                hybridPads = u11,
+                membranePads = u12,
+                brassPads = u13,
+                bowedPads = u14,
+                pluckPads = u15,
+                clubStabPads = u16,
+                africanPercPads = u17,
+                asianPercPads = u18,
+                statusMessage = "ALL PADS UNLOCKED (ALL 19 KITS)"
             )
         }
         persistAsync()
     }
 
     fun rollActiveKit() {
-        val targetTab = _state.value.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        val targetTab = _state.value.activeTab.takeIf { it in 0..18 } ?: lastKitTab
         when (targetTab) {
             1 -> roll808Kit(initial = false)
             2 -> rollFmKit(initial = false)
             3 -> rollModalKit(initial = false)
             4 -> rollChipKit(initial = false)
             5 -> rollAdditiveKit(initial = false)
-            6 -> rollWstKit(initial = false)
-            7 -> rollChordKit(initial = false)
-            8 -> rollHybridKit(initial = false)
+            6 -> rollChordKit(initial = false)
+            7 -> rollPercKit(initial = false)
+            8 -> rollBreakbeatKit(initial = false)
+            9 -> rollSfxKit(initial = false)
+            10 -> rollBentKit(initial = false)
+            11 -> rollHybridKit(initial = false)
+            12 -> rollMembraneKit(initial = false)
+            13 -> rollBrassKit(initial = false)
+            14 -> rollBowedKit(initial = false)
+            15 -> rollPluckKit(initial = false)
+            16 -> rollClubStabKit(initial = false)
+            17 -> rollAfricanPercKit(initial = false)
+            18 -> rollAsianPercKit(initial = false)
             else -> rollDrumKit(initial = false)
         }
     }
@@ -1508,46 +2137,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun rollWstKit(initial: Boolean = false) {
-        wstRollJob?.cancel()
-        wstRollJob = viewModelScope.launch(Dispatchers.Default) {
-            val current = _state.value
-            val seedInt = Random.nextInt(0x1000, 0x10000)
-            val seedHex = "%04X".format(Locale.ROOT, seedInt)
-            val seededRandom = Random(seedInt)
-
-            val unlocked = if (initial || current.wstPads.isEmpty()) {
-                Sub808KitGenerator.ALL_PADS
-            } else {
-                current.wstPads.filter { !it.isLocked }.map { it.index }.toSet()
-            }
-            val resolvedGenre = WestCoastDrumSynth.resolveGenre(current.selectedWstGenre, seededRandom)
-            val renderPads = emptySet<Int>()
-            val rawGenerated = WestCoastDrumSynth.generateRandomWestCoastKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
-            ensureActive()
-
-            val merged = if (initial || current.wstPads.isEmpty()) {
-                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
-            } else {
-                current.wstPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
-            }
-
-            val (canPrev, canNext) = wstHistory.push(seedHex, resolvedGenre, merged)
-            _state.update {
-                it.copy(
-                    resolvedWstGenre = resolvedGenre,
-                    wstSeedHex = seedHex,
-                    wstPads = merged,
-                    canPrevWstKit = canPrev,
-                    canNextWstKit = canNext,
-                    statusMessage = if (it.activeTab == 6) "WST: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
-                )
-            }
-            persistAsync()
-        }
-    }
-
     fun rollChordKit(initial: Boolean = false) {
         chordRollJob?.cancel()
         chordRollJob = viewModelScope.launch(Dispatchers.Default) {
@@ -1581,7 +2170,165 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     chordPads = merged,
                     canPrevChordKit = canPrev,
                     canNextChordKit = canNext,
-                    statusMessage = if (it.activeTab == 7) "CRD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 6) "CRD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollPercKit(initial: Boolean = false) {
+        percRollJob?.cancel()
+        percRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.percPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.percPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = HandPercSynth.resolveGenre(current.selectedPercGenre, seededRandom)
+            val renderPads = emptySet<Int>()
+            val rawGenerated = HandPercSynth.generateRandomPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.percPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.percPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = percHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedPercGenre = resolvedGenre,
+                    percSeedHex = seedHex,
+                    percPads = merged,
+                    canPrevPercKit = canPrev,
+                    canNextPercKit = canNext,
+                    statusMessage = if (it.activeTab == 7) "PER: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollBreakbeatKit(initial: Boolean = false) {
+        breakbeatRollJob?.cancel()
+        breakbeatRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.breakbeatPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.breakbeatPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = BreakbeatKitSynth.resolveGenre(current.selectedBreakbeatGenre, seededRandom)
+            val renderPads = emptySet<Int>()
+            val rawGenerated = BreakbeatKitSynth.generateRandomBreakbeatKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.breakbeatPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.breakbeatPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = breakbeatHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedBreakbeatGenre = resolvedGenre,
+                    breakbeatSeedHex = seedHex,
+                    breakbeatPads = merged,
+                    canPrevBreakbeatKit = canPrev,
+                    canNextBreakbeatKit = canNext,
+                    statusMessage = if (it.activeTab == 8) "BRK: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollSfxKit(initial: Boolean = false) {
+        sfxRollJob?.cancel()
+        sfxRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.sfxPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.sfxPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = DubSirenSynth.resolveGenre(current.selectedSfxGenre, seededRandom)
+            val rawGenerated = DubSirenSynth.generateRandomSfxKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.sfxPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.sfxPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = sfxHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedSfxGenre = resolvedGenre,
+                    sfxSeedHex = seedHex,
+                    sfxPads = merged,
+                    canPrevSfxKit = canPrev,
+                    canNextSfxKit = canNext,
+                    statusMessage = if (it.activeTab == 9) "SFX: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollBentKit(initial: Boolean = false) {
+        bentRollJob?.cancel()
+        bentRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.bentPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.bentPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = CircuitBentSynth.resolveGenre(current.selectedBentGenre, seededRandom)
+            val rawGenerated = CircuitBentSynth.generateRandomBentKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.bentPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.bentPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = bentHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedBentGenre = resolvedGenre,
+                    bentSeedHex = seedHex,
+                    bentPads = merged,
+                    canPrevBentKit = canPrev,
+                    canNextBentKit = canNext,
+                    statusMessage = if (it.activeTab == 10) "BNT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
                 )
             }
             persistAsync()
@@ -1621,7 +2368,280 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     hybridPads = merged,
                     canPrevHybridKit = canPrev,
                     canNextHybridKit = canNext,
-                    statusMessage = if (it.activeTab == 8) "HYB: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 11) "HYB: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollMembraneKit(initial: Boolean = false) {
+        membraneRollJob?.cancel()
+        membraneRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.membranePads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.membranePads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = MembraneDrumSynth.resolveGenre(current.selectedMembraneGenre, seededRandom)
+            val rawGenerated = MembraneDrumSynth.generateRandomMembraneKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.membranePads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.membranePads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = membraneHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedMembraneGenre = resolvedGenre,
+                    membraneSeedHex = seedHex,
+                    membranePads = merged,
+                    canPrevMembraneKit = canPrev,
+                    canNextMembraneKit = canNext,
+                    statusMessage = if (it.activeTab == 12) "DRM: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollBrassKit(initial: Boolean = false) {
+        brassRollJob?.cancel()
+        brassRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.brassPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.brassPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = BrassHornSynth.resolveGenre(current.selectedBrassGenre, seededRandom)
+            val rawGenerated = BrassHornSynth.generateRandomBrassKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.brassPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.brassPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = brassHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedBrassGenre = resolvedGenre,
+                    brassSeedHex = seedHex,
+                    brassPads = merged,
+                    canPrevBrassKit = canPrev,
+                    canNextBrassKit = canNext,
+                    statusMessage = if (it.activeTab == 13) "BRS: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollBowedKit(initial: Boolean = false) {
+        bowedRollJob?.cancel()
+        bowedRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.bowedPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.bowedPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = BowedStringSynth.resolveGenre(current.selectedBowedGenre, seededRandom)
+            val rawGenerated = BowedStringSynth.generateRandomBowedKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.bowedPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.bowedPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = bowedHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedBowedGenre = resolvedGenre,
+                    bowedSeedHex = seedHex,
+                    bowedPads = merged,
+                    canPrevBowedKit = canPrev,
+                    canNextBowedKit = canNext,
+                    statusMessage = if (it.activeTab == 14) "BCH: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollPluckKit(initial: Boolean = false) {
+        pluckRollJob?.cancel()
+        pluckRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.pluckPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.pluckPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = SuperPluckSynth.resolveGenre(current.selectedPluckGenre, seededRandom)
+            val rawGenerated = SuperPluckSynth.generateRandomPluckKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.pluckPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.pluckPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = pluckHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedPluckGenre = resolvedGenre,
+                    pluckSeedHex = seedHex,
+                    pluckPads = merged,
+                    canPrevPluckKit = canPrev,
+                    canNextPluckKit = canNext,
+                    statusMessage = if (it.activeTab == 15) "PLK: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollClubStabKit(initial: Boolean = false) {
+        clubStabRollJob?.cancel()
+        clubStabRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.clubStabPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.clubStabPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = ClubStabSynth.resolveGenre(current.selectedClubStabGenre, seededRandom)
+            val rawGenerated = ClubStabSynth.generateRandomClubStabKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.clubStabPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.clubStabPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = clubStabHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedClubStabGenre = resolvedGenre,
+                    clubStabSeedHex = seedHex,
+                    clubStabPads = merged,
+                    canPrevClubStabKit = canPrev,
+                    canNextClubStabKit = canNext,
+                    statusMessage = if (it.activeTab == 16) "STB: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollAfricanPercKit(initial: Boolean = false) {
+        africanPercRollJob?.cancel()
+        africanPercRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.africanPercPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.africanPercPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = AfricanPercSynth.resolveGenre(current.selectedAfricanPercGenre, seededRandom)
+            val rawGenerated = AfricanPercSynth.generateRandomAfricanPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.africanPercPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.africanPercPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = africanPercHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedAfricanPercGenre = resolvedGenre,
+                    africanPercSeedHex = seedHex,
+                    africanPercPads = merged,
+                    canPrevAfricanPercKit = canPrev,
+                    canNextAfricanPercKit = canNext,
+                    statusMessage = if (it.activeTab == 17) "AFR: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollAsianPercKit(initial: Boolean = false) {
+        asianPercRollJob?.cancel()
+        asianPercRollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.asianPercPads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.asianPercPads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val resolvedGenre = AsianPercSynth.resolveGenre(current.selectedAsianPercGenre, seededRandom)
+            val rawGenerated = AsianPercSynth.generateRandomAsianPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+
+            val merged = if (initial || current.asianPercPads.isEmpty()) {
+                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+            } else {
+                current.asianPercPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+            }
+
+            val (canPrev, canNext) = asianPercHistory.push(seedHex, resolvedGenre, merged)
+            _state.update {
+                it.copy(
+                    resolvedAsianPercGenre = resolvedGenre,
+                    asianPercSeedHex = seedHex,
+                    asianPercPads = merged,
+                    canPrevAsianPercKit = canPrev,
+                    canNextAsianPercKit = canNext,
+                    statusMessage = if (it.activeTab == 18) "ASI: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
                 )
             }
             persistAsync()
@@ -1629,7 +2649,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stepPrevKit() {
-        val tab = _state.value.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        val tab = _state.value.activeTab.takeIf { it in 0..18 } ?: lastKitTab
         when (tab) {
             1 -> sub808History.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "PREV 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -1646,14 +2666,44 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedAdditiveGenre = e.genre, additiveSeedHex = e.seedHex, additivePads = e.pads, canPrevAdditiveKit = prev, canNextAdditiveKit = next, statusMessage = "PREV ADD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
-            6 -> wstHistory.stepPrev()?.let { (e, prev, next) ->
-                _state.update { it.copy(resolvedWstGenre = e.genre, wstSeedHex = e.seedHex, wstPads = e.pads, canPrevWstKit = prev, canNextWstKit = next, statusMessage = "PREV WST: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-            }
-            7 -> chordHistory.stepPrev()?.let { (e, prev, next) ->
+            6 -> chordHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedChordGenre = e.genre, chordSeedHex = e.seedHex, chordPads = e.pads, canPrevChordKit = prev, canNextChordKit = next, statusMessage = "PREV CRD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
-            8 -> hybridHistory.stepPrev()?.let { (e, prev, next) ->
+            7 -> percHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV PER: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            8 -> breakbeatHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBreakbeatGenre = e.genre, breakbeatSeedHex = e.seedHex, breakbeatPads = e.pads, canPrevBreakbeatKit = prev, canNextBreakbeatKit = next, statusMessage = "PREV BRK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            9 -> sfxHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            10 -> bentHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBentGenre = e.genre, bentSeedHex = e.seedHex, bentPads = e.pads, canPrevBentKit = prev, canNextBentKit = next, statusMessage = "PREV BNT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            11 -> hybridHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedHybridGenre = e.genre, hybridSeedHex = e.seedHex, hybridPads = e.pads, canPrevHybridKit = prev, canNextHybridKit = next, statusMessage = "PREV HYB: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            12 -> membraneHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV DRM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            13 -> brassHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBrassGenre = e.genre, brassSeedHex = e.seedHex, brassPads = e.pads, canPrevBrassKit = prev, canNextBrassKit = next, statusMessage = "PREV BRS: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            14 -> bowedHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBowedGenre = e.genre, bowedSeedHex = e.seedHex, bowedPads = e.pads, canPrevBowedKit = prev, canNextBowedKit = next, statusMessage = "PREV BCH: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            15 -> pluckHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedPluckGenre = e.genre, pluckSeedHex = e.seedHex, pluckPads = e.pads, canPrevPluckKit = prev, canNextPluckKit = next, statusMessage = "PREV PLK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            16 -> clubStabHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedClubStabGenre = e.genre, clubStabSeedHex = e.seedHex, clubStabPads = e.pads, canPrevClubStabKit = prev, canNextClubStabKit = next, statusMessage = "PREV STB: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            17 -> africanPercHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedAfricanPercGenre = e.genre, africanPercSeedHex = e.seedHex, africanPercPads = e.pads, canPrevAfricanPercKit = prev, canNextAfricanPercKit = next, statusMessage = "PREV AFR: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            18 -> asianPercHistory.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedAsianPercGenre = e.genre, asianPercSeedHex = e.seedHex, asianPercPads = e.pads, canPrevAsianPercKit = prev, canNextAsianPercKit = next, statusMessage = "PREV ASI: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
             else -> drumHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "PREV VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -1663,7 +2713,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stepNextKit() {
-        val tab = _state.value.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        val tab = _state.value.activeTab.takeIf { it in 0..18 } ?: lastKitTab
         when (tab) {
             1 -> sub808History.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "NEXT 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -1680,14 +2730,44 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedAdditiveGenre = e.genre, additiveSeedHex = e.seedHex, additivePads = e.pads, canPrevAdditiveKit = prev, canNextAdditiveKit = next, statusMessage = "NEXT ADD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
-            6 -> wstHistory.stepNext()?.let { (e, prev, next) ->
-                _state.update { it.copy(resolvedWstGenre = e.genre, wstSeedHex = e.seedHex, wstPads = e.pads, canPrevWstKit = prev, canNextWstKit = next, statusMessage = "NEXT WST: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-            }
-            7 -> chordHistory.stepNext()?.let { (e, prev, next) ->
+            6 -> chordHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedChordGenre = e.genre, chordSeedHex = e.seedHex, chordPads = e.pads, canPrevChordKit = prev, canNextChordKit = next, statusMessage = "NEXT CRD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
-            8 -> hybridHistory.stepNext()?.let { (e, prev, next) ->
+            7 -> percHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT PER: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            8 -> breakbeatHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBreakbeatGenre = e.genre, breakbeatSeedHex = e.seedHex, breakbeatPads = e.pads, canPrevBreakbeatKit = prev, canNextBreakbeatKit = next, statusMessage = "NEXT BRK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            9 -> sfxHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            10 -> bentHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBentGenre = e.genre, bentSeedHex = e.seedHex, bentPads = e.pads, canPrevBentKit = prev, canNextBentKit = next, statusMessage = "NEXT BNT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            11 -> hybridHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedHybridGenre = e.genre, hybridSeedHex = e.seedHex, hybridPads = e.pads, canPrevHybridKit = prev, canNextHybridKit = next, statusMessage = "NEXT HYB: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            12 -> membraneHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT DRM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            13 -> brassHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBrassGenre = e.genre, brassSeedHex = e.seedHex, brassPads = e.pads, canPrevBrassKit = prev, canNextBrassKit = next, statusMessage = "NEXT BRS: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            14 -> bowedHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedBowedGenre = e.genre, bowedSeedHex = e.seedHex, bowedPads = e.pads, canPrevBowedKit = prev, canNextBowedKit = next, statusMessage = "NEXT BCH: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            15 -> pluckHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedPluckGenre = e.genre, pluckSeedHex = e.seedHex, pluckPads = e.pads, canPrevPluckKit = prev, canNextPluckKit = next, statusMessage = "NEXT PLK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            16 -> clubStabHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedClubStabGenre = e.genre, clubStabSeedHex = e.seedHex, clubStabPads = e.pads, canPrevClubStabKit = prev, canNextClubStabKit = next, statusMessage = "NEXT STB: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            17 -> africanPercHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedAfricanPercGenre = e.genre, africanPercSeedHex = e.seedHex, africanPercPads = e.pads, canPrevAfricanPercKit = prev, canNextAfricanPercKit = next, statusMessage = "NEXT AFR: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            18 -> asianPercHistory.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(resolvedAsianPercGenre = e.genre, asianPercSeedHex = e.seedHex, asianPercPads = e.pads, canPrevAsianPercKit = prev, canNextAsianPercKit = next, statusMessage = "NEXT ASI: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
             else -> drumHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "NEXT VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -1723,6 +2803,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cyclePreviewArticulation() {
         val pad = _state.value.activePads.getOrNull(_state.value.selectedPadIndex)?.kitPad ?: return
+        pad.percPatch?.let { perc ->
+            val arts = HandPercArticulation.entries
+            val nextArt = arts[(arts.indexOf(perc.articulation).coerceAtLeast(0) + 1) % arts.size]
+            tweakSelectedPad(handPercArticulation = nextArt)
+            return
+        }
         val options = pad.voice?.articulations() ?: return
         tweakSelectedPad(articulation = options[(options.indexOf(pad.articulation).coerceAtLeast(0) + 1) % options.size])
     }
@@ -1738,10 +2824,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         driveDelta: Float = 0f,
         punchDelta: Float = 0f,
         resDelta: Float = 0f,
-        articulation: VoiceArticulation? = null
+        articulation: VoiceArticulation? = null,
+        handPercArticulation: HandPercArticulation? = null
     ) {
         val snap = _state.value
-        val tab = snap.activeTab.takeIf { it in 0..8 } ?: return
+        val tab = snap.activeTab.takeIf { it in 0..18 } ?: return
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val slot = snap.activePads.getOrNull(padIdx) ?: return
 
@@ -1887,28 +2974,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     ).validated()
                     kp.copy(additivePatch = p, pcm = ShortArray(0))
                 }
-                kp.westCoastPatch != null -> {
-                    val p = kp.westCoastPatch.copy(
-                        articulation = articulation ?: kp.westCoastPatch.articulation,
-                        carrierHz = kp.westCoastPatch.carrierHz * pitchRatio,
-                        decayMs = kp.westCoastPatch.decayMs * decayMult,
-                        modDecayMs = kp.westCoastPatch.modDecayMs * subDecayMult,
-                        pitchDecayMs = kp.westCoastPatch.pitchDecayMs * subDecayMult,
-                        noiseDecayMs = kp.westCoastPatch.noiseDecayMs * subDecayMult,
-                        vactrolRingMs = kp.westCoastPatch.vactrolRingMs * subDecayMult,
-                        toneHz = kp.westCoastPatch.toneHz * toneMult,
-                        foldDrive = kp.westCoastPatch.foldDrive + toneTilt * 1.4f + driveDelta * 1.2f,
-                        foldEnvAmount = kp.westCoastPatch.foldEnvAmount + toneTilt * 0.45f,
-                        symmetryModDepth = kp.westCoastPatch.symmetryModDepth + resDelta * 0.08f,
-                        modIndex = kp.westCoastPatch.modIndex * subToneMult,
-                        modFeedback = kp.westCoastPatch.modFeedback + driveDelta * 0.18f,
-                        drive = kp.westCoastPatch.drive + driveDelta,
-                        transientPunch = kp.westCoastPatch.transientPunch + punchDelta,
-                        pitchSweepSemi = kp.westCoastPatch.pitchSweepSemi + punchDelta * 12f,
-                        lpgResonance = kp.westCoastPatch.lpgResonance + resDelta
-                    ).validated()
-                    kp.copy(westCoastPatch = p, pcm = ShortArray(0))
-                }
                 kp.chordPatch != null -> {
                     val semiInt = pitchDeltaSemis.roundToInt()
                     val newRoot = (kp.chordPatch.rootMidi + semiInt).coerceIn(24, 84)
@@ -1930,6 +2995,146 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         replaceChordNoteToken(kp.name, kp.chordPatch.rootMidi, newRoot)
                     } else kp.name
                     kp.copy(name = updatedName, chordPatch = p, pcm = ShortArray(0))
+                }
+                kp.percPatch != null -> {
+                    val p = kp.percPatch.copy(
+                        articulation = handPercArticulation ?: kp.percPatch.articulation,
+                        carrierHz = kp.percPatch.carrierHz * pitchRatio,
+                        decayMs = kp.percPatch.decayMs * decayMult,
+                        toneHz = kp.percPatch.toneHz * toneMult,
+                        drive = kp.percPatch.drive + driveDelta,
+                        slapSnap = kp.percPatch.slapSnap + punchDelta,
+                        cavityMix = (kp.percPatch.cavityMix + resDelta * 0.08f).coerceIn(0.05f, 0.92f),
+                        resonanceQ = kp.percPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(percPatch = p, pcm = ShortArray(0))
+                }
+                kp.breakbeatPatch != null -> {
+                    val p = kp.breakbeatPatch.copy(
+                        carrierHz = kp.breakbeatPatch.carrierHz * pitchRatio,
+                        decayMs = kp.breakbeatPatch.decayMs * decayMult,
+                        cutoffHz = kp.breakbeatPatch.cutoffHz * toneMult,
+                        drive = kp.breakbeatPatch.drive + driveDelta,
+                        wireSnareMix = (kp.breakbeatPatch.wireSnareMix + punchDelta * 0.35f).coerceIn(0f, 0.95f),
+                        busCrush = (kp.breakbeatPatch.busCrush + punchDelta).coerceIn(0f, 1f),
+                        roomMix = (kp.breakbeatPatch.roomMix + resDelta * 0.08f).coerceIn(0f, 0.85f)
+                    ).validated()
+                    kp.copy(breakbeatPatch = p, pcm = ShortArray(0))
+                }
+                kp.sfxPatch != null -> {
+                    val p = kp.sfxPatch.copy(
+                        carrierHz = kp.sfxPatch.carrierHz * pitchRatio,
+                        modRateHz = kp.sfxPatch.modRateHz * (1f + toneTilt * 0.25f),
+                        durationMs = kp.sfxPatch.durationMs * decayMult,
+                        cutoffHz = kp.sfxPatch.cutoffHz * toneMult,
+                        drive = kp.sfxPatch.drive + driveDelta,
+                        springMix = (kp.sfxPatch.springMix + punchDelta).coerceIn(0f, 0.9f),
+                        tapeEchoMix = (kp.sfxPatch.tapeEchoMix + resDelta * 0.14f).coerceIn(0f, 0.85f),
+                        resonanceQ = kp.sfxPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(sfxPatch = p, pcm = ShortArray(0))
+                }
+                kp.bentPatch != null -> {
+                    val p = kp.bentPatch.copy(
+                        carrierHz = kp.bentPatch.carrierHz * pitchRatio,
+                        decayMs = kp.bentPatch.decayMs * decayMult,
+                        cutoffHz = kp.bentPatch.cutoffHz * toneMult,
+                        formantHz = kp.bentPatch.formantHz * subToneMult,
+                        drive = kp.bentPatch.drive + driveDelta,
+                        clockStarve = (kp.bentPatch.clockStarve + driveDelta * 0.45f).coerceIn(0f, 1f),
+                        bendIntensity = (kp.bentPatch.bendIntensity + punchDelta).coerceIn(0f, 1f),
+                        resonanceQ = kp.bentPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(bentPatch = p, pcm = ShortArray(0))
+                }
+                kp.membranePatch != null -> {
+                    val p = kp.membranePatch.copy(
+                        fundamentalHz = kp.membranePatch.fundamentalHz * pitchRatio,
+                        decayMs = kp.membranePatch.decayMs * decayMult,
+                        cutoffHz = kp.membranePatch.cutoffHz * toneMult,
+                        drive = kp.membranePatch.drive + driveDelta,
+                        malletHardness = kp.membranePatch.malletHardness + punchDelta,
+                        resonanceQ = kp.membranePatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(membranePatch = p, pcm = ShortArray(0))
+                }
+                kp.brassPatch != null -> {
+                    val semiInt = pitchDeltaSemis.roundToInt()
+                    val newRoot = (kp.brassPatch.rootMidi + semiInt).coerceIn(24, 84)
+                    val newName = if (semiInt != 0) replaceChordNoteToken(kp.name, kp.brassPatch.rootMidi, newRoot) else kp.name
+                    val p = kp.brassPatch.copy(
+                        rootMidi = newRoot,
+                        decayMs = kp.brassPatch.decayMs * decayMult,
+                        flareCutoffHz = kp.brassPatch.flareCutoffHz * toneMult,
+                        drive = kp.brassPatch.drive + driveDelta,
+                        lipBuzz = kp.brassPatch.lipBuzz + punchDelta,
+                        resonanceQ = kp.brassPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(name = newName, brassPatch = p, pcm = ShortArray(0))
+                }
+                kp.bowedPatch != null -> {
+                    val semiInt = pitchDeltaSemis.roundToInt()
+                    val newRoot = (kp.bowedPatch.rootMidi + semiInt).coerceIn(24, 84)
+                    val newName = if (semiInt != 0) replaceChordNoteToken(kp.name, kp.bowedPatch.rootMidi, newRoot) else kp.name
+                    val p = kp.bowedPatch.copy(
+                        rootMidi = newRoot,
+                        decayMs = kp.bowedPatch.decayMs * decayMult,
+                        cutoffHz = kp.bowedPatch.cutoffHz * toneMult,
+                        drive = kp.bowedPatch.drive + driveDelta,
+                        bowPressure = kp.bowedPatch.bowPressure + punchDelta,
+                        resonanceQ = kp.bowedPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(name = newName, bowedPatch = p, pcm = ShortArray(0))
+                }
+                kp.pluckPatch != null -> {
+                    val semiInt = pitchDeltaSemis.roundToInt()
+                    val newRoot = (kp.pluckPatch.rootMidi + semiInt).coerceIn(24, 88)
+                    val newName = if (semiInt != 0) replaceChordNoteToken(kp.name, kp.pluckPatch.rootMidi, newRoot) else kp.name
+                    val p = kp.pluckPatch.copy(
+                        rootMidi = newRoot,
+                        decayMs = kp.pluckPatch.decayMs * decayMult,
+                        filterStartHz = kp.pluckPatch.filterStartHz * toneMult,
+                        drive = kp.pluckPatch.drive + driveDelta,
+                        filterDecayMs = kp.pluckPatch.filterDecayMs * (1f - punchDelta * 0.5f),
+                        resonanceQ = kp.pluckPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(name = newName, pluckPatch = p, pcm = ShortArray(0))
+                }
+                kp.clubStabPatch != null -> {
+                    val semiInt = pitchDeltaSemis.roundToInt()
+                    val newRoot = (kp.clubStabPatch.rootMidi + semiInt).coerceIn(28, 84)
+                    val newName = if (semiInt != 0) replaceChordNoteToken(kp.name, kp.clubStabPatch.rootMidi, newRoot) else kp.name
+                    val p = kp.clubStabPatch.copy(
+                        rootMidi = newRoot,
+                        decayMs = kp.clubStabPatch.decayMs * decayMult,
+                        cutoffHz = kp.clubStabPatch.cutoffHz * toneMult,
+                        drive = kp.clubStabPatch.drive + driveDelta,
+                        pianoHammer = kp.clubStabPatch.pianoHammer + punchDelta,
+                        resonanceQ = kp.clubStabPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(name = newName, clubStabPatch = p, pcm = ShortArray(0))
+                }
+                kp.africanPercPatch != null -> {
+                    val p = kp.africanPercPatch.copy(
+                        fundamentalHz = kp.africanPercPatch.fundamentalHz * pitchRatio,
+                        decayMs = kp.africanPercPatch.decayMs * decayMult,
+                        cutoffHz = kp.africanPercPatch.cutoffHz * toneMult,
+                        drive = kp.africanPercPatch.drive + driveDelta,
+                        buzzAmount = kp.africanPercPatch.buzzAmount + punchDelta,
+                        resonanceQ = kp.africanPercPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(africanPercPatch = p, pcm = ShortArray(0))
+                }
+                kp.asianPercPatch != null -> {
+                    val p = kp.asianPercPatch.copy(
+                        fundamentalHz = kp.asianPercPatch.fundamentalHz * pitchRatio,
+                        decayMs = kp.asianPercPatch.decayMs * decayMult,
+                        cutoffHz = kp.asianPercPatch.cutoffHz * toneMult,
+                        drive = kp.asianPercPatch.drive + driveDelta,
+                        ombakBeatHz = (kp.asianPercPatch.ombakBeatHz + punchDelta * 10f).coerceIn(0f, 16f),
+                        resonanceQ = kp.asianPercPatch.resonanceQ + resDelta
+                    ).validated()
+                    kp.copy(asianPercPatch = p, pcm = ShortArray(0))
                 }
                 else -> {
                     val pcm = tweakRawPcm(kp.pcm, pitchRatio, decayMult, toneMult, driveDelta, checkCancel, resDelta)
@@ -1956,9 +3161,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.modalPads
                     4 -> st.chipPads
                     5 -> st.additivePads
-                    6 -> st.wstPads
-                    7 -> st.chordPads
-                    8 -> st.hybridPads
+                    6 -> st.chordPads
+                    7 -> st.percPads
+                    8 -> st.breakbeatPads
+                    9 -> st.sfxPads
+                    10 -> st.bentPads
+                    11 -> st.hybridPads
+                    12 -> st.membranePads
+                    13 -> st.brassPads
+                    14 -> st.bowedPads
+                    15 -> st.pluckPads
+                    16 -> st.clubStabPads
+                    17 -> st.africanPercPads
+                    18 -> st.asianPercPads
                     else -> st.drumPads
                 }
                 if (padIdx !in curPads.indices) return@update st
@@ -1973,9 +3188,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
                     4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
-                    6 -> st.copy(wstPads = updatedPads, statusMessage = msg)
-                    7 -> st.copy(chordPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
+                    7 -> st.copy(percPads = updatedPads, statusMessage = msg)
+                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
+                    9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                    10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
+                    11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
+                    13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
+                    14 -> st.copy(bowedPads = updatedPads, statusMessage = msg)
+                    15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
+                    16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
+                    17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
+                    18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
                     else -> st.copy(drumPads = updatedPads, statusMessage = msg)
                 }
             }
@@ -1986,9 +3211,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> modalHistory.updateCurrentPads(list)
                     4 -> chipHistory.updateCurrentPads(list)
                     5 -> additiveHistory.updateCurrentPads(list)
-                    6 -> wstHistory.updateCurrentPads(list)
-                    7 -> chordHistory.updateCurrentPads(list)
-                    8 -> hybridHistory.updateCurrentPads(list)
+                    6 -> chordHistory.updateCurrentPads(list)
+                    7 -> percHistory.updateCurrentPads(list)
+                    8 -> breakbeatHistory.updateCurrentPads(list)
+                    9 -> sfxHistory.updateCurrentPads(list)
+                    10 -> bentHistory.updateCurrentPads(list)
+                    11 -> hybridHistory.updateCurrentPads(list)
+                    12 -> membraneHistory.updateCurrentPads(list)
+                    13 -> brassHistory.updateCurrentPads(list)
+                    14 -> bowedHistory.updateCurrentPads(list)
+                    15 -> pluckHistory.updateCurrentPads(list)
+                    16 -> clubStabHistory.updateCurrentPads(list)
+                    17 -> africanPercHistory.updateCurrentPads(list)
+                    18 -> asianPercHistory.updateCurrentPads(list)
                     else -> drumHistory.updateCurrentPads(list)
                 }
             }
@@ -1999,10 +3234,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleSelectedPadMuteGroup() {
         val snap = _state.value
-        val tab = snap.activeTab.takeIf { it in 0..8 } ?: return
+        val tab = snap.activeTab.takeIf { it in 0..18 } ?: return
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val slot = snap.activePads.getOrNull(padIdx) ?: return
-        val family = if (slot.kitPad.sub808Patch != null || slot.kitPad.chordPatch != null) ChokeGroups.BASS else ChokeGroups.HATS
+        val family = if (slot.kitPad.sub808Patch != null || slot.kitPad.chordPatch != null || slot.kitPad.clubStabPatch != null || slot.kitPad.brassPatch != null || slot.kitPad.pluckPatch != null) ChokeGroups.BASS else ChokeGroups.HATS
         val nextMg = if (slot.kitPad.muteGroup > 0) 0 else family
         val updatedPad = slot.kitPad.copy(muteGroup = nextMg)
         var updatedListForHistory: List<PadSlotUi>? = null
@@ -2013,9 +3248,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 3 -> st.modalPads
                 4 -> st.chipPads
                 5 -> st.additivePads
-                6 -> st.wstPads
-                7 -> st.chordPads
-                8 -> st.hybridPads
+                6 -> st.chordPads
+                7 -> st.percPads
+                8 -> st.breakbeatPads
+                9 -> st.sfxPads
+                10 -> st.bentPads
+                11 -> st.hybridPads
+                12 -> st.membranePads
+                13 -> st.brassPads
+                14 -> st.bowedPads
+                15 -> st.pluckPads
+                16 -> st.clubStabPads
+                17 -> st.africanPercPads
+                18 -> st.asianPercPads
                 else -> st.drumPads
             }
             if (padIdx !in curPads.indices) return@update st
@@ -2031,9 +3276,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
                 4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
                 5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
-                6 -> st.copy(wstPads = updatedPads, statusMessage = msg)
-                7 -> st.copy(chordPads = updatedPads, statusMessage = msg)
-                8 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
+                7 -> st.copy(percPads = updatedPads, statusMessage = msg)
+                8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
+                9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
+                11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
+                13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
+                14 -> st.copy(bowedPads = updatedPads, statusMessage = msg)
+                15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
+                16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
+                17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
+                18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
                 else -> st.copy(drumPads = updatedPads, statusMessage = msg)
             }
         }
@@ -2044,9 +3299,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 3 -> modalHistory.updateCurrentPads(list)
                 4 -> chipHistory.updateCurrentPads(list)
                 5 -> additiveHistory.updateCurrentPads(list)
-                6 -> wstHistory.updateCurrentPads(list)
-                7 -> chordHistory.updateCurrentPads(list)
-                8 -> hybridHistory.updateCurrentPads(list)
+                6 -> chordHistory.updateCurrentPads(list)
+                7 -> percHistory.updateCurrentPads(list)
+                8 -> breakbeatHistory.updateCurrentPads(list)
+                9 -> sfxHistory.updateCurrentPads(list)
+                10 -> bentHistory.updateCurrentPads(list)
+                11 -> hybridHistory.updateCurrentPads(list)
+                12 -> membraneHistory.updateCurrentPads(list)
+                13 -> brassHistory.updateCurrentPads(list)
+                14 -> bowedHistory.updateCurrentPads(list)
+                15 -> pluckHistory.updateCurrentPads(list)
+                16 -> clubStabHistory.updateCurrentPads(list)
+                17 -> africanPercHistory.updateCurrentPads(list)
+                18 -> asianPercHistory.updateCurrentPads(list)
                 else -> drumHistory.updateCurrentPads(list)
             }
         }
@@ -2086,44 +3351,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             else -> "BAL"
         }
         kp.copy(additivePatch = nextPatch, pcm = ShortArray(0)) to "ADD HARM -> $label"
-    }
-
-    /** Cycles [WavefolderTopology] on the selected pad if it uses `[WST]`. */
-    fun cycleSelectedPadWstTopology() = transformSelectedPadPatch { kp ->
-        val p = kp.westCoastPatch ?: return@transformSelectedPadPatch null
-        val topologies = WavefolderTopology.entries
-        val nextTopology = topologies[(topologies.indexOf(p.topology) + 1) % topologies.size]
-        val nextPatch = p.copy(topology = nextTopology).validated()
-        kp.copy(westCoastPatch = nextPatch, pcm = ShortArray(0)) to "WST FOLD -> ${nextTopology.label.uppercase()}"
-    }
-
-    /** Cycles [LpgMode] on the selected pad if it uses `[WST]`. */
-    fun cycleSelectedPadWstLpgMode() = transformSelectedPadPatch { kp ->
-        val p = kp.westCoastPatch ?: return@transformSelectedPadPatch null
-        val modes = LpgMode.entries
-        val nextMode = modes[(modes.indexOf(p.lpgMode) + 1) % modes.size]
-        val nextPatch = p.copy(lpgMode = nextMode).validated()
-        kp.copy(westCoastPatch = nextPatch, pcm = ShortArray(0)) to "WST LPG -> ${nextMode.label.uppercase()}"
-    }
-
-    /** Cycles `-1 oct` 259 sub-oscillator blend on the selected pad if it uses `[WST]`. */
-    fun cycleSelectedPadWstSub() = transformSelectedPadPatch { kp ->
-        val p = kp.westCoastPatch ?: return@transformSelectedPadPatch null
-        val steps = listOf(0.0f, 0.30f, 0.55f)
-        val curIdx = steps.indexOfFirst { abs(it - p.subMix) < 0.10f }
-        val next = steps[(if (curIdx >= 0) curIdx + 1 else 1) % steps.size]
-        val nextPatch = p.copy(subMix = next).validated()
-        kp.copy(westCoastPatch = nextPatch, pcm = ShortArray(0)) to "WST SUB -> ${(next * 100f).roundToInt()}%"
-    }
-
-    /** Cycles modulator self-feedback on the selected pad if it uses `[WST]`. */
-    fun cycleSelectedPadWstModFeedback() = transformSelectedPadPatch { kp ->
-        val p = kp.westCoastPatch ?: return@transformSelectedPadPatch null
-        val steps = listOf(0.0f, 0.34f, 0.64f)
-        val curIdx = steps.indexOfFirst { abs(it - p.modFeedback) < 0.12f }
-        val next = steps[(if (curIdx >= 0) curIdx + 1 else 1) % steps.size]
-        val nextPatch = p.copy(modFeedback = next).validated()
-        kp.copy(westCoastPatch = nextPatch, pcm = ShortArray(0)) to "WST MOD FB -> ${(next * 100f).roundToInt()}%"
     }
 
     /** Cycles [PolyStackTimbre] on the selected pad if it uses `[CRD]`. */
@@ -2233,7 +3460,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         transform: (KitPad) -> Pair<KitPad, String>?
     ) {
         val snap = _state.value
-        val tab = snap.activeTab.takeIf { it in 0..8 } ?: return
+        val tab = snap.activeTab.takeIf { it in 0..18 } ?: return
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val slot = snap.activePads.getOrNull(padIdx) ?: return
 
@@ -2259,9 +3486,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.modalPads
                     4 -> st.chipPads
                     5 -> st.additivePads
-                    6 -> st.wstPads
-                    7 -> st.chordPads
-                    8 -> st.hybridPads
+                    6 -> st.chordPads
+                    7 -> st.percPads
+                    8 -> st.breakbeatPads
+                    9 -> st.sfxPads
+                    10 -> st.bentPads
+                    11 -> st.hybridPads
+                    12 -> st.membranePads
+                    13 -> st.brassPads
+                    14 -> st.bowedPads
+                    15 -> st.pluckPads
+                    16 -> st.clubStabPads
+                    17 -> st.africanPercPads
+                    18 -> st.asianPercPads
                     else -> st.drumPads
                 }
                 if (padIdx !in curPads.indices) return@update st
@@ -2276,9 +3513,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
                     4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
-                    6 -> st.copy(wstPads = updatedPads, statusMessage = msg)
-                    7 -> st.copy(chordPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
+                    7 -> st.copy(percPads = updatedPads, statusMessage = msg)
+                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
+                    9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                    10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
+                    11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
+                    13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
+                    14 -> st.copy(bowedPads = updatedPads, statusMessage = msg)
+                    15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
+                    16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
+                    17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
+                    18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
                     else -> st.copy(drumPads = updatedPads, statusMessage = msg)
                 }
             }
@@ -2289,9 +3536,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> modalHistory.updateCurrentPads(list)
                     4 -> chipHistory.updateCurrentPads(list)
                     5 -> additiveHistory.updateCurrentPads(list)
-                    6 -> wstHistory.updateCurrentPads(list)
-                    7 -> chordHistory.updateCurrentPads(list)
-                    8 -> hybridHistory.updateCurrentPads(list)
+                    6 -> chordHistory.updateCurrentPads(list)
+                    7 -> percHistory.updateCurrentPads(list)
+                    8 -> breakbeatHistory.updateCurrentPads(list)
+                    9 -> sfxHistory.updateCurrentPads(list)
+                    10 -> bentHistory.updateCurrentPads(list)
+                    11 -> hybridHistory.updateCurrentPads(list)
+                    12 -> membraneHistory.updateCurrentPads(list)
+                    13 -> brassHistory.updateCurrentPads(list)
+                    14 -> bowedHistory.updateCurrentPads(list)
+                    15 -> pluckHistory.updateCurrentPads(list)
+                    16 -> clubStabHistory.updateCurrentPads(list)
+                    17 -> africanPercHistory.updateCurrentPads(list)
+                    18 -> asianPercHistory.updateCurrentPads(list)
                     else -> drumHistory.updateCurrentPads(list)
                 }
             }
@@ -2302,7 +3559,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rerollSelectedPad() {
         val snap = _state.value
-        val tab = snap.activeTab.takeIf { it in 0..8 } ?: return
+        val tab = snap.activeTab.takeIf { it in 0..18 } ?: return
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
@@ -2315,9 +3572,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 3 -> ModalDrumSynth.generateRandomModalKit(snap.resolvedModalGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 4 -> ChipDrumSynth.generateRandomChipKit(snap.resolvedChipGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                6 -> WestCoastDrumSynth.generateRandomWestCoastKit(snap.resolvedWstGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                7 -> ChordStabSynth.generateRandomChordKit(snap.resolvedChordGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                8 -> HybridKitGenerator.generateRandomHybridKit(snap.resolvedHybridGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                6 -> ChordStabSynth.generateRandomChordKit(snap.resolvedChordGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                8 -> BreakbeatKitSynth.generateRandomBreakbeatKit(snap.resolvedBreakbeatGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                9 -> DubSirenSynth.generateRandomSfxKit(snap.resolvedSfxGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                10 -> CircuitBentSynth.generateRandomBentKit(snap.resolvedBentGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                11 -> HybridKitGenerator.generateRandomHybridKit(snap.resolvedHybridGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                12 -> MembraneDrumSynth.generateRandomMembraneKit(snap.resolvedMembraneGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                13 -> BrassHornSynth.generateRandomBrassKit(snap.resolvedBrassGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                14 -> BowedStringSynth.generateRandomBowedKit(snap.resolvedBowedGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                15 -> SuperPluckSynth.generateRandomPluckKit(snap.resolvedPluckGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                16 -> ClubStabSynth.generateRandomClubStabKit(snap.resolvedClubStabGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                17 -> AfricanPercSynth.generateRandomAfricanPercKit(snap.resolvedAfricanPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                18 -> AsianPercSynth.generateRandomAsianPercKit(snap.resolvedAsianPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 else -> KitGenerator.generateRandomKit(snap.resolvedDrumGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
             }
             val rawPad = generatedKit.getOrNull(padIdx) ?: return@launch
@@ -2339,9 +3606,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.modalPads
                     4 -> st.chipPads
                     5 -> st.additivePads
-                    6 -> st.wstPads
-                    7 -> st.chordPads
-                    8 -> st.hybridPads
+                    6 -> st.chordPads
+                    7 -> st.percPads
+                    8 -> st.breakbeatPads
+                    9 -> st.sfxPads
+                    10 -> st.bentPads
+                    11 -> st.hybridPads
+                    12 -> st.membranePads
+                    13 -> st.brassPads
+                    14 -> st.bowedPads
+                    15 -> st.pluckPads
+                    16 -> st.clubStabPads
+                    17 -> st.africanPercPads
+                    18 -> st.asianPercPads
                     else -> st.drumPads
                 }
                 if (padIdx !in curPads.indices) return@update st
@@ -2356,9 +3633,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
                     4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
-                    6 -> st.copy(wstPads = updatedPads, statusMessage = msg)
-                    7 -> st.copy(chordPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
+                    7 -> st.copy(percPads = updatedPads, statusMessage = msg)
+                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
+                    9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                    10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
+                    11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
+                    13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
+                    14 -> st.copy(bowedPads = updatedPads, statusMessage = msg)
+                    15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
+                    16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
+                    17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
+                    18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
                     else -> st.copy(drumPads = updatedPads, statusMessage = msg)
                 }
             }
@@ -2369,9 +3656,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> modalHistory.updateCurrentPads(list)
                     4 -> chipHistory.updateCurrentPads(list)
                     5 -> additiveHistory.updateCurrentPads(list)
-                    6 -> wstHistory.updateCurrentPads(list)
-                    7 -> chordHistory.updateCurrentPads(list)
-                    8 -> hybridHistory.updateCurrentPads(list)
+                    6 -> chordHistory.updateCurrentPads(list)
+                    7 -> percHistory.updateCurrentPads(list)
+                    8 -> breakbeatHistory.updateCurrentPads(list)
+                    9 -> sfxHistory.updateCurrentPads(list)
+                    10 -> bentHistory.updateCurrentPads(list)
+                    11 -> hybridHistory.updateCurrentPads(list)
+                    12 -> membraneHistory.updateCurrentPads(list)
+                    13 -> brassHistory.updateCurrentPads(list)
+                    14 -> bowedHistory.updateCurrentPads(list)
+                    15 -> pluckHistory.updateCurrentPads(list)
+                    16 -> clubStabHistory.updateCurrentPads(list)
+                    17 -> africanPercHistory.updateCurrentPads(list)
+                    18 -> asianPercHistory.updateCurrentPads(list)
                     else -> drumHistory.updateCurrentPads(list)
                 }
             }
@@ -2382,7 +3679,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun mutateSelectedPad() {
         val snap = _state.value
-        val tab = snap.activeTab.takeIf { it in 0..8 } ?: return
+        val tab = snap.activeTab.takeIf { it in 0..18 } ?: return
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val slot = snap.activePads.getOrNull(padIdx) ?: return
         tweakJob?.cancel()
@@ -2498,28 +3795,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     ).validated()
                     kp.copy(additivePatch = p, pcm = ShortArray(0))
                 }
-                kp.westCoastPatch != null -> {
-                    val p = kp.westCoastPatch.copy(
-                        carrierHz = kp.westCoastPatch.carrierHz * drift(0.93, 1.07),
-                        decayMs = kp.westCoastPatch.decayMs * drift(0.86, 1.16),
-                        foldDrive = kp.westCoastPatch.foldDrive + rng.nextDouble(-0.7, 0.7).toFloat(),
-                        foldSymmetry = kp.westCoastPatch.foldSymmetry + delta(0.14),
-                        symmetryModDepth = kp.westCoastPatch.symmetryModDepth + delta(0.15),
-                        foldEnvAmount = kp.westCoastPatch.foldEnvAmount + delta(0.18),
-                        modRatio = kp.westCoastPatch.modRatio * drift(0.94, 1.06),
-                        modIndex = kp.westCoastPatch.modIndex * drift(0.84, 1.18),
-                        modDecayMs = kp.westCoastPatch.modDecayMs * drift(0.84, 1.18),
-                        modFeedback = kp.westCoastPatch.modFeedback + delta(0.12),
-                        subMix = kp.westCoastPatch.subMix + delta(0.10),
-                        steppedModRateHz = if (kp.westCoastPatch.steppedModRateHz > 1f) kp.westCoastPatch.steppedModRateHz * drift(0.82, 1.22) else 0f,
-                        vactrolRingMs = kp.westCoastPatch.vactrolRingMs * drift(0.85, 1.15),
-                        lpgResonance = kp.westCoastPatch.lpgResonance + delta(0.35),
-                        toneHz = kp.westCoastPatch.toneHz * drift(0.86, 1.16),
-                        drive = kp.westCoastPatch.drive + delta(0.08),
-                        seed = newSeed
-                    ).validated()
-                    kp.copy(westCoastPatch = p, pcm = ShortArray(0))
-                }
                 kp.chordPatch != null -> {
                     val semiShift = if (rng.nextFloat() < 0.25f) listOf(-2, 2, -5, 5, 7).random(rng) else 0
                     val newRoot = (kp.chordPatch.rootMidi + semiShift).coerceIn(24, 84)
@@ -2542,6 +3817,143 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         replaceChordNoteToken(kp.name, kp.chordPatch.rootMidi, newRoot)
                     } else kp.name
                     kp.copy(name = updatedName, chordPatch = p, pcm = ShortArray(0))
+                }
+                kp.percPatch != null -> {
+                    val p = kp.percPatch.copy(
+                        carrierHz = kp.percPatch.carrierHz * drift(0.88, 1.14),
+                        decayMs = kp.percPatch.decayMs * drift(0.84, 1.18),
+                        cavityHz = kp.percPatch.cavityHz * drift(0.88, 1.14),
+                        cavityMix = kp.percPatch.cavityMix + delta(0.12),
+                        squeezeSemi = kp.percPatch.squeezeSemi + rng.nextDouble(-2.0, 2.0).toFloat(),
+                        slapSnap = kp.percPatch.slapSnap + delta(0.15),
+                        beadDensity = kp.percPatch.beadDensity + delta(0.14),
+                        toneHz = kp.percPatch.toneHz * drift(0.85, 1.18),
+                        drive = kp.percPatch.drive + delta(0.08),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(percPatch = p, pcm = ShortArray(0))
+                }
+                kp.breakbeatPatch != null -> {
+                    val p = kp.breakbeatPatch.copy(
+                        carrierHz = kp.breakbeatPatch.carrierHz * drift(0.92, 1.09),
+                        decayMs = kp.breakbeatPatch.decayMs * drift(0.85, 1.16),
+                        roomMix = kp.breakbeatPatch.roomMix + delta(0.12),
+                        wireSnareMix = kp.breakbeatPatch.wireSnareMix + delta(0.14),
+                        busCrush = kp.breakbeatPatch.busCrush + delta(0.15),
+                        cutoffHz = kp.breakbeatPatch.cutoffHz * drift(0.86, 1.16),
+                        drive = kp.breakbeatPatch.drive + delta(0.09),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(breakbeatPatch = p, pcm = ShortArray(0))
+                }
+                kp.sfxPatch != null -> {
+                    val p = kp.sfxPatch.copy(
+                        carrierHz = kp.sfxPatch.carrierHz * drift(0.84, 1.18),
+                        modRateHz = kp.sfxPatch.modRateHz * drift(0.75, 1.32),
+                        durationMs = kp.sfxPatch.durationMs * drift(0.85, 1.18),
+                        springMix = kp.sfxPatch.springMix + delta(0.14),
+                        tapeEchoMix = kp.sfxPatch.tapeEchoMix + delta(0.12),
+                        cutoffHz = kp.sfxPatch.cutoffHz * drift(0.85, 1.18),
+                        drive = kp.sfxPatch.drive + delta(0.09),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(sfxPatch = p, pcm = ShortArray(0))
+                }
+                kp.bentPatch != null -> {
+                    val p = kp.bentPatch.copy(
+                        carrierHz = kp.bentPatch.carrierHz * drift(0.82, 1.22),
+                        clockStarve = kp.bentPatch.clockStarve + delta(0.16),
+                        bendIntensity = kp.bentPatch.bendIntensity + delta(0.16),
+                        decayMs = kp.bentPatch.decayMs * drift(0.84, 1.18),
+                        cutoffHz = kp.bentPatch.cutoffHz * drift(0.84, 1.20),
+                        drive = kp.bentPatch.drive + delta(0.10),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(bentPatch = p, pcm = ShortArray(0))
+                }
+                kp.membranePatch != null -> {
+                    val p = kp.membranePatch.copy(
+                        fundamentalHz = kp.membranePatch.fundamentalHz * drift(0.92, 1.09),
+                        strikeRadius = kp.membranePatch.strikeRadius + delta(0.14),
+                        tensionBloom = kp.membranePatch.tensionBloom + delta(0.14),
+                        decayMs = kp.membranePatch.decayMs * drift(0.85, 1.18),
+                        cutoffHz = kp.membranePatch.cutoffHz * drift(0.85, 1.18),
+                        drive = kp.membranePatch.drive + delta(0.10),
+                        malletHardness = kp.membranePatch.malletHardness + delta(0.12),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(membranePatch = p, pcm = ShortArray(0))
+                }
+                kp.brassPatch != null -> {
+                    val p = kp.brassPatch.copy(
+                        lipBuzz = kp.brassPatch.lipBuzz + delta(0.14),
+                        scoopSemis = kp.brassPatch.scoopSemis + delta(0.6),
+                        sectionDetuneCents = kp.brassPatch.sectionDetuneCents * drift(0.82, 1.22),
+                        decayMs = kp.brassPatch.decayMs * drift(0.85, 1.18),
+                        flareCutoffHz = kp.brassPatch.flareCutoffHz * drift(0.85, 1.18),
+                        drive = kp.brassPatch.drive + delta(0.10),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(brassPatch = p, pcm = ShortArray(0))
+                }
+                kp.bowedPatch != null -> {
+                    val p = kp.bowedPatch.copy(
+                        rosinGrit = kp.bowedPatch.rosinGrit + delta(0.12),
+                        bowPressure = kp.bowedPatch.bowPressure + delta(0.14),
+                        vibratoDepthCents = kp.bowedPatch.vibratoDepthCents * drift(0.82, 1.22),
+                        decayMs = kp.bowedPatch.decayMs * drift(0.86, 1.18),
+                        cutoffHz = kp.bowedPatch.cutoffHz * drift(0.85, 1.18),
+                        drive = kp.bowedPatch.drive + delta(0.08),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(bowedPatch = p, pcm = ShortArray(0))
+                }
+                kp.pluckPatch != null -> {
+                    val p = kp.pluckPatch.copy(
+                        detuneCents = kp.pluckPatch.detuneCents * drift(0.82, 1.22),
+                        filterDecayMs = kp.pluckPatch.filterDecayMs * drift(0.82, 1.22),
+                        filterStartHz = kp.pluckPatch.filterStartHz * drift(0.84, 1.20),
+                        decayMs = kp.pluckPatch.decayMs * drift(0.85, 1.18),
+                        drive = kp.pluckPatch.drive + delta(0.10),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(pluckPatch = p, pcm = ShortArray(0))
+                }
+                kp.clubStabPatch != null -> {
+                    val p = kp.clubStabPatch.copy(
+                        organMix = kp.clubStabPatch.organMix + delta(0.14),
+                        pianoHammer = kp.clubStabPatch.pianoHammer + delta(0.14),
+                        slapEchoMix = kp.clubStabPatch.slapEchoMix + delta(0.10),
+                        decayMs = kp.clubStabPatch.decayMs * drift(0.86, 1.18),
+                        cutoffHz = kp.clubStabPatch.cutoffHz * drift(0.84, 1.20),
+                        drive = kp.clubStabPatch.drive + delta(0.10),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(clubStabPatch = p, pcm = ShortArray(0))
+                }
+                kp.africanPercPatch != null -> {
+                    val p = kp.africanPercPatch.copy(
+                        fundamentalHz = kp.africanPercPatch.fundamentalHz * drift(0.92, 1.09),
+                        decayMs = kp.africanPercPatch.decayMs * drift(0.84, 1.18),
+                        cutoffHz = kp.africanPercPatch.cutoffHz * drift(0.84, 1.20),
+                        drive = kp.africanPercPatch.drive + delta(0.10),
+                        buzzAmount = kp.africanPercPatch.buzzAmount + delta(0.14),
+                        resonanceQ = kp.africanPercPatch.resonanceQ + delta(0.5),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(africanPercPatch = p, pcm = ShortArray(0))
+                }
+                kp.asianPercPatch != null -> {
+                    val p = kp.asianPercPatch.copy(
+                        fundamentalHz = kp.asianPercPatch.fundamentalHz * drift(0.92, 1.09),
+                        decayMs = kp.asianPercPatch.decayMs * drift(0.84, 1.18),
+                        cutoffHz = kp.asianPercPatch.cutoffHz * drift(0.84, 1.20),
+                        drive = kp.asianPercPatch.drive + delta(0.10),
+                        ombakBeatHz = (kp.asianPercPatch.ombakBeatHz + delta(2.2)).coerceIn(0f, 16f),
+                        resonanceQ = kp.asianPercPatch.resonanceQ + delta(0.5),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(asianPercPatch = p, pcm = ShortArray(0))
                 }
                 else -> {
                     val pcm = tweakRawPcm(kp.pcm, drift(0.95, 1.05), drift(0.90, 1.10), drift(0.90, 1.10), delta(0.06), checkCancel)
@@ -2566,9 +3978,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.modalPads
                     4 -> st.chipPads
                     5 -> st.additivePads
-                    6 -> st.wstPads
-                    7 -> st.chordPads
-                    8 -> st.hybridPads
+                    6 -> st.chordPads
+                    7 -> st.percPads
+                    8 -> st.breakbeatPads
+                    9 -> st.sfxPads
+                    10 -> st.bentPads
+                    11 -> st.hybridPads
+                    12 -> st.membranePads
+                    13 -> st.brassPads
+                    14 -> st.bowedPads
+                    15 -> st.pluckPads
+                    16 -> st.clubStabPads
+                    17 -> st.africanPercPads
+                    18 -> st.asianPercPads
                     else -> st.drumPads
                 }
                 if (padIdx !in curPads.indices) return@update st
@@ -2583,9 +4005,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
                     4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
-                    6 -> st.copy(wstPads = updatedPads, statusMessage = msg)
-                    7 -> st.copy(chordPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
+                    7 -> st.copy(percPads = updatedPads, statusMessage = msg)
+                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
+                    9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                    10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
+                    11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                    12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
+                    13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
+                    14 -> st.copy(bowedPads = updatedPads, statusMessage = msg)
+                    15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
+                    16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
+                    17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
+                    18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
                     else -> st.copy(drumPads = updatedPads, statusMessage = msg)
                 }
             }
@@ -2596,9 +4028,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     3 -> modalHistory.updateCurrentPads(list)
                     4 -> chipHistory.updateCurrentPads(list)
                     5 -> additiveHistory.updateCurrentPads(list)
-                    6 -> wstHistory.updateCurrentPads(list)
-                    7 -> chordHistory.updateCurrentPads(list)
-                    8 -> hybridHistory.updateCurrentPads(list)
+                    6 -> chordHistory.updateCurrentPads(list)
+                    7 -> percHistory.updateCurrentPads(list)
+                    8 -> breakbeatHistory.updateCurrentPads(list)
+                    9 -> sfxHistory.updateCurrentPads(list)
+                    10 -> bentHistory.updateCurrentPads(list)
+                    11 -> hybridHistory.updateCurrentPads(list)
+                    12 -> membraneHistory.updateCurrentPads(list)
+                    13 -> brassHistory.updateCurrentPads(list)
+                    14 -> bowedHistory.updateCurrentPads(list)
+                    15 -> pluckHistory.updateCurrentPads(list)
+                    16 -> clubStabHistory.updateCurrentPads(list)
+                    17 -> africanPercHistory.updateCurrentPads(list)
+                    18 -> asianPercHistory.updateCurrentPads(list)
                     else -> drumHistory.updateCurrentPads(list)
                 }
             }
@@ -2709,9 +4151,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> Triple("MDL", current.resolvedModalGenre.name, current.modalSeedHex)
             4 -> Triple("CHP", current.resolvedChipGenre.name, current.chipSeedHex)
             5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
-            6 -> Triple("WST", current.resolvedWstGenre.name, current.wstSeedHex)
-            7 -> Triple("CRD", current.resolvedChordGenre.name, current.chordSeedHex)
-            8 -> Triple("HYB", current.resolvedHybridGenre.name, current.hybridSeedHex)
+            6 -> Triple("CRD", current.resolvedChordGenre.name, current.chordSeedHex)
+            7 -> Triple("PER", current.resolvedPercGenre.name, current.percSeedHex)
+            8 -> Triple("BRK", current.resolvedBreakbeatGenre.name, current.breakbeatSeedHex)
+            9 -> Triple("SFX", current.resolvedSfxGenre.name, current.sfxSeedHex)
+            10 -> Triple("BNT", current.resolvedBentGenre.name, current.bentSeedHex)
+            11 -> Triple("HYB", current.resolvedHybridGenre.name, current.hybridSeedHex)
+            12 -> Triple("DRM", current.resolvedMembraneGenre.name, current.membraneSeedHex)
+            13 -> Triple("BRS", current.resolvedBrassGenre.name, current.brassSeedHex)
+            14 -> Triple("BCH", current.resolvedBowedGenre.name, current.bowedSeedHex)
+            15 -> Triple("PLK", current.resolvedPluckGenre.name, current.pluckSeedHex)
+            16 -> Triple("STB", current.resolvedClubStabGenre.name, current.clubStabSeedHex)
+            17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
+            18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
             else -> Triple("VA", current.resolvedDrumGenre.name, current.drumSeedHex)
         }
         return KitShareCodec.encode(
@@ -2727,16 +4179,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveActiveKitToVault(customName: String = "") {
         val current = _state.value
-        if (current.activeTab !in 0..8 || current.activePads.size != 16) return
+        if (current.activeTab !in 0..18 || current.activePads.size != 16) return
         val (tag, genreShort, genreEnumName) = when (current.activeTab) {
             1 -> Triple("808", current.resolved808Genre.shortLabel, current.resolved808Genre.name)
             2 -> Triple("FM", current.resolvedFmGenre.shortLabel, current.resolvedFmGenre.name)
             3 -> Triple("MDL", current.resolvedModalGenre.shortLabel, current.resolvedModalGenre.name)
             4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.resolvedChipGenre.name)
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
-            6 -> Triple("WST", current.resolvedWstGenre.shortLabel, current.resolvedWstGenre.name)
-            7 -> Triple("CRD", current.resolvedChordGenre.shortLabel, current.resolvedChordGenre.name)
-            8 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.hybridHybridGenreSafe())
+            6 -> Triple("CRD", current.resolvedChordGenre.shortLabel, current.resolvedChordGenre.name)
+            7 -> Triple("PER", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
+            8 -> Triple("BRK", current.resolvedBreakbeatGenre.shortLabel, current.resolvedBreakbeatGenre.name)
+            9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.resolvedSfxGenre.name)
+            10 -> Triple("BNT", current.resolvedBentGenre.shortLabel, current.resolvedBentGenre.name)
+            11 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.hybridHybridGenreSafe())
+            12 -> Triple("DRM", current.resolvedMembraneGenre.shortLabel, current.resolvedMembraneGenre.name)
+            13 -> Triple("BRS", current.resolvedBrassGenre.shortLabel, current.resolvedBrassGenre.name)
+            14 -> Triple("BCH", current.resolvedBowedGenre.shortLabel, current.resolvedBowedGenre.name)
+            15 -> Triple("PLK", current.resolvedPluckGenre.shortLabel, current.resolvedPluckGenre.name)
+            16 -> Triple("STB", current.resolvedClubStabGenre.shortLabel, current.resolvedClubStabGenre.name)
+            17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
+            18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
             else -> Triple("VA", current.resolvedDrumGenre.shortLabel, current.resolvedDrumGenre.name)
         }
         val seed = when (current.activeTab) {
@@ -2745,9 +4207,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> current.modalSeedHex
             4 -> current.chipSeedHex
             5 -> current.additiveSeedHex
-            6 -> current.wstSeedHex
-            7 -> current.chordSeedHex
-            8 -> current.hybridSeedHex
+            6 -> current.chordSeedHex
+            7 -> current.percSeedHex
+            8 -> current.breakbeatSeedHex
+            9 -> current.sfxSeedHex
+            10 -> current.bentSeedHex
+            11 -> current.hybridSeedHex
+            12 -> current.membraneSeedHex
+            13 -> current.brassSeedHex
+            14 -> current.bowedSeedHex
+            15 -> current.pluckSeedHex
+            16 -> current.clubStabSeedHex
+            17 -> current.africanPercSeedHex
+            18 -> current.asianPercSeedHex
             else -> current.drumSeedHex
         }
         val shareCode = buildActiveKitShareCode()
@@ -2787,9 +4259,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 "MDL" -> 3
                 "CHP" -> 4
                 "ADD" -> 5
-                "WST" -> 6
-                "CRD" -> 7
-                "HYB" -> 8
+                "CRD" -> 6
+                "PER" -> 7
+                "BRK" -> 8
+                "SFX" -> 9
+                "BNT" -> 10
+                "HYB" -> 11
+                "DRM" -> 12
+                "BRS" -> 13
+                "BCH" -> 14
+                "PLK" -> 15
+                "STB" -> 16
+                "AFR" -> 17
+                "ASI" -> 18
                 else -> 0
             }
             val snap = _state.value
@@ -2829,22 +4311,82 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { it.copy(activeTab = 5, resolvedAdditiveGenre = g, additiveSeedHex = kit.seedHex, additivePads = loadedPads, canPrevAdditiveKit = canPrev, canNextAdditiveKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED ADD: ${kit.name.uppercase()}") }
                 }
                 6 -> {
-                    wstRollJob?.cancel()
-                    val g = runCatching { WestCoastGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedWstGenre }
-                    val (canPrev, canNext) = wstHistory.push(kit.seedHex, g, loadedPads)
-                    _state.update { it.copy(activeTab = 6, resolvedWstGenre = g, wstSeedHex = kit.seedHex, wstPads = loadedPads, canPrevWstKit = canPrev, canNextWstKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED WST: ${kit.name.uppercase()}") }
-                }
-                7 -> {
                     chordRollJob?.cancel()
                     val g = runCatching { ChordStabGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedChordGenre }
                     val (canPrev, canNext) = chordHistory.push(kit.seedHex, g, loadedPads)
-                    _state.update { it.copy(activeTab = 7, resolvedChordGenre = g, chordSeedHex = kit.seedHex, chordPads = loadedPads, canPrevChordKit = canPrev, canNextChordKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED CRD: ${kit.name.uppercase()}") }
+                    _state.update { it.copy(activeTab = 6, resolvedChordGenre = g, chordSeedHex = kit.seedHex, chordPads = loadedPads, canPrevChordKit = canPrev, canNextChordKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED CRD: ${kit.name.uppercase()}") }
+                }
+                7 -> {
+                    percRollJob?.cancel()
+                    val g = runCatching { HandPercGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedPercGenre }
+                    val (canPrev, canNext) = percHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 7, resolvedPercGenre = g, percSeedHex = kit.seedHex, percPads = loadedPads, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED PER: ${kit.name.uppercase()}") }
                 }
                 8 -> {
+                    breakbeatRollJob?.cancel()
+                    val g = runCatching { BreakbeatGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedBreakbeatGenre }
+                    val (canPrev, canNext) = breakbeatHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 8, resolvedBreakbeatGenre = g, breakbeatSeedHex = kit.seedHex, breakbeatPads = loadedPads, canPrevBreakbeatKit = canPrev, canNextBreakbeatKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED BRK: ${kit.name.uppercase()}") }
+                }
+                9 -> {
+                    sfxRollJob?.cancel()
+                    val g = runCatching { DubSirenGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfxGenre }
+                    val (canPrev, canNext) = sfxHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 9, resolvedSfxGenre = g, sfxSeedHex = kit.seedHex, sfxPads = loadedPads, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX: ${kit.name.uppercase()}") }
+                }
+                10 -> {
+                    bentRollJob?.cancel()
+                    val g = runCatching { CircuitBentGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedBentGenre }
+                    val (canPrev, canNext) = bentHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 10, resolvedBentGenre = g, bentSeedHex = kit.seedHex, bentPads = loadedPads, canPrevBentKit = canPrev, canNextBentKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED BNT: ${kit.name.uppercase()}") }
+                }
+                11 -> {
                     hybridRollJob?.cancel()
                     val g = runCatching { HybridKitGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedHybridGenre }
                     val (canPrev, canNext) = hybridHistory.push(kit.seedHex, g, loadedPads)
-                    _state.update { it.copy(activeTab = 8, resolvedHybridGenre = g, hybridSeedHex = kit.seedHex, hybridPads = loadedPads, canPrevHybridKit = canPrev, canNextHybridKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED HYB: ${kit.name.uppercase()}") }
+                    _state.update { it.copy(activeTab = 11, resolvedHybridGenre = g, hybridSeedHex = kit.seedHex, hybridPads = loadedPads, canPrevHybridKit = canPrev, canNextHybridKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED HYB: ${kit.name.uppercase()}") }
+                }
+                12 -> {
+                    membraneRollJob?.cancel()
+                    val g = runCatching { MembraneDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedMembraneGenre }
+                    val (canPrev, canNext) = membraneHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 12, resolvedMembraneGenre = g, membraneSeedHex = kit.seedHex, membranePads = loadedPads, canPrevMembraneKit = canPrev, canNextMembraneKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED DRM: ${kit.name.uppercase()}") }
+                }
+                13 -> {
+                    brassRollJob?.cancel()
+                    val g = runCatching { BrassHornGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedBrassGenre }
+                    val (canPrev, canNext) = brassHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 13, resolvedBrassGenre = g, brassSeedHex = kit.seedHex, brassPads = loadedPads, canPrevBrassKit = canPrev, canNextBrassKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED BRS: ${kit.name.uppercase()}") }
+                }
+                14 -> {
+                    bowedRollJob?.cancel()
+                    val g = runCatching { BowedStringGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedBowedGenre }
+                    val (canPrev, canNext) = bowedHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 14, resolvedBowedGenre = g, bowedSeedHex = kit.seedHex, bowedPads = loadedPads, canPrevBowedKit = canPrev, canNextBowedKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED BCH: ${kit.name.uppercase()}") }
+                }
+                15 -> {
+                    pluckRollJob?.cancel()
+                    val g = runCatching { SuperPluckGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedPluckGenre }
+                    val (canPrev, canNext) = pluckHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 15, resolvedPluckGenre = g, pluckSeedHex = kit.seedHex, pluckPads = loadedPads, canPrevPluckKit = canPrev, canNextPluckKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED PLK: ${kit.name.uppercase()}") }
+                }
+                16 -> {
+                    clubStabRollJob?.cancel()
+                    val g = runCatching { ClubStabGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedClubStabGenre }
+                    val (canPrev, canNext) = clubStabHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 16, resolvedClubStabGenre = g, clubStabSeedHex = kit.seedHex, clubStabPads = loadedPads, canPrevClubStabKit = canPrev, canNextClubStabKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED STB: ${kit.name.uppercase()}") }
+                }
+                17 -> {
+                    africanPercRollJob?.cancel()
+                    val g = runCatching { AfricanPercGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedAfricanPercGenre }
+                    val (canPrev, canNext) = africanPercHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 17, resolvedAfricanPercGenre = g, africanPercSeedHex = kit.seedHex, africanPercPads = loadedPads, canPrevAfricanPercKit = canPrev, canNextAfricanPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED AFR: ${kit.name.uppercase()}") }
+                }
+                18 -> {
+                    asianPercRollJob?.cancel()
+                    val g = runCatching { AsianPercGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedAsianPercGenre }
+                    val (canPrev, canNext) = asianPercHistory.push(kit.seedHex, g, loadedPads)
+                    _state.update { it.copy(activeTab = 18, resolvedAsianPercGenre = g, asianPercSeedHex = kit.seedHex, asianPercPads = loadedPads, canPrevAsianPercKit = canPrev, canNextAsianPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED ASI: ${kit.name.uppercase()}") }
                 }
                 else -> {
                     drumRollJob?.cancel()
@@ -2880,9 +4422,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             "MDL" -> 3
             "CHP" -> 4
             "ADD" -> 5
-            "WST" -> 6
-            "CRD" -> 7
-            "HYB" -> 8
+            "CRD" -> 6
+            "PER" -> 7
+            "BRK" -> 8
+            "SFX" -> 9
+            "BNT" -> 10
+            "HYB" -> 11
+            "DRM" -> 12
+            "BRS" -> 13
+            "BCH" -> 14
+            "PLK" -> 15
+            "STB" -> 16
+            "AFR" -> 17
+            "ASI" -> 18
             else -> 0
         }
 
@@ -2892,9 +4444,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> modalRollJob?.cancel()
             4 -> chipRollJob?.cancel()
             5 -> additiveRollJob?.cancel()
-            6 -> wstRollJob?.cancel()
-            7 -> chordRollJob?.cancel()
-            8 -> hybridRollJob?.cancel()
+            6 -> chordRollJob?.cancel()
+            7 -> percRollJob?.cancel()
+            8 -> breakbeatRollJob?.cancel()
+            9 -> sfxRollJob?.cancel()
+            10 -> bentRollJob?.cancel()
+            11 -> hybridRollJob?.cancel()
+            12 -> membraneRollJob?.cancel()
+            13 -> brassRollJob?.cancel()
+            14 -> bowedRollJob?.cancel()
+            15 -> pluckRollJob?.cancel()
+            16 -> clubStabRollJob?.cancel()
+            17 -> africanPercRollJob?.cancel()
+            18 -> asianPercRollJob?.cancel()
             else -> drumRollJob?.cancel()
         }
         viewModelScope.launch(Dispatchers.Default) {
@@ -2946,31 +4508,121 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { it.copy(activeTab = 5, selectedAdditiveGenre = g, resolvedAdditiveGenre = resG, additiveSeedHex = decoded.seedHex, additivePads = slots, canPrevAdditiveKit = canPrev, canNextAdditiveKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED ADD: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
                 6 -> {
-                    val g = runCatching { WestCoastGenre.valueOf(decoded.genreName) }.getOrElse { WestCoastGenre.ANY }
-                    val resG = WestCoastDrumSynth.resolveGenre(g, seededRandom)
-                    val rawPads = WestCoastDrumSynth.generateRandomWestCoastKit(resG, decoded.rootNote, decoded.scale, seededRandom)
-                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
-                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
-                    val (canPrev, canNext) = wstHistory.push(decoded.seedHex, resG, slots)
-                    _state.update { it.copy(activeTab = 6, selectedWstGenre = g, resolvedWstGenre = resG, wstSeedHex = decoded.seedHex, wstPads = slots, canPrevWstKit = canPrev, canNextWstKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED WST: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
-                }
-                7 -> {
                     val g = runCatching { ChordStabGenre.valueOf(decoded.genreName) }.getOrElse { ChordStabGenre.ANY }
                     val resG = ChordStabSynth.resolveGenre(g, seededRandom)
                     val rawPads = ChordStabSynth.generateRandomChordKit(resG, decoded.rootNote, decoded.scale, seededRandom)
                     val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
                     val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                     val (canPrev, canNext) = chordHistory.push(decoded.seedHex, resG, slots)
-                    _state.update { it.copy(activeTab = 7, selectedChordGenre = g, resolvedChordGenre = resG, chordSeedHex = decoded.seedHex, chordPads = slots, canPrevChordKit = canPrev, canNextChordKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED CRD: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                    _state.update { it.copy(activeTab = 6, selectedChordGenre = g, resolvedChordGenre = resG, chordSeedHex = decoded.seedHex, chordPads = slots, canPrevChordKit = canPrev, canNextChordKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED CRD: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                7 -> {
+                    val g = runCatching { HandPercGenre.valueOf(decoded.genreName) }.getOrElse { HandPercGenre.ANY }
+                    val resG = HandPercSynth.resolveGenre(g, seededRandom)
+                    val rawPads = HandPercSynth.generateRandomPercKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = percHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = resG, percSeedHex = decoded.seedHex, percPads = slots, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED PER: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
                 8 -> {
+                    val g = runCatching { BreakbeatGenre.valueOf(decoded.genreName) }.getOrElse { BreakbeatGenre.ANY }
+                    val resG = BreakbeatKitSynth.resolveGenre(g, seededRandom)
+                    val rawPads = BreakbeatKitSynth.generateRandomBreakbeatKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = breakbeatHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 8, selectedBreakbeatGenre = g, resolvedBreakbeatGenre = resG, breakbeatSeedHex = decoded.seedHex, breakbeatPads = slots, canPrevBreakbeatKit = canPrev, canNextBreakbeatKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED BRK: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                9 -> {
+                    val g = runCatching { DubSirenGenre.valueOf(decoded.genreName) }.getOrElse { DubSirenGenre.ANY }
+                    val resG = DubSirenSynth.resolveGenre(g, seededRandom)
+                    val rawPads = DubSirenSynth.generateRandomSfxKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = sfxHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 9, selectedSfxGenre = g, resolvedSfxGenre = resG, sfxSeedHex = decoded.seedHex, sfxPads = slots, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                10 -> {
+                    val g = runCatching { CircuitBentGenre.valueOf(decoded.genreName) }.getOrElse { CircuitBentGenre.ANY }
+                    val resG = CircuitBentSynth.resolveGenre(g, seededRandom)
+                    val rawPads = CircuitBentSynth.generateRandomBentKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = bentHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 10, selectedBentGenre = g, resolvedBentGenre = resG, bentSeedHex = decoded.seedHex, bentPads = slots, canPrevBentKit = canPrev, canNextBentKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED BNT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                11 -> {
                     val g = runCatching { HybridKitGenre.valueOf(decoded.genreName) }.getOrElse { HybridKitGenre.ANY }
                     val resG = HybridKitGenerator.resolveGenre(g, seededRandom)
                     val rawPads = HybridKitGenerator.generateRandomHybridKit(resG, decoded.rootNote, decoded.scale, seededRandom)
                     val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
                     val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                     val (canPrev, canNext) = hybridHistory.push(decoded.seedHex, resG, slots)
-                    _state.update { it.copy(activeTab = 8, selectedHybridGenre = g, resolvedHybridGenre = resG, hybridSeedHex = decoded.seedHex, hybridPads = slots, canPrevHybridKit = canPrev, canNextHybridKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED HYB: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                    _state.update { it.copy(activeTab = 11, selectedHybridGenre = g, resolvedHybridGenre = resG, hybridSeedHex = decoded.seedHex, hybridPads = slots, canPrevHybridKit = canPrev, canNextHybridKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED HYB: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                12 -> {
+                    val g = runCatching { MembraneDrumGenre.valueOf(decoded.genreName) }.getOrElse { MembraneDrumGenre.ANY }
+                    val resG = MembraneDrumSynth.resolveGenre(g, seededRandom)
+                    val rawPads = MembraneDrumSynth.generateRandomMembraneKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = membraneHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 12, selectedMembraneGenre = g, resolvedMembraneGenre = resG, membraneSeedHex = decoded.seedHex, membranePads = slots, canPrevMembraneKit = canPrev, canNextMembraneKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED DRM: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                13 -> {
+                    val g = runCatching { BrassHornGenre.valueOf(decoded.genreName) }.getOrElse { BrassHornGenre.ANY }
+                    val resG = BrassHornSynth.resolveGenre(g, seededRandom)
+                    val rawPads = BrassHornSynth.generateRandomBrassKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = brassHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 13, selectedBrassGenre = g, resolvedBrassGenre = resG, brassSeedHex = decoded.seedHex, brassPads = slots, canPrevBrassKit = canPrev, canNextBrassKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED BRS: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                14 -> {
+                    val g = runCatching { BowedStringGenre.valueOf(decoded.genreName) }.getOrElse { BowedStringGenre.ANY }
+                    val resG = BowedStringSynth.resolveGenre(g, seededRandom)
+                    val rawPads = BowedStringSynth.generateRandomBowedKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = bowedHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 14, selectedBowedGenre = g, resolvedBowedGenre = resG, bowedSeedHex = decoded.seedHex, bowedPads = slots, canPrevBowedKit = canPrev, canNextBowedKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED BCH: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                15 -> {
+                    val g = runCatching { SuperPluckGenre.valueOf(decoded.genreName) }.getOrElse { SuperPluckGenre.ANY }
+                    val resG = SuperPluckSynth.resolveGenre(g, seededRandom)
+                    val rawPads = SuperPluckSynth.generateRandomPluckKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = pluckHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 15, selectedPluckGenre = g, resolvedPluckGenre = resG, pluckSeedHex = decoded.seedHex, pluckPads = slots, canPrevPluckKit = canPrev, canNextPluckKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED PLK: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                16 -> {
+                    val g = runCatching { ClubStabGenre.valueOf(decoded.genreName) }.getOrElse { ClubStabGenre.ANY }
+                    val resG = ClubStabSynth.resolveGenre(g, seededRandom)
+                    val rawPads = ClubStabSynth.generateRandomClubStabKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = clubStabHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 16, selectedClubStabGenre = g, resolvedClubStabGenre = resG, clubStabSeedHex = decoded.seedHex, clubStabPads = slots, canPrevClubStabKit = canPrev, canNextClubStabKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED STB: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                17 -> {
+                    val g = runCatching { AfricanPercGenre.valueOf(decoded.genreName) }.getOrElse { AfricanPercGenre.ANY }
+                    val resG = AfricanPercSynth.resolveGenre(g, seededRandom)
+                    val rawPads = AfricanPercSynth.generateRandomAfricanPercKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = africanPercHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 17, selectedAfricanPercGenre = g, resolvedAfricanPercGenre = resG, africanPercSeedHex = decoded.seedHex, africanPercPads = slots, canPrevAfricanPercKit = canPrev, canNextAfricanPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED AFR: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+                18 -> {
+                    val g = runCatching { AsianPercGenre.valueOf(decoded.genreName) }.getOrElse { AsianPercGenre.ANY }
+                    val resG = AsianPercSynth.resolveGenre(g, seededRandom)
+                    val rawPads = AsianPercSynth.generateRandomAsianPercKit(resG, decoded.rootNote, decoded.scale, seededRandom)
+                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    val (canPrev, canNext) = asianPercHistory.push(decoded.seedHex, resG, slots)
+                    _state.update { it.copy(activeTab = 18, selectedAsianPercGenre = g, resolvedAsianPercGenre = resG, asianPercSeedHex = decoded.seedHex, asianPercPads = slots, canPrevAsianPercKit = canPrev, canNextAsianPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED ASI: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
                 else -> {
                     val g = runCatching { KitFlavor.valueOf(decoded.genreName) }.getOrElse { KitFlavor.RANDOM }
@@ -2992,16 +4644,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun queueActiveKitToBank(bankChar: Char) {
         val current = _state.value
         val tab = current.activeTab
-        if (tab !in 0..8 || current.activePads.size != 16) return
+        if (tab !in 0..18 || current.activePads.size != 16) return
         val (tag, genreLabel, seed) = when (tab) {
             1 -> Triple("808", current.resolved808Genre.shortLabel, current.sub808SeedHex)
             2 -> Triple("FM", current.resolvedFmGenre.shortLabel, current.fmSeedHex)
             3 -> Triple("MDL", current.resolvedModalGenre.shortLabel, current.modalSeedHex)
             4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.chipSeedHex)
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
-            6 -> Triple("WST", current.resolvedWstGenre.shortLabel, current.wstSeedHex)
-            7 -> Triple("CRD", current.resolvedChordGenre.shortLabel, current.chordSeedHex)
-            8 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.hybridSeedHex)
+            6 -> Triple("CRD", current.resolvedChordGenre.shortLabel, current.chordSeedHex)
+            7 -> Triple("PER", current.resolvedPercGenre.shortLabel, current.percSeedHex)
+            8 -> Triple("BRK", current.resolvedBreakbeatGenre.shortLabel, current.breakbeatSeedHex)
+            9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
+            10 -> Triple("BNT", current.resolvedBentGenre.shortLabel, current.bentSeedHex)
+            11 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.hybridSeedHex)
+            12 -> Triple("DRM", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
+            13 -> Triple("BRS", current.resolvedBrassGenre.shortLabel, current.brassSeedHex)
+            14 -> Triple("BCH", current.resolvedBowedGenre.shortLabel, current.bowedSeedHex)
+            15 -> Triple("PLK", current.resolvedPluckGenre.shortLabel, current.pluckSeedHex)
+            16 -> Triple("STB", current.resolvedClubStabGenre.shortLabel, current.clubStabSeedHex)
+            17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
+            18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
             else -> Triple("VA", current.resolvedDrumGenre.shortLabel, current.drumSeedHex)
         }
         val entry = BatchBankEntry(
@@ -3072,7 +4734,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun prepareUnzippedExport(bankChar: Char) {
         pendingLocalZipBank = bankChar
-        pendingLocalZipTab = _state.value.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        pendingLocalZipTab = _state.value.activeTab.takeIf { it in 0..18 } ?: lastKitTab
     }
 
     private fun buildKitFolderName(bankChar: Char, tab: Int, st: GeneratorUiState): String {
@@ -3082,9 +4744,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> st.resolvedModalGenre.shortLabel
             4 -> st.resolvedChipGenre.shortLabel
             5 -> st.resolvedAdditiveGenre.shortLabel
-            6 -> st.resolvedWstGenre.shortLabel
-            7 -> st.resolvedChordGenre.shortLabel
-            8 -> st.resolvedHybridGenre.shortLabel
+            6 -> st.resolvedChordGenre.shortLabel
+            7 -> st.resolvedPercGenre.shortLabel
+            8 -> st.resolvedBreakbeatGenre.shortLabel
+            9 -> st.resolvedSfxGenre.shortLabel
+            10 -> st.resolvedBentGenre.shortLabel
+            11 -> st.resolvedHybridGenre.shortLabel
+            12 -> st.resolvedMembraneGenre.shortLabel
+            13 -> st.resolvedBrassGenre.shortLabel
+            14 -> st.resolvedBowedGenre.shortLabel
+            15 -> st.resolvedPluckGenre.shortLabel
+            16 -> st.resolvedClubStabGenre.shortLabel
+            17 -> st.resolvedAfricanPercGenre.shortLabel
+            18 -> st.resolvedAsianPercGenre.shortLabel
             else -> st.resolvedDrumGenre.shortLabel
         }
         val seedHex = when (tab) {
@@ -3093,9 +4765,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> st.modalSeedHex
             4 -> st.chipSeedHex
             5 -> st.additiveSeedHex
-            6 -> st.wstSeedHex
-            7 -> st.chordSeedHex
-            8 -> st.hybridSeedHex
+            6 -> st.chordSeedHex
+            7 -> st.percSeedHex
+            8 -> st.breakbeatSeedHex
+            9 -> st.sfxSeedHex
+            10 -> st.bentSeedHex
+            11 -> st.hybridSeedHex
+            12 -> st.membraneSeedHex
+            13 -> st.brassSeedHex
+            14 -> st.bowedSeedHex
+            15 -> st.pluckSeedHex
+            16 -> st.clubStabSeedHex
+            17 -> st.africanPercSeedHex
+            18 -> st.asianPercSeedHex
             else -> st.drumSeedHex
         }
         val prefix = when (tab) {
@@ -3104,9 +4786,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> "SP404_MDL"
             4 -> "SP404_CHIP"
             5 -> "SP404_ADD"
-            6 -> "SP404_WST"
-            7 -> "SP404_CRD"
-            8 -> "SP404_HYB"
+            6 -> "SP404_CRD"
+            7 -> "SP404_PER"
+            8 -> "SP404_BRK"
+            9 -> "SP404_SFX"
+            10 -> "SP404_BNT"
+            11 -> "SP404_HYB"
+            12 -> "SP404_DRM"
+            13 -> "SP404_BRS"
+            14 -> "SP404_BCH"
+            15 -> "SP404_PLK"
+            16 -> "SP404_STB"
+            17 -> "SP404_AFR"
+            18 -> "SP404_ASI"
             else -> "SP404_VA"
         }
         val cleanGenre = rawGenre.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
@@ -3127,9 +4819,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> current.modalPads
             4 -> current.chipPads
             5 -> current.additivePads
-            6 -> current.wstPads
-            7 -> current.chordPads
-            8 -> current.hybridPads
+            6 -> current.chordPads
+            7 -> current.percPads
+            8 -> current.breakbeatPads
+            9 -> current.sfxPads
+            10 -> current.bentPads
+            11 -> current.hybridPads
+            12 -> current.membranePads
+            13 -> current.brassPads
+            14 -> current.bowedPads
+            15 -> current.pluckPads
+            16 -> current.clubStabPads
+            17 -> current.africanPercPads
+            18 -> current.asianPercPads
             else -> current.drumPads
         }
         if (pads.size != 16) return
@@ -3140,9 +4842,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> Triple("MDL_${current.resolvedModalGenre.shortLabel}", current.resolvedModalGenre.suggestedBpm(), "MDL")
             4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
             5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
-            6 -> Triple("WST_${current.resolvedWstGenre.shortLabel}", current.resolvedWstGenre.suggestedBpm(), "WST")
-            7 -> Triple("CRD_${current.resolvedChordGenre.shortLabel}", current.resolvedChordGenre.suggestedBpm(), "CRD")
-            8 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
+            6 -> Triple("CRD_${current.resolvedChordGenre.shortLabel}", current.resolvedChordGenre.suggestedBpm(), "CRD")
+            7 -> Triple("PER_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "PER")
+            8 -> Triple("BRK_${current.resolvedBreakbeatGenre.shortLabel}", current.resolvedBreakbeatGenre.suggestedBpm(), "BRK")
+            9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+            10 -> Triple("BNT_${current.resolvedBentGenre.shortLabel}", current.resolvedBentGenre.suggestedBpm(), "BNT")
+            11 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
+            12 -> Triple("DRM_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "DRM")
+            13 -> Triple("BRS_${current.resolvedBrassGenre.shortLabel}", current.resolvedBrassGenre.suggestedBpm(), "BRS")
+            14 -> Triple("BCH_${current.resolvedBowedGenre.shortLabel}", current.resolvedBowedGenre.suggestedBpm(), "BCH")
+            15 -> Triple("PLK_${current.resolvedPluckGenre.shortLabel}", current.resolvedPluckGenre.suggestedBpm(), "PLK")
+            16 -> Triple("STB_${current.resolvedClubStabGenre.shortLabel}", current.resolvedClubStabGenre.suggestedBpm(), "STB")
+            17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
+            18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
             else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
         }
         val bpm = current.grooveBpmOverride ?: baseBpm
@@ -3278,7 +4990,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun prepareLocalZipFilename(bankChar: Char): String {
         val current = _state.value
-        val tab = current.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        val tab = current.activeTab.takeIf { it in 0..18 } ?: lastKitTab
         pendingLocalZipBank = bankChar
         pendingLocalZipTab = tab
         val rawGenre = when (tab) {
@@ -3287,9 +4999,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> current.resolvedModalGenre.shortLabel
             4 -> current.resolvedChipGenre.shortLabel
             5 -> current.resolvedAdditiveGenre.shortLabel
-            6 -> current.resolvedWstGenre.shortLabel
-            7 -> current.resolvedChordGenre.shortLabel
-            8 -> current.resolvedHybridGenre.shortLabel
+            6 -> current.resolvedChordGenre.shortLabel
+            7 -> current.resolvedPercGenre.shortLabel
+            8 -> current.resolvedBreakbeatGenre.shortLabel
+            9 -> current.resolvedSfxGenre.shortLabel
+            10 -> current.resolvedBentGenre.shortLabel
+            11 -> current.resolvedHybridGenre.shortLabel
+            12 -> current.resolvedMembraneGenre.shortLabel
+            13 -> current.resolvedBrassGenre.shortLabel
+            14 -> current.resolvedBowedGenre.shortLabel
+            15 -> current.resolvedPluckGenre.shortLabel
+            16 -> current.resolvedClubStabGenre.shortLabel
+            17 -> current.resolvedAfricanPercGenre.shortLabel
+            18 -> current.resolvedAsianPercGenre.shortLabel
             else -> current.resolvedDrumGenre.shortLabel
         }
         val seedHex = when (tab) {
@@ -3298,9 +5020,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> current.modalSeedHex
             4 -> current.chipSeedHex
             5 -> current.additiveSeedHex
-            6 -> current.wstSeedHex
-            7 -> current.chordSeedHex
-            8 -> current.hybridSeedHex
+            6 -> current.chordSeedHex
+            7 -> current.percSeedHex
+            8 -> current.breakbeatSeedHex
+            9 -> current.sfxSeedHex
+            10 -> current.bentSeedHex
+            11 -> current.hybridSeedHex
+            12 -> current.membraneSeedHex
+            13 -> current.brassSeedHex
+            14 -> current.bowedSeedHex
+            15 -> current.pluckSeedHex
+            16 -> current.clubStabSeedHex
+            17 -> current.africanPercSeedHex
+            18 -> current.asianPercSeedHex
             else -> current.drumSeedHex
         }
         val prefix = when (tab) {
@@ -3309,9 +5041,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> "SP404_MDL"
             4 -> "SP404_CHIP"
             5 -> "SP404_ADD"
-            6 -> "SP404_WST"
-            7 -> "SP404_CRD"
-            8 -> "SP404_HYB"
+            6 -> "SP404_CRD"
+            7 -> "SP404_PER"
+            8 -> "SP404_BRK"
+            9 -> "SP404_SFX"
+            10 -> "SP404_BNT"
+            11 -> "SP404_HYB"
+            12 -> "SP404_DRM"
+            13 -> "SP404_BRS"
+            14 -> "SP404_BCH"
+            15 -> "SP404_PLK"
+            16 -> "SP404_STB"
+            17 -> "SP404_AFR"
+            18 -> "SP404_ASI"
             else -> "SP404_VA"
         }
         val cleanGenre = rawGenre.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
@@ -3332,9 +5074,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> current.modalPads
             4 -> current.chipPads
             5 -> current.additivePads
-            6 -> current.wstPads
-            7 -> current.chordPads
-            8 -> current.hybridPads
+            6 -> current.chordPads
+            7 -> current.percPads
+            8 -> current.breakbeatPads
+            9 -> current.sfxPads
+            10 -> current.bentPads
+            11 -> current.hybridPads
+            12 -> current.membranePads
+            13 -> current.brassPads
+            14 -> current.bowedPads
+            15 -> current.pluckPads
+            16 -> current.clubStabPads
+            17 -> current.africanPercPads
+            18 -> current.asianPercPads
             else -> current.drumPads
         }
         if (pads.size != 16) return
@@ -3345,9 +5097,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> Triple("MDL_${current.resolvedModalGenre.shortLabel}", current.resolvedModalGenre.suggestedBpm(), "MDL")
             4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
             5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
-            6 -> Triple("WST_${current.resolvedWstGenre.shortLabel}", current.resolvedWstGenre.suggestedBpm(), "WST")
-            7 -> Triple("CRD_${current.resolvedChordGenre.shortLabel}", current.resolvedChordGenre.suggestedBpm(), "CRD")
-            8 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
+            6 -> Triple("CRD_${current.resolvedChordGenre.shortLabel}", current.resolvedChordGenre.suggestedBpm(), "CRD")
+            7 -> Triple("PER_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "PER")
+            8 -> Triple("BRK_${current.resolvedBreakbeatGenre.shortLabel}", current.resolvedBreakbeatGenre.suggestedBpm(), "BRK")
+            9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+            10 -> Triple("BNT_${current.resolvedBentGenre.shortLabel}", current.resolvedBentGenre.suggestedBpm(), "BNT")
+            11 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
+            12 -> Triple("DRM_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "DRM")
+            13 -> Triple("BRS_${current.resolvedBrassGenre.shortLabel}", current.resolvedBrassGenre.suggestedBpm(), "BRS")
+            14 -> Triple("BCH_${current.resolvedBowedGenre.shortLabel}", current.resolvedBowedGenre.suggestedBpm(), "BCH")
+            15 -> Triple("PLK_${current.resolvedPluckGenre.shortLabel}", current.resolvedPluckGenre.suggestedBpm(), "PLK")
+            16 -> Triple("STB_${current.resolvedClubStabGenre.shortLabel}", current.resolvedClubStabGenre.suggestedBpm(), "STB")
+            17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
+            18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
             else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
         }
         val bpm = current.grooveBpmOverride ?: baseBpm
@@ -3392,16 +5154,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val current = _state.value
-        val tab = current.activeTab.takeIf { it in 0..8 } ?: lastKitTab
+        val tab = current.activeTab.takeIf { it in 0..18 } ?: lastKitTab
         val pads = when (tab) {
             1 -> current.sub808Pads
             2 -> current.fmPads
             3 -> current.modalPads
             4 -> current.chipPads
             5 -> current.additivePads
-            6 -> current.wstPads
-            7 -> current.chordPads
-            8 -> current.hybridPads
+            6 -> current.chordPads
+            7 -> current.percPads
+            8 -> current.breakbeatPads
+            9 -> current.sfxPads
+            10 -> current.bentPads
+            11 -> current.hybridPads
+            12 -> current.membranePads
+            13 -> current.brassPads
+            14 -> current.bowedPads
+            15 -> current.pluckPads
+            16 -> current.clubStabPads
+            17 -> current.africanPercPads
+            18 -> current.asianPercPads
             else -> current.drumPads
         }
         if (current.isExporting || pads.size != 16) return
@@ -3412,9 +5184,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             3 -> Triple(current.resolvedModalGenre.suggestedBpm(), "MDL_${current.resolvedModalGenre.shortLabel}", "MDL")
             4 -> Triple(current.resolvedChipGenre.suggestedBpm(), "CHIP_${current.resolvedChipGenre.shortLabel}", "CHIP")
             5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
-            6 -> Triple(current.resolvedWstGenre.suggestedBpm(), "WST_${current.resolvedWstGenre.shortLabel}", "WST")
-            7 -> Triple(current.resolvedChordGenre.suggestedBpm(), "CRD_${current.resolvedChordGenre.shortLabel}", "CRD")
-            8 -> Triple(current.resolvedHybridGenre.suggestedBpm(), "HYB_${current.resolvedHybridGenre.shortLabel}", "HYB")
+            6 -> Triple(current.resolvedChordGenre.suggestedBpm(), "CRD_${current.resolvedChordGenre.shortLabel}", "CRD")
+            7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "PER_${current.resolvedPercGenre.shortLabel}", "PER")
+            8 -> Triple(current.resolvedBreakbeatGenre.suggestedBpm(), "BRK_${current.resolvedBreakbeatGenre.shortLabel}", "BRK")
+            9 -> Triple(current.resolvedSfxGenre.suggestedBpm(), "SFX_${current.resolvedSfxGenre.shortLabel}", "SFX")
+            10 -> Triple(current.resolvedBentGenre.suggestedBpm(), "BNT_${current.resolvedBentGenre.shortLabel}", "BNT")
+            11 -> Triple(current.resolvedHybridGenre.suggestedBpm(), "HYB_${current.resolvedHybridGenre.shortLabel}", "HYB")
+            12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "DRM_${current.resolvedMembraneGenre.shortLabel}", "DRM")
+            13 -> Triple(current.resolvedBrassGenre.suggestedBpm(), "BRS_${current.resolvedBrassGenre.shortLabel}", "BRS")
+            14 -> Triple(current.resolvedBowedGenre.suggestedBpm(), "BCH_${current.resolvedBowedGenre.shortLabel}", "BCH")
+            15 -> Triple(current.resolvedPluckGenre.suggestedBpm(), "PLK_${current.resolvedPluckGenre.shortLabel}", "PLK")
+            16 -> Triple(current.resolvedClubStabGenre.suggestedBpm(), "STB_${current.resolvedClubStabGenre.shortLabel}", "STB")
+            17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
+            18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")
             else -> Triple(current.resolvedDrumGenre.suggestedBpm(), "VA_${current.resolvedDrumGenre.shortLabel}", "VA")
         }
         val bpm = current.grooveBpmOverride ?: baseBpm
@@ -3518,9 +5300,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         modalRollJob?.cancel()
         chipRollJob?.cancel()
         additiveRollJob?.cancel()
-        wstRollJob?.cancel()
         chordRollJob?.cancel()
+        percRollJob?.cancel()
+        breakbeatRollJob?.cancel()
+        sfxRollJob?.cancel()
+        bentRollJob?.cancel()
         hybridRollJob?.cancel()
+        membraneRollJob?.cancel()
+        brassRollJob?.cancel()
+        bowedRollJob?.cancel()
+        pluckRollJob?.cancel()
+        clubStabRollJob?.cancel()
+        africanPercRollJob?.cancel()
+        asianPercRollJob?.cancel()
         tweakJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
         previewPlayer.shutdown()

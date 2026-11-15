@@ -128,8 +128,11 @@ object ChordStabSynth {
         }
         out.sort()
         if (spread && out.size >= 4) {
-            out[1] += 12
-            out.sort()
+            val candidate = out[1] + 12
+            if (out.none { it == candidate }) {
+                out[1] = candidate
+                out.sort()
+            }
         }
         return out
     }
@@ -397,7 +400,7 @@ object ChordStabSynth {
                         saw1 + saw2 + fifthHit
                     }
                     PolyStackTimbre.LOFI_VINYL_SAMPLE -> {
-                        val tri = 1.0 - 4.0 * abs(pa - 0.5)
+                        val tri = SynthAudioCommon.bandLimitedTriangle(pa, incA)
                         val warmSin = SynthAudioCommon.fastSinNorm(pb)
                         val horn = SynthAudioCommon.fastSinNorm((pa * 3.0).let { it - floor(it) }) * 0.22 * harmAtten
                         tanh((tri * 0.55 + warmSin * 0.48 + horn) * 1.28)
@@ -405,7 +408,7 @@ object ChordStabSynth {
                     PolyStackTimbre.DARK_DRILL_CHOIR -> {
                         val pw = (0.28 + 0.16 * pwmPos + (v - 1.5) * 0.03).coerceIn(0.10, 0.85)
                         val p1 = bandlimitedPulse(pa, incA, pw) * 0.45
-                        val tri2 = (1.0 - 4.0 * abs(pb - 0.5)) * 0.55
+                        val tri2 = SynthAudioCommon.bandLimitedTriangle(pb, incB) * 0.55
                         p1 + tri2
                     }
                     PolyStackTimbre.SUPER_RAVE_STAB -> {
@@ -454,20 +457,36 @@ object ChordStabSynth {
             }
             val gatedVoice = filtered * effectiveAmp
 
-            // 3-Phase Solina/Juno BBD Ensemble Chorus line (120-degree LFO phase spread)
+            // 3-Phase Solina/Juno BBD Ensemble Chorus line (120-degree LFO phase spread, zero-allocation)
             chorusBuf[chorusWrite] = gatedVoice
             val chorusOut = if (chorusMix > 0.01) {
-                fun readBbdTap(phaseOffset: Double, centerMs: Double): Double {
-                    val ph = (chorusPhase + phaseOffset).let { it - floor(it) }
-                    val modMs = centerMs + 3.0 * SynthAudioCommon.fastSinNorm(ph)
-                    val delaySamples = (modMs * 0.001 * renderRate).coerceIn(4.0, (chorusBufLen - 2).toDouble())
-                    val readPos = (chorusWrite - delaySamples + chorusBufLen) % chorusBufLen
-                    val i0 = readPos.toInt() % chorusBufLen
-                    val i1 = (i0 + 1) % chorusBufLen
-                    val frac = readPos - floor(readPos)
-                    return chorusBuf[i0] * (1.0 - frac) + chorusBuf[i1] * frac
-                }
-                val ensemble = (readBbdTap(0.0, 8.2) + readBbdTap(0.3333, 10.6) + readBbdTap(0.6667, 13.0)) / 3.0
+                val maxBbdDelay = (chorusBufLen - 2).toDouble()
+
+                val ph0 = chorusPhase
+                val delay0 = ((8.2 + 3.0 * SynthAudioCommon.fastSinNorm(ph0)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+                val pos0 = (chorusWrite - delay0 + chorusBufLen) % chorusBufLen
+                val i0a = pos0.toInt() % chorusBufLen
+                val i0b = (i0a + 1) % chorusBufLen
+                val frac0 = pos0 - floor(pos0)
+                val tap0 = chorusBuf[i0a] * (1.0 - frac0) + chorusBuf[i0b] * frac0
+
+                val ph1 = (chorusPhase + 0.3333).let { if (it >= 1.0) it - 1.0 else it }
+                val delay1 = ((10.6 + 3.0 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+                val pos1 = (chorusWrite - delay1 + chorusBufLen) % chorusBufLen
+                val i1a = pos1.toInt() % chorusBufLen
+                val i1b = (i1a + 1) % chorusBufLen
+                val frac1 = pos1 - floor(pos1)
+                val tap1 = chorusBuf[i1a] * (1.0 - frac1) + chorusBuf[i1b] * frac1
+
+                val ph2 = (chorusPhase + 0.6667).let { if (it >= 1.0) it - 1.0 else it }
+                val delay2 = ((13.0 + 3.0 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+                val pos2 = (chorusWrite - delay2 + chorusBufLen) % chorusBufLen
+                val i2a = pos2.toInt() % chorusBufLen
+                val i2b = (i2a + 1) % chorusBufLen
+                val frac2 = pos2 - floor(pos2)
+                val tap2 = chorusBuf[i2a] * (1.0 - frac2) + chorusBuf[i2b] * frac2
+
+                val ensemble = (tap0 + tap1 + tap2) / 3.0
                 gatedVoice * (1.0 - chorusMix * 0.30) + ensemble * chorusMix * 0.68
             } else {
                 gatedVoice
@@ -513,8 +532,12 @@ object ChordStabSynth {
             wowPhaseFast = (wowPhaseFast + wowIncFast).let { it - floor(it) }
         }
 
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
+        val microFade = minOf(32, pcm.size / 4)
+        for (f in 0 until microFade) {
+            val w = 0.5 * (1.0 - cos(PI * f / microFade))
+            pcm[f] = (pcm[f] * w).roundToInt().toShort()
+            pcm[pcm.lastIndex - f] = (pcm[pcm.lastIndex - f] * w).roundToInt().toShort()
+        }
         return SynthAudioCommon.trimRenderedTail(pcm)
     }
 
@@ -613,12 +636,12 @@ object ChordStabSynth {
             ChordStabGenre.ANY -> PolyStackTimbre.BRASS_ORCH_HIT
         }
 
-        // Chop-flip genres choke each preceding chop in Mute Group 2 for clean SP-404 slice flipping
+        // Chop-flip genres choke each preceding chop in Mute Group 3 (independent of Bass Mute Group 2)
         val chopMuteGroup = if (targetGenre in setOf(
                 ChordStabGenre.LOFI_JAZZ_SP, ChordStabGenre.BOOM_BAP_SOUL,
                 ChordStabGenre.UKG_SPEED_CHORD, ChordStabGenre.TRAP_DARK_PAD
             )
-        ) ChokeGroups.BASS else 0
+        ) ChokeGroups.CHORDS else 0
 
         val baseDecayMs = when (targetGenre) {
             ChordStabGenre.UKG_SPEED_CHORD, ChordStabGenre.DETROIT_RAVE -> random.nextDouble(160.0, 290.0).toFloat()

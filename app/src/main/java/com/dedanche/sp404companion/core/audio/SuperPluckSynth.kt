@@ -1,0 +1,327 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.*
+import kotlin.random.Random
+
+/**
+ * Sound-design genres (+ ANY wildcard) for the [PLK] Super-Pluck & Snappy Filter-Pluck Engine.
+ */
+enum class SuperPluckGenre(
+    val label: String,
+    val shortLabel: String,
+    val tagline: String = ""
+) {
+    ANY("Any Pluck Style (Wildcard)", "Any PLK", "Picks a fresh 16-pad super-pluck & filter-snap bank each roll"),
+    PROG_HOUSE_PLK("Progressive & Deadmau5 Plucks", "Prog Plk", "Detuned 7-voice supersaw plucks, crisp 24dB filter snap & echo"),
+    MELODIC_TRAP("Melodic Trap & Bell Plucks", "Trap Plk", "Snappy sub-backed plucks, glassy tri-saw leads & minor chord plucks"),
+    SYNTHWAVE_80S("80s Synthwave & Outrun Plucks", "80s Pluck", "Warm Juno chorus plucks, analog bass plucks & BBD shimmer"),
+    UKG_PLUCK("UKG & Bassline Bounce Plucks", "UKG Plk", "Tight sub-organ plucks, rubbery filter snaps & crisp 2-step chords"),
+    TRANCE_ARP("Trance & Euphoric Arp Plucks", "Trance Plk", "Wide detuned unison plucks with shimmering dotted-8th tape echo"),
+    AFRO_DANCEHALL_PLK("Afro-Dancehall & Tropical Pluck", "Trop Plk", "Warm kalimba-saw hybrid plucks, syncopated filter snap & slap echo"),
+    HYPERPOP_GLITCH_PLK("Hyperpop & Bit-Spark Plucks", "Hyper Plk", "Ultra-bright detuned unison plucks, tight filter clicks & drive"),
+    LOFI_TAPE_HARP("Lo-Fi Tape Harp & Koto Pluck", "Tape Plk", "Dusty 12-bit plucked synth strings with Juno chorus & warm echo")
+}
+
+data class SuperPluckPatch(
+    val rootMidi: Int = 60,
+    val isChord: Boolean = false,
+    val chordQuality: ChordQuality = ChordQuality.MIN7,
+    val unisonVoices: Int = 5,
+    val detuneCents: Float = 16f,
+    val subMix: Float = 0.28f,
+    val filterStartHz: Float = 8600f,
+    val filterEndHz: Float = 260f,
+    val filterDecayMs: Float = 75f,
+    val decayMs: Float = 340f,
+    val resonanceQ: Float = 2.1f,
+    val echoMix: Float = 0.28f,
+    val echoMs: Float = 185f,
+    val drive: Float = 0.16f,
+    val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
+    val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
+    val isUkgClick: Boolean = false,
+    val level: Float = 0.86f,
+    val seed: Int = 1,
+    val hasJunoChorus: Boolean = false
+) {
+    fun validated(): SuperPluckPatch = copy(
+        rootMidi = rootMidi.coerceIn(24, 88),
+        unisonVoices = unisonVoices.coerceIn(1, 7),
+        detuneCents = (if (detuneCents.isFinite()) detuneCents else 16f).coerceIn(0f, 45f),
+        subMix = (if (subMix.isFinite()) subMix else 0.28f).coerceIn(0f, 0.9f),
+        filterStartHz = (if (filterStartHz.isFinite()) filterStartHz else 8600f).coerceIn(600f, 16000f),
+        filterEndHz = (if (filterEndHz.isFinite()) filterEndHz else 260f).coerceIn(80f, 4500f),
+        filterDecayMs = (if (filterDecayMs.isFinite()) filterDecayMs else 75f).coerceIn(10f, 350f),
+        decayMs = (if (decayMs.isFinite()) decayMs else 340f).coerceIn(60f, 1400f),
+        resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 2.1f).coerceIn(0.6f, 6.5f),
+        echoMix = (if (echoMix.isFinite()) echoMix else 0.28f).coerceIn(0f, 0.75f),
+        echoMs = (if (echoMs.isFinite()) echoMs else 185f).coerceIn(60f, 450f),
+        drive = (if (drive.isFinite()) drive else 0.16f).coerceIn(0f, 1f),
+        level = (if (level.isFinite()) level else 0.86f).coerceIn(0.05f, 1f)
+    )
+}
+
+/**
+ * Pure Kotlin [PLK] Super-Pluck & Snappy Filter-Pluck Synthesizer.
+ *
+ * Stacks 5-7 phase-randomized PolyBLEP saw/triangle oscillators + sub oscillator through a
+ * fast exponential 24 dB/oct dual-stage resonant filter envelope and warm tape-echo feedback.
+ */
+object SuperPluckSynth {
+    private const val SR = DrumSynth.SAMPLE_RATE
+
+    fun resolveGenre(genre: SuperPluckGenre, random: Random): SuperPluckGenre {
+        if (genre != SuperPluckGenre.ANY) return genre
+        val pool = SuperPluckGenre.entries.filter { it != SuperPluckGenre.ANY }
+        return pool[random.nextInt(pool.size)]
+    }
+
+    fun generateRandomPluckKit(
+        genre: SuperPluckGenre,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        val g = resolveGenre(genre, random)
+        val scalePool = scale.generateNotes(rootNote.coerceIn(24, 56), 24)
+        fun pickMidi(minDeg: Int, maxDeg: Int): Int {
+            val lo = minDeg.coerceIn(0, scalePool.lastIndex)
+            val hi = maxDeg.coerceIn(lo, scalePool.lastIndex)
+            return scalePool[random.nextInt(lo, hi + 1)]
+        }
+
+        var bassRoot = rootNote
+        while (bassRoot < 28) bassRoot += 12
+        while (bassRoot > 40) bassRoot -= 12
+        val bassPool = scale.generateNotes(bassRoot, 8)
+        val qualities = listOf(
+            ChordQuality.MIN7,
+            ChordQuality.SUS2,
+            ChordQuality.MAJ7,
+            ChordQuality.MIN9,
+            ChordQuality.SUS4_7,
+            ChordQuality.POWER_OCT
+        )
+
+        return (0 until 16).map { idx ->
+            checkCancelled()
+            val isBassPlk = idx < 4
+            val isChord = idx >= 10 || (idx in 7..9 && random.nextFloat() < 0.35f)
+            val midi = when {
+                isBassPlk -> bassPool[if (idx == 0) 0 else random.nextInt(1, bassPool.size)]
+                idx < 10 -> (pickMidi(4, 14) + 12).coerceIn(48, 78)
+                else -> (pickMidi(8, 21) + 12).coerceIn(52, 86)
+            }
+            val q = qualities[random.nextInt(qualities.size)]
+            val patch = buildPatch(g, midi, isBassPlk, isChord, q, random).validated()
+            val noteLabel = Sub808Synth.noteName(midi)
+            val name = when {
+                isBassPlk -> "BPlk $noteLabel"
+                isChord -> "Plk ${noteLabel}${q.shortLabel}"
+                g == SuperPluckGenre.LOFI_TAPE_HARP -> "Harp $noteLabel"
+                g == SuperPluckGenre.AFRO_DANCEHALL_PLK -> "Trop $noteLabel"
+                else -> "Plk $noteLabel"
+            }
+            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
+            KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = if (isBassPlk) ChokeGroups.BASS else 0, pluckPatch = patch)
+        }
+    }
+
+    private fun buildPatch(
+        genre: SuperPluckGenre,
+        midi: Int,
+        isBass: Boolean,
+        isChord: Boolean,
+        q: ChordQuality,
+        rng: Random
+    ): SuperPluckPatch {
+        val cfg = when (genre) {
+            SuperPluckGenre.PROG_HOUSE_PLK -> floatArrayOf(7f, 18f, 9200f, 220f, 82f, 360f, 0.34f)
+            SuperPluckGenre.MELODIC_TRAP -> floatArrayOf(5f, 13f, 7400f, 280f, 64f, 310f, 0.24f)
+            SuperPluckGenre.SYNTHWAVE_80S -> floatArrayOf(5f, 15f, 6800f, 240f, 90f, 380f, 0.28f)
+            SuperPluckGenre.UKG_PLUCK -> floatArrayOf(3f, 10f, 6200f, 180f, 48f, 210f, 0.14f)
+            SuperPluckGenre.TRANCE_ARP -> floatArrayOf(7f, 22f, 11000f, 300f, 95f, 420f, 0.42f)
+            SuperPluckGenre.AFRO_DANCEHALL_PLK -> floatArrayOf(4f, 11f, 7800f, 260f, 58f, 280f, 0.32f)
+            SuperPluckGenre.HYPERPOP_GLITCH_PLK -> floatArrayOf(7f, 26f, 12800f, 340f, 52f, 250f, 0.26f)
+            SuperPluckGenre.LOFI_TAPE_HARP -> floatArrayOf(4f, 14f, 5400f, 210f, 85f, 410f, 0.36f)
+            SuperPluckGenre.ANY -> floatArrayOf(5f, 16f, 8600f, 260f, 75f, 340f, 0.28f)
+        }
+        val voices = cfg[0]
+        val detune = cfg[1]
+        val fStart = cfg[2]
+        val fEnd = cfg[3]
+        val fDec = cfg[4]
+        val dec = cfg[5]
+        val echo = cfg[6]
+        return SuperPluckPatch(
+            rootMidi = midi,
+            isChord = isChord,
+            chordQuality = q,
+            unisonVoices = if (isBass) 2 else voices.toInt(),
+            detuneCents = if (isBass) 4f else (detune + (rng.nextFloat() - 0.5f) * 6f).coerceIn(3f, 38f),
+            subMix = if (isBass) 0.55f else 0.16f + rng.nextFloat() * 0.14f,
+            filterStartHz = fStart * (0.80f + rng.nextFloat() * 0.40f),
+            filterEndHz = fEnd * (0.85f + rng.nextFloat() * 0.35f),
+            filterDecayMs = fDec + rng.nextFloat() * 38f,
+            decayMs = dec + rng.nextFloat() * 160f,
+            resonanceQ = 1.5f + rng.nextFloat() * 1.6f,
+            echoMix = if (isBass) 0.08f else (echo + (rng.nextFloat() - 0.5f) * 0.12f).coerceIn(0.05f, 0.65f),
+            echoMs = 135f + rng.nextFloat() * 110f,
+            drive = if (genre == SuperPluckGenre.HYPERPOP_GLITCH_PLK) 0.26f + rng.nextFloat() * 0.18f else 0.14f + rng.nextFloat() * 0.14f,
+            vintageMode = if (genre == SuperPluckGenre.LOFI_TAPE_HARP) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
+            isUkgClick = (genre == SuperPluckGenre.UKG_PLUCK || genre == SuperPluckGenre.AFRO_DANCEHALL_PLK),
+            seed = rng.nextInt(1, 99999),
+            hasJunoChorus = ((genre == SuperPluckGenre.SYNTHWAVE_80S || genre == SuperPluckGenre.LOFI_TAPE_HARP) && !isBass)
+        )
+    }
+
+    fun renderPad(patch: SuperPluckPatch, velocity: Int = 127): ShortArray {
+        val p = patch.validated()
+        val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
+        val velBright = 0.65 + 0.35 * velNorm
+        val tailExtraMs = if (p.echoMix > 0.05f) p.echoMs * 3.0f else 120f
+        val totalSamples = ((p.decayMs * 2.8f + tailExtraMs) * SR / 1000f).roundToInt().coerceIn(4800, SR * 2)
+        val rng = FastAudioRng(p.seed.toLong() * 42424243L + 5L)
+
+        val intervals = if (p.isChord) p.chordQuality.intervals.take(4) else listOf(0)
+        val uCount = p.unisonVoices
+        val totalOsc = intervals.size * uCount
+        val oscFreqs = DoubleArray(totalOsc)
+        val phases = DoubleArray(totalOsc) { rng.nextUnitDouble() }
+        var k = 0
+        for (semi in intervals) {
+            val noteHz = Sub808Synth.midiToHz((p.rootMidi + semi).coerceIn(20, 96)).toDouble()
+            for (u in 0 until uCount) {
+                val spread = if (uCount == 1) 0.0 else (u.toDouble() / (uCount - 1) - 0.5) * 2.0
+                oscFreqs[k++] = noteHz * 2.0.pow((spread * p.detuneCents) / 1200.0)
+            }
+        }
+
+        val subHz = Sub808Synth.midiToHz((p.rootMidi - 12).coerceIn(20, 72)).toDouble()
+        var subPhase = 0.0
+
+        // Dual cascaded SVF for 24 dB/oct snappy pluck response
+        val svf1 = ResonantSvf(p.filterStartHz.toDouble(), p.resonanceQ.toDouble(), SR)
+        val svf2 = ResonantSvf(p.filterStartHz.toDouble(), 0.85, SR)
+        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
+        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
+        var dcIn = 0.0
+        var dcOut = 0.0
+
+        val echoSamples = (p.echoMs * SR / 1000.0).roundToInt().coerceIn(400, SR)
+        val echoBuf = DoubleArray(echoSamples)
+        var echoIdx = 0
+        var echoLp = 0.0
+        val echoHp = ResonantSvf(280.0, 0.707, SR)
+
+        // Juno BBD 2-tap Chorus for SYNTHWAVE_80S
+        val chorusBufLen = (SR * 0.032).roundToInt()
+        val chorusBuf = if (p.hasJunoChorus) DoubleArray(chorusBufLen) else null
+        var chorusWrite = 0
+        var chorusPh1 = rng.nextUnitDouble()
+        var chorusPh2 = (chorusPh1 + 0.5).let { if (it >= 1.0) it - 1.0 else it }
+        val chorusInc1 = 0.68 / SR
+        val chorusInc2 = 0.85 / SR
+
+        val out = ShortArray(totalSamples)
+        val decayTau = p.decayMs / 1000.0 * 0.36
+        val fDecayTau = p.filterDecayMs / 1000.0 * 0.45
+        val ampDecayStep = exp(-1.0 / (SR * decayTau))
+        val fDecayStep = exp(-1.0 / (SR * fDecayTau))
+        val clickStep = exp(-1.0 / (SR * 0.0022))
+        val ukgStep = exp(-1.0 / (SR * 0.008))
+        var ampExpEnv = 1.0
+        var fEnv = 1.0
+        var clickEnv = 1.0
+        var ukgEnv = 1.0
+
+        val atkSamples = (SR * 0.0015).roundToInt().coerceAtLeast(12)
+        val keyTrack = (0.78 + ((p.rootMidi - 36).coerceIn(0, 48) / 48.0) * 0.42) * velBright
+        val trackedFilterStart = (p.filterStartHz * keyTrack).coerceIn(800.0, 16000.0)
+        val oscNorm = 1.0 / sqrt(totalOsc.toDouble())
+
+        for (n in 0 until totalSamples) {
+            val atk = if (n < atkSamples) n.toDouble() / atkSamples else 1.0
+            val ampEnv = atk * ampExpEnv
+            ampExpEnv *= ampDecayStep
+            if ((n and 7) == 0) {
+                val cutoff = (p.filterEndHz + (trackedFilterStart - p.filterEndHz) * fEnv).coerceIn(60.0, 16000.0)
+                svf1.setCutoff(cutoff)
+                svf2.setCutoff(cutoff)
+            }
+            fEnv *= fDecayStep
+
+            var oscSum = 0.0
+            for (i in 0 until totalOsc) {
+                val dt = oscFreqs[i] / SR
+                phases[i] += dt
+                if (phases[i] >= 1.0) phases[i] -= 1.0
+                val saw = 2.0 * phases[i] - 1.0 - SynthAudioCommon.polyBlep(phases[i], dt)
+                oscSum += saw
+            }
+            oscSum *= oscNorm
+
+            subPhase += subHz / SR
+            if (subPhase >= 1.0) subPhase -= 1.0
+            val sub = SynthAudioCommon.fastSinNorm(subPhase) * p.subMix
+
+            val click = rng.nextSigned() * 0.14 * clickEnv
+            clickEnv *= clickStep
+            val ukgTransient = if (p.isUkgClick) {
+                val u = SynthAudioCommon.fastSinNorm((subPhase * 6.0) % 1.0) * 0.25 * ukgEnv
+                ukgEnv *= ukgStep
+                u
+            } else 0.0
+
+            // Attenuate pre-filter sum by 0.45 for clean resonant headroom, then restore after VCA
+            val dry = svf2.process(svf1.process((oscSum + sub + click + ukgTransient) * 0.45)) * 2.1 * ampEnv
+
+            val chorused = if (chorusBuf != null) {
+                chorusBuf[chorusWrite] = dry
+                val d1 = ((11.0 + 3.2 * SynthAudioCommon.fastSinNorm(chorusPh1)) * 0.001 * SR).coerceIn(2.0, (chorusBufLen - 2).toDouble())
+                val pos1 = (chorusWrite - d1 + chorusBufLen) % chorusBufLen
+                val i1a = pos1.toInt() % chorusBufLen
+                val i1b = (i1a + 1) % chorusBufLen
+                val f1 = pos1 - floor(pos1)
+                val tap1 = chorusBuf[i1a] * (1.0 - f1) + chorusBuf[i1b] * f1
+
+                val d2 = ((13.5 + 3.2 * SynthAudioCommon.fastSinNorm(chorusPh2)) * 0.001 * SR).coerceIn(2.0, (chorusBufLen - 2).toDouble())
+                val pos2 = (chorusWrite - d2 + chorusBufLen) % chorusBufLen
+                val i2a = pos2.toInt() % chorusBufLen
+                val i2b = (i2a + 1) % chorusBufLen
+                val f2 = pos2 - floor(pos2)
+                val tap2 = chorusBuf[i2a] * (1.0 - f2) + chorusBuf[i2b] * f2
+
+                chorusWrite = (chorusWrite + 1) % chorusBufLen
+                chorusPh1 = (chorusPh1 + chorusInc1).let { if (it >= 1.0) it - 1.0 else it }
+                chorusPh2 = (chorusPh2 + chorusInc2).let { if (it >= 1.0) it - 1.0 else it }
+                dry * 0.72 + (tap1 + tap2) * 0.28
+            } else dry
+
+            val echoSend = echoHp.processHighPass(chorused)
+            val delayed = echoBuf[echoIdx]
+            echoLp = echoLp * 0.45 + delayed * 0.55
+            echoBuf[echoIdx] = (echoSend + echoLp * 0.38).coerceIn(-2.0, 2.0)
+            echoIdx = (echoIdx + 1) % echoSamples
+
+            val mixed = chorused + echoLp * p.echoMix
+            val driven = saturator.process(mixed)
+            val dc = driven - dcIn + dcCoeff * dcOut
+            dcIn = driven
+            dcOut = dc
+            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
+            val limited = SynthAudioCommon.softLimit(quant) * p.level
+            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
+            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        val microFade = minOf(32, out.size / 4)
+        for (f in 0 until microFade) {
+            val w = 0.5 * (1.0 - cos(PI * f / microFade))
+            out[f] = (out[f] * w).roundToInt().toShort()
+            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+        }
+        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = -14.5f - ((1.0 - velNorm) * 7.5).toFloat())
+    }
+}

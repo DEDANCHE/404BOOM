@@ -1,0 +1,432 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.*
+import kotlin.random.Random
+
+/**
+ * Sound-design genres (+ ANY wildcard) for the [DRM] 2D Bessel Membrane & Taiko/Frame-Drum Engine.
+ */
+enum class MembraneDrumGenre(
+    val label: String,
+    val shortLabel: String,
+    val tagline: String = ""
+) {
+    ANY("Any Membrane Style (Wildcard)", "Any DRM", "Picks a fresh 16-pad Bessel membrane drum bank each roll"),
+    TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
+    FRAME_BODHRAN("Frame Drum & Bodhran", "Frame Drm", "Hand-struck radial membrane modes, tipper slaps & wooden rims"),
+    ORCHESTRAL_TOM("Concert Toms & Timpani", "Timpani", "Tuned kettle resonators, pitch-bloom strikes & malleted rolls"),
+    TABLA_DOHOL("Tabla, Dohol & Bass Drum", "Dohol", "High-tension center-weighted syahi modes & deep double-head thumps"),
+    INDUSTRIAL_MEM("Industrial Tension & Wire", "Ind Mem", "Overdriven tensioned skins, rattling snare-wires & heavy shell clang"),
+    MARCHING_CORPS("Marching Drumline & Quads", "Drumline", "High-tension Kevlar snares, multi-tenor quads & tonal bass drums"),
+    BRAZIL_BATUCADA("Brazilian Batucada & Surdo", "Batucada", "Booming surdo 1/2/3, repinique rim shots & caixa wire rattle"),
+    TRIBAL_RITUAL("Cavernous Ritual War Drums", "War Drums", "Huge hide skin booms, ensemble flam strikes & bone/rim clicks")
+}
+
+enum class MembranePadRole {
+    TAIKO_BOOM,
+    DEEP_TOM,
+    MID_FRAME,
+    SNARE_MEMBRANE,
+    HIGH_TABLA,
+    RIM_CLICK,
+    MALLET_ROLL
+}
+
+data class MembraneDrumPatch(
+    val role: MembranePadRole = MembranePadRole.TAIKO_BOOM,
+    val fundamentalHz: Float = 68f,
+    val strikeRadius: Float = 0.28f, // 0.05 = dead center, 0.95 = edge overtone ring
+    val tensionBloom: Float = 0.38f, // upward/downward pitch bloom on hard transient
+    val decayMs: Float = 420f,
+    val shellResonance: Float = 0.42f,
+    val wireBuzz: Float = 0.12f,
+    val malletHardness: Float = 0.55f,
+    val syahiHarmonic: Float = 0f,
+    val cutoffHz: Float = 5200f,
+    val resonanceQ: Float = 1.25f,
+    val drive: Float = 0.22f,
+    val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
+    val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
+    val level: Float = 0.88f,
+    val seed: Int = 1
+) {
+    fun validated(): MembraneDrumPatch = copy(
+        fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 68f).coerceIn(32f, 920f),
+        strikeRadius = (if (strikeRadius.isFinite()) strikeRadius else 0.28f).coerceIn(0.05f, 0.95f),
+        tensionBloom = (if (tensionBloom.isFinite()) tensionBloom else 0.38f).coerceIn(0f, 1f),
+        decayMs = (if (decayMs.isFinite()) decayMs else 420f).coerceIn(45f, 1800f),
+        shellResonance = (if (shellResonance.isFinite()) shellResonance else 0.42f).coerceIn(0f, 1f),
+        wireBuzz = (if (wireBuzz.isFinite()) wireBuzz else 0.12f).coerceIn(0f, 1f),
+        malletHardness = (if (malletHardness.isFinite()) malletHardness else 0.55f).coerceIn(0.05f, 1f),
+        cutoffHz = (if (cutoffHz.isFinite()) cutoffHz else 5200f).coerceIn(350f, 16000f),
+        resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.25f).coerceIn(0.5f, 6.0f),
+        drive = (if (drive.isFinite()) drive else 0.22f).coerceIn(0f, 1f),
+        syahiHarmonic = (if (syahiHarmonic.isFinite()) syahiHarmonic else 0f).coerceIn(0f, 1f),
+        level = (if (level.isFinite()) level else 0.88f).coerceIn(0.05f, 1f)
+    )
+}
+
+/**
+ * Pure Kotlin [DRM] 2D Bessel Circular Membrane & Taiko/Frame-Drum Synthesizer.
+ *
+ * Models circular drumhead eigenmodes with Bessel-zero frequency ratios
+ * (J01=1.000, J11=1.593, J21=2.135, J02=2.295, J31=2.652, J12=2.917, J41=3.155, J03=3.599),
+ * radial strike-position mode weighting, nonlinear tension pitch-bloom, shell body resonance,
+ * and optional snare-wire rattle.
+ */
+object MembraneDrumSynth {
+    private const val SR = DrumSynth.SAMPLE_RATE
+
+    // Circular membrane Bessel zeros normalized to J01 = 2.4048 (8th mode is J03, m=0)
+    private val MODE_RATIOS = doubleArrayOf(1.000, 1.593, 2.135, 2.295, 2.652, 2.917, 3.155, 3.599)
+    private val MODE_ORDERS = intArrayOf(0, 1, 2, 0, 3, 1, 4, 0) // angular order m
+    private val MODE_DAMPING = doubleArrayOf(1.0, 1.38, 1.85, 2.15, 2.55, 2.95, 3.40, 3.90)
+
+    fun resolveGenre(genre: MembraneDrumGenre, random: Random): MembraneDrumGenre {
+        if (genre != MembraneDrumGenre.ANY) return genre
+        val pool = MembraneDrumGenre.entries.filter { it != MembraneDrumGenre.ANY }
+        return pool[random.nextInt(pool.size)]
+    }
+
+    fun generateRandomMembraneKit(
+        genre: MembraneDrumGenre,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        val g = resolveGenre(genre, random)
+        val scalePool = scale.generateNotes(rootNote.coerceIn(24, 56), 24)
+        fun pickMidi(minDeg: Int, maxDeg: Int): Int {
+            val lo = minDeg.coerceIn(0, scalePool.lastIndex)
+            val hi = maxDeg.coerceIn(lo, scalePool.lastIndex)
+            return scalePool[random.nextInt(lo, hi + 1)]
+        }
+
+        val lowRoles = listOf(
+            MembranePadRole.TAIKO_BOOM,
+            if (random.nextFloat() < 0.7f) MembranePadRole.TAIKO_BOOM else MembranePadRole.DEEP_TOM,
+            MembranePadRole.SNARE_MEMBRANE,
+            if (g == MembraneDrumGenre.MARCHING_CORPS || random.nextBoolean()) MembranePadRole.SNARE_MEMBRANE else MembranePadRole.DEEP_TOM
+        )
+        val midRoles = mutableListOf(
+            MembranePadRole.DEEP_TOM,
+            MembranePadRole.DEEP_TOM,
+            MembranePadRole.MID_FRAME,
+            MembranePadRole.MID_FRAME
+        ).apply { shuffle(random) }
+        val highRoles = mutableListOf(
+            MembranePadRole.HIGH_TABLA,
+            MembranePadRole.HIGH_TABLA,
+            MembranePadRole.RIM_CLICK,
+            MembranePadRole.RIM_CLICK
+        ).apply { shuffle(random) }
+        val topRoles = mutableListOf(
+            MembranePadRole.MALLET_ROLL,
+            MembranePadRole.MID_FRAME,
+            MembranePadRole.HIGH_TABLA,
+            if (random.nextBoolean()) MembranePadRole.TAIKO_BOOM else MembranePadRole.SNARE_MEMBRANE
+        ).apply { shuffle(random) }
+        val roles = lowRoles + midRoles + highRoles + topRoles
+
+        return (0 until 16).map { idx ->
+            checkCancelled()
+            val role = roles[idx]
+            val midi = when {
+                idx < 4 -> pickMidi(0, 5)
+                idx < 8 -> pickMidi(3, 10)
+                idx < 12 -> pickMidi(7, 16)
+                else -> pickMidi(9, 21)
+            }
+            val patch = buildPatch(g, role, midi, idx, random).validated()
+            val name = buildName(g, role, midi, idx)
+            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
+            val mg = if (role == MembranePadRole.RIM_CLICK) ChokeGroups.HATS else 0
+            KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = mg, membranePatch = patch)
+        }
+    }
+
+    private fun buildPatch(
+        genre: MembraneDrumGenre,
+        role: MembranePadRole,
+        midi: Int,
+        idx: Int,
+        rng: Random
+    ): MembraneDrumPatch {
+        val baseMidiHz = Sub808Synth.midiToHz(midi).toFloat()
+        val f0Jitter = 0.94f + rng.nextFloat() * 0.12f
+        val f0 = when (role) {
+            MembranePadRole.TAIKO_BOOM -> (baseMidiHz * 0.85f * f0Jitter).coerceIn(38f, 88f)
+            MembranePadRole.DEEP_TOM -> (baseMidiHz * 1.15f * f0Jitter).coerceIn(58f, 135f)
+            MembranePadRole.MID_FRAME -> (baseMidiHz * 1.65f * f0Jitter).coerceIn(95f, 220f)
+            MembranePadRole.SNARE_MEMBRANE -> (baseMidiHz * 2.1f * f0Jitter).coerceIn(135f, 290f)
+            MembranePadRole.HIGH_TABLA -> (baseMidiHz * 2.8f * f0Jitter).coerceIn(180f, 480f)
+            MembranePadRole.RIM_CLICK -> (baseMidiHz * 4.2f * f0Jitter).coerceIn(340f, 860f)
+            MembranePadRole.MALLET_ROLL -> (baseMidiHz * 1.4f * f0Jitter).coerceIn(78f, 210f)
+        }
+
+        val strikeRadius = when (role) {
+            MembranePadRole.TAIKO_BOOM -> 0.12f + rng.nextFloat() * 0.22f
+            MembranePadRole.RIM_CLICK -> 0.80f + rng.nextFloat() * 0.14f
+            MembranePadRole.HIGH_TABLA -> 0.22f + rng.nextFloat() * 0.48f
+            else -> 0.18f + rng.nextFloat() * 0.54f
+        }
+
+        val (decayMs, bloom, wire, drive) = when (genre) {
+            MembraneDrumGenre.TAIKO_CINEMA -> listOf(
+                if (role == MembranePadRole.TAIKO_BOOM) 760f + rng.nextFloat() * 380f else 320f + rng.nextFloat() * 240f,
+                0.45f + rng.nextFloat() * 0.35f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.35f else 0.04f,
+                0.28f + rng.nextFloat() * 0.25f
+            )
+            MembraneDrumGenre.FRAME_BODHRAN -> listOf(
+                if (role == MembranePadRole.RIM_CLICK) 95f else 280f + rng.nextFloat() * 220f,
+                0.28f + rng.nextFloat() * 0.25f,
+                0.02f,
+                0.14f + rng.nextFloat() * 0.14f
+            )
+            MembraneDrumGenre.ORCHESTRAL_TOM -> listOf(
+                520f + rng.nextFloat() * 440f,
+                0.50f + rng.nextFloat() * 0.30f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.48f else 0f,
+                0.16f + rng.nextFloat() * 0.15f
+            )
+            MembraneDrumGenre.TABLA_DOHOL -> listOf(
+                240f + rng.nextFloat() * 260f,
+                0.58f + rng.nextFloat() * 0.32f,
+                0.05f,
+                0.20f + rng.nextFloat() * 0.18f
+            )
+            MembraneDrumGenre.INDUSTRIAL_MEM -> listOf(
+                360f + rng.nextFloat() * 320f,
+                0.35f + rng.nextFloat() * 0.40f,
+                if (role == MembranePadRole.SNARE_MEMBRANE || idx % 3 == 0) 0.55f else 0.18f,
+                0.48f + rng.nextFloat() * 0.36f
+            )
+            MembraneDrumGenre.MARCHING_CORPS -> listOf(
+                if (role == MembranePadRole.SNARE_MEMBRANE) 150f + rng.nextFloat() * 90f else 240f + rng.nextFloat() * 200f,
+                0.42f + rng.nextFloat() * 0.28f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.68f + rng.nextFloat() * 0.18f else 0.08f,
+                0.24f + rng.nextFloat() * 0.20f
+            )
+            MembraneDrumGenre.BRAZIL_BATUCADA -> listOf(
+                if (role == MembranePadRole.TAIKO_BOOM) 580f + rng.nextFloat() * 320f else 230f + rng.nextFloat() * 190f,
+                0.48f + rng.nextFloat() * 0.30f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.58f + rng.nextFloat() * 0.20f else 0.04f,
+                0.22f + rng.nextFloat() * 0.22f
+            )
+            MembraneDrumGenre.TRIBAL_RITUAL -> listOf(
+                if (role == MembranePadRole.TAIKO_BOOM) 880f + rng.nextFloat() * 440f else 420f + rng.nextFloat() * 300f,
+                0.52f + rng.nextFloat() * 0.34f,
+                0.06f,
+                0.32f + rng.nextFloat() * 0.26f
+            )
+            MembraneDrumGenre.ANY -> listOf(380f, 0.35f, 0.10f, 0.22f)
+        }
+
+        val driveChar = when (genre) {
+            MembraneDrumGenre.INDUSTRIAL_MEM -> DriveCharacter.WAVEFOLD
+            MembraneDrumGenre.TAIKO_CINEMA, MembraneDrumGenre.TRIBAL_RITUAL -> DriveCharacter.TUBE_ASYMMETRIC
+            MembraneDrumGenre.MARCHING_CORPS -> DriveCharacter.WAVEFOLD
+            else -> DriveCharacter.TAPE_WARMTH
+        }
+
+        return MembraneDrumPatch(
+            role = role,
+            fundamentalHz = f0,
+            strikeRadius = strikeRadius,
+            tensionBloom = bloom,
+            decayMs = decayMs,
+            shellResonance = 0.32f + rng.nextFloat() * 0.48f,
+            wireBuzz = wire,
+            malletHardness = when {
+                role == MembranePadRole.RIM_CLICK -> 0.92f
+                genre == MembraneDrumGenre.MARCHING_CORPS -> 0.72f + rng.nextFloat() * 0.24f
+                else -> 0.32f + rng.nextFloat() * 0.58f
+            },
+            syahiHarmonic = when (genre) {
+                MembraneDrumGenre.TABLA_DOHOL -> 0.65f + rng.nextFloat() * 0.25f
+                MembraneDrumGenre.BRAZIL_BATUCADA -> 0.22f + rng.nextFloat() * 0.20f
+                else -> 0f
+            },
+            cutoffHz = if (role == MembranePadRole.RIM_CLICK) 9200f else 2600f + rng.nextFloat() * 5800f,
+            resonanceQ = 1.0f + rng.nextFloat() * 1.5f,
+            drive = drive,
+            driveCharacter = driveChar,
+            vintageMode = if ((genre == MembraneDrumGenre.INDUSTRIAL_MEM || genre == MembraneDrumGenre.TRIBAL_RITUAL) && rng.nextFloat() < 0.4f) {
+                VintageMode.VINTAGE_12BIT
+            } else {
+                VintageMode.CLEAN_16BIT
+            },
+            seed = rng.nextInt(1, 99999)
+        )
+    }
+
+    private fun buildName(genre: MembraneDrumGenre, role: MembranePadRole, midi: Int, idx: Int): String {
+        val note = Sub808Synth.noteName(midi)
+        return when (role) {
+            MembranePadRole.TAIKO_BOOM -> when (genre) {
+                MembraneDrumGenre.BRAZIL_BATUCADA -> "Surdo $note"
+                MembraneDrumGenre.MARCHING_CORPS -> "BassDrm $note"
+                MembraneDrumGenre.TRIBAL_RITUAL -> "WarBoom $note"
+                else -> "Taiko $note"
+            }
+            MembranePadRole.DEEP_TOM -> when (genre) {
+                MembraneDrumGenre.MARCHING_CORPS -> "Quad $note"
+                MembraneDrumGenre.BRAZIL_BATUCADA -> "SurdoMid $note"
+                else -> "MemTom $note"
+            }
+            MembranePadRole.MID_FRAME -> "Frame $note"
+            MembranePadRole.SNARE_MEMBRANE -> when (genre) {
+                MembraneDrumGenre.MARCHING_CORPS -> "CorpsSnr ${idx + 1}"
+                MembraneDrumGenre.BRAZIL_BATUCADA -> "Caixa ${idx + 1}"
+                else -> "MemSnr ${idx + 1}"
+            }
+            MembranePadRole.HIGH_TABLA -> when (genre) {
+                MembraneDrumGenre.BRAZIL_BATUCADA -> "Repiniq $note"
+                MembraneDrumGenre.MARCHING_CORPS -> "Spock $note"
+                else -> "Tabla $note"
+            }
+            MembranePadRole.RIM_CLICK -> "MemRim ${idx + 1}"
+            MembranePadRole.MALLET_ROLL -> "Mallet $note"
+        }
+    }
+
+    fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127): ShortArray {
+        val p = patch.validated()
+        val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
+        val velBright = (0.65 + 0.35 * velNorm).toFloat()
+        val totalSamples = ((p.decayMs * 1.35f + 45f) * SR / 1000f).roundToInt().coerceIn(2200, SR * 2)
+        val rng = FastAudioRng(p.seed.toLong() * 2654435761L + 17L)
+        val phases = DoubleArray(MODE_RATIOS.size) { i -> (i * 0.137) % 1.0 }
+
+        // Radial mode weighting: center strikes emphasize m=0 modes; edge strikes excite m>=1 modes
+        val modeWeights = DoubleArray(MODE_RATIOS.size) { i ->
+            val m = MODE_ORDERS[i]
+            val r = p.strikeRadius.toDouble()
+            val radialGain = if (m == 0) {
+                cos(r * PI * 0.48).coerceAtLeast(0.18)
+            } else {
+                (sin(r * PI * 0.85) * (0.45 + 0.55 * r)).coerceAtLeast(0.08)
+            }
+            radialGain / (1.0 + i * 0.32)
+        }
+
+        val svf = ResonantSvf((p.cutoffHz * velBright).coerceIn(200f, 16000f).toDouble(), p.resonanceQ.toDouble(), SR)
+        val shellSvf = ResonantSvf((p.fundamentalHz * 1.48).coerceIn(60.0, 1800.0), 2.8, SR)
+        val wireHp = ResonantSvf(2100.0, 1.4, SR)
+        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
+        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
+        var dcIn = 0.0
+        var dcOut = 0.0
+
+        val out = ShortArray(totalSamples)
+        val attackSamples = (SR * (0.0012 + (1.0 - p.malletHardness) * 0.006)).roundToInt().coerceAtLeast(16)
+        val decayTau = (p.decayMs / 1000.0) * 0.34
+        val bloomTau = 0.022 + p.tensionBloom * 0.045
+
+        // Recursive 1-pole multipliers eliminate ~13 exp() calls per sample
+        val bloomStep = exp(-1.0 / (SR * bloomTau))
+        var bloomEnv = 1.0
+        val modeSteps = DoubleArray(MODE_RATIOS.size) { m -> exp(-1.0 / (SR * (decayTau / MODE_DAMPING[m]))) }
+        val modeEnvs = DoubleArray(MODE_RATIOS.size) { 1.0 }
+        val clickStep = exp(-1.0 / (SR * (0.002 + (1.0 - p.malletHardness) * 0.005)))
+        var clickBaseEnv = 1.0
+        val rimStep = exp(-1.0 / (SR * 0.006))
+        var rimEnv = 1.0
+        val wireStep = exp(-1.0 / (SR * (decayTau * 0.65)))
+        var wireEnv = 1.0
+        val roll1Idx = (0.044 * SR).roundToInt()
+        val roll2Idx = (0.092 * SR).roundToInt()
+        val rollRampSamples = (0.002 * SR).roundToInt().coerceAtLeast(1)
+        val roll1Step = exp(-1.0 / (SR * 0.032))
+        val roll2Step = exp(-1.0 / (SR * 0.028))
+        var roll1Env = 1.0
+        var roll2Env = 1.0
+
+        val shellScale = if (p.role == MembranePadRole.RIM_CLICK) 0.25 else 1.0
+        val syahi = p.syahiHarmonic.coerceIn(0f, 1f).toDouble()
+
+        for (n in 0 until totalSamples) {
+            val t = n.toDouble() / SR
+            val atk = if (n < attackSamples) n.toDouble() / attackSamples else 1.0
+
+            // Tension pitch bloom: rises slightly on impact or drops smoothly like a taiko/tabla
+            val pitchMult = 1.0 + p.tensionBloom * 0.42 * bloomEnv
+            bloomEnv *= bloomStep
+
+            // Smooth flam/drag re-excitation envelopes for MALLET_ROLL (no step discontinuities)
+            val rollReHit1 = if (p.role == MembranePadRole.MALLET_ROLL && n >= roll1Idx) {
+                val dn = n - roll1Idx
+                val rAtk = if (dn < rollRampSamples) dn.toDouble() / rollRampSamples else 1.0
+                val v = rAtk * roll1Env * 0.55
+                roll1Env *= roll1Step
+                v
+            } else 0.0
+            val rollReHit2 = if (p.role == MembranePadRole.MALLET_ROLL && n >= roll2Idx) {
+                val dn = n - roll2Idx
+                val rAtk = if (dn < rollRampSamples) dn.toDouble() / rollRampSamples else 1.0
+                val v = rAtk * roll2Env * 0.42
+                roll2Env *= roll2Step
+                v
+            } else 0.0
+            val rollExcite = 1.0 + rollReHit1 + rollReHit2
+
+            var membraneSum = 0.0
+            for (m in MODE_RATIOS.indices) {
+                // Raman syahi loading pulls J11 -> 2.0, J21 & J02 -> 3.0 (eliminates mode 3 inversion)
+                val ratio = when (m) {
+                    1 -> MODE_RATIOS[m] + (2.000 - MODE_RATIOS[m]) * syahi
+                    2, 3 -> MODE_RATIOS[m] + (3.000 - MODE_RATIOS[m]) * syahi
+                    else -> MODE_RATIOS[m]
+                }
+                val freq = p.fundamentalHz * ratio * pitchMult
+                phases[m] += freq / SR
+                if (phases[m] >= 1.0) phases[m] -= floor(phases[m])
+                // Smooth Nyquist rolloff between 20 kHz and 22 kHz prevents step-click turn-on
+                val nyqAtten = ((22000.0 - freq) / 2000.0).coerceIn(0.0, 1.0)
+                if (nyqAtten > 0.0) {
+                    membraneSum += SynthAudioCommon.fastSinNorm(phases[m]) * modeWeights[m] * modeEnvs[m] * nyqAtten
+                }
+                modeEnvs[m] *= modeSteps[m]
+            }
+
+            // Mallet impact transient (uncoupled from membrane attack ramp for crisp impact punch)
+            val clickEnv = clickBaseEnv + rollReHit1 * 0.45 + rollReHit2 * 0.4
+            clickBaseEnv *= clickStep
+            val malletClick = (rng.nextSigned() * 0.35 + SynthAudioCommon.fastSinNorm((t * p.fundamentalHz * 3.1) % 1.0) * 0.65) * clickEnv * p.malletHardness * 0.55
+            val rimWood = if (p.role == MembranePadRole.RIM_CLICK) {
+                val r = SynthAudioCommon.fastSinNorm((t * 1950.0) % 1.0) * rimEnv * 0.32
+                rimEnv *= rimStep
+                r
+            } else 0.0
+
+            val shell = shellSvf.processBandPass(membraneSum) * p.shellResonance * 0.85 * shellScale
+
+            val wireNoise = if (p.wireBuzz > 0.01f) {
+                val w = wireHp.processHighPass(rng.nextSigned()) * wireEnv * p.wireBuzz * (0.45 + 0.55 * abs(membraneSum).coerceIn(0.0, 1.0))
+                wireEnv *= wireStep
+                w
+            } else 0.0
+
+            val raw = (membraneSum * rollExcite + shell) * atk + malletClick + rimWood + wireNoise * atk
+            val filtered = svf.process(raw)
+            val driven = saturator.process(filtered)
+            val dc = driven - dcIn + dcCoeff * dcOut
+            dcIn = driven
+            dcOut = dc
+            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
+            val limited = SynthAudioCommon.softLimit(quant) * p.level
+            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
+            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        val microFade = minOf(32, out.size / 4)
+        for (f in 0 until microFade) {
+            val w = 0.5 * (1.0 - cos(PI * f / microFade))
+            out[f] = (out[f] * w).roundToInt().toShort()
+            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+        }
+        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = -14.5f - ((1.0 - velNorm) * 7.5).toFloat())
+    }
+}

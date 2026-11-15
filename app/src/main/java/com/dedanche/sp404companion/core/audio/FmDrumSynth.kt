@@ -276,9 +276,9 @@ object FmDrumSynth {
         val clapBurstStarted = BooleanArray(4)
         val clapBurstStep = exp(-dt / 0.0042)
 
-        // Carson bandwidth-aware Nyquist guard scales with oversample rate (96 kHz vs 192 kHz)
-        val nyquistCeilingHz = if (oversample >= 4) 76000.0 else 42000.0
-        val nyquistRampHz = if (oversample >= 4) 18000.0 else 14000.0
+        // Carson bandwidth-aware Nyquist guard aligned with decimated 24 kHz Nyquist
+        val nyquistCeilingHz = if (oversample >= 4) 36000.0 else 25500.0
+        val nyquistRampHz = if (oversample >= 4) 10000.0 else 6500.0
         fun fmIndexGuard(carrierFreqHz: Double, modFreqHz: Double, rawIndex: Double): Double {
             val estUpperSideband = carrierFreqHz + modFreqHz * (1.0 + rawIndex * 0.65)
             return ((nyquistCeilingHz - estUpperSideband) / nyquistRampHz).coerceIn(0.0, 1.0)
@@ -319,6 +319,11 @@ object FmDrumSynth {
             snareShellPhase = (snareShellPhase + dPhase1Base * 1.58) % TWO_PI
             val modBloom = 1.0 - modAtkEnv
             var fmSignal = 0.0
+            val voiceFmEnv = when (patch.voice) {
+                DrumVoice.OPEN_HAT -> openHatFastEnv * 0.30 + carrierEnv * 0.70
+                DrumVoice.COWBELL -> cowbellFastEnv * 0.38 + carrierEnv * 0.62
+                else -> carrierEnv
+            }
             for (v in 0 until chordCount) {
                 val carrierFrequency = instHz * chordMultipliers[v]
                 val waveformWidth = if (opWf == FmOperatorWaveform.SINE) 1.0 else 3.0
@@ -327,7 +332,7 @@ object FmDrumSynth {
                 val nyquistMod1 = effMod1Idx * fmIndexGuard(carrierFrequency, mod1Frequency * waveformWidth, effMod1Idx + effMod2Idx * .5)
                 val nyquistMod2 = effMod2Idx * fmIndexGuard(carrierFrequency, mod2Frequency * waveformWidth, effMod2Idx + effOp4Idx * .5)
                 val nyquistOp4 = effOp4Idx * fmIndexGuard(carrierFrequency, carrierFrequency * op4Ratio * waveformWidth, effOp4Idx)
-                val nyquistFb = feedback * fmIndexGuard(carrierFrequency, mod2Frequency * waveformWidth * 1.5, feedback * 2)
+                val nyquistFb = feedback * fmIndexGuard(mod2Frequency, mod2Frequency * waveformWidth * 1.5, feedback * 2.0)
                 val carrierGuard = ((23000.0 - carrierFrequency) / 3000.0).coerceIn(0.0, 1.0)
                 val dPhase1 = dPhase1Base * chordMultipliers[v]
                 val dPhase2 = if (mod1FixedHz > 0.0) TWO_PI * mod1FixedHz / renderRate else dPhase1 * mod1Ratio
@@ -352,45 +357,42 @@ object FmDrumSynth {
                 fbPrev1[v] = op3Out
 
                 fmSignal += (if (isCowbell && patch.algorithm != FmAlgorithm.RING_MOD_12_3) {
-                    // Authentic Dual-Carrier FM Cowbell: Op1 (f0 ~540 Hz) + Op2 (1.4815*f0 ~800 Hz) both sound as carriers,
-                    // phase-modulated by Op3/Op4 metallic strike so both resonant bell pitches are directly present
                     val strikeMod = (nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom * 0.42
                     val crossMod = (nyquistMod1 * 0.22 * mod1Env * modBloom).coerceAtMost(0.95)
                     val c1 = evalOperatorWave(p1 + strikeMod + evalOperatorWave(p2, opWf) * crossMod, opWf)
                     val c2 = evalOperatorWave(p2 + strikeMod * 1.15 + evalOperatorWave(p1, opWf) * crossMod * 0.65, opWf)
-                    (c1 * 0.56 + c2 * 0.52) * carrierEnv
+                    (c1 * 0.56 + c2 * 0.52) * voiceFmEnv
                 } else when (patch.algorithm) {
                     FmAlgorithm.SERIAL_3_2_1 -> {
                         val op2Out = evalOperatorWave(p2 + nyquistMod2 * mod2Env * modBloom * op3Out, opWf)
-                        evalOperatorWave(p1 + nyquistMod1 * mod1Env * modBloom * op2Out, opWf) * carrierEnv
+                        evalOperatorWave(p1 + nyquistMod1 * mod1Env * modBloom * op2Out, opWf) * voiceFmEnv
                     }
                     FmAlgorithm.PARALLEL_23_1 -> {
                         val op2Out = evalOperatorWave(p2, opWf)
                         val modSum = (nyquistMod1 * mod1Env * op2Out + nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom
-                        evalOperatorWave(p1 + modSum, opWf) * carrierEnv
+                        evalOperatorWave(p1 + modSum, opWf) * voiceFmEnv
                     }
                     FmAlgorithm.DUAL_CARRIER_1_2 -> {
-                        val body = sin(p1) * carrierEnv * 0.78
+                        val body = sin(p1) * voiceFmEnv * 0.78
                         val topGain = (nyquistMod1 / 3.5).coerceIn(0.0, 1.35) * ((23000.0 - mod1Frequency) / 3000.0).coerceIn(0.0, 1.0)
                         val topOp2 = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom, opWf) *
-                            (carrierEnv * 0.42 + mod1Env * 0.58) * 0.45 * topGain
+                            (voiceFmEnv * 0.42 + mod1Env * 0.58) * 0.45 * topGain
                         body + topOp2
                     }
                     FmAlgorithm.Y_BRANCH_3_TO_12 -> {
                         val op2Base = evalOperatorWave(p2, opWf)
                         val bodyMod = if (isSnare) (op2Base * 0.75 + op3Out * 0.25) else op3Out
-                        val subBody = sin(p1 + nyquistMod1 * mod1Env * modBloom * bodyMod) * carrierEnv * 0.76
+                        val subBody = sin(p1 + nyquistMod1 * mod1Env * modBloom * bodyMod) * voiceFmEnv * 0.76
                         val topEdge = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom, opWf) *
-                            (carrierEnv * 0.35 + mod2Env * 0.65) * 0.44
+                            (voiceFmEnv * 0.35 + mod2Env * 0.65) * 0.44
                         subBody + topEdge
                     }
                     FmAlgorithm.RING_MOD_12_3 -> {
                         val op2Mod = evalOperatorWave(p2, opWf) * (nyquistMod1 * 0.45 * mod1Env * modBloom)
                         val op3Mod = op3Out * (nyquistMod2 * 0.45 * mod2Env * modBloom)
-                        // Anchor fundamental on p1 (carrierHz) while blending Op1*Op2 ring sidebands
                         val carrier = sin(p1 + op3Mod)
                         val ring = sin(p1) * evalOperatorWave(p2 + op3Mod * 0.5, opWf)
-                        (carrier * 0.55 + ring * (0.45 + 0.15 * op2Mod.coerceIn(-1.0, 1.0))) * carrierEnv * 0.90
+                        (carrier * 0.55 + ring * (0.45 + 0.15 * op2Mod.coerceIn(-1.0, 1.0))) * voiceFmEnv * 0.90
                     }
                 }) * carrierGuard
             }
@@ -400,27 +402,18 @@ object FmDrumSynth {
             if (hatClusterPhases != null) {
                 val hatBaseHz = maxOf(instHz, 640.0)
                 val baseInc = TWO_PI * hatBaseHz / renderRate
-                val c0 = (hatClusterPhases[0] + baseInc * 1.342).let { if (it >= TWO_PI) it - TWO_PI else it }
-                val c1 = (hatClusterPhases[1] + baseInc * 1.665).let { if (it >= TWO_PI) it - TWO_PI else it }
-                val c2 = (hatClusterPhases[2] + baseInc * 2.138).let { if (it >= TWO_PI) it - TWO_PI else it }
-                val c3 = (hatClusterPhases[3] + baseInc * 2.664).let { if (it >= TWO_PI) it - TWO_PI else it }
+                val c0 = (hatClusterPhases[0] + baseInc * 1.342).let { it - floor(it / TWO_PI) * TWO_PI }
+                val c1 = (hatClusterPhases[1] + baseInc * 1.665).let { it - floor(it / TWO_PI) * TWO_PI }
+                val c2 = (hatClusterPhases[2] + baseInc * 2.138).let { it - floor(it / TWO_PI) * TWO_PI }
+                val c3 = (hatClusterPhases[3] + baseInc * 2.664).let { it - floor(it / TWO_PI) * TWO_PI }
                 hatClusterPhases[0] = c0
                 hatClusterPhases[1] = c1
                 hatClusterPhases[2] = c2
                 hatClusterPhases[3] = c3
-                val pm = fbPrev1[0] * (1.25 * mod2Env + 0.55 * carrierEnv)
-                val cluster = (sin(c0 + pm) + sin(c1 - pm * 0.85) + sin(c2 + sin(c0) * 1.35 + pm * 0.65) + sin(c3 - sin(c1) * 1.15)) * 0.25 * carrierEnv
+                val pm = fbPrev1[0] * (1.25 * mod2Env + 0.55 * voiceFmEnv)
+                val cluster = (sin(c0 + pm) + sin(c1 - pm * 0.85) + sin(c2 + sin(c0) * 1.35 + pm * 0.65) + sin(c3 - sin(c1) * 1.15)) * 0.25 * voiceFmEnv
                 val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.18 * sin(TWO_PI * 7.4 * t)) else 1.0
                 fmSignal = (fmSignal * 0.58 + cluster * 0.52) * openShimmer
-            }
-
-            val voiceFmEnv = when (patch.voice) {
-                DrumVoice.OPEN_HAT -> openHatFastEnv * 0.30 + carrierEnv * 0.70
-                DrumVoice.COWBELL -> cowbellFastEnv * 0.38 + carrierEnv * 0.62
-                else -> carrierEnv
-            }
-            if (carrierEnv > 1e-9 && voiceFmEnv != carrierEnv) {
-                fmSignal *= (voiceFmEnv / carrierEnv)
             }
             if (hatFmHpf != null) {
                 val hp1 = hatFmHpf.processHighPass(fmSignal)
@@ -826,7 +819,7 @@ object FmDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(4, "FM Closed Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, fmPatch = hatClosed))
+        pads.add(KitPad(4, "FM Closed Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatClosed))
 
         // Pad 06: FM Pedal Hat (Mute Group 1) - Foot-closed chick articulation
         val hatPedal = hatClosed.copy(
@@ -847,7 +840,7 @@ object FmDrumSynth {
             toneHz = (hatClosed.toneHz * 0.82f).coerceIn(6500f, 14000f),
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(5, "FM Pedal Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, fmPatch = hatPedal))
+        pads.add(KitPad(5, "FM Pedal Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatPedal))
 
         // Pad 07: FM Open Hat (Mute Group 1) - Extended metallic shimmer & feedback tail
         val hatOpen = hatClosed.copy(
@@ -863,7 +856,7 @@ object FmDrumSynth {
             filterDecayMs = 140f,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(6, "FM Open Hat", if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, fmPatch = hatOpen))
+        pads.add(KitPad(6, "FM Open Hat", if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatOpen))
 
         // Pad 08: Glassy FM Rimshot / Micro-Click
         val rim = FmDrumPatch(
@@ -923,10 +916,11 @@ object FmDrumSynth {
         ).validated()
         pads.add(KitPad(9, "FM High Tom", if (9 in activePadIndices) render(tomHigh, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = tomHigh))
 
-        // Pad 11: Hollow FM Mallet / Marimba / Woodblock
+        // Pad 11: Hollow FM Mallet / Marimba / Woodblock (scale-tuned)
+        val malletMidi = scale.octaveNote(subKickMidi, 2).let { scale.quantizeSemitoneOffset(it, listOf(0, 3, 5, 7).random(random)) }
         val mallet = FmDrumPatch(
             voice = DrumVoice.PERC,
-            carrierHz = random.nextDouble(420.0, 680.0).toFloat(),
+            carrierHz = Sub808Synth.noteToHz(malletMidi).toFloat().coerceIn(260f, 760f),
             decayMs = random.nextDouble(95.0, 190.0).toFloat(),
             algorithm = if (targetGenre == FmDrumGenre.VOLCA_METALLIC) FmAlgorithm.RING_MOD_12_3 else FmAlgorithm.PARALLEL_23_1,
             mod1Ratio = if (targetGenre == FmDrumGenre.AMBIENT_BELL) 2.756f else 2.0f,

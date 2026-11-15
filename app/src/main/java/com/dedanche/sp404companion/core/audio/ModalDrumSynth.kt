@@ -124,7 +124,7 @@ object ModalDrumSynth {
             impScale = if (sustainedNorm) {
                 1.0 / (sqrt(safeQ) * (1.0 + 4.0 * g))
             } else {
-                1.0 / (1.0 + 6.0 * g)
+                1.0 / (sqrt(1.0 + safeQ * 0.04) * (1.0 + 5.0 * g))
             }
         }
 
@@ -237,7 +237,7 @@ object ModalDrumSynth {
                 ModalGeometry.MEMBRANE_CIRCULAR -> 1.0 / (1.0 + m * 0.10 * damping)
             }
             val qM = (PI * modeFreq * modeTaus[m] * qScaleFactor * geomQBoost).coerceIn(1.5, 4000.0)
-            ModalResonator(modeFreq, qM, renderRate, sustainedNorm = isSustainedExciter)
+            ModalResonator(modeFreq, qM, renderRate, sustainedNorm = isSustainedExciter || patch.exciter == ModalExciter.BRUSH_BURST)
         }
 
         val modeBaseGains = DoubleArray(MODE_COUNT)
@@ -271,7 +271,7 @@ object ModalDrumSynth {
             modeBaseGains[m] = weight
             weight * nyquistGuard
         }
-        val modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
+        var modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
 
         // Karplus-Strong fractional-delay waveguide with continuous bounded interpolation and loop DC guard
         val wgBuffer = DoubleArray(WG_BUFFER_SIZE)
@@ -379,6 +379,7 @@ object ModalDrumSynth {
                         val qM = (PI * mf * modeTaus[m] * qScaleFactor * geomQBoost).coerceIn(1.5, 4000.0)
                         resonators[m].setFrequencyAndQ(mf, qM)
                     }
+                    modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
                     lastUpdatedHz = instHz
                 }
             }
@@ -767,14 +768,11 @@ object ModalDrumSynth {
         ).validated()
         pads.add(KitPad(7, if (targetGenre in setOf(ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S)) "Timbale Rim" else "Maple Rimshot", if (7 in activePadIndices) render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = rim))
 
-        // Pad 09: Conga / Bayan Low Drum
+        // Pad 09: Conga / Bayan Low Drum (scale-tuned)
+        val bayanMidi = scale.octaveNote(subKickMidi, 2)
         val conga = ModalDrumPatch(
             voice = DrumVoice.PERC,
-            fundamentalHz = when (targetGenre) {
-                ModalDrumGenre.TABLA_INDIAN -> random.nextDouble(95.0, 145.0).toFloat()
-                ModalDrumGenre.BAILE_ATABAQUE -> random.nextDouble(115.0, 165.0).toFloat()
-                else -> random.nextDouble(140.0, 210.0).toFloat()
-            },
+            fundamentalHz = Sub808Synth.noteToHz(bayanMidi).toFloat().coerceIn(95f, 220f),
             decayMs = random.nextDouble(200.0, 360.0).toFloat(),
             geometry = ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = ModalExciter.MALLET_IMPULSE,
@@ -796,11 +794,12 @@ object ModalDrumSynth {
         }
         pads.add(KitPad(8, congaLabel, if (8 in activePadIndices) render(conga, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = conga))
 
-        // Pad 10: Tabla / Talking Drum / Cuica (Expressive Pitch-Bend)
+        // Pad 10: Tabla / Talking Drum / Cuica (Expressive Pitch-Bend, scale-5th tuned)
         val isSqueezeUp = targetGenre in setOf(ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TABLA_INDIAN)
+        val dayanMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 2))
         val talkingDrum = ModalDrumPatch(
             voice = DrumVoice.PERC,
-            fundamentalHz = random.nextDouble(190.0, 310.0).toFloat(),
+            fundamentalHz = Sub808Synth.noteToHz(dayanMidi).toFloat().coerceIn(175f, 340f),
             decayMs = random.nextDouble(220.0, 390.0).toFloat(),
             geometry = ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = if (targetGenre == ModalDrumGenre.BAILE_ATABAQUE) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,

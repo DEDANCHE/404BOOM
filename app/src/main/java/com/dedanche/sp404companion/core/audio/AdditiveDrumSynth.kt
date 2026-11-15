@@ -134,7 +134,7 @@ object AdditiveDrumSynth {
         val oversample = 2
         val renderRate = SAMPLE_RATE * oversample
         val maxTailSec = max(decaySec * 2.5, if (noiseMix > 0.05) noiseDecaySec * 2.4 else 0.0)
-        val totalSec = (maxTailSec + 0.045).coerceIn(0.06, 2.2)
+        val totalSec = (maxTailSec + 0.045).coerceIn(0.06, 6.0)
         val length = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(1)
         val renderLen = length * oversample
         val pcm = ShortArray(length)
@@ -310,11 +310,11 @@ object AdditiveDrumSynth {
         var cachedPitchEnv = -2.0
         var cachedPitchRatio = 1.0
 
-        // Clap multi-tap burst offsets in samples (0 ms, 11 ms, 22 ms, tail at 33 ms)
+        // Clap multi-tap burst offsets in samples with seeded micro-timing jitter
         val isClap = patch.voice == DrumVoice.CLAP
-        val tap1 = (0.011 * renderRate).roundToInt()
-        val tap2 = (0.022 * renderRate).roundToInt()
-        val tap3 = (0.032 * renderRate).roundToInt()
+        val tap1 = ((0.011 + rng.nextSignedDouble() * 0.0015) * renderRate).roundToInt().coerceAtLeast(1)
+        val tap2 = ((0.022 + rng.nextSignedDouble() * 0.0015) * renderRate).roundToInt().coerceAtLeast(tap1 + 1)
+        val tap3 = ((0.032 + rng.nextSignedDouble() * 0.0015) * renderRate).roundToInt().coerceAtLeast(tap2 + 1)
 
         // Main output resonant filter (updated at control rate / 8 ticks to save trig cost)
         val svf = ResonantSvf(baseCutoffHz, resonanceQ, renderRate)
@@ -413,7 +413,7 @@ object AdditiveDrumSynth {
                         i < tap1 -> exp(-(i.toDouble()) / (0.0032 * renderRate))
                         i < tap2 -> exp(-((i - tap1).toDouble()) / (0.0034 * renderRate))
                         i < tap3 -> exp(-((i - tap2).toDouble()) / (0.0038 * renderRate))
-                        else -> 0.85
+                        else -> 0.85 * exp(-((i - tap3).toDouble()) / (0.048 * renderRate)) + 0.12
                     }
                 }
                 val outNoise = shapedNoise * noiseEnv * clapMult * noiseMix * 0.95
@@ -423,7 +423,7 @@ object AdditiveDrumSynth {
 
             val combined = additiveSum + noiseSig
             val filtered = if (isHatOrCymbal) {
-                svf.processHighPass(combined) * 0.72 + combined * 0.35
+                svf.processHighPass(combined) * 1.15
             } else {
                 svf.process(combined)
             }
@@ -767,8 +767,8 @@ object AdditiveDrumSynth {
         )
         pads.add(KitPad(7, "Hollow Rim", renderPad(7, rim), muteGroup = 0, additivePatch = rim))
 
-        // Pad 09: Low Formant / Harmonic Tom
-        val lowTomMidi = subKickMidi + 12
+        // Pad 09: Low Formant / Harmonic Tom (scale-tuned)
+        val lowTomMidi = scale.octaveNote(subKickMidi, 1)
         val tomMode = when (targetGenre) {
             AdditiveDrumGenre.DUB_CHORD_PARTIAL -> AdditiveSpectralMode.FORMANT_RESONANT
             AdditiveDrumGenre.HOLLOW_CHIME -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
@@ -803,9 +803,10 @@ object AdditiveDrumSynth {
         )
         pads.add(KitPad(8, "Harm Tom Lo", renderPad(8, lowTom), muteGroup = 0, additivePatch = lowTom))
 
-        // Pad 10: High Formant / Harmonic Tom
+        // Pad 10: High Formant / Harmonic Tom (scale-5th tuned)
+        val hiTomMidi = scale.fifthNote(lowTomMidi)
         val hiTom = lowTom.copy(
-            fundamentalHz = (lowTom.fundamentalHz * 1.498f).coerceIn(95f, 380f),
+            fundamentalHz = Sub808Synth.noteToHz(hiTomMidi).toFloat().coerceIn(95f, 380f),
             decayMs = random.nextDouble(135.0, 225.0).toFloat(),
             formantCenter = 4.5f,
             seed = nextSeed()

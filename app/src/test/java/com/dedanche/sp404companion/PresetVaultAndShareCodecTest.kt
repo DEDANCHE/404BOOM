@@ -15,8 +15,6 @@ import com.dedanche.sp404companion.core.audio.ModalDrumSynth
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.Sub808Synth
-import com.dedanche.sp404companion.core.audio.WestCoastDrumSynth
-import com.dedanche.sp404companion.core.audio.WestCoastGenre
 import com.dedanche.sp404companion.core.audio.validated
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
@@ -80,41 +78,12 @@ class PresetVaultAndShareCodecTest {
         val mdlPcm = ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.TABLA_INDIAN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
         val chpPcm = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
         val addPcm = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
-        val wstPcm = WestCoastDrumSynth.generateRandomWestCoastKit(WestCoastGenre.BUCHLA_BONGO, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
 
-        for (pcm in listOf(drumPcm, subPcm, fmPcm, mdlPcm, chpPcm, addPcm, wstPcm)) {
+        for (pcm in listOf(drumPcm, subPcm, fmPcm, mdlPcm, chpPcm, addPcm)) {
             assertTrue(pcm.isNotEmpty())
             assertEquals(0, pcm.first().toInt())
             assertEquals(0, pcm.last().toInt())
         }
-    }
-
-    @Test
-    fun westCoastShareCodecRoundTripPreservesEngineAndSeed() {
-        val dummyPads = (0 until 16).map { idx ->
-            PadSlotUi(
-                index = idx,
-                kitPad = KitPad(idx, "WST $idx", ShortArray(16)),
-                isLocked = idx in setOf(0, 8, 12)
-            )
-        }
-        val code = KitShareCodec.encode(
-            engineTag = "WST",
-            genreEnumName = "SERGE_MODULAR",
-            rootNote = 36,
-            scale = MusicalScale.NATURAL_MINOR,
-            bpm = 128,
-            seedHex = "4B2F",
-            pads = dummyPads
-        )
-        val decoded = KitShareCodec.decode(code)
-        assertNotNull(decoded)
-        assertEquals("WST", decoded!!.engineTag)
-        assertEquals("SERGE_MODULAR", decoded.genreName)
-        assertEquals(36, decoded.rootNote)
-        assertEquals(128, decoded.bpm)
-        assertEquals("4B2F", decoded.seedHex)
-        assertEquals((1 shl 0) or (1 shl 8) or (1 shl 12), decoded.lockMask)
     }
 
     @Test
