@@ -52,7 +52,7 @@ data class BrassHornPatch(
         attackMs = (if (attackMs.isFinite()) attackMs else 14f).coerceIn(2f, 90f),
         resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.65f).coerceIn(0.6f, 5.5f),
         drive = (if (drive.isFinite()) drive else 0.26f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.86f).coerceIn(0.05f, 1f)
+        level = (if (level.isFinite()) level else 0.86f).coerceIn(0f, 1f)
     )
 }
 
@@ -128,7 +128,7 @@ object BrassHornSynth {
         }
         return AudioRenderWorkers.mapIndexed(specs) { idx, spec ->
             checkCancelled()
-            val pcm = if (idx in activePadIndices) renderPad(spec.patch) else ShortArray(0)
+            val pcm = if (idx in activePadIndices) renderPad(spec.patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = spec.name, pcm = pcm, muteGroup = spec.muteGroup, brassPatch = spec.patch)
         }
     }
@@ -214,7 +214,7 @@ object BrassHornSynth {
         else -> 0.0
     }
 
-    fun renderPad(patch: BrassHornPatch, velocity: Int = 127): ShortArray {
+    fun renderPad(patch: BrassHornPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = 0.65 + 0.35 * velNorm
@@ -225,7 +225,7 @@ object BrassHornSynth {
         val totalSamples = ((attackSec + decayTau * 5.2 + 0.04) * SR).roundToInt().coerceIn(2400, SR * 3)
         val rng = FastAudioRng(p.seed.toLong() * 1315423911L + 7L)
 
-        val intervals = if (p.isChordStab) p.chordQuality.intervals.take(4) else listOf(0)
+        val intervals = if (p.isChordStab) p.chordQuality.intervals.toList() else listOf(0)
         val detuneRatios = doubleArrayOf(
             2.0.pow(-p.sectionDetuneCents / 1200.0),
             1.0,
@@ -256,10 +256,9 @@ object BrassHornSynth {
         val breathChiff = ResonantSvf(2400.0, 1.4, renderRate)
         val muteCenterHz = 1480.0 + (abs(p.seed) % 780).toDouble()
         val muteFormant = ResonantSvf(muteCenterHz, 2.6, renderRate)
-        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
-        val dcCoeff = exp(-2.0 * PI * 4.0 / renderRate)
-        var dcIn = 0.0
-        var dcOut = 0.0
+        val postChain = PostChainProcessor(
+            p.drive.toDouble(), p.driveCharacter, p.vintageMode, AntiAliasFilter.BUTTERWORTH_IIR, SR, oversample
+        )
 
         val scoopTau = p.scoopMs / 1000.0
         val envStep = exp(-1.0 / (renderRate * decayTau))
@@ -283,9 +282,12 @@ object BrassHornSynth {
         val voiceBaseDts = DoubleArray(voiceCount) { voiceFreqs[it] * invRenderRate }
         val vibRateIncs = DoubleArray(voiceCount) { vibRates[it] * invRenderRate }
         val vibPhases = DoubleArray(voiceCount)
-        var osAccum = 0.0
 
         for (i in 0 until totalSamples * oversample) {
+            if ((i and 1023) == 0) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                checkCancelled()
+            }
             val t = i * invRenderRate
             val atk = (t * invAttackSec).coerceIn(0.0, 1.0)
             val env = atk * expEnv
@@ -335,23 +337,13 @@ object BrassHornSynth {
             } else {
                 bodyColor
             }
-            val driven = saturator.process(filtered * env * 0.72)
-            val dc = driven - dcIn + dcCoeff * dcOut
-            dcIn = driven
-            dcOut = dc
-            osAccum += dc
-
-            if ((i and 1) == 1) {
-                val n = i shr 1
-                val decimated = osAccum * 0.5
-                osAccum = 0.0
-                val quant = SynthAudioCommon.quantizeVintage(decimated, p.vintageMode)
-                val limited = SynthAudioCommon.softLimit(quant) * p.level
-                val fadeOut = if (n >= totalSamples - fadeSamples) {
-                    val rem = (totalSamples - 1 - n).coerceAtLeast(0).toDouble() * invFadeSamples
-                    0.5 * (1.0 - cos(PI * rem))
-                } else 1.0
-                out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            val frame = i / oversample
+            val fadeOut = if (frame >= totalSamples - fadeSamples) {
+                val rem = (totalSamples - 1 - frame).coerceAtLeast(0).toDouble() * invFadeSamples
+                0.5 * (1.0 - cos(PI * rem))
+            } else 1.0
+            if (postChain.step(i, filtered * env * 0.72, p.level * velNorm * fadeOut)) {
+                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
         val microFade = minOf(32, out.size / 4)
@@ -360,6 +352,6 @@ object BrassHornSynth {
             out[f] = (out[f] * w).roundToInt().toShort()
             out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
         }
-        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = -14.5f - ((1.0 - velNorm) * 7.5).toFloat())
+        return SynthAudioCommon.trimRenderedTail(out)
     }
 }

@@ -294,7 +294,7 @@ object AdditiveDrumSynth {
         var noiseLpState = 0.0
         var noiseUpperLpState = 0.0
         val noiseBandCutoff = if (effFormantMix > 0.15 && !isHatOrCymbal) {
-            (baseHz * formantCenter).coerceIn(max(600.0, noiseHpHz * 1.15), 14000.0)
+            (baseHz * formantCenter).coerceIn(max(600.0, noiseHpHz * 1.15).coerceAtMost(14000.0), 14000.0)
         } else {
             (noiseHpHz * 1.45).coerceIn(600.0, 14000.0)
         }
@@ -503,7 +503,7 @@ object AdditiveDrumSynth {
         fun renderPad(idx: Int, patch: AdditiveDrumPatch): ShortArray {
             checkCancelled()
             if (idx !in activePadIndices) return ShortArray(0)
-            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+            return render(patch, checkCancelled = checkCancelled)
         }
 
         // Pad 01: Key-Locked Harmonic Sub Kick

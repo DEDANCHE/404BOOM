@@ -81,7 +81,7 @@ data class HandPercPatch(
         toneHz = toneHz.bounded(6800f, 650f, 18500f),
         resonanceQ = resonanceQ.bounded(1.4f, 0.6f, 5.5f),
         drive = drive.bounded(0.22f, 0f, 1f),
-        level = level.bounded(0.88f, 0.05f, 1f),
+        level = level.bounded(0.88f, 0f, 1f),
         seed = if (seed == 0) 4041 else seed
     )
 }
@@ -362,7 +362,7 @@ object HandPercSynth {
         fun renderPad(idx: Int, patch: HandPercPatch): ShortArray {
             checkCancelled()
             if (idx !in activePadIndices) return ShortArray(0)
-            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+            return render(patch, checkCancelled = checkCancelled)
         }
 
         val scaleNotes = scale.generateNotes(rootNote.coerceIn(28, 48), 24)

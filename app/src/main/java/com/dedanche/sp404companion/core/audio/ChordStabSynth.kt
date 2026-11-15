@@ -317,6 +317,7 @@ object ChordStabSynth {
         var cachedPitchEnv = -2.0
         var cachedFilterEnv = -2.0
         var cachedPitchRatio = 1.0
+        var cachedWowRatio = 1.0
         var cachedCutoffHz = baseCutoffHz
         val releaseSamples = minOf(280, length / 5).toDouble().coerceAtLeast(10.0)
         val reverseDecayStep = exp(-1.0 / (0.014 * renderRate))
@@ -348,11 +349,12 @@ object ChordStabSynth {
                     val w = SynthAudioCommon.fastSinNorm(wowPhaseSlow) * 0.72 + SynthAudioCommon.fastSinNorm(wowPhaseFast) * 0.28
                     w * 0.0085 * wowFlutter
                 } else 0.0
+                cachedWowRatio = 1.0 + wowOffset
                 if (pitchEnv > 1e-4 && abs(pitchEnv - cachedPitchEnv) > 1e-4) {
-                    cachedPitchRatio = 2.0.pow((pitchSweepSemi * pitchEnv) / 12.0) * (1.0 + wowOffset)
+                    cachedPitchRatio = 2.0.pow((pitchSweepSemi * pitchEnv) / 12.0)
                     cachedPitchEnv = pitchEnv
-                } else {
-                    cachedPitchRatio = 1.0 + wowOffset
+                } else if (pitchEnv <= 1e-4) {
+                    cachedPitchRatio = 1.0
                 }
 
                 val curFilterEnv = if (isReverse) (t * invDecaySec).coerceIn(0.0, 1.0) else filterEnv
@@ -374,7 +376,7 @@ object ChordStabSynth {
                     0.5 * (1.0 - cos(PI * localSamples * invStrumOnset))
                 } else 1.0
                 val vTine = voiceTineEnv[v]
-                val incARaw = voiceBaseInc[v] * cachedPitchRatio
+                val incARaw = voiceBaseInc[v] * cachedPitchRatio * cachedWowRatio
                 val incBRaw = incARaw * voiceDetuneMult[v]
                 val incA = incARaw.coerceIn(0.0, 0.44)
                 val incB = incBRaw.coerceIn(0.0, 0.44)
@@ -629,7 +631,7 @@ object ChordStabSynth {
         fun renderPad(idx: Int, patch: ChordStabPatch): ShortArray {
             checkCancelled()
             if (idx !in activePadIndices) return ShortArray(0)
-            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+            return render(patch, checkCancelled = checkCancelled)
         }
 
         val chordBaseRoot = (rootNote + 12).coerceIn(48, 63)

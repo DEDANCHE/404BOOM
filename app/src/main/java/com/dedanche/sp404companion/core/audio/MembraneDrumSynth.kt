@@ -62,7 +62,7 @@ data class MembraneDrumPatch(
         resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.25f).coerceIn(0.5f, 6.0f),
         drive = (if (drive.isFinite()) drive else 0.22f).coerceIn(0f, 1f),
         syahiHarmonic = (if (syahiHarmonic.isFinite()) syahiHarmonic else 0f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.88f).coerceIn(0.05f, 1f)
+        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f)
     )
 }
 
@@ -141,7 +141,7 @@ object MembraneDrumSynth {
             }
             val patch = buildPatch(g, role, midi, idx, random).validated()
             val name = buildName(g, role, midi, idx)
-            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
+            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
             val mg = if (role == MembranePadRole.RIM_CLICK) ChokeGroups.HATS else 0
             KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = mg, membranePatch = patch)
         }
@@ -293,7 +293,7 @@ object MembraneDrumSynth {
         }
     }
 
-    fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127): ShortArray {
+    fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = (0.65 + 0.35 * velNorm).toFloat()
@@ -361,6 +361,10 @@ object MembraneDrumSynth {
         val clickLpAlpha = 1.0 - exp(-2.0 * PI * 3200.0 / renderRate)
 
         for (n in 0 until renderLen) {
+            if ((n and 1023) == 0) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                checkCancelled()
+            }
             val t = n.toDouble() / renderRate
             val atk = if (n < attackSamples) 0.5 * (1.0 - cos(PI * n / attackSamples)) else 1.0
 

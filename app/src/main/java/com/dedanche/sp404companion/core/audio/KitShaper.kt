@@ -318,12 +318,12 @@ object KitShaper {
                     pad.breakbeatPatch != null -> BreakbeatKitSynth.render(pad.breakbeatPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel)
-                    pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = vel)
-                    pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = vel)
-                    pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = vel)
-                    pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel)
-                    pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel)
+                    pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                    pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.sub808Patch != null -> Sub808Synth.render(
                         patch = pad.sub808Patch.copy(level = 1f),
                         overrideNote = pad.sub808Patch.rootNote,

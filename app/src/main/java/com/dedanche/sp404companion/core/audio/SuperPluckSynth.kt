@@ -57,7 +57,7 @@ data class SuperPluckPatch(
         echoMix = (if (echoMix.isFinite()) echoMix else 0.28f).coerceIn(0f, 0.75f),
         echoMs = (if (echoMs.isFinite()) echoMs else 185f).coerceIn(60f, 450f),
         drive = (if (drive.isFinite()) drive else 0.16f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.86f).coerceIn(0.05f, 1f)
+        level = (if (level.isFinite()) level else 0.86f).coerceIn(0f, 1f)
     )
 }
 
@@ -129,7 +129,7 @@ object SuperPluckSynth {
         }
         return AudioRenderWorkers.mapIndexed(specs) { idx, spec ->
             checkCancelled()
-            val pcm = if (idx in activePadIndices) renderPad(spec.patch) else ShortArray(0)
+            val pcm = if (idx in activePadIndices) renderPad(spec.patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = spec.name, pcm = pcm, muteGroup = spec.muteGroup, pluckPatch = spec.patch)
         }
     }
@@ -182,15 +182,17 @@ object SuperPluckSynth {
         )
     }
 
-    fun renderPad(patch: SuperPluckPatch, velocity: Int = 127): ShortArray {
+    fun renderPad(patch: SuperPluckPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val p = patch.validated()
+        val oversample = if (p.drive > 0.35f && p.rootMidi >= 60) 4 else 2
+        val renderRate = SR * oversample
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = 0.65 + 0.35 * velNorm
         val tailExtraMs = if (p.echoMix > 0.05f) p.echoMs * 3.0f else 120f
         val totalSamples = ((p.decayMs * 2.8f + tailExtraMs) * SR / 1000f).roundToInt().coerceIn(4800, SR * 2)
         val rng = FastAudioRng(p.seed.toLong() * 42424243L + 5L)
 
-        val intervals = if (p.isChord) p.chordQuality.intervals.take(4) else listOf(0)
+        val intervals = if (p.isChord) p.chordQuality.intervals.toList() else listOf(0)
         val uCount = p.unisonVoices
         val totalOsc = intervals.size * uCount
         val oscFreqs = DoubleArray(totalOsc)
@@ -208,56 +210,60 @@ object SuperPluckSynth {
         var subPhase = 0.0
 
         // Dual cascaded SVF for 24 dB/oct snappy pluck response
-        val svf1 = ResonantSvf(p.filterStartHz.toDouble(), p.resonanceQ.toDouble(), SR)
-        val svf2 = ResonantSvf(p.filterStartHz.toDouble(), 0.85, SR)
-        val saturator = FixedDriveSaturator(p.drive.toDouble(), p.driveCharacter)
-        val dcCoeff = exp(-2.0 * PI * 4.0 / SR)
-        var dcIn = 0.0
-        var dcOut = 0.0
+        val svf1 = ResonantSvf(p.filterStartHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
+        val svf2 = ResonantSvf(p.filterStartHz.toDouble(), 0.85, renderRate)
+        val postChain = PostChainProcessor(
+            p.drive.toDouble(), p.driveCharacter, p.vintageMode, AntiAliasFilter.BUTTERWORTH_IIR, SR, oversample
+        )
 
-        val echoSamples = (p.echoMs * SR / 1000.0).roundToInt().coerceIn(400, SR)
+        val echoSamples = (p.echoMs * renderRate / 1000.0).roundToInt().coerceIn(400, renderRate)
         val echoBuf = DoubleArray(echoSamples)
         var echoIdx = 0
         var echoLp = 0.0
-        val echoHp = ResonantSvf(280.0, 0.707, SR)
+        val echoLpAlpha = 1.0 - poleAtRenderRate(0.45, oversample)
+        val echoHp = ResonantSvf(280.0, 0.707, renderRate)
 
         // Juno BBD 2-tap Chorus for SYNTHWAVE_80S
-        val chorusBufLen = (SR * 0.032).roundToInt()
+        val chorusBufLen = (renderRate * 0.032).roundToInt()
         val chorusBuf = if (p.hasJunoChorus) DoubleArray(chorusBufLen) else null
         var chorusWrite = 0
         var chorusPh1 = rng.nextUnitDouble()
         var chorusPh2 = (chorusPh1 + 0.5).let { if (it >= 1.0) it - 1.0 else it }
-        val chorusInc1 = 0.68 / SR
-        val chorusInc2 = 0.85 / SR
+        val chorusInc1 = 0.68 / renderRate
+        val chorusInc2 = 0.85 / renderRate
 
         val out = ShortArray(totalSamples)
         val decayTau = p.decayMs / 1000.0 * 0.36
         val fDecayTau = p.filterDecayMs / 1000.0 * 0.45
-        val ampDecayStep = exp(-1.0 / (SR * decayTau))
-        val fDecayStep = exp(-1.0 / (SR * fDecayTau))
-        val clickStep = exp(-1.0 / (SR * 0.0022))
-        val ukgStep = exp(-1.0 / (SR * 0.008))
+        val ampDecayStep = exp(-1.0 / (renderRate * decayTau))
+        val fDecayStep = exp(-1.0 / (renderRate * fDecayTau))
+        val clickStep = exp(-1.0 / (renderRate * 0.0022))
+        val ukgStep = exp(-1.0 / (renderRate * 0.008))
         var ampExpEnv = 1.0
         var fEnv = 1.0
         var clickEnv = 1.0
         var ukgEnv = 1.0
 
-        val atkSamples = (SR * 0.0015).roundToInt().coerceAtLeast(12)
+        val atkSamples = (renderRate * 0.0015).roundToInt().coerceAtLeast(12)
         val keyTrack = (0.78 + ((p.rootMidi - 36).coerceIn(0, 48) / 48.0) * 0.42) * velBright
         val trackedFilterStart = (p.filterStartHz * keyTrack).coerceIn(800.0, 16000.0)
         val oscNorm = 1.0 / sqrt(totalOsc.toDouble())
 
         val invAtkSamples = 1.0 / atkSamples
-        val oscDts = DoubleArray(totalOsc) { oscFreqs[it] / SR }
-        val subDt = subHz / SR
+        val oscDts = DoubleArray(totalOsc) { oscFreqs[it] / renderRate }
+        val subDt = subHz / renderRate
         val useSub = p.subMix > 0.001f
         val useEcho = p.echoMix > 0.001f
 
-        for (n in 0 until totalSamples) {
+        for (n in 0 until totalSamples * oversample) {
+            if ((n and 1023) == 0) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                checkCancelled()
+            }
             val atk = if (n < atkSamples) n * invAtkSamples else 1.0
             val ampEnv = atk * ampExpEnv
             ampExpEnv *= ampDecayStep
-            if ((n and 7) == 0) {
+            if (n % (8 * oversample) == 0) {
                 val cutoff = (p.filterEndHz + (trackedFilterStart - p.filterEndHz) * fEnv).coerceIn(60.0, 16000.0)
                 svf1.setCutoff(cutoff)
                 svf2.setCutoff(cutoff)
@@ -293,14 +299,14 @@ object SuperPluckSynth {
 
             val chorused = if (chorusBuf != null) {
                 chorusBuf[chorusWrite] = dry
-                val d1 = ((11.0 + 3.2 * SynthAudioCommon.fastSinNorm(chorusPh1)) * 0.001 * SR).coerceIn(2.0, (chorusBufLen - 2).toDouble())
+                val d1 = ((11.0 + 3.2 * SynthAudioCommon.fastSinNorm(chorusPh1)) * 0.001 * renderRate).coerceIn(2.0, (chorusBufLen - 2).toDouble())
                 val pos1 = (chorusWrite - d1 + chorusBufLen) % chorusBufLen
                 val i1a = pos1.toInt() % chorusBufLen
                 val i1b = (i1a + 1) % chorusBufLen
                 val f1 = pos1 - floor(pos1)
                 val tap1 = chorusBuf[i1a] * (1.0 - f1) + chorusBuf[i1b] * f1
 
-                val d2 = ((13.5 + 3.2 * SynthAudioCommon.fastSinNorm(chorusPh2)) * 0.001 * SR).coerceIn(2.0, (chorusBufLen - 2).toDouble())
+                val d2 = ((13.5 + 3.2 * SynthAudioCommon.fastSinNorm(chorusPh2)) * 0.001 * renderRate).coerceIn(2.0, (chorusBufLen - 2).toDouble())
                 val pos2 = (chorusWrite - d2 + chorusBufLen) % chorusBufLen
                 val i2a = pos2.toInt() % chorusBufLen
                 val i2b = (i2a + 1) % chorusBufLen
@@ -316,19 +322,16 @@ object SuperPluckSynth {
             val mixed = if (useEcho) {
                 val echoSend = echoHp.processHighPass(chorused)
                 val delayed = echoBuf[echoIdx]
-                echoLp = echoLp * 0.45 + delayed * 0.55
+                echoLp += echoLpAlpha * (delayed - echoLp)
                 echoBuf[echoIdx] = (echoSend + echoLp * 0.38).coerceIn(-2.0, 2.0)
                 echoIdx = (echoIdx + 1) % echoSamples
                 chorused + echoLp * p.echoMix
             } else chorused
-            val driven = saturator.process(mixed)
-            val dc = driven - dcIn + dcCoeff * dcOut
-            dcIn = driven
-            dcOut = dc
-            val quant = SynthAudioCommon.quantizeVintage(dc, p.vintageMode)
-            val limited = SynthAudioCommon.softLimit(quant) * p.level
-            val fadeOut = if (n > totalSamples - 160) (totalSamples - 1 - n) / 160.0 else 1.0
-            out[n] = (limited * fadeOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            val frame = n / oversample
+            val fadeOut = if (frame > totalSamples - 160) (totalSamples - 1 - frame) / 160.0 else 1.0
+            if (postChain.step(n, mixed, p.level * velNorm * fadeOut)) {
+                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
         }
         val microFade = minOf(32, out.size / 4)
         for (f in 0 until microFade) {
@@ -336,6 +339,6 @@ object SuperPluckSynth {
             out[f] = (out[f] * w).roundToInt().toShort()
             out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
         }
-        return AudioDecoder.matchHeadroom(SynthAudioCommon.trimRenderedTail(out), targetRmsDbfs = -14.5f - ((1.0 - velNorm) * 7.5).toFloat())
+        return SynthAudioCommon.trimRenderedTail(out)
     }
 }

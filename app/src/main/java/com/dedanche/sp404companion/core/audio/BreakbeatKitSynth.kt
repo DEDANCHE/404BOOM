@@ -65,7 +65,7 @@ data class BreakbeatPatch(
         cutoffHz = cutoffHz.bounded(7400f, 450f, 18500f),
         drive = drive.bounded(0.28f, 0f, 1f),
         brushSwish = brushSwish.bounded(0f, 0f, 1f),
-        level = level.bounded(0.88f, 0.05f, 1f),
+        level = level.bounded(0.88f, 0f, 1f),
         seed = if (seed == 0) 1973 else seed
     )
 }
@@ -151,6 +151,7 @@ object BreakbeatKitSynth {
         val roomHpAlpha = exp(-TWO_PI * 55.0 / renderRate)
         var roomApX1 = 0.0
         var roomApY1 = 0.0
+        val busDcPole = exp(-TWO_PI * 4.0 / renderRate)
         var busDcX1 = 0.0
         var busDcY1 = 0.0
         var brushPhase = 0.0
@@ -312,7 +313,7 @@ object BreakbeatKitSynth {
                     BreakbeatBusMode.RAW_ROOM -> busRaw
                 }
                 // 1-pole DC blocker after asymmetric tape/bus saturation
-                val busDriven = busDrivenRaw - busDcX1 + 0.996 * busDcY1
+                val busDriven = busDrivenRaw - busDcX1 + busDcPole * busDcY1
                 busDcX1 = busDrivenRaw
                 busDcY1 = busDriven
 
@@ -353,7 +354,7 @@ object BreakbeatKitSynth {
         fun renderPad(idx: Int, patch: BreakbeatPatch): ShortArray {
             checkCancelled()
             if (idx !in activePadIndices) return ShortArray(0)
-            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+            return render(patch, checkCancelled = checkCancelled)
         }
 
         val scaleNotes = Sub808Synth.padNotes(rootNote, scale)

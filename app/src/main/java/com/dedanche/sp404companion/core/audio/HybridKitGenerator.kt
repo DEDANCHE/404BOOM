@@ -25,6 +25,8 @@ enum class HybridKitGenre(
     UKG_2STEP_HYBRID("UKG 2-Step: 808 + VA + STB + PLK", "UKG Hybrid", "Organ-sub 808, 2-step ghost snares, UKG chord stab & pluck")
 }
 
+private enum class HybridSource { VA, MDL, CHP, ADD, AFR, ASI, PRC, DRM, BRK, STB, BRS, PLK, SFX, BNT, FM }
+
 object HybridKitGenerator {
 
     fun resolveGenre(genre: HybridKitGenre, random: Random = Random.Default): HybridKitGenre {
@@ -134,41 +136,41 @@ object HybridKitGenerator {
 
         // Genre-routed multi-engine assignments for Pads 13..16 (indices 12..15), pulling across all 18 engines
         val pad12Engine = when (target) {
-            HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID -> "AFR"
-            HybridKitGenre.EAST_ASIAN_CINEMA -> "ASI"
-            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.BOOMBAP_90S_HYBRID -> "BRK"
-            HybridKitGenre.GLITCH_CIRCUIT_HYB, HybridKitGenre.HYPER_GLITCH_HYBRID -> "BNT"
-            HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID -> "VA"
-            HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> if (random.nextBoolean()) "AFR" else "MDL"
-            else -> "FM"
+            HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID -> HybridSource.AFR
+            HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.ASI
+            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.BRK
+            HybridKitGenre.GLITCH_CIRCUIT_HYB, HybridKitGenre.HYPER_GLITCH_HYBRID -> HybridSource.BNT
+            HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID -> HybridSource.VA
+            HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> if (random.nextBoolean()) HybridSource.AFR else HybridSource.MDL
+            else -> HybridSource.FM
         }
         val pad13Engine = when (target) {
-            HybridKitGenre.AFRO_WORLD_HYBRID -> "AFR"
-            HybridKitGenre.EAST_ASIAN_CINEMA -> "PRC"
-            HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> "STB"
-            HybridKitGenre.GLITCH_CIRCUIT_HYB -> "BNT"
-            HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID -> "CHP"
-            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.BOOMBAP_90S_HYBRID -> "FM"
-            else -> "MDL"
+            HybridKitGenre.AFRO_WORLD_HYBRID -> HybridSource.AFR
+            HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.PRC
+            HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> HybridSource.STB
+            HybridKitGenre.GLITCH_CIRCUIT_HYB -> HybridSource.BNT
+            HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID -> HybridSource.CHP
+            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.FM
+            else -> HybridSource.MDL
         }
         val pad14Engine = when (target) {
-            HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.EAST_ASIAN_CINEMA -> "PLK"
-            HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID -> "BRS"
-            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> "STB"
-            HybridKitGenre.GLITCH_CIRCUIT_HYB -> "CHP"
-            HybridKitGenre.ACID_TECHNO_HYBRID -> "FM"
-            HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> "MDL"
-            else -> "CHP"
+            HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.HYPER_GLITCH_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.PLK
+            HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.TRAP_DRILL_HYBRID -> HybridSource.BRS
+            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> HybridSource.STB
+            HybridKitGenre.GLITCH_CIRCUIT_HYB -> HybridSource.CHP
+            HybridKitGenre.ACID_TECHNO_HYBRID -> HybridSource.FM
+            HybridKitGenre.AMAPIANO_AFRO_HYBRID -> HybridSource.MDL
+            else -> HybridSource.CHP
         }
         val pad15Engine = when (target) {
-            HybridKitGenre.DANCEHALL_90S_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.DNB_JUNGLE_HYBRID -> "SFX"
-            HybridKitGenre.EAST_ASIAN_CINEMA -> "ASI"
-            HybridKitGenre.AFRO_WORLD_HYBRID -> "AFR"
-            HybridKitGenre.GLITCH_CIRCUIT_HYB -> "BNT"
-            HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID -> "VA"
-            HybridKitGenre.ACID_TECHNO_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID -> "FM"
-            HybridKitGenre.HYPER_GLITCH_HYBRID -> "CHP"
-            else -> "ADD"
+            HybridKitGenre.DANCEHALL_90S_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.DNB_JUNGLE_HYBRID -> HybridSource.SFX
+            HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.ASI
+            HybridKitGenre.AFRO_WORLD_HYBRID -> HybridSource.AFR
+            HybridKitGenre.GLITCH_CIRCUIT_HYB -> HybridSource.BNT
+            HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID -> HybridSource.VA
+            HybridKitGenre.ACID_TECHNO_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID -> HybridSource.FM
+            HybridKitGenre.HYPER_GLITCH_HYBRID -> HybridSource.CHP
+            else -> HybridSource.ADD
         }
 
         val useAfrPerc89 = target in setOf(HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID)
@@ -180,10 +182,10 @@ object HybridKitGenerator {
             if (!useChipHat && 4 in activePadIndices) add(4)
             if (5 in activePadIndices) add(5)
             if (6 in activePadIndices) add(6)
-            if (12 in activePadIndices && pad12Engine == "VA") add(12)
-            if (13 in activePadIndices && pad13Engine == "VA") add(13)
-            if (14 in activePadIndices && pad14Engine == "VA") add(14)
-            if (15 in activePadIndices && pad15Engine == "VA") add(15)
+            if (12 in activePadIndices && pad12Engine == HybridSource.VA) add(12)
+            if (13 in activePadIndices && pad13Engine == HybridSource.VA) add(13)
+            if (14 in activePadIndices && pad14Engine == HybridSource.VA) add(14)
+            if (15 in activePadIndices && pad15Engine == HybridSource.VA) add(15)
         }
         val subNeeded = buildSet {
             if (0 in activePadIndices) add(0)
@@ -193,33 +195,44 @@ object HybridKitGenerator {
             if (useFmKick && 2 in activePadIndices) add(0)
             if (useFmSnare && 3 in activePadIndices) add(2)
             if (10 in activePadIndices) add(11)
-            if (12 in activePadIndices && pad12Engine == "FM") add(12)
-            if (13 in activePadIndices && pad13Engine == "FM") add(13)
-            if (14 in activePadIndices && pad14Engine == "FM") add(14)
-            if (15 in activePadIndices && pad15Engine == "FM") add(15)
+            if (12 in activePadIndices && pad12Engine == HybridSource.FM) add(12)
+            if (13 in activePadIndices && pad13Engine == HybridSource.FM) add(13)
+            if (14 in activePadIndices && pad14Engine == HybridSource.FM) add(14)
+            if (15 in activePadIndices && pad15Engine == HybridSource.FM) add(15)
         }
         val modalNeeded = buildSet {
             if (!useChipRim && 7 in activePadIndices) add(7)
             if (!useAfrPerc89 && !useAsiPerc89 && 8 in activePadIndices) add(8)
             if (!useAfrPerc89 && !useAsiPerc89 && 9 in activePadIndices) add(9)
             if (!useChipPerc && 11 in activePadIndices) add(10)
-            if (12 in activePadIndices && pad12Engine == "MDL") add(12)
-            if (13 in activePadIndices && pad13Engine == "MDL") add(13)
-            if (14 in activePadIndices && pad14Engine == "MDL") add(14)
-            if (15 in activePadIndices && pad15Engine == "MDL") add(15)
+            if (12 in activePadIndices && pad12Engine == HybridSource.MDL) add(12)
+            if (13 in activePadIndices && pad13Engine == HybridSource.MDL) add(13)
+            if (14 in activePadIndices && pad14Engine == HybridSource.MDL) add(14)
+            if (15 in activePadIndices && pad15Engine == HybridSource.MDL) add(15)
         }
         val chipNeeded = buildSet {
             if (useChipHat && 4 in activePadIndices) add(4)
             if (useChipRim && 7 in activePadIndices) add(7)
             if (useChipPerc && 11 in activePadIndices) add(10)
-            if (12 in activePadIndices && pad12Engine == "CHP") add(12)
-            if (13 in activePadIndices && pad13Engine == "CHP") add(13)
-            if (14 in activePadIndices && pad14Engine == "CHP") add(14)
-            if (15 in activePadIndices && pad15Engine == "CHP") add(15)
+            if (12 in activePadIndices && pad12Engine == HybridSource.CHP) add(12)
+            if (13 in activePadIndices && pad13Engine == HybridSource.CHP) add(13)
+            if (14 in activePadIndices && pad14Engine == HybridSource.CHP) add(14)
+            if (15 in activePadIndices && pad15Engine == HybridSource.CHP) add(15)
         }
         val addNeeded = buildSet {
-            if (15 in activePadIndices && pad15Engine == "ADD") add(11)
+            if (15 in activePadIndices && pad15Engine == HybridSource.ADD) add(11)
         }
+
+        val upperRoutes = mapOf(12 to pad12Engine, 13 to pad13Engine, 14 to pad14Engine, 15 to pad15Engine)
+        fun requestedSources(engine: HybridSource, remap: (Int) -> Int = { it }, extra: List<Pair<Int, Int>> = emptyList()): Set<Int> = buildSet {
+            for ((destination, source) in upperRoutes) {
+                if (source == engine && destination in activePadIndices) add(remap(destination))
+            }
+            for ((destination, source) in extra) if (destination in activePadIndices) add(source)
+        }
+        val afrNeeded = requestedSources(HybridSource.AFR, extra = if (useAfrPerc89) listOf(8 to 4, 9 to 6) else emptyList())
+        val asiNeeded = requestedSources(HybridSource.ASI, extra = if (useAsiPerc89) listOf(8 to 0, 9 to 8) else emptyList())
+        val membraneNeeded = requestedSources(HybridSource.PRC) + requestedSources(HybridSource.DRM)
 
         checkCancelled()
         val vaKit = KitGenerator.generateRandomKit(vaFlavor, rootNote, scale, random, vaNeeded, checkCancelled)
@@ -230,99 +243,98 @@ object HybridKitGenerator {
         val addKit = AdditiveDrumSynth.generateRandomAdditiveKit(additiveGenre, rootNote, scale, random, addNeeded, checkCancelled)
 
         val upperEngines = setOf(pad12Engine, pad13Engine, pad14Engine, pad15Engine)
-        val afrKit = if (useAfrPerc89 || "AFR" in upperEngines) {
+        val afrKit = if (useAfrPerc89 || HybridSource.AFR in upperEngines) {
             val g = if (target == HybridKitGenre.AMAPIANO_AFRO_HYBRID) AfricanPercGenre.AMAPIANO_LOG else AfricanPercGenre.WEST_AFRICAN_MANDE
-            AfricanPercSynth.generateRandomAfricanPercKit(g, rootNote, scale, random, setOf(4, 6, 12, 13, 15), checkCancelled)
+            AfricanPercSynth.generateRandomAfricanPercKit(g, rootNote, scale, random, afrNeeded, checkCancelled)
         } else null
-        val asiKit = if (useAsiPerc89 || "ASI" in upperEngines) {
-            AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rootNote, scale, random, setOf(0, 8, 12, 15), checkCancelled)
+        val asiKit = if (useAsiPerc89 || HybridSource.ASI in upperEngines) {
+            AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rootNote, scale, random, asiNeeded, checkCancelled)
         } else null
-        val drmKit = if ("PRC" in upperEngines || "DRM" in upperEngines) {
+        val drmKit = if (HybridSource.PRC in upperEngines || HybridSource.DRM in upperEngines) {
             val g = if (target == HybridKitGenre.EAST_ASIAN_CINEMA) MembraneDrumGenre.TAIKO_CINEMA else MembraneDrumGenre.INDUSTRIAL_MEM
-            MembraneDrumSynth.generateRandomMembraneKit(g, rootNote, scale, random, setOf(12, 13), checkCancelled)
+            MembraneDrumSynth.generateRandomMembraneKit(g, rootNote, scale, random, membraneNeeded, checkCancelled)
         } else null
-        val brkKit = if ("BRK" in upperEngines) {
+        val brkKit = if (HybridSource.BRK in upperEngines) {
             val g = if (target == HybridKitGenre.DNB_JUNGLE_HYBRID) BreakbeatGenre.JUNGLE_AMEN else BreakbeatGenre.DUSTY_BOOM_BAP
-            BreakbeatKitSynth.generateRandomBreakbeatKit(g, rootNote, scale, random, setOf(2), checkCancelled)
+            BreakbeatKitSynth.generateRandomBreakbeatKit(g, rootNote, scale, random, requestedSources(HybridSource.BRK, { 2 }), checkCancelled)
         } else null
-        val stbKit = if ("STB" in upperEngines) {
+        val stbKit = if (HybridSource.STB in upperEngines) {
             val g = when (target) {
                 HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> ClubStabGenre.JUNGLE_RAVE
                 HybridKitGenre.AMAPIANO_AFRO_HYBRID -> ClubStabGenre.AMAPIANO_JAZZ_CHORD
                 else -> ClubStabGenre.UKG_2STEP
             }
-            ClubStabSynth.generateRandomClubStabKit(g, rootNote, scale, random, setOf(0), checkCancelled)
+            ClubStabSynth.generateRandomClubStabKit(g, rootNote, scale, random, requestedSources(HybridSource.STB, { 0 }), checkCancelled)
         } else null
-        val brsKit = if ("BRS" in upperEngines) {
+        val brsKit = if (HybridSource.BRS in upperEngines) {
             val g = when (target) {
                 HybridKitGenre.TRAP_DRILL_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID -> BrassHornGenre.TRAP_TUBA
                 HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID -> BrassHornGenre.REGGAE_STEPPERS_HORN
                 else -> BrassHornGenre.FUNK_SECTION
             }
-            BrassHornSynth.generateRandomBrassKit(g, rootNote, scale, random, setOf(0), checkCancelled)
+            BrassHornSynth.generateRandomBrassKit(g, rootNote, scale, random, requestedSources(HybridSource.BRS, { 0 }), checkCancelled)
         } else null
-        val plkKit = if ("PLK" in upperEngines) {
+        val plkKit = if (HybridSource.PLK in upperEngines) {
             val g = when (target) {
                 HybridKitGenre.AFRO_WORLD_HYBRID -> SuperPluckGenre.AFRO_DANCEHALL_PLK
                 HybridKitGenre.HYPER_GLITCH_HYBRID -> SuperPluckGenre.HYPERPOP_GLITCH_PLK
                 else -> SuperPluckGenre.UKG_PLUCK
             }
-            SuperPluckSynth.generateRandomPluckKit(g, rootNote, scale, random, setOf(0), checkCancelled)
+            SuperPluckSynth.generateRandomPluckKit(g, rootNote, scale, random, requestedSources(HybridSource.PLK, { 0 }), checkCancelled)
         } else null
-        val sfxKit = if ("SFX" in upperEngines) {
+        val sfxKit = if (HybridSource.SFX in upperEngines) {
             val g = if (target == HybridKitGenre.DANCEHALL_90S_HYBRID) DubSirenGenre.DANCEHALL_LASER else DubSirenGenre.ROOTS_DUB_SIREN
-            DubSirenSynth.generateRandomSfxKit(g, rootNote, scale, random, setOf(0), checkCancelled)
+            DubSirenSynth.generateRandomSfxKit(g, rootNote, scale, random, requestedSources(HybridSource.SFX, { 0 }), checkCancelled)
         } else null
-        val bntKit = if ("BNT" in upperEngines) {
-            CircuitBentSynth.generateRandomBentKit(CircuitBentGenre.DATA_CORRUPTION, rootNote, scale, random, setOf(12, 13, 15), checkCancelled)
+        val bntKit = if (HybridSource.BNT in upperEngines) {
+            CircuitBentSynth.generateRandomBentKit(CircuitBentGenre.DATA_CORRUPTION, rootNote, scale, random, requestedSources(HybridSource.BNT, { it.coerceIn(12, 15) }), checkCancelled)
         } else null
 
-        fun pickUpperPad(targetIdx: Int, engineTag: String, srcIdx: Int = targetIdx): KitPad = when (engineTag) {
-            "VA" -> vaKit[srcIdx].copy(padIndex = targetIdx, name = "VA:${vaKit[srcIdx].name}")
-            "MDL" -> modalKit[srcIdx].copy(padIndex = targetIdx, name = "MDL:${modalKit[srcIdx].name}")
-            "CHP" -> chipKit[srcIdx].copy(padIndex = targetIdx, name = "CHP:${chipKit[srcIdx].name}")
-            "ADD" -> addKit[11].copy(padIndex = targetIdx, name = "ADD:${addKit[11].name}")
-            "AFR" -> {
+        fun pickUpperPad(targetIdx: Int, engineTag: HybridSource, srcIdx: Int = targetIdx): KitPad = when (engineTag) {
+            HybridSource.VA -> vaKit[srcIdx].copy(padIndex = targetIdx, name = "VA:${vaKit[srcIdx].name}")
+            HybridSource.MDL -> modalKit[srcIdx].copy(padIndex = targetIdx, name = "MDL:${modalKit[srcIdx].name}")
+            HybridSource.CHP -> chipKit[srcIdx].copy(padIndex = targetIdx, name = "CHP:${chipKit[srcIdx].name}")
+            HybridSource.ADD -> addKit[11].copy(padIndex = targetIdx, name = "ADD:${addKit[11].name}")
+            HybridSource.AFR -> {
                 val p = afrKit!![srcIdx.coerceIn(0, 15)]
                 p.copy(padIndex = targetIdx, name = "AFR:${p.name}")
             }
-            "ASI" -> {
+            HybridSource.ASI -> {
                 val p = asiKit!![srcIdx.coerceIn(0, 15)]
                 p.copy(padIndex = targetIdx, name = "ASI:${p.name}")
             }
-            "PRC", "DRM" -> {
+            HybridSource.PRC, HybridSource.DRM -> {
                 val p = drmKit!![srcIdx.coerceIn(0, 15)]
                 p.copy(padIndex = targetIdx, name = "PRC:${p.name}")
             }
-            "BRK" -> {
+            HybridSource.BRK -> {
                 val p = brkKit!![2]
                 p.copy(padIndex = targetIdx, name = "BRK:${p.name}")
             }
-            "STB" -> {
+            HybridSource.STB -> {
                 val p = stbKit!![0]
                 p.copy(padIndex = targetIdx, name = "STB:${p.name}")
             }
-            "BRS" -> {
+            HybridSource.BRS -> {
                 val p = brsKit!![0]
                 p.copy(padIndex = targetIdx, name = "BRS:${p.name}")
             }
-            "PLK" -> {
+            HybridSource.PLK -> {
                 val p = plkKit!![0]
                 p.copy(padIndex = targetIdx, name = "PLK:${p.name}")
             }
-            "SFX" -> {
+            HybridSource.SFX -> {
                 val p = sfxKit!![0]
                 p.copy(padIndex = targetIdx, name = "SFX:${p.name}")
             }
-            "BNT" -> {
+            HybridSource.BNT -> {
                 val p = bntKit!![srcIdx.coerceIn(12, 15)]
                 p.copy(padIndex = targetIdx, name = "BNT:${p.name}")
             }
-            else -> fmKit[srcIdx].copy(padIndex = targetIdx, name = "FM:${fmKit[srcIdx].name}")
+            HybridSource.FM -> fmKit[srcIdx].copy(padIndex = targetIdx, name = "FM:${fmKit[srcIdx].name}")
         }
 
-        // Note: each sub-engine already normalizes active pads via matchHeadroom(-15 dBFS),
-        // and KitShaper.shapeKit applies the final kit-wide normalization pass.
+        // Patch metadata is always constructed; only explicitly requested source pads render PCM.
         return listOf(
             // 01-02: 808 Sub Root + Pitch Slide
             subKit[0].copy(padIndex = 0, muteGroup = ChokeGroups.BASS, name = "808:${subKit[0].name}"),

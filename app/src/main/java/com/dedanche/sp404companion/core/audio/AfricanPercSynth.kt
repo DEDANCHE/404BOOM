@@ -80,7 +80,7 @@ data class AfricanPercPatch(
         cutoffHz = (if (cutoffHz.isFinite()) cutoffHz else 6200f).coerceIn(400f, 16000f),
         resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.4f).coerceIn(0.5f, 6.0f),
         drive = (if (drive.isFinite()) drive else 0.22f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.88f).coerceIn(0.05f, 1f)
+        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f)
     )
 }
 
@@ -484,12 +484,12 @@ object AfricanPercSynth {
         return specs.mapIndexed { idx, (label, muteGroup, rawPatch) ->
             checkCancelled()
             val patch = rawPatch.validated()
-            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
+            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
         }
     }
 
-    fun renderPad(patch: AfricanPercPatch, velocity: Int = 127): ShortArray {
+    fun renderPad(patch: AfricanPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val oversample = 2
@@ -563,6 +563,10 @@ object AfricanPercSynth {
         val beadGrainDecay = exp(-1.0 / (renderRate * 0.0005))
 
         for (n in 0 until renderLen) {
+            if ((n and 1023) == 0) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                checkCancelled()
+            }
             val atk = if (n < atkSamples) 0.5 * (1.0 - cos(PI * n / atkSamples)) else 1.0
             if (flamOffset >= 0 && n in flamOffset until (flamOffset + flamRampSamples)) {
                 val ramp = 1.0 / flamRampSamples

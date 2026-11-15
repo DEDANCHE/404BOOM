@@ -223,6 +223,7 @@ object ChipDrumSynth {
             else -> arpSteps
         }
         var arpIdx = 0
+        var randomArpSemi = orderedArpSteps[0]
         var steppedAmp = 1.0
         var steppedPitchMult = 1.0
 
@@ -287,7 +288,10 @@ object ChipDrumSynth {
             if (samplesPerTick > 0.0) {
                 if (tickCounter <= 0.0) {
                     tickCounter += samplesPerTick
-                    val arpSemi = if (patch.arpMode == 2) arpSteps[((random.nextLong() ushr 1) % arpSteps.size).toInt()] else orderedArpSteps[arpIdx % orderedArpSteps.size]
+                    if (patch.arpMode == 2 && arpTickCounter == 0) {
+                        randomArpSemi = arpSteps[((random.nextLong() ushr 1) % arpSteps.size).toInt()]
+                    }
+                    val arpSemi = if (patch.arpMode == 2) randomArpSemi else orderedArpSteps[arpIdx % orderedArpSteps.size]
                     val arpMult = semitoneRatio(arpSemi)
                     val sweepMult = if (sweepSemi != 0.0) exp(pitchLn2Scale * pitchEnv) else 1.0
                     steppedPitchMult = sweepMult * arpMult

@@ -60,7 +60,7 @@ data class CircuitBentPatch(
         cutoffHz = cutoffHz.bounded(6800f, 420f, 17500f),
         resonanceQ = resonanceQ.bounded(2.4f, 0.6f, 6.5f),
         drive = drive.bounded(0.32f, 0f, 1f),
-        level = level.bounded(0.85f, 0.05f, 1f),
+        level = level.bounded(0.85f, 0f, 1f),
         seed = if (seed == 0) 8008 else seed,
         subMix = subMix.bounded(0.25f, 0f, 0.85f),
         dutyCycle = dutyCycle.bounded(0.5f, 0.1f, 0.9f),
@@ -321,7 +321,7 @@ object CircuitBentSynth {
         fun renderPad(idx: Int, patch: CircuitBentPatch): ShortArray {
             checkCancelled()
             if (idx !in activePadIndices) return ShortArray(0)
-            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+            return render(patch, checkCancelled = checkCancelled)
         }
 
         val rawScaleNotes = Sub808Synth.padNotes((rootNote + 12).coerceIn(36, 68), scale)

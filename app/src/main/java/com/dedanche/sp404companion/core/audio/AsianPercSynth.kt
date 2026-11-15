@@ -72,7 +72,7 @@ data class AsianPercPatch(
         cutoffHz = (if (cutoffHz.isFinite()) cutoffHz else 6800f).coerceIn(350f, 16000f),
         resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.5f).coerceIn(0.5f, 6.0f),
         drive = (if (drive.isFinite()) drive else 0.22f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.88f).coerceIn(0.05f, 1f)
+        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f)
     )
 }
 
@@ -476,12 +476,12 @@ object AsianPercSynth {
         return specs.mapIndexed { idx, (label, muteGroup, rawPatch) ->
             checkCancelled()
             val patch = rawPatch.validated()
-            val pcm = if (idx in activePadIndices) renderPad(patch) else ShortArray(0)
+            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
         }
     }
 
-    fun renderPad(patch: AsianPercPatch, velocity: Int = 127): ShortArray {
+    fun renderPad(patch: AsianPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val p = patch.validated()
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val oversample = 2
@@ -496,6 +496,7 @@ object AsianPercSynth {
         val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), renderRate)
         val barrelSvf = ResonantSvf((p.fundamentalHz * 1.42).coerceIn(55.0, 1600.0), 3.4, renderRate)
         val chappaHpf = ResonantSvf(4400.0, 1.1, renderRate)
+        val splashHpf = ResonantSvf(4400.0, 1.1, renderRate)
         val postChain = PostChainProcessor(
             drive = p.drive.toDouble(),
             driveCharacter = p.driveCharacter,
@@ -552,6 +553,10 @@ object AsianPercSynth {
         val stickLpAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
 
         for (n in 0 until renderLen) {
+            if ((n and 1023) == 0) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                checkCancelled()
+            }
             val atk = if (n < atkSamples) 0.5 * (1.0 - cos(PI * n / atkSamples)) else 1.0
             if (hyoshigiBounceSample >= 0 && n in hyoshigiBounceSample until (hyoshigiBounceSample + bounceRampSamples)) {
                 val ramp = 1.0 / bounceRampSamples
@@ -604,7 +609,7 @@ object AsianPercSynth {
 
             val metallicSplash = if ((p.voiceType == AsianPercVoice.CHAPPA_CYMBAL || p.voiceType == AsianPercVoice.OPERA_GONG) && splashEnv > 1e-5) {
                 val bronzeNoise = white * splashEnv * (if (p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) 0.26 else 0.05)
-                chappaHpf.processHighPass(bronzeNoise)
+                splashHpf.processHighPass(bronzeNoise)
             } else 0.0
             splashEnv *= splashStep
 

@@ -66,7 +66,7 @@ data class DubSirenPatch(
         cutoffHz = cutoffHz.bounded(5200f, 320f, 16500f),
         resonanceQ = resonanceQ.bounded(1.8f, 0.5f, 6.0f),
         drive = drive.bounded(0.28f, 0f, 1f),
-        level = level.bounded(0.86f, 0.05f, 1f),
+        level = level.bounded(0.86f, 0f, 1f),
         seed = if (seed == 0) 1979 else seed,
         subMix = subMix.bounded(0.28f, 0f, 0.85f),
         echoFeedback = echoFeedback.bounded(0.62f, 0.1f, 0.88f),
@@ -374,7 +374,7 @@ object DubSirenSynth {
         fun renderPad(idx: Int, patch: DubSirenPatch): ShortArray {
             checkCancelled()
             if (idx !in activePadIndices) return ShortArray(0)
-            return AudioDecoder.matchHeadroom(render(patch, checkCancelled = checkCancelled), -15f)
+            return render(patch, checkCancelled = checkCancelled)
         }
 
         val scaleNotes = Sub808Synth.padNotes((rootNote + 24).coerceIn(48, 76), scale)
