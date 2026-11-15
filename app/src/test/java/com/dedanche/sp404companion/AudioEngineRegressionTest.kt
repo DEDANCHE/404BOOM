@@ -583,4 +583,55 @@ class AudioEngineRegressionTest {
             }
         }
     }
+
+    @Test fun sub808LofiAndDancehallRenderCleanWithoutNoiseFloorOrCancelledRiser() {
+        val rng = Random(40488)
+        for (genre in listOf(Sub808Genre.LOFI_CHILL, Sub808Genre.DANCEHALL_90S, Sub808Genre.TRAP_DRILL)) {
+            val kit = Sub808KitGenerator.generateRandom808Kit(
+                genre = genre,
+                rootNote = 36,
+                scale = MusicalScale.NATURAL_MINOR,
+                random = rng,
+                activePadIndices = setOf(0, 4, 11, 14)
+            )
+            kit.filter { it.pcm.isNotEmpty() }.forEach { pad ->
+                val pcm = pad.pcm
+                val bodyStart = (48000 * 0.15).toInt()
+                val bodyEnd = (pcm.size * 0.70).toInt().coerceAtLeast(bodyStart + 4800)
+                var d2SumSq = 0.0
+                var d2Count = 0
+                for (i in (bodyStart + 2) until bodyEnd) {
+                    val d2 = (pcm[i] - 2 * pcm[i - 1] + pcm[i - 2]) / 32768.0
+                    d2SumSq += d2 * d2
+                    d2Count++
+                }
+                val d2Rms = sqrt(d2SumSq / d2Count.coerceAtLeast(1))
+                val maxD2Rms = if (genre == Sub808Genre.TRAP_DRILL) 0.025 else 0.0012
+                assertTrue("808 $genre ${pad.name} excess HF quantization step d2Rms=$d2Rms", d2Rms < maxD2Rms)
+                var atkD2Max = 0.0
+                for (i in 2 until minOf(pcm.size, 960)) {
+                    val d2 = abs((pcm[i] - 2 * pcm[i - 1] + pcm[i - 2]) / 32768.0)
+                    if (d2 > atkD2Max) atkD2Max = d2
+                }
+                assertTrue("808 $genre ${pad.name} attack click spike atkD2Max=$atkD2Max", atkD2Max < 0.25)
+                val tail5msStart = (pcm.size - 240).coerceAtLeast(0)
+                val tail5msPeak = (tail5msStart until pcm.size).maxOf { abs(pcm[it].toInt()) } / 32768.0
+                assertTrue("808 $genre ${pad.name} stuck DC tail plateau peak=$tail5msPeak", tail5msPeak < 0.002)
+                assertTrue("808 $genre ${pad.name} end click ${pcm.last()}", abs(pcm.last().toInt()) < 8)
+            }
+            if (genre != Sub808Genre.TRAP_DRILL) {
+                val riser = kit[14].pcm
+                fun zcCount(from: Int, until: Int): Int {
+                    var c = 0
+                    for (i in (from + 1) until until.coerceAtMost(riser.size)) {
+                        if (riser[i - 1] <= 0 && riser[i] > 0) c++
+                    }
+                    return c
+                }
+                val earlyZc = zcCount(0, (48000 * 0.045).toInt())
+                val bodyZc = zcCount((48000 * 0.25).toInt(), (48000 * 0.295).toInt())
+                assertTrue("808 $genre riser should sweep upward (earlyZc=$earlyZc bodyZc=$bodyZc)", earlyZc < bodyZc)
+            }
+        }
+    }
 }

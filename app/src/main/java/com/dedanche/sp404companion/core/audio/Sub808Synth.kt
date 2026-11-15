@@ -106,7 +106,7 @@ object Sub808Synth {
             Sub808Genre.TRAP_DRILL -> {
                 val drive = random.nextDouble(0.65, 0.90).toFloat()
                 val driveChar = if (random.nextBoolean()) DriveCharacter.WAVEFOLD else DriveCharacter.TUBE_ASYMMETRIC
-                val punchSemi = random.nextDouble(18.0, 24.0).toFloat()
+                val punchSemi = random.nextDouble(12.0, 18.0).toFloat()
                 val clickType = if (random.nextBoolean()) Sub808Click.TOP_KICK else Sub808Click.ANALOG_TICK
                 Sub808Patch(
                     rootNote = note,
@@ -161,29 +161,28 @@ object Sub808Synth {
                 )
             }
             Sub808Genre.LOFI_CHILL -> {
-                val vm = if (random.nextBoolean()) VintageMode.LOFI_8BIT else VintageMode.VINTAGE_12BIT
                 Sub808Patch(
                     rootNote = note,
                     attackMs = random.nextDouble(25.0, 85.0).toFloat(), // Mellow lazy attack swell
                     decayMs = random.nextDouble(1200.0, 2200.0).toFloat(),
-                    sustainLevel = random.nextDouble(0.60, 0.82).toFloat(),
-                    releaseMs = random.nextDouble(180.0, 360.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.56, 0.78).toFloat(),
+                    releaseMs = random.nextDouble(200.0, 380.0).toFloat(),
                     punchSemi = random.nextDouble(0.0, 5.0).toFloat(), // Soft punch
                     punchDecayMs = random.nextDouble(30.0, 60.0).toFloat(),
-                    drive = random.nextDouble(0.12, 0.32).toFloat(),
+                    drive = random.nextDouble(0.14, 0.34).toFloat(),
                     driveCharacter = DriveCharacter.TAPE_WARMTH,
-                    toneHz = random.nextDouble(240.0, 550.0).toFloat(), // Dark cozy warmth
+                    toneHz = random.nextDouble(260.0, 580.0).toFloat(), // Dark cozy warmth
                     resonance = random.nextDouble(0.7, 1.2).toFloat(),
                     subOsc = random.nextDouble(0.25, 0.55).toFloat(),
-                    secondHarmonic = random.nextDouble(0.05, 0.16).toFloat(),
+                    secondHarmonic = random.nextDouble(0.06, 0.18).toFloat(),
                     thirdHarmonic = 0f,
-                    vintageMode = vm,
-                    noiseGrit = random.nextDouble(0.35, 0.65).toFloat(), // Authentic vinyl tape hiss
+                    vintageMode = VintageMode.VINTAGE_12BIT,
+                    noiseGrit = random.nextDouble(0.14, 0.28).toFloat(), // Warm analog tape texture without hiss
                     clickType = Sub808Click.NONE,
                     clickLevel = 0f,
                     phaseStartDeg = 0f,
-                    transientPunch = random.nextDouble(-0.30, -0.05).toFloat(),
-                    sustainPunch = random.nextDouble(0.05, 0.25).toFloat(),
+                    transientPunch = random.nextDouble(-0.25, -0.05).toFloat(),
+                    sustainPunch = random.nextDouble(0.05, 0.22).toFloat(),
                     subProtect = true
                 )
             }
@@ -327,8 +326,8 @@ object Sub808Synth {
                     secondHarmonic = random.nextDouble(0.35, 0.58).toFloat(),
                     thirdHarmonic = random.nextDouble(0.30, 0.50).toFloat(),
                     subOsc = random.nextDouble(0.15, 0.35).toFloat(),
-                    vintageMode = VintageMode.LOFI_8BIT, // Grimy 8-bit dirt
-                    noiseGrit = random.nextDouble(0.20, 0.42).toFloat(),
+                    vintageMode = VintageMode.VINTAGE_12BIT, // Crunchy 12-bit dirt without HF 8-bit static fizz
+                    noiseGrit = random.nextDouble(0.15, 0.32).toFloat(),
                     clickType = Sub808Click.ANALOG_TICK,
                     clickLevel = random.nextDouble(0.18, 0.36).toFloat(),
                     transientPunch = random.nextDouble(0.35, 0.70).toFloat(),
@@ -530,8 +529,8 @@ object Sub808Synth {
                     rootNote = note,
                     attackMs = random.nextDouble(2.5, 8.0).toFloat(),
                     decayMs = random.nextDouble(720.0, 1450.0).toFloat(),
-                    sustainLevel = random.nextDouble(0.76, 0.92).toFloat(),
-                    releaseMs = random.nextDouble(110.0, 220.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.68, 0.84).toFloat(),
+                    releaseMs = random.nextDouble(140.0, 260.0).toFloat(),
                     punchSemi = random.nextDouble(4.0, 10.0).toFloat(),
                     punchDecayMs = random.nextDouble(18.0, 34.0).toFloat(),
                     drive = random.nextDouble(0.22, 0.42).toFloat(),
@@ -767,7 +766,7 @@ object Sub808Synth {
         val length = (totalSec * SAMPLE_RATE).toInt().coerceIn(SAMPLE_RATE / 4, SAMPLE_RATE * 6)
         val pcm = ShortArray(length)
 
-        val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
+        val oversample = if (drive > 0.35 && (patch.driveCharacter == DriveCharacter.WAVEFOLD || targetHz > 110.0)) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
         val texture = if (patch.genre == Sub808Genre.DONK_BOUNCE || patch.genre == Sub808Genre.AMAPIANO_LOG || patch.genre == Sub808Genre.TECHNO_RUMBLE) {
             BassTexture(patch.genre, renderRate, patch.tempoBpm)
@@ -784,8 +783,8 @@ object Sub808Synth {
             sampleRate = SAMPLE_RATE,
             oversample = oversample,
             subProtect = patch.subProtect && drive > 0.0,
-            subCutoffHz = 90.0,
-            dcCutoffHz = 3.5,
+            subCutoffHz = (targetHz * 1.38).coerceIn(90.0, 420.0),
+            dcCutoffHz = 10.0,
             applyVintageQuantize = true
         )
 
@@ -817,7 +816,7 @@ object Sub808Synth {
 
         // Precomputed incremental exponential multipliers
         val decayTau = (decaySec * 0.45).coerceAtLeast(1e-5)
-        val releaseTau = (releaseSec / ln(1000.0)).coerceAtLeast(1e-5)
+        val releaseTau = (releaseSec / 3.5).coerceAtLeast(1e-5)
         val decayStep = exp(-dt / decayTau)
         val releaseStep = exp(-dt / releaseTau)
         var decayTailEnv = 1.0
@@ -825,8 +824,10 @@ object Sub808Synth {
         var decayEndLevel = 1.0
         var inRelease = false
 
-        val glideTau = (glideSec / 6.908).coerceAtLeast(1e-5)
+        val glideTau = (glideSec / 3.0).coerceAtLeast(1e-5)
         val glideStep = exp(-dt / glideTau)
+        val glideExpFloor = exp(-3.0)
+        val glideExpSpan = (1.0 - glideExpFloor).coerceAtLeast(1e-6)
         var glideExpEnv = 1.0
 
         val punchDecayStep = exp(-dt / punchDecaySec.coerceAtLeast(1e-5))
@@ -847,7 +848,7 @@ object Sub808Synth {
         val normFactor = 1.0 / (1.0 + unisonBlend * 0.65 + subOscLevel * 0.7 + secondHarmLevel * 0.7 + thirdHarmLevel * 0.7 + organExtra)
         val hasLfo = lfoRate > 0.0 && lfoDepth > 0.0
         val hasClick = patch.clickType != Sub808Click.NONE && clickLevel > 0.0
-        val fadeOutSamples = SAMPLE_RATE * 0.018
+        val fadeOutSamples = SAMPLE_RATE * 0.045
 
         val totalOversampled = length * oversample
         for (i in 0 until totalOversampled) {
@@ -883,7 +884,8 @@ object Sub808Synth {
                         if (t >= glideSec) {
                             targetHz
                         } else {
-                            val hz = exp(logTargetHz + (logFromHz - logTargetHz) * glideExpEnv)
+                            val normGlide = ((glideExpEnv - glideExpFloor) / glideExpSpan).coerceIn(0.0, 1.0)
+                            val hz = exp(logTargetHz + (logFromHz - logTargetHz) * normGlide)
                             glideExpEnv *= glideStep
                             hz
                         }
@@ -1021,10 +1023,11 @@ object Sub808Synth {
             val textured = texture?.process(filterOutput, t, currentHz) ?: filterOutput
 
             val frame = i / oversample
-            val fadeOut = ((length - 1 - frame) / fadeOutSamples).coerceIn(0.0, 1.0)
+            val fadeFrac = ((length - 1 - frame) / fadeOutSamples).coerceIn(0.0, 1.0)
+            val fadeOut = 0.5 * (1.0 - cos(PI * fadeFrac))
             val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, patch.sustainPunch)
-            if (postChain.step(i, textured, level * fadeOut * punch)) {
-                val limited = postChain.outputSample
+            if (postChain.step(i, textured, level * punch)) {
+                val limited = postChain.outputSample * fadeOut
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }

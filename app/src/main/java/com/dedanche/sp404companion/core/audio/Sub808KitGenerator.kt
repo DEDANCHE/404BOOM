@@ -56,12 +56,14 @@ object Sub808KitGenerator {
         fun analogVariation(note: Int, extraDrive: Float = 0f, extraPunch: Float = 0f): Sub808Patch {
             val centsDrift = random.nextDouble(-3.5, 3.5).toFloat()
             val toneJitter = random.nextDouble(0.94, 1.06).toFloat()
+            val minOctaveCutoff = (Sub808Synth.noteToHz(note) * 2.2).toFloat()
+            val notePunchCap = if (note > 48) (22f - (note - 48) * 0.7f).coerceAtLeast(10f) else 24f
             return basePatch.copy(
                 rootNote = note,
                 tuneCents = (basePatch.tuneCents + centsDrift).coerceIn(-50f, 50f),
-                toneHz = (basePatch.toneHz * toneJitter).coerceIn(150f, 12000f),
+                toneHz = maxOf(basePatch.toneHz * toneJitter, minOctaveCutoff).coerceIn(150f, 12000f),
                 drive = (basePatch.drive + extraDrive).coerceIn(0f, 1f),
-                punchSemi = (basePatch.punchSemi + extraPunch).coerceIn(-24f, 24f),
+                punchSemi = (basePatch.punchSemi + extraPunch).coerceIn(-24f, notePunchCap),
                 glideMs = 0f,
                 glideFromNote = null
             )
@@ -125,9 +127,12 @@ object Sub808KitGenerator {
             } else {
                 GlideCurve.EXPONENTIAL
             }
+            val minOctaveCutoff = (Sub808Synth.noteToHz(maxOf(fromN, toN)) * 2.2).toFloat()
             val patch = basePatch.copy(
                 rootNote = toN,
-                glideMs = random.nextDouble(75.0, 145.0).toFloat(),
+                toneHz = maxOf(basePatch.toneHz, minOctaveCutoff).coerceIn(150f, 12000f),
+                punchSemi = 0f,
+                glideMs = random.nextDouble(95.0, 175.0).toFloat(),
                 glideCurve = curve,
                 glideFromNote = fromN
             )

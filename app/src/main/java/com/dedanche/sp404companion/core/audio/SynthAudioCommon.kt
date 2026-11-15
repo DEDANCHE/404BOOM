@@ -418,7 +418,9 @@ class PostChainProcessor(
     private var finalDcOut = 0.0
     private var vintageEnv = 0.0
     private var vintageErr = 0.0
+    private var lofiQuantLp = 0.0
     private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
+    private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
 
     private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
         val qs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
@@ -432,35 +434,50 @@ class PostChainProcessor(
         private set
 
     fun step(tick: Int, inputSignal: Double, outputGain: Double = 1.0): Boolean {
-        val driven = if (subCrossover != null) {
+        val cleanSub: Double
+        val upperDriven: Double
+        if (subCrossover != null) {
             subCrossover.split(inputSignal)
-            val cleanSub = subCrossover.low
+            cleanSub = subCrossover.low
             val upperBody = subCrossover.high
-            cleanSub + (wavefoldAdaa?.process(upperBody, drive)
-                ?: saturator.process(upperBody))
+            upperDriven = wavefoldAdaa?.process(upperBody, drive)
+                ?: saturator.process(upperBody)
         } else {
-            wavefoldAdaa?.process(inputSignal, drive)
+            cleanSub = 0.0
+            upperDriven = wavefoldAdaa?.process(inputSignal, drive)
                 ?: saturator.process(inputSignal)
         }
+        val driven = cleanSub + upperDriven
 
-        // Apply 1st-order noise-shaped vintage quantization only during loud transients/body;
-        // taper smoothly back to clean 16-bit below -27 dB and keep sub-bass clean.
+        // Apply gentle vintage quantization only above -24 dB, keeping <90 Hz sub-bass clean
+        // and band-limiting 8-bit quantization residual so Nyquist hiss never bleeds onto dark tones.
         val absDriven = abs(driven) * outputGain
         vintageEnv = if (absDriven > vintageEnv) {
             absDriven
         } else {
             vintageEnv * vintageReleaseCoeff + absDriven * (1.0 - vintageReleaseCoeff)
         }
-        val quantized = if (applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT && vintageEnv > 0.045) {
-            val target = driven - vintageErr * 0.88
+        val quantTarget = if (subCrossover != null) upperDriven else driven
+        val quantizedUpper = if (applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT && vintageEnv > 0.06) {
+            val feedback = if (vintageMode == VintageMode.LOFI_8BIT) 0.25 else 0.42
+            val target = quantTarget - vintageErr * feedback
             val qOut = SynthAudioCommon.quantizeVintage(target, vintageMode)
-            vintageErr = (qOut - target).coerceIn(-0.02, 0.02)
-            val blend = ((vintageEnv - 0.045) / 0.090).coerceIn(0.0, 1.0)
-            driven + (qOut - driven) * blend
+            vintageErr = (qOut - target).coerceIn(-0.015, 0.015)
+            val shapedResidual = if (vintageMode == VintageMode.LOFI_8BIT) {
+                val err = qOut - quantTarget
+                lofiQuantLp += lofiLpAlpha * (err - lofiQuantLp)
+                lofiQuantLp
+            } else {
+                qOut - quantTarget
+            }
+            val blend = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
+            quantTarget + shapedResidual * blend
         } else {
             vintageErr *= 0.85
-            driven
+            lofiQuantLp *= 0.90
+            quantTarget
         }
+        val quantized = cleanSub + quantizedUpper
 
         val dc = quantized - lastDcIn + dcCoeff * lastDcOut
         lastDcIn = quantized
