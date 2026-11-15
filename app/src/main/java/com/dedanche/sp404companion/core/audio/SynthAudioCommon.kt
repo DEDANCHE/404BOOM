@@ -736,16 +736,17 @@ object SynthAudioCommon {
             -0.16, 0.16, -0.26, 0.26,
             -0.12, 0.12, -0.34, 0.34
         )
+        val worldPercussion = pad.isWorldPercussion()
         val pan = when {
             isMelodic || isLowAnchor -> 0.0
             isFx -> ((pad.padIndex % 5) - 2) * 0.08
-            else -> panTable[pad.padIndex and 15]
+            else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val width = when {
             isFx -> 0.50
             isMelodic -> 0.42
             isLowAnchor -> 0.0
-            else -> 0.30
+            else -> if (worldPercussion) 0.10 else 0.30
         }
 
         val angle = (pan + 1.0) * (PI * 0.25)
@@ -797,6 +798,6 @@ object SynthAudioCommon {
             out[i * 2] = (softLimit(l, ceiling = 0.98, knee = 0.88) * endWin * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
             out[i * 2 + 1] = (softLimit(r, ceiling = 0.98, knee = 0.88) * endWin * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
         }
-        return out
+        return if (worldPercussion) reservePercussionHeadroom(out) else out
     }
 }

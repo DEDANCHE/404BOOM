@@ -114,6 +114,8 @@ object AsianPercSynth {
         val shimeMidi = pickScaleMidi(7, 11)
         val bonangLoMidi = pickScaleMidi(12, 16)
         val bonangHiMidi = pickScaleMidi(15, 20)
+        val bonangLoHz = percussionScaleHz(bonangLoMidi, subMidi, scale, 280f, 620f)
+        val bonangHiHz = percussionScaleHz(bonangHiMidi, subMidi, scale, maxOf(420f, bonangLoHz * 1.01f), 1240f)
         val kenongMidi = pickScaleMidi(8, 13)
         val gongAgengMidi = pickScaleMidi(4, 7)
 
@@ -124,12 +126,7 @@ object AsianPercSynth {
             AsianPercGenre.VIETNAMESE_DAN_DA -> 1.4f
             else -> 4.1f
         }
-        val vintage = when (g) {
-            AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING -> VintageMode.VINTAGE_12BIT
-            AsianPercGenre.INDIAN_MRIDANGAM, AsianPercGenre.VIETNAMESE_DAN_DA ->
-                if (random.nextFloat() < 0.45f) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
-            else -> if (random.nextFloat() < 0.20f) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
-        }
+        val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (g) {
             AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.KOREAN_SAMULNORI -> DriveCharacter.TUBE_ASYMMETRIC
             AsianPercGenre.CHINESE_OPERA_PERC -> DriveCharacter.WAVEFOLD
@@ -419,7 +416,8 @@ object AsianPercSynth {
             // Pads 12..15: Gamelan Bronze, Lithophone & Singing Bowls (Scale-Tuned)
             Triple(pad12Name, 0, AsianPercPatch(
                 voiceType = if (isVietnam) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
-                fundamentalHz = Sub808Synth.midiToHz(bonangLoMidi).toFloat().coerceIn(280f, 620f),
+                fundamentalHz = bonangLoHz,
+                pitchGlideSemi = 0f,
                 decayMs = vary(if (isBalinese) 540f else if (isTibetan) 1350f else 680f, 0.14f),
                 ombakBeatHz = vary(ombakRate, 0.16f),
                 brightness = vary(if (isVietnam) 0.85f else 0.74f, 0.10f),
@@ -432,7 +430,8 @@ object AsianPercSynth {
             )),
             Triple(pad13Name, 0, AsianPercPatch(
                 voiceType = if (isVietnam) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
-                fundamentalHz = Sub808Synth.midiToHz(bonangHiMidi).toFloat().coerceIn(420f, 920f),
+                fundamentalHz = bonangHiHz,
+                pitchGlideSemi = 0f,
                 decayMs = vary(if (isBalinese) 480f else if (isTibetan) 1200f else 580f, 0.14f),
                 ombakBeatHz = vary(ombakRate * 1.1f, 0.16f),
                 brightness = vary(0.78f, 0.10f),
@@ -445,7 +444,8 @@ object AsianPercSynth {
             )),
             Triple(pad14Name, 0, AsianPercPatch(
                 voiceType = AsianPercVoice.GAMELAN_BRONZE,
-                fundamentalHz = Sub808Synth.midiToHz(kenongMidi).toFloat().coerceIn(150f, 340f),
+                fundamentalHz = percussionScaleHz(kenongMidi, subMidi, scale, 150f, 340f),
+                pitchGlideSemi = 0f,
                 decayMs = vary(if (isZen || isTibetan) 1450f else 980f, 0.14f),
                 ombakBeatHz = vary(ombakRate * 0.85f, 0.16f),
                 brightness = vary(0.62f, 0.12f),
@@ -458,7 +458,7 @@ object AsianPercSynth {
             )),
             Triple(pad15Name, 0, AsianPercPatch(
                 voiceType = AsianPercVoice.GAMELAN_BRONZE,
-                fundamentalHz = Sub808Synth.midiToHz(gongAgengMidi).toFloat().coerceIn(65f, 155f),
+                fundamentalHz = percussionScaleHz(gongAgengMidi, subMidi, scale, 65f, 155f),
                 decayMs = vary(if (isTibetan) 1950f else 1550f, 0.14f),
                 ombakBeatHz = vary(ombakRate * 0.65f, 0.16f),
                 pitchGlideSemi = vary(-1.2f, 0.20f),
@@ -494,7 +494,8 @@ object AsianPercSynth {
 
         val dynCutoff = (p.cutoffHz * (0.55 + 0.45 * velNorm)).coerceIn(350.0, 16000.0)
         val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), renderRate)
-        val barrelSvf = ResonantSvf((p.fundamentalHz * 1.42).coerceIn(55.0, 1600.0), 3.4, renderRate)
+        val barrelRatio = if (p.voiceType == AsianPercVoice.JANGGU_HEAD) 1.16 else 1.42
+        val barrelSvf = ResonantSvf((p.fundamentalHz * barrelRatio).coerceIn(55.0, 1600.0), 3.4, renderRate)
         val chappaHpf = ResonantSvf(4400.0, 1.1, renderRate)
         val splashHpf = ResonantSvf(4400.0, 1.1, renderRate)
         val postChain = PostChainProcessor(
@@ -511,7 +512,9 @@ object AsianPercSynth {
             AsianPercVoice.GAMELAN_BRONZE -> doubleArrayOf(1.0, 1.48, 2.01, 2.67, 3.45)
             AsianPercVoice.OPERA_GONG -> doubleArrayOf(1.0, 1.41, 2.18, 3.05, 4.12)
             AsianPercVoice.MOKUGYO_WOOD -> doubleArrayOf(1.0, 1.62, 2.48, 3.74, 5.10)
-            AsianPercVoice.HYOSHIGI_CLACK, AsianPercVoice.TAIKO_RIM -> doubleArrayOf(1.0, 1.78, 2.86, 4.15, 5.62)
+            AsianPercVoice.HYOSHIGI_CLACK -> doubleArrayOf(1.0, 2.76, 5.40, 8.93, 12.10)
+            AsianPercVoice.TAIKO_RIM -> doubleArrayOf(1.0, 1.78, 2.86, 4.15, 5.62)
+            AsianPercVoice.JANGGU_HEAD -> doubleArrayOf(1.0, 1.98, 2.97, 4.13, 5.21)
             AsianPercVoice.CHAPPA_CYMBAL -> doubleArrayOf(1.0, 1.342, 1.665, 2.138, 2.664)
             else -> doubleArrayOf(1.0, 1.593, 2.135, 2.295, 2.917)
         }
@@ -520,9 +523,11 @@ object AsianPercSynth {
             AsianPercVoice.CHAPPA_CYMBAL -> doubleArrayOf(1.0, 1.15, 1.30, 1.48, 1.70)
             else -> doubleArrayOf(1.0, 1.45, 1.95, 2.45, 3.10)
         }
+        val contact = 0.18 + p.brightness * 0.30
         val modeWeights = DoubleArray(5) { m ->
             val brightTilt = (0.45 + 0.55 * p.brightness).pow(m * 0.55)
-            brightTilt / (1.0 + m * 0.35)
+            val strikeWeight = (0.55 + 0.45 * kotlin.math.abs(sin(PI * contact * (m + 1))))
+            brightTilt * strikeWeight / (1.0 + m * 0.35)
         }
 
         val phasesA = DoubleArray(5)
@@ -540,7 +545,7 @@ object AsianPercSynth {
         var impactEnv = 1.0
         val splashStep = exp(-1.0 / (renderRate * (decayTau * 0.55)))
         var splashEnv = 1.0
-        val hyoshigiBounceSample = if (p.voiceType == AsianPercVoice.HYOSHIGI_CLACK) (0.014 * renderRate).roundToInt() else -1
+        val hyoshigiBounceSample = if (p.voiceType == AsianPercVoice.HYOSHIGI_CLACK) ((0.010 + 0.008 * (1.0 - p.brightness)) * renderRate).roundToInt() else -1
         val bounceRampSamples = (0.0012 * renderRate).roundToInt().coerceAtLeast(8)
         var bounceModeScale = 0.0
         val bounceModeStep = exp(-1.0 / (renderRate * (decayTau * 0.72)))

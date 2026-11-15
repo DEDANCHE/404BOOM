@@ -342,7 +342,8 @@ object KitShaper {
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
             val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
             val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.breakbeatPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
-            pad.copy(pcm = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0)), stereoPcm = null)
+            val scaled = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0))
+            pad.copy(pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled, stereoPcm = null)
         }
     }
 

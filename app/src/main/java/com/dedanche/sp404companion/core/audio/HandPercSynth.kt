@@ -39,7 +39,8 @@ enum class HandPercBody(val shortLabel: String) {
     CAJON("CAJON"),
     CLAVE_WOOD("CLAVE"),
     CAMPANA_AGOGO("CAMPANA"),
-    SHAKER_GUIRO("SHAKER")
+    SHAKER_GUIRO("SHAKER"),
+    PANDEIRO_FRAME("PANDEIRO")
 }
 
 enum class HandPercArticulation(val shortLabel: String) {
@@ -88,7 +89,7 @@ data class HandPercPatch(
 
 /**
  * [LAT] Latin American Percussion Ensemble Engine.
- * Combines multiple synthesis engines for authentic Latin American percussion:
+ * Combines synthesis models inspired by Latin American percussion:
  * - Coupled circular membrane modes & Helmholtz wood cavities (Conga, Bongo, Surdo/Tambora, Cajon)
  * - Friction-stick nonlinear formant synthesis (Brazilian Cuica)
  * - 2-Op FM & inharmonic metallic bell synthesis (Campana, Bongo Bell, Agogo, Gongue)
@@ -130,9 +131,11 @@ object HandPercSynth {
             HandPercBody.CLAVE_WOOD -> WOOD_BAR_RATIOS
             HandPercBody.CAMPANA_AGOGO -> BELL_RATIOS
             HandPercBody.CAJON -> CAJON_RATIOS
+            HandPercBody.PANDEIRO_FRAME -> doubleArrayOf(1.0, 1.91, 2.84, 3.97, 5.31, 6.72)
             else -> MEMBRANE_RATIOS
         }
         val modeCount = ratios.size
+        val contact = 0.17 + 0.32 * (1.0 - p.slapSnap)
         val modePhase = DoubleArray(modeCount) { if (it == 0) 0.0 else rng.nextUnitDouble() }
         val modeAmp = DoubleArray(modeCount)
         val modeDecayStep = DoubleArray(modeCount)
@@ -146,7 +149,8 @@ object HandPercSynth {
                 HandPercBody.CAMPANA_AGOGO -> if (m <= 1) 0.92 else 0.42 / (m + 0.5)
                 else -> (1.0 / (1.0 + m * 0.72)) * slapBoost * muffleAtten
             }
-            modeAmp[m] = baseW
+            val strikeWeight = if (m == 0) 1.0 else 0.6 + 0.4 * abs(sin(PI * contact * (m + 1)))
+            modeAmp[m] = baseW * strikeWeight
             val modeDampSlope = when (p.body) {
                 HandPercBody.CLAVE_WOOD -> 1.15
                 HandPercBody.CAMPANA_AGOGO -> 0.48
@@ -168,6 +172,11 @@ object HandPercSynth {
         val toneSvf = ResonantSvf(p.toneHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
         val shakerBandSvf = ResonantSvf((baseHz * 2.2).coerceIn(1400.0, 11500.0), 1.85, renderRate)
         val cajonSnareHpf = ResonantSvf(2800.0, 1.3, renderRate)
+        val frictionFormant = ResonantSvf((baseHz * 3.8).coerceIn(600.0, 2600.0), 2.2, renderRate)
+        val jingleRatios = doubleArrayOf(1.0, 1.37, 1.83, 2.41)
+        val jinglePhases = DoubleArray(4)
+        val jingleEnvs = DoubleArray(4) { 1.0 }
+        val jingleSteps = DoubleArray(4) { exp(-1.0 / (renderRate * (0.045 + 0.04 * p.beadDensity) / (1.0 + it * 0.35))) }
 
         val squeezeTau = when (p.body) {
             HandPercBody.CUICA -> decaySec * 0.58
@@ -180,7 +189,7 @@ object HandPercSynth {
         var slapEnv = 1.0
         val heelStep = exp(-1.0 / (0.022 * renderRate))
         var heelEnv = if (p.articulation == HandPercArticulation.HEEL_TOE) 1.0 else 0.0
-        val toeDelaySamples = (0.021 * renderRate).roundToInt()
+        val toeDelaySamples = ((0.015 + 0.014 * (1.0 - p.slapSnap)) * renderRate).roundToInt()
         val toeRampSamples = (0.0015 * renderRate).roundToInt().coerceAtLeast(16)
         val toeStep = exp(-1.0 / (0.009 * renderRate))
         var toeEnv = 0.0
@@ -310,10 +319,25 @@ object HandPercSynth {
                     slapHead + heelBurst + toeBurst + timbalePing + cajonWires
                 }
 
+                val jingles = if (p.body == HandPercBody.PANDEIRO_FRAME) {
+                    var ring = 0.0
+                    for (j in jinglePhases.indices) {
+                        jinglePhases[j] += 1850.0 * jingleRatios[j] / renderRate
+                        if (jinglePhases[j] >= 1.0) jinglePhases[j] -= 1.0
+                        ring += SynthAudioCommon.fastSinNorm(jinglePhases[j]) * jingleEnvs[j] / (1.0 + j * 0.45)
+                        jingleEnvs[j] *= jingleSteps[j]
+                    }
+                    (ring * 0.09 + hpNoise * slapEnv * 0.12) * (0.4 + p.beadDensity)
+                } else 0.0
+                val friction = if (p.body == HandPercBody.CUICA) {
+                    if ((sampleIdx and 15) == 0) frictionFormant.setCutoff((baseHz * (3.2 + 2.1 * squeezeEnv)).coerceIn(600.0, 3000.0))
+                    frictionFormant.processBandPass(cuicaFormant + hpNoise * modeEnv[0] * 0.035)
+                } else 0.0
                 val bodyDry = when (p.body) {
                     HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12
                     HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.68 + fmBell + slapTransient * 0.42
-                    HandPercBody.CUICA -> cuicaFormant + cavSig * 0.55 + slapTransient * 0.25
+                    HandPercBody.CUICA -> cuicaFormant * 0.7 + friction * 0.3 + cavSig * 0.55 + slapTransient * 0.25
+                    HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.68 + cavSig * 0.35 + jingles + slapTransient * 0.4
                     else -> membraneSum * 0.76 + cavSig * 0.65 + slapTransient * 0.68
                 }
                 val roomLen = roomBuf.size
@@ -380,11 +404,7 @@ object HandPercSynth {
         val bellLoHz = scaleHz(12, 16, 1).coerceIn(480f, 880f)
         val bellHiHz = scaleHz(16, 21, 1).coerceIn(720f, 1320f)
 
-        val vintage = when (targetGenre) {
-            HandPercGenre.REGGAETON_PERREO, HandPercGenre.BAILE_FUNK_RIO, HandPercGenre.SALSA_CUBANA ->
-                if (random.nextFloat() < 0.55f) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
-            else -> if (random.nextFloat() < 0.25f) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
-        }
+        val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (targetGenre) {
             HandPercGenre.BAILE_FUNK_RIO, HandPercGenre.REGGAETON_PERREO -> DriveCharacter.TUBE_ASYMMETRIC
             HandPercGenre.TIMBA_TIMBALES -> DriveCharacter.WAVEFOLD
@@ -544,10 +564,10 @@ object HandPercSynth {
             else -> listOf(
                 // BOSSA_NOVA, REGGAETON_PERREO & ANY
                 "Clave Madera" to makePatch(HandPercBody.CLAVE_WOOD, HandPercArticulation.OPEN, bellHiHz * 1.65f, 85f, 600f, 0.42f, 0f, 0.70f, toneHz = 10800f),
-                "Pandeiro Thumb" to makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.MUFFLED, lowCongaHz * 0.92f, 195f, 108f, 0.52f, 2.8f, 0.42f, toneHz = 3800f),
+                "Pandeiro Thumb" to makePatch(HandPercBody.PANDEIRO_FRAME, HandPercArticulation.MUFFLED, lowCongaHz * 0.92f, 195f, 108f, 0.52f, 2.8f, 0.42f, toneHz = 3800f),
                 "Quinto Open" to makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, highCongaHz, 235f, 155f, 0.38f, 2.8f, 0.48f),
                 "Cuica Bossa" to makePatch(HandPercBody.CUICA, HandPercArticulation.SQUEEZE_BEND, midCongaHz * 1.18f, 260f, 205f, 0.48f, 8.2f, 0.36f, toneHz = 4800f),
-                "Campana Dembow" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.OPEN, bellLoHz, 230f, 440f, 0.26f, 0.4f, 0.66f, toneHz = 10400f),
+                (if (targetGenre == HandPercGenre.BOSSA_NOVA) "Agogo Bossa" else "Campana Dembow") to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.OPEN, bellLoHz, 230f, 440f, 0.26f, 0.4f, 0.66f, toneHz = 10400f),
                 "Bongo Lo Open" to makePatch(HandPercBody.BONGO, HandPercArticulation.OPEN, midCongaHz * 1.15f, 185f, 150f, 0.32f, 2.2f, 0.45f),
                 "Heel-Toe Conga" to makePatch(HandPercBody.CONGA, HandPercArticulation.HEEL_TOE, lowCongaHz * 1.05f, 190f, 120f, 0.44f, 1.8f, 0.45f),
                 "Timbale Snap" to makePatch(HandPercBody.TIMBALE, HandPercArticulation.SLAP, highCongaHz * 1.48f, 175f, 190f, 0.24f, 2.0f, 0.88f, toneHz = 11200f)
