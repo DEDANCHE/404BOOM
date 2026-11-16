@@ -80,8 +80,13 @@ class AfricanRoutingRegressionTest {
             try { Thread.currentThread().interrupt();render(p);fail("Interrupted render completed: "+v) }
             catch(_:CancellationException) { } finally { Thread.interrupted() }
             var checks=0
-            try { AfricanPercSynth.renderPad(p,checkCancelled={if(++checks==2)throw CancellationException()});fail("Callback ignored: "+v) }
-            catch(_:CancellationException) { assertEquals(2,checks) }
+            try { AfricanPercSynth.renderPad(p,checkCancelled={if(++checks==3)throw CancellationException()});fail("Callback ignored: "+v) }
+            catch(_:CancellationException) { assertEquals(3,checks) }
+            var progress=0
+            try {
+                AfricanPercSynth.renderPad(p,checkCancelled={if(++progress==3)Thread.currentThread().interrupt()})
+                fail("Mid-render interruption ignored: "+v)
+            } catch(_:CancellationException) { assertEquals(3,progress) } finally { Thread.interrupted() }
         }
     }
     @Test fun completeKitsMeetTheirIntendedLevelAndHeadroom() {
