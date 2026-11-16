@@ -4,14 +4,14 @@ import kotlin.math.*
 import kotlin.random.Random
 
 /**
- * Sound-design genres (+ ANY wildcard) for the [DRM] 2D Bessel Membrane & Taiko/Frame-Drum Engine.
+ * Sound-design genres (+ ANY wildcard) for the [PRC] 2D Bessel Membrane & Taiko/Frame-Drum Engine.
  */
 enum class MembraneDrumGenre(
     val label: String,
     val shortLabel: String,
     val tagline: String = ""
 ) {
-    ANY("Any Membrane Style (Wildcard)", "Any DRM", "Picks a fresh 16-pad Bessel membrane drum bank each roll"),
+    ANY("Any Membrane Style (Wildcard)", "Any PRC", "Picks a fresh 16-pad Bessel membrane drum bank each roll"),
     TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
     FRAME_BODHRAN("Frame Drum & Bodhran", "Frame Drm", "Hand-struck radial membrane modes, tipper slaps & wooden rims"),
     ORCHESTRAL_TOM("Concert Toms & Timpani", "Timpani", "Tuned kettle resonators, pitch-bloom strikes & malleted rolls"),
@@ -48,7 +48,12 @@ data class MembraneDrumPatch(
     val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
     val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
     val level: Float = 0.88f,
-    val seed: Int = 1
+    val seed: Int = 1,
+    val rollSpacingMs: Float = 44f,
+    val rollStrength: Float = .55f,
+    val wireDecayMs: Float = 0f,
+    val bloomMs: Float = 0f,
+    val bloomDirection: Float = 1f
 ) {
     fun validated(): MembraneDrumPatch = copy(
         fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 68f).coerceIn(32f, 920f),
@@ -62,12 +67,17 @@ data class MembraneDrumPatch(
         resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.25f).coerceIn(0.5f, 6.0f),
         drive = (if (drive.isFinite()) drive else 0.22f).coerceIn(0f, 1f),
         syahiHarmonic = (if (syahiHarmonic.isFinite()) syahiHarmonic else 0f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f)
+        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f),
+        rollSpacingMs = (if (rollSpacingMs.isFinite()) rollSpacingMs else 44f).coerceIn(12f, 140f),
+        rollStrength = (if (rollStrength.isFinite()) rollStrength else .55f).coerceIn(0f, 1f),
+        wireDecayMs = (if (wireDecayMs.isFinite()) wireDecayMs else 0f).coerceIn(0f, 1800f),
+        bloomMs = (if (bloomMs.isFinite()) bloomMs else 0f).coerceIn(0f, 360f),
+        bloomDirection = (if (bloomDirection.isFinite()) bloomDirection else 1f).coerceIn(-1f, 1f)
     )
 }
 
 /**
- * Pure Kotlin [DRM] 2D Bessel Circular Membrane & Taiko/Frame-Drum Synthesizer.
+ * Pure Kotlin [PRC] 2D Bessel Circular Membrane & Taiko/Frame-Drum Synthesizer.
  *
  * Models circular drumhead eigenmodes with Bessel-zero frequency ratios
  * (J01=1.000, J11=1.593, J21=2.135, J02=2.295, J31=2.652, J12=2.917, J41=3.155, J03=3.599),
@@ -96,8 +106,11 @@ object MembraneDrumSynth {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = percussionCancellation(checkCancelled)
+        checked()
         val g = resolveGenre(genre, random)
-        val scalePool = scale.generateNotes(rootNote.coerceIn(24, 56), 24)
+        val musicalRoot = 24 + Math.floorMod(rootNote, 12)
+        val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         fun pickMidi(minDeg: Int, maxDeg: Int): Int {
             val lo = minDeg.coerceIn(0, scalePool.lastIndex)
             val hi = maxDeg.coerceIn(lo, scalePool.lastIndex)
@@ -130,8 +143,8 @@ object MembraneDrumSynth {
         ).apply { shuffle(random) }
         val roles = lowRoles + midRoles + highRoles + topRoles
 
-        return (0 until 16).map { idx ->
-            checkCancelled()
+        val pads = (0 until 16).map { idx ->
+            checked()
             val role = roles[idx]
             val midi = when {
                 idx < 4 -> pickMidi(0, 5)
@@ -139,12 +152,21 @@ object MembraneDrumSynth {
                 idx < 12 -> pickMidi(7, 16)
                 else -> pickMidi(9, 21)
             }
-            val patch = buildPatch(g, role, midi, idx, random).validated()
-            val name = buildName(g, role, midi, idx)
-            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
+            val patch = buildPatch(g, role, midi, idx, musicalRoot, scale, random).validated()
+            val renderedMidi = (69.0 + 12.0 * log2(patch.fundamentalHz / 440.0)).roundToInt()
+            val name = buildName(g, role, renderedMidi, idx)
+            val pcm = ShortArray(0)
             val mg = if (role == MembranePadRole.RIM_CLICK) ChokeGroups.HATS else 0
             KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = mg, membranePatch = patch)
         }
+        val render: (Int, KitPad) -> KitPad = { _, pad ->
+            checked()
+            if (pad.padIndex in activePadIndices) pad.copy(pcm = renderPad(pad.membranePatch!!, checkCancelled = checked)) else pad
+        }
+        val activeCount = pads.count { it.padIndex in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, render) else pads.mapIndexed(render)
+        checked()
+        return result
     }
 
     private fun buildPatch(
@@ -152,19 +174,20 @@ object MembraneDrumSynth {
         role: MembranePadRole,
         midi: Int,
         idx: Int,
+        root: Int,
+        scale: MusicalScale,
         rng: Random
     ): MembraneDrumPatch {
-        val baseMidiHz = Sub808Synth.midiToHz(midi).toFloat()
-        val f0Jitter = 0.94f + rng.nextFloat() * 0.12f
-        val f0 = when (role) {
-            MembranePadRole.TAIKO_BOOM -> (baseMidiHz * 0.85f * f0Jitter).coerceIn(38f, 88f)
-            MembranePadRole.DEEP_TOM -> (baseMidiHz * 1.15f * f0Jitter).coerceIn(58f, 135f)
-            MembranePadRole.MID_FRAME -> (baseMidiHz * 1.65f * f0Jitter).coerceIn(95f, 220f)
-            MembranePadRole.SNARE_MEMBRANE -> (baseMidiHz * 2.1f * f0Jitter).coerceIn(135f, 290f)
-            MembranePadRole.HIGH_TABLA -> (baseMidiHz * 2.8f * f0Jitter).coerceIn(180f, 480f)
-            MembranePadRole.RIM_CLICK -> (baseMidiHz * 4.2f * f0Jitter).coerceIn(340f, 860f)
-            MembranePadRole.MALLET_ROLL -> (baseMidiHz * 1.4f * f0Jitter).coerceIn(78f, 210f)
+        val register = when (role) {
+            MembranePadRole.TAIKO_BOOM -> 38f..88f
+            MembranePadRole.DEEP_TOM -> 58f..135f
+            MembranePadRole.MID_FRAME -> 95f..220f
+            MembranePadRole.SNARE_MEMBRANE -> 135f..290f
+            MembranePadRole.HIGH_TABLA -> 180f..480f
+            MembranePadRole.RIM_CLICK -> 340f..860f
+            MembranePadRole.MALLET_ROLL -> 78f..210f
         }
+        val f0 = percussionScaleHz(midi, root, scale, register.start, register.endInclusive)
 
         val strikeRadius = when (role) {
             MembranePadRole.TAIKO_BOOM -> 0.12f + rng.nextFloat() * 0.22f
@@ -245,21 +268,18 @@ object MembraneDrumSynth {
                 genre == MembraneDrumGenre.MARCHING_CORPS -> 0.72f + rng.nextFloat() * 0.24f
                 else -> 0.32f + rng.nextFloat() * 0.58f
             },
-            syahiHarmonic = when (genre) {
-                MembraneDrumGenre.TABLA_DOHOL -> 0.65f + rng.nextFloat() * 0.25f
-                MembraneDrumGenre.BRAZIL_BATUCADA -> 0.22f + rng.nextFloat() * 0.20f
-                else -> 0f
-            },
+            syahiHarmonic = if (role == MembranePadRole.HIGH_TABLA && genre != MembraneDrumGenre.BRAZIL_BATUCADA && genre != MembraneDrumGenre.MARCHING_CORPS) {
+                .65f + rng.nextFloat() * .25f
+            } else 0f,
             cutoffHz = if (role == MembranePadRole.RIM_CLICK) 9200f else 2600f + rng.nextFloat() * 5800f,
             resonanceQ = 1.0f + rng.nextFloat() * 1.5f,
             drive = drive,
             driveCharacter = driveChar,
-            vintageMode = if ((genre == MembraneDrumGenre.INDUSTRIAL_MEM || genre == MembraneDrumGenre.TRIBAL_RITUAL) && rng.nextFloat() < 0.4f) {
-                VintageMode.VINTAGE_12BIT
-            } else {
-                VintageMode.CLEAN_16BIT
-            },
-            seed = rng.nextInt(1, 99999)
+            vintageMode = VintageMode.CLEAN_16BIT,
+            seed = rng.nextInt(1, 99999),
+            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(35.0, 65.0).toFloat() else 44f,
+            rollStrength = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(.40, .70).toFloat() else .55f,
+            bloomDirection = if (genre == MembraneDrumGenre.ORCHESTRAL_TOM) -1f else 1f
         )
     }
 
@@ -294,7 +314,7 @@ object MembraneDrumSynth {
     }
 
     fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =
-        renderConfigured(patch, velocity, checkCancelled, null)
+        MembraneVoiceRenderer.render(patch, velocity, checkCancelled)
 
     internal fun renderAfrican(patch: MembraneDrumPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig): ShortArray =
         renderConfigured(patch, velocity, checkCancelled, config)

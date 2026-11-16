@@ -500,7 +500,8 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         dec = formatCompactMs(asianPercPatch.decayMs),
         ton = formatCompactHz(asianPercPatch.cutoffHz),
         drv = "%d%%".format(Locale.ROOT, (asianPercPatch.drive * 100f).roundToInt()),
-        pnc = "%.1f".format(Locale.ROOT, asianPercPatch.ombakBeatHz),
+        pnc = if (asianPercPatch.supportsOmbak) "%.1fHz".format(Locale.ROOT, asianPercPatch.ombakBeatHz)
+            else "%d%%".format(Locale.ROOT, (asianPercPatch.brightness * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, asianPercPatch.resonanceQ)
     )
     else -> TweakDisplayValues(
@@ -3163,7 +3164,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         decayMs = kp.breakbeatPatch.decayMs * decayMult,
                         cutoffHz = kp.breakbeatPatch.cutoffHz * toneMult,
                         drive = kp.breakbeatPatch.drive + driveDelta,
-                        wireSnareMix = (kp.breakbeatPatch.wireSnareMix + punchDelta * 0.35f).coerceIn(0f, 0.95f),
+                        wireSnareMix = if (punchDelta == 0f) kp.breakbeatPatch.wireSnareMix
+                            else (kp.breakbeatPatch.wireSnareMix + punchDelta * .35f).coerceIn(0f, 1f),
                         busCrush = (kp.breakbeatPatch.busCrush + punchDelta).coerceIn(0f, 1f),
                         roomMix = (kp.breakbeatPatch.roomMix + resDelta * 0.08f).coerceIn(0f, 0.85f)
                     ).validated()
@@ -3204,7 +3206,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         malletHardness = kp.membranePatch.malletHardness + punchDelta,
                         resonanceQ = kp.membranePatch.resonanceQ + resDelta
                     ).validated()
-                    kp.copy(membranePatch = p, pcm = ShortArray(0))
+                    val newName = if (pitchDeltaSemis != 0f) {
+                        val oldMidi = (69.0 + 12.0 * kotlin.math.log2(kp.membranePatch.fundamentalHz / 440.0)).roundToInt()
+                        val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.fundamentalHz / 440.0)).roundToInt()
+                        replaceChordNoteToken(kp.name, oldMidi, newMidi)
+                    } else kp.name
+                    kp.copy(name = newName, membranePatch = p, pcm = ShortArray(0))
                 }
                 kp.brassPatch != null -> {
                     val semiInt = pitchDeltaSemis.roundToInt()
@@ -3265,10 +3272,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         decayMs = kp.asianPercPatch.decayMs * decayMult,
                         cutoffHz = kp.asianPercPatch.cutoffHz * toneMult,
                         drive = kp.asianPercPatch.drive + driveDelta,
-                        ombakBeatHz = (kp.asianPercPatch.ombakBeatHz + punchDelta * 10f).coerceIn(0f, 16f),
                         resonanceQ = kp.asianPercPatch.resonanceQ + resDelta
                     ).validated()
-                    kp.copy(asianPercPatch = p, pcm = ShortArray(0))
+                    kp.copy(asianPercPatch = p.withPunchDelta(punchDelta), pcm = ShortArray(0))
                 }
                 else -> {
                     val pcm = tweakRawPcm(kp.pcm, pitchRatio, decayMult, toneMult, driveDelta, checkCancel, resDelta)

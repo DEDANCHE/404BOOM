@@ -20,7 +20,7 @@ internal fun percussionScaleHz(midi: Int, root: Int, scale: MusicalScale, minHz:
 }
 
 internal fun KitPad.isWorldPercussion(): Boolean =
-    percPatch != null || africanPercPatch != null || asianPercPatch != null
+    percPatch != null || africanPercPatch != null || asianPercPatch != null || membranePatch != null
 
 /** Transparent whole-buffer attenuation; no compression, makeup gain, or extra coloration. */
 internal fun reservePercussionHeadroom(pcm: ShortArray, ceilingDb: Double = -1.5): ShortArray {

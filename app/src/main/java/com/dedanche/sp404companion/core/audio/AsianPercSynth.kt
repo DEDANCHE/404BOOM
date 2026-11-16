@@ -61,6 +61,15 @@ data class AsianPercPatch(
     val level: Float = 0.88f,
     val seed: Int = 1
 ) {
+    val supportsOmbak: Boolean
+        get() = voiceType == AsianPercVoice.GAMELAN_BRONZE || voiceType == AsianPercVoice.OPERA_GONG || voiceType == AsianPercVoice.CHAPPA_CYMBAL
+
+    fun withPunchDelta(delta: Float): AsianPercPatch = if (supportsOmbak) {
+        copy(ombakBeatHz = ombakBeatHz + delta * 10f).validated()
+    } else {
+        copy(brightness = brightness + delta * .65f).validated()
+    }
+
     fun validated(): AsianPercPatch = copy(
         fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 82f).coerceIn(32f, 2200f),
         decayMs = (if (decayMs.isFinite()) decayMs else 420f).coerceIn(45f, 2400f),
@@ -100,16 +109,18 @@ object AsianPercSynth {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = percussionCancellation(checkCancelled)
+        checked()
         val g = resolveGenre(genre, random)
-        val subMidi = MusicalScale.subKickMidiNote(rootNote)
-        val scaleNotes = scale.generateNotes(subMidi, 24)
+        val subMidi = MusicalScale.subKickMidiNote(24 + Math.floorMod(rootNote, 12))
+        val scaleNotes = List(24) { subMidi + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         fun pickScaleMidi(minIdx: Int, maxIdx: Int): Int {
             val lo = minIdx.coerceIn(0, scaleNotes.lastIndex)
             val hi = maxIdx.coerceIn(lo, scaleNotes.lastIndex)
             return scaleNotes[random.nextInt(lo, hi + 1)]
         }
 
-        val odaikoHz = Sub808Synth.midiToHz(subMidi).toFloat().coerceIn(36f, 76f)
+        val odaikoHz = Sub808Synth.midiToHz(subMidi).toFloat()
         val nagadoMidi = pickScaleMidi(3, 6)
         val shimeMidi = pickScaleMidi(7, 11)
         val bonangLoMidi = pickScaleMidi(12, 16)
@@ -139,6 +150,7 @@ object AsianPercSynth {
         }
         fun nextSeed() = random.nextInt(1, 999999)
         fun vary(base: Float, pct: Float) = base * (1f + (random.nextFloat() * 2f - 1f) * pct)
+        fun tuned(hz: Float) = (hz * 2.0.pow(random.nextDouble(-4.0, 4.0) / 1200.0)).toFloat()
 
         val isGamelan = g == AsianPercGenre.JAVANESE_GAMELAN
         val isBalinese = g == AsianPercGenre.BALINESE_KECAK
@@ -250,7 +262,7 @@ object AsianPercSynth {
             // Pads 0..3: Taiko & Barrel Drums
             Triple(pad0Name, ChokeGroups.BASS, AsianPercPatch(
                 voiceType = AsianPercVoice.TAIKO_BARREL,
-                fundamentalHz = vary(odaikoHz, 0.06f),
+                fundamentalHz = tuned(odaikoHz),
                 decayMs = vary(if (isZen || isTibetan) 740f else 620f, 0.14f),
                 pitchGlideSemi = vary(if (isCarnatic) 12f else 10f, 0.14f),
                 pitchGlideMs = vary(58f, 0.16f),
@@ -264,9 +276,9 @@ object AsianPercSynth {
             )),
             Triple(pad1Name, 0, AsianPercPatch(
                 voiceType = if (isZen || isVietnam) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.TAIKO_BARREL,
-                fundamentalHz = vary(Sub808Synth.midiToHz(nagadoMidi).toFloat().coerceIn(72f, 225f), 0.06f),
+                fundamentalHz = tuned(percussionScaleHz(nagadoMidi, subMidi, scale, 72f, 225f)),
                 decayMs = vary(if (isOpera) 150f else if (isOkinawa) 280f else 360f, 0.14f),
-                pitchGlideSemi = vary(7.5f, 0.16f),
+                pitchGlideSemi = if (isZen || isVietnam) 0f else vary(7.5f, .16f),
                 pitchGlideMs = vary(38f, 0.16f),
                 barrelResonance = vary(0.56f, 0.12f),
                 brightness = vary(0.62f, 0.12f),
@@ -278,7 +290,7 @@ object AsianPercSynth {
             )),
             Triple(pad2Name, 0, AsianPercPatch(
                 voiceType = if (isCarnatic) AsianPercVoice.JANGGU_HEAD else AsianPercVoice.TAIKO_BARREL,
-                fundamentalHz = vary(Sub808Synth.midiToHz(shimeMidi).toFloat().coerceIn(155f, 340f), 0.06f),
+                fundamentalHz = tuned(percussionScaleHz(shimeMidi, subMidi, scale, 155f, 340f)),
                 decayMs = vary(if (isCarnatic) 240f else 185f, 0.14f),
                 pitchGlideSemi = vary(5.5f, 0.16f),
                 pitchGlideMs = vary(22f, 0.15f),
@@ -292,6 +304,7 @@ object AsianPercSynth {
             )),
             Triple(if (isOkinawa) "Paranku Rim" else "Taiko Ka Rim", 0, AsianPercPatch(
                 voiceType = AsianPercVoice.TAIKO_RIM,
+                pitchGlideSemi = 0f,
                 fundamentalHz = vary(680f, 0.10f),
                 decayMs = vary(88f, 0.16f),
                 brightness = vary(0.92f, 0.08f),
@@ -305,7 +318,7 @@ object AsianPercSynth {
             // Pads 4..7: Janggu & Chappa / Ceng-Ceng / Naobo Hand Cymbals
             Triple(if (isCarnatic) "Mridangam Gum" else "Janggu Kung", 0, AsianPercPatch(
                 voiceType = AsianPercVoice.JANGGU_HEAD,
-                fundamentalHz = vary((odaikoHz * (1.35f + random.nextFloat() * 0.25f)).coerceIn(68f, 130f), 0.06f),
+                fundamentalHz = tuned(percussionScaleHz(nagadoMidi, subMidi, scale, 68f, 140f)),
                 decayMs = vary(310f, 0.14f),
                 pitchGlideSemi = vary(if (isCarnatic) 8.5f else 6.5f, 0.16f),
                 pitchGlideMs = vary(34f, 0.16f),
@@ -319,7 +332,7 @@ object AsianPercSynth {
             )),
             Triple(if (isCarnatic) "Mridangam Cha" else "Janggu Chae", 0, AsianPercPatch(
                 voiceType = AsianPercVoice.JANGGU_HEAD,
-                fundamentalHz = vary(Sub808Synth.midiToHz(shimeMidi + 7).toFloat().coerceIn(210f, 400f), 0.06f),
+                fundamentalHz = tuned(percussionScaleHz(scale.quantizeSemitoneOffset(subMidi, shimeMidi - subMidi + 7), subMidi, scale, 210f, 440f)),
                 decayMs = vary(165f, 0.14f),
                 pitchGlideSemi = vary(4.0f, 0.16f),
                 pitchGlideMs = vary(18f, 0.15f),
@@ -360,7 +373,8 @@ object AsianPercSynth {
             // Pads 8..11: Temple Wood & Opera Gongs
             Triple(pad8Name, 0, AsianPercPatch(
                 voiceType = AsianPercVoice.MOKUGYO_WOOD,
-                fundamentalHz = vary(Sub808Synth.midiToHz(bonangLoMidi).toFloat().coerceIn(300f, 590f), 0.06f),
+                pitchGlideSemi = 0f,
+                fundamentalHz = tuned(percussionScaleHz(bonangLoMidi, subMidi, scale, 280f, 620f)),
                 decayMs = vary(if (isVietnam) 190f else 135f, 0.14f),
                 barrelResonance = vary(0.68f, 0.12f),
                 brightness = vary(0.72f, 0.12f),
@@ -373,6 +387,7 @@ object AsianPercSynth {
             )),
             Triple(pad9Name, 0, AsianPercPatch(
                 voiceType = if (isZen) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.HYOSHIGI_CLACK,
+                pitchGlideSemi = 0f,
                 fundamentalHz = vary(if (isZen) 640f else 1180f, 0.08f),
                 decayMs = vary(95f, 0.15f),
                 brightness = 0.95f,
@@ -385,7 +400,7 @@ object AsianPercSynth {
             )),
             Triple(pad10Name, 0, AsianPercPatch(
                 voiceType = AsianPercVoice.OPERA_GONG,
-                fundamentalHz = vary(Sub808Synth.midiToHz(bonangHiMidi).toFloat().coerceIn(440f, 920f), 0.05f),
+                fundamentalHz = tuned(percussionScaleHz(bonangHiMidi, subMidi, scale, 440f, 920f)),
                 decayMs = vary(if (isSamul) 420f else 520f, 0.14f),
                 ombakBeatHz = vary(ombakRate * 1.15f, 0.16f),
                 pitchGlideSemi = vary(if (isSamul) 1.5f else if (isCarnatic) 6.5f else 4.2f, 0.15f),
@@ -400,7 +415,7 @@ object AsianPercSynth {
             )),
             Triple(pad11Name, 0, AsianPercPatch(
                 voiceType = AsianPercVoice.OPERA_GONG,
-                fundamentalHz = vary(Sub808Synth.midiToHz(kenongMidi).toFloat().coerceIn(130f, 300f), 0.05f),
+                fundamentalHz = tuned(percussionScaleHz(kenongMidi, subMidi, scale, 130f, 300f)),
                 decayMs = vary(if (isSamul || isTibetan) 1100f else 820f, 0.14f),
                 ombakBeatHz = vary(ombakRate, 0.16f),
                 pitchGlideSemi = vary(if (isSamul) -1.2f else -4.8f, 0.15f),
@@ -473,29 +488,47 @@ object AsianPercSynth {
             ))
         )
 
-        return specs.mapIndexed { idx, (label, muteGroup, rawPatch) ->
-            checkCancelled()
+        val render: (Int, Triple<String, Int, AsianPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
+            checked()
             val patch = rawPatch.validated()
-            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
+            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checked) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
         }
+        val activeCount = specs.indices.count { it in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(specs, render) else specs.mapIndexed(render)
+        checked()
+        return result
     }
 
     fun renderPad(patch: AsianPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        val checked = percussionCancellation(checkCancelled)
+        checked()
         val p = patch.validated()
+        if (p.level == 0f) return ShortArray(SR / 10)
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val oversample = 2
         val renderRate = SR * oversample
-        val decayTau = (p.decayMs / 1000.0) * 0.42
-        val totalSec = (decayTau * 6.8 + 0.08).coerceIn(0.10, 4.2)
-        val totalSamples = (totalSec * SR).roundToInt().coerceAtLeast(1024)
+        val decayScale = when (p.voiceType) {
+            AsianPercVoice.TAIKO_BARREL -> .42
+            AsianPercVoice.JANGGU_HEAD -> .38
+            AsianPercVoice.TAIKO_RIM -> .26
+            AsianPercVoice.MOKUGYO_WOOD -> .24
+            AsianPercVoice.HYOSHIGI_CLACK -> .20
+            AsianPercVoice.OPERA_GONG -> .48
+            AsianPercVoice.GAMELAN_BRONZE -> .52
+            AsianPercVoice.CHAPPA_CYMBAL -> .38
+        }
+        val decayTau = p.decayMs * .001 * decayScale
+        val tail = PercussionRenderTail(SR, decayTau, maximumSeconds = 14.0)
+        val totalSamples = tail.maxFrames
+        var usedSamples = totalSamples
         val renderLen = totalSamples * oversample
         val rng = FastAudioRng(p.seed.toLong() * 83492791L + 11L)
 
         val dynCutoff = (p.cutoffHz * (0.55 + 0.45 * velNorm)).coerceIn(350.0, 16000.0)
         val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), renderRate)
         val barrelRatio = if (p.voiceType == AsianPercVoice.JANGGU_HEAD) 1.16 else 1.42
-        val barrelSvf = ResonantSvf((p.fundamentalHz * barrelRatio).coerceIn(55.0, 1600.0), 3.4, renderRate)
+        val barrelSvf = ResonantSvf((p.fundamentalHz * barrelRatio).coerceIn(35.0, 6000.0), 3.4, renderRate)
         val chappaHpf = ResonantSvf(4400.0, 1.1, renderRate)
         val splashHpf = ResonantSvf(4400.0, 1.1, renderRate)
         val postChain = PostChainProcessor(
@@ -518,6 +551,7 @@ object AsianPercSynth {
             AsianPercVoice.CHAPPA_CYMBAL -> doubleArrayOf(1.0, 1.342, 1.665, 2.138, 2.664)
             else -> doubleArrayOf(1.0, 1.593, 2.135, 2.295, 2.917)
         }
+        val baseFrequencies = DoubleArray(ratios.size) { p.fundamentalHz * ratios[it] }
         val modeDamp = when (p.voiceType) {
             AsianPercVoice.GAMELAN_BRONZE, AsianPercVoice.OPERA_GONG -> doubleArrayOf(1.0, 1.25, 1.55, 1.95, 2.45)
             AsianPercVoice.CHAPPA_CYMBAL -> doubleArrayOf(1.0, 1.15, 1.30, 1.48, 1.70)
@@ -525,81 +559,77 @@ object AsianPercSynth {
         }
         val contact = 0.18 + p.brightness * 0.30
         val modeWeights = DoubleArray(5) { m ->
-            val brightTilt = (0.45 + 0.55 * p.brightness).pow(m * 0.55)
+            val brightTilt = (0.45 + 0.55 * p.brightness).pow(m * 0.55) * (.65 + .35 * velNorm).pow(m * .25)
             val strikeWeight = (0.55 + 0.45 * kotlin.math.abs(sin(PI * contact * (m + 1))))
             brightTilt * strikeWeight / (1.0 + m * 0.35)
         }
 
+        val phaseCoupled = p.voiceType == AsianPercVoice.OPERA_GONG || p.voiceType == AsianPercVoice.CHAPPA_CYMBAL
         val phasesA = DoubleArray(5)
         val phasesB = DoubleArray(5)
         val modeEnvs = DoubleArray(5) { 1.0 }
         val modeSteps = DoubleArray(5) { m -> exp(-1.0 / (renderRate * (decayTau / modeDamp[m]))) }
-        val useOmbakPair = p.ombakBeatHz > 0.05f && p.voiceType in setOf(
-            AsianPercVoice.GAMELAN_BRONZE, AsianPercVoice.OPERA_GONG, AsianPercVoice.CHAPPA_CYMBAL
-        )
+        val useOmbakPair = p.supportsOmbak && p.ombakBeatHz > 0f
 
         val glideTau = (p.pitchGlideMs / 1000.0) * 0.45
         val glideStep = exp(-1.0 / (renderRate * glideTau.coerceAtLeast(0.002)))
-        var glideEnv = 1.0
+        val displacedPitch = 2.0.pow(p.pitchGlideSemi / 12.0)
+        val pitchTarget = if (p.voiceType == AsianPercVoice.OPERA_GONG) displacedPitch else 1.0
+        var pitchRatio = if (p.voiceType == AsianPercVoice.OPERA_GONG) 1.0 else displacedPitch
         val impactStep = exp(-1.0 / (renderRate * 0.0040))
         var impactEnv = 1.0
         val splashStep = exp(-1.0 / (renderRate * (decayTau * 0.55)))
         var splashEnv = 1.0
         val hyoshigiBounceSample = if (p.voiceType == AsianPercVoice.HYOSHIGI_CLACK) ((0.010 + 0.008 * (1.0 - p.brightness)) * renderRate).roundToInt() else -1
         val bounceRampSamples = (0.0012 * renderRate).roundToInt().coerceAtLeast(8)
-        var bounceModeScale = 0.0
-        val bounceModeStep = exp(-1.0 / (renderRate * (decayTau * 0.72)))
+        val pruneAfter = maxOf(hyoshigiBounceSample + bounceRampSamples, (renderRate * .08).roundToInt())
         var bounceImpactEnv = 0.0
 
         val out = ShortArray(totalSamples)
         val atkSamples = (renderRate * 0.0014).roundToInt().coerceAtLeast(16)
-        val releaseSamples = (totalSamples * 0.14).coerceIn(SR * 0.025, SR * 0.180)
+        val attack = DoubleArray(atkSamples) { .5 * (1.0 - cos(PI * it / atkSamples)) }
         var stickLp = 0.0
         val stickLpAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
 
         for (n in 0 until renderLen) {
-            if ((n and 1023) == 0) {
-                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
-                checkCancelled()
-            }
-            val atk = if (n < atkSamples) 0.5 * (1.0 - cos(PI * n / atkSamples)) else 1.0
+            if ((n and 1023) == 0) checked()
+            val atk = if (n < attack.size) attack[n] else 1.0
             if (hyoshigiBounceSample >= 0 && n in hyoshigiBounceSample until (hyoshigiBounceSample + bounceRampSamples)) {
                 val ramp = 1.0 / bounceRampSamples
-                bounceModeScale = (bounceModeScale + 0.58 * ramp).coerceAtMost(0.60)
+                for (m in modeEnvs.indices) modeEnvs[m] = (modeEnvs[m] + .58 * ramp / (1.0 + m * .15)).coerceAtMost(1.5)
                 bounceImpactEnv = (bounceImpactEnv + 0.75 * ramp).coerceAtMost(0.80)
             }
             // Opera gongs glide smoothly *after* initial strike; drums drop from impact tension
-            val pitchMult = if (p.voiceType == AsianPercVoice.OPERA_GONG) {
-                2.0.pow((p.pitchGlideSemi * (1.0 - glideEnv)) / 12.0)
-            } else {
-                2.0.pow((p.pitchGlideSemi * glideEnv) / 12.0)
-            }
-            glideEnv *= glideStep
+            val pitchMult = pitchRatio
+            pitchRatio = pitchTarget + (pitchRatio - pitchTarget) * glideStep
 
             var modalSum = 0.0
             for (m in 0 until 5) {
-                val freqA = p.fundamentalHz * ratios[m] * pitchMult
+                val quietMode = modeEnvs[m] < 1e-8 && n > pruneAfter
+                // A quiet upper oscillator can still modulate an audible lower mode.
+                if (quietMode && !phaseCoupled) continue
+                val freqA = baseFrequencies[m] * pitchMult
                 phasesA[m] += freqA / renderRate
                 if (phasesA[m] >= 1.0) phasesA[m] -= floor(phasesA[m])
                 val nyq = ((22000.0 - freqA) / 2000.0).coerceIn(0.0, 1.0)
-                if (nyq > 0.0) {
-                    val fmJitter = if (p.voiceType == AsianPercVoice.OPERA_GONG || p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) {
+                if (nyq > 0.0 && !quietMode) {
+                    val fmJitter = if (phaseCoupled) {
                         0.042 * SynthAudioCommon.fastSinNorm(phasesA[(m + 2) % 5]) * modeEnvs[0] * nyq
                     } else 0.0
-                    var s = SynthAudioCommon.fastSinNorm((phasesA[m] + fmJitter).let { it - floor(it) })
+                    var s = SynthAudioCommon.fastSinNorm(phasesA[m] + fmJitter) * nyq
                     if (useOmbakPair) {
                         val freqB = freqA + p.ombakBeatHz * (1.0 + m * 0.25)
                         phasesB[m] += freqB / renderRate
                         if (phasesB[m] >= 1.0) phasesB[m] -= floor(phasesB[m])
-                        s = 0.55 * s + 0.45 * SynthAudioCommon.fastSinNorm(phasesB[m])
+                        val nyqB = ((22000.0 - freqB) / 2000.0).coerceIn(0.0, 1.0)
+                        s = .55 * s + .45 * SynthAudioCommon.fastSinNorm(phasesB[m] + fmJitter) * nyqB
                     }
-                    modalSum += s * modeWeights[m] * (modeEnvs[m] + bounceModeScale * 0.55) * nyq
+                    modalSum += s * modeWeights[m] * modeEnvs[m]
                 }
                 modeEnvs[m] *= modeSteps[m]
             }
-            bounceModeScale *= bounceModeStep
 
-            val barrel = if (p.barrelResonance > 0.01f) {
+            val barrel = if (p.barrelResonance > 0f) {
                 barrelSvf.processBandPass(modalSum) * p.barrelResonance * 1.1
             } else 0.0
 
@@ -619,22 +649,23 @@ object AsianPercSynth {
             splashEnv *= splashStep
 
             val raw = if (p.voiceType == AsianPercVoice.CHAPPA_CYMBAL) {
-                (chappaHpf.processHighPass(modalSum * 0.85) + stickSnap * 1.15 + metallicSplash * 1.15) * atk
+                (chappaHpf.processHighPass(modalSum * 0.85) + barrel * .25 + stickSnap * 1.15 + metallicSplash * 1.15) * atk
             } else {
                 (modalSum + barrel + metallicSplash) * atk + stickSnap
             }
 
             val filtered = mainSvf.process(raw * 0.56)
             val frame = n / oversample
-            val rem = (totalSamples - 1 - frame).toDouble()
-            val fadeOut = if (rem >= releaseSamples) 1.0 else 0.5 * (1.0 - cos(PI * (rem / releaseSamples).coerceIn(0.0, 1.0)))
+            val fadeOut = tail.fade(frame)
             if (postChain.step(n, filtered, fadeOut * p.level * velNorm)) {
                 out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                if (tail.shouldStop(frame, out[frame])) { usedSamples = frame + 1; break }
             }
         }
 
-        out[0] = 0
-        out[out.lastIndex] = 0
-        return SynthAudioCommon.trimRenderedTail(out)
+        checked()
+        val result = tail.finish(out, usedSamples)
+        checked()
+        return result
     }
 }
