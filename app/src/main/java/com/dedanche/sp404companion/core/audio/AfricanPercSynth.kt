@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.core.audio
 
-import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -475,25 +474,41 @@ object AfricanPercSynth {
             ))
         )
 
-        return specs.mapIndexed { idx, (label, muteGroup, rawPatch) ->
+        val render: (Int, Triple<String, Int, AfricanPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
             checkCancelled()
             val patch = rawPatch.validated()
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
         }
+        return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(specs, render) else specs.mapIndexed(render)
     }
 
     fun renderPad(patch: AfricanPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val p = patch.validated()
-        checkCancelled()
+        val checked: () -> Unit = {
+            if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded AFR render")
+            checkCancelled()
+        }
+        checked()
+        val config = AfricanRenderConfig(
+            p.fundamentalHz, p.pitchBendSemi, p.pitchBendMs, p.pitchBendUp,
+            p.cutoffHz, p.resonanceQ, p.cavityHz, p.cavityMix,
+            outputGain = when (p.voiceType) {
+                AfricanPercVoice.MBIRA_TINE -> 32.0
+                AfricanPercVoice.LOG_DRUM, AfricanPercVoice.TAMA_TALKING -> 6.0
+                AfricanPercVoice.GANKOGUI_BELL, AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.KEBERO_RIM -> 8.0
+                else -> 1.0
+            },
+            modeCount = 12
+        )
 
         return when (p.voiceType) {
-            AfricanPercVoice.DUNUN_BASS -> MembraneDrumSynth.renderPad(
+            AfricanPercVoice.DUNUN_BASS -> MembraneDrumSynth.renderAfrican(
                 MembraneDrumPatch(
                     role = MembranePadRole.DEEP_TOM,
-                    fundamentalHz = p.fundamentalHz.coerceIn(32f, 920f),
+                    fundamentalHz = p.fundamentalHz,
                     strikeRadius = 0.24f,
-                    tensionBloom = (abs(p.pitchBendSemi) / 24f).coerceIn(0.18f, 0.72f),
+                    tensionBloom = 0f,
                     decayMs = p.decayMs.coerceIn(45f, 1800f),
                     shellResonance = p.cavityMix.coerceIn(0f, 1f),
                     wireBuzz = (p.buzzAmount * 0.25f).coerceIn(0f, 1f),
@@ -507,15 +522,16 @@ object AfricanPercSynth {
                     seed = p.seed
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.KEBERO_SKIN -> MembraneDrumSynth.renderPad(
+            AfricanPercVoice.KEBERO_SKIN -> MembraneDrumSynth.renderAfrican(
                 MembraneDrumPatch(
                     role = if (p.fundamentalHz >= 250f) MembranePadRole.HIGH_TABLA else MembranePadRole.MID_FRAME,
-                    fundamentalHz = p.fundamentalHz.coerceIn(32f, 920f),
+                    fundamentalHz = p.fundamentalHz,
                     strikeRadius = if (p.fundamentalHz >= 250f) 0.72f else 0.30f,
-                    tensionBloom = (abs(p.pitchBendSemi) / 22f).coerceIn(0.12f, 0.65f),
+                    tensionBloom = 0f,
                     decayMs = p.decayMs.coerceIn(45f, 1800f),
                     shellResonance = p.cavityMix.coerceIn(0f, 1f),
                     wireBuzz = (p.buzzAmount * 0.20f).coerceIn(0f, 1f),
@@ -529,10 +545,11 @@ object AfricanPercSynth {
                     seed = p.seed
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.LOG_DRUM -> ModalDrumSynth.render(
+            AfricanPercVoice.LOG_DRUM -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
                     voice = DrumVoice.TOM,
                     fundamentalHz = p.fundamentalHz,
@@ -542,7 +559,7 @@ object AfricanPercSynth {
                     resonanceQ = 28f,
                     damping = 0.42f,
                     malletHardness = 0.56f,
-                    pitchBendSemi = abs(p.pitchBendSemi).coerceIn(0f, 24f),
+                    pitchBendSemi = p.pitchBendSemi,
                     pitchBendMs = p.pitchBendMs,
                     pitchBendUp = p.pitchBendUp,
                     wireMix = (p.buzzAmount * 0.15f).coerceIn(0f, 1f),
@@ -556,10 +573,11 @@ object AfricanPercSynth {
                     strikePosition = 0.26f
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.TAMA_TALKING -> ModalDrumSynth.render(
+            AfricanPercVoice.TAMA_TALKING -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
                     voice = DrumVoice.TOM,
                     fundamentalHz = p.fundamentalHz,
@@ -569,9 +587,10 @@ object AfricanPercSynth {
                     resonanceQ = 32f,
                     damping = 0.36f,
                     malletHardness = 0.52f,
-                    pitchBendSemi = abs(p.pitchBendSemi).coerceIn(0f, 24f),
+                    pitchBendSemi = p.pitchBendSemi,
                     pitchBendMs = p.pitchBendMs,
                     pitchBendUp = p.pitchBendUp,
+                    wireMix = p.buzzAmount * 0.25f,
                     shellRoomMix = (p.cavityMix * 0.38f).coerceIn(0f, 0.5f),
                     toneHz = p.cutoffHz,
                     drive = p.drive,
@@ -582,10 +601,11 @@ object AfricanPercSynth {
                     strikePosition = 0.34f
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.KEBERO_RIM -> ModalDrumSynth.render(
+            AfricanPercVoice.KEBERO_RIM -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
                     voice = DrumVoice.RIMSHOT,
                     fundamentalHz = p.fundamentalHz,
@@ -596,7 +616,7 @@ object AfricanPercSynth {
                     damping = 0.54f,
                     malletHardness = 0.88f,
                     pitchBendSemi = 0f,
-                    wireMix = (p.rattleDensity * 0.12f).coerceIn(0f, 1f),
+                    wireMix = (p.buzzAmount * 0.25f + p.rattleDensity * 0.05f).coerceIn(0f, 1f),
                     shellRoomMix = 0.04f,
                     toneHz = p.cutoffHz,
                     drive = p.drive,
@@ -607,10 +627,11 @@ object AfricanPercSynth {
                     strikePosition = 0.22f
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.GANKOGUI_BELL -> ModalDrumSynth.render(
+            AfricanPercVoice.GANKOGUI_BELL -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
                     voice = DrumVoice.COWBELL,
                     fundamentalHz = p.fundamentalHz,
@@ -632,10 +653,11 @@ object AfricanPercSynth {
                     strikePosition = 0.30f
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.BALAFON_BAR -> ModalDrumSynth.render(
+            AfricanPercVoice.BALAFON_BAR -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
                     voice = DrumVoice.PERC,
                     fundamentalHz = p.fundamentalHz,
@@ -658,10 +680,11 @@ object AfricanPercSynth {
                     strikePosition = 0.28f
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.MBIRA_TINE -> ModalDrumSynth.render(
+            AfricanPercVoice.MBIRA_TINE -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
                     voice = DrumVoice.PERC,
                     fundamentalHz = p.fundamentalHz,
@@ -687,19 +710,20 @@ object AfricanPercSynth {
                     strikePosition = 0.25f
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.DJEMBE_OPEN -> HandPercSynth.render(
+            AfricanPercVoice.DJEMBE_OPEN -> HandPercSynth.renderAfrican(
                 HandPercPatch(
                     body = HandPercBody.CONGA,
                     articulation = HandPercArticulation.OPEN,
-                    carrierHz = p.fundamentalHz.coerceIn(45f, 3200f),
+                    carrierHz = p.fundamentalHz,
                     decayMs = p.decayMs.coerceIn(35f, 1400f),
                     cavityHz = p.cavityHz.coerceIn(45f, 950f),
                     cavityMix = p.cavityMix,
                     squeezeSemi = p.pitchBendSemi.coerceIn(-14f, 18f),
-                    slapSnap = 0.28f,
+                    slapSnap = 0.28f * (0.55f + p.buzzAmount * 0.45f),
                     beadDensity = p.rattleDensity.coerceIn(0.05f, 1f),
                     toneHz = p.cutoffHz.coerceIn(650f, 18500f),
                     resonanceQ = p.resonanceQ.coerceIn(0.6f, 5.5f),
@@ -710,19 +734,20 @@ object AfricanPercSynth {
                     seed = p.seed
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.DJEMBE_SLAP -> HandPercSynth.render(
+            AfricanPercVoice.DJEMBE_SLAP -> HandPercSynth.renderAfrican(
                 HandPercPatch(
-                    body = if (p.fundamentalHz >= 320f) HandPercBody.TIMBALE else HandPercBody.CONGA,
+                    body = HandPercBody.CONGA,
                     articulation = if (p.rattleDensity > 0.6f) HandPercArticulation.HEEL_TOE else HandPercArticulation.SLAP,
-                    carrierHz = p.fundamentalHz.coerceIn(45f, 3200f),
+                    carrierHz = p.fundamentalHz,
                     decayMs = p.decayMs.coerceIn(35f, 1400f),
                     cavityHz = p.cavityHz.coerceIn(45f, 950f),
                     cavityMix = p.cavityMix,
                     squeezeSemi = p.pitchBendSemi.coerceIn(-14f, 18f),
-                    slapSnap = 0.84f,
+                    slapSnap = 0.84f * (0.55f + p.buzzAmount * 0.45f),
                     beadDensity = p.rattleDensity.coerceIn(0.05f, 1f),
                     toneHz = p.cutoffHz.coerceIn(650f, 18500f),
                     resonanceQ = p.resonanceQ.coerceIn(0.6f, 5.5f),
@@ -733,19 +758,20 @@ object AfricanPercSynth {
                     seed = p.seed
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.DJEMBE_MUTE -> HandPercSynth.render(
+            AfricanPercVoice.DJEMBE_MUTE -> HandPercSynth.renderAfrican(
                 HandPercPatch(
                     body = HandPercBody.CONGA,
                     articulation = HandPercArticulation.MUFFLED,
-                    carrierHz = p.fundamentalHz.coerceIn(45f, 3200f),
+                    carrierHz = p.fundamentalHz,
                     decayMs = p.decayMs.coerceIn(35f, 180f),
                     cavityHz = p.cavityHz.coerceIn(45f, 950f),
                     cavityMix = p.cavityMix * 0.5f,
                     squeezeSemi = p.pitchBendSemi.coerceIn(-14f, 18f),
-                    slapSnap = 0.22f,
+                    slapSnap = 0.22f * (0.55f + p.buzzAmount * 0.45f),
                     beadDensity = p.rattleDensity.coerceIn(0.05f, 1f),
                     toneHz = p.cutoffHz.coerceIn(650f, 18500f),
                     resonanceQ = p.resonanceQ.coerceIn(0.6f, 5.5f),
@@ -756,19 +782,20 @@ object AfricanPercSynth {
                     seed = p.seed
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
 
-            AfricanPercVoice.SHEKERE_RATTLE -> HandPercSynth.render(
+            AfricanPercVoice.SHEKERE_RATTLE -> HandPercSynth.renderAfrican(
                 HandPercPatch(
                     body = HandPercBody.SHAKER_GUIRO,
-                    articulation = if (p.rattleDensity > 0.7f) HandPercArticulation.HEEL_TOE else HandPercArticulation.SCRAPE,
-                    carrierHz = p.fundamentalHz.coerceIn(45f, 3200f),
+                    articulation = HandPercArticulation.OPEN,
+                    carrierHz = p.fundamentalHz,
                     decayMs = p.decayMs.coerceIn(35f, 1400f),
                     cavityHz = p.cavityHz.coerceIn(45f, 950f),
                     cavityMix = p.cavityMix,
                     squeezeSemi = 0f,
-                    slapSnap = 0.35f,
+                    slapSnap = 0.35f * (0.55f + p.buzzAmount * 0.45f),
                     beadDensity = p.rattleDensity.coerceIn(0.05f, 1f),
                     toneHz = p.cutoffHz.coerceIn(650f, 18500f),
                     resonanceQ = p.resonanceQ.coerceIn(0.6f, 5.5f),
@@ -779,7 +806,8 @@ object AfricanPercSynth {
                     seed = p.seed
                 ),
                 velocity = velocity,
-                checkCancelled = checkCancelled
+                checkCancelled = checked,
+                config = config
             )
         }
     }

@@ -293,8 +293,15 @@ object MembraneDrumSynth {
         }
     }
 
-    fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
-        val p = patch.validated()
+    fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =
+        renderConfigured(patch, velocity, checkCancelled, null)
+
+    internal fun renderAfrican(patch: MembraneDrumPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig): ShortArray =
+        renderConfigured(patch, velocity, checkCancelled, config)
+
+    private fun renderConfigured(patch: MembraneDrumPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig?): ShortArray {
+        val p = patch.validated().let { if (config != null) it.copy(fundamentalHz = config.fundamentalHz) else it }
+        val africanPitch = config?.let { AfricanPitchEnvelope(it, SR * 2) }
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = (0.65 + 0.35 * velNorm).toFloat()
         val oversample = 2
@@ -319,7 +326,8 @@ object MembraneDrumSynth {
         }
 
         val svf = ResonantSvf((p.cutoffHz * velBright).coerceIn(200f, 16000f).toDouble(), p.resonanceQ.toDouble(), renderRate)
-        val shellSvf = ResonantSvf((p.fundamentalHz * 1.48).coerceIn(60.0, 1800.0), 2.8, renderRate)
+        val shellHz = config?.cavityHz?.toDouble() ?: (p.fundamentalHz * 1.48).coerceIn(60.0, 1800.0)
+        val shellSvf = ResonantSvf(shellHz, 2.8, renderRate)
         val wireHp = ResonantSvf(2400.0, 1.4, renderRate)
         val postChain = PostChainProcessor(
             drive = p.drive.toDouble(),
@@ -369,7 +377,7 @@ object MembraneDrumSynth {
             val atk = if (n < attackSamples) 0.5 * (1.0 - cos(PI * n / attackSamples)) else 1.0
 
             // Tension pitch bloom: rises slightly on impact or drops smoothly like a taiko/tabla
-            val pitchMult = 1.0 + p.tensionBloom * 0.42 * bloomEnv
+            val pitchMult = africanPitch?.nextRatio() ?: (1.0 + p.tensionBloom * 0.42 * bloomEnv)
             bloomEnv *= bloomStep
 
             // Smooth flam/drag re-excitation envelopes for MALLET_ROLL (no step discontinuities)

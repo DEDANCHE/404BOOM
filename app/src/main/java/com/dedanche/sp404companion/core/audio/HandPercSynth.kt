@@ -105,8 +105,15 @@ object HandPercSynth {
     private val BELL_RATIOS = doubleArrayOf(1.0, 1.4815, 2.09, 2.86, 3.64, 4.42)
     private val CAJON_RATIOS = doubleArrayOf(1.0, 1.42, 2.08, 2.62, 3.18, 4.05)
 
-    fun render(patch: HandPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
-        val p = patch.validated()
+    fun render(patch: HandPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =
+        renderConfigured(patch, velocity, checkCancelled, null)
+
+    internal fun renderAfrican(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig): ShortArray =
+        renderConfigured(patch, velocity, checkCancelled, config)
+
+    private fun renderConfigured(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig?): ShortArray {
+        val p = patch.validated().let { if (config != null) it.copy(carrierHz = config.fundamentalHz, toneHz = config.cutoffHz, resonanceQ = config.resonanceQ) else it }
+        val africanPitch = config?.let { AfricanPitchEnvelope(it, SAMPLE_RATE * 2) }
         val rng = FastAudioRng(p.seed.toLong() xor 0x6A09E667F3BCC909uL.toLong())
         val velScale = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
 
@@ -238,7 +245,7 @@ object HandPercSynth {
                     }
                     else -> p.squeezeSemi * squeezeEnv
                 }
-                val pitchMult = 2.0.pow(pitchSemi / 12.0)
+                val pitchMult = africanPitch?.nextRatio() ?: 2.0.pow(pitchSemi / 12.0)
 
                 var membraneSum = 0.0
                 for (m in 0 until modeCount) {
@@ -334,7 +341,7 @@ object HandPercSynth {
                     frictionFormant.processBandPass(cuicaFormant + hpNoise * modeEnv[0] * 0.035)
                 } else 0.0
                 val bodyDry = when (p.body) {
-                    HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12
+                    HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12 + if (config != null) cavSig * 0.75 else 0.0
                     HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.68 + fmBell + slapTransient * 0.42
                     HandPercBody.CUICA -> cuicaFormant * 0.7 + friction * 0.3 + cavSig * 0.55 + slapTransient * 0.25
                     HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.68 + cavSig * 0.35 + jingles + slapTransient * 0.4
