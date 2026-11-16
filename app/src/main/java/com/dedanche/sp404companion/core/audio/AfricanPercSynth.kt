@@ -38,7 +38,9 @@ enum class AfricanPercVoice(val shortLabel: String) {
     BALAFON_BAR("BLF"),
     MBIRA_TINE("MBR"),
     KEBERO_RIM("RIM"),
-    KEBERO_SKIN("KEB")
+    KEBERO_SKIN("KEB"),
+    DJEMBE_BASS("DBS"),
+    DJEMBE_FLAM("DFL")
 }
 
 data class AfricanPercPatch(
@@ -280,7 +282,7 @@ object AfricanPercSynth {
                 seed = nextSeed()
             )),
             Triple(if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", ChokeGroups.HATS, AfricanPercPatch(
-                voiceType = AfricanPercVoice.DJEMBE_OPEN,
+                voiceType = AfricanPercVoice.DJEMBE_BASS,
                 fundamentalHz = vary((bassHz * (1.28f + random.nextFloat() * 0.22f)).coerceIn(68f, 125f), 0.06f),
                 decayMs = vary(310f, 0.14f),
                 pitchBendSemi = vary(9f, 0.15f),
@@ -324,7 +326,7 @@ object AfricanPercSynth {
                 seed = nextSeed()
             )),
             Triple(if (isSabar) "Sabar Flam" else "Djembe Flam", ChokeGroups.HATS, AfricanPercPatch(
-                voiceType = AfricanPercVoice.DJEMBE_SLAP,
+                voiceType = AfricanPercVoice.DJEMBE_FLAM,
                 fundamentalHz = vary(Sub808Synth.midiToHz(upperFifthMidi - 2).toFloat().coerceIn(230f, 430f), 0.06f),
                 decayMs = vary(185f, 0.14f),
                 pitchBendSemi = vary(6.5f, 0.16f),
@@ -499,7 +501,16 @@ object AfricanPercSynth {
                 AfricanPercVoice.GANKOGUI_BELL, AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.KEBERO_RIM -> 8.0
                 else -> 1.0
             },
-            modeCount = 12
+            modeCount = 12,
+            decayMs = p.decayMs,
+            djembeStroke = when (p.voiceType) {
+                AfricanPercVoice.DJEMBE_BASS -> DjembeStroke.BASS
+                AfricanPercVoice.DJEMBE_OPEN -> DjembeStroke.TONE
+                AfricanPercVoice.DJEMBE_SLAP -> DjembeStroke.SLAP
+                AfricanPercVoice.DJEMBE_MUTE -> DjembeStroke.MUTE
+                AfricanPercVoice.DJEMBE_FLAM -> DjembeStroke.FLAM
+                else -> null
+            }
         )
 
         return when (p.voiceType) {
@@ -714,7 +725,7 @@ object AfricanPercSynth {
                 config = config
             )
 
-            AfricanPercVoice.DJEMBE_OPEN -> HandPercSynth.renderAfrican(
+            AfricanPercVoice.DJEMBE_OPEN, AfricanPercVoice.DJEMBE_BASS -> HandPercSynth.renderAfrican(
                 HandPercPatch(
                     body = HandPercBody.CONGA,
                     articulation = HandPercArticulation.OPEN,
@@ -738,10 +749,10 @@ object AfricanPercSynth {
                 config = config
             )
 
-            AfricanPercVoice.DJEMBE_SLAP -> HandPercSynth.renderAfrican(
+            AfricanPercVoice.DJEMBE_SLAP, AfricanPercVoice.DJEMBE_FLAM -> HandPercSynth.renderAfrican(
                 HandPercPatch(
                     body = HandPercBody.CONGA,
-                    articulation = if (p.rattleDensity > 0.6f) HandPercArticulation.HEEL_TOE else HandPercArticulation.SLAP,
+                    articulation = HandPercArticulation.SLAP,
                     carrierHz = p.fundamentalHz,
                     decayMs = p.decayMs.coerceIn(35f, 1400f),
                     cavityHz = p.cavityHz.coerceIn(45f, 950f),
@@ -767,7 +778,7 @@ object AfricanPercSynth {
                     body = HandPercBody.CONGA,
                     articulation = HandPercArticulation.MUFFLED,
                     carrierHz = p.fundamentalHz,
-                    decayMs = p.decayMs.coerceIn(35f, 180f),
+                    decayMs = p.decayMs.coerceIn(35f, 1400f),
                     cavityHz = p.cavityHz.coerceIn(45f, 950f),
                     cavityMix = p.cavityMix * 0.5f,
                     squeezeSemi = p.pitchBendSemi.coerceIn(-14f, 18f),

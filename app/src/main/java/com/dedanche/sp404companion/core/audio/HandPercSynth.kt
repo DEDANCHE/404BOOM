@@ -112,10 +112,12 @@ object HandPercSynth {
         renderConfigured(patch, velocity, checkCancelled, config)
 
     private fun renderConfigured(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig?): ShortArray {
-        val p = patch.validated().let { if (config != null) it.copy(carrierHz = config.fundamentalHz, toneHz = config.cutoffHz, resonanceQ = config.resonanceQ) else it }
+        val p = patch.validated().let { if (config != null) it.copy(carrierHz = config.fundamentalHz, toneHz = config.cutoffHz, resonanceQ = config.resonanceQ, decayMs = config.decayMs ?: it.decayMs) else it }
         val africanPitch = config?.let { AfricanPitchEnvelope(it, SAMPLE_RATE * 2) }
         val rng = FastAudioRng(p.seed.toLong() xor 0x6A09E667F3BCC909uL.toLong())
         val velScale = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
+        val djembe = config?.djembeStroke
+        val djembeSlap = djembe == DjembeStroke.SLAP || djembe == DjembeStroke.FLAM
 
         val oversample = 2
         val renderRate = SAMPLE_RATE * oversample
@@ -146,6 +148,21 @@ object HandPercSynth {
         val modePhase = DoubleArray(modeCount) { if (it == 0) 0.0 else rng.nextUnitDouble() }
         val modeAmp = DoubleArray(modeCount)
         val modeDecayStep = DoubleArray(modeCount)
+        // Stroke location changes modal excitation and damping, rather than just transposing a conga.
+        val djembeWeights = when (djembe) {
+            DjembeStroke.BASS -> doubleArrayOf(1.1, .16, .08, .05, .03, .02)
+            DjembeStroke.TONE -> doubleArrayOf(.85, .70, .45, .23, .14, .08)
+            DjembeStroke.SLAP, DjembeStroke.FLAM -> doubleArrayOf(.16, .80, 1.0, .72, .48, .32)
+            DjembeStroke.MUTE -> doubleArrayOf(.8, .32, .14, .06, .03, .015)
+            null -> null
+        }
+        val djembeDamping = when (djembe) {
+            DjembeStroke.BASS -> doubleArrayOf(1.0, 2.3, 3.3, 4.3, 5.5, 6.5)
+            DjembeStroke.TONE -> doubleArrayOf(1.0, 1.1, 1.45, 2.0, 2.7, 3.4)
+            DjembeStroke.SLAP, DjembeStroke.FLAM -> doubleArrayOf(2.8, 2.1, 1.8, 2.3, 2.8, 3.5)
+            DjembeStroke.MUTE -> doubleArrayOf(1.8, 2.6, 3.5, 4.5, 5.5, 6.5)
+            null -> null
+        }
         for (m in 0 until modeCount) {
             val slapBoost = if (p.articulation == HandPercArticulation.SLAP && m >= 1) 1.65 else 1.0
             val muffleAtten = if (p.articulation == HandPercArticulation.MUFFLED && m >= 1) 0.35 else 1.0
@@ -157,14 +174,15 @@ object HandPercSynth {
                 else -> (1.0 / (1.0 + m * 0.72)) * slapBoost * muffleAtten
             }
             val strikeWeight = if (m == 0) 1.0 else 0.6 + 0.4 * abs(sin(PI * contact * (m + 1)))
-            modeAmp[m] = baseW * strikeWeight
+            val velocityTilt = if (djembe != null) (0.5 + 0.5 * velScale).pow(m * 0.3) else 1.0
+            modeAmp[m] = (djembeWeights?.get(m) ?: baseW) * strikeWeight * velocityTilt
             val modeDampSlope = when (p.body) {
                 HandPercBody.CLAVE_WOOD -> 1.15
                 HandPercBody.CAMPANA_AGOGO -> 0.48
                 HandPercBody.SURDO_TAMBORA -> 0.88
                 else -> 0.65
             }
-            val modeTau = (decaySec / (1.0 + m * modeDampSlope)).coerceAtLeast(0.004)
+            val modeTau = (decaySec / (djembeDamping?.get(m) ?: (1.0 + m * modeDampSlope))).coerceAtLeast(0.004)
             modeDecayStep[m] = exp(-1.0 / (modeTau * renderRate))
         }
         val modeEnv = DoubleArray(modeCount) { 1.0 }
@@ -175,7 +193,8 @@ object HandPercSynth {
             HandPercBody.CUICA -> 4.2
             else -> 2.4
         }
-        val cavityFilter = ResonantSvf(cavHz.coerceIn(45.0, 1200.0), cavityQ, renderRate)
+        val cavityFilter = ResonantSvf(cavHz.coerceIn(45.0, 1200.0), if (djembe != null) 3.2 else cavityQ, renderRate)
+        val djembeShell = if (djembe != null) ResonantSvf((baseHz * 3.8).coerceIn(600.0, 5000.0), 2.8, renderRate) else null
         val toneSvf = ResonantSvf(p.toneHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
         val shakerBandSvf = ResonantSvf((baseHz * 2.2).coerceIn(1400.0, 11500.0), 1.85, renderRate)
         val cajonSnareHpf = ResonantSvf(2800.0, 1.3, renderRate)
@@ -192,7 +211,7 @@ object HandPercSynth {
         }.coerceAtLeast(0.008)
         val squeezeStep = exp(-1.0 / (squeezeTau * renderRate))
         var squeezeEnv = 1.0
-        val slapStep = exp(-1.0 / (0.011 * renderRate))
+        val slapStep = exp(-1.0 / ((if (djembeSlap) 0.0055 else if (djembe != null) 0.0075 else 0.011) * renderRate))
         var slapEnv = 1.0
         val heelStep = exp(-1.0 / (0.022 * renderRate))
         var heelEnv = if (p.articulation == HandPercArticulation.HEEL_TOE) 1.0 else 0.0
@@ -202,6 +221,18 @@ object HandPercSynth {
         var toeEnv = 0.0
         var timbalePingPhase = 0.0
         var fmModPhase = 0.0
+        val flamDelay = ((0.017 + 0.015 * p.beadDensity) * renderRate).roundToInt()
+        val flamRamp = (0.0008 * renderRate).roundToInt().coerceAtLeast(16)
+        val pressureSamples = ((if (djembe == DjembeStroke.BASS) 0.006 else 0.0028) * renderRate).roundToInt()
+        val pressurePulse = if (djembe != null) DoubleArray(pressureSamples) {
+            0.5 * (1.0 - cos(2.0 * PI * it / pressureSamples))
+        } else null
+        val pressureStrength = when (djembe) {
+            DjembeStroke.BASS -> 1.5
+            DjembeStroke.TONE -> .3
+            DjembeStroke.MUTE -> .2
+            else -> .12
+        }
 
         val roomTapA = (0.011 * renderRate).roundToInt()
         val roomTapB = (0.019 * renderRate).roundToInt()
@@ -232,6 +263,7 @@ object HandPercSynth {
         )
 
         val gainScale = p.level * velScale * 0.92
+        val pruneDjembeModes = djembe != null && config?.pruneSilentModes == true
 
         for (outIdx in 0 until totalOut) {
             if ((outIdx and 255) == 0) checkCancelled()
@@ -249,6 +281,8 @@ object HandPercSynth {
 
                 var membraneSum = 0.0
                 for (m in 0 until modeCount) {
+                    // Once the final strike has passed, sub-quantization modes need no oscillator work.
+                    if (pruneDjembeModes && sampleIdx > flamDelay + flamRamp && modeEnv[m] < 1e-8) continue
                     val rawFreq = baseHz * ratios[m] * pitchMult
                     val nyqAtten = if (rawFreq > 19500.0) {
                         ((22000.0 - rawFreq) / 2500.0).coerceIn(0.0, 1.0)
@@ -276,7 +310,18 @@ object HandPercSynth {
                     tanh(membraneSum * (1.8 + p.slapSnap * 1.6)) * 0.55
                 } else 0.0
 
-                val cavSig = cavityFilter.processBandPass(membraneSum) * p.cavityMix * 1.45
+                val pressure = pressurePulse?.let {
+                    val first = it.getOrElse(sampleIdx) { 0.0 }
+                    val second = if (djembe == DjembeStroke.FLAM) it.getOrElse(sampleIdx - flamDelay) { 0.0 } * .65 else 0.0
+                    (first + second) * pressureStrength
+                } ?: 0.0
+                val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum
+                val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
+                // Re-excite a second hand strike without resetting oscillator phase or noise state.
+                if (djembe == DjembeStroke.FLAM && sampleIdx in flamDelay until (flamDelay + flamRamp)) {
+                    for (m in modeEnv.indices) modeEnv[m] = (modeEnv[m] + .65 / ((1.0 + m * .2) * flamRamp)).coerceAtMost(1.0)
+                    slapEnv = (slapEnv + .65 / flamRamp).coerceAtMost(1.0)
+                }
 
                 if (p.articulation == HandPercArticulation.HEEL_TOE && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
                     val inc = 1.0 / toeRampSamples
@@ -340,7 +385,13 @@ object HandPercSynth {
                     if ((sampleIdx and 15) == 0) frictionFormant.setCutoff((baseHz * (3.2 + 2.1 * squeezeEnv)).coerceIn(600.0, 3000.0))
                     frictionFormant.processBandPass(cuicaFormant + hpNoise * modeEnv[0] * 0.035)
                 } else 0.0
-                val bodyDry = when (p.body) {
+                val shellContact = djembeShell?.processBandPass(hpNoise * slapEnv) ?: 0.0
+                val bodyDry = if (djembe != null) {
+                    membraneSum * .76 +
+                        cavSig * (if (djembe == DjembeStroke.BASS) 1.15 else .60) +
+                        slapTransient * (if (djembeSlap) .85 else .45) +
+                        shellContact * (if (djembeSlap) .12 else .035)
+                } else when (p.body) {
                     HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12 + if (config != null) cavSig * 0.75 else 0.0
                     HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.68 + fmBell + slapTransient * 0.42
                     HandPercBody.CUICA -> cuicaFormant * 0.7 + friction * 0.3 + cavSig * 0.55 + slapTransient * 0.25
