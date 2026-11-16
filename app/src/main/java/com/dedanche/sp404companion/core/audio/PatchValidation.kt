@@ -15,7 +15,7 @@ fun DrumPatch.validated(): DrumPatch {
         noiseDecayMs, velocityTone, velocityAttack, bellRatio, bellDamping, resonance,
         transientPunch, snareSnappy, analogDrift, sustainPunch, clapSpreadMs, clickLevel,
         filterEnvSemi, filterDecayMs, noiseColorQ, bridgeMix)
-    return copy(pitchHz = pitchHz.coerceIn(voice.pitchRange), decayMs = decayMs.coerceIn(20f, 600f),
+    return copy(pitchHz = pitchHz.coerceIn(voice.pitchRange), decayMs = decayMs.coerceIn(if (voice == DrumVoice.CLOSED_HAT) 8f else 20f, 600f),
         sweep = sweep.coerceIn(0f, 1f), noise = noise.coerceIn(0f, 1f), toneHz = toneHz.coerceIn(800f, 18000f),
         drive = drive.coerceIn(0f, 1f), attackMs = attackMs.coerceIn(.1f, 30f), level = level.coerceIn(0f, 1f),
         pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f), noiseDecayMs = noiseDecayMs.coerceIn(0f, 600f),

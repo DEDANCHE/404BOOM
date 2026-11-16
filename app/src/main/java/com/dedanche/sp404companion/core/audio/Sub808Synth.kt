@@ -10,7 +10,7 @@ data class Sub808Patch(
     val decayMs: Float = 900f, // 50ms to 3000ms
     val sustainLevel: Float = 0.65f, // 0.0 to 1.0
     val releaseMs: Float = 150f, // 10ms to 1000ms
-    val punchSemi: Float = 12f, // 0 to 24 semitones initial pitch drop
+    val punchSemi: Float = 12f, // -24 to +24 semitones initial scoop/drop
     val punchDecayMs: Float = 25f, // 2ms to 150ms
     val drive: Float = 0.2f, // 0.0 to 1.0 (tube / soft saturation)
     val toneHz: Float = 2800f, // 150Hz to 12000Hz (Low-pass cutoff)
@@ -30,12 +30,12 @@ data class Sub808Patch(
     val thirdHarmonic: Float = 0f, // 0.0 to 1.0 (3rd harmonic / 5th blend)
     val glideCurve: GlideCurve = GlideCurve.EXPONENTIAL,
     val sustainPunch: Float = 0f, // -1.0 to +1.0 body sustain shaping
-    val glideFromNote: Int? = null, // null follows the previous audition; fixed notes survive sample/patch transfers
+    val glideFromNote: Int? = null, // null has no fixed origin; callers may supply an audition origin
     val phaseStartDeg: Float = 0f, // 0 to 360 degrees initial phase (90° = instant peak displacement)
     val lfoRate: Float = 0f, // 0 to 10 Hz pitch modulation
     val lfoDepth: Float = 0f, // 0.0 to 1.0 modulation depth
     val noiseGrit: Float = 0f, // 0.0 to 1.0 analog noise & tape texture
-    val detuneCents: Float = 0f, // 0 to 35 cents Reese unison oscillator detune
+    val detuneCents: Float = 0f, // 0 to 40 cents Reese unison oscillator detune
     val filterEnvSemi: Float = 0f, // -24 to +36 semitones transient filter sweep
     val subHarmonicShape: Float = 0f, // 0 to 1 warm saturated sub-octave presence for small speakers
     val filterDecayMs: Float = 65f, // 4 to 600ms independent filter envelope decay
@@ -54,10 +54,21 @@ object Sub808Synth {
 
     /** Keep 16 distinct in-scale pads in range, transposing the root only by whole octaves. */
     fun padNotes(rootNote: Int, scale: MusicalScale): List<Int> {
-        var root = rootNote.coerceIn(MIN_NOTE, MAX_NOTE)
-        val lastOffset = (15 / scale.intervals.size) * 12 + scale.intervals[15 % scale.intervals.size]
-        while (root + lastOffset > MAX_NOTE) root -= 12
-        return scale.generateNotes(root, 16)
+        return scale.generateNotes(fitRoot(rootNote, scaleSpan(scale)), 16)
+    }
+
+    internal fun scaleSpan(scale: MusicalScale): Int =
+        (15 / scale.intervals.size) * 12 + scale.intervals[15 % scale.intervals.size]
+
+    /** Fit the complete layout by whole octaves, preserving the requested key. */
+    internal fun fitRoot(rootNote: Int, maximumOffset: Int): Int {
+        val pitchClass = Math.floorMod(rootNote, 12)
+        val maximumRoot = MAX_NOTE - maximumOffset
+        return when {
+            rootNote < MIN_NOTE -> MIN_NOTE + pitchClass
+            rootNote > maximumRoot -> maximumRoot - Math.floorMod(maximumRoot - pitchClass, 12)
+            else -> rootNote
+        }
     }
 
     private const val TWO_PI = 2 * PI
@@ -100,7 +111,7 @@ object Sub808Synth {
         random: Random = Random.Default
     ): Sub808Patch {
         val targetGenre = resolveGenre(genre, random)
-        val note = rootNote.coerceIn(MIN_NOTE, MAX_NOTE)
+        val note = fitRoot(rootNote, 0)
 
         val rawPatch = when (targetGenre) {
             Sub808Genre.TRAP_DRILL -> {
@@ -150,7 +161,6 @@ object Sub808Synth {
                     subOsc = random.nextDouble(0.35, 0.70).toFloat(), // Heavy foundational sub
                     secondHarmonic = random.nextDouble(0.08, 0.22).toFloat(),
                     thirdHarmonic = 0f,
-                    vintageMode = VintageMode.VINTAGE_12BIT,
                     subHarmonicShape = random.nextDouble(0.35, 0.75).toFloat(),
                     clickType = Sub808Click.WOOD_THUD,
                     clickLevel = random.nextDouble(0.12, 0.28).toFloat(),
@@ -176,7 +186,6 @@ object Sub808Synth {
                     subOsc = random.nextDouble(0.25, 0.55).toFloat(),
                     secondHarmonic = random.nextDouble(0.06, 0.18).toFloat(),
                     thirdHarmonic = 0f,
-                    vintageMode = VintageMode.VINTAGE_12BIT,
                     noiseGrit = random.nextDouble(0.14, 0.28).toFloat(), // Warm analog tape texture without hiss
                     clickType = Sub808Click.NONE,
                     clickLevel = 0f,
@@ -326,7 +335,6 @@ object Sub808Synth {
                     secondHarmonic = random.nextDouble(0.35, 0.58).toFloat(),
                     thirdHarmonic = random.nextDouble(0.30, 0.50).toFloat(),
                     subOsc = random.nextDouble(0.15, 0.35).toFloat(),
-                    vintageMode = VintageMode.VINTAGE_12BIT, // Crunchy 12-bit dirt without HF 8-bit static fizz
                     noiseGrit = random.nextDouble(0.15, 0.32).toFloat(),
                     clickType = Sub808Click.ANALOG_TICK,
                     clickLevel = random.nextDouble(0.18, 0.36).toFloat(),
@@ -517,7 +525,6 @@ object Sub808Synth {
                     subOsc = random.nextDouble(0.45, 0.78).toFloat(), // Massive sub-octave weight
                     secondHarmonic = random.nextDouble(0.04, 0.12).toFloat(),
                     thirdHarmonic = 0f,
-                    vintageMode = VintageMode.VINTAGE_12BIT,
                     clickType = Sub808Click.NONE,
                     phaseStartDeg = 0f,
                     sustainPunch = random.nextDouble(0.20, 0.45).toFloat(),
@@ -540,7 +547,6 @@ object Sub808Synth {
                     subOsc = random.nextDouble(0.38, 0.68).toFloat(),
                     secondHarmonic = random.nextDouble(0.14, 0.28).toFloat(),
                     thirdHarmonic = random.nextDouble(0.04, 0.12).toFloat(),
-                    vintageMode = VintageMode.VINTAGE_12BIT,
                     clickType = Sub808Click.ANALOG_TICK,
                     clickLevel = random.nextDouble(0.10, 0.22).toFloat(),
                     phaseStartDeg = 0f,
@@ -709,7 +715,8 @@ object Sub808Synth {
             )
             else -> rawPatch
         }
-        return enriched.copy(genre = targetGenre, ladderFilter = targetGenre == Sub808Genre.ACID_303).validated()
+        // Fresh patches use clean resolution; explicit saved vintage choices remain renderable.
+        return enriched.copy(genre = targetGenre, ladderFilter = targetGenre == Sub808Genre.ACID_303, vintageMode = VintageMode.CLEAN_16BIT).validated()
     }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
@@ -727,14 +734,16 @@ object Sub808Synth {
         fromNote: Int? = patch.glideFromNote,
         checkCancelled: () -> Unit = {}
     ): ShortArray {
+        val checked = bassCancellation(checkCancelled)
+        checked()
+        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) == 0f) return ShortArray(32)
         val note = overrideNote.coerceIn(MIN_NOTE, MAX_NOTE)
         val cents = patch.tuneCents.bounded(0f, -50f, 50f)
         val targetHz = noteToHz(note, cents).coerceIn(16.0, 2000.0)
         val fromHz = fromNote?.let { noteToHz(it.coerceIn(MIN_NOTE, MAX_NOTE), cents).coerceIn(16.0, 2000.0) } ?: targetHz
-        val logTargetHz = ln(targetHz)
-        val logFromHz = ln(fromHz)
+        val glideSemitones = 12.0 * ln(fromHz / targetHz) / ln(2.0)
         val glideSec = patch.glideMs.bounded(0f, 0f, 300f) / 1000.0
-        val isGliding = glideSec > 0.0 && fromNote != null && fromNote != note
+        val isGliding = glideSec > 0.0 && fromHz != targetHz
 
         val attackSec = (patch.attackMs.bounded(4f, 0.5f, 500f) / 1000.0).coerceAtLeast(0.0005)
         val decaySec = patch.decayMs.bounded(900f, 50f, 3000f) / 1000.0
@@ -748,10 +757,10 @@ object Sub808Synth {
         val cutoff = patch.toneHz.bounded(2800f, 150f, 12000f) * (1.0 - velSens * (1.0 - dynamic) * 0.5)
 
         // Taper sub-octave oscillator below 46 Hz so low notes (e.g., C1 = 32.7 Hz) avoid infrasonic (<20 Hz) excursion
-        val subInfrasonicGuard = ((targetHz - 28.0) / 18.0).coerceIn(0.0, 1.0)
+        val initialHz = (if (isGliding) fromHz else targetHz) * BassPitchRatio.at(punchSemi)
+        val subInfrasonicGuard = ((initialHz - 28.0) / 18.0).coerceIn(0.0, 1.0)
         val subOscLevel = patch.subOsc.bounded(0f, 0f, 1f).toDouble()
         var subGuard = subInfrasonicGuard
-        val subGuardAlpha = 1.0 - exp(-1.0 / (SAMPLE_RATE * .005))
         val subShape = patch.subHarmonicShape.bounded(0f, 0f, 1f).toDouble()
         val secondHarmLevel = patch.secondHarmonic.bounded(0.15f, 0f, 1f).toDouble()
         val thirdHarmLevel = patch.thirdHarmonic.bounded(0f, 0f, 1f).toDouble()
@@ -759,19 +768,30 @@ object Sub808Synth {
         val lfoRate = patch.lfoRate.bounded(0f, 0f, 10f).toDouble()
         val lfoDepth = patch.lfoDepth.bounded(0f, 0f, 1f).toDouble()
         val noiseGrit = patch.noiseGrit.bounded(0f, 0f, 1f).toDouble()
-        val random = FastAudioRng((note * 1000L + (patch.tuneCents * 10).toLong()) xor 0xBB67AE8584CAA73BUL.toLong())
+        val random = FastAudioRng((note * 1000L + (cents * 10).toLong()) xor 0xBB67AE8584CAA73BUL.toLong())
         val level = patch.level.bounded(0.85f, 0f, 1f) * (1.0 - velSens * (1.0 - dynamic) * 0.7)
-
-        val totalSec = attackSec + decaySec + releaseSec + 0.05
-        val length = (totalSec * SAMPLE_RATE).toInt().coerceIn(SAMPLE_RATE / 4, SAMPLE_RATE * 6)
-        val pcm = ShortArray(length)
 
         val oversample = if (drive > 0.35 && (patch.driveCharacter == DriveCharacter.WAVEFOLD || targetHz > 110.0)) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
         val texture = if (patch.genre == Sub808Genre.DONK_BOUNCE || patch.genre == Sub808Genre.AMAPIANO_LOG || patch.genre == Sub808Genre.TECHNO_RUMBLE) {
-            BassTexture(patch.genre, renderRate, patch.tempoBpm)
+            BassTexture(patch.genre, renderRate, patch.tempoBpm.bounded(128f, 60f, 200f))
         } else null
-        val ladder = if (patch.ladderFilter) LadderFilter(renderRate).apply { set(cutoff, patch.resonance.toDouble()) } else null
+        val resonance = patch.resonance.bounded(1f, .5f, 8f).toDouble()
+        val accent = patch.accent.bounded(0f, 0f, 1f).toDouble()
+        val transientPunch = patch.transientPunch.bounded(0f, -1f, 1f)
+        val sustainPunch = patch.sustainPunch.bounded(0f, -1f, 1f)
+        val programEnd = attackSec + decaySec + releaseSec
+        val tail = FxRenderTail(
+            SAMPLE_RATE, programEnd + .65 + (texture?.tailSeconds ?: 0.0), programEnd,
+            maxOf(.05, (texture?.maximumDelaySeconds ?: 0.0) + .015)
+        )
+        val length = tail.maxFrames
+        val pcm = ShortArray(length)
+        var renderedFrames = length
+        val subGuardAlpha = 1.0 - exp(-1.0 / (renderRate * .005))
+        val subShapeGain = 1.0 + subShape * 2.2
+        val subShapeNorm = 1.0 / tanh(subShapeGain)
+        val ladder = if (patch.ladderFilter) LadderFilter(renderRate).apply { set(cutoff, resonance) } else null
         val dt = 1.0 / renderRate
         val alpha = 1.0 - exp(-2 * PI * cutoff / renderRate)
 
@@ -784,7 +804,7 @@ object Sub808Synth {
             oversample = oversample,
             subProtect = patch.subProtect && drive > 0.0,
             subCutoffHz = (targetHz * 1.38).coerceIn(90.0, 420.0),
-            dcCutoffHz = 10.0,
+            dcCutoffHz = 4.0,
             applyVintageQuantize = true
         )
 
@@ -792,12 +812,11 @@ object Sub808Synth {
         val detuneRatio = if (detuneCents > 0.0) 2.0.pow(detuneCents / 1200.0) else 1.0
         val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -24f, 36f).toDouble()
         val filterDecaySec = patch.filterDecayMs.bounded(65f, 4f, 600f) / 1000.0
-        val filterLn2Scale = (filterEnvSemi / 12.0) * ln(2.0)
         val waveShape = patch.waveShapeMix.bounded(0f, 0f, 1f).toDouble()
         val organDrawbars = patch.organDrawbars
 
         // Cytomic Resonant SVF provides smooth, continuous response across all cutoff and resonance settings
-        val resonantSvf = ResonantSvf(cutoff, patch.resonance.bounded(1.0f, 0.5f, 8.0f).toDouble(), renderRate)
+        val resonantSvf = ResonantSvf(cutoff, resonance, renderRate)
         var lastSvfCutoff = cutoff
 
         // Coherent harmonic phase alignment
@@ -812,13 +831,15 @@ object Sub808Synth {
         var sixthHarmPhase = (startPhase * 6.0) % TWO_PI
         var clickPhase = 0.0
         var gritFilter = 0.0
-        val reeseHpf = ResonantSvf(100.0, .707, renderRate)
+        val reeseHpf = if (detuneCents > 0.0) ResonantSvf(100.0, .707, renderRate) else null
 
         // Precomputed incremental exponential multipliers
         val decayTau = (decaySec * 0.45).coerceAtLeast(1e-5)
         val releaseTau = (releaseSec / 3.5).coerceAtLeast(1e-5)
         val decayStep = exp(-dt / decayTau)
         val releaseStep = exp(-dt / releaseTau)
+        val releaseFloor = exp(-3.5)
+        val releaseSpan = 1.0 - releaseFloor
         var decayTailEnv = 1.0
         var releaseTailEnv = 1.0
         var decayEndLevel = 1.0
@@ -832,7 +853,6 @@ object Sub808Synth {
 
         val punchDecayStep = exp(-dt / punchDecaySec.coerceAtLeast(1e-5))
         var punchExpEnv = 1.0
-        val punchLn2Scale = (punchSemi / 12.0) * ln(2.0)
 
         val filterDecayStep = exp(-dt / filterDecaySec)
         var filterExpEnv = 1.0
@@ -845,14 +865,14 @@ object Sub808Synth {
 
         val unisonBlend = if (detuneCents > 0.0) 0.48 else 0.0
         val organExtra = if (organDrawbars) 1.06 else 0.0
-        val normFactor = 1.0 / (1.0 + unisonBlend * 0.65 + subOscLevel * 0.7 + secondHarmLevel * 0.7 + thirdHarmLevel * 0.7 + organExtra)
+        val fixedWeight = 1.0 + unisonBlend * 0.65 + secondHarmLevel * 0.7 + thirdHarmLevel * 0.7 + organExtra
+        var normFactor = 1.0 / (fixedWeight + subOscLevel * subGuard * .7)
         val hasLfo = lfoRate > 0.0 && lfoDepth > 0.0
         val hasClick = patch.clickType != Sub808Click.NONE && clickLevel > 0.0
-        val fadeOutSamples = SAMPLE_RATE * 0.045
 
         val totalOversampled = length * oversample
         for (i in 0 until totalOversampled) {
-            if (i % 1024 == 0) checkCancelled()
+            if (i % 1024 == 0) checked()
             val t = i * dt
 
             // Amplitude envelope: Raised-cosine S-curve attack -> Incremental exponential decay -> Continuous release
@@ -866,56 +886,49 @@ object Sub808Synth {
                     decayTailEnv *= decayStep
                     v
                 }
-                else -> {
+                t < programEnd -> {
                     if (!inRelease) {
                         inRelease = true
                         releaseTailEnv = 1.0
                     }
-                    val v = decayEndLevel * releaseTailEnv
+                    val v = decayEndLevel * ((releaseTailEnv - releaseFloor) / releaseSpan).coerceIn(0.0, 1.0)
                     releaseTailEnv *= releaseStep
                     v
                 }
+                else -> 0.0
             }
 
-            // Frequency calculation: Log-frequency pitch glide towards targetHz
-            val baseHz = if (isGliding) {
-                when (patch.glideCurve) {
+            // All curves finish at the exact target; interpolation removes per-tick exp().
+            val baseHz = if (isGliding && t < glideSec) {
+                val x = (t / glideSec).coerceIn(0.0, 1.0)
+                val remaining = when (patch.glideCurve) {
                     GlideCurve.EXPONENTIAL -> {
-                        if (t >= glideSec) {
-                            targetHz
-                        } else {
-                            val normGlide = ((glideExpEnv - glideExpFloor) / glideExpSpan).coerceIn(0.0, 1.0)
-                            val hz = exp(logTargetHz + (logFromHz - logTargetHz) * normGlide)
-                            glideExpEnv *= glideStep
-                            hz
-                        }
+                        val value = ((glideExpEnv - glideExpFloor) / glideExpSpan).coerceIn(0.0, 1.0)
+                        glideExpEnv *= glideStep
+                        value
                     }
-                    GlideCurve.LINEAR -> {
-                        val x = (t / glideSec).coerceIn(0.0, 1.0)
-                        exp(logFromHz + (logTargetHz - logFromHz) * x)
-                    }
-                    GlideCurve.S_CURVE -> {
-                        val x = (t / glideSec).coerceIn(0.0, 1.0)
-                        val s = 3.0 * x * x - 2.0 * x * x * x
-                        exp(logFromHz + (logTargetHz - logFromHz) * s)
-                    }
+                    GlideCurve.LINEAR -> 1.0 - x
+                    GlideCurve.S_CURVE -> 1.0 - x * x * (3.0 - 2.0 * x)
                 }
-            } else {
-                targetHz
-            }
+                targetHz * BassPitchRatio.at(glideSemitones * remaining)
+            } else targetHz
 
             // Pitch & dedicated filter transient envelopes
             val lfo = if (hasLfo && t > attackSec) {
                 sin(TWO_PI * lfoRate * (t - attackSec)) * lfoDepth * 0.04
             } else 0.0
-            val pitchMultiplier = if (punchSemi != 0.0) {
-                val pm = exp(punchLn2Scale * punchExpEnv)
+            val pitchMultiplier = if (punchSemi != 0.0 && punchExpEnv > 1e-8) {
+                val pm = BassPitchRatio.at(punchSemi * punchExpEnv)
                 punchExpEnv *= punchDecayStep
                 pm
             } else 1.0
 
             val currentHz = baseHz * pitchMultiplier * (1.0 + lfo)
-            subGuard += subGuardAlpha * (((currentHz - 28.0) / 18.0).coerceIn(0.0, 1.0) - subGuard)
+            if (subOscLevel > 0.0 && env > 0.0) {
+                val targetGuard = ((currentHz - 28.0) / 18.0).coerceIn(0.0, 1.0)
+                subGuard += subGuardAlpha * (targetGuard - subGuard)
+                if (targetGuard == 0.0 && subGuard < 1e-8) subGuard = 0.0
+            }
             val dPhase = TWO_PI * currentHz / renderRate
 
             phase = (phase + dPhase).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -923,22 +936,22 @@ object Sub808Synth {
                 unisonPlusPhase = (unisonPlusPhase + dPhase * detuneRatio).let { if (it >= TWO_PI) it % TWO_PI else it }
                 unisonMinusPhase = (unisonMinusPhase + dPhase / detuneRatio).let { if (it >= TWO_PI) it % TWO_PI else it }
             }
-            if (i % oversample == 0 && (hasLfo || filterEnvSemi != 0.0)) {
-                val envMult = if (filterEnvSemi != 0.0) exp(filterLn2Scale * filterExpEnv) else 1.0
-                val lfoFilterMult = if (hasLfo && t > attackSec) {
-                    1.0 + sin(TWO_PI * lfoRate * (t - attackSec)) * lfoDepth * 0.45
-                } else 1.0
+            if (i % (oversample * 8) == 0 && (hasLfo || filterEnvSemi != 0.0)) {
+                val envMult = if (filterEnvSemi != 0.0 && filterExpEnv > 0.0) BassPitchRatio.at(filterEnvSemi * filterExpEnv) else 1.0
+                val lfoFilterMult = 1.0 + lfo * 11.25
                 val targetCut = (cutoff * envMult * lfoFilterMult).coerceIn(100.0, 14000.0)
                 if (abs(targetCut - lastSvfCutoff) > 3.0) {
                     resonantSvf.setCutoff(targetCut)
-                    ladder?.set(targetCut, patch.resonance.toDouble())
+                    ladder?.set(targetCut, resonance)
                     lastSvfCutoff = targetCut
                 }
             }
-            if (filterEnvSemi != 0.0) filterExpEnv *= filterDecayStep
-            subPhase = (subPhase + dPhase * 0.5).let { if (it >= TWO_PI) it % TWO_PI else it }
-            secondHarmPhase = (secondHarmPhase + dPhase * 2.0).let { if (it >= TWO_PI) it % TWO_PI else it }
-            thirdHarmPhase = (thirdHarmPhase + dPhase * 3.0).let { if (it >= TWO_PI) it % TWO_PI else it }
+            if (filterEnvSemi != 0.0 && filterExpEnv > 0.0) {
+                filterExpEnv = if (filterExpEnv > 1e-8) filterExpEnv * filterDecayStep else 0.0
+            }
+            if (subOscLevel > 0.0) subPhase = (subPhase + dPhase * 0.5).let { if (it >= TWO_PI) it % TWO_PI else it }
+            if (secondHarmLevel > 0.0 || organDrawbars) secondHarmPhase = (secondHarmPhase + dPhase * 2.0).let { if (it >= TWO_PI) it % TWO_PI else it }
+            if (thirdHarmLevel > 0.0 || organDrawbars) thirdHarmPhase = (thirdHarmPhase + dPhase * 3.0).let { if (it >= TWO_PI) it % TWO_PI else it }
             if (organDrawbars) {
                 fourthHarmPhase = (fourthHarmPhase + dPhase * 4.0).let { if (it >= TWO_PI) it % TWO_PI else it }
                 sixthHarmPhase = (sixthHarmPhase + dPhase * 6.0).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -969,13 +982,13 @@ object Sub808Synth {
             } else 0.0
 
             // Fundamental waveform morph (Phase-aligned Sine <-> Triangle <-> PolyBLEP Saw)
-            val oscCore = if (waveShape > 0.0) {
-                val sineWave = sin(phase)
+            val oscCore = if (env <= 0.0) 0.0 else if (waveShape > 0.0) {
                 val pNorm = (phase / TWO_PI).let { if (it >= 1.0) it - floor(it) else it }
                 val inc = (currentHz / renderRate).coerceAtMost(0.45)
-                val triWave = SynthAudioCommon.bandLimitedTriangle(pNorm, inc)
+                val triWave = if (waveShape < 1.0) SynthAudioCommon.bandLimitedTriangle(pNorm, inc) else 0.0
                 if (waveShape <= 0.5) {
                     val m = waveShape * 2.0
+                    val sineWave = if (waveShape < .5) sin(phase) else 0.0
                     sineWave * (1.0 - m) + triWave * m
                 } else {
                     val m = (waveShape - 0.5) * 2.0
@@ -987,22 +1000,22 @@ object Sub808Synth {
                 sin(phase)
             }
             // Symmetric +-detune 3-oscillator Reese unison
-            val oscFundamental = if (unisonBlend > 0.0) {
-                oscCore + reeseHpf.processHighPass(0.5 * (sin(unisonPlusPhase) + sin(unisonMinusPhase)) * unisonBlend)
+            val oscFundamental = if (env > 0.0 && unisonBlend > 0.0) {
+                oscCore + requireNotNull(reeseHpf).processHighPass(0.5 * (sin(unisonPlusPhase) + sin(unisonMinusPhase)) * unisonBlend)
             } else {
                 oscCore
             }
-            val oscSub = if (subOscLevel > 0.0) {
+            val oscSub = if (env > 0.0 && subOscLevel > 0.0) {
                 val pureSub = sin(subPhase)
                 val shapedSub = if (subShape > 0.0) {
-                    val satSub = tanh(pureSub * (1.0 + subShape * 2.2)) / tanh(1.0 + subShape * 2.2)
+                    val satSub = tanh(pureSub * subShapeGain) * subShapeNorm
                     pureSub * (1.0 - subShape * 0.55) + satSub * (subShape * 0.55)
                 } else pureSub
                 shapedSub * subOscLevel * subGuard
             } else 0.0
-            val oscSecondHarm = if (secondHarmLevel > 0.0) SynthAudioCommon.fastSinNorm(secondHarmPhase / TWO_PI) * secondHarmLevel else 0.0
-            val oscThirdHarm = if (thirdHarmLevel > 0.0) SynthAudioCommon.fastSinNorm(thirdHarmPhase / TWO_PI) * thirdHarmLevel else 0.0
-            val oscOrgan = if (organDrawbars) {
+            val oscSecondHarm = if (env > 0.0 && secondHarmLevel > 0.0) SynthAudioCommon.fastSinNorm(secondHarmPhase / TWO_PI) * secondHarmLevel else 0.0
+            val oscThirdHarm = if (env > 0.0 && thirdHarmLevel > 0.0) SynthAudioCommon.fastSinNorm(thirdHarmPhase / TWO_PI) * thirdHarmLevel else 0.0
+            val oscOrgan = if (env > 0.0 && organDrawbars) {
                 val percEnv = 0.25 + 0.75 * organDrawEnv
                 organDrawEnv *= organDrawStep
                 (SynthAudioCommon.fastSinNorm(secondHarmPhase / TWO_PI) * 0.42 +
@@ -1010,39 +1023,37 @@ object Sub808Synth {
                     SynthAudioCommon.fastSinNorm(fourthHarmPhase / TWO_PI) * 0.22 +
                     SynthAudioCommon.fastSinNorm(sixthHarmPhase / TWO_PI) * 0.14) * percEnv
             } else 0.0
-            val gritWhite = if (noiseGrit > 0.0) random.nextSignedDouble() * noiseGrit * 0.22 else 0.0
+            val gritWhite = if (env > 0.0 && noiseGrit > 0.0) random.nextSignedDouble() * noiseGrit * 0.22 else 0.0
             if (noiseGrit > 0.0) {
                 gritFilter += alpha * (gritWhite - gritFilter)
             }
+            if (i % oversample == 0) normFactor = 1.0 / (fixedWeight + subOscLevel * subGuard * .7)
             val raw = (oscFundamental + oscSub + oscSecondHarm + oscThirdHarm + oscOrgan) * normFactor * env + click + gritFilter * env
 
-            // Dual-stage saturation: subtle pre-filter tube warmth + shared PostChainProcessor
-            val preWarm = if (!patch.subProtect && drive > 0.25) saturate(raw, (drive - 0.25) * 0.35, DriveCharacter.TUBE_ASYMMETRIC) else raw
-            val accented = preWarm * (1.0 + patch.accent.coerceIn(0f, 1f) * dynamic * .25)
+            // Percussive layers share the source envelope, drive, accent and tone.
+            val excitation = if (texture != null && !texture.isRumble) texture.process(raw, currentHz, env) else raw
+            val preWarm = if (!patch.subProtect && drive > 0.25) saturate(excitation, (drive - 0.25) * 0.35, DriveCharacter.TUBE_ASYMMETRIC) else excitation
+            val accented = preWarm * (1.0 + accent * dynamic * .25)
             val filterOutput = ladder?.process(accented) ?: resonantSvf.process(accented)
-            val textured = texture?.process(filterOutput, t, currentHz) ?: filterOutput
+            val textured = if (texture?.isRumble == true) texture.process(filterOutput, currentHz, env) else filterOutput
 
             val frame = i / oversample
-            val fadeFrac = ((length - 1 - frame) / fadeOutSamples).coerceIn(0.0, 1.0)
-            val fadeOut = 0.5 * (1.0 - cos(PI * fadeFrac))
-            val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, patch.sustainPunch)
+            val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
             if (postChain.step(i, textured, level * punch)) {
-                val limited = postChain.outputSample * fadeOut
-                pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                val limited = postChain.outputSample * tail.fade(frame)
+                val sample = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                pcm[frame] = sample
+                if (tail.shouldStop(frame, sample)) {
+                    renderedFrames = frame + 1
+                    break
+                }
             }
         }
 
-        // Apply short micro-fade (~0.67ms at 48kHz) to eliminate endpoint clicks without dulling sub-1ms attacks
-        val fadeFrames = minOf(32, pcm.size / 4)
-        for (f in 0 until fadeFrames) {
-            val ramp = 0.5 * (1.0 - cos(PI * f / fadeFrames))
-            pcm[f] = (pcm[f] * ramp).roundToInt().toShort()
-            val endIdx = pcm.size - 1 - f
-            pcm[endIdx] = (pcm[endIdx] * ramp).roundToInt().toShort()
-        }
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
-        return SynthAudioCommon.trimRenderedTail(pcm)
+        checked()
+        val result = tail.finish(pcm, renderedFrames)
+        checked()
+        return result
     }
 
     /**
@@ -1063,10 +1074,14 @@ object Sub808Synth {
         scale: MusicalScale = MusicalScale.NATURAL_MINOR,
         checkCancelled: () -> Unit = {}
     ): List<Pair<Int, ShortArray>> {
+        val checked = bassCancellation(checkCancelled)
+        checked()
         val notes = padNotes(rootNote, scale)
-        return notes.map { note ->
-            val pcm = render(patch, overrideNote = note, checkCancelled = checkCancelled)
-            note to pcm
+        val result = AudioRenderWorkers.mapIndexed(notes) { _, note ->
+            checked()
+            note to render(patch, overrideNote = note, checkCancelled = checked)
         }
+        checked()
+        return result
     }
 }

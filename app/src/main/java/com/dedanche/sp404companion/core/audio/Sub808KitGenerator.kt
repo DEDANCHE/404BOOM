@@ -7,9 +7,9 @@ object Sub808KitGenerator {
     /**
      * Generates a cohesive 16-pad 808 sub-bass kit quantized to [rootNote] and [scale]:
      * - Pads 01..08: Lower-octave scale degrees (Root, Punchy Alt Root, 2nd..7th)
-     * - Pads 09..12: Upper-octave scale tones (Octave Root, 3rd, 5th, 7th)
+     * - Pads 09..12: Upper-octave scale tones (Octave Root, Color, 5th, Double Octave)
      * - Pads 13..16: Expressive in-key pitch slides & octave drops (5th->Root, Oct->Root, Root->Oct, Oct5th->5th)
-     * All 16 pads use a shared core patch with organic analog drift and Mute Group 1 mono choke.
+     * All 16 pads use a shared core patch with organic analog drift and the bass mute group for mono choke.
      */
     val ALL_PADS: Set<Int> = (0..15).toSet()
 
@@ -21,14 +21,17 @@ object Sub808KitGenerator {
         activePadIndices: Set<Int> = ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = bassCancellation(checkCancelled)
+        checked()
         val targetGenre = Sub808Synth.resolveGenre(genre, random)
-        val scaleNotes = Sub808Synth.padNotes(rootNote, scale)
-        val basePatch = Sub808Synth.randomPatch(targetGenre, rootNote, random)
+        val kitRoot = Sub808Synth.fitRoot(rootNote, 24)
+        val scaleNotes = scale.generateNotes(kitRoot, 7)
+        val basePatch = Sub808Synth.randomPatch(targetGenre, kitRoot, random)
         val pads = ArrayList<KitPad>(16)
 
         val prefix = when (targetGenre) {
             Sub808Genre.TRAP_DRILL -> "DRILL"
-            Sub808Genre.BOOM_BAP -> "12BIT"
+            Sub808Genre.BOOM_BAP -> "BAP"
             Sub808Genre.LOFI_CHILL -> "TAPE"
             Sub808Genre.ELECTRO_808 -> "808"
             Sub808Genre.DETROIT_REESE -> "REESE"
@@ -70,18 +73,18 @@ object Sub808KitGenerator {
         }
 
         val lowNotes = listOf(
-            scaleNotes.getOrElse(0) { rootNote },
-            scaleNotes.getOrElse(0) { rootNote },
-            scaleNotes.getOrElse(1) { rootNote + 2 },
-            scaleNotes.getOrElse(2) { rootNote + 3 },
-            scaleNotes.getOrElse(3) { rootNote + 5 },
-            scaleNotes.getOrElse(4) { rootNote + 7 },
-            scaleNotes.getOrElse(5) { rootNote + 8 },
-            scaleNotes.getOrElse(6) { rootNote + 10 }
+            scaleNotes.getOrElse(0) { kitRoot },
+            scaleNotes.getOrElse(0) { kitRoot },
+            scaleNotes.getOrElse(1) { kitRoot + 2 },
+            scaleNotes.getOrElse(2) { kitRoot + 3 },
+            scaleNotes.getOrElse(3) { kitRoot + 5 },
+            scaleNotes.getOrElse(4) { kitRoot + 7 },
+            scaleNotes.getOrElse(5) { kitRoot + 8 },
+            scaleNotes.getOrElse(6) { kitRoot + 10 }
         )
 
         lowNotes.forEachIndexed { idx, note ->
-            checkCancelled()
+            checked()
             val patch = if (idx == 1) {
                 analogVariation(note, extraDrive = 0.14f, extraPunch = 4f)
             } else {
@@ -93,9 +96,9 @@ object Sub808KitGenerator {
             pads.add(KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
 
-        val highNotes = scale.stabNotes(rootNote, baseOctaveShift = 12)
+        val highNotes = scale.stabNotes(kitRoot, baseOctaveShift = 12)
         highNotes.forEachIndexed { offset, note ->
-            checkCancelled()
+            checked()
             val padIdx = 8 + offset
             val patch = analogVariation(
                 note,
@@ -107,10 +110,10 @@ object Sub808KitGenerator {
             pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
 
-        val rootLow = rootNote.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        val fifthLow = scale.fifthNote(rootNote).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        val rootHigh = scale.octaveNote(rootNote, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        val fifthHigh = scale.quantizeSemitoneOffset(rootNote, 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val rootLow = kitRoot.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val fifthLow = scale.fifthNote(kitRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val rootHigh = scale.octaveNote(kitRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val fifthHigh = scale.quantizeSemitoneOffset(kitRoot, 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
 
         val slidePairs = listOf(
             Triple("SLD", fifthLow, rootLow),
@@ -120,7 +123,7 @@ object Sub808KitGenerator {
         )
 
         slidePairs.forEachIndexed { offset, (tag, fromN, toN) ->
-            checkCancelled()
+            checked()
             val padIdx = 12 + offset
             val curve = if (targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.RAGE_HYPER, Sub808Genre.PHONK_DRIFT)) {
                 GlideCurve.S_CURVE
@@ -141,6 +144,8 @@ object Sub808KitGenerator {
             pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
 
-        return AudioRenderWorkers.render808Pads(pads, activePadIndices, checkCancelled)
+        checked()
+        val validatedPads = pads.map { pad -> pad.copy(sub808Patch = pad.sub808Patch?.validated()) }
+        return AudioRenderWorkers.render808Pads(validatedPads, activePadIndices, checked)
     }
 }

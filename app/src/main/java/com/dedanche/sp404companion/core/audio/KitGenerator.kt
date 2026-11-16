@@ -89,7 +89,7 @@ enum class KitFlavor(val label: String, val shortLabel: String, val tagline: Str
     AFROBEATS("Afrobeats Bounce", "Afrobeats", "Warm syncopated rim/shaker groove, talking congas, agogo & splash"),
     AMAPIANO_LOG("Amapiano Log & Shaker", "Amapiano", "Log-drum 808s, persistent shakers, log blocks & club agogos"),
     BAILE_FUNK("Baile Funk", "Baile Funk", "Tamborzao chest kicks, dry slap snares, agogo & sub 808"),
-    BOOM_BAP("Boom-Bap 90s", "Boom-Bap", "Gritty 12-bit dusty kicks, brush ghost snares & dusty woodblocks"),
+    BOOM_BAP("Boom-Bap 90s", "Boom-Bap", "Punchy dusty kicks, brush ghost snares & dusty woodblocks"),
     BREAKCORE_IDM("Breakcore / IDM", "Breakcore", "Hyper-chopped amen ghost snares, analog zaps & drill crashes"),
     DANCEHALL_90S("90s Dancehall / Bashment", "90s Dancehall", "Punchy digital riddim kicks, crisp crack snares, timbales, zaps & sub"),
     DNB_JUNGLE("DnB & Jungle", "DnB/Jungle", "Fast tight kicks, break ghost snares, jungle claves & cowbells"),
@@ -153,6 +153,8 @@ object KitGenerator {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = vaCancellation(checkCancelled)
+        checked()
         val targetFlavor = resolveFlavor(flavor, random)
 
         val pads = mutableListOf<KitPad>()
@@ -202,7 +204,7 @@ object KitGenerator {
             KitFlavor.FOOTWORK_JUKE -> "Juke 808"
             KitFlavor.DNB_JUNGLE -> "Reese"
             KitFlavor.WEST_COAST -> "G-Sub"
-            KitFlavor.BOOM_BAP -> "12-bit Sub"
+            KitFlavor.BOOM_BAP -> "Boom Sub"
             KitFlavor.LOFI_CHILL -> "Tape Sub"
             KitFlavor.PHONK_DRIFT -> "Phonk 808"
             KitFlavor.HOUSE_909 -> "Club Sub"
@@ -283,7 +285,7 @@ object KitGenerator {
             KitFlavor.SYNTHWAVE_80S -> "DX Kick"
             else -> "Main Kick"
         }
-        pads.add(KitPad(2, kick1Label, if (2 in activePadIndices) DrumSynth.render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = kick1))
+        pads.add(KitPad(2, kick1Label, ShortArray(0), muteGroup = 0, drumPatch = kick1))
 
         // Pad 3: Main Snare (SNR lane in [GRD])
         val snare1 = DrumSynth.randomPatch(DrumVoice.SNARE, targetFlavor, random)
@@ -308,11 +310,11 @@ object KitGenerator {
             KitFlavor.ELECTRO_808 -> "808 Snare"
             else -> "Snare"
         }
-        pads.add(KitPad(3, snareLabel, if (3 in activePadIndices) DrumSynth.render(snare1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = snare1))
+        pads.add(KitPad(3, snareLabel, ShortArray(0), muteGroup = 0, drumPatch = snare1))
 
         // Pad 4: Closed Hat (HAT lane in [GRD], Choke Group 1)
         val hatClosed = DrumSynth.randomPatch(DrumVoice.CLOSED_HAT, targetFlavor, random)
-        pads.add(KitPad(4, "Closed Hat", if (4 in activePadIndices) DrumSynth.render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, drumPatch = hatClosed))
+        pads.add(KitPad(4, "Closed Hat", ShortArray(0), muteGroup = 1, drumPatch = hatClosed))
 
         // Pad 5: Half-Open / Pedal Hat (PDL lane in [GRD], Choke Group 1)
         val hatPedal = hatClosed.copy(
@@ -320,7 +322,7 @@ object KitGenerator {
             decayMs = (hatClosed.decayMs * random.nextDouble(2.0, 3.5)).toFloat().coerceIn(40f, 160f),
             noise = (hatClosed.noise * 1.15f).coerceIn(0f, 1f)
         )
-        pads.add(KitPad(5, "Pedal Hat", if (5 in activePadIndices) DrumSynth.render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, drumPatch = hatPedal))
+        pads.add(KitPad(5, "Pedal Hat", ShortArray(0), muteGroup = 1, drumPatch = hatPedal))
 
         // Pad 6: Open Hat (OPN lane in [GRD], Choke Group 1)
         val hatOpen = DrumSynth.randomPatch(DrumVoice.OPEN_HAT, targetFlavor, random)
@@ -331,7 +333,7 @@ object KitGenerator {
             KitFlavor.NEO_SOUL -> "Silk Open Hat"
             else -> "Open Hat"
         }
-        pads.add(KitPad(6, openHatLabel, if (6 in activePadIndices) DrumSynth.render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, drumPatch = hatOpen))
+        pads.add(KitPad(6, openHatLabel, ShortArray(0), muteGroup = 1, drumPatch = hatOpen))
 
         // Pad 7: Rimshot / Sidestick (PRC lane in [GRD])
         val rim = DrumSynth.randomPatch(DrumVoice.RIMSHOT, targetFlavor, random)
@@ -347,7 +349,7 @@ object KitGenerator {
             KitFlavor.WEST_COAST -> "G-Rim"
             else -> "Rimshot"
         }
-        pads.add(KitPad(7, pad7Label, if (7 in activePadIndices) DrumSynth.render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = rim))
+        pads.add(KitPad(7, pad7Label, ShortArray(0), muteGroup = 0, drumPatch = rim))
 
         // Pad 8: Handclap
         val clap = DrumSynth.randomPatch(DrumVoice.CLAP, targetFlavor, random)
@@ -364,7 +366,7 @@ object KitGenerator {
             KitFlavor.ELECTRO_808 -> "808 Clap"
             else -> "Clap"
         }
-        pads.add(KitPad(8, clapLabel, if (8 in activePadIndices) DrumSynth.render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = clap))
+        pads.add(KitPad(8, clapLabel, ShortArray(0), muteGroup = 0, drumPatch = clap))
 
         // Pad 9: Low Floor Tom / Conga
         val useCongaOn9 = targetFlavor in setOf(KitFlavor.AMAPIANO_LOG, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON)
@@ -396,7 +398,7 @@ object KitGenerator {
             KitFlavor.FOOTWORK_JUKE -> "Juke Tom"
             else -> "Low Tom"
         }
-        pads.add(KitPad(9, pad9Label, if (9 in activePadIndices) DrumSynth.render(pad9Patch, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = pad9Patch))
+        pads.add(KitPad(9, pad9Label, ShortArray(0), muteGroup = 0, drumPatch = pad9Patch))
 
         // Pad 10: High Rack Tom / Shaker
         val useShaker = when (targetFlavor) {
@@ -426,7 +428,7 @@ object KitGenerator {
                 else -> "Shaker"
             }
         }
-        pads.add(KitPad(10, pad10Label, if (10 in activePadIndices) DrumSynth.render(pad10, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = pad10))
+        pads.add(KitPad(10, pad10Label, ShortArray(0), muteGroup = 0, drumPatch = pad10))
 
         // Pad 11: Cowbell / Ride Cymbal
         val preferCymbal = targetFlavor in setOf(KitFlavor.DNB_JUNGLE, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP)
@@ -456,7 +458,7 @@ object KitGenerator {
                 else -> "Cowbell"
             }
         }
-        pads.add(KitPad(11, pad11Label, if (11 in activePadIndices) DrumSynth.render(pad11, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, drumPatch = pad11))
+        pads.add(KitPad(11, pad11Label, ShortArray(0), muteGroup = 0, drumPatch = pad11))
 
         // Pads 12..15: 4 VA Drum & Percussion Voices (Ghost Snare, Woodblock/Clave, Agogo/Zap, Splash/Cowbell contrast)
         val ghostSnareArticulation = when (targetFlavor) {
@@ -607,19 +609,28 @@ object KitGenerator {
             pad15Pair
         )
         upperDrumPads.forEachIndexed { idx, (patch, label) ->
-            checkCancelled()
+            checked()
             val padIdx = 12 + idx
             pads.add(
                 KitPad(
                     padIndex = padIdx,
                     name = label,
-                    pcm = if (padIdx in activePadIndices) DrumSynth.render(patch, checkCancelled = checkCancelled) else ShortArray(0),
+                    pcm = ShortArray(0),
                     muteGroup = 0,
                     drumPatch = patch
                 )
             )
         }
 
-        return pads
+        // The paired 808 pads keep their established rendering path; batch the VA drum pads only.
+        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+            checked()
+            val patch = pad.drumPatch
+            if (patch != null && pad.padIndex in activePadIndices) pad.copy(pcm = DrumSynth.render(patch, checkCancelled = checked)) else pad
+        }
+        val activeCount = pads.count { it.drumPatch != null && it.padIndex in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
+        checked()
+        return result
     }
 }

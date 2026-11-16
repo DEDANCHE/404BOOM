@@ -95,29 +95,47 @@ internal class LadderFilter(private val sampleRate: Int) {
 }
 
 internal class BassTexture(private val genre: Sub808Genre?, private val rate: Int, bpm: Float) {
-    private val delayA = DoubleArray(if (genre != Sub808Genre.TECHNO_RUMBLE) 1 else (rate * 60.0 / bpm.coerceIn(60f, 200f) / 4).toInt().coerceAtLeast(1))
+    val isRumble = genre == Sub808Genre.TECHNO_RUMBLE
+    private val delayA = DoubleArray(if (!isRumble) 1 else (rate * 60.0 / (if (bpm.isFinite()) bpm.coerceIn(60f, 200f) else 128f) / 4).toInt().coerceAtLeast(1))
     private val delayB = DoubleArray((delayA.size * 1.493).toInt().coerceAtLeast(1))
+    val maximumDelaySeconds = if (isRumble) delayB.size.toDouble() / rate else 0.0
+    // The sum of feedback magnitudes is bounded by .575 per longest-delay return.
+    val tailSeconds = if (isRumble) maximumDelaySeconds * ceil(ln(.0001) / ln(.575)) else 0.0
     private var phase1 = 0.0
     private var phase2 = 0.0
     private var a = 0
     private var b = 0
     private var lp = 0.0
     private val alpha = 1.0 - exp(-2 * PI * 240 / rate)
-    fun process(input: Double, t: Double, hz: Double): Double {
-        phase1 = (phase1 + hz / rate).let { it - floor(it) }
-        phase2 = (phase2 + hz * 2.756 / rate).let { it - floor(it) }
-        return when (genre) {
-        Sub808Genre.DONK_BOUNCE -> input + sin(2 * PI * phase1 + 2.8 * sin(4 * PI * phase1) * exp(-t / .035)) * exp(-t / .075) * .18
-        Sub808Genre.AMAPIANO_LOG -> input + (sin(2 * PI * phase2) + .4 * sin(4 * PI * phase2)) * exp(-t / .06) * .14
+    private val donkModStep = exp(-1.0 / (rate * .035))
+    private val donkAmpStep = exp(-1.0 / (rate * .075))
+    private val logAmpStep = exp(-1.0 / (rate * .06))
+    private var modEnv = 1.0
+    private var ampEnv = 1.0
+
+    fun process(input: Double, hz: Double, envelope: Double): Double = when (genre) {
+        Sub808Genre.DONK_BOUNCE -> {
+            phase1 = (phase1 + hz / rate).let { it - floor(it) }
+            val texture = sin(2 * PI * phase1 + 2.8 * sin(4 * PI * phase1) * modEnv) * ampEnv * .18
+            modEnv *= donkModStep
+            ampEnv *= donkAmpStep
+            input + texture * envelope
+        }
+        Sub808Genre.AMAPIANO_LOG -> {
+            phase2 = (phase2 + hz * 2.756 / rate).let { it - floor(it) }
+            val texture = (sin(2 * PI * phase2) + .4 * sin(4 * PI * phase2)) * ampEnv * .14
+            ampEnv *= logAmpStep
+            input + texture * envelope
+        }
         Sub808Genre.TECHNO_RUMBLE -> {
             val wet = .5 * (delayA[a] + delayB[b])
             lp += alpha * (wet - lp)
             delayA[a] = input * .35 + lp * .62
             delayB[b] = input * .27 - lp * .53
-            a = (a + 1) % delayA.size; b = (b + 1) % delayB.size
+            a = if (a + 1 == delayA.size) 0 else a + 1
+            b = if (b + 1 == delayB.size) 0 else b + 1
             input * .85 + lp * .5
         }
         else -> input
-        }
     }
 }
