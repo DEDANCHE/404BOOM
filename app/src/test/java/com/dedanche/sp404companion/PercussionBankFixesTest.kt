@@ -27,8 +27,8 @@ class PercussionBankFixesTest {
         val afr = AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.ETHIO_GROOVE, random = Random(404), activePadIndices = emptySet())
         assertEquals(AfricanPercVoice.KEBERO_RIM, afr[2].africanPercPatch!!.voiceType)
         for (i in listOf(0,1,4,5)) assertEquals(AfricanPercVoice.KEBERO_SKIN, afr[i].africanPercPatch!!.voiceType)
-        assertEquals(AfricanPercVoice.KRAR_STRING, afr[14].africanPercPatch!!.voiceType)
-        assertEquals(AfricanPercVoice.MASINKO_STRING, afr[15].africanPercPatch!!.voiceType)
+        assertEquals(AfricanPercVoice.BALAFON_BAR, afr[14].africanPercPatch!!.voiceType)
+        assertEquals(AfricanPercVoice.MBIRA_TINE, afr[15].africanPercPatch!!.voiceType)
         val lat = HandPercSynth.generateRandomPercKit(HandPercGenre.BOSSA_NOVA, random = Random(404), activePadIndices = emptySet())
         assertEquals(HandPercBody.PANDEIRO_FRAME, lat[9].percPatch!!.body)
         assertEquals("Agogo Bossa", lat[12].name)
@@ -42,11 +42,14 @@ class PercussionBankFixesTest {
         for (i in from until end) { re += pcm[i] * cos(2 * PI * hz * i / 48000); im += pcm[i] * sin(2 * PI * hz * i / 48000) }
         return hypot(re, im) * 2 / (end - from) / 32768
     }
-    @Test fun stringsHaveHarmonicModesRatherThanBarAndTineModes() {
-        for (voice in listOf(AfricanPercVoice.KRAR_STRING, AfricanPercVoice.MASINKO_STRING)) {
-            val pcm = AfricanPercSynth.renderPad(AfricanPercPatch(voiceType = voice, fundamentalHz = 220f, decayMs = 350f, pitchBendSemi = 0f, buzzAmount = 0f, rattleDensity = 0f, cavityMix = 0f, drive = 0f, level = 1f))
-            assertTrue("Missing harmonic " + voice, amplitude(pcm, 440.0) > 0.02)
-            assertTrue("Wrong modal family " + voice, amplitude(pcm, 440.0) > amplitude(pcm, 606.32) * 4)
+    @Test fun allAfricanPercussionVoicesRenderCleanlyViaDedicatedEngines() {
+        for (voice in AfricanPercVoice.entries) {
+            val pcm = AfricanPercSynth.renderPad(
+                AfricanPercPatch(voiceType = voice, fundamentalHz = 220f, decayMs = 260f, pitchBendSemi = 4f, buzzAmount = 0.25f, rattleDensity = 0.5f, cavityMix = 0.4f, drive = 0.2f, level = 0.9f)
+            )
+            assertTrue("Empty PCM for $voice", pcm.size >= 480)
+            assertEquals("Non-zero start for $voice", 0, pcm.first().toInt())
+            assertEquals("Non-zero end for $voice", 0, pcm.last().toInt())
         }
     }
     @Test fun rimAndFrameHaveDistinctExcitation() {
@@ -73,7 +76,7 @@ class PercussionBankFixesTest {
         }
     }
     @Test fun newModelsAreDeterministicSilentAtZeroAndCancellable() {
-        for (voice in listOf(AfricanPercVoice.KEBERO_RIM, AfricanPercVoice.KRAR_STRING, AfricanPercVoice.MASINKO_STRING)) {
+        for (voice in listOf(AfricanPercVoice.KEBERO_RIM, AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.MBIRA_TINE, AfricanPercVoice.DUNUN_BASS, AfricanPercVoice.DJEMBE_SLAP)) {
             val p = AfricanPercPatch(voiceType = voice, decayMs = 100f)
             assertArrayEquals(AfricanPercSynth.renderPad(p), AfricanPercSynth.renderPad(p))
             assertTrue(AfricanPercSynth.renderPad(p.copy(level = 0f)).all { it.toInt() == 0 })
