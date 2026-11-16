@@ -20,11 +20,6 @@ import com.dedanche.sp404companion.core.audio.BiquadFilter
 import com.dedanche.sp404companion.core.audio.BrassHornGenre
 import com.dedanche.sp404companion.core.audio.BrassHornPatch
 import com.dedanche.sp404companion.core.audio.BrassHornSynth
-import com.dedanche.sp404companion.core.audio.BreakbeatBusMode
-import com.dedanche.sp404companion.core.audio.BreakbeatGenre
-import com.dedanche.sp404companion.core.audio.BreakbeatKitSynth
-import com.dedanche.sp404companion.core.audio.BreakbeatPatch
-import com.dedanche.sp404companion.core.audio.BreakbeatRoomTone
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.ChokeGroups
@@ -284,13 +279,6 @@ fun KitPad.telemetrySummary(): String = when {
         (percPatch.cavityMix * 100f).roundToInt(),
         percPatch.toneHz / 1000f
     )
-    breakbeatPatch != null -> "%s | %s | RM %d%% | CR %d%%".format(
-        Locale.ROOT,
-        breakbeatPatch.roomTone.shortLabel.take(5),
-        breakbeatPatch.busMode.shortLabel.take(5),
-        (breakbeatPatch.roomMix * 100f).roundToInt(),
-        (breakbeatPatch.busCrush * 100f).roundToInt()
-    )
     sfxPatch != null -> "%s | %dHZ | SP %d%% | EC %d%%".format(
         Locale.ROOT,
         sfxPatch.mode.shortLabel.take(5),
@@ -431,14 +419,6 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pnc = "%d%%".format(Locale.ROOT, (percPatch.slapSnap * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, percPatch.resonanceQ)
     )
-    breakbeatPatch != null -> TweakDisplayValues(
-        pit = formatCompactHz(breakbeatPatch.carrierHz),
-        dec = formatCompactMs(breakbeatPatch.decayMs),
-        ton = formatCompactHz(breakbeatPatch.cutoffHz),
-        drv = "%d%%".format(Locale.ROOT, (breakbeatPatch.drive * 100f).roundToInt()),
-        pnc = "%d%%".format(Locale.ROOT, (breakbeatPatch.busCrush * 100f).roundToInt()),
-        res = "R%d%%".format(Locale.ROOT, (breakbeatPatch.roomMix * 100f).roundToInt())
-    )
     sfxPatch != null -> TweakDisplayValues(
         pit = formatCompactHz(sfxPatch.carrierHz),
         dec = formatCompactMs(sfxPatch.durationMs),
@@ -539,7 +519,7 @@ private data class KitHistoryEntry<G>(
 )
 
 data class GeneratorUiState(
-    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 6=CRD, 7=LAT, 8=BRK, 9=SFX, 10=BNT, 11=HYB, 12=PRC, 13=BRS, 15=PLK, 16=STB, 17=AFR, 18=ASI, 19=OPT, 20=PADS
+    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 6=CRD, 7=LAT, 9=SFX, 10=BNT, 11=HYB, 12=PRC, 13=BRS, 15=PLK, 16=STB, 17=AFR, 18=ASI, 19=OPT, 20=PADS
     // Tab 0: Virtual Analog Drum Synth State
     val selectedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
     val resolvedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
@@ -596,13 +576,6 @@ data class GeneratorUiState(
     val percPads: List<PadSlotUi> = emptyList(),
     val canPrevPercKit: Boolean = false,
     val canNextPercKit: Boolean = false,
-    // Tab 8: Breakbeat / Acoustic Room-Kit & Vinyl-Bus Engine State
-    val selectedBreakbeatGenre: BreakbeatGenre = BreakbeatGenre.SOUL_BREAK_70S,
-    val resolvedBreakbeatGenre: BreakbeatGenre = BreakbeatGenre.SOUL_BREAK_70S,
-    val breakbeatSeedHex: String = "1973",
-    val breakbeatPads: List<PadSlotUi> = emptyList(),
-    val canPrevBreakbeatKit: Boolean = false,
-    val canNextBreakbeatKit: Boolean = false,
     // Tab 9: Dub Siren, Spring-Reverb & Sound-System FX State
     val selectedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
     val resolvedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
@@ -753,7 +726,6 @@ data class GeneratorUiState(
     val isAdditiveTab: Boolean get() = activeTab == 5
     val isChordTab: Boolean get() = activeTab == 6
     val isPercTab: Boolean get() = activeTab == 7
-    val isBreakbeatTab: Boolean get() = activeTab == 8
     val isSfxTab: Boolean get() = activeTab == 9
     val isBentTab: Boolean get() = activeTab == 10
     val isHybridTab: Boolean get() = activeTab == 11
@@ -773,7 +745,6 @@ data class GeneratorUiState(
             5 -> resolvedAdditiveGenre.suggestedBpm()
             6 -> resolvedChordGenre.suggestedBpm()
             7 -> resolvedPercGenre.suggestedBpm()
-            8 -> resolvedBreakbeatGenre.suggestedBpm()
             9 -> resolvedSfxGenre.suggestedBpm()
             10 -> resolvedBentGenre.suggestedBpm()
             11 -> resolvedHybridGenre.suggestedBpm()
@@ -796,7 +767,6 @@ data class GeneratorUiState(
             5 -> additivePads
             6 -> chordPads
             7 -> percPads
-            8 -> breakbeatPads
             9 -> sfxPads
             10 -> bentPads
             11 -> hybridPads
@@ -818,7 +788,6 @@ data class GeneratorUiState(
             5 -> canPrevAdditiveKit
             6 -> canPrevChordKit
             7 -> canPrevPercKit
-            8 -> canPrevBreakbeatKit
             9 -> canPrevSfxKit
             10 -> canPrevBentKit
             11 -> canPrevHybridKit
@@ -840,7 +809,6 @@ data class GeneratorUiState(
             5 -> canNextAdditiveKit
             6 -> canNextChordKit
             7 -> canNextPercKit
-            8 -> canNextBreakbeatKit
             9 -> canNextSfxKit
             10 -> canNextBentKit
             11 -> canNextHybridKit
@@ -923,7 +891,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var additiveRollJob: Job? = null
     private var chordRollJob: Job? = null
     private var percRollJob: Job? = null
-    private var breakbeatRollJob: Job? = null
     private var sfxRollJob: Job? = null
     private var bentRollJob: Job? = null
     private var hybridRollJob: Job? = null
@@ -947,7 +914,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private val additiveHistory = EngineHistory<AdditiveDrumGenre>(MAX_HISTORY)
     private val chordHistory = EngineHistory<ChordStabGenre>(MAX_HISTORY)
     private val percHistory = EngineHistory<HandPercGenre>(MAX_HISTORY)
-    private val breakbeatHistory = EngineHistory<BreakbeatGenre>(MAX_HISTORY)
     private val sfxHistory = EngineHistory<DubSirenGenre>(MAX_HISTORY)
     private val bentHistory = EngineHistory<CircuitBentGenre>(MAX_HISTORY)
     private val hybridHistory = EngineHistory<HybridKitGenre>(MAX_HISTORY)
@@ -976,7 +942,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableAdditiveGenres: List<AdditiveDrumGenre> = AdditiveDrumGenre.entries.toList()
     val availableChordGenres: List<ChordStabGenre> = ChordStabGenre.entries.toList()
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
-    val availableBreakbeatGenres: List<BreakbeatGenre> = BreakbeatGenre.entries.toList()
     val availableSfxGenres: List<DubSirenGenre> = DubSirenGenre.entries.toList()
     val availableBentGenres: List<CircuitBentGenre> = CircuitBentGenre.entries.toList()
     val availableHybridGenres: List<HybridKitGenre> = HybridKitGenre.entries.toList()
@@ -1006,7 +971,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAdditive = if (restored.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.CRYSTAL_GLASS else restored.selectedAdditiveGenre
                 val resChord = if (restored.selectedChordGenre == ChordStabGenre.ANY) ChordStabGenre.DUB_TECHNO else restored.selectedChordGenre
                 val resPerc = if (restored.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.SALSA_CUBANA else restored.selectedPercGenre
-                val resBreakbeat = if (restored.selectedBreakbeatGenre == BreakbeatGenre.ANY) BreakbeatGenre.SOUL_BREAK_70S else restored.selectedBreakbeatGenre
                 val resSfx = if (restored.selectedSfxGenre == DubSirenGenre.ANY) DubSirenGenre.ROOTS_DUB_SIREN else restored.selectedSfxGenre
                 val resBent = if (restored.selectedBentGenre == CircuitBentGenre.ANY) CircuitBentGenre.SPEAK_BENT else restored.selectedBentGenre
                 val resHybrid = if (restored.selectedHybridGenre == HybridKitGenre.ANY) HybridKitGenre.TRAP_DRILL_HYBRID else restored.selectedHybridGenre
@@ -1025,7 +989,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 if (restored.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, restored.additivePads)
                 if (restored.chordPads.size == 16) chordHistory.push(restored.chordSeedHex, resChord, restored.chordPads)
                 if (restored.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, restored.percPads)
-                if (restored.breakbeatPads.size == 16) breakbeatHistory.push(restored.breakbeatSeedHex, resBreakbeat, restored.breakbeatPads)
                 if (restored.sfxPads.size == 16) sfxHistory.push(restored.sfxSeedHex, resSfx, restored.sfxPads)
                 if (restored.bentPads.size == 16) bentHistory.push(restored.bentSeedHex, resBent, restored.bentPads)
                 if (restored.hybridPads.size == 16) hybridHistory.push(restored.hybridSeedHex, resHybrid, restored.hybridPads)
@@ -1071,10 +1034,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         resolvedPercGenre = resPerc,
                         percSeedHex = restored.percSeedHex,
                         percPads = restored.percPads,
-                        selectedBreakbeatGenre = restored.selectedBreakbeatGenre,
-                        resolvedBreakbeatGenre = resBreakbeat,
-                        breakbeatSeedHex = restored.breakbeatSeedHex,
-                        breakbeatPads = restored.breakbeatPads,
                         selectedSfxGenre = restored.selectedSfxGenre,
                         resolvedSfxGenre = resSfx,
                         sfxSeedHex = restored.sfxSeedHex,
@@ -1172,7 +1131,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
                 6 -> "CRD: ${current.resolvedChordGenre.shortLabel.uppercase()} #${current.chordSeedHex}"
                 7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
-                8 -> "BRK: ${current.resolvedBreakbeatGenre.shortLabel.uppercase()} #${current.breakbeatSeedHex}"
                 9 -> "SFX: ${current.resolvedSfxGenre.shortLabel.uppercase()} #${current.sfxSeedHex}"
                 10 -> "BNT: ${current.resolvedBentGenre.shortLabel.uppercase()} #${current.bentSeedHex}"
                 11 -> "HYB: ${current.resolvedHybridGenre.shortLabel.uppercase()} #${current.hybridSeedHex}"
@@ -1207,7 +1165,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> if (st.additivePads.size != 16) rollAdditiveKit(initial = true)
             6 -> if (st.chordPads.size != 16) rollChordKit(initial = true)
             7 -> if (st.percPads.size != 16) rollPercKit(initial = true)
-            8 -> if (st.breakbeatPads.size != 16) rollBreakbeatKit(initial = true)
             9 -> if (st.sfxPads.size != 16) rollSfxKit(initial = true)
             10 -> if (st.bentPads.size != 16) rollBentKit(initial = true)
             11 -> if (st.hybridPads.size != 16) rollHybridKit(initial = true)
@@ -1231,7 +1188,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 additiveGenre = st.resolvedAdditiveGenre,
                 chordGenre = st.resolvedChordGenre,
                 percGenre = st.resolvedPercGenre,
-                breakbeatGenre = st.resolvedBreakbeatGenre,
                 sfxGenre = st.resolvedSfxGenre,
                 bentGenre = st.resolvedBentGenre,
                 hybridGenre = st.resolvedHybridGenre,
@@ -1361,7 +1317,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveHistory.prevPads()
             6 -> chordHistory.prevPads()
             7 -> percHistory.prevPads()
-            8 -> breakbeatHistory.prevPads()
             9 -> sfxHistory.prevPads()
             10 -> bentHistory.prevPads()
             11 -> hybridHistory.prevPads()
@@ -1389,7 +1344,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveHistory.updateCurrentPads(pads)
             6 -> chordHistory.updateCurrentPads(pads)
             7 -> percHistory.updateCurrentPads(pads)
-            8 -> breakbeatHistory.updateCurrentPads(pads)
             9 -> sfxHistory.updateCurrentPads(pads)
             10 -> bentHistory.updateCurrentPads(pads)
             11 -> hybridHistory.updateCurrentPads(pads)
@@ -1410,7 +1364,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> cur.copy(additivePads = pads, statusMessage = msg)
                 6 -> cur.copy(chordPads = pads, statusMessage = msg)
                 7 -> cur.copy(percPads = pads, statusMessage = msg)
-                8 -> cur.copy(breakbeatPads = pads, statusMessage = msg)
                 9 -> cur.copy(sfxPads = pads, statusMessage = msg)
                 10 -> cur.copy(bentPads = pads, statusMessage = msg)
                 11 -> cur.copy(hybridPads = pads, statusMessage = msg)
@@ -1623,13 +1576,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (_state.value.autoRollOnGenreChange) rollPercKit() else persistAsync()
     }
-
-    fun selectBreakbeatGenre(genre: BreakbeatGenre) {
-        _state.update { current ->
-            val updatedPads = if (current.keepLocksOnGenreChange) current.breakbeatPads else current.breakbeatPads.map { it.copy(isLocked = false) }
-            current.copy(selectedBreakbeatGenre = genre, breakbeatPads = updatedPads, grooveBpmOverride = null, statusMessage = "BRK GENRE: ${genre.shortLabel.uppercase()}")
-        }
-        if (_state.value.autoRollOnGenreChange) rollBreakbeatKit() else persistAsync()
     }
 
     fun selectSfxGenre(genre: DubSirenGenre) {
@@ -1761,11 +1707,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     percHistory.updateCurrentPads(updated)
                     current.copy(percPads = updated, statusMessage = "LAT PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
-                8 -> {
-                    val updated = current.breakbeatPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
-                    breakbeatHistory.updateCurrentPads(updated)
-                    current.copy(breakbeatPads = updated, statusMessage = "BRK PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
-                }
                 9 -> {
                     val updated = current.sfxPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     sfxHistory.updateCurrentPads(updated)
@@ -1843,7 +1784,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val u5 = current.additivePads.map { it.copy(isLocked = false) }
             val u6 = current.chordPads.map { it.copy(isLocked = false) }
             val u7 = current.percPads.map { it.copy(isLocked = false) }
-            val u8 = current.breakbeatPads.map { it.copy(isLocked = false) }
             val u9 = current.sfxPads.map { it.copy(isLocked = false) }
             val u10 = current.bentPads.map { it.copy(isLocked = false) }
             val u11 = current.hybridPads.map { it.copy(isLocked = false) }
@@ -1861,7 +1801,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             additiveHistory.updateCurrentPads(u5)
             chordHistory.updateCurrentPads(u6)
             percHistory.updateCurrentPads(u7)
-            breakbeatHistory.updateCurrentPads(u8)
             sfxHistory.updateCurrentPads(u9)
             bentHistory.updateCurrentPads(u10)
             hybridHistory.updateCurrentPads(u11)
@@ -1880,7 +1819,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 additivePads = u5,
                 chordPads = u6,
                 percPads = u7,
-                breakbeatPads = u8,
                 sfxPads = u9,
                 bentPads = u10,
                 hybridPads = u11,
@@ -1978,7 +1916,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads.unlockPad().also { additiveHistory.updateCurrentPads(it) }.let { current.copy(additivePads = it) }
             6 -> current.chordPads.unlockPad().also { chordHistory.updateCurrentPads(it) }.let { current.copy(chordPads = it) }
             7 -> current.percPads.unlockPad().also { percHistory.updateCurrentPads(it) }.let { current.copy(percPads = it) }
-            8 -> current.breakbeatPads.unlockPad().also { breakbeatHistory.updateCurrentPads(it) }.let { current.copy(breakbeatPads = it) }
             9 -> current.sfxPads.unlockPad().also { sfxHistory.updateCurrentPads(it) }.let { current.copy(sfxPads = it) }
             10 -> current.bentPads.unlockPad().also { bentHistory.updateCurrentPads(it) }.let { current.copy(bentPads = it) }
             11 -> current.hybridPads.unlockPad().also { hybridHistory.updateCurrentPads(it) }.let { current.copy(hybridPads = it) }
@@ -2064,7 +2001,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> rollAdditiveKit(initial = false)
             6 -> rollChordKit(initial = false)
             7 -> rollPercKit(initial = false)
-            8 -> rollBreakbeatKit(initial = false)
             9 -> rollSfxKit(initial = false)
             10 -> rollBentKit(initial = false)
             11 -> rollHybridKit(initial = false)
@@ -2394,46 +2330,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     canPrevPercKit = canPrev,
                     canNextPercKit = canNext,
                     statusMessage = if (it.activeTab == 7) "LAT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
-                )
-            }
-            persistAsync()
-        }
-    }
-
-    fun rollBreakbeatKit(initial: Boolean = false) {
-        breakbeatRollJob?.cancel()
-        breakbeatRollJob = viewModelScope.launch(Dispatchers.Default) {
-            val current = _state.value
-            val seedInt = Random.nextInt(0x1000, 0x10000)
-            val seedHex = "%04X".format(Locale.ROOT, seedInt)
-            val seededRandom = Random(seedInt)
-
-            val unlocked = if (initial || current.breakbeatPads.isEmpty()) {
-                Sub808KitGenerator.ALL_PADS
-            } else {
-                current.breakbeatPads.filter { !it.isLocked }.map { it.index }.toSet()
-            }
-            val resolvedGenre = BreakbeatKitSynth.resolveGenre(current.selectedBreakbeatGenre, seededRandom)
-            val renderPads = emptySet<Int>()
-            val rawGenerated = BreakbeatKitSynth.generateRandomBreakbeatKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
-            ensureActive()
-
-            val merged = if (initial || current.breakbeatPads.isEmpty()) {
-                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
-            } else {
-                current.breakbeatPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
-            }
-
-            val (canPrev, canNext) = breakbeatHistory.push(seedHex, resolvedGenre, merged)
-            _state.update {
-                it.copy(
-                    resolvedBreakbeatGenre = resolvedGenre,
-                    breakbeatSeedHex = seedHex,
-                    breakbeatPads = merged,
-                    canPrevBreakbeatKit = canPrev,
-                    canNextBreakbeatKit = canNext,
-                    statusMessage = if (it.activeTab == 8) "BRK: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
                 )
             }
             persistAsync()
@@ -2816,9 +2712,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             7 -> percHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
-            8 -> breakbeatHistory.stepPrev()?.let { (e, prev, next) ->
-                _state.update { it.copy(resolvedBreakbeatGenre = e.genre, breakbeatSeedHex = e.seedHex, breakbeatPads = e.pads, canPrevBreakbeatKit = prev, canNextBreakbeatKit = next, statusMessage = "PREV BRK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-            }
             9 -> sfxHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
@@ -2876,9 +2769,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             7 -> percHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-            }
-            8 -> breakbeatHistory.stepNext()?.let { (e, prev, next) ->
-                _state.update { it.copy(resolvedBreakbeatGenre = e.genre, breakbeatSeedHex = e.seedHex, breakbeatPads = e.pads, canPrevBreakbeatKit = prev, canNextBreakbeatKit = next, statusMessage = "NEXT BRK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
             9 -> sfxHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -3163,19 +3053,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     ).validated()
                     kp.copy(percPatch = p, pcm = ShortArray(0))
                 }
-                kp.breakbeatPatch != null -> {
-                    val p = kp.breakbeatPatch.copy(
-                        carrierHz = kp.breakbeatPatch.carrierHz * pitchRatio,
-                        decayMs = kp.breakbeatPatch.decayMs * decayMult,
-                        cutoffHz = kp.breakbeatPatch.cutoffHz * toneMult,
-                        drive = kp.breakbeatPatch.drive + driveDelta,
-                        wireSnareMix = if (punchDelta == 0f) kp.breakbeatPatch.wireSnareMix
-                            else (kp.breakbeatPatch.wireSnareMix + punchDelta * .35f).coerceIn(0f, 1f),
-                        busCrush = (kp.breakbeatPatch.busCrush + punchDelta).coerceIn(0f, 1f),
-                        roomMix = (kp.breakbeatPatch.roomMix + resDelta * 0.08f).coerceIn(0f, 0.85f)
-                    ).validated()
-                    kp.copy(breakbeatPatch = p, pcm = ShortArray(0))
-                }
                 kp.sfxPatch != null -> {
                     val p = kp.sfxPatch.copy(
                         carrierHz = kp.sfxPatch.carrierHz * pitchRatio,
@@ -3309,7 +3186,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.additivePads
                     6 -> st.chordPads
                     7 -> st.percPads
-                    8 -> st.breakbeatPads
                     9 -> st.sfxPads
                     10 -> st.bentPads
                     11 -> st.hybridPads
@@ -3336,7 +3212,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                     6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
                     7 -> st.copy(percPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
                     9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
                     10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
                     11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
@@ -3363,7 +3238,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> additiveHistory.updateCurrentPads(list)
                     6 -> chordHistory.updateCurrentPads(list)
                     7 -> percHistory.updateCurrentPads(list)
-                    8 -> breakbeatHistory.updateCurrentPads(list)
                     9 -> sfxHistory.updateCurrentPads(list)
                     10 -> bentHistory.updateCurrentPads(list)
                     11 -> hybridHistory.updateCurrentPads(list)
@@ -3415,7 +3289,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> st.additivePads
                 6 -> st.chordPads
                 7 -> st.percPads
-                8 -> st.breakbeatPads
                 9 -> st.sfxPads
                 10 -> st.bentPads
                 11 -> st.hybridPads
@@ -3443,7 +3316,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                 6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
                 7 -> st.copy(percPads = updatedPads, statusMessage = msg)
-                8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
                 9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
                 10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
                 11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
@@ -3470,7 +3342,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> additiveHistory.updateCurrentPads(list)
                 6 -> chordHistory.updateCurrentPads(list)
                 7 -> percHistory.updateCurrentPads(list)
-                8 -> breakbeatHistory.updateCurrentPads(list)
                 9 -> sfxHistory.updateCurrentPads(list)
                 10 -> bentHistory.updateCurrentPads(list)
                 11 -> hybridHistory.updateCurrentPads(list)
@@ -3660,7 +3531,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.additivePads
                     6 -> st.chordPads
                     7 -> st.percPads
-                    8 -> st.breakbeatPads
                     9 -> st.sfxPads
                     10 -> st.bentPads
                     11 -> st.hybridPads
@@ -3687,7 +3557,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                     6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
                     7 -> st.copy(percPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
                     9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
                     10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
                     11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
@@ -3714,7 +3583,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> additiveHistory.updateCurrentPads(list)
                     6 -> chordHistory.updateCurrentPads(list)
                     7 -> percHistory.updateCurrentPads(list)
-                    8 -> breakbeatHistory.updateCurrentPads(list)
                     9 -> sfxHistory.updateCurrentPads(list)
                     10 -> bentHistory.updateCurrentPads(list)
                     11 -> hybridHistory.updateCurrentPads(list)
@@ -3751,7 +3619,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 6 -> ChordStabSynth.generateRandomChordKit(snap.resolvedChordGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                8 -> BreakbeatKitSynth.generateRandomBreakbeatKit(snap.resolvedBreakbeatGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 9 -> DubSirenSynth.generateRandomSfxKit(snap.resolvedSfxGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 10 -> CircuitBentSynth.generateRandomBentKit(snap.resolvedBentGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 11 -> HybridKitGenerator.generateRandomHybridKit(snap.resolvedHybridGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
@@ -3784,7 +3651,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.additivePads
                     6 -> st.chordPads
                     7 -> st.percPads
-                    8 -> st.breakbeatPads
                     9 -> st.sfxPads
                     10 -> st.bentPads
                     11 -> st.hybridPads
@@ -3810,7 +3676,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                     6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
                     7 -> st.copy(percPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
                     9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
                     10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
                     11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
@@ -3832,7 +3697,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> additiveHistory.updateCurrentPads(list)
                     6 -> chordHistory.updateCurrentPads(list)
                     7 -> percHistory.updateCurrentPads(list)
-                    8 -> breakbeatHistory.updateCurrentPads(list)
                     9 -> sfxHistory.updateCurrentPads(list)
                     10 -> bentHistory.updateCurrentPads(list)
                     11 -> hybridHistory.updateCurrentPads(list)
@@ -4014,19 +3878,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     ).validated()
                     kp.copy(percPatch = p, pcm = ShortArray(0))
                 }
-                kp.breakbeatPatch != null -> {
-                    val p = kp.breakbeatPatch.copy(
-                        carrierHz = kp.breakbeatPatch.carrierHz * drift(0.92, 1.09),
-                        decayMs = kp.breakbeatPatch.decayMs * drift(0.85, 1.16),
-                        roomMix = kp.breakbeatPatch.roomMix + delta(0.12),
-                        wireSnareMix = kp.breakbeatPatch.wireSnareMix + delta(0.14),
-                        busCrush = kp.breakbeatPatch.busCrush + delta(0.15),
-                        cutoffHz = kp.breakbeatPatch.cutoffHz * drift(0.86, 1.16),
-                        drive = kp.breakbeatPatch.drive + delta(0.09),
-                        seed = newSeed
-                    ).validated()
-                    kp.copy(breakbeatPatch = p, pcm = ShortArray(0))
-                }
                 kp.sfxPatch != null -> {
                     val p = kp.sfxPatch.copy(
                         carrierHz = kp.sfxPatch.carrierHz * drift(0.84, 1.18),
@@ -4150,7 +4001,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.additivePads
                     6 -> st.chordPads
                     7 -> st.percPads
-                    8 -> st.breakbeatPads
                     9 -> st.sfxPads
                     10 -> st.bentPads
                     11 -> st.hybridPads
@@ -4177,7 +4027,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                     6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
                     7 -> st.copy(percPads = updatedPads, statusMessage = msg)
-                    8 -> st.copy(breakbeatPads = updatedPads, statusMessage = msg)
                     9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
                     10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
                     11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
@@ -4204,7 +4053,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     5 -> additiveHistory.updateCurrentPads(list)
                     6 -> chordHistory.updateCurrentPads(list)
                     7 -> percHistory.updateCurrentPads(list)
-                    8 -> breakbeatHistory.updateCurrentPads(list)
                     9 -> sfxHistory.updateCurrentPads(list)
                     10 -> bentHistory.updateCurrentPads(list)
                     11 -> hybridHistory.updateCurrentPads(list)
@@ -4330,7 +4178,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
             6 -> Triple("CRD", current.resolvedChordGenre.name, current.chordSeedHex)
             7 -> Triple("LAT", current.resolvedPercGenre.name, current.percSeedHex)
-            8 -> Triple("BRK", current.resolvedBreakbeatGenre.name, current.breakbeatSeedHex)
             9 -> Triple("SFX", current.resolvedSfxGenre.name, current.sfxSeedHex)
             10 -> Triple("BNT", current.resolvedBentGenre.name, current.bentSeedHex)
             11 -> Triple("HYB", current.resolvedHybridGenre.name, current.hybridSeedHex)
@@ -4364,7 +4211,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
             6 -> Triple("CRD", current.resolvedChordGenre.shortLabel, current.resolvedChordGenre.name)
             7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
-            8 -> Triple("BRK", current.resolvedBreakbeatGenre.shortLabel, current.resolvedBreakbeatGenre.name)
             9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.resolvedSfxGenre.name)
             10 -> Triple("BNT", current.resolvedBentGenre.shortLabel, current.resolvedBentGenre.name)
             11 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.hybridHybridGenreSafe())
@@ -4384,7 +4230,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additiveSeedHex
             6 -> current.chordSeedHex
             7 -> current.percSeedHex
-            8 -> current.breakbeatSeedHex
             9 -> current.sfxSeedHex
             10 -> current.bentSeedHex
             11 -> current.hybridSeedHex
@@ -4435,7 +4280,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 "ADD" -> 5
                 "CRD" -> 6
                 "LAT", "PER" -> 7
-                "BRK" -> 8
                 "SFX" -> 9
                 "BNT" -> 10
                 "HYB" -> 11
@@ -4494,12 +4338,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val g = runCatching { HandPercGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedPercGenre }
                     val (canPrev, canNext) = percHistory.push(kit.seedHex, g, loadedPads)
                     _state.update { it.copy(activeTab = 7, resolvedPercGenre = g, percSeedHex = kit.seedHex, percPads = loadedPads, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED LAT: ${kit.name.uppercase()}") }
-                }
-                8 -> {
-                    breakbeatRollJob?.cancel()
-                    val g = runCatching { BreakbeatGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedBreakbeatGenre }
-                    val (canPrev, canNext) = breakbeatHistory.push(kit.seedHex, g, loadedPads)
-                    _state.update { it.copy(activeTab = 8, resolvedBreakbeatGenre = g, breakbeatSeedHex = kit.seedHex, breakbeatPads = loadedPads, canPrevBreakbeatKit = canPrev, canNextBreakbeatKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED BRK: ${kit.name.uppercase()}") }
                 }
                 9 -> {
                     sfxRollJob?.cancel()
@@ -4591,7 +4429,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             "ADD" -> 5
             "CRD" -> 6
             "LAT", "PER" -> 7
-            "BRK" -> 8
             "SFX" -> 9
             "BNT" -> 10
             "HYB" -> 11
@@ -4612,7 +4449,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveRollJob?.cancel()
             6 -> chordRollJob?.cancel()
             7 -> percRollJob?.cancel()
-            8 -> breakbeatRollJob?.cancel()
             9 -> sfxRollJob?.cancel()
             10 -> bentRollJob?.cancel()
             11 -> hybridRollJob?.cancel()
@@ -4689,15 +4525,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                     val (canPrev, canNext) = percHistory.push(decoded.seedHex, resG, slots)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = resG, percSeedHex = decoded.seedHex, percPads = slots, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED LAT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
-                }
-                8 -> {
-                    val g = runCatching { BreakbeatGenre.valueOf(decoded.genreName) }.getOrElse { BreakbeatGenre.ANY }
-                    val resG = BreakbeatKitSynth.resolveGenre(g, seededRandom)
-                    val rawPads = BreakbeatKitSynth.generateRandomBreakbeatKit(resG, decoded.rootNote, decoded.scale, seededRandom)
-                    val shaped = KitShaper.shapeKit(rawPads, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode)
-                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
-                    val (canPrev, canNext) = breakbeatHistory.push(decoded.seedHex, resG, slots)
-                    _state.update { it.copy(activeTab = 8, selectedBreakbeatGenre = g, resolvedBreakbeatGenre = resG, breakbeatSeedHex = decoded.seedHex, breakbeatPads = slots, canPrevBreakbeatKit = canPrev, canNextBreakbeatKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED BRK: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
                 9 -> {
                     val g = runCatching { DubSirenGenre.valueOf(decoded.genreName) }.getOrElse { DubSirenGenre.ANY }
@@ -4816,7 +4643,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
             6 -> Triple("CRD", current.resolvedChordGenre.shortLabel, current.chordSeedHex)
             7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
-            8 -> Triple("BRK", current.resolvedBreakbeatGenre.shortLabel, current.breakbeatSeedHex)
             9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
             10 -> Triple("BNT", current.resolvedBentGenre.shortLabel, current.bentSeedHex)
             11 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.hybridSeedHex)
@@ -4929,7 +4755,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> st.resolvedAdditiveGenre.shortLabel
             6 -> st.resolvedChordGenre.shortLabel
             7 -> st.resolvedPercGenre.shortLabel
-            8 -> st.resolvedBreakbeatGenre.shortLabel
             9 -> st.resolvedSfxGenre.shortLabel
             10 -> st.resolvedBentGenre.shortLabel
             11 -> st.resolvedHybridGenre.shortLabel
@@ -4950,7 +4775,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> st.additiveSeedHex
             6 -> st.chordSeedHex
             7 -> st.percSeedHex
-            8 -> st.breakbeatSeedHex
             9 -> st.sfxSeedHex
             10 -> st.bentSeedHex
             11 -> st.hybridSeedHex
@@ -4971,7 +4795,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> "SP404_ADD"
             6 -> "SP404_CRD"
             7 -> "SP404_LAT"
-            8 -> "SP404_BRK"
             9 -> "SP404_SFX"
             10 -> "SP404_BNT"
             11 -> "SP404_HYB"
@@ -5021,7 +4844,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads
             6 -> current.chordPads
             7 -> current.percPads
-            8 -> current.breakbeatPads
             9 -> current.sfxPads
             10 -> current.bentPads
             11 -> current.hybridPads
@@ -5054,7 +4876,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
             6 -> Triple("CRD_${current.resolvedChordGenre.shortLabel}", current.resolvedChordGenre.suggestedBpm(), "CRD")
             7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-            8 -> Triple("BRK_${current.resolvedBreakbeatGenre.shortLabel}", current.resolvedBreakbeatGenre.suggestedBpm(), "BRK")
             9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
             10 -> Triple("BNT_${current.resolvedBentGenre.shortLabel}", current.resolvedBentGenre.suggestedBpm(), "BNT")
             11 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
@@ -5277,7 +5098,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.resolvedAdditiveGenre.shortLabel
             6 -> current.resolvedChordGenre.shortLabel
             7 -> current.resolvedPercGenre.shortLabel
-            8 -> current.resolvedBreakbeatGenre.shortLabel
             9 -> current.resolvedSfxGenre.shortLabel
             10 -> current.resolvedBentGenre.shortLabel
             11 -> current.resolvedHybridGenre.shortLabel
@@ -5298,7 +5118,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additiveSeedHex
             6 -> current.chordSeedHex
             7 -> current.percSeedHex
-            8 -> current.breakbeatSeedHex
             9 -> current.sfxSeedHex
             10 -> current.bentSeedHex
             11 -> current.hybridSeedHex
@@ -5319,7 +5138,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> "SP404_ADD"
             6 -> "SP404_CRD"
             7 -> "SP404_LAT"
-            8 -> "SP404_BRK"
             9 -> "SP404_SFX"
             10 -> "SP404_BNT"
             11 -> "SP404_HYB"
@@ -5369,7 +5187,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads
             6 -> current.chordPads
             7 -> current.percPads
-            8 -> current.breakbeatPads
             9 -> current.sfxPads
             10 -> current.bentPads
             11 -> current.hybridPads
@@ -5402,7 +5219,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
             6 -> Triple("CRD_${current.resolvedChordGenre.shortLabel}", current.resolvedChordGenre.suggestedBpm(), "CRD")
             7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-            8 -> Triple("BRK_${current.resolvedBreakbeatGenre.shortLabel}", current.resolvedBreakbeatGenre.suggestedBpm(), "BRK")
             9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
             10 -> Triple("BNT_${current.resolvedBentGenre.shortLabel}", current.resolvedBentGenre.suggestedBpm(), "BNT")
             11 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
@@ -5483,7 +5299,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads
             6 -> current.chordPads
             7 -> current.percPads
-            8 -> current.breakbeatPads
             9 -> current.sfxPads
             10 -> current.bentPads
             11 -> current.hybridPads
@@ -5510,7 +5325,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
             6 -> Triple(current.resolvedChordGenre.suggestedBpm(), "CRD_${current.resolvedChordGenre.shortLabel}", "CRD")
             7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")
-            8 -> Triple(current.resolvedBreakbeatGenre.suggestedBpm(), "BRK_${current.resolvedBreakbeatGenre.shortLabel}", "BRK")
             9 -> Triple(current.resolvedSfxGenre.suggestedBpm(), "SFX_${current.resolvedSfxGenre.shortLabel}", "SFX")
             10 -> Triple(current.resolvedBentGenre.suggestedBpm(), "BNT_${current.resolvedBentGenre.shortLabel}", "BNT")
             11 -> Triple(current.resolvedHybridGenre.suggestedBpm(), "HYB_${current.resolvedHybridGenre.shortLabel}", "HYB")
@@ -5640,7 +5454,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         additiveRollJob?.cancel()
         chordRollJob?.cancel()
         percRollJob?.cancel()
-        breakbeatRollJob?.cancel()
         sfxRollJob?.cancel()
         bentRollJob?.cancel()
         hybridRollJob?.cancel()

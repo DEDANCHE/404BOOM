@@ -162,16 +162,6 @@ fun HandPercGenre.suggestedBpm(): Int = when (this) {
     HandPercGenre.ANY -> 116
 }
 
-fun BreakbeatGenre.suggestedBpm(): Int = when (this) {
-    BreakbeatGenre.SOUL_BREAK_70S -> 96
-    BreakbeatGenre.JUNGLE_AMEN -> 170
-    BreakbeatGenre.YARD_LIVE_RIDDIM -> 94
-    BreakbeatGenre.DUSTY_BOOM_BAP -> 90
-    BreakbeatGenre.JAZZ_BRUSHES -> 112
-    BreakbeatGenre.GARAGE_LIVE_KIT -> 132
-    BreakbeatGenre.ANY -> 96
-}
-
 fun DubSirenGenre.suggestedBpm(): Int = when (this) {
     DubSirenGenre.ROOTS_DUB_SIREN -> 78
     DubSirenGenre.STEPPERS_ALARM -> 136
@@ -315,7 +305,6 @@ object KitShaper {
                     pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.chordPatch != null -> ChordStabSynth.render(pad.chordPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.breakbeatPatch != null -> BreakbeatKitSynth.render(pad.breakbeatPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
@@ -341,7 +330,7 @@ object KitShaper {
             val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
             val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
-            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.breakbeatPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
+            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
             val scaled = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0))
             pad.copy(pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled, stereoPcm = null)
         }
@@ -373,7 +362,6 @@ object KitShaper {
             ?: pad.modalPatch?.voice
             ?: pad.chipPatch?.voice
             ?: pad.additivePatch?.voice
-            ?: pad.breakbeatPatch?.voice
         return when (voice) {
             DrumVoice.KICK -> -13.5f
             DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f

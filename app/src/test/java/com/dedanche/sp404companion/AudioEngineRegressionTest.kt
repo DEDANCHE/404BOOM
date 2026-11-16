@@ -361,7 +361,7 @@ class AudioEngineRegressionTest {
         }
     }
 
-    @Test fun perBrkEnginesGenerateShapeAndGroove() {
+    @Test fun percEngineGeneratesShapesAndGrooves() {
         val rng = Random(4042026)
         val percKit = HandPercSynth.generateRandomPercKit(
             genre = HandPercGenre.SALSA_CUBANA,
@@ -370,29 +370,20 @@ class AudioEngineRegressionTest {
             random = rng,
             activePadIndices = setOf(0, 1, 2, 14)
         )
-        val brkKit = BreakbeatKitSynth.generateRandomBreakbeatKit(
-            genre = BreakbeatGenre.SOUL_BREAK_70S,
-            rootNote = 36,
-            scale = MusicalScale.NATURAL_MINOR,
-            random = rng,
-            activePadIndices = setOf(0, 2, 6, 14)
-        )
 
-        listOf(percKit, brkKit).forEach { rawKit ->
-            assertEquals(16, rawKit.size)
-            val activeIndices = rawKit.filter { it.pcm.isNotEmpty() }.map { it.padIndex }.toSet()
-            val shaped = KitShaper.shapeKit(rawKit, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed = 4042026, activePadIndices = activeIndices)
-            assertEquals(16, shaped.size)
-            val active = shaped.filter { it.pcm.isNotEmpty() }
-            assertEquals(4, active.size)
-            active.forEach { pad ->
-                assertTrue("Pad ${pad.name} silent", rms(pad.pcm) > 0.001)
-                assertTrue("Pad ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 32)
-            }
+        val rawKit = percKit
+        assertEquals(16, rawKit.size)
+        val activeIndices = rawKit.filter { it.pcm.isNotEmpty() }.map { it.padIndex }.toSet()
+        val shaped = KitShaper.shapeKit(rawKit, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed = 4042026, activePadIndices = activeIndices)
+        assertEquals(16, shaped.size)
+        val active = shaped.filter { it.pcm.isNotEmpty() }
+        assertEquals(4, active.size)
+        active.forEach { pad ->
+            assertTrue("Pad ${pad.name} silent", rms(pad.pcm) > 0.001)
+            assertTrue("Pad ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 32)
         }
 
         assertTrue(HandPercGenre.SALSA_CUBANA.suggestedBpm() in 80..145)
-        assertTrue(BreakbeatGenre.SOUL_BREAK_70S.suggestedBpm() in 80..180)
 
         val percGroove = AsciiGrooveSequencer.patternForTab(
             activeTab = 7,
@@ -404,18 +395,7 @@ class AudioEngineRegressionTest {
             percGenre = HandPercGenre.SALSA_CUBANA,
             hybridGenre = HybridKitGenre.ANY
         )
-        val brkGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = 8,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            breakbeatGenre = BreakbeatGenre.SOUL_BREAK_70S,
-            hybridGenre = HybridKitGenre.ANY
-        )
         assertTrue(percGroove.steps.isNotEmpty())
-        assertTrue(brkGroove.steps.isNotEmpty())
     }
 
     @Test fun sfxBentEnginesGenerateShapeAndGroove() {

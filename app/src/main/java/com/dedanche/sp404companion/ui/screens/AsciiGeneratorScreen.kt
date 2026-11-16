@@ -186,7 +186,6 @@ fun AsciiGeneratorScreen(
                     Triple(0, "[VA]", fg),
                     Triple(1, "[808]", accent),
                     Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
-                    Triple(8, "[BRK]", if (isPrism) prismColors[3] else accent),
                     Triple(11, "[HYB]", if (isPrism) prismColors[1] else accent),
                     Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
                     Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
@@ -563,7 +562,6 @@ fun AsciiGeneratorScreen(
                     val isAdditive = state.isAdditiveTab
                     val isChord = state.isChordTab
                     val isPerc = state.isPercTab
-                    val isBreakbeat = state.isBreakbeatTab
                     val isSfx = state.isSfxTab
                     val isBent = state.isBentTab
                     val isHybrid = state.isHybridTab
@@ -588,7 +586,6 @@ fun AsciiGeneratorScreen(
                         isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                         isChord -> state.selectedChordGenre.shortLabel.uppercase()
                         isPerc -> state.selectedPercGenre.shortLabel.uppercase()
-                        isBreakbeat -> state.selectedBreakbeatGenre.shortLabel.uppercase()
                         isSfx -> state.selectedSfxGenre.shortLabel.uppercase()
                         isBent -> state.selectedBentGenre.shortLabel.uppercase()
                         isHybrid -> state.selectedHybridGenre.shortLabel.uppercase()
@@ -609,7 +606,6 @@ fun AsciiGeneratorScreen(
                         isAdditive -> "ROLL ADD"
                         isChord -> "ROLL CRD"
                         isPerc -> "ROLL LAT"
-                        isBreakbeat -> "ROLL BRK"
                         isSfx -> "ROLL SFX"
                         isBent -> "ROLL BNT"
                         isHybrid -> "ROLL HYB"
@@ -950,7 +946,6 @@ fun AsciiGeneratorScreen(
                                     5 -> "+-- SELECT ADDITIVE STYLE --+"
                                     6 -> "+-- SELECT CHORD CHOP STYLE --+"
                                     7 -> "+-- SELECT LATIN PERC STYLE --+"
-                                    8 -> "+-- SELECT BREAKBEAT KIT --+"
                                     9 -> "+-- SELECT DUB SIREN / SFX --+"
                                     10 -> "+-- SELECT CIRCUIT-BENT MODE --+"
                                     11 -> "+-- SELECT HYBRID FUSION --+"
@@ -1058,18 +1053,6 @@ fun AsciiGeneratorScreen(
                                         fontSize = 13.sp,
                                         modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                             .clickable { viewModel.selectPercGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
-                                8 -> items(viewModel.availableBreakbeatGenres) { genre ->
-                                    val selected = genre == state.selectedBreakbeatGenre
-                                    val itemColor = if (isPrism) prismColors[3] else accent
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else itemColor,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectBreakbeatGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
                                 9 -> items(viewModel.availableSfxGenres) { genre ->
@@ -1229,7 +1212,6 @@ fun AsciiGeneratorScreen(
                                 5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                                 6 -> "+-- EXPORT 16 CHORD PADS TO BANK --+"
                                 7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
-                                8 -> "+-- EXPORT 16 BRK PADS TO BANK --+"
                                 9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                                 10 -> "+-- EXPORT 16 BNT PADS TO BANK --+"
                                 11 -> "+-- EXPORT 16 HYBRID PADS TO BANK --+"
@@ -1478,12 +1460,12 @@ fun AsciiGeneratorScreen(
                 val currentShareCode = remember(
                     state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
                     state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
-                    state.chordSeedHex, state.percSeedHex, state.breakbeatSeedHex,
+                    state.chordSeedHex, state.percSeedHex,
                     state.sfxSeedHex, state.bentSeedHex,
                     state.hybridSeedHex, state.resolvedDrumGenre, state.resolved808Genre,
                     state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
                     state.resolvedChordGenre, state.resolvedPercGenre,
-                    state.resolvedBreakbeatGenre, state.resolvedSfxGenre, state.resolvedBentGenre,
+                    state.resolvedSfxGenre, state.resolvedBentGenre,
                     state.resolvedMembraneGenre, state.resolvedBrassGenre,
                     state.resolvedPluckGenre, state.resolvedClubStabGenre,
                     state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre,

@@ -15,7 +15,6 @@ data class KitPad(
     val additivePatch: AdditiveDrumPatch? = null,
     val chordPatch: ChordStabPatch? = null,
     val percPatch: HandPercPatch? = null,
-    val breakbeatPatch: BreakbeatPatch? = null,
     val sfxPatch: DubSirenPatch? = null,
     val bentPatch: CircuitBentPatch? = null,
     val membranePatch: MembraneDrumPatch? = null,
@@ -48,7 +47,6 @@ data class KitPad(
             additivePatch == other.additivePatch &&
             chordPatch == other.chordPatch &&
             percPatch == other.percPatch &&
-            breakbeatPatch == other.breakbeatPatch &&
             sfxPatch == other.sfxPatch &&
             bentPatch == other.bentPatch &&
             membranePatch == other.membranePatch &&
@@ -73,7 +71,6 @@ data class KitPad(
         result = 31 * result + (additivePatch?.hashCode() ?: 0)
         result = 31 * result + (chordPatch?.hashCode() ?: 0)
         result = 31 * result + (percPatch?.hashCode() ?: 0)
-        result = 31 * result + (breakbeatPatch?.hashCode() ?: 0)
         result = 31 * result + (sfxPatch?.hashCode() ?: 0)
         result = 31 * result + (bentPatch?.hashCode() ?: 0)
         result = 31 * result + (membranePatch?.hashCode() ?: 0)

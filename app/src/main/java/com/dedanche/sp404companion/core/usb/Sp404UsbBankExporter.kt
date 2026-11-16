@@ -58,7 +58,6 @@ class Sp404UsbBankExporter(context: Context) {
                 pad.additivePatch != null -> "ADD"
                 pad.chordPatch != null -> "CRD"
                 pad.percPatch != null -> "LAT"
-                pad.breakbeatPatch != null -> "BRK"
                 pad.sfxPatch != null -> "SFX"
                 pad.bentPatch != null -> "BNT"
                 pad.membranePatch != null -> "PRC"

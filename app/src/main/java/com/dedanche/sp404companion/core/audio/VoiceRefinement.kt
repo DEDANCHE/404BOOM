@@ -16,7 +16,7 @@ fun DrumVoice.articulations(): List<VoiceArticulation> = when (this) {
     else -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.MUTED)
 }
 
-val KitPad.voice: DrumVoice? get() = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice ?: breakbeatPatch?.voice
+val KitPad.voice: DrumVoice? get() = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
 val KitPad.articulation: VoiceArticulation get() = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation ?: chipPatch?.articulation ?: additivePatch?.articulation ?: chordPatch?.articulation ?: VoiceArticulation.STANDARD
 
 /** Seeded collision excitation and distinct physical gestures shared by the drum renderers. */

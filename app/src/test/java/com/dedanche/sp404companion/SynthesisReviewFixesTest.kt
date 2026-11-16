@@ -119,16 +119,6 @@ class SynthesisReviewFixesTest {
         assertTrue("Pitch-cache switching energy: $ratio", ratio < .002)
     }
 
-    @Test fun breakbeatDcCorrectionPreservesKickFundamental() {
-        val patch = BreakbeatPatch(voice = DrumVoice.KICK, carrierHz = 55f, decayMs = 200f,
-            roomMix = 0f, busMode = BreakbeatBusMode.RAW_ROOM, drive = 0f,
-            cutoffHz = 14000f, vintageMode = VintageMode.CLEAN_16BIT,
-            filter = AntiAliasFilter.BUTTERWORTH_IIR, level = 1f)
-        val pcm = BreakbeatKitSynth.render(patch)
-        val fundamental = amplitude(pcm, 55.0, 4800, 14400) / 32768
-        assertTrue("DC correction removed kick weight: $fundamental", fundamental > .22)
-    }
-
     @Test fun newerRenderersCancelInsideTheirSampleLoops() {
         val renderers: List<(() -> Unit) -> ShortArray> = listOf(
             { cancel -> MembraneDrumSynth.renderPad(MembraneDrumPatch(), checkCancelled = cancel) },
@@ -153,7 +143,6 @@ class SynthesisReviewFixesTest {
             AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, random = Random(404), activePadIndices = active)[0],
             ChordStabSynth.generateRandomChordKit(ChordStabGenre.DUB_TECHNO, random = Random(404), activePadIndices = active)[0],
             HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, random = Random(404), activePadIndices = active)[0],
-            BreakbeatKitSynth.generateRandomBreakbeatKit(BreakbeatGenre.SOUL_BREAK_70S, random = Random(404), activePadIndices = active)[0],
             DubSirenSynth.generateRandomSfxKit(DubSirenGenre.ROOTS_DUB_SIREN, random = Random(404), activePadIndices = active)[0],
             CircuitBentSynth.generateRandomBentKit(CircuitBentGenre.DATA_CORRUPTION, random = Random(404), activePadIndices = active)[0]
         )
@@ -162,7 +151,6 @@ class SynthesisReviewFixesTest {
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch)
                 pad.chordPatch != null -> ChordStabSynth.render(pad.chordPatch)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch)
-                pad.breakbeatPatch != null -> BreakbeatKitSynth.render(pad.breakbeatPatch)
                 pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch)
                 else -> CircuitBentSynth.render(requireNotNull(pad.bentPatch))
             }
@@ -179,7 +167,6 @@ class SynthesisReviewFixesTest {
             AfricanPercSynth.renderPad(AfricanPercPatch(level = 0f)),
             AsianPercSynth.renderPad(AsianPercPatch(level = 0f)),
             HandPercSynth.render(HandPercPatch(level = 0f)),
-            BreakbeatKitSynth.render(BreakbeatPatch(level = 0f)),
             DubSirenSynth.render(DubSirenPatch(level = 0f)),
             CircuitBentSynth.render(CircuitBentPatch(level = 0f))
         )

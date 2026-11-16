@@ -2,7 +2,6 @@ package com.dedanche.sp404companion.core.storage
 
 import android.content.Context
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
-import com.dedanche.sp404companion.core.audio.BreakbeatGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.ChordStabGenre
@@ -47,7 +46,6 @@ data class RestoredAppSnapshot(
     val selectedAdditiveGenre: AdditiveDrumGenre,
     val selectedChordGenre: ChordStabGenre,
     val selectedPercGenre: HandPercGenre,
-    val selectedBreakbeatGenre: BreakbeatGenre,
     val selectedSfxGenre: DubSirenGenre,
     val selectedBentGenre: CircuitBentGenre,
     val selectedMembraneGenre: MembraneDrumGenre,
@@ -67,7 +65,6 @@ data class RestoredAppSnapshot(
     val additiveSeedHex: String,
     val chordSeedHex: String,
     val percSeedHex: String,
-    val breakbeatSeedHex: String,
     val sfxSeedHex: String,
     val bentSeedHex: String,
     val hybridSeedHex: String,
@@ -97,7 +94,6 @@ data class RestoredAppSnapshot(
     val additivePads: List<PadSlotUi>,
     val chordPads: List<PadSlotUi>,
     val percPads: List<PadSlotUi>,
-    val breakbeatPads: List<PadSlotUi>,
     val sfxPads: List<PadSlotUi>,
     val bentPads: List<PadSlotUi>,
     val hybridPads: List<PadSlotUi>,
@@ -142,7 +138,6 @@ class LocalKitStorage(context: Context) {
                     put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
                     put("selectedChordGenre", state.selectedChordGenre.name)
                     put("selectedPercGenre", state.selectedPercGenre.name)
-                    put("selectedBreakbeatGenre", state.selectedBreakbeatGenre.name)
                     put("selectedSfxGenre", state.selectedSfxGenre.name)
                     put("selectedBentGenre", state.selectedBentGenre.name)
                     put("selectedMembraneGenre", state.selectedMembraneGenre.name)
@@ -162,7 +157,6 @@ class LocalKitStorage(context: Context) {
                     put("additiveSeedHex", state.additiveSeedHex)
                     put("chordSeedHex", state.chordSeedHex)
                     put("percSeedHex", state.percSeedHex)
-                    put("breakbeatSeedHex", state.breakbeatSeedHex)
                     put("sfxSeedHex", state.sfxSeedHex)
                     put("bentSeedHex", state.bentSeedHex)
                     put("hybridSeedHex", state.hybridSeedHex)
@@ -193,7 +187,6 @@ class LocalKitStorage(context: Context) {
                     put("additivePads", serializePads("additive", state.additivePads))
                     put("chordPads", serializePads("chord", state.chordPads))
                     put("percPads", serializePads("perc", state.percPads))
-                    put("breakbeatPads", serializePads("breakbeat", state.breakbeatPads))
                     put("sfxPads", serializePads("sfx", state.sfxPads))
                     put("bentPads", serializePads("bent", state.bentPads))
                     put("hybridPads", serializePads("hybrid", state.hybridPads))
@@ -304,7 +297,6 @@ class LocalKitStorage(context: Context) {
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
             val chordGenre = enumOrDefault(json.optString("selectedChordGenre"), ChordStabGenre.LOFI_JAZZ_SP)
             val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.SALSA_CUBANA)
-            val breakbeatGenre = enumOrDefault(json.optString("selectedBreakbeatGenre"), BreakbeatGenre.SOUL_BREAK_70S)
             val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), DubSirenGenre.ROOTS_DUB_SIREN)
             val bentGenre = enumOrDefault(json.optString("selectedBentGenre"), CircuitBentGenre.SPEAK_BENT)
             val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
@@ -324,7 +316,6 @@ class LocalKitStorage(context: Context) {
             val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
             val chordSeedHex = json.optString("chordSeedHex", "0C4D")
             val percSeedHex = json.optString("percSeedHex", "0E04")
-            val breakbeatSeedHex = json.optString("breakbeatSeedHex", "0B04")
             val sfxSeedHex = json.optString("sfxSeedHex", "0504")
             val bentSeedHex = json.optString("bentSeedHex", "0B97")
             val hybridSeedHex = json.optString("hybridSeedHex", "0704")
@@ -355,7 +346,6 @@ class LocalKitStorage(context: Context) {
             val additivePads = deserializePads("additive", json.optJSONArray("additivePads"))
             val chordPads = deserializePads("chord", json.optJSONArray("chordPads"))
             val percPads = deserializePads("perc", json.optJSONArray("percPads"))
-            val breakbeatPads = deserializePads("breakbeat", json.optJSONArray("breakbeatPads"))
             val sfxPads = deserializePads("sfx", json.optJSONArray("sfxPads"))
             val bentPads = deserializePads("bent", json.optJSONArray("bentPads"))
             val hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads"))
@@ -388,7 +378,6 @@ class LocalKitStorage(context: Context) {
                 selectedAdditiveGenre = additiveGenre,
                 selectedChordGenre = chordGenre,
                 selectedPercGenre = percGenre,
-                selectedBreakbeatGenre = breakbeatGenre,
                 selectedSfxGenre = sfxGenre,
                 selectedBentGenre = bentGenre,
                 selectedMembraneGenre = membraneGenre,
@@ -408,7 +397,6 @@ class LocalKitStorage(context: Context) {
                 additiveSeedHex = additiveSeedHex,
                 chordSeedHex = chordSeedHex,
                 percSeedHex = percSeedHex,
-                breakbeatSeedHex = breakbeatSeedHex,
                 sfxSeedHex = sfxSeedHex,
                 bentSeedHex = bentSeedHex,
                 hybridSeedHex = hybridSeedHex,
@@ -438,7 +426,6 @@ class LocalKitStorage(context: Context) {
                 additivePads = additivePads,
                 chordPads = chordPads,
                 percPads = percPads,
-                breakbeatPads = breakbeatPads,
                 sfxPads = sfxPads,
                 bentPads = bentPads,
                 hybridPads = hybridPads,

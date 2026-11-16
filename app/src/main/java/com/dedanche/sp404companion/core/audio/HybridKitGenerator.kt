@@ -11,21 +11,21 @@ enum class HybridKitGenre(
     ACID_TECHNO_HYBRID("Acid Rave: 303 + 909 + FM + STB", "Acid Hybrid", "303 squelch sub, 909 kick, acid clave, FM zap & rave chord stab"),
     AFRO_WORLD_HYBRID("Afro World: AFR + 808 + MDL + PLK", "AfroWorld", "Djembe/dunun perc, log 808, talking drum, shekere & Afro pluck"),
     AMAPIANO_AFRO_HYBRID("Afro/Log: AFR + 808 + MDL + STB", "Afro Hybrid", "Log-drum 808, djembe slap, talking drum, M1 jazz chord & shaker"),
-    BOOMBAP_90S_HYBRID("90s Dusty: VA + BRK + 808 + BRS", "90s Hybrid", "12-bit VA punch, dusty break snare, 808 bass & soul brass horn"),
+    BOOMBAP_90S_HYBRID("90s Dusty: VA + PRC + 808 + BRS", "90s Hybrid", "12-bit VA punch, dusty snare, 808 bass & soul brass horn"),
     DANCEHALL_90S_HYBRID("90s Dancehall: VA + 808 + SFX + BRS", "90s Dancehall", "Punchy riddim kick/snare, 808 yard weight, dub siren & horn hit"),
-    DNB_JUNGLE_HYBRID("DnB/Jungle: BRK + 808 + STB + SFX", "DnB Hybrid", "Reese 808, Amen break snares, rave chord stab & jungle dub siren"),
+    DNB_JUNGLE_HYBRID("DnB/Jungle: VA + 808 + STB + SFX", "DnB Hybrid", "Reese 808, break snares, rave chord stab & jungle dub siren"),
     DUB_SOUNDSYSTEM_HYBRID("Dub Yard: 808 + AFR + SFX + BRS", "Dub Hybrid", "Heavy dub sub, nyabinghi perc, dub siren echo & steppers horn"),
     EAST_ASIAN_CINEMA("East Cinema: ASI + PRC + PLK + 808", "EastCinema", "Taiko/gamelan gongs, membrane toms, plucked strings & sub weight"),
     GLITCH_CIRCUIT_HYB("Circuit Glitch: BNT + CHP + FM + 808", "GlitchCirc", "Circuit-bent data glitches, 8-bit zaps, FM clangs & wavefold 808"),
     HYPER_GLITCH_HYBRID("Hyper/Glitch: CHP + BNT + PLK + 808", "Glitch Hyb", "Wavefold 808, bent glitch toys, 7-bit hats & hyperpop super-pluck"),
     INDUSTRIAL_HYBRID("Industrial: FM + DRM + BNT + ADD", "Ind Hybrid", "Heavy FM kicks, industrial membrane toms, bent noise & metal gong"),
     PHONK_MEMPHIS_HYBRID("Phonk Memphis: 808 + VA + BRS + CHP", "Phonk Hyb", "Phonk 808, cowbell, trap brass tuba stab, roll snare & crash"),
-    RAVE_CLUB_90S("90s Rave Club: BRK + STB + 808 + SFX", "RaveClub90", "90s breakbeats, Korg M1 house piano/organ stabs, rave siren & sub"),
+    RAVE_CLUB_90S("90s Rave Club: VA + STB + 808 + SFX", "RaveClub90", "90s rave drums, Korg M1 house piano/organ stabs, rave siren & sub"),
     TRAP_DRILL_HYBRID("Trap/Drill: 808 + VA + BRS + PLK + ADD", "Trap Hybrid", "808 subs, VA hats, trap brass stab, dark pluck & spec bell"),
     UKG_2STEP_HYBRID("UKG 2-Step: 808 + VA + STB + PLK", "UKG Hybrid", "Organ-sub 808, 2-step ghost snares, UKG chord stab & pluck")
 }
 
-private enum class HybridSource { VA, MDL, CHP, ADD, AFR, ASI, PRC, DRM, BRK, STB, BRS, PLK, SFX, BNT, FM }
+private enum class HybridSource { VA, MDL, CHP, ADD, AFR, ASI, PRC, DRM, STB, BRS, PLK, SFX, BNT, FM }
 
 object HybridKitGenerator {
 
@@ -138,7 +138,7 @@ object HybridKitGenerator {
         val pad12Engine = when (target) {
             HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID -> HybridSource.AFR
             HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.ASI
-            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.BRK
+            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.VA
             HybridKitGenre.GLITCH_CIRCUIT_HYB, HybridKitGenre.HYPER_GLITCH_HYBRID -> HybridSource.BNT
             HybridKitGenre.PHONK_MEMPHIS_HYBRID, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID -> HybridSource.VA
             HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> if (random.nextBoolean()) HybridSource.AFR else HybridSource.MDL
@@ -254,10 +254,6 @@ object HybridKitGenerator {
             val g = if (target == HybridKitGenre.EAST_ASIAN_CINEMA) MembraneDrumGenre.TAIKO_CINEMA else MembraneDrumGenre.INDUSTRIAL_MEM
             MembraneDrumSynth.generateRandomMembraneKit(g, rootNote, scale, random, membraneNeeded, checkCancelled)
         } else null
-        val brkKit = if (HybridSource.BRK in upperEngines) {
-            val g = if (target == HybridKitGenre.DNB_JUNGLE_HYBRID) BreakbeatGenre.JUNGLE_AMEN else BreakbeatGenre.DUSTY_BOOM_BAP
-            BreakbeatKitSynth.generateRandomBreakbeatKit(g, rootNote, scale, random, requestedSources(HybridSource.BRK, { 2 }), checkCancelled)
-        } else null
         val stbKit = if (HybridSource.STB in upperEngines) {
             val g = when (target) {
                 HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> ClubStabGenre.JUNGLE_RAVE
@@ -306,10 +302,6 @@ object HybridKitGenerator {
             HybridSource.PRC, HybridSource.DRM -> {
                 val p = drmKit!![srcIdx.coerceIn(0, 15)]
                 p.copy(padIndex = targetIdx, name = "PRC:${p.name}")
-            }
-            HybridSource.BRK -> {
-                val p = brkKit!![2]
-                p.copy(padIndex = targetIdx, name = "BRK:${p.name}")
             }
             HybridSource.STB -> {
                 val p = stbKit!![0]

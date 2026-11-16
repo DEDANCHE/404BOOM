@@ -355,7 +355,6 @@ object AsciiGrooveSequencer {
         additiveGenre: AdditiveDrumGenre,
         chordGenre: ChordStabGenre = ChordStabGenre.ANY,
         percGenre: HandPercGenre = HandPercGenre.ANY,
-        breakbeatGenre: BreakbeatGenre = BreakbeatGenre.ANY,
         sfxGenre: DubSirenGenre = DubSirenGenre.ANY,
         bentGenre: CircuitBentGenre = CircuitBentGenre.ANY,
         membraneGenre: MembraneDrumGenre = MembraneDrumGenre.ANY,
@@ -428,12 +427,6 @@ object AsciiGrooveSequencer {
                 HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MERENGUE_BACHATA -> FOUR_FLOOR_GROOVE
                 HandPercGenre.BOSSA_NOVA, HandPercGenre.AFRO_PERUVIAN -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
-            }
-            8 -> when (breakbeatGenre) {
-                BreakbeatGenre.JUNGLE_AMEN -> DNB_BREAK_GROOVE
-                BreakbeatGenre.YARD_LIVE_RIDDIM -> DANCEHALL_90S_GROOVE
-                BreakbeatGenre.GARAGE_LIVE_KIT -> UKG_2STEP_GROOVE
-                else -> BOOM_BAP_GROOVE
             }
             10 -> when (bentGenre) {
                 CircuitBentGenre.DATA_CORRUPTION, CircuitBentGenre.GLITCH_TOY_PERC -> DNB_BREAK_GROOVE
