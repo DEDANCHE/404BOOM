@@ -683,6 +683,9 @@ data class GeneratorUiState(
     val usbConnected: Boolean = false,
     val powerDrainWarning: Boolean = false,
     val isExporting: Boolean = false,
+    val isGenerating: Boolean = false,
+    val generationProgress: Float = 0f,
+    val generationStage: String = "",
     val statusMessage: String = "READY",
     val exportTarget: UsbExportTarget = UsbExportTarget.DIRECT_BANK,
     val exportUsb404Banks: Boolean = true,
@@ -2983,6 +2986,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
+            setGenerationProgress(true, 0.35f, "TWK PAD %02d".format(Locale.ROOT, padIdx + 1))
+            try {
             val kp = slot.kitPad
             val pitchRatio = 2.0.pow(pitchDeltaSemis / 12.0).toFloat()
             val checkCancel: () -> Unit = { ensureActive() }
@@ -3283,6 +3288,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             ensureActive()
+            setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
             val shaped = KitShaper.shapeKit(
                 pads = listOf(updatedKitPad),
                 dynamics = snap.dynamicsMode,
@@ -3372,6 +3378,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
             persistAsync()
+            } finally {
+                setGenerationProgress(false)
+            }
+        }
+    }
+
+    private fun setGenerationProgress(active: Boolean, progress: Float = 0f, stage: String = "") {
+        _state.update {
+            it.copy(
+                isGenerating = active,
+                generationProgress = if (active) progress.coerceIn(0f, 1f) else 0f,
+                generationStage = if (active) stage else ""
+            )
         }
     }
 
@@ -3621,6 +3640,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val checkCancel: () -> Unit = { ensureActive() }
             val (updatedKitPad, label) = transform(slot.kitPad) ?: return@launch
             ensureActive()
+            setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
             val shaped = KitShaper.shapeKit(
                 pads = listOf(updatedKitPad),
                 dynamics = snap.dynamicsMode,
@@ -3718,6 +3738,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
+            setGenerationProgress(true, 0.30f, "REROLL PAD %02d".format(Locale.ROOT, padIdx + 1))
+            try {
             val rng = Random(System.nanoTime())
             val checkCancel: () -> Unit = { ensureActive() }
             val activeSet = setOf(padIdx)
@@ -3825,6 +3847,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
             persistAsync()
+            } finally {
+                setGenerationProgress(false)
+            }
         }
     }
 
@@ -3838,6 +3863,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (slot.isEmptyCollectorSlot()) return
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
+            setGenerationProgress(true, 0.30f, "MUTATE PAD %02d".format(Locale.ROOT, padIdx + 1))
+            try {
             val rng = Random(System.nanoTime())
             val kp = slot.kitPad
             val checkCancel: () -> Unit = { ensureActive() }
@@ -4103,6 +4130,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             ensureActive()
+            setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
             val shaped = KitShaper.shapeKit(
                 pads = listOf(mutatedPad),
                 dynamics = snap.dynamicsMode,
@@ -4191,6 +4219,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
             persistAsync()
+            } finally {
+                setGenerationProgress(false)
+            }
         }
     }
 
