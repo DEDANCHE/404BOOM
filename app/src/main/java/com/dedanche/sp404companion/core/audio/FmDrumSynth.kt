@@ -8,7 +8,7 @@ enum class FmAlgorithm(val label: String) {
     PARALLEL_23_1("(2+3)->1 Dual"),     // Dual-ratio modulator strike for woodblocks, cowbells, mallets
     DUAL_CARRIER_1_2("3->2 + 1 Body"),  // Clean fundamental body on Op1 + FM harmonic burst on Op2
     Y_BRANCH_3_TO_12("3 -> (1 + 2)"),   // Shared Op3 modulator driving Op1 sub body + Op2 metallic top
-    RING_MOD_12_3("(1 * 2) -> 3 Ring")  // Ring-modulated Op1*Op2 driving Op3 carrier for metallic clangs
+    RING_MOD_12_3("PM Body + 1*2 Ring") // Legacy ID: Op1 body plus an Op1*Op2 ring layer, colored by Op3.
 }
 
 enum class FmOperatorWaveform(val label: String) {
@@ -28,12 +28,12 @@ enum class FmDrumGenre(
     DANCEHALL_90S("90s Dancehall Digital FM", "90s Dancehall", "TX81Z bashment bass kicks, FM laser zaps, timbale rims & cabasa"),
     DIGITONE_CLUB("Digitone / Elektron Club", "Digitone", "Punchy FM kicks, tight ghost snares, cabasa shakers & metallic cymbals"),
     DUB_TECHNO_STAB("Dub Techno Percussion FM", "Dub FM", "Deep sub-FM kicks, dark ghost snares, talk perc & ride cymbals"),
-    DX_80S_ELECTRO("DX7 / RX5 80s Electro", "DX Electro", "Classic 80s FM drums, 12-bit ghosts, cabasa shakers & 80s crashes"),
+    DX_80S_ELECTRO("DX7 / RX5 80s Electro", "DX Electro", "Classic 80s FM drums, digital ghosts, cabasa shakers & 80s crashes"),
     GLITCH_IDM("Glitch & Micro-FM", "Glitch FM", "Laser zaps, break ghosts, bit shakers & high-index FM crashes"),
     HYPER_ZAP("Hyperpop / Laser FM", "Hyper FM", "Extreme pitch-drop zaps, zap ghosts, laser shakers & hyper crashes"),
     INDUSTRIAL_CLANG("Industrial Warehouse FM", "Industrial", "Hard distorted FM kicks, grit ghosts, pipe clangs & china trash"),
     LIQUID_DNB("Liquid DnB FM Breaks", "DnB FM", "Fast tight FM kicks, break ghosts, cabasa shakers & ride cymbals"),
-    PC98_ARCADE_FM("PC-98 / OPN2 Arcade", "PC-98 FM", "Punchy YM2608 arcade drums, 12-bit ghosts, bit shakers & syn toms"),
+    PC98_ARCADE_FM("PC-98 / OPN2 Arcade", "PC-98 FM", "Punchy YM2608 arcade drums, digital ghosts, bit shakers & syn toms"),
     VOLCA_METALLIC("Volca Drum Resonator", "Volca FM", "Waveguide-like inharmonic rims, agogo perc, grit shakers & china trash")
 }
 
@@ -102,17 +102,13 @@ object FmDrumSynth {
         return candidates[random.nextInt(candidates.size)]
     }
 
-    /**
-     * Renders a 3-operator FM percussion patch at 96 kHz oversampled rate and decimates to 48 kHz.
-     * Features:
-     * - Control-rate (48 kHz) pitch sweep, Nyquist sideband guard, and resonant filter envelope updates
-     * - DX-style 2-sample averaged Op3 self-feedback
-     * - Active mod1Index scaling across all 3 FM algorithms (including DUAL_CARRIER_1_2)
-     * - Raised-cosine attack & velocity-sensitive attack/index scaling
-     * - Kick sub-bass crossover protection (< 95 Hz) and pre-decimation vintage quantization
-     */
+    /** Three operators plus an optional Op4->Op3 cascade, at adaptive 2x/4x rate to 48 kHz PCM. */
     fun render(patch: FmDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        val checked = fmCancellation(checkCancelled)
+        checked()
+        if (velocity <= 0 || patch.level == 0f) { checked(); return ShortArray(SAMPLE_RATE / 10) }
         val random = FastAudioRng(patch.seed.toLong() xor 0x3C6EF372FE94F82BUL.toLong())
+        val clapRandom = FastAudioRng(patch.seed.toLong() xor 0x13198A2E03707344L)
         val carrierHz = patch.carrierHz.bounded(180f, 28f, 12000f).toDouble()
         val decaySec = patch.decayMs.bounded(160f, 20f, 1400f) / 1000.0
         val mod1Ratio = patch.mod1Ratio.bounded(1.414f, 0.25f, 16f).toDouble()
@@ -133,12 +129,7 @@ object FmDrumSynth {
         val pitchSweepSemi = patch.pitchSweepSemi.bounded(0f, -24f, 42f).toDouble()
         val pitchDecaySec = patch.pitchDecayMs.bounded(20f, 1f, 300f) / 1000.0
         val noiseMix = patch.noiseMix.bounded(0f, 0f, 1f).toDouble()
-        val rawNoiseDecaySec = if (patch.noiseDecayMs <= 0f) decaySec else patch.noiseDecayMs.bounded(120f, 5f, 900f) / 1000.0
-        val noiseDecaySec = if (patch.voice == DrumVoice.SHAKER || patch.voice == DrumVoice.CLAP) {
-            rawNoiseDecaySec
-        } else {
-            minOf(rawNoiseDecaySec, decaySec * 1.15)
-        }
+        val noiseDecaySec = if (patch.noiseDecayMs <= 0f) decaySec else patch.noiseDecayMs.bounded(120f, 5f, 1400f) / 1000.0
         val noiseHpHz = patch.noiseHpHz.bounded(2200f, 300f, 14000f).toDouble()
 
         val dynamic = velocity.coerceIn(1, 127) / 127.0
@@ -153,6 +144,11 @@ object FmDrumSynth {
             (1.0 + (1.0 - dynamic) * 1.5)
         val level = patch.level.bounded(0.85f, 0f, 1f)
 
+        val transientPunch = patch.transientPunch.bounded(0f, -1f, 1f)
+        val chordSteps = normalizedFmChordSteps(patch.chordSemitones)
+        val chordMultipliers = (if (chordSteps.isEmpty()) listOf(0) else chordSteps)
+            .map { FmPitchRatio.at(it.toDouble()) }.toDoubleArray()
+        val highestChord = chordMultipliers.maxOrNull() ?: 1.0
         val effMod1Idx = mod1Index * velModScale
         val effMod2Idx = mod2Index * velModScale
         val effOp4Idx = op4Index * velModScale
@@ -160,15 +156,28 @@ object FmDrumSynth {
             (effMod1Idx + effMod2Idx + effOp4Idx) > 3.5 ||
             pitchSweepSemi > 12.0 ||
             feedback > 0.25 ||
-            (carrierHz * maxOf(1.0, maxOf(mod1Ratio, mod2Ratio))) > 1600.0
+            opWf != FmOperatorWaveform.SINE ||
+            maxOf(mod1FixedHz, mod2FixedHz, carrierHz * highestChord * maxOf(1.0, mod1Ratio, mod2Ratio, if (effOp4Idx > 0.0) op4Ratio else 0.0)) > 1600.0
         ) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
 
-        val tailFactor = if (patch.voice == DrumVoice.SHAKER) 2.8 else 6.0
-        val length = ((maxOf(decaySec, noiseDecaySec) * tailFactor + 0.03) * SAMPLE_RATE)
-            .toInt()
-            .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 3)
+        val topDecay = when (patch.algorithm) {
+            FmAlgorithm.DUAL_CARRIER_1_2 -> if (effMod1Idx > 0.0) mod1DecaySec else 0.0
+            FmAlgorithm.Y_BRANCH_3_TO_12 -> mod2DecaySec
+            else -> 0.0
+        }
+        val bellDecay = if (patch.articulation == VoiceArticulation.RIDE) (decaySec * .55).coerceIn(.10, .28) else 0.0
+        val tailDecay = maxOf(decaySec, topDecay, if (noiseMix > 0.0) noiseDecaySec else 0.0, bellDecay)
+        val lastEvent = maxOf(if (patch.voice == DrumVoice.CLAP) .037 else 0.0, modAttackSec,
+            when (patch.articulation) {
+                VoiceArticulation.FORWARD -> decaySec * .16
+                VoiceArticulation.BACKWARD -> decaySec * .48
+                else -> 0.0
+            })
+        val tail = PercussionRenderTail(SAMPLE_RATE, tailDecay, lastEvent, maximumSeconds = 16.0)
+        val length = tail.maxFrames
         val pcm = ShortArray(length)
+        var frames = length
 
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
         val dt = 1.0 / renderRate
@@ -199,15 +208,8 @@ object FmDrumSynth {
         var filterEnv = 1.0
         var noiseEnv = 1.0
 
-        val pitchLn2Scale = (pitchSweepSemi / 12.0) * ln(2.0)
-        val filterLn2Scale = (filterEnvSemi / 12.0) * ln(2.0)
 
         val startPhaseRad = ((patch.phaseStartDeg.bounded(0f, 0f, 360f) % 360f) * (PI / 180.0))
-        val chordMultipliers = if (patch.chordSemitones.size > 1) {
-            patch.chordSemitones.take(4).map { semi -> 2.0.pow(semi.coerceIn(-24, 24) / 12.0) }.toDoubleArray()
-        } else {
-            doubleArrayOf(1.0)
-        }
         val chordCount = chordMultipliers.size
         val chordNorm = 1.0 / sqrt(chordCount.toDouble())
 
@@ -236,7 +238,6 @@ object FmDrumSynth {
             applyVintageQuantize = true
         )
 
-        val releaseSamples = SAMPLE_RATE * 0.020
 
         val isClap = patch.voice == DrumVoice.CLAP
         val isSnare = patch.voice == DrumVoice.SNARE
@@ -275,7 +276,7 @@ object FmDrumSynth {
         val snareShellStep = exp(-dt / (decaySec * 0.48).coerceIn(0.032, 0.085))
         val clapBurstStart = DoubleArray(4) { b ->
             if (isClap && b > 0) {
-                (b * 0.0115 + random.nextDouble(-0.0016, 0.0016)).coerceAtLeast(0.0)
+                (b * 0.0115 + clapRandom.nextDouble(-0.0016, 0.0016)).coerceAtLeast(0.0)
             } else {
                 b * 0.0115
             }
@@ -284,9 +285,9 @@ object FmDrumSynth {
         val clapBurstStarted = BooleanArray(4)
         val clapBurstStep = exp(-dt / 0.0042)
 
-        // Carson bandwidth-aware Nyquist guard aligned with decimated 24 kHz Nyquist
-        val nyquistCeilingHz = if (oversample >= 4) 36000.0 else 25500.0
-        val nyquistRampHz = if (oversample >= 4) 10000.0 else 6500.0
+        // Internal-bandwidth estimate; output anti-alias filtering remains in the post-chain.
+        val nyquistCeilingHz = renderRate * .44
+        val nyquistRampHz = renderRate * .10
         fun fmIndexGuard(carrierFreqHz: Double, modFreqHz: Double, rawIndex: Double): Double {
             val estUpperSideband = carrierFreqHz + modFreqHz * (1.0 + rawIndex * 0.65)
             return ((nyquistCeilingHz - estUpperSideband) / nyquistRampHz).coerceIn(0.0, 1.0)
@@ -296,25 +297,42 @@ object FmDrumSynth {
         var dPhase1Base = TWO_PI * instHz / renderRate
         var lastSvfCutoff = baseCutoff
 
+        val frequencies2 = DoubleArray(chordCount)
+        val increments1 = DoubleArray(chordCount)
+        val increments2 = DoubleArray(chordCount)
+        val increments3 = DoubleArray(chordCount)
+        val increments4 = DoubleArray(chordCount)
+        val guards1 = DoubleArray(chordCount)
+        val guards2 = DoubleArray(chordCount)
+        val guards3 = DoubleArray(chordCount)
+        val guards4 = DoubleArray(chordCount)
+        val feedbackGuards = DoubleArray(chordCount)
+        val carrierGuards = DoubleArray(chordCount)
+        val operator2Guards = DoubleArray(chordCount)
+        val ringGuards = DoubleArray(chordCount)
+        val waveformWidth = when (opWf) {
+            FmOperatorWaveform.SINE -> 1.0
+            FmOperatorWaveform.FEEDBACK_SAW -> 3.0
+            FmOperatorWaveform.HALF_SINE, FmOperatorWaveform.ABS_SINE -> 6.0
+        }
+        fun operatorGuard(frequency: Double): Double = ((renderRate * .45 - frequency * waveformWidth) / (renderRate * .08)).coerceIn(0.0, 1.0)
+        var guardedModulation = false
+        val headroomScale = .72 / (1.0 + maxOf(0.0, transientPunch.toDouble()) * .48)
         for (i in 0 until length * oversample) {
-            if (i % 1024 == 0) checkCancelled()
+            if (i % 1024 == 0) checked()
             val t = i * dt
 
             // Control-rate (48 kHz) updates for pitch sweep and filter envelope
             if (i % oversample == 0) {
-                val pitchMult = if (pitchSweepSemi != 0.0 || snareImpactEnv > 1e-4) {
-                    val impactSemi = if (isSnare) 13.0 * snareImpactEnv else 0.0
-                    val m = exp(pitchLn2Scale * pitchEnv + (impactSemi / 12.0) * ln(2.0))
-                    pitchEnv *= pitchControlStep
-                    if (isSnare) snareImpactEnv *= snareImpactControlStep
-                    m
-                } else 1.0
+                val pitchMult = FmPitchRatio.at(pitchSweepSemi * pitchEnv)
+                pitchEnv *= pitchControlStep
+                if (isSnare) snareImpactEnv *= snareImpactControlStep
 
                 instHz = (carrierHz * pitchMult).coerceIn(20.0, 20000.0)
                 dPhase1Base = TWO_PI * instHz / renderRate
 
                 if (filterEnvSemi != 0.0) {
-                    val fMult = exp(filterLn2Scale * filterEnv)
+                    val fMult = FmPitchRatio.at(filterEnvSemi * filterEnv)
                     filterEnv *= filterControlStep
                     val targetCut = (baseCutoff * fMult).coerceIn(120.0, 18000.0)
                     if (abs(targetCut - lastSvfCutoff) > 4.0) {
@@ -322,9 +340,43 @@ object FmDrumSynth {
                         lastSvfCutoff = targetCut
                     }
                 }
+                // Cache per-chord frequency and safety terms once per output frame, using live index envelopes.
+                guardedModulation = false
+                val bloom = 1.0 - modAtkEnv
+                val index1 = effMod1Idx * mod1Env * bloom
+                val index2 = effMod2Idx * mod2Env * bloom
+                val index4 = effOp4Idx * op4Env * bloom
+                for (v in 0 until chordCount) {
+                    val f1 = instHz * chordMultipliers[v]
+                    val f2 = if (mod1FixedHz > 0.0) mod1FixedHz else f1 * mod1Ratio
+                    val f3 = if (mod2FixedHz > 0.0) mod2FixedHz else f1 * mod2Ratio
+                    val f4 = f1 * op4Ratio
+                    frequencies2[v] = f2
+                    increments1[v] = TWO_PI * f1 / renderRate
+                    increments2[v] = TWO_PI * f2 / renderRate
+                    increments3[v] = TWO_PI * f3 / renderRate
+                    increments4[v] = TWO_PI * f4 / renderRate
+                    operator2Guards[v] = operatorGuard(f2)
+                    guards3[v] = operatorGuard(f3)
+                    guards4[v] = operatorGuard(f4) * fmIndexGuard(f3, f4 * waveformWidth, index4)
+                    guards1[v] = when (patch.algorithm) {
+                        FmAlgorithm.DUAL_CARRIER_1_2, FmAlgorithm.RING_MOD_12_3 -> 1.0
+                        FmAlgorithm.Y_BRANCH_3_TO_12 -> fmIndexGuard(f1, f3 * waveformWidth, index1 + index4 * .5)
+                        else -> fmIndexGuard(f1, f2 * waveformWidth, index1 + index2 * .5)
+                    }
+                    val mod2Target = if (patch.algorithm == FmAlgorithm.PARALLEL_23_1) f1 else maxOf(f1, f2)
+                    guards2[v] = fmIndexGuard(mod2Target, f3 * waveformWidth, index2 + index4 * .5)
+                    if ((guards1[v] < 1.0 && index1 > .01) || (guards2[v] < 1.0 && index2 > .01) ||
+                        (guards4[v] < 1.0 && index4 > .01)) guardedModulation = true
+                    feedbackGuards[v] = fmIndexGuard(f3, f3 * waveformWidth * 1.5, feedback * fbEnv * 2.0)
+                    if (feedbackGuards[v] < 1.0 && feedback * fbEnv > .01) guardedModulation = true
+                    carrierGuards[v] = ((23000.0 - f1) / 3000.0).coerceIn(0.0, 1.0)
+                    ringGuards[v] = ((renderRate * .44 - f1 - f2 * waveformWidth - f3 * index2 * .45) / (renderRate * .10)).coerceIn(0.0, 1.0)
+                    if (patch.algorithm == FmAlgorithm.RING_MOD_12_3 && ringGuards[v] < 1.0 && index1 > .01) guardedModulation = true
+                }
             }
 
-            snareShellPhase = (snareShellPhase + dPhase1Base * 1.58) % TWO_PI
+            if (isSnare) snareShellPhase = (snareShellPhase + dPhase1Base * 1.58) % TWO_PI
             val modBloom = 1.0 - modAtkEnv
             var fmSignal = 0.0
             val voiceFmEnv = when (patch.voice) {
@@ -333,19 +385,16 @@ object FmDrumSynth {
                 else -> carrierEnv
             }
             for (v in 0 until chordCount) {
-                val carrierFrequency = instHz * chordMultipliers[v]
-                val waveformWidth = if (opWf == FmOperatorWaveform.SINE) 1.0 else 3.0
-                val mod1Frequency = if (mod1FixedHz > 0.0) mod1FixedHz else carrierFrequency * mod1Ratio
-                val mod2Frequency = if (mod2FixedHz > 0.0) mod2FixedHz else carrierFrequency * mod2Ratio
-                val nyquistMod1 = effMod1Idx * fmIndexGuard(carrierFrequency, mod1Frequency * waveformWidth, effMod1Idx + effMod2Idx * .5)
-                val nyquistMod2 = effMod2Idx * fmIndexGuard(carrierFrequency, mod2Frequency * waveformWidth, effMod2Idx + effOp4Idx * .5)
-                val nyquistOp4 = effOp4Idx * fmIndexGuard(carrierFrequency, carrierFrequency * op4Ratio * waveformWidth, effOp4Idx)
-                val nyquistFb = feedback * fmIndexGuard(mod2Frequency, mod2Frequency * waveformWidth * 1.5, feedback * 2.0)
-                val carrierGuard = ((23000.0 - carrierFrequency) / 3000.0).coerceIn(0.0, 1.0)
-                val dPhase1 = dPhase1Base * chordMultipliers[v]
-                val dPhase2 = if (mod1FixedHz > 0.0) TWO_PI * mod1FixedHz / renderRate else dPhase1 * mod1Ratio
-                val dPhase3 = if (mod2FixedHz > 0.0) TWO_PI * mod2FixedHz / renderRate else dPhase1 * mod2Ratio
-                val dPhase4 = dPhase1 * op4Ratio
+                val mod1Frequency = frequencies2[v]
+                val nyquistMod1 = effMod1Idx * guards1[v]
+                val nyquistMod2 = effMod2Idx * guards2[v]
+                val nyquistOp4 = effOp4Idx * guards4[v]
+                val nyquistFb = feedback * feedbackGuards[v]
+                val carrierGuard = carrierGuards[v]
+                val dPhase1 = increments1[v]
+                val dPhase2 = increments2[v]
+                val dPhase3 = increments3[v]
+                val dPhase4 = if (effOp4Idx > 0.0) increments4[v] else 0.0
 
                 val p1 = (op1Phases[v] + dPhase1).let { if (it >= TWO_PI) it % TWO_PI else it }
                 val p2 = (op2Phases[v] + dPhase2).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -356,60 +405,47 @@ object FmDrumSynth {
                 op3Phases[v] = p3
                 op4Phases[v] = p4
 
-                val op4Out = if (nyquistOp4 > 0.0) evalOperatorWave(p4, opWf) * nyquistOp4 * op4Env else 0.0
+                val op4Out = if (nyquistOp4 > 0.0 && op4Env > 1e-5) evalOperatorWave(p4, opWf) * nyquistOp4 * op4Env else 0.0
 
                 // Op3 with DX-style 2-sample averaged self-feedback + optional Op4 cascade
                 val fbAvg = 0.5 * (fbPrev1[v] + fbPrev2[v])
-                val op3Out = evalOperatorWave(p3 + nyquistFb * fbEnv * fbAvg + op4Out, opWf)
+                val op3Out = evalOperatorWave(p3 + nyquistFb * fbEnv * fbAvg + op4Out * modBloom, opWf) * guards3[v]
                 fbPrev2[v] = fbPrev1[v]
                 fbPrev1[v] = op3Out
 
-                fmSignal += (if (isCowbell && patch.algorithm != FmAlgorithm.RING_MOD_12_3) {
-                    val strikeMod = (nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom * 0.42
-                    val crossMod = (nyquistMod1 * 0.22 * mod1Env * modBloom).coerceAtMost(0.95)
-                    val c1 = evalOperatorWave(p1 + strikeMod + evalOperatorWave(p2, opWf) * crossMod, opWf)
-                    val c2 = evalOperatorWave(p2 + strikeMod * 1.15 + evalOperatorWave(p1, opWf) * crossMod * 0.65, opWf)
-                    (c1 * 0.56 + c2 * 0.52) * voiceFmEnv
-                } else when (patch.algorithm) {
+                fmSignal += (when (patch.algorithm) {
                     FmAlgorithm.SERIAL_3_2_1 -> {
-                        val op2Out = evalOperatorWave(p2 + nyquistMod2 * mod2Env * modBloom * op3Out, opWf)
+                        val op2Out = evalOperatorWave(p2 + nyquistMod2 * mod2Env * modBloom * op3Out, opWf) * operator2Guards[v]
                         evalOperatorWave(p1 + nyquistMod1 * mod1Env * modBloom * op2Out, opWf) * voiceFmEnv
                     }
                     FmAlgorithm.PARALLEL_23_1 -> {
-                        val op2Out = evalOperatorWave(p2, opWf)
-                        val modSum = (nyquistMod1 * mod1Env * op2Out + nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom
+                        val op2Out = (evalOperatorWave(p2, opWf) * operator2Guards[v])
+                        val modSum = (nyquistMod1 * mod1Env * op2Out + nyquistMod2 * mod2Env * op3Out) * modBloom
                         evalOperatorWave(p1 + modSum, opWf) * voiceFmEnv
                     }
                     FmAlgorithm.DUAL_CARRIER_1_2 -> {
                         val body = sin(p1) * voiceFmEnv * 0.78
-                        val topGain = (nyquistMod1 / 3.5).coerceIn(0.0, 1.35) * ((23000.0 - mod1Frequency) / 3000.0).coerceIn(0.0, 1.0)
-                        val topEnv = if (patch.voice == DrumVoice.KICK) {
-                            (voiceFmEnv * 0.08 + mod1Env * 0.92) * 0.34
-                        } else {
-                            (voiceFmEnv * 0.35 + mod1Env * 0.65) * 0.45
-                        }
-                        val topOp2 = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom, opWf) *
+                        val topIndex = nyquistMod1 * modBloom / 3.5
+                        val topGain = 1.35 * topIndex / (.72 + topIndex) * operator2Guards[v] *
+                            ((23000.0 - mod1Frequency) / 3000.0).coerceIn(0.0, 1.0)
+                        val topEnv = mod1Env * (if (patch.voice == DrumVoice.KICK) .34 else .45)
+                        val topOp2 = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out) * modBloom, opWf) *
                             topEnv * topGain
                         body + topOp2
                     }
                     FmAlgorithm.Y_BRANCH_3_TO_12 -> {
-                        val op2Base = evalOperatorWave(p2, opWf)
-                        val bodyMod = when {
-                            isSnare -> op2Base * 0.75 + op3Out * 0.25
-                            patch.voice == DrumVoice.KICK -> op2Base * 0.80 + op3Out * 0.20
-                            else -> op3Out
-                        }
-                        val subBody = sin(p1 + nyquistMod1 * mod1Env * modBloom * bodyMod) * voiceFmEnv * 0.76
-                        val topEdge = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out + op4Out) * modBloom, opWf) *
-                            (voiceFmEnv * 0.35 + mod2Env * 0.65) * 0.44
+                        val subBody = sin(p1 + nyquistMod1 * mod1Env * modBloom * op3Out) * voiceFmEnv * 0.76
+                        val topEdge = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out) * modBloom, opWf) *
+                            (voiceFmEnv * 0.35 + mod2Env * 0.65) * 0.44 * operator2Guards[v] * ((23000.0 - mod1Frequency) / 3000.0).coerceIn(0.0, 1.0)
                         subBody + topEdge
                     }
                     FmAlgorithm.RING_MOD_12_3 -> {
-                        val op2Mod = evalOperatorWave(p2, opWf) * (nyquistMod1 * 0.45 * mod1Env * modBloom)
-                        val op3Mod = op3Out * (nyquistMod2 * 0.45 * mod2Env * modBloom)
+                        val op3Mod = op3Out * (nyquistMod2 * .45 * mod2Env * modBloom)
                         val carrier = sin(p1 + op3Mod)
-                        val ring = sin(p1) * evalOperatorWave(p2 + op3Mod * 0.5, opWf)
-                        (carrier * 0.55 + ring * (0.45 + 0.15 * op2Mod.coerceIn(-1.0, 1.0))) * voiceFmEnv * 0.90
+                        val ring = sin(p1) * evalOperatorWave(p2 + op3Mod * .5, opWf) * operator2Guards[v]
+                        val ringDrive = nyquistMod1 * mod1Env * modBloom * .25
+                        val ringAmount = .85 * ringDrive / (1.0 + ringDrive) * ringGuards[v]
+                        (carrier * (1.0 - ringAmount) + ring * ringAmount) * voiceFmEnv * .90
                     }
                 }) * carrierGuard
             }
@@ -427,7 +463,7 @@ object FmDrumSynth {
                 hatClusterPhases[1] = c1
                 hatClusterPhases[2] = c2
                 hatClusterPhases[3] = c3
-                val pm = fbPrev1[0] * (1.25 * mod2Env + 0.55 * voiceFmEnv * fbEnv)
+                val pm = fbPrev1[0] * modBloom * (effMod2Idx * guards2[0] * mod2Env * .25 + feedback * feedbackGuards[0] * fbEnv * .55).coerceAtMost(2.5)
                 val cluster = (sin(c0 + pm) + sin(c1 - pm * 0.85) + sin(c2 + sin(c0) * 1.35 + pm * 0.65) + sin(c3 - sin(c1) * 1.15)) * 0.25 * voiceFmEnv
                 val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.18 * sin(TWO_PI * 7.4 * t)) else 1.0
                 fmSignal = (fmSignal * 0.58 + cluster * 0.52) * openShimmer
@@ -448,37 +484,32 @@ object FmDrumSynth {
                 fmSignal = snareShell * 0.52 + fmWires * 0.72
             }
 
-            // Optional filtered noise burst layer + voice-specific transient/palm shaping
+            // Burst timing drives clap articulation even when the noise layer is disabled.
             var clapBurstGate = 1.0
-            val noiseSig = if ((noiseMix > 0.0 && noiseEnv > 1e-5) || isClap) {
-                val nEnv = if (isClap) {
-                    var bursts = 0.0
-                    for (b in 0..3) {
-                        if (t >= clapBurstStart[b]) {
-                            if (!clapBurstStarted[b]) { clapBurstStarted[b] = true; clapBurstEnv[b] = 1.0 }
-                            bursts += clapBurstEnv[b] * 0.72
-                            clapBurstEnv[b] *= clapBurstStep
+            val nEnv = if (isClap) {
+                var bursts = 0.0
+                for (b in 0..3) {
+                    if (t >= clapBurstStart[b]) {
+                        if (!clapBurstStarted[b]) {
+                            clapBurstStarted[b] = true
+                            clapBurstEnv[b] = 1.0
+                            if (b == 3) noiseEnv = 1.0
                         }
+                        bursts += clapBurstEnv[b] * .72
+                        clapBurstEnv[b] *= clapBurstStep
                     }
-                    clapBurstGate = bursts.coerceIn(0.0, 1.0)
-                    minOf(bursts + if (t >= clapBurstStart[3]) 0.50 * noiseEnv else 0.0, 1.15)
-                } else {
-                    noiseEnv
                 }
-                if (nEnv > 1e-5) {
-                    val white = random.nextSignedDouble()
-                    lowNoise += hpAlpha * (white - lowNoise)
-                    val hpNoise = white - lowNoise
-                    val shapedNoise = if (snareWireBpf != null) {
-                        val shellRattleMod = (1.0 - 0.45 * snareImpactEnv) * (1.0 + 0.26 * sin(op1Phases[0]))
-                        (snareWireBpf.processBandPass(white) * 0.52 + hpNoise * 0.64) * shellRattleMod
-                    } else {
-                        hpNoise
-                    }
-                    shapedNoise * nEnv
-                } else {
-                    0.0
-                }
+                clapBurstGate = bursts.coerceIn(0.0, 1.0)
+                minOf(bursts + if (t >= clapBurstStart[3]) .50 * noiseEnv else 0.0, 1.15)
+            } else noiseEnv
+            val noiseSig = if (noiseMix > 0.0) {
+                val white = if (nEnv > 1e-5) random.nextSignedDouble() * nEnv else 0.0
+                lowNoise += hpAlpha * (white - lowNoise)
+                val hpNoise = white - lowNoise
+                if (snareWireBpf != null) {
+                    val shellRattleMod = (1.0 - .45 * snareImpactEnv) * (1.0 + .26 * sin(op1Phases[0]))
+                    (snareWireBpf.processBandPass(white) * .52 + hpNoise * .64) * shellRattleMod
+                } else hpNoise
             } else 0.0
 
             val stickSnap = if (patch.voice == DrumVoice.SNARE && t < 0.0022) {
@@ -499,12 +530,16 @@ object FmDrumSynth {
 
             val frame = i / oversample
             val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
-            val release = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
-            val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
-            val headroomScale = 0.72 / (1.0 + maxOf(0.0, patch.transientPunch.toDouble()) * 0.48)
+            val release = tail.fade(frame)
+            val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, 0f)
             if (postChain.step(i, voiceRefinement.process(filterOutput, t, instHz.toDouble()) * headroomScale, attack * release * level * velGain * punch)) {
                 val limited = postChain.outputSample
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                val sweepPending = abs(pitchSweepSemi) * pitchEnv > .01 && carrierGuards.any { it < 1.0 }
+                val fmAlive = carrierEnv > 1e-4 ||
+                    (patch.algorithm == FmAlgorithm.DUAL_CARRIER_1_2 && effMod1Idx > 0.0 && mod1Env > 1e-4) ||
+                    (patch.algorithm == FmAlgorithm.Y_BRANCH_3_TO_12 && mod2Env > 1e-4)
+                if (tail.shouldStop(frame, pcm[frame]) && !sweepPending && !(guardedModulation && fmAlive)) { frames = frame + 1; break }
             }
 
             carrierEnv *= carrierStep
@@ -519,9 +554,9 @@ object FmDrumSynth {
             noiseEnv *= noiseStep
         }
 
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
-        return SynthAudioCommon.trimRenderedTail(pcm)
+        val result = tail.finish(pcm, frames)
+        checked()
+        return result
     }
 
     /**
@@ -535,6 +570,8 @@ object FmDrumSynth {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = fmCancellation(checkCancelled)
+        checked()
         val targetGenre = resolveGenre(genre, random)
         val pads = ArrayList<KitPad>(16)
 
@@ -548,12 +585,12 @@ object FmDrumSynth {
         fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFF).toInt()
 
         // Pad 01: Genre-Calibrated Key-Locked FM Sub Kick
-        val subKickMidi = MusicalScale.subKickMidiNote(rootNote)
+        val subKickMidi = MusicalScale.subKickMidiNote(36 + Math.floorMod(rootNote, 12))
         val subKickBaseHz = Sub808Synth.noteToHz(subKickMidi).toFloat()
         val kick1 = when (targetGenre) {
             FmDrumGenre.INDUSTRIAL_CLANG -> FmDrumPatch(
                 voice = DrumVoice.KICK,
-                carrierHz = (subKickBaseHz * random.nextDouble(0.98, 1.02).toFloat()).coerceIn(40f, 64f),
+                carrierHz = subKickBaseHz,
                 decayMs = random.nextDouble(240.0, 380.0).toFloat(),
                 algorithm = FmAlgorithm.SERIAL_3_2_1,
                 modAttackMs = 0f,
@@ -576,7 +613,7 @@ object FmDrumSynth {
             )
             FmDrumGenre.LIQUID_DNB -> FmDrumPatch(
                 voice = DrumVoice.KICK,
-                carrierHz = (subKickBaseHz * 1.04f).coerceIn(44f, 68f),
+                carrierHz = subKickBaseHz,
                 decayMs = random.nextDouble(115.0, 165.0).toFloat(),
                 algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
                 mod1Ratio = 2.0f,
@@ -597,7 +634,7 @@ object FmDrumSynth {
             )
             FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.AMBIENT_BELL -> FmDrumPatch(
                 voice = DrumVoice.KICK,
-                carrierHz = (subKickBaseHz * 0.96f).coerceIn(38f, 58f),
+                carrierHz = subKickBaseHz,
                 decayMs = random.nextDouble(220.0, 340.0).toFloat(),
                 algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
                 mod1Ratio = 1.0f,
@@ -617,7 +654,7 @@ object FmDrumSynth {
             )
             else -> FmDrumPatch(
                 voice = DrumVoice.KICK,
-                carrierHz = (subKickBaseHz * random.nextDouble(0.98, 1.02).toFloat()).coerceIn(40f, 65f),
+                carrierHz = subKickBaseHz,
                 decayMs = random.nextDouble(170.0, 290.0).toFloat(),
                 algorithm = if (targetGenre in setOf(FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.PC98_ARCADE_FM)) FmAlgorithm.Y_BRANCH_3_TO_12 else FmAlgorithm.DUAL_CARRIER_1_2,
                 mod1Ratio = listOf(1.0f, 1.5f, 2.0f)[random.nextInt(3)],
@@ -643,7 +680,7 @@ object FmDrumSynth {
                 seed = nextSeed()
             )
         }.validated()
-        pads.add(KitPad(0, "FMKick ${Sub808Synth.noteName(subKickMidi)}", if (0 in activePadIndices) render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = kick1))
+        pads.add(KitPad(0, "FMKick ${Sub808Synth.noteName(subKickMidi)}", ShortArray(0), muteGroup = 0, fmPatch = kick1))
 
         // Pad 02: FM Zap / Laser / Punch Kick
         val extremeLaser = targetGenre in setOf(FmDrumGenre.GLITCH_IDM, FmDrumGenre.HYPER_ZAP)
@@ -669,7 +706,7 @@ object FmDrumSynth {
             seed = nextSeed()
         ).validated()
         val kick2Name = if (extremeLaser) "FM Laser Kick" else "FM Zap Kick"
-        pads.add(KitPad(1, kick2Name, if (1 in activePadIndices) render(kick2, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = kick2))
+        pads.add(KitPad(1, kick2Name, ShortArray(0), muteGroup = 0, fmPatch = kick2))
 
         // Pad 03: Genre-Calibrated FM Feedback Snare
         val snare = when (targetGenre) {
@@ -761,7 +798,7 @@ object FmDrumSynth {
                 seed = nextSeed()
             )
         }.validated()
-        pads.add(KitPad(2, "FM Snare", if (2 in activePadIndices) render(snare, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = snare))
+        pads.add(KitPad(2, "FM Snare", ShortArray(0), muteGroup = 0, fmPatch = snare))
 
         // Pad 04: Genre-Calibrated FM Metallic Clap
         val clap = FmDrumPatch(
@@ -801,7 +838,7 @@ object FmDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(3, "FM Clap", if (3 in activePadIndices) render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = clap))
+        pads.add(KitPad(3, "FM Clap", ShortArray(0), muteGroup = 0, fmPatch = clap))
 
         // Pad 05: Genre-Calibrated FM Closed Hat (Mute Group 1)
         val hatClosed = FmDrumPatch(
@@ -838,7 +875,7 @@ object FmDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(4, "FM Closed Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatClosed))
+        pads.add(KitPad(4, "FM Closed Hat", ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatClosed))
 
         // Pad 06: FM Pedal Hat (Mute Group 1) - Foot-closed chick articulation
         val hatPedal = hatClosed.copy(
@@ -859,7 +896,7 @@ object FmDrumSynth {
             toneHz = (hatClosed.toneHz * 0.82f).coerceIn(6500f, 14000f),
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(5, "FM Pedal Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatPedal))
+        pads.add(KitPad(5, "FM Pedal Hat", ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatPedal))
 
         // Pad 07: FM Open Hat (Mute Group 1) - Extended metallic shimmer & feedback tail
         val hatOpen = hatClosed.copy(
@@ -875,7 +912,7 @@ object FmDrumSynth {
             filterDecayMs = 140f,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(6, "FM Open Hat", if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatOpen))
+        pads.add(KitPad(6, "FM Open Hat", ShortArray(0), muteGroup = ChokeGroups.HATS, fmPatch = hatOpen))
 
         // Pad 08: Glassy FM Rimshot / Micro-Click
         val rim = FmDrumPatch(
@@ -901,10 +938,10 @@ object FmDrumSynth {
             seed = nextSeed()
         ).validated()
         val rimName = if (targetGenre == FmDrumGenre.GLITCH_IDM) "FM Micro Rim" else "FM Glass Rim"
-        pads.add(KitPad(7, rimName, if (7 in activePadIndices) render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = rim))
+        pads.add(KitPad(7, rimName, ShortArray(0), muteGroup = 0, fmPatch = rim))
 
         // Pad 09: Scale-Root Tuned Rubbery FM Low Tom
-        val tomLowHz = Sub808Synth.noteToHz(scale.octaveNote(subKickMidi, 1)).toFloat().coerceIn(72f, 130f)
+        val tomLowHz = Sub808Synth.noteToHz(scale.octaveNote(subKickMidi, 1)).toFloat()
         val tomLow = FmDrumPatch(
             voice = DrumVoice.TOM,
             carrierHz = tomLowHz,
@@ -924,22 +961,22 @@ object FmDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(8, "FM Low Tom", if (8 in activePadIndices) render(tomLow, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = tomLow))
+        pads.add(KitPad(8, "FM Low Tom", ShortArray(0), muteGroup = 0, fmPatch = tomLow))
 
         // Pad 10: Scale-5th Tuned Rubbery FM High Tom
-        val tomHighHz = Sub808Synth.noteToHz(scale.fifthNote(scale.octaveNote(subKickMidi, 1))).toFloat().coerceIn(108f, 240f)
+        val tomHighHz = Sub808Synth.noteToHz(scale.fifthNote(scale.octaveNote(subKickMidi, 1))).toFloat()
         val tomHigh = tomLow.copy(
             carrierHz = tomHighHz,
             decayMs = (tomLow.decayMs * 0.78f).coerceIn(90f, 260f),
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(9, "FM High Tom", if (9 in activePadIndices) render(tomHigh, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = tomHigh))
+        pads.add(KitPad(9, "FM High Tom", ShortArray(0), muteGroup = 0, fmPatch = tomHigh))
 
         // Pad 11: Hollow FM Mallet / Marimba / Woodblock (scale-tuned)
         val malletMidi = scale.octaveNote(subKickMidi, 2).let { scale.quantizeSemitoneOffset(it, listOf(0, 3, 5, 7).random(random)) }
         val mallet = FmDrumPatch(
             voice = DrumVoice.PERC,
-            carrierHz = Sub808Synth.noteToHz(malletMidi).toFloat().coerceIn(260f, 760f),
+            carrierHz = Sub808Synth.noteToHz(malletMidi).toFloat().let { if (it < 260f) it * 2f else it },
             decayMs = random.nextDouble(95.0, 190.0).toFloat(),
             algorithm = if (targetGenre == FmDrumGenre.VOLCA_METALLIC) FmAlgorithm.RING_MOD_12_3 else FmAlgorithm.PARALLEL_23_1,
             mod1Ratio = if (targetGenre == FmDrumGenre.AMBIENT_BELL) 2.756f else 2.0f,
@@ -954,7 +991,7 @@ object FmDrumSynth {
             seed = nextSeed()
         ).validated()
         val percName = "FM Woodblock"
-        pads.add(KitPad(10, percName, if (10 in activePadIndices) render(mallet, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = mallet))
+        pads.add(KitPad(10, percName, ShortArray(0), muteGroup = 0, fmPatch = mallet))
 
         // Pad 12: Genre-tailored Inharmonic FM Cowbell / Anvil Clang
         val isClang = targetGenre in setOf(FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC)
@@ -1028,7 +1065,7 @@ object FmDrumSynth {
             isDubBell -> "FM Dub Bell"
             else -> "FM Cowbell"
         }
-        pads.add(KitPad(11, bellName, if (11 in activePadIndices) render(cowbell, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, fmPatch = cowbell))
+        pads.add(KitPad(11, bellName, ShortArray(0), muteGroup = 0, fmPatch = cowbell))
 
         // Pads 13..16: 4 Genre-Tailored 4-Op FM Drum & Percussion Voices (Ghost Snare, Cabasa/Shaker, Laser Zap/Bongo, Ride/Crash Cymbal)
         val ghostSnare = snare.copy(
@@ -1046,7 +1083,7 @@ object FmDrumSynth {
         ).validated()
         val ghostSnareName = when (targetGenre) {
             FmDrumGenre.LIQUID_DNB, FmDrumGenre.GLITCH_IDM -> "FM Break Ghost"
-            FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM -> "FM 12Bit Ghost"
+            FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM -> "FM Electro Ghost"
             FmDrumGenre.DANCEHALL_90S -> "FM Yard Ghost"
             FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.AMBIENT_BELL -> "FM Dark Ghost"
             FmDrumGenre.DIGITONE_CLUB -> "FM Tight Ghost"
@@ -1185,19 +1222,26 @@ object FmDrumSynth {
             cymbal to cymbalName
         )
         upperFmPads.forEachIndexed { idx, (patch, label) ->
-            checkCancelled()
+            checked()
             val padIdx = 12 + idx
             pads.add(
                 KitPad(
                     padIndex = padIdx,
                     name = label,
-                    pcm = if (padIdx in activePadIndices) render(patch, checkCancelled = checkCancelled) else ShortArray(0),
+                    pcm = ShortArray(0),
                     muteGroup = 0,
                     fmPatch = patch
                 )
             )
         }
 
-        return pads
+        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+            checked()
+            if (pad.padIndex in activePadIndices) pad.copy(pcm = render(pad.fmPatch!!, checkCancelled = checked)) else pad
+        }
+        val activeCount = pads.count { it.padIndex in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
+        checked()
+        return result
     }
 }

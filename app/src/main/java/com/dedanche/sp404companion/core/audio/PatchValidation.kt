@@ -77,7 +77,7 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 42f),
         pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f),
         noiseMix = noiseMix.coerceIn(0f, 1f),
-        noiseDecayMs = noiseDecayMs.coerceIn(0f, 900f),
+        noiseDecayMs = noiseDecayMs.coerceIn(0f, 1400f),
         noiseHpHz = noiseHpHz.coerceIn(300f, 14000f),
         toneHz = toneHz.coerceIn(400f, 18000f),
         resonance = resonance.coerceIn(0.5f, 8f),
@@ -94,7 +94,8 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         op4Index = op4Index.coerceIn(0f, 14f),
         op4DecayMs = op4DecayMs.coerceIn(2f, 600f),
         mod1FixedHz = mod1FixedHz.coerceIn(0f, 16000f),
-        mod2FixedHz = mod2FixedHz.coerceIn(0f, 16000f)
+        mod2FixedHz = mod2FixedHz.coerceIn(0f, 16000f),
+        chordSemitones = normalizedFmChordSteps(chordSemitones)
     )
 }
 
@@ -145,6 +146,7 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         dutyCycleEnd = if (dutyCycleEnd < 0f) -1f else dutyCycleEnd.coerceIn(0.05f, 0.95f),
         noiseMix = noiseMix.coerceIn(0f, 1f),
         lfsrRateHz = lfsrRateHz.coerceIn(300f, 48000f),
+        arpSemitones = arpSemitones.take(64).map { it.coerceIn(-24, 36) }.toIntArray().let { if (it.isEmpty()) intArrayOf(0) else it },
         arpTickDiv = arpTickDiv.coerceIn(1, 4),
         arpMode = arpMode.coerceIn(0, 2),
         bitDepth = bitDepth.coerceIn(3, 8),

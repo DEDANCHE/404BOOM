@@ -206,8 +206,8 @@ fun AsciiGeneratorScreen(
                     Triple(13, "[BRS]", if (isPrism) prismColors[3] else accent)
                 )
                 val categories = listOf(
-                    Triple(0, "[DRUMS]", drumCategoryTabs),
-                    Triple(1, "[SYNTH]", synthCategoryTabs),
+                    Triple(0, "[ENG1]", drumCategoryTabs),
+                    Triple(1, "[ENG2]", synthCategoryTabs),
                     Triple(2, "[MELODIC]", melodicCategoryTabs)
                 )
                 var selectedCategory by remember { mutableStateOf(0) }

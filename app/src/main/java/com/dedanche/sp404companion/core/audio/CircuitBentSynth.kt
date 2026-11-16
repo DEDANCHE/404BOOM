@@ -5,7 +5,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import kotlin.math.cos
 import kotlin.math.tanh
 import kotlin.random.Random
 
@@ -43,13 +43,15 @@ data class CircuitBentPatch(
     val resonanceQ: Float = 2.4f,
     val drive: Float = 0.32f,
     val driveCharacter: DriveCharacter = DriveCharacter.WAVEFOLD,
-    val vintageMode: VintageMode = VintageMode.VINTAGE_12BIT,
+    val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
     val filter: AntiAliasFilter = AntiAliasFilter.LINEAR_PHASE_FIR,
     val level: Float = 0.85f,
     val seed: Int = 8008,
     val subMix: Float = 0.25f,
     val dutyCycle: Float = 0.5f,
-    val sputter: Float = 0.35f
+    val sputter: Float = 0.35f,
+    val glitchSlewMs: Float = 1.2f,
+    val pitchSteps: List<Int> = listOf(0, 5, 7, 12, -5, 19)
 ) {
     fun validated(): CircuitBentPatch = copy(
         carrierHz = carrierHz.bounded(260f, 45f, 2200f),
@@ -64,7 +66,9 @@ data class CircuitBentPatch(
         seed = if (seed == 0) 8008 else seed,
         subMix = subMix.bounded(0.25f, 0f, 0.85f),
         dutyCycle = dutyCycle.bounded(0.5f, 0.1f, 0.9f),
-        sputter = sputter.bounded(0.35f, 0f, 1f)
+        sputter = sputter.bounded(0.35f, 0f, 1f),
+        glitchSlewMs = glitchSlewMs.bounded(1.2f, 0f, 20f),
+        pitchSteps = pitchSteps.take(16).map { it.coerceIn(-24, 36) }.distinct().ifEmpty { listOf(0) }
     )
 }
 
@@ -77,15 +81,26 @@ object CircuitBentSynth {
     private const val SAMPLE_RATE = 48_000
 
     fun render(patch: CircuitBentPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        val checked = fxCancellation(checkCancelled)
+        checked()
         val p = patch.validated()
-        val rng = FastAudioRng(p.seed.toLong() xor 0x9E3779B97F4A7C15uL.toLong())
+        if (p.level == 0f) return ShortArray(SAMPLE_RATE / 10)
+        val pitchRng = FastAudioRng(p.seed.toLong() xor 0x9E3779B97F4A7C15uL.toLong())
+        val vowelRng = FastAudioRng(p.seed.toLong() xor 0x243F6A8885A308D3L)
+        val sputterRng = FastAudioRng(p.seed.toLong() xor 0x13198A2E03707344L)
+        val noiseRng = FastAudioRng(p.seed.toLong() xor 0x3C6EF372FE94F82BL)
         val velScale = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
 
         val oversample = 2
         val renderRate = SAMPLE_RATE * oversample
         val decaySec = p.decayMs / 1000.0
-        val totalSec = (decaySec * 2.8 + 0.05).coerceIn(0.08, 2.0)
-        val totalOut = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(256)
+        // Stop scheduling new source events before considering quiet output, then drain filter state.
+        val sourceSeconds = decaySec * 8.3
+        val sourceTicks = (sourceSeconds * renderRate).roundToInt()
+        val sourceFadeTicks = minOf((.030 * renderRate).roundToInt(), sourceTicks / 4)
+        val tail = FxRenderTail(SAMPLE_RATE, sourceSeconds + .30, sourceSeconds + .04, quietSeconds = .10)
+        val totalOut = tail.maxFrames
+        var usedOut = totalOut
         val pcm = ShortArray(totalOut)
 
         val baseHz = p.carrierHz.toDouble()
@@ -98,13 +113,15 @@ object CircuitBentSynth {
         val f1Q = (p.resonanceQ * 1.4).toDouble().coerceIn(0.8, 7.5)
         val f2Q = (p.resonanceQ * 1.25).toDouble().coerceIn(0.8, 7.0)
         val f3Q = (p.resonanceQ * 1.1).toDouble().coerceIn(0.8, 6.0)
-        val formantSvf = ResonantSvf(p.formantHz.toDouble(), f1Q, renderRate)
-        val formantSvf2 = ResonantSvf((p.formantHz * 1.95).coerceIn(480.0, 6400.0), f2Q, renderRate)
-        val formantSvf3 = ResonantSvf((p.formantHz * 2.85).coerceIn(900.0, 8200.0), f3Q, renderRate)
-        val f1Norm = 1.15 / sqrt(f1Q)
-        val f2Norm = 0.85 / sqrt(f2Q)
-        val f3Norm = 0.45 / sqrt(f3Q)
-        val toneSvf = ResonantSvf(p.cutoffHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
+        val speech = p.mode == BentCircuitMode.FORMANT_TOY_SPEECH
+        val formantSvf = if (speech) ResonantSvf(p.formantHz.toDouble(), f1Q, renderRate) else null
+        val formantSvf2 = if (speech) ResonantSvf((p.formantHz * 1.95).coerceIn(480.0, 6400.0), f2Q, renderRate) else null
+        val formantSvf3 = if (speech) ResonantSvf((p.formantHz * 2.85).coerceIn(900.0, 8200.0), f3Q, renderRate) else null
+        // ResonantSvf already normalizes bandpass center gain; avoid a second Q attenuation.
+        val f1Weight = 1.15
+        val f2Weight = .85
+        val f3Weight = .45
+        val toneSvf = ResonantSvf(p.cutoffHz * (.65 + .35 * velScale), p.resonanceQ.toDouble(), renderRate)
         var targetF1 = p.formantHz.toDouble()
         var targetF2 = (p.formantHz * 1.95).coerceIn(480.0, 6400.0)
         var smoothF1 = targetF1
@@ -113,13 +130,22 @@ object CircuitBentSynth {
         var consonantEnv = 0.0
         val consonantDecay = exp(-1.0 / (0.012 * renderRate))
 
-        // Variable clock-starve sample-and-hold + 15-bit stepped LFSR + 35 Hz DC-blocker
+        // Variable clock-starve sample-and-hold, stepped LFSR and bass-preserving DC blocker
         var holdSample = 0.0
         var clockAccum = 1.0 // Capture sample 0 immediately on first tick
-        var glitchMult = 1.0
+        val pitchSteps = p.pitchSteps.toIntArray()
+        val initialPitchStep = if (p.mode == BentCircuitMode.BIT_CRUSH_ARP && p.bendIntensity > 0f && 0 !in pitchSteps) pitchSteps.first().toDouble() else 0.0
+        var glitchTargetSemi = initialPitchStep
+        var glitchSemi = initialPitchStep
+        val glitchAlpha = if (p.glitchSlewMs == 0f) 1.0 else 1.0 - exp(-1.0 / (p.glitchSlewMs * .001 * renderRate))
         var glitchTimer = 0
-        var arpStepIdx = 0
+        var arpStepIdx = -1
         var activeDuty = p.dutyCycle.toDouble()
+        var smoothDuty = activeDuty
+        val dutyAlpha = 1.0 - exp(-1.0 / (.001 * renderRate))
+        var previousModSin = SynthAudioCommon.fastSinNorm(phaseB)
+        var previousCapWidth = (p.dutyCycle + .32 * previousModSin * p.bendIntensity).coerceIn(.10, .90)
+        val dutySteps = doubleArrayOf(.25, .5, 1.0, 1.0)
         var sputterGate = 1.0
         var smoothSputterGate = 1.0
         val sputterSlew = 1.0 - exp(-2.0 * PI * 420.0 / renderRate)
@@ -127,7 +153,7 @@ object CircuitBentSynth {
         var lfsrSample = 1.0
         var dcPrev = 0.0
         var dcHpState = 0.0
-        val dcHpAlpha = exp(-2.0 * PI * 35.0 / renderRate)
+        val dcHpAlpha = exp(-2.0 * PI * 4.0 / renderRate)
 
         val postChain = PostChainProcessor(
             drive = p.drive.toDouble(),
@@ -139,168 +165,166 @@ object CircuitBentSynth {
             subProtect = baseHz < 120.0
         )
 
-        val fadeSamples = (0.006 * renderRate).roundToInt().coerceAtLeast(16)
-        val totalRender = totalOut * oversample
         val gainScale = p.level * velScale * 0.78
+        val clockRemainder = 1.0 - p.clockStarve
+        val clockFactor = .03 + .97 * clockRemainder * clockRemainder
+        val needsSecondOscillator = p.mode != BentCircuitMode.FORMANT_TOY_SPEECH && p.mode != BentCircuitMode.BIT_CRUSH_ARP
 
         for (outIdx in 0 until totalOut) {
-            if ((outIdx and 255) == 0) checkCancelled()
+            if ((outIdx and 255) == 0) checked()
             for (os in 0 until oversample) {
                 val sampleIdx = outIdx * oversample + os
-                val sagProgress = (sampleIdx.toDouble() / (decaySec * renderRate)).coerceIn(0.0, 1.0)
+                val filtered = if (sampleIdx < sourceTicks) {
+                    val sagProgress = (sampleIdx.toDouble() / (decaySec * renderRate)).coerceIn(0.0, 1.0)
 
-                // Capacitor / voltage droop pitch glitch & brownout sputter scheduler
-                if (glitchTimer <= 0) {
-                    if (rng.nextUnitDouble() < (0.18 + p.bendIntensity * 0.65)) {
-                        val semiJump = when (p.mode) {
-                            BentCircuitMode.BIT_CRUSH_ARP -> listOf(0.0, 5.0, 7.0, 12.0, -5.0, 19.0)[(rng.nextUnitDouble() * 6.0).toInt().coerceIn(0, 5)]
-                            BentCircuitMode.CAPACITOR_SQUEAL -> rng.nextSignedDouble() * 16.0
-                            else -> rng.nextSignedDouble() * (9.0 * p.bendIntensity)
+                    // Capacitor / voltage droop pitch glitch & brownout sputter scheduler
+                    if (glitchTimer <= 0) {
+                        if (pitchRng.nextUnitDouble() < p.bendIntensity * (0.18 + p.bendIntensity * 0.65)) {
+                            val semiJump = when (p.mode) {
+                                BentCircuitMode.BIT_CRUSH_ARP -> pitchSteps[(pitchRng.nextUnitDouble() * pitchSteps.size).toInt().coerceAtMost(pitchSteps.lastIndex)].toDouble()
+                                BentCircuitMode.CAPACITOR_SQUEAL -> pitchRng.nextSignedDouble() * 16.0 * p.bendIntensity
+                                else -> pitchRng.nextSignedDouble() * (9.0 * p.bendIntensity)
+                            }
+                            glitchTargetSemi = semiJump
+                            if (p.mode == BentCircuitMode.FORMANT_TOY_SPEECH) {
+                                targetF1 = (p.formantHz * (0.65 + vowelRng.nextUnitDouble() * 0.9)).coerceIn(220.0, 4200.0)
+                                targetF2 = (targetF1 * (1.65 + vowelRng.nextUnitDouble() * 0.75)).coerceIn(480.0, 6800.0)
+                                consonantEnv = 0.55
+                            }
+                        } else if (p.mode != BentCircuitMode.BIT_CRUSH_ARP || p.bendIntensity == 0f) {
+                            glitchTargetSemi = 0.0
                         }
-                        glitchMult = 2.0.pow(semiJump / 12.0)
-                        if (p.mode == BentCircuitMode.FORMANT_TOY_SPEECH) {
-                            targetF1 = (p.formantHz * (0.65 + rng.nextUnitDouble() * 0.9)).coerceIn(220.0, 4200.0)
-                            targetF2 = (targetF1 * (1.65 + rng.nextUnitDouble() * 0.75)).coerceIn(480.0, 6800.0)
-                            consonantEnv = 0.55
+                        if (p.mode == BentCircuitMode.BIT_CRUSH_ARP) {
+                            arpStepIdx = (arpStepIdx + 1) and 3
+                            activeDuty = (p.dutyCycle * dutySteps[arpStepIdx]).coerceIn(.10, .90)
+                        } else {
+                            activeDuty = p.dutyCycle.toDouble()
                         }
-                    } else {
-                        glitchMult = 1.0
-                    }
-                    if (p.mode == BentCircuitMode.BIT_CRUSH_ARP) {
-                        arpStepIdx = (arpStepIdx + 1) and 3
-                        activeDuty = when (arpStepIdx) {
-                            0 -> 0.125
-                            1 -> 0.25
-                            2 -> 0.5
-                            else -> p.dutyCycle.toDouble()
+                        // Brownout contact-sputter drop when bendIntensity & sputter are high
+                        sputterGate = if (p.sputter > 0f && sagProgress > 0.18 && sputterRng.nextUnitDouble() < (p.sputter * 0.28 * (0.3 + sagProgress))) {
+                            0.12
+                        } else {
+                            1.0
                         }
-                    } else {
-                        activeDuty = p.dutyCycle.toDouble()
+                        glitchTimer = if (p.mode == BentCircuitMode.BIT_CRUSH_ARP) {
+                            ((0.024 + (1.0 - p.bendIntensity) * 0.022) * renderRate).roundToInt().coerceAtLeast(128)
+                        } else {
+                            ((0.012 + (1.0 - p.bendIntensity) * 0.055) * renderRate).roundToInt().coerceAtLeast(64)
+                        }
                     }
-                    // Brownout contact-sputter drop when bendIntensity & sputter are high
-                    sputterGate = if (p.sputter > 0.05f && sagProgress > 0.18 && rng.nextUnitDouble() < (p.sputter * 0.28 * (0.3 + sagProgress))) {
-                        0.12
-                    } else {
-                        1.0
-                    }
-                    glitchTimer = if (p.mode == BentCircuitMode.BIT_CRUSH_ARP) {
-                        ((0.024 + (1.0 - p.bendIntensity) * 0.022) * renderRate).roundToInt().coerceAtLeast(128)
-                    } else {
-                        ((0.012 + (1.0 - p.bendIntensity) * 0.055) * renderRate).roundToInt().coerceAtLeast(64)
-                    }
-                } else {
                     glitchTimer--
-                }
-                smoothSputterGate += sputterSlew * (sputterGate - smoothSputterGate)
+                    glitchSemi += glitchAlpha * (glitchTargetSemi - glitchSemi)
+                    val previousDuty = smoothDuty
+                    smoothDuty += dutyAlpha * (activeDuty - smoothDuty)
+                    val dutyChange = smoothDuty - previousDuty
+                    smoothSputterGate += sputterSlew * (sputterGate - smoothSputterGate)
 
-                if (p.mode == BentCircuitMode.FORMANT_TOY_SPEECH) {
-                    smoothF1 += formantAlpha * (targetF1 - smoothF1)
-                    smoothF2 += formantAlpha * (targetF2 - smoothF2)
-                    if ((sampleIdx and 15) == 0) {
-                        formantSvf.setCutoff(smoothF1)
-                        formantSvf2.setCutoff(smoothF2)
-                        formantSvf3.setCutoff((smoothF2 * 1.48).coerceIn(900.0, 8200.0))
+                    if (p.mode == BentCircuitMode.FORMANT_TOY_SPEECH) {
+                        smoothF1 += formantAlpha * (targetF1 - smoothF1)
+                        smoothF2 += formantAlpha * (targetF2 - smoothF2)
+                        if ((sampleIdx and 15) == 0) {
+                            formantSvf!!.setCutoff(smoothF1)
+                            formantSvf2!!.setCutoff(smoothF2)
+                            formantSvf3!!.setCutoff((smoothF2 * 1.48).coerceIn(900.0, 8200.0))
+                        }
+                        consonantEnv *= consonantDecay
                     }
-                    consonantEnv *= consonantDecay
-                }
 
-                // Battery voltage sag slows down pitch & clock rate over the audible decay; CAPACITOR_SQUEAL adds RC sweep
-                val sagDepth = if (p.mode == BentCircuitMode.CLOCK_DROOP) 0.58 else 0.16
-                val sagMult = 1.0 - sagDepth * p.clockStarve * sagProgress.pow(1.35)
-                val capSweep = if (p.mode == BentCircuitMode.CAPACITOR_SQUEAL) {
-                    2.0.pow((1.0 - sagProgress).pow(1.6) * (1.4 * p.bendIntensity))
-                } else 1.0
-                val instHzA = (baseHz * glitchMult * sagMult * capSweep).coerceIn(24.0, 14000.0)
-                val instHzB = (instHzA * (1.41 + p.bendIntensity * 0.95)).coerceIn(30.0, 16000.0)
-                val dtA = instHzA / renderRate
-                val dtB = instHzB / renderRate
-                phaseA += dtA
-                phaseB += dtB
-                subPhase += dtA * 0.5
-                if (phaseA >= 1.0) phaseA -= floor(phaseA)
-                if (subPhase >= 1.0) subPhase -= floor(subPhase)
-                if (phaseB >= 1.0) {
-                    phaseB -= floor(phaseB)
-                    // Clock 15-bit stepped LFSR on B cycle
-                    val bit = lfsr and 1
-                    lfsr = (lfsr shr 1) xor (if (bit != 0) 0x4001 else 0)
-                    lfsrSample = if (bit != 0) 1.0 else -1.0
-                }
+                    // Battery voltage sag slows down pitch & clock rate over the audible decay; CAPACITOR_SQUEAL adds RC sweep
+                    val sagDepth = if (p.mode == BentCircuitMode.CLOCK_DROOP) 0.58 else 0.16
+                    val sagMult = 1.0 - sagDepth * p.clockStarve * FxCurves.sag.at(sagProgress)
+                    val capSweep = if (p.mode == BentCircuitMode.CAPACITOR_SQUEAL) {
+                        FxPitchRatio.at(FxCurves.capacitor.at(sagProgress) * (16.8 * p.bendIntensity))
+                    } else 1.0
+                    val instHzA = (baseHz * FxPitchRatio.at(glitchSemi) * sagMult * capSweep).coerceIn(24.0, 14000.0)
+                    val instHzB = if (needsSecondOscillator) (instHzA * (1.41 + p.bendIntensity * .95)).coerceIn(30.0, 16000.0) else 0.0
+                    val dtA = instHzA / renderRate
+                    val dtB = instHzB / renderRate
+                    phaseA += dtA
+                    phaseB += dtB
+                    if (p.subMix > 0f) subPhase += dtA * 0.5
+                    if (phaseA >= 1.0) phaseA -= floor(phaseA)
+                    if (subPhase >= 1.0) subPhase -= floor(subPhase)
+                    if (phaseB >= 1.0) {
+                        phaseB -= floor(phaseB)
+                        // Clock 15-bit stepped LFSR on B cycle
+                        val bit = lfsr and 1
+                        lfsr = (lfsr shr 1) xor (if (bit != 0) 0x4001 else 0)
+                        lfsrSample = if (bit != 0) 1.0 else -1.0
+                    }
 
-                fun polyPulse(ph: Double, dt: Double, pw: Double): Double {
-                    var s = if (ph < pw) 1.0 else -1.0
-                    s += SynthAudioCommon.polyBlep(ph, dt)
-                    val ph2 = (ph + (1.0 - pw)).let { if (it >= 1.0) it - 1.0 else it }
-                    s -= SynthAudioCommon.polyBlep(ph2, dt)
-                    return s - (2.0 * pw - 1.0)
-                }
-                val sqA = polyPulse(phaseA, dtA, activeDuty)
-                val sqB = polyPulse(phaseB, dtB, 0.5)
-                val rawOsc = when (p.mode) {
-                    BentCircuitMode.XOR_RING_GLITCH -> {
-                        val ring = sqA * sqB
-                        val xorComp = if ((sqA > 0.0) xor (sqB > 0.0)) 0.85 else -0.85
-                        (ring * (1.0 - 0.35 * p.bendIntensity) + xorComp * (0.35 * p.bendIntensity)) * 0.9
+                    val sqA = if (p.mode != BentCircuitMode.CAPACITOR_SQUEAL) fxPulse(phaseA, dtA, smoothDuty, dutyChange) else 0.0
+                    val sqB = if (p.mode == BentCircuitMode.XOR_RING_GLITCH || p.mode == BentCircuitMode.CLOCK_DROOP) fxPulse(phaseB, dtB, .5) else 0.0
+                    val modeOsc = when (p.mode) {
+                        BentCircuitMode.XOR_RING_GLITCH -> {
+                            val ring = sqA * sqB
+                            // Restore bipolar pulse levels before the XOR-equivalent product; retain BLEP edges.
+                            val xorComp = -(sqA + (2.0 * smoothDuty - 1.0)) * sqB * .85
+                            (ring * (1.0 - 0.35 * p.bendIntensity) + xorComp * (0.35 * p.bendIntensity)) * 0.9
+                        }
+                        BentCircuitMode.STEPPED_NOISE_BURST -> {
+                            val fine = noiseRng.nextSignedDouble() * 0.18
+                            lfsrSample * (0.2 + 0.65 * sqA) + fine
+                        }
+                        BentCircuitMode.FORMANT_TOY_SPEECH -> {
+                            val pulse = (2.0 * phaseA - 1.0) - SynthAudioCommon.polyBlep(phaseA, dtA)
+                            val excite = pulse * .70 + sqA * .30 + noiseRng.nextSignedDouble() * consonantEnv * .45
+                            val fSum = formantSvf!!.processBandPass(excite) * f1Weight +
+                                formantSvf2!!.processBandPass(excite) * f2Weight +
+                                formantSvf3!!.processBandPass(excite) * f3Weight
+                            tanh(fSum * 0.72)
+                        }
+                        BentCircuitMode.CAPACITOR_SQUEAL -> {
+                            // Continuous-phase FM/PM + 556 APC-style stepped pulse modulation (no discontinuous phase jumps)
+                            val modSin = SynthAudioCommon.fastSinNorm(phaseB)
+                            val apcPhase = (phaseA + modSin * (0.18 * p.bendIntensity)).let { it - floor(it) }
+                            val modPw = (p.dutyCycle + .32 * modSin * p.bendIntensity).coerceIn(.10, .90)
+                            val pmIncrement = dtA + (modSin - previousModSin) * (.18 * p.bendIntensity)
+                            previousModSin = modSin
+                            val capWidthChange = modPw - previousCapWidth
+                            previousCapWidth = modPw
+                            fxPulse(apcPhase, pmIncrement, modPw, capWidthChange) * .95
+                        }
+                        BentCircuitMode.BIT_CRUSH_ARP -> {
+                            sqA
+                        }
+                        else -> {
+                            sqA * (1.0 - p.bendIntensity * 0.55) + (sqA * sqB) * (p.bendIntensity * 0.55)
+                        }
                     }
-                    BentCircuitMode.STEPPED_NOISE_BURST -> {
-                        val fine = rng.nextSignedDouble() * 0.18
-                        lfsrSample * (0.2 + 0.65 * sqA) + fine
-                    }
-                    BentCircuitMode.FORMANT_TOY_SPEECH -> {
-                        val pulse = (2.0 * phaseA - 1.0) - SynthAudioCommon.polyBlep(phaseA, dtA)
-                        val subPulse = SynthAudioCommon.fastSinNorm(subPhase) * p.subMix
-                        val excite = pulse + subPulse + rng.nextSignedDouble() * consonantEnv * 0.45
-                        val fSum = formantSvf.processBandPass(excite) * f1Norm +
-                            formantSvf2.processBandPass(excite) * f2Norm +
-                            formantSvf3.processBandPass(excite) * f3Norm
-                        tanh(fSum * 0.72)
-                    }
-                    BentCircuitMode.CAPACITOR_SQUEAL -> {
-                        // Continuous-phase FM/PM + 556 APC-style stepped pulse modulation (no discontinuous phase jumps)
-                        val modSin = SynthAudioCommon.fastSinNorm(phaseB)
-                        val apcPhase = (phaseA + modSin * (0.18 * p.bendIntensity)).let { it - floor(it) }
-                        val modPw = (0.5 + 0.32 * modSin * p.bendIntensity).coerceIn(0.15, 0.85)
-                        polyPulse(apcPhase, dtA, modPw) * 0.95
-                    }
-                    BentCircuitMode.BIT_CRUSH_ARP -> {
-                        val subSq = polyPulse(subPhase, dtA * 0.5, 0.5)
-                        sqA * (1.0 - 0.22 * p.subMix) + subSq * (0.55 * p.subMix)
-                    }
-                    else -> {
-                        sqA * (1.0 - p.bendIntensity * 0.55) + (sqA * sqB) * (p.bendIntensity * 0.55)
-                    }
-                } * smoothSputterGate
+                    val sub = if (p.subMix == 0f) 0.0 else if (p.mode == BentCircuitMode.BIT_CRUSH_ARP) fxPulse(subPhase, dtA * .5, .5) else SynthAudioCommon.fastSinNorm(subPhase)
+                    val rawOsc = (modeOsc * (1.0 - .22 * p.subMix) + sub * (.55 * p.subMix)) * smoothSputterGate
 
-                // Clock-starved sample-rate reduction (640 Hz .. 48 kHz) + 3-bit..7-bit DAC quantization
-                if (p.clockStarve < 0.02f) {
-                    holdSample = rawOsc
-                } else {
-                    val effClockHz = (48000.0 * (1.0 - p.clockStarve * 0.94) * sagMult).coerceIn(640.0, 48000.0)
+                    // Full internal-rate capture at zero starvation; reduction/quantization grow from zero.
+                    val effClockHz = (renderRate * clockFactor * sagMult).coerceIn(640.0, renderRate.toDouble())
                     clockAccum += effClockHz / renderRate
                     if (clockAccum >= 1.0) {
                         clockAccum -= floor(clockAccum)
                         val levels = 4.0 + (1.0 - p.clockStarve) * 60.0
-                        holdSample = floor(rawOsc * levels + 0.5) / levels
+                        val quantized = floor(rawOsc * levels + .5) / levels
+                        holdSample = rawOsc + (quantized - rawOsc) * p.clockStarve
                     }
-                }
 
-                dcHpState = dcHpAlpha * (dcHpState + holdSample - dcPrev)
-                dcPrev = holdSample
-                val filtered = toneSvf.process(dcHpState * ampEnv)
+                    dcHpState = dcHpAlpha * (dcHpState + holdSample - dcPrev)
+                    dcPrev = holdSample
+                    val sourceRemaining = sourceTicks - 1 - sampleIdx
+                    val sourceRelease = if (sourceRemaining >= sourceFadeTicks) 1.0 else .5 * (1.0 - cos(PI * sourceRemaining / sourceFadeTicks))
+                    toneSvf.process(dcHpState * ampEnv * sourceRelease)
+                } else toneSvf.process(0.0)
                 val attackFade = if (sampleIdx < 16) sampleIdx / 16.0 else 1.0
-                val tailRem = totalRender - 1 - sampleIdx
-                val endFade = if (tailRem < fadeSamples) tailRem.toDouble() / fadeSamples else 1.0
-                if (postChain.step(sampleIdx, tanh(filtered * (1.0 + p.drive)), gainScale * attackFade * endFade)) {
+                val endFade = tail.fade(outIdx)
+                if (postChain.step(sampleIdx, filtered * (.65 + .35 * velScale), gainScale * attackFade * endFade)) {
                     pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
 
                 ampEnv *= ampStep
             }
+            if (tail.shouldStop(outIdx, pcm[outIdx])) { usedOut = outIdx + 1; break }
         }
-
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
-        return SynthAudioCommon.trimRenderedTail(pcm)
+        checked()
+        val result = tail.finish(pcm, usedOut)
+        checked()
+        return result
     }
 
     fun resolveGenre(genre: CircuitBentGenre, random: Random): CircuitBentGenre =
@@ -316,15 +340,12 @@ object CircuitBentSynth {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = fxCancellation(checkCancelled)
+        checked()
         val targetGenre = resolveGenre(genre, random)
         fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
-        fun renderPad(idx: Int, patch: CircuitBentPatch): ShortArray {
-            checkCancelled()
-            if (idx !in activePadIndices) return ShortArray(0)
-            return render(patch, checkCancelled = checkCancelled)
-        }
-
-        val rawScaleNotes = Sub808Synth.padNotes((rootNote + 12).coerceIn(36, 68), scale)
+        val musicalRoot = 48 + Math.floorMod(rootNote, 12)
+        val rawScaleNotes = Sub808Synth.padNotes(musicalRoot, scale)
         val scaleNotes = listOf(rawScaleNotes.first()) + rawScaleNotes.drop(1).shuffled(random)
         val mainMode = when (targetGenre) {
             CircuitBentGenre.SPEAK_BENT -> BentCircuitMode.FORMANT_TOY_SPEECH
@@ -351,7 +372,7 @@ object CircuitBentSynth {
             sputter: Float = if (targetGenre in setOf(CircuitBentGenre.CLOCK_STARVED_TOY, CircuitBentGenre.DATA_CORRUPTION)) 0.55f else 0.32f
         ) = CircuitBentPatch(
             mode = mode,
-            carrierHz = vary(hz, 0.06f),
+            carrierHz = fxCarrierInRegister(hz, 45f, 2200f),
             clockStarve = vary(starve, 0.16f),
             bendIntensity = vary(bend, 0.16f),
             formantHz = vary(formantHz, 0.16f),
@@ -361,13 +382,17 @@ object CircuitBentSynth {
             seed = nextSeed(),
             subMix = vary(subMix, 0.15f),
             dutyCycle = vary(dutyCycle, 0.15f),
-            sputter = vary(sputter, 0.18f)
+            sputter = vary(sputter, 0.18f),
+            pitchSteps = if (mode == BentCircuitMode.BIT_CRUSH_ARP) {
+                val baseMidi = (69.0 + 12.0 * kotlin.math.log2(fxCarrierInRegister(hz, 45f, 2200f) / 440.0)).roundToInt()
+                fxScaleSteps(baseMidi, musicalRoot, scale)
+            } else listOf(0)
         ).validated()
 
         val pads = mutableListOf<KitPad>()
-        // Pads 0..7: Melodic / Scale-locked Bent Toy & Glitch Notes
+        // Pads 0..7: Scale-based carriers; deliberate circuit bends can move instantaneous pitch.
         for (i in 0..7) {
-            val midi = scaleNotes.getOrElse(i) { rootNote + 12 + i }
+            val midi = scaleNotes[i]
             val hz = Sub808Synth.noteToHz(midi).toFloat()
             val patch = makeBent(
                 mode = mainMode,
@@ -377,7 +402,7 @@ object CircuitBentSynth {
                 decayMs = random.nextDouble(160.0, 340.0).toFloat(),
                 formantHz = (hz * 3.5f).coerceIn(450f, 3200f)
             )
-            pads.add(KitPad(i, "Bent ${Sub808Synth.noteName(midi)}", renderPad(i, patch), bentPatch = patch))
+            pads.add(KitPad(i, "Bent ${Sub808Synth.noteName(midi)}", ShortArray(0), bentPatch = patch))
         }
 
         // Pads 8..15: Genre-Tailored Clock-Starved Zaps, Speak-Box & Glitch Percussion
@@ -444,8 +469,15 @@ object CircuitBentSynth {
             )
         }
         extras.forEachIndexed { idx, (label, patch) ->
-            pads.add(KitPad(8 + idx, label, renderPad(8 + idx, patch), bentPatch = patch))
+            pads.add(KitPad(8 + idx, label, ShortArray(0), bentPatch = patch))
         }
-        return pads
+        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+            checked()
+            if (pad.padIndex in activePadIndices) pad.copy(pcm = render(pad.bentPatch!!, checkCancelled = checked)) else pad
+        }
+        val activeCount = pads.count { it.padIndex in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
+        checked()
+        return result
     }
 }

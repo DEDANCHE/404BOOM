@@ -155,10 +155,10 @@ object ModalDrumSynth {
 
     /**
      * Renders a physical-modeling modal resonator + Karplus-Strong waveguide percussion patch
-     * at 96 kHz oversampled rate and decimates to 48 kHz.
+     * at adaptive 2x/4x internal rate and decimates to 48 kHz.
      */
     fun render(patch: ModalDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =
-        renderConfigured(patch, velocity, checkCancelled, null)
+        ModalVoiceRenderer.render(patch, velocity, checkCancelled)
 
     internal fun renderAfrican(patch: ModalDrumPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig): ShortArray =
         renderConfigured(patch, velocity, checkCancelled, config)
@@ -599,6 +599,8 @@ object ModalDrumSynth {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        val checked = modalCancellation(checkCancelled)
+        checked()
         val targetGenre = resolveGenre(genre, random)
         val pads = ArrayList<KitPad>(16)
 
@@ -612,15 +614,11 @@ object ModalDrumSynth {
         fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFF).toInt()
 
         // Pad 01: Key-Locked Modal Acoustic Kick
-        val subKickMidi = MusicalScale.subKickMidiNote(rootNote)
+        val subKickMidi = MusicalScale.subKickMidiNote(36 + Math.floorMod(rootNote, 12))
         val subKickBaseHz = Sub808Synth.noteToHz(subKickMidi).toFloat()
         val kick1 = ModalDrumPatch(
             voice = DrumVoice.KICK,
-            fundamentalHz = when (targetGenre) {
-                ModalDrumGenre.JAPANESE_TAIKO -> (subKickBaseHz * 0.96f).coerceIn(38f, 58f)
-                ModalDrumGenre.NEO_SOUL_WOOD -> (subKickBaseHz * 1.04f).coerceIn(44f, 64f)
-                else -> (subKickBaseHz * random.nextDouble(0.98, 1.02).toFloat()).coerceIn(40f, 65f)
-            },
+            fundamentalHz = subKickBaseHz,
             decayMs = when (targetGenre) {
                 ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(280.0, 440.0).toFloat()
                 ModalDrumGenre.NEO_SOUL_WOOD -> random.nextDouble(125.0, 185.0).toFloat()
@@ -644,7 +642,7 @@ object ModalDrumSynth {
             seed = nextSeed()
         ).validated()
         val kick1Label = if (targetGenre == ModalDrumGenre.JAPANESE_TAIKO) "Taiko ${Sub808Synth.noteName(subKickMidi)}" else "MdlKick ${Sub808Synth.noteName(subKickMidi)}"
-        pads.add(KitPad(0, kick1Label, if (0 in activePadIndices) render(kick1, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = kick1))
+        pads.add(KitPad(0, kick1Label, ShortArray(0), muteGroup = 0, modalPatch = kick1))
 
         // Pad 02: Modal Resonant / Dub Kick
         val kick2 = ModalDrumPatch(
@@ -666,7 +664,7 @@ object ModalDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(1, "Reso Dub Kick", if (1 in activePadIndices) render(kick2, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = kick2))
+        pads.add(KitPad(1, "Reso Dub Kick", ShortArray(0), muteGroup = 0, modalPatch = kick2))
 
         // Pad 03: Genre-Differentiated Modal Snare
         val snare = when (targetGenre) {
@@ -732,7 +730,7 @@ object ModalDrumSynth {
                 seed = nextSeed()
             )
         }.validated()
-        pads.add(KitPad(2, "Modal Snare", if (2 in activePadIndices) render(snare, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = snare))
+        pads.add(KitPad(2, "Modal Snare", ShortArray(0), muteGroup = 0, modalPatch = snare))
 
         // Pad 04: Modal Brush / Hand Clap
         val clap = ModalDrumPatch(
@@ -752,7 +750,7 @@ object ModalDrumSynth {
             seed = nextSeed()
         ).validated()
         val clapLabel = if (targetGenre == ModalDrumGenre.NEO_SOUL_WOOD) "Brush Clap" else "Modal Clap"
-        pads.add(KitPad(3, clapLabel, if (3 in activePadIndices) render(clap, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = clap))
+        pads.add(KitPad(3, clapLabel, ShortArray(0), muteGroup = 0, modalPatch = clap))
 
         // Pad 05: Modal Closed Hat / Shaker (Mute Group 1)
         val isWoodShaker = targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.DUB_ROOTS)
@@ -772,7 +770,7 @@ object ModalDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(4, if (isWoodShaker) "Seed Cl Hat" else "Plate Cl Hat", if (4 in activePadIndices) render(hatClosed, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, modalPatch = hatClosed))
+        pads.add(KitPad(4, if (isWoodShaker) "Seed Cl Hat" else "Plate Cl Hat", ShortArray(0), muteGroup = 1, modalPatch = hatClosed))
 
         // Pad 06: Modal Pedal Hat (Mute Group 1) - Foot-clamped chick articulation
         val hatPedal = hatClosed.copy(
@@ -786,7 +784,7 @@ object ModalDrumSynth {
             toneHz = (hatClosed.toneHz * 0.78f).coerceIn(6800f, 13000f),
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(5, if (isWoodShaker) "Seed Pd Hat" else "Plate Pd Hat", if (5 in activePadIndices) render(hatPedal, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, modalPatch = hatPedal))
+        pads.add(KitPad(5, if (isWoodShaker) "Seed Pd Hat" else "Plate Pd Hat", ShortArray(0), muteGroup = 1, modalPatch = hatPedal))
 
         // Pad 07: Modal Open Hat / Ride (Mute Group 1)
         val hatOpen = hatClosed.copy(
@@ -798,7 +796,7 @@ object ModalDrumSynth {
             seed = nextSeed()
         ).validated()
         val openLabel = if (targetGenre in setOf(ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS)) "Modal Ride" else "Plate Op Hat"
-        pads.add(KitPad(6, openLabel, if (6 in activePadIndices) render(hatOpen, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 1, modalPatch = hatOpen))
+        pads.add(KitPad(6, openLabel, ShortArray(0), muteGroup = 1, modalPatch = hatOpen))
 
         // Pad 08: Maple Sidestick / Rimshot
         val rim = ModalDrumPatch(
@@ -820,13 +818,13 @@ object ModalDrumSynth {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        pads.add(KitPad(7, if (targetGenre in setOf(ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S)) "Timbale Rim" else "Maple Rimshot", if (7 in activePadIndices) render(rim, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = rim))
+        pads.add(KitPad(7, if (targetGenre in setOf(ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S)) "Timbale Rim" else "Maple Rimshot", ShortArray(0), muteGroup = 0, modalPatch = rim))
 
         // Pad 09: Conga / Bayan Low Drum (scale-tuned)
         val bayanMidi = scale.octaveNote(subKickMidi, 2)
         val conga = ModalDrumPatch(
             voice = DrumVoice.PERC,
-            fundamentalHz = Sub808Synth.noteToHz(bayanMidi).toFloat().coerceIn(95f, 220f),
+            fundamentalHz = Sub808Synth.noteToHz(bayanMidi).toFloat(),
             decayMs = random.nextDouble(200.0, 360.0).toFloat(),
             geometry = ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = ModalExciter.MALLET_IMPULSE,
@@ -846,14 +844,14 @@ object ModalDrumSynth {
             ModalDrumGenre.AFRO_TALKING -> "Djembe Bass"
             else -> "Modal Conga"
         }
-        pads.add(KitPad(8, congaLabel, if (8 in activePadIndices) render(conga, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = conga))
+        pads.add(KitPad(8, congaLabel, ShortArray(0), muteGroup = 0, modalPatch = conga))
 
         // Pad 10: Tabla / Talking Drum / Cuica (Expressive Pitch-Bend, scale-5th tuned)
         val isSqueezeUp = targetGenre in setOf(ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TABLA_INDIAN)
         val dayanMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 2))
         val talkingDrum = ModalDrumPatch(
             voice = DrumVoice.PERC,
-            fundamentalHz = Sub808Synth.noteToHz(dayanMidi).toFloat().coerceIn(175f, 340f),
+            fundamentalHz = Sub808Synth.noteToHz(dayanMidi).toFloat(),
             decayMs = random.nextDouble(220.0, 390.0).toFloat(),
             geometry = ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = if (targetGenre == ModalDrumGenre.BAILE_ATABAQUE) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
@@ -876,7 +874,7 @@ object ModalDrumSynth {
             ModalDrumGenre.BAILE_ATABAQUE -> "Cuica Bend"
             else -> "Bend Conga"
         }
-        pads.add(KitPad(9, talkLabel, if (9 in activePadIndices) render(talkingDrum, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = talkingDrum))
+        pads.add(KitPad(9, talkLabel, ShortArray(0), muteGroup = 0, modalPatch = talkingDrum))
 
         // Pad 11: Hollow Woodblock / Log Drum / Hyoshigi
         val woodLog = ModalDrumPatch(
@@ -884,11 +882,14 @@ object ModalDrumSynth {
             fundamentalHz = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(110.0, 165.0).toFloat() else random.nextDouble(380.0, 640.0).toFloat(),
             decayMs = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(240.0, 420.0).toFloat() else random.nextDouble(90.0, 180.0).toFloat(),
             geometry = if (targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.AFRO_TALKING)) ModalGeometry.TUBE_HOLLOW else ModalGeometry.BAR_MARIMBA,
-            exciter = ModalExciter.MALLET_IMPULSE,
+            exciter = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) ModalExciter.PLUCK_WAVEGUIDE else ModalExciter.MALLET_IMPULSE,
+            waveguideMix = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) .50f else 0f,
+            waveguideFeedback = .965f,
+            waveguideDamp = .30f,
             resonanceQ = random.nextDouble(32.0, 62.0).toFloat(),
             damping = 0.44f,
             malletHardness = 0.78f,
-            pitchBendSemi = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 7f else 2f,
+            pitchBendSemi = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 7f else 0f,
             pitchBendMs = 24f,
             toneHz = 6200f,
             drive = 0.22f,
@@ -900,7 +901,7 @@ object ModalDrumSynth {
             ModalDrumGenre.JAPANESE_TAIKO -> "Hyoshigi"
             else -> "Modal Wood"
         }
-        pads.add(KitPad(10, woodLabel, if (10 in activePadIndices) render(woodLog, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = woodLog))
+        pads.add(KitPad(10, woodLabel, ShortArray(0), muteGroup = 0, modalPatch = woodLog))
 
         // Pad 12: Bronze Gong / Steel Bell / Agogo
         val metalBell = ModalDrumPatch(
@@ -933,7 +934,7 @@ object ModalDrumSynth {
             ModalDrumGenre.BAILE_ATABAQUE -> "Agogo Bell"
             else -> "Modal Bell"
         }
-        pads.add(KitPad(11, bellLabel, if (11 in activePadIndices) render(metalBell, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, modalPatch = metalBell))
+        pads.add(KitPad(11, bellLabel, ShortArray(0), muteGroup = 0, modalPatch = metalBell))
 
         // Pads 13..16: 4 Physical Modeling World Drum & Percussion Voices (Frame Ghost Snare, Caxixi/Ganza Shaker, Kendang/Timbale Tom, Bronze/Plate Cymbal)
         val ghostSnare = snare.copy(
@@ -1091,19 +1092,26 @@ object ModalDrumSynth {
             cymbal to cymbalLabel
         )
         upperModalPads.forEachIndexed { idx, (patch, label) ->
-            checkCancelled()
+            checked()
             val padIdx = 12 + idx
             pads.add(
                 KitPad(
                     padIndex = padIdx,
                     name = label,
-                    pcm = if (padIdx in activePadIndices) render(patch, checkCancelled = checkCancelled) else ShortArray(0),
+                    pcm = ShortArray(0),
                     muteGroup = 0,
                     modalPatch = patch
                 )
             )
         }
 
-        return pads
+        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+            checked()
+            if (pad.padIndex in activePadIndices) pad.copy(pcm = render(pad.modalPatch!!, checkCancelled = checked)) else pad
+        }
+        val activeCount = pads.count { it.padIndex in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
+        checked()
+        return result
     }
 }
