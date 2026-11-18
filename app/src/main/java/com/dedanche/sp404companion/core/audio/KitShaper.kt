@@ -329,9 +329,8 @@ object KitShaper {
             val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
             val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
-            val normalized = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs)
             val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
-            val scaled = scalePcmLinear(normalized, padGain.toDouble().coerceIn(0.0, 1.0))
+            val scaled = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
             pad.copy(pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled, stereoPcm = null)
         }
     }
@@ -379,6 +378,7 @@ object KitShaper {
     }
 
     private fun scalePcmLinear(pcm: ShortArray, gain: Double): ShortArray {
+        if (kotlin.math.abs(gain - 1.0) < 1e-5) return pcm
         val out = ShortArray(pcm.size)
         for (i in pcm.indices) {
             out[i] = (pcm[i] * gain).toInt().coerceIn(-32767, 32767).toShort()

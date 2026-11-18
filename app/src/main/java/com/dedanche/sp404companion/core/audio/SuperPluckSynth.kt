@@ -259,6 +259,7 @@ object SuperPluckSynth {
         val useSub = p.subMix > 0.001f
         val useEcho = p.echoMix > 0.001f
 
+        var quietFrames = 0
         for (n in 0 until totalSamples * oversample) {
             if ((n and 1023) == 0) {
                 if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
@@ -274,32 +275,34 @@ object SuperPluckSynth {
             }
             fEnv *= fDecayStep
 
-            var oscSum = 0.0
-            for (i in 0 until totalOsc) {
-                val dt = oscDts[i]
-                var ph = phases[i] + dt
-                if (ph >= 1.0) ph -= 1.0
-                phases[i] = ph
-                val saw = 2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt)
-                oscSum += saw
-            }
-            oscSum *= oscNorm
+            val dry = if (ampEnv > 1e-6) {
+                var oscSum = 0.0
+                for (i in 0 until totalOsc) {
+                    val dt = oscDts[i]
+                    var ph = phases[i] + dt
+                    if (ph >= 1.0) ph -= 1.0
+                    phases[i] = ph
+                    val saw = 2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt)
+                    oscSum += saw
+                }
+                oscSum *= oscNorm
 
-            subPhase += subDt
-            if (subPhase >= 1.0) subPhase -= 1.0
-            val sub = if (useSub) SynthAudioCommon.fastSinNorm(subPhase) * p.subMix else 0.0
+                subPhase += subDt
+                if (subPhase >= 1.0) subPhase -= 1.0
+                val sub = if (useSub) SynthAudioCommon.fastSinNorm(subPhase) * p.subMix else 0.0
 
-            val click = if (clickEnv > 1e-4) rng.nextSigned() * 0.14 * clickEnv else 0.0
-            clickEnv *= clickStep
-            val ukgTransient = if (p.isUkgClick && ukgEnv > 1e-4) {
-                val ph6 = subPhase * 6.0
-                val u = SynthAudioCommon.fastSinNorm(ph6 - ph6.toInt()) * 0.25 * ukgEnv
-                ukgEnv *= ukgStep
-                u
+                val click = if (clickEnv > 1e-4) rng.nextSigned() * 0.14 * clickEnv else 0.0
+                clickEnv *= clickStep
+                val ukgTransient = if (p.isUkgClick && ukgEnv > 1e-4) {
+                    val ph6 = subPhase * 6.0
+                    val u = SynthAudioCommon.fastSinNorm(ph6 - ph6.toInt()) * 0.25 * ukgEnv
+                    ukgEnv *= ukgStep
+                    u
+                } else 0.0
+
+                // Attenuate pre-filter sum by 0.45 for clean resonant headroom, then restore after VCA
+                svf2.process(svf1.process((oscSum + sub + click + ukgTransient) * 0.45)) * 2.1 * ampEnv
             } else 0.0
-
-            // Attenuate pre-filter sum by 0.45 for clean resonant headroom, then restore after VCA
-            val dry = svf2.process(svf1.process((oscSum + sub + click + ukgTransient) * 0.45)) * 2.1 * ampEnv
 
             val chorused = if (chorusBuf != null) {
                 chorusBuf[chorusWrite] = dry
@@ -334,7 +337,13 @@ object SuperPluckSynth {
             val frame = n / oversample
             val fadeOut = if (frame > totalSamples - 160) (totalSamples - 1 - frame) / 160.0 else 1.0
             if (postChain.step(n, mixed, p.level * velNorm * fadeOut)) {
-                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                val s = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                out[frame] = s
+                if (frame > 4800 && ampExpEnv < 1.5e-5 && abs(s.toInt()) <= 1) {
+                    if (++quietFrames >= echoSamples / oversample + 480) break
+                } else {
+                    quietFrames = 0
+                }
             }
         }
         val microFade = minOf(32, out.size / 4)

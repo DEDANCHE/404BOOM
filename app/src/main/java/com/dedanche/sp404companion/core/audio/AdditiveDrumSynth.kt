@@ -368,16 +368,37 @@ object AdditiveDrumSynth {
         var strikeEnv = 1.0
         val earlyStrikeScale = 0.16 + transientPunch.coerceAtLeast(0f) * 0.22
         val headroomScale = 0.70 / (1.0 + maxOf(0.0, transientPunch.toDouble()) * 0.45)
+        val partialCachedInc = DoubleArray(activeCount)
+        val partialCachedGain = DoubleArray(activeCount)
+        val partialCanReturn = BooleanArray(activeCount)
+        var livePartials = activeCount
 
         for (i in 0 until tail.maxFrames * oversample) {
             if ((i and 2047) == 0) checked()
             val t = i.toDouble() / renderRate
-            if ((i and 7) == 0) cachedPitchRatio = AdditivePitchRatio.at(pitchSweepSemi * pitchEnv)
+            if ((i and 7) == 0) {
+                cachedPitchRatio = AdditivePitchRatio.at(pitchSweepSemi * pitchEnv)
+                while (livePartials > 0 && partialEnv[livePartials - 1] <= 1e-5) livePartials--
+                val hasStrike = strikeEnv > 1e-4
+                val hasSweep = pitchEnv > 1e-4 && pitchSweepSemi != 0.0
+                for (p in 0 until livePartials) {
+                    if (partialEnv[p] <= 1e-5) continue
+                    val disp = if (hasStrike) (1.0 + partialDispersion[p] * strikeEnv) else 1.0
+                    val incRaw = partialBaseInc[p] * cachedPitchRatio * disp + partialShiftInc[p]
+                    partialCachedInc[p] = incRaw
+                    val frequency = abs(incRaw) * renderRate
+                    val nyquistSoft = ((19700.0 - frequency) / 3400.0).coerceIn(0.0, 1.0) *
+                        ((frequency - 22.0) / 8.0).coerceIn(0.0, 1.0)
+                    partialCanReturn[p] = hasSweep && nyquistSoft < 1.0
+                    val strikeBloom = if (partialSpecHarm[p] == 1.0 || !hasStrike) 1.0 else (1.0 + strikeEnv * earlyStrikeScale * min(1.0, p * 0.14))
+                    partialCachedGain[p] = partialAmp[p] * nyquistSoft * strikeBloom
+                }
+            }
 
             // Interpolate spectral weights between slower control updates, retaining smooth motion.
             if ((i and (controlInterval - 1)) == 0) {
                 if (combActive) {
-                    for (p in 0 until activeCount) {
+                    for (p in 0 until livePartials) {
                         if (partialEnv[p] <= 1e-5 || partialProtected[p]) continue
                         val notchArg = partialLogFreq[p] * 2.4 + combPhase * TWO_PI
                         val target = (1.0 - combDepthEff * .5) + combDepthEff * .5 * sin(notchArg)
@@ -393,7 +414,7 @@ object AdditiveDrumSynth {
                             lastNoiseCutoff = targetNoiseCutoff
                         }
                     }
-                    for (p in 0 until activeCount) {
+                    for (p in 0 until livePartials) {
                         if (partialEnv[p] <= 1e-5) continue
                         val dist = (partialSpecHarm[p] - curFormant) / formantWidth
                         val target = (1.0 - effFormantMix * .55) + effFormantMix * 1.65 * exp(-.5 * dist * dist)
@@ -411,23 +432,16 @@ object AdditiveDrumSynth {
             // Sum additive partials with strike bloom, dynamic Nyquist guard, and mallet dispersion
             var additiveSum = 0.0
             var modulationCanReturn = false
-            for (p in 0 until activeCount) {
+            for (p in 0 until livePartials) {
                 val env = partialEnv[p]
                 if (env > 1e-5) {
-                    val disp = if (strikeEnv > 1e-4) (1.0 + partialDispersion[p] * strikeEnv) else 1.0
-                    val incRaw = partialBaseInc[p] * cachedPitchRatio * disp + partialShiftInc[p]
-                    // Guard in output Hz, independent of oversampling; allow signed shifts through zero.
-                    val frequency = abs(incRaw) * renderRate
-                    val nyquistSoft = ((19700.0 - frequency) / 3400.0).coerceIn(0.0, 1.0) *
-                        ((frequency - 22.0) / 8.0).coerceIn(0.0, 1.0)
-                    // Do not stop in a quiet gap before a swept/notched live partial can return.
-                    if ((pitchEnv > 1e-4 && pitchSweepSemi != 0.0 && nyquistSoft < 1.0) ||
-                        (combActive && combRate > 0.0 && partialCombGain[p] < .01)) modulationCanReturn = true
-                    val strikeBloom = if (partialSpecHarm[p] == 1.0 || strikeEnv <= 1e-4) 1.0 else (1.0 + strikeEnv * earlyStrikeScale * min(1.0, p * 0.14))
-                    val amp = partialAmp[p] * partialCombGain[p] * partialFormantGain[p] * env * nyquistSoft * strikeBloom
+                    if (partialCanReturn[p] || (combActive && combRate > 0.0 && partialCombGain[p] < .01)) {
+                        modulationCanReturn = true
+                    }
+                    val amp = partialCachedGain[p] * partialCombGain[p] * partialFormantGain[p] * env
                     val phase = partialPhase[p]
                     additiveSum += SynthAudioCommon.fastSinNorm(phase) * amp
-                    val nextPhase = phase + incRaw
+                    val nextPhase = phase + partialCachedInc[p]
                     partialPhase[p] = nextPhase - floor(nextPhase)
                     partialEnv[p] = env * partialDecayStep[p]
                     partialCombGain[p] += partialCombStep[p]

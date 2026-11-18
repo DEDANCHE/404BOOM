@@ -84,13 +84,13 @@ object FmDrumSynth {
     private const val TWO_PI = 2.0 * PI
 
     private fun evalOperatorWave(phase: Double, wf: FmOperatorWaveform): Double = when (wf) {
-        FmOperatorWaveform.SINE -> sin(phase)
+        FmOperatorWaveform.SINE -> SynthAudioCommon.fastSinRad(phase)
         FmOperatorWaveform.HALF_SINE -> {
-            val s = sin(phase)
+            val s = SynthAudioCommon.fastSinRad(phase)
             ((if (s > 0.0) s else 0.0) - (1.0 / PI)) * 1.45
         }
-        FmOperatorWaveform.ABS_SINE -> (abs(sin(phase)) - (2.0 / PI)) * 1.65
-        FmOperatorWaveform.FEEDBACK_SAW -> (sin(phase) + 0.5 * sin(2.0 * phase) + 0.25 * sin(3.0 * phase)) * 0.72
+        FmOperatorWaveform.ABS_SINE -> (abs(SynthAudioCommon.fastSinRad(phase)) - (2.0 / PI)) * 1.65
+        FmOperatorWaveform.FEEDBACK_SAW -> (SynthAudioCommon.fastSinRad(phase) + 0.5 * SynthAudioCommon.fastSinRad(2.0 * phase) + 0.25 * SynthAudioCommon.fastSinRad(3.0 * phase)) * 0.72
     }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
@@ -424,7 +424,7 @@ object FmDrumSynth {
                         evalOperatorWave(p1 + modSum, opWf) * voiceFmEnv
                     }
                     FmAlgorithm.DUAL_CARRIER_1_2 -> {
-                        val body = sin(p1) * voiceFmEnv * 0.78
+                        val body = SynthAudioCommon.fastSinRad(p1) * voiceFmEnv * 0.78
                         val topIndex = nyquistMod1 * modBloom / 3.5
                         val topGain = 1.35 * topIndex / (.72 + topIndex) * operator2Guards[v] *
                             ((23000.0 - mod1Frequency) / 3000.0).coerceIn(0.0, 1.0)
@@ -434,15 +434,15 @@ object FmDrumSynth {
                         body + topOp2
                     }
                     FmAlgorithm.Y_BRANCH_3_TO_12 -> {
-                        val subBody = sin(p1 + nyquistMod1 * mod1Env * modBloom * op3Out) * voiceFmEnv * 0.76
+                        val subBody = SynthAudioCommon.fastSinRad(p1 + nyquistMod1 * mod1Env * modBloom * op3Out) * voiceFmEnv * 0.76
                         val topEdge = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out) * modBloom, opWf) *
                             (voiceFmEnv * 0.35 + mod2Env * 0.65) * 0.44 * operator2Guards[v] * ((23000.0 - mod1Frequency) / 3000.0).coerceIn(0.0, 1.0)
                         subBody + topEdge
                     }
                     FmAlgorithm.RING_MOD_12_3 -> {
                         val op3Mod = op3Out * (nyquistMod2 * .45 * mod2Env * modBloom)
-                        val carrier = sin(p1 + op3Mod)
-                        val ring = sin(p1) * evalOperatorWave(p2 + op3Mod * .5, opWf) * operator2Guards[v]
+                        val carrier = SynthAudioCommon.fastSinRad(p1 + op3Mod)
+                        val ring = SynthAudioCommon.fastSinRad(p1) * evalOperatorWave(p2 + op3Mod * .5, opWf) * operator2Guards[v]
                         val ringDrive = nyquistMod1 * mod1Env * modBloom * .25
                         val ringAmount = .85 * ringDrive / (1.0 + ringDrive) * ringGuards[v]
                         (carrier * (1.0 - ringAmount) + ring * ringAmount) * voiceFmEnv * .90
@@ -464,8 +464,8 @@ object FmDrumSynth {
                 hatClusterPhases[2] = c2
                 hatClusterPhases[3] = c3
                 val pm = fbPrev1[0] * modBloom * (effMod2Idx * guards2[0] * mod2Env * .25 + feedback * feedbackGuards[0] * fbEnv * .55).coerceAtMost(2.5)
-                val cluster = (sin(c0 + pm) + sin(c1 - pm * 0.85) + sin(c2 + sin(c0) * 1.35 + pm * 0.65) + sin(c3 - sin(c1) * 1.15)) * 0.25 * voiceFmEnv
-                val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.18 * sin(TWO_PI * 7.4 * t)) else 1.0
+                val cluster = (SynthAudioCommon.fastSinRad(c0 + pm) + SynthAudioCommon.fastSinRad(c1 - pm * 0.85) + SynthAudioCommon.fastSinRad(c2 + SynthAudioCommon.fastSinRad(c0) * 1.35 + pm * 0.65) + SynthAudioCommon.fastSinRad(c3 - SynthAudioCommon.fastSinRad(c1) * 1.15)) * 0.25 * voiceFmEnv
+                val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.18 * SynthAudioCommon.fastSinRad(TWO_PI * 7.4 * t)) else 1.0
                 fmSignal = (fmSignal * 0.58 + cluster * 0.52) * openShimmer
             }
             if (hatFmHpf != null) {
@@ -478,8 +478,8 @@ object FmDrumSynth {
                 fmSignal = cowbellBpf.processBandPass(hpCow) * 0.78 + hpCow * 0.52
             } else if (snareFmHpf != null) {
                 // Preserve phase-locked membrane fundamental on Snare while high-passing chaotic FM wire sidebands
-                val snareShell = (sin(op1Phases[0] + 0.65 * sin(op1Phases[0] * 2.0) * snareShellEnv) * 0.78 +
-                    sin(snareShellPhase) * 0.22 * mod1Env) * snareShellEnv
+                val snareShell = (SynthAudioCommon.fastSinRad(op1Phases[0] + 0.65 * SynthAudioCommon.fastSinRad(op1Phases[0] * 2.0) * snareShellEnv) * 0.78 +
+                    SynthAudioCommon.fastSinRad(snareShellPhase) * 0.22 * mod1Env) * snareShellEnv
                 val fmWires = snareFmHpf.processHighPass(fmSignal) * 0.58 + fmSignal * 0.42
                 fmSignal = snareShell * 0.52 + fmWires * 0.72
             }

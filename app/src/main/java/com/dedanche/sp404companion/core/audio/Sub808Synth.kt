@@ -781,8 +781,9 @@ object Sub808Synth {
         val transientPunch = patch.transientPunch.bounded(0f, -1f, 1f)
         val sustainPunch = patch.sustainPunch.bounded(0f, -1f, 1f)
         val programEnd = attackSec + decaySec + releaseSec
+        val tailExtraSec = if (texture != null) 0.65 + texture.tailSeconds else 0.15
         val tail = FxRenderTail(
-            SAMPLE_RATE, programEnd + .65 + (texture?.tailSeconds ?: 0.0), programEnd,
+            SAMPLE_RATE, programEnd + tailExtraSec, programEnd,
             maxOf(.05, (texture?.maximumDelaySeconds ?: 0.0) + .015)
         )
         val length = tail.maxFrames
@@ -915,7 +916,7 @@ object Sub808Synth {
 
             // Pitch & dedicated filter transient envelopes
             val lfo = if (hasLfo && t > attackSec) {
-                sin(TWO_PI * lfoRate * (t - attackSec)) * lfoDepth * 0.04
+                SynthAudioCommon.fastSinRad(TWO_PI * lfoRate * (t - attackSec)) * lfoDepth * 0.04
             } else 0.0
             val pitchMultiplier = if (punchSemi != 0.0 && punchExpEnv > 1e-8) {
                 val pm = BassPitchRatio.at(punchSemi * punchExpEnv)
@@ -988,7 +989,7 @@ object Sub808Synth {
                 val triWave = if (waveShape < 1.0) SynthAudioCommon.bandLimitedTriangle(pNorm, inc) else 0.0
                 if (waveShape <= 0.5) {
                     val m = waveShape * 2.0
-                    val sineWave = if (waveShape < .5) sin(phase) else 0.0
+                    val sineWave = if (waveShape < .5) SynthAudioCommon.fastSinRad(phase) else 0.0
                     sineWave * (1.0 - m) + triWave * m
                 } else {
                     val m = (waveShape - 0.5) * 2.0
@@ -997,16 +998,16 @@ object Sub808Synth {
                     triWave * (1.0 - m) + sawWave * m * sawGainComp
                 }
             } else {
-                sin(phase)
+                SynthAudioCommon.fastSinRad(phase)
             }
             // Symmetric +-detune 3-oscillator Reese unison
             val oscFundamental = if (env > 0.0 && unisonBlend > 0.0) {
-                oscCore + requireNotNull(reeseHpf).processHighPass(0.5 * (sin(unisonPlusPhase) + sin(unisonMinusPhase)) * unisonBlend)
+                oscCore + requireNotNull(reeseHpf).processHighPass(0.5 * (SynthAudioCommon.fastSinRad(unisonPlusPhase) + SynthAudioCommon.fastSinRad(unisonMinusPhase)) * unisonBlend)
             } else {
                 oscCore
             }
             val oscSub = if (env > 0.0 && subOscLevel > 0.0) {
-                val pureSub = sin(subPhase)
+                val pureSub = SynthAudioCommon.fastSinRad(subPhase)
                 val shapedSub = if (subShape > 0.0) {
                     val satSub = tanh(pureSub * subShapeGain) * subShapeNorm
                     pureSub * (1.0 - subShape * 0.55) + satSub * (subShape * 0.55)

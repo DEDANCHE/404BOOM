@@ -247,6 +247,7 @@ object ClubStabSynth {
         val phaserLfoInc = 1.6 / renderRate
         var phaserCoefficient = allPassAtRenderRate(0.61, oversample)
 
+        var quietFrames = 0
         for (n in 0 until totalSamples * oversample) {
             if ((n and 1023) == 0) {
                 if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
@@ -256,46 +257,48 @@ object ClubStabSynth {
             val env = atk * expEnv
             expEnv *= envStep
 
-            var organSum = 0.0
-            var sawSum = 0.0
-            val percActive = percClickEnv > 1e-4
-            val percFactor = if (percActive) 0.40 + 0.60 * percClickEnv else 0.40
-            for (i in voiceDts.indices) {
-                val dt = voiceDts[i]
-                var ph = phases[i] + dt
-                if (ph >= 1.0) ph -= floor(ph)
-                phases[i] = ph
-                var subPh = subPhases[i] + dt * 0.5
-                if (subPh >= 1.0) subPh -= floor(subPh)
-                subPhases[i] = subPh
-                if (useOrgan) {
-                    val ph2 = ph * 2.0
-                    val ph2Wrap = if (ph2 >= 1.0) ph2 - 1.0 else ph2
-                    // True Korg M1 organ drawbars: 16' sub-octave (0.5x) + 8' (1x) + 4' (2x) + percussive 2-2/3' (3x)
-                    var org = SynthAudioCommon.fastSinNorm(subPh) * 0.58 +
-                        SynthAudioCommon.fastSinNorm(ph) * 0.48 +
-                        SynthAudioCommon.fastSinNorm(ph2Wrap) * 0.30 * percFactor
-                    if (percActive) {
-                        val ph3 = ph * 3.0 + 0.12
-                        org += SynthAudioCommon.fastSinNorm(ph3 - ph3.toInt()) * 0.24 * percClickEnv
+            var dry = if (env > 1e-6) {
+                var organSum = 0.0
+                var sawSum = 0.0
+                val percActive = percClickEnv > 1e-4
+                val percFactor = if (percActive) 0.40 + 0.60 * percClickEnv else 0.40
+                for (i in voiceDts.indices) {
+                    val dt = voiceDts[i]
+                    var ph = phases[i] + dt
+                    if (ph >= 1.0) ph -= floor(ph)
+                    phases[i] = ph
+                    var subPh = subPhases[i] + dt * 0.5
+                    if (subPh >= 1.0) subPh -= floor(subPh)
+                    subPhases[i] = subPh
+                    if (useOrgan) {
+                        val ph2 = ph * 2.0
+                        val ph2Wrap = if (ph2 >= 1.0) ph2 - 1.0 else ph2
+                        // True Korg M1 organ drawbars: 16' sub-octave (0.5x) + 8' (1x) + 4' (2x) + percussive 2-2/3' (3x)
+                        var org = SynthAudioCommon.fastSinNorm(subPh) * 0.58 +
+                            SynthAudioCommon.fastSinNorm(ph) * 0.48 +
+                            SynthAudioCommon.fastSinNorm(ph2Wrap) * 0.30 * percFactor
+                        if (percActive) {
+                            val ph3 = ph * 3.0 + 0.12
+                            org += SynthAudioCommon.fastSinNorm(ph3 - ph3.toInt()) * 0.24 * percClickEnv
+                        }
+                        organSum += org
                     }
-                    organSum += org
+                    if (useSaw) {
+                        sawSum += (2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt))
+                    }
                 }
-                if (useSaw) {
-                    sawSum += (2.0 * ph - 1.0 - SynthAudioCommon.polyBlep(ph, dt))
-                }
-            }
-            percClickEnv *= percStep
-            val source = (organSum * organMixD + sawSum * sawMixD) * voiceNorm
-            val hammer = if (useHammer && hammerEnv > 1e-4) rng.nextSigned() * 0.22 * p.pianoHammer * hammerEnv else 0.0
-            hammerEnv *= hammerStep
+                percClickEnv *= percStep
+                val source = (organSum * organMixD + sawSum * sawMixD) * voiceNorm
+                val hammer = if (useHammer && hammerEnv > 1e-4) rng.nextSigned() * 0.22 * p.pianoHammer * hammerEnv else 0.0
+                hammerEnv *= hammerStep
 
-            if (n % (8 * oversample) == 0) {
-                svf.setCutoff((p.cutoffHz * velBright * (0.28 + 0.92 * svfEnv)).coerceIn(220.0, 14000.0))
-            }
-            svfEnv *= svfEnvStep
-            var dry = svf.process((source + hammer) * 0.55) * 1.75 * env
-            if (p.isFrenchPhased) {
+                if (n % (8 * oversample) == 0) {
+                    svf.setCutoff((p.cutoffHz * velBright * (0.28 + 0.92 * svfEnv)).coerceIn(220.0, 14000.0))
+                }
+                svfEnv *= svfEnvStep
+                svf.process((source + hammer) * 0.55) * 1.75 * env
+            } else 0.0
+            if (p.isFrenchPhased && dry != 0.0) {
                 if (n % (8 * oversample) == 0) {
                     val reference = 0.35 + 0.52 * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm(phaserLfoPhase))
                     phaserCoefficient = allPassAtRenderRate(reference, oversample)
@@ -322,9 +325,15 @@ object ClubStabSynth {
             }
 
             val frame = n / oversample
-            val fadeOut = if (frame > totalSamples - 160) (totalSamples - 1 - frame) / 160.0 else 1.0
+            val fadeOut = if (frame > totalSamples - 160) (totalSamples - 1 - frame) * invFade160 else 1.0
             if (postChain.step(n, wet, p.level * velNorm * fadeOut)) {
-                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                val s = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                out[frame] = s
+                if (frame > 4800 && expEnv < 1.5e-5 && abs(s.toInt()) <= 1) {
+                    if (++quietFrames >= slapSamples / oversample + 480) break
+                } else {
+                    quietFrames = 0
+                }
             }
         }
         val microFade = minOf(32, out.size / 4)
