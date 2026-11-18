@@ -604,14 +604,16 @@ object AudioDecoder {
      * Active-window RMS loudness matching against [targetRmsDbfs] while capping gain against peaks
      * so short, spiky percussion (e.g. closed hats/rims) is not squashed into saturation.
      */
-    fun matchHeadroom(pcm: ShortArray, targetRmsDbfs: Float = -15f): ShortArray {
+    fun matchHeadroom(pcm: ShortArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0): ShortArray {
         if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
+        val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
+        if (safePostGain <= 0.0) return ShortArray(pcm.size)
         var peakAbs = 0
         for (s in pcm) {
             val a = kotlin.math.abs(s.toInt())
             if (a > peakAbs) peakAbs = a
         }
-        if (peakAbs <= 1) return pcm
+        if (peakAbs <= 1) return if (safePostGain < 0.99999) ShortArray(pcm.size) { (pcm[it] * safePostGain).roundToInt().toShort() } else pcm
 
         // Compute RMS over active samples (>= 1% of peak) so trailing silence does not inflate gain.
         val activeThreshold = (peakAbs * 0.01).coerceAtLeast(2.0)
@@ -633,12 +635,13 @@ object AudioDecoder {
         val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)
         val maxLinearBeforeSoftLimit = (32767.0 * 1.15) / peakAbs
         val gain = minOf(Math.pow(10.0, gainDb / 20.0), maxLinearBeforeSoftLimit)
+        val inv32767 = gain / 32767.0
+        val outScale = 32767.0 * safePostGain
 
         val out = ShortArray(pcm.size)
         for (i in pcm.indices) {
-            val scaled = pcm[i] * gain
-            val limited = SynthAudioCommon.softLimit(scaled / 32767.0) * 32767.0
-            out[i] = limited.roundToInt().coerceIn(-32768, 32767).toShort()
+            val limited = SynthAudioCommon.softLimit(pcm[i] * inv32767) * outScale
+            out[i] = limited.roundToInt().coerceIn(-32767, 32767).toShort()
         }
         return out
     }

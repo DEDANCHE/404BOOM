@@ -341,6 +341,10 @@ object ChordStabSynth {
         val useAzimuthDip = patch.timbre == PolyStackTimbre.LOFI_VINYL_SAMPLE && wowFlutter > 0.05
         val isVinyl = patch.timbre == PolyStackTimbre.LOFI_VINYL_SAMPLE
         val useNoise = noiseMix > 1e-4
+        val voiceCachedIncA = DoubleArray(voiceCount)
+        val voiceCachedIncB = DoubleArray(voiceCount)
+        val voiceCachedIncC = DoubleArray(voiceCount)
+        val voiceCachedGainNyquist = DoubleArray(voiceCount)
 
         for (i in 0 until renderLen) {
             if ((i and 2047) == 0) checkCancelled()
@@ -358,6 +362,17 @@ object ChordStabSynth {
                     cachedPitchEnv = pitchEnv
                 } else if (pitchEnv <= 1e-4) {
                     cachedPitchRatio = 1.0
+                }
+                val pitchWow = cachedPitchRatio * cachedWowRatio
+                for (v in 0 until voiceCount) {
+                    val incARaw = voiceBaseInc[v] * pitchWow
+                    val incBRaw = incARaw * voiceDetuneMult[v]
+                    val incA = incARaw.coerceIn(0.0, 0.44)
+                    voiceCachedIncA[v] = incA
+                    voiceCachedIncB[v] = incBRaw.coerceIn(0.0, 0.44)
+                    if (useFifthHit) voiceCachedIncC[v] = (incA * 1.498307).coerceIn(0.0, 0.44)
+                    val nyquistFade = ((0.205 - max(incARaw, incBRaw)) * invNyquistFade).coerceIn(0.0, 1.0)
+                    voiceCachedGainNyquist[v] = voiceGain[v] * nyquistFade
                 }
 
                 val curFilterEnv = if (isReverse) (t * invDecaySec).coerceIn(0.0, 1.0) else filterEnv
@@ -379,11 +394,8 @@ object ChordStabSynth {
                     0.5 * (1.0 - cos(PI * localSamples * invStrumOnset))
                 } else 1.0
                 val vTine = voiceTineEnv[v]
-                val incARaw = voiceBaseInc[v] * cachedPitchRatio * cachedWowRatio
-                val incBRaw = incARaw * voiceDetuneMult[v]
-                val incA = incARaw.coerceIn(0.0, 0.44)
-                val incB = incBRaw.coerceIn(0.0, 0.44)
-                val nyquistFade = ((0.205 - max(incARaw, incBRaw)) * invNyquistFade).coerceIn(0.0, 1.0)
+                val incA = voiceCachedIncA[v]
+                val incB = voiceCachedIncB[v]
                 val pa = voicePhaseA[v]
                 val pb = voicePhaseB[v]
                 val pc = voicePhaseC[v]
@@ -445,7 +457,7 @@ object ChordStabSynth {
                         s1 + s2 + s3
                     }
                 }
-                chordSum += osc * voiceGain[v] * voiceOnsetRamp * nyquistFade
+                chordSum += osc * voiceCachedGainNyquist[v] * voiceOnsetRamp
                 var nextPa = pa + incA
                 if (nextPa >= 1.0) nextPa -= 1.0
                 voicePhaseA[v] = nextPa
@@ -453,8 +465,7 @@ object ChordStabSynth {
                 if (nextPb >= 1.0) nextPb -= 1.0
                 voicePhaseB[v] = nextPb
                 if (useFifthHit) {
-                    val incC = (incA * 1.498307).coerceIn(0.0, 0.44)
-                    var nextPc = pc + incC
+                    var nextPc = pc + voiceCachedIncC[v]
                     if (nextPc >= 1.0) nextPc -= 1.0
                     voicePhaseC[v] = nextPc
                 }

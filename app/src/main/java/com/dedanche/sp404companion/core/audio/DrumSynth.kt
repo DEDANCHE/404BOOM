@@ -358,6 +358,7 @@ object DrumSynth {
         fun partialGain(frequency: Double): Double =
             ((26000.0 - frequency) / 6000.0).coerceIn(0.0, 1.0)
 
+        var oscPitch = pitch.toDouble()
         for (i in 0 until length * oversample) {
             if (i % 1024 == 0) checked()
             val t = i * dt
@@ -369,28 +370,32 @@ object DrumSynth {
                 else -> mainDecayEnv
             }
 
-            val oscPitch = if (patch.voice == DrumVoice.KICK) {
-                // Musical exponential semitone sweep for analog kick drop
-                val semiDrop = sweep * (26.0 * pitchDecayEnv + 14.0 * kickFastPitchEnv)
-                (pitch * VaPitchRatio.at(semiDrop)).coerceAtMost(1800.0)
-            } else {
-                // Exponential semitone sweep for acoustic membrane/percussion drop
-                val semiDrop = sweep * when (patch.voice) {
-                    DrumVoice.TOM -> 18.0 * pitchDecayEnv
-                    DrumVoice.SNARE -> 12.0 * pitchDecayEnv
-                    DrumVoice.CLAP -> 10.0 * pitchDecayEnv
-                    DrumVoice.COWBELL -> 6.0 * pitchDecayEnv
-                    DrumVoice.RIMSHOT -> 8.0 * pitchDecayEnv
-                    DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 4.0 * pitchDecayEnv
-                    DrumVoice.SHAKER -> 10.0 * pitchDecayEnv
-                    DrumVoice.PERC -> when (patch.percMode) {
-                        PercMode.WOODBLOCK -> 7.0 * pitchDecayEnv
-                        PercMode.CONGA -> 14.0 * pitchDecayEnv
-                        PercMode.AGOGO -> 6.0 * pitchDecayEnv
+            if ((i and 7) == 0) {
+                oscPitch = if (sweep <= 0f) {
+                    pitch.toDouble()
+                } else if (patch.voice == DrumVoice.KICK) {
+                    // Musical exponential semitone sweep for analog kick drop
+                    val semiDrop = sweep * (26.0 * pitchDecayEnv + 14.0 * kickFastPitchEnv)
+                    (pitch * VaPitchRatio.at(semiDrop)).coerceAtMost(1800.0)
+                } else {
+                    // Exponential semitone sweep for acoustic membrane/percussion drop
+                    val semiDrop = sweep * when (patch.voice) {
+                        DrumVoice.TOM -> 18.0 * pitchDecayEnv
+                        DrumVoice.SNARE -> 12.0 * pitchDecayEnv
+                        DrumVoice.CLAP -> 10.0 * pitchDecayEnv
+                        DrumVoice.COWBELL -> 6.0 * pitchDecayEnv
+                        DrumVoice.RIMSHOT -> 8.0 * pitchDecayEnv
+                        DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 4.0 * pitchDecayEnv
+                        DrumVoice.SHAKER -> 10.0 * pitchDecayEnv
+                        DrumVoice.PERC -> when (patch.percMode) {
+                            PercMode.WOODBLOCK -> 7.0 * pitchDecayEnv
+                            PercMode.CONGA -> 14.0 * pitchDecayEnv
+                            PercMode.AGOGO -> 6.0 * pitchDecayEnv
+                        }
+                        else -> 0.0
                     }
-                    else -> 0.0
+                    (pitch * VaPitchRatio.at(semiDrop)).coerceAtMost(16000.0)
                 }
-                (pitch * VaPitchRatio.at(semiDrop)).coerceAtMost(16000.0)
             }
             if (i % oversample == 0) {
                 if (filterEnvSemi != 0.0) {
@@ -442,8 +447,8 @@ object DrumSynth {
                             } else 0.0
                         }
                     } else 0.0
-                    val bodyHarm = 0.08 * sin(2.0 * phase) * kickBodyHarmEnv
-                    val sweptBody = (sin(phase) + bodyHarm) * 0.95
+                    val bodyHarm = 0.08 * SynthAudioCommon.fastSinRad(2.0 * phase) * kickBodyHarmEnv
+                    val sweptBody = (SynthAudioCommon.fastSinRad(phase) + bodyHarm) * 0.95
                     val bodyOut = if (twinTResonator != null) {
                         val noiseExciter = if (t < 0.006) (1.0 - t / 0.006) * highNoise * 0.03 else 0.0
                         val trigger = (if (t < 0.002) sin(PI * t / 0.002) * 1.4 else 0.0) + noiseExciter
@@ -454,7 +459,7 @@ object DrumSynth {
                 }
                 DrumVoice.TOM -> {
                     tomPhase = (tomPhase + dPhase * 1.58).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    0.82 * sin(phase) + 0.24 * sin(tomPhase) * tomHarmEnv
+                    0.82 * SynthAudioCommon.fastSinRad(phase) + 0.24 * SynthAudioCommon.fastSinRad(tomPhase) * tomHarmEnv
                 }
                 DrumVoice.SNARE -> {
                     snarePhase = (snarePhase + dPhase * 1.52).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -463,8 +468,8 @@ object DrumSynth {
                         val win = 0.5 * (1.0 + cos(PI * t / 0.0025))
                         sin(TWO_PI * 2400.0 * t) * win * 0.25
                     } else 0.0
-                    val modalShell = 0.72 * sin(phase) + 0.36 * sin(snarePhase) * snareHarm1Env +
-                        0.16 * sin(snarePhase2) * snareHarm2Env
+                    val modalShell = 0.72 * SynthAudioCommon.fastSinRad(phase) + 0.36 * SynthAudioCommon.fastSinRad(snarePhase) * snareHarm1Env +
+                        0.16 * SynthAudioCommon.fastSinRad(snarePhase2) * snareHarm2Env
                     val bridgeShell = if (twinTResonator != null) {
                         val noiseExciter = if (t < 0.006) (1.0 - t / 0.006) * white * 0.04 else 0.0
                         val trigger = (if (t < 0.0018) sin(PI * t / 0.0018) * 1.35 else 0.0) + noiseExciter

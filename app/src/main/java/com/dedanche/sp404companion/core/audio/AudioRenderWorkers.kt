@@ -7,28 +7,33 @@ import java.util.concurrent.Executors
 
 /** One helper thread plus the caller: bounded CPU parallelism without changing seeded patch order. */
 internal object AudioRenderWorkers {
-    private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
     private val helper = Executors.newFixedThreadPool(workerCount) { task ->
         Thread(task, "404BOOM render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY }
     }
 
     fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> {
-        if (items.size < 4 || Runtime.getRuntime().availableProcessors() < 4) return items.mapIndexed(transform)
+        val cores = Runtime.getRuntime().availableProcessors()
+        if (items.size < 4 || cores < 4) return items.mapIndexed(transform)
+        val stripes = minOf(workerCount, items.size / 2).coerceAtLeast(2)
         val result = arrayOfNulls<Any>(items.size)
-        val other = helper.submit(Callable {
-            for (i in 1 until items.size step 2) {
-                if (Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
-                result[i] = transform(i, items[i])
-            }
-        })
+        val futures = ArrayList<java.util.concurrent.Future<*>>(stripes - 1)
+        for (stripe in 1 until stripes) {
+            futures.add(helper.submit(Callable {
+                for (i in stripe until items.size step stripes) {
+                    if (Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
+                    result[i] = transform(i, items[i])
+                }
+            }))
+        }
         try {
-            for (i in items.indices step 2) result[i] = transform(i, items[i])
-            other.get()
+            for (i in 0 until items.size step stripes) result[i] = transform(i, items[i])
+            for (f in futures) f.get()
         } catch (e: ExecutionException) {
-            other.cancel(true)
+            for (f in futures) f.cancel(true)
             throw (e.cause ?: e)
         } catch (e: Throwable) {
-            other.cancel(true)
+            for (f in futures) f.cancel(true)
             throw e
         }
         @Suppress("UNCHECKED_CAST")

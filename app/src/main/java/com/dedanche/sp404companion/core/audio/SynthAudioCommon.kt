@@ -191,27 +191,43 @@ class BiquadFilter(
 }
 
 /**
- * 127-tap Blackman half-band FIR with linear phase (63 internal samples of group delay).
- * Supports push() every oversampled tick and decimate() every 2nd tick to halve FIR CPU work.
+ * 63-tap Blackman half-band FIR with linear phase (31 internal samples of group delay, >78 dB stopband attenuation).
+ * Pre-packs the 16 non-zero symmetric odd tap weights and decimates every 2nd tick.
  */
 class HalfBandFir {
     companion object {
-        private const val CENTER = 63
-        private val taps = DoubleArray(127) { i ->
-            val n = i - CENTER
-            val ideal = if (n == 0) .5 else sin(PI * .5 * n) / (PI * n)
-            val window = .42 - .5 * cos(2 * PI * i / 126) + .08 * cos(4 * PI * i / 126)
-            ideal * window
-        }.also { coefficients -> val sum = coefficients.sum(); for (i in coefficients.indices) coefficients[i] /= sum }
+        private const val CENTER = 31
+        private const val PAIRS = 16
+        private val CENTER_TAP: Double
+        private val ODD_TAPS: DoubleArray
+
+        init {
+            val raw = DoubleArray(63) { i ->
+                val n = i - CENTER
+                val ideal = if (n == 0) .5 else sin(PI * .5 * n) / (PI * n)
+                val window = .42 - .5 * cos(2 * PI * i / 62) + .08 * cos(4 * PI * i / 62)
+                ideal * window
+            }
+            val sum = raw.sum()
+            for (i in raw.indices) raw[i] /= sum
+            CENTER_TAP = raw[CENTER]
+            ODD_TAPS = DoubleArray(PAIRS) { k ->
+                val distance = (k shl 1) + 1
+                raw[CENTER - distance]
+            }
+        }
     }
-    private val buffer = DoubleArray(128)
+    private val buffer = DoubleArray(64)
     private var write = 0
-    fun push(input: Double) { buffer[write] = if (input.isFinite()) input else 0.0; write = (write + 1) and 127 }
+    fun push(input: Double) { buffer[write] = if (input.isFinite()) input else 0.0; write = (write + 1) and 63 }
     fun decimate(): Double {
-        val latest = (write - 1) and 127
-        var y = taps[CENTER] * buffer[(latest - CENTER) and 127]
-        for (distance in 1..CENTER step 2) {
-            y += taps[CENTER - distance] * (buffer[(latest - CENTER + distance) and 127] + buffer[(latest - CENTER - distance) and 127])
+        val c = (write - 1 - CENTER) and 63
+        var y = CENTER_TAP * buffer[c]
+        val buf = buffer
+        val odd = ODD_TAPS
+        for (k in 0 until PAIRS) {
+            val distance = (k shl 1) + 1
+            y += odd[k] * (buf[(c + distance) and 63] + buf[(c - distance) and 63])
         }
         return y
     }
@@ -428,8 +444,11 @@ class PostChainProcessor(
     private var vintageEnv = 0.0
     private var vintageErr = 0.0
     private var lofiQuantLp = 0.0
+    private val vintageActive = applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT
     private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
     private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
+    private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, oversample)
+    private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, oversample)
 
     private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
         val qs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
@@ -458,35 +477,37 @@ class PostChainProcessor(
         }
         val driven = cleanSub + upperDriven
 
-        // Apply gentle vintage quantization only above -24 dB, keeping <90 Hz sub-bass clean
-        // and band-limiting 8-bit quantization residual so Nyquist hiss never bleeds onto dark tones.
-        val absDriven = abs(driven) * outputGain
-        vintageEnv = if (absDriven > vintageEnv) {
-            absDriven
-        } else {
-            vintageEnv * vintageReleaseCoeff + absDriven * (1.0 - vintageReleaseCoeff)
-        }
-        val quantTarget = if (subCrossover != null) upperDriven else driven
-        val quantizedUpper = if (applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT && vintageEnv > 0.06) {
-            val feedback = if (vintageMode == VintageMode.LOFI_8BIT) 0.25 else 0.42
-            val target = quantTarget - vintageErr * feedback
-            val qOut = SynthAudioCommon.quantizeVintage(target, vintageMode)
-            vintageErr = (qOut - target).coerceIn(-0.015, 0.015)
-            val shapedResidual = if (vintageMode == VintageMode.LOFI_8BIT) {
-                val err = qOut - quantTarget
-                lofiQuantLp += lofiLpAlpha * (err - lofiQuantLp)
-                lofiQuantLp
+        val quantized = if (vintageActive) {
+            val absDriven = abs(driven) * outputGain
+            vintageEnv = if (absDriven > vintageEnv) {
+                absDriven
             } else {
-                qOut - quantTarget
+                vintageEnv * vintageReleaseCoeff + absDriven * (1.0 - vintageReleaseCoeff)
             }
-            val blend = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
-            quantTarget + shapedResidual * blend
+            val quantTarget = if (subCrossover != null) upperDriven else driven
+            val quantizedUpper = if (vintageEnv > 0.06) {
+                val feedback = if (vintageMode == VintageMode.LOFI_8BIT) 0.25 else 0.42
+                val target = quantTarget - vintageErr * feedback
+                val qOut = SynthAudioCommon.quantizeVintage(target, vintageMode)
+                vintageErr = (qOut - target).coerceIn(-0.015, 0.015)
+                val shapedResidual = if (vintageMode == VintageMode.LOFI_8BIT) {
+                    val err = qOut - quantTarget
+                    lofiQuantLp += lofiLpAlpha * (err - lofiQuantLp)
+                    lofiQuantLp
+                } else {
+                    qOut - quantTarget
+                }
+                val blend = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
+                quantTarget + shapedResidual * blend
+            } else {
+                vintageErr *= vintageErrDecay
+                lofiQuantLp *= lofiQuantDecay
+                quantTarget
+            }
+            cleanSub + quantizedUpper
         } else {
-            vintageErr *= poleAtRenderRate(0.85 * 0.85, oversample)
-            lofiQuantLp *= poleAtRenderRate(0.90 * 0.90, oversample)
-            quantTarget
+            driven
         }
-        val quantized = cleanSub + quantizedUpper
 
         val dc = quantized - lastDcIn + dcCoeff * lastDcOut
         lastDcIn = quantized
@@ -582,22 +603,26 @@ object SynthAudioCommon {
     }
 
 
-    private const val SIN_LUT_SIZE = 1024
+    private const val SIN_LUT_SIZE = 4096
     private const val SIN_LUT_MASK = SIN_LUT_SIZE - 1
+    private const val INV_TWO_PI = 1.0 / (2.0 * PI)
     private val SIN_LUT = DoubleArray(SIN_LUT_SIZE) { i ->
         sin(2.0 * PI * i.toDouble() / SIN_LUT_SIZE)
     }
 
-    /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0). */
+    /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0) (~96 dB SNR). */
     fun fastSinNorm(phaseNorm: Double): Double {
         if (!phaseNorm.isFinite()) return 0.0
         val wrapped = phaseNorm - floor(phaseNorm)
         val pos = wrapped * SIN_LUT_SIZE
         val i0 = pos.toInt() and SIN_LUT_MASK
         val i1 = (i0 + 1) and SIN_LUT_MASK
-        val frac = pos - floor(pos)
+        val frac = pos - i0
         return SIN_LUT[i0] + (SIN_LUT[i1] - SIN_LUT[i0]) * frac
     }
+
+    /** Fast linearly interpolated sine for radian phase (~96 dB SNR). */
+    fun fastSinRad(radians: Double): Double = fastSinNorm(radians * INV_TWO_PI)
 
     /** Fast linearly interpolated cosine for normalized phase in [0.0, 1.0). */
     fun fastCosNorm(phaseNorm: Double): Double = fastSinNorm(phaseNorm + 0.25)
