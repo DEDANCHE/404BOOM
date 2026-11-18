@@ -122,27 +122,34 @@ fun AsciiGeneratorScreen(
     var activeDrag by remember { mutableStateOf<PadDragState?>(null) }
     val density = LocalDensity.current
     val dropInflatePx = remember(density) { with(density) { 12.dp.toPx() } }
-    val handlePadDragMove: (Int, Long, String, Offset) -> Unit = { padIdx, pointerId, label, rootPos ->
-        val cur = activeDrag
-        if (cur == null || (cur.padIndex == padIdx && cur.pointerId == pointerId)) {
-            activeDrag = PadDragState(padIdx, pointerId, label, rootPos)
-        }
-    }
-    val handlePadDragEnd: (Int, Long, Offset) -> Unit = { padIdx, pointerId, rootPos ->
-        val cur = activeDrag
-        if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
-            val hit = dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(rootPos) == true
-            activeDrag = null
-            if (hit) {
-                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.dropPadToCollector(padIdx)
+    val latestHapticsEnabled by rememberUpdatedState(state.hapticsEnabled)
+    val handlePadDragMove: (Int, Long, String, Offset) -> Unit = remember {
+        { padIdx, pointerId, label, rootPos ->
+            val cur = activeDrag
+            if (cur == null || (cur.padIndex == padIdx && cur.pointerId == pointerId)) {
+                activeDrag = PadDragState(padIdx, pointerId, label, rootPos)
             }
         }
     }
-    val handlePadDragCancel: (Int, Long) -> Unit = { padIdx, pointerId ->
-        val cur = activeDrag
-        if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
-            activeDrag = null
+    val handlePadDragEnd: (Int, Long, Offset) -> Unit = remember(viewModel, dropInflatePx) {
+        { padIdx, pointerId, rootPos ->
+            val cur = activeDrag
+            if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
+                val hit = dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(rootPos) == true
+                activeDrag = null
+                if (hit) {
+                    if (latestHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.dropPadToCollector(padIdx)
+                }
+            }
+        }
+    }
+    val handlePadDragCancel: (Int, Long) -> Unit = remember {
+        { padIdx, pointerId ->
+            val cur = activeDrag
+            if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
+                activeDrag = null
+            }
         }
     }
     val isDropZoneHovered = remember(activeDrag, dropZoneBoundsInRoot, dropInflatePx) {
@@ -182,34 +189,37 @@ fun AsciiGeneratorScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenSection {
                 // === TOP TAB HEADER: 2-ROW CATEGORY SWITCHER + PINNED [OPT] ===
-                val drumCategoryTabs = listOf(
-                    Triple(0, "[VA]", fg),
-                    Triple(1, "[808]", accent),
-                    Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
-                    Triple(11, "[HYB]", if (isPrism) prismColors[1] else accent),
-                    Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
-                    Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
-                    Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
-                )
-                val synthCategoryTabs = listOf(
-                    Triple(2, "[FM]", if (isPrism) prismColors[2] else fg),
-                    Triple(3, "[MDL]", if (isPrism) prismColors[3] else accent),
-                    Triple(5, "[ADD]", if (isPrism) prismColors[5] else accent),
-                    Triple(4, "[CHP]", if (isPrism) prismColors[4] else fg),
-                    Triple(10, "[BNT]", if (isPrism) prismColors[5] else accent),
-                    Triple(9, "[SFX]", if (isPrism) prismColors[4] else fg)
-                )
-                val melodicCategoryTabs = listOf(
-                    Triple(6, "[CRD]", if (isPrism) prismColors[0] else fg),
-                    Triple(16, "[STB]", if (isPrism) prismColors[0] else fg),
-                    Triple(15, "[PLK]", if (isPrism) prismColors[5] else accent),
-                    Triple(13, "[BRS]", if (isPrism) prismColors[3] else accent)
-                )
-                val categories = listOf(
-                    Triple(0, "[ENG1]", drumCategoryTabs),
-                    Triple(1, "[ENG2]", synthCategoryTabs),
-                    Triple(2, "[MELODIC]", melodicCategoryTabs)
-                )
+                val categories = remember(isPrism, fg, accent, prismColors) {
+                    val drumCategoryTabs = listOf(
+                        Triple(0, "[VA]", fg),
+                        Triple(1, "[808]", accent),
+                        Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
+                        Triple(11, "[HYB]", if (isPrism) prismColors[1] else accent),
+                        Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
+                        Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
+                        Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
+                    )
+                    val synthCategoryTabs = listOf(
+                        Triple(2, "[FM]", if (isPrism) prismColors[2] else fg),
+                        Triple(3, "[MDL]", if (isPrism) prismColors[3] else accent),
+                        Triple(5, "[ADD]", if (isPrism) prismColors[5] else accent),
+                        Triple(4, "[CHP]", if (isPrism) prismColors[4] else fg),
+                        Triple(10, "[BNT]", if (isPrism) prismColors[5] else accent),
+                        Triple(9, "[SFX]", if (isPrism) prismColors[4] else fg)
+                    )
+                    val melodicCategoryTabs = listOf(
+                        Triple(6, "[CRD]", if (isPrism) prismColors[0] else fg),
+                        Triple(16, "[STB]", if (isPrism) prismColors[0] else fg),
+                        Triple(15, "[PLK]", if (isPrism) prismColors[5] else accent),
+                        Triple(13, "[BRS]", if (isPrism) prismColors[3] else accent)
+                    )
+                    listOf(
+                        Triple(0, "[ENG1]", drumCategoryTabs),
+                        Triple(1, "[ENG2]", synthCategoryTabs),
+                        Triple(2, "[MELODIC]", melodicCategoryTabs)
+                    )
+                }
+                val drumCategoryTabs = categories[0].third
                 var selectedCategory by remember { mutableStateOf(0) }
                 LaunchedEffect(state.activeTab) {
                     val owner = categories.firstOrNull { (_, _, tabs) -> tabs.any { it.first == state.activeTab } }
@@ -1458,7 +1468,7 @@ fun AsciiGeneratorScreen(
                     state.pluckSeedHex, state.clubStabSeedHex,
                     state.africanPercSeedHex, state.asianPercSeedHex,
                     state.hybridSeedHex, state.resolvedHybridGenre, state.activeBpm,
-                    state.rootNote, state.selectedScale, state.activePads
+                    state.rootNote, state.selectedScale, state.activePads.map { it.isLocked }
                 ) { viewModel.buildActiveKitShareCode() }
 
                 Box(

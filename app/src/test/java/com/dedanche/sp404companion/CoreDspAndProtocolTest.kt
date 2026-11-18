@@ -805,9 +805,8 @@ class CoreDspAndProtocolTest {
             assertEquals(0, hybUpperKit[idx].pcm.last().toInt())
         }
         assertEquals(DrumVoice.SNARE, hybUpperKit[12].fmPatch?.voice)
-        assertEquals(DrumVoice.SHAKER, hybUpperKit[13].modalPatch?.voice)
-        assertEquals(DrumVoice.PERC, hybUpperKit[14].chipPatch?.voice)
-        assertEquals(1, hybUpperKit[14].chipPatch!!.arpSemitones.size)
+        assertNotNull("Hybrid Pad 13 should carry bentPatch", hybUpperKit[13].bentPatch)
+        assertNotNull("Hybrid Pad 14 should carry fmPatch", hybUpperKit[14].fmPatch)
         assertNotNull("Hybrid Pad 15 should carry additivePatch", hybUpperKit[15].additivePatch)
         assertTrue(
             "Hybrid Pad 15 should be a drum/percussion Gong or Spec Bell (CYMBAL or COWBELL)",

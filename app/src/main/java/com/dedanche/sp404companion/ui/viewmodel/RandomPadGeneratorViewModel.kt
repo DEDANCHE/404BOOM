@@ -823,7 +823,7 @@ data class GeneratorUiState(
         }
 }
 
-private class EngineHistory<G>(private val maxEntries: Int = 5) {
+private class EngineHistory<G>(private val maxEntries: Int = 3) {
     private val entries = ArrayList<KitHistoryEntry<G>>(maxEntries)
     private var cursor = -1
 
@@ -1482,13 +1482,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         return@collect
                     }
                     val pattern = resolveActiveGroovePattern(st)
-                    val delta = if (previousStep in 0..15) (step - previousStep) and 15 else 1
-                    val stepsToFire = delta.coerceIn(1, 4)
-                    val startStep = (step - stepsToFire + 1) and 15
-                    for (offset in 0 until stepsToFire) {
-                        val s = (startStep + offset) and 15
-                        for (pad in pattern.steps[s]) previewActivePad(pad, fromSequencer = true)
-                    }
+                    for (pad in pattern.steps[step]) previewActivePad(pad, fromSequencer = true)
                     _state.update { it.copy(currentGrooveStep = step) }
                     previousStep = step
                 }
@@ -2034,21 +2028,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
 
-            val merged = if (initial || current.drumPads.isEmpty()) {
-                shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
-            } else {
-                current.drumPads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
-            }
-
-            val (canPrev, canNext) = drumHistory.push(seedHex, resolvedGenre, merged)
-            _state.update {
-                it.copy(
+            lateinit var mergedPads: List<PadSlotUi>
+            var canPrev = false
+            var canNext = false
+            _state.update { st ->
+                val livePads = st.drumPads
+                mergedPads = if (initial || livePads.isEmpty()) {
+                    shapedGenerated.mapIndexed { idx, kitPad -> PadSlotUi(idx, kitPad, isLocked = false) }
+                } else {
+                    livePads.mapIndexed { idx, existing -> if (existing.isLocked) existing else existing.copy(kitPad = shapedGenerated[idx]) }
+                }
+                val (p, n) = drumHistory.push(seedHex, resolvedGenre, mergedPads)
+                canPrev = p
+                canNext = n
+                st.copy(
                     resolvedDrumGenre = resolvedGenre,
                     drumSeedHex = seedHex,
-                    drumPads = merged,
+                    drumPads = mergedPads,
                     canPrevDrumKit = canPrev,
                     canNextDrumKit = canNext,
-                    statusMessage = if (it.activeTab == 0) "VA: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (st.activeTab == 0) "VA: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(st.rootNote)}) [${mergedPads.count { pad -> pad.isLocked }} LCK]" else st.statusMessage
                 )
             }
             persistAsync()

@@ -346,9 +346,10 @@ public:
             pending[at]=c;
         }
         float blockPeak=0;
+        size_t pendingHead=0;
         for(int i=0;i<count;i++,frame++) {
-            while(pendingCount>0 && pending[0].frame<=frame) {
-                Command event=pending[0];for(size_t k=1;k<pendingCount;k++)pending[k-1]=pending[k];--pendingCount;apply(event);
+            while(pendingHead<pendingCount && pending[pendingHead].frame<=frame) {
+                apply(pending[pendingHead++]);
             }
             if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
                 if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;}
@@ -371,6 +372,10 @@ public:
             limiterGain=wanted<limiterGain?wanted:limiterGain+(1-limiterGain)*.0002f;
             x*=limiterGain;blockPeak=std::max(blockPeak,std::abs(x));
             for(int ch=0;ch<channels;ch++)out[i*channels+ch]=x;
+        }
+        if(pendingHead>0) {
+            for(size_t k=pendingHead;k<pendingCount;k++) pending[k-pendingHead]=pending[k];
+            pendingCount-=pendingHead;
         }
         clock.store(frame,std::memory_order_release);peak.store(blockPeak,std::memory_order_relaxed);
     }

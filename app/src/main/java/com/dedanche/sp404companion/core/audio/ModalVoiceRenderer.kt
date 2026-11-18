@@ -303,7 +303,7 @@ internal object ModalVoiceRenderer {
         var fdnLp1 = 0.0
         var fdnLp2 = 0.0
         var fdnLp3 = 0.0
-        val fdnDamp = 0.38
+        val fdnDamp = poleAtRenderRate(0.38 * 0.38, oversample)
         val fdnFb = 0.34
 
         val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / renderRate)

@@ -44,21 +44,25 @@ data class SuperPluckPatch(
     val seed: Int = 1,
     val hasJunoChorus: Boolean = false
 ) {
-    fun validated(): SuperPluckPatch = copy(
-        rootMidi = rootMidi.coerceIn(24, 88),
-        unisonVoices = unisonVoices.coerceIn(1, 7),
-        detuneCents = (if (detuneCents.isFinite()) detuneCents else 16f).coerceIn(0f, 45f),
-        subMix = (if (subMix.isFinite()) subMix else 0.28f).coerceIn(0f, 0.9f),
-        filterStartHz = (if (filterStartHz.isFinite()) filterStartHz else 8600f).coerceIn(600f, 16000f),
-        filterEndHz = (if (filterEndHz.isFinite()) filterEndHz else 260f).coerceIn(80f, 4500f),
-        filterDecayMs = (if (filterDecayMs.isFinite()) filterDecayMs else 75f).coerceIn(10f, 350f),
-        decayMs = (if (decayMs.isFinite()) decayMs else 340f).coerceIn(60f, 1400f),
-        resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 2.1f).coerceIn(0.6f, 6.5f),
-        echoMix = (if (echoMix.isFinite()) echoMix else 0.28f).coerceIn(0f, 0.75f),
-        echoMs = (if (echoMs.isFinite()) echoMs else 185f).coerceIn(60f, 450f),
-        drive = (if (drive.isFinite()) drive else 0.16f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.86f).coerceIn(0f, 1f)
-    )
+    fun validated(): SuperPluckPatch {
+        val safeEndHz = (if (filterEndHz.isFinite()) filterEndHz else 260f).coerceIn(80f, 4500f)
+        val safeStartHz = (if (filterStartHz.isFinite()) filterStartHz else 8600f).coerceIn(maxOf(600f, safeEndHz), 16000f)
+        return copy(
+            rootMidi = rootMidi.coerceIn(24, 88),
+            unisonVoices = unisonVoices.coerceIn(1, 7),
+            detuneCents = (if (detuneCents.isFinite()) detuneCents else 16f).coerceIn(0f, 45f),
+            subMix = (if (subMix.isFinite()) subMix else 0.28f).coerceIn(0f, 0.9f),
+            filterStartHz = safeStartHz,
+            filterEndHz = safeEndHz,
+            filterDecayMs = (if (filterDecayMs.isFinite()) filterDecayMs else 75f).coerceIn(10f, 350f),
+            decayMs = (if (decayMs.isFinite()) decayMs else 340f).coerceIn(60f, 1400f),
+            resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 2.1f).coerceIn(0.6f, 6.5f),
+            echoMix = (if (echoMix.isFinite()) echoMix else 0.28f).coerceIn(0f, 0.75f),
+            echoMs = (if (echoMs.isFinite()) echoMs else 185f).coerceIn(60f, 450f),
+            drive = (if (drive.isFinite()) drive else 0.16f).coerceIn(0f, 1f),
+            level = (if (level.isFinite()) level else 0.86f).coerceIn(0f, 1f)
+        )
+    }
 }
 
 /**
