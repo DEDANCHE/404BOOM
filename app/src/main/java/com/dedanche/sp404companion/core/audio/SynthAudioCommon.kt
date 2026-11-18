@@ -259,7 +259,7 @@ class ResonantSvf(
     private val sampleRate: Int = 96000,
     private val sidNonlinear: Boolean = false
 ) {
-    private var safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 8.0) else 1.0
+    private var safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 30.0) else 1.0
     private var k = 1.0 / safeQ
     private var g = 0.0
     private var a1 = 0.0
@@ -291,6 +291,11 @@ class ResonantSvf(
     private fun shapeSidNode(x: Double): Double =
         if (sidNonlinear) tanh(x * (if (x >= 0.0) 0.78 else 0.66)) / 0.72 else x
 
+    private fun sanitizeState() {
+        if (!ic1eq.isFinite()) ic1eq = 0.0 else ic1eq = ic1eq.coerceIn(-16.0, 16.0)
+        if (!ic2eq.isFinite()) ic2eq = 0.0 else ic2eq = ic2eq.coerceIn(-16.0, 16.0)
+    }
+
     fun process(v0: Double): Double {
         val input = if (v0.isFinite()) v0 else 0.0
         val v3 = input - ic2eq
@@ -298,7 +303,8 @@ class ResonantSvf(
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
         ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
         ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
-        return v2.coerceIn(-4.0, 4.0) // Lowpass output with safety bound
+        sanitizeState()
+        return if (v2.isFinite()) v2.coerceIn(-4.0, 4.0) else 0.0 // Lowpass output with safety bound
     }
 
     fun processBandPass(v0: Double): Double {
@@ -308,8 +314,10 @@ class ResonantSvf(
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
         ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
         ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
+        sanitizeState()
         // Normalize bandpass gain by k = 1 / Q so resonant center gain stays at 0 dB (unity)
-        return (k * v1).coerceIn(-4.0, 4.0)
+        val bp = k * v1
+        return if (bp.isFinite()) bp.coerceIn(-4.0, 4.0) else 0.0
     }
 
     fun processHighPass(v0: Double): Double {
@@ -319,8 +327,9 @@ class ResonantSvf(
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
         ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
         ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
+        sanitizeState()
         val hp = input - k * v1 - v2
-        return hp.coerceIn(-4.0, 4.0) // Highpass output with safety bound
+        return if (hp.isFinite()) hp.coerceIn(-4.0, 4.0) else 0.0 // Highpass output with safety bound
     }
 }
 
@@ -473,8 +482,8 @@ class PostChainProcessor(
             val blend = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
             quantTarget + shapedResidual * blend
         } else {
-            vintageErr *= 0.85
-            lofiQuantLp *= 0.90
+            vintageErr *= poleAtRenderRate(0.85 * 0.85, oversample)
+            lofiQuantLp *= poleAtRenderRate(0.90 * 0.90, oversample)
             quantTarget
         }
         val quantized = cleanSub + quantizedUpper

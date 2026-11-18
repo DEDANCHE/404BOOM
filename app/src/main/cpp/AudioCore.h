@@ -154,7 +154,7 @@ public:
             else if(static_cast<int>(p[18])==2) u=u*u*(3-2*u);
             double base=gs>.00002?std::exp(logStart+(logTarget-logStart)*u):targetHz;
             double lfo=p[23]!=0?std::sin(2*pi*p[22]*age)*p[23]:0;
-            hz=base*std::pow(2.0,p[4]*std::exp(-age/std::max(.002,p[5]/1000.0))/12)*(1+.04*lfo);
+            hz=std::max(1.0, base*std::pow(2.0,p[4]*std::exp(-age/std::max(.002,p[5]/1000.0))/12)*std::max(0.05, 1+.04*lfo));
             const double inc=hz/(rate*os), det=detuneRatio;
             phase=wrap(phase+inc); plus=wrap(plus+inc*det); minus=wrap(minus+inc/det); sub=wrap(sub+inc*.5);
             double core=morph(phase,inc,clamp(p[30],0,1));
@@ -164,7 +164,7 @@ public:
             if(p[28]!=0)subWave=subWave*(1-p[28]*.55)+std::tanh(subWave*subDrive)/subNorm*p[28]*.55;
             double body=core+sides+subWave*p[8]*subGuard+std::sin(4*pi*phase)*p[9]+std::sin(6*pi*phase)*p[10];
             if(p[31]>0) body+=(std::sin(4*pi*phase)*.42+std::sin(6*pi*phase)*.28+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.25+.75*std::exp(-envAge/.085));
-            body/=1+(p[25]>0?.312:0)+p[8]*subGuard*.7+p[9]*.7+p[10]*.7+(p[31]>0?.65:0);
+            body/=std::max(0.05, 1+(p[25]>0?.312:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.7)+std::max(0.0,p[10]*.7)+(p[31]>0?.65:0));
             grit+=.08*(random()*p[24]*.22-grit);
             double click=0;
             if(age<.004 && p[17]>0) {
@@ -286,9 +286,11 @@ class Mixer {
         for(auto& v:voices)if(!v.sample){chosen=&v;break;}
         if(!chosen) {
             chosen=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){
-                const float av=std::abs(a.sample->pcm[std::min(a.pos,a.sample->pcm.size()-1)]*a.gain);
-                const float bv=std::abs(b.sample->pcm[std::min(b.pos,b.sample->pcm.size()-1)]*b.gain);
                 if((a.fade>0)!=(b.fade>0)) return a.fade>0;
+                const float remA = 1.0f - static_cast<float>(std::min(a.pos, a.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, a.sample->pcm.size()));
+                const float remB = 1.0f - static_cast<float>(std::min(b.pos, b.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, b.sample->pcm.size()));
+                const float av = a.gain * remA;
+                const float bv = b.gain * remB;
                 return av==bv?a.born<b.born:av<bv;
             });
             Voice* tail=nullptr;for(auto& t:tails)if(!t.sample){tail=&t;break;}

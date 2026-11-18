@@ -70,57 +70,61 @@ class Sp404UsbMidiTrigger(
         val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), vel.toByte())
         val noteOff = byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0x00)
 
-        val prevJob = activeNoteJobs.remove(noteKey)
-        prevJob?.cancel()
-        val job = scope.launch(Dispatchers.IO) {
-            prevJob?.join()
-            var port = inputPort
-            if (port == null) {
-                // Allow a brief window for async MidiManager.openDevice completion so the first hit isn't dropped
-                for (attempt in 0 until 10) {
-                    delay(25)
-                    port = inputPort
-                    if (port != null || !isOpening) break
-                }
-            }
-            val activePort = port ?: return@launch
-
-            var noteOnSent = false
-            val ok = try {
-                synchronized(sendLock) {
-                    if (inputPort !== activePort) return@synchronized
-                    activePort.send(noteOn, 0, noteOn.size)
-                    noteOnSent = true
-                }
-                delay(40)
-                synchronized(sendLock) {
-                    if (inputPort === activePort) {
-                        activePort.send(noteOff, 0, noteOff.size)
+        val prevJob: Job?
+        val job: Job
+        synchronized(activeNoteJobs) {
+            prevJob = activeNoteJobs.remove(noteKey)
+            prevJob?.cancel()
+            job = scope.launch(Dispatchers.IO) {
+                prevJob?.join()
+                var port = inputPort
+                if (port == null) {
+                    // Allow a brief window for async MidiManager.openDevice completion so the first hit isn't dropped
+                    for (attempt in 0 until 10) {
+                        delay(25)
+                        port = inputPort
+                        if (port != null || !isOpening) break
                     }
                 }
-                true
-            } catch (c: CancellationException) {
-                // Send immediate NoteOff only if NoteOn was already sent; prevJob.join() serializes before next NoteOn.
-                if (noteOnSent) {
-                    runCatching {
-                        synchronized(sendLock) {
-                            if (inputPort === activePort) {
-                                activePort.send(noteOff, 0, noteOff.size)
+                val activePort = port ?: return@launch
+
+                var noteOnSent = false
+                val ok = try {
+                    synchronized(sendLock) {
+                        if (inputPort !== activePort) return@synchronized
+                        activePort.send(noteOn, 0, noteOn.size)
+                        noteOnSent = true
+                    }
+                    delay(40)
+                    synchronized(sendLock) {
+                        if (inputPort === activePort) {
+                            activePort.send(noteOff, 0, noteOff.size)
+                        }
+                    }
+                    true
+                } catch (c: CancellationException) {
+                    // Send immediate NoteOff only if NoteOn was already sent; prevJob.join() serializes before next NoteOn.
+                    if (noteOnSent) {
+                        runCatching {
+                            synchronized(sendLock) {
+                                if (inputPort === activePort) {
+                                    activePort.send(noteOff, 0, noteOff.size)
+                                }
                             }
                         }
                     }
+                    throw c
+                } catch (_: Exception) {
+                    false
                 }
-                throw c
-            } catch (_: Exception) {
-                false
-            }
 
-            if (!ok) {
-                close()
-                ensureConnected()
+                if (!ok) {
+                    close()
+                    ensureConnected()
+                }
             }
+            activeNoteJobs[noteKey] = job
         }
-        activeNoteJobs[noteKey] = job
     }
 
     fun ensureConnected() {
@@ -184,8 +188,10 @@ class Sp404UsbMidiTrigger(
     }
 
     fun close() {
-        activeNoteJobs.values.forEach { it.cancel() }
-        activeNoteJobs.clear()
+        synchronized(activeNoteJobs) {
+            activeNoteJobs.values.forEach { it.cancel() }
+            activeNoteJobs.clear()
+        }
         val p: MidiInputPort?
         val d: MidiDevice?
         synchronized(openLock) {
@@ -196,7 +202,9 @@ class Sp404UsbMidiTrigger(
             openDevice = null
             isOpening = false
         }
-        runCatching { p?.close() }
-        runCatching { d?.close() }
+        synchronized(sendLock) {
+            runCatching { p?.close() }
+            runCatching { d?.close() }
+        }
     }
 }

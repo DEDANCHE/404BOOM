@@ -208,7 +208,8 @@ object AudioDecoder {
         val dRate = dstRate.coerceAtLeast(1)
         val srcFrames = input.size / ch
         if (srcFrames <= 0) return ShortArray(0)
-        val dstFrames = (srcFrames.toLong() * dRate / sRate).toInt().coerceAtLeast(1)
+        val maxDstFrames = (Int.MAX_VALUE / ch).toLong().coerceAtLeast(1L)
+        val dstFrames = (srcFrames.toLong() * dRate / sRate).coerceIn(1L, maxDstFrames).toInt()
         val output = ShortArray(dstFrames * ch)
         val ratio = sRate.toDouble() / dRate.toDouble()
 
@@ -222,7 +223,7 @@ object AudioDecoder {
                 val s0 = input[srcF0 * ch + c].toFloat()
                 val s1 = input[srcF1 * ch + c].toFloat()
                 val interpolated = s0 + frac * (s1 - s0)
-                output[dstF * ch + c] = interpolated.toInt().coerceIn(-32768, 32767).toShort()
+                output[dstF * ch + c] = interpolated.roundToInt().coerceIn(-32768, 32767).toShort()
             }
         }
         return output
@@ -295,8 +296,23 @@ object AudioDecoder {
         val ratio = Math.pow(2.0, (clampedSemitones / 12.0).toDouble())
         val srcFrames = pcm.size / ch
         if (srcFrames <= 0) return ShortArray(0)
-        val maxDstFrames = (Int.MAX_VALUE / ch).toLong().coerceAtLeast(1L)
+        val maxDstFrames = minOf((Int.MAX_VALUE / ch).toLong(), (16_000_000L / ch)).coerceAtLeast(1L)
         val dstFrames = (srcFrames / ratio).roundToLong().coerceIn(1L, maxDstFrames).toInt()
+        val sourcePcm = if (ratio > 1.05) {
+            // Simple 1-pole pre-decimation low-pass filter to reduce aliasing on upward pitch shifts.
+            val alpha = (1.0 / ratio).toFloat().coerceIn(0.02f, 1.0f)
+            val filtered = ShortArray(pcm.size)
+            val lp = FloatArray(ch)
+            for (f in 0 until srcFrames) {
+                if (f % 8192 == 0) checkCancelled()
+                for (c in 0 until ch) {
+                    val idx = f * ch + c
+                    lp[c] += alpha * (pcm[idx].toFloat() - lp[c])
+                    filtered[idx] = lp[c].roundToInt().coerceIn(-32768, 32767).toShort()
+                }
+            }
+            filtered
+        } else pcm
         val shifted = ShortArray(dstFrames * ch)
 
         for (dstF in 0 until dstFrames) {
@@ -309,10 +325,10 @@ object AudioDecoder {
             val frac = (srcPos - f1).toFloat()
 
             for (c in 0 until ch) {
-                val y0 = pcm[f0 * ch + c].toFloat()
-                val y1 = pcm[f1 * ch + c].toFloat()
-                val y2 = pcm[f2 * ch + c].toFloat()
-                val y3 = pcm[f3 * ch + c].toFloat()
+                val y0 = sourcePcm[f0 * ch + c].toFloat()
+                val y1 = sourcePcm[f1 * ch + c].toFloat()
+                val y2 = sourcePcm[f2 * ch + c].toFloat()
+                val y3 = sourcePcm[f3 * ch + c].toFloat()
 
                 // 4-point, 3rd-order Hermite spline
                 val c0 = y1
@@ -420,7 +436,8 @@ object AudioDecoder {
         var bestZeroFrame: Int? = null
         var bestZeroDistance = Int.MAX_VALUE
 
-        for (f in start until end) {
+        for (f in start..end) {
+            var anyZeroCrossing = false
             var allZeroCrossing = true
             var combinedAmp = 0
 
@@ -428,13 +445,11 @@ object AudioDecoder {
                 val s0 = pcm[f * ch + c].toInt()
                 val s1 = if (f + 1 < totalFrames) pcm[(f + 1) * ch + c].toInt() else s0
                 val crossesZero = (s0 > 0 && s1 < 0) || (s0 < 0 && s1 > 0) || (s0 == 0)
-                if (!crossesZero) {
-                    allZeroCrossing = false
-                }
+                if (crossesZero) anyZeroCrossing = true else allZeroCrossing = false
                 combinedAmp += kotlin.math.abs(s0)
             }
 
-            if (allZeroCrossing) {
+            if (allZeroCrossing || (ch > 1 && anyZeroCrossing && combinedAmp < 512)) {
                 val dist = kotlin.math.abs(f - center)
                 if (dist < bestZeroDistance) {
                     bestZeroDistance = dist
@@ -623,7 +638,7 @@ object AudioDecoder {
         for (i in pcm.indices) {
             val scaled = pcm[i] * gain
             val limited = SynthAudioCommon.softLimit(scaled / 32767.0) * 32767.0
-            out[i] = limited.toInt().coerceIn(-32768, 32767).toShort()
+            out[i] = limited.roundToInt().coerceIn(-32768, 32767).toShort()
         }
         return out
     }

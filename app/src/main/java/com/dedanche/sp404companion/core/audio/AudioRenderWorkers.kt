@@ -7,8 +7,9 @@ import java.util.concurrent.Executors
 
 /** One helper thread plus the caller: bounded CPU parallelism without changing seeded patch order. */
 internal object AudioRenderWorkers {
-    private val helper = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "404BOOM 808 render").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    private val helper = Executors.newFixedThreadPool(workerCount) { task ->
+        Thread(task, "404BOOM render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY }
     }
 
     fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> {
@@ -45,20 +46,8 @@ internal object AudioRenderWorkers {
                 checkCancelled()
             }))
         }
-        if (active.size < 4 || Runtime.getRuntime().availableProcessors() < 4) return pads.map(::render)
-        val result = arrayOfNulls<KitPad>(pads.size)
-        val other = helper.submit(Callable { for (i in 1 until pads.size step 2) result[i] = render(pads[i]) })
-        try {
-            for (i in pads.indices step 2) result[i] = render(pads[i])
-            other.get()
-        } catch (e: ExecutionException) {
-            other.cancel(true)
-            throw (e.cause ?: e)
-        } catch (e: Throwable) {
-            other.cancel(true)
-            throw e
-        }
+        val rendered = if (active.size < 4) pads.map(::render) else mapIndexed(pads) { _, pad -> render(pad) }
         checkCancelled()
-        return result.map { requireNotNull(it) }
+        return rendered
     }
 }

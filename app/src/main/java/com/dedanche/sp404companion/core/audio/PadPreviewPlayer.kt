@@ -11,7 +11,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.LinkedHashMap
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,8 +35,14 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private var serviceRetry = 0
     private var poll = 0
     private val maxNativeFrames = DrumSynth.SAMPLE_RATE * 30
+    private class PcmCacheKey(val pcm: ShortArray, val sampleRate: Int) {
+        override fun equals(other: Any?): Boolean =
+            other is PcmCacheKey && pcm === other.pcm && sampleRate == other.sampleRate
+        override fun hashCode(): Int = 31 * System.identityHashCode(pcm) + sampleRate
+    }
+    private data class CachedSample(val id: Long, val bytes: Long)
     private var cacheBytes = 0L
-    private val cache = LinkedHashMap<ShortArray, Long>(16, .75f, true)
+    private val cache = LinkedHashMap<PcmCacheKey, CachedSample>(16, .75f, true)
     private data class Request(val pads: List<KitPad>, val pattern: GroovePattern, val bpm: Int)
     private var requestedGroove: Request? = null
     private var needsGrooveInstall = false
@@ -48,10 +57,16 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     @Volatile var routingMode = PreviewAudioRouting.PHONE_LOCAL
         set(value) { field = value; submit { applyDevice() } }
 
-    private var startedActivities = 0
+    private val activeActivities = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityStarted(activity: Activity) { if (++startedActivities == 1) setForeground(true) }
-        override fun onActivityStopped(activity: Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0); if (startedActivities == 0) setForeground(false) }
+        override fun onActivityStarted(activity: Activity) {
+            val wasEmpty = activeActivities.isEmpty()
+            activeActivities.add(activity)
+            if (wasEmpty) setForeground(true)
+        }
+        override fun onActivityStopped(activity: Activity) {
+            if (activeActivities.remove(activity) && activeActivities.isEmpty()) setForeground(false)
+        }
         override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
         override fun onActivityResumed(activity: Activity) = Unit
         override fun onActivityPaused(activity: Activity) = Unit
@@ -90,29 +105,37 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     }
 
     private fun submit(block: () -> Unit) {
-        if (!released.get()) worker.execute { if (!released.get() && handle != 0L) runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") } }
+        if (released.get()) return
+        try {
+            worker.execute { if (!released.get() && handle != 0L) runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") } }
+        } catch (_: RejectedExecutionException) {
+            // Shutdown raced with submit(); ignore safely.
+        }
     }
     private fun publishError(message: String) { performance = performance.copy(error = message); _performance.value = performance }
     private fun accepted(ok: Boolean) { if (!ok) publishError("Audio command queue full; event skipped") }
-    private fun sample(pcm: ShortArray): Long {
-        cache[pcm]?.let { return it }
-        val loadPcm = if (pcm.size > maxNativeFrames) pcm.copyOf(maxNativeFrames) else pcm
-        val bytes = pcm.size * 4L
+    private fun sample(pcm: ShortArray, sampleRate: Int = DrumSynth.SAMPLE_RATE): Long {
+        val key = PcmCacheKey(pcm, sampleRate)
+        cache[key]?.let { return it.id }
+        val resampled = if (sampleRate > 0 && sampleRate != DrumSynth.SAMPLE_RATE) {
+            AudioDecoder.resampleLinear(pcm, 1, sampleRate, DrumSynth.SAMPLE_RATE)
+        } else pcm
+        val loadPcm = if (resampled.size > maxNativeFrames) resampled.copyOf(maxNativeFrames) else resampled
+        val bytes = loadPcm.size * 4L
         while (cache.isNotEmpty() && (cacheBytes + bytes > 64L * 1024 * 1024 || cache.size >= 128)) {
             val oldest = cache.entries.iterator().next()
-            NativeAudio.retire(handle, oldest.value); cacheBytes -= oldest.key.size * 4L; cache.remove(oldest.key)
+            NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
         }
         val id = NativeAudio.load(handle, loadPcm)
         require(id != 0L) { "Audio sample exceeds engine limits" }
-        cache[pcm] = id; cacheBytes += bytes
+        cache[key] = CachedSample(id, bytes); cacheBytes += bytes
         return id
     }
     fun play(pcm: ShortArray, muteGroup: Int = 0, sampleRate: Int = DrumSynth.SAMPLE_RATE) {
         if (pcm.isEmpty()) return
         submit {
             if (!foreground) return@submit
-            val playback = if (sampleRate > 0 && sampleRate != DrumSynth.SAMPLE_RATE) AudioDecoder.resampleLinear(pcm, 1, sampleRate, DrumSynth.SAMPLE_RATE) else pcm
-            accepted(NativeAudio.play(handle, sample(playback), muteGroup, 0, 1f))
+            accepted(NativeAudio.play(handle, sample(pcm, sampleRate), muteGroup, 0, 1f))
         }
     }
     fun playPad(pad: KitPad, token: Int = pad.padIndex, allowLive: Boolean = true) {

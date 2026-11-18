@@ -477,7 +477,11 @@ class LocalKitStorage(context: Context) {
             if (idx !in 0..15) return emptyList()
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
             val pcmFile = File(kitDir, fileName)
-            val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
+            val pcm = if (pcmFile.exists() && pcmFile.length() == 0L) {
+                ShortArray(0)
+            } else {
+                PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
+            }
             lastSavedPcmFingerprints[fileName] = pcmFingerprint(pcm)
             val pad = KitPad(
                 padIndex = idx,

@@ -194,6 +194,12 @@ class Sp404UsbBankExporter(context: Context) {
                 }
                 try {
                     block(session)
+                    if (dataClaimed && controlClaimed) {
+                        runCatching {
+                            // Best-effort 9D stop command on clean disconnect (per SparkyMK2)
+                            sendRaw(conn, epOut, Sp404UsbProtocol.stopCommand())
+                        }
+                    }
                 } finally {
                     keepaliveJob?.cancel()
                 }
@@ -205,12 +211,6 @@ class Sp404UsbBankExporter(context: Context) {
             Result.failure(e)
         } finally {
             keepaliveJob?.cancel()
-            if (dataClaimed && controlClaimed) {
-                runCatching {
-                    // Best-effort 9D stop command on clean disconnect (per SparkyMK2)
-                    sendRaw(conn, epOut, Sp404UsbProtocol.stopCommand())
-                }
-            }
             runCatching {
                 if (dataClaimed) conn.releaseInterface(dataInterface)
                 if (controlClaimed) conn.releaseInterface(controlIf)
@@ -425,12 +425,13 @@ class Sp404UsbBankExporter(context: Context) {
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
 
+        val safeFolderName = folderName.replace(Regex("[/\\\\:*?\"<>|\\x00-\\x1F]"), "_").trim().ifBlank { "404BOOM_KIT" }
         val kitFolderUri = DocumentsContract.createDocument(
             resolver,
             rootDocUri,
             DocumentsContract.Document.MIME_TYPE_DIR,
-            folderName
-        ) ?: throw IllegalStateException("Cannot create folder $folderName")
+            safeFolderName
+        ) ?: throw IllegalStateException("Cannot create folder $safeFolderName")
 
         var writtenFiles = 0
         for (fmt in activeFormats) {
@@ -440,7 +441,7 @@ class Sp404UsbBankExporter(context: Context) {
                     kitFolderUri,
                     DocumentsContract.Document.MIME_TYPE_DIR,
                     fmt.folderName
-                ) ?: kitFolderUri
+                ) ?: throw IllegalStateException("Cannot create format folder ${fmt.folderName}")
             } else {
                 kitFolderUri
             }
@@ -514,7 +515,7 @@ class Sp404UsbBankExporter(context: Context) {
             var refusalCode: Int? = null
             sendRawLocked(session, Sp404UsbProtocol.selectProject(targetProj0))
             val selectDone = awaitControlReply(session, timeoutMs = 10_000L) { p ->
-                if (p.isEmpty() || p[0] != Sp404UsbProtocol.REPLY_CHANGED) return@awaitControlReply false
+                if (p.size < 2 || p[0] != Sp404UsbProtocol.REPLY_CHANGED) return@awaitControlReply false
                 if (p.size == 2) {
                     val code = p[1].toInt() and 0xFF
                     if (code != 0) {
@@ -925,17 +926,17 @@ class Sp404UsbBankExporter(context: Context) {
     ): Sp404UsbProtocol.FileApiReply {
         session.framer.pollFileReply()?.let { return it }
         val readBuf = ByteArray(4096)
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         var consecutiveFastErrors = 0
-        while (System.currentTimeMillis() < deadline) {
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
             kotlin.coroutines.coroutineContext.ensureActive()
-            val t0 = System.currentTimeMillis()
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val n = session.conn.bulkTransfer(session.epIn, readBuf, readBuf.size, 100)
             if (n > 0) {
                 consecutiveFastErrors = 0
                 session.framer.push(readBuf, n)
                 session.framer.pollFileReply()?.let { return it }
-            } else if (n < 0 && (System.currentTimeMillis() - t0) < 5L) {
+            } else if (n < 0 && (android.os.SystemClock.elapsedRealtime() - t0) < 5L) {
                 consecutiveFastErrors++
                 if (consecutiveFastErrors >= 8) {
                     throw IllegalStateException("USB disconnected during $operation")
@@ -955,18 +956,18 @@ class Sp404UsbBankExporter(context: Context) {
         throwIfDeviceError(session.framer, "device control")
         session.framer.pollControl(predicate)?.let { return it }
         val readBuf = ByteArray(4096)
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         var consecutiveFastErrors = 0
-        while (System.currentTimeMillis() < deadline) {
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
             kotlin.coroutines.coroutineContext.ensureActive()
-            val t0 = System.currentTimeMillis()
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val n = session.conn.bulkTransfer(session.epIn, readBuf, readBuf.size, 100)
             if (n > 0) {
                 consecutiveFastErrors = 0
                 session.framer.push(readBuf, n)
                 throwIfDeviceError(session.framer, "device control")
                 session.framer.pollControl(predicate)?.let { return it }
-            } else if (n < 0 && (System.currentTimeMillis() - t0) < 5L) {
+            } else if (n < 0 && (android.os.SystemClock.elapsedRealtime() - t0) < 5L) {
                 consecutiveFastErrors++
                 if (consecutiveFastErrors >= 8) {
                     throw IllegalStateException("USB disconnected while waiting for control reply")
@@ -1050,7 +1051,8 @@ class Sp404UsbBankExporter(context: Context) {
             while (pos < rawLen) {
                 val kind = raw[pos]
                 if ((kind != Sp404UsbProtocol.KIND_SHORT && kind != Sp404UsbProtocol.KIND_LONG) ||
-                    (pos + 1 < rawLen && raw[pos + 1] != Sp404UsbProtocol.ADDR_DEVICE)
+                    (pos + 1 < rawLen && raw[pos + 1] != Sp404UsbProtocol.ADDR_DEVICE) ||
+                    (pos + 2 < rawLen && raw[pos + 2] != Sp404UsbProtocol.ADDR_HOST)
                 ) {
                     pos++
                     continue

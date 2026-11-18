@@ -202,23 +202,28 @@ object BrassHornSynth {
         )
     }
 
-    private fun polyBlep(t: Double, dt: Double): Double = when {
-        t < dt -> {
-            val x = t / dt
-            x + x - x * x - 1.0
+    private fun polyBlep(t: Double, dt: Double): Double {
+        if (!dt.isFinite() || dt <= 0.0) return 0.0
+        return when {
+            t < dt -> {
+                val x = t / dt
+                x + x - x * x - 1.0
+            }
+            t > 1.0 - dt -> {
+                val x = (t - 1.0) / dt
+                x * x + x + x + 1.0
+            }
+            else -> 0.0
         }
-        t > 1.0 - dt -> {
-            val x = (t - 1.0) / dt
-            x * x + x + x + 1.0
-        }
-        else -> 0.0
     }
 
     fun renderPad(patch: BrassHornPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+        checkCancelled()
         val p = patch.validated()
+        if (velocity <= 0 || p.level <= 0f) return ShortArray(0)
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val velBright = 0.65 + 0.35 * velNorm
-        val oversample = 2
+        val oversample = if (p.drive > 0.35f || p.rootMidi >= 72) 4 else 2
         val renderRate = SR * oversample
         val attackSec = p.attackMs / 1000.0
         val decayTau = (p.decayMs / 1000.0 * 0.42).coerceAtLeast(0.025)

@@ -261,7 +261,7 @@ object AsciiGrooveSequencer {
         val clampedBpm = bpm.coerceIn(60, 200)
         val usPerQuarter = 60_000_000 / clampedBpm
         val swingPct = (swingOverride ?: pattern.swingPercent).coerceIn(50, 68)
-        val swingOffset = ((swingPct - 50) / 50.0 * (stepTicks * 0.5)).toInt()
+        val swingOffset = ((swingPct - 50) / 50.0 * stepTicks).toInt()
 
         data class MidiEvent(val tick: Int, val status: Int, val data1: Int, val data2: Int)
         val events = mutableListOf<MidiEvent>()

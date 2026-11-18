@@ -23,6 +23,7 @@ class UsbPowerMonitor(context: Context) {
     private val _isPowerDrainWarningActive = MutableStateFlow(false)
     val isPowerDrainWarningActive: StateFlow<Boolean> = _isPowerDrainWarningActive.asStateFlow()
 
+    @Volatile
     private var warningDismissedForConnection = false
 
     private val receiver = object : BroadcastReceiver() {
@@ -30,7 +31,7 @@ class UsbPowerMonitor(context: Context) {
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED,
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> checkConnectedDevices()
-                Intent.ACTION_BATTERY_CHANGED -> evaluatePowerState()
+                Intent.ACTION_BATTERY_CHANGED -> evaluatePowerState(intent)
             }
         }
     }
@@ -69,12 +70,13 @@ class UsbPowerMonitor(context: Context) {
         evaluatePowerState()
     }
 
-    private fun evaluatePowerState() {
+    private fun evaluatePowerState(batteryIntent: Intent? = null) {
         if (!_isSp404Connected.value) {
             _isPowerDrainWarningActive.value = false
             return
         }
-        val batteryStatusIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryStatusIntent = batteryIntent
+            ?: appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val status = batteryStatusIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val isDischarging = status == BatteryManager.BATTERY_STATUS_DISCHARGING ||
             status == BatteryManager.BATTERY_STATUS_NOT_CHARGING

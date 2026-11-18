@@ -26,6 +26,10 @@ import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 class MainActivity : ComponentActivity() {
     companion object {
         private const val ACTION_USB_PERMISSION = "com.dedanche.sp404companion.USB_PERMISSION"
+        private const val KEY_PENDING_EXPORT_BANK = "pending_export_bank"
+        private const val KEY_PENDING_BATCH_EXPORT = "pending_batch_export"
+        private const val KEY_PENDING_FOLLOWUP_BANK = "pending_followup_bank"
+        private const val KEY_PENDING_FOLLOWUP_BATCH = "pending_followup_batch"
     }
 
     private val viewModel: RandomPadGeneratorViewModel by viewModels()
@@ -147,6 +151,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            pendingExportBank = savedInstanceState.getString(KEY_PENDING_EXPORT_BANK)?.firstOrNull()
+            pendingBatchExport = savedInstanceState.getBoolean(KEY_PENDING_BATCH_EXPORT, false)
+            pendingFollowUpFileExportBank = savedInstanceState.getString(KEY_PENDING_FOLLOWUP_BANK)?.firstOrNull()
+            pendingFollowUpBatchFileExport = savedInstanceState.getBoolean(KEY_PENDING_FOLLOWUP_BATCH, false)
+        }
         volumeControlStream = AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
         usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -211,8 +221,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_PENDING_EXPORT_BANK, pendingExportBank?.toString())
+        outState.putBoolean(KEY_PENDING_BATCH_EXPORT, pendingBatchExport)
+        outState.putString(KEY_PENDING_FOLLOWUP_BANK, pendingFollowUpFileExportBank?.toString())
+        outState.putBoolean(KEY_PENDING_FOLLOWUP_BATCH, pendingFollowUpBatchFileExport)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         viewModel.refreshUsbStatus()
     }
 

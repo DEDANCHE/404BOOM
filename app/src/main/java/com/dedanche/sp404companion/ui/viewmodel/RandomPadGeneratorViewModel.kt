@@ -902,6 +902,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var asianPercRollJob: Job? = null
     private var grooveJob: Job? = null
     private var tweakJob: Job? = null
+    private var vaultLoadJob: Job? = null
+    private var shareImportJob: Job? = null
     private var persistJob: Job? = null
     private var lastKitTab: Int = 0
     private val padFlashJobs = mutableMapOf<Int, Job>()
@@ -1256,9 +1258,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun writePatternMidiToUri(uri: Uri?) {
         if (uri == null) return
         val st = _state.value
-        val pat = resolveActiveGroovePattern(st)
-        val midiBytes = AsciiGrooveSequencer.exportPatternToMidi(pat, st.activeBpm, st.grooveSwingOverride)
         viewModelScope.launch(Dispatchers.IO) {
+            val pat = resolveActiveGroovePattern(st)
+            val midiBytes = AsciiGrooveSequencer.exportPatternToMidi(pat, st.activeBpm, st.grooveSwingOverride)
             val res = runCatchingCancellable {
                 getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(midiBytes) }
                     ?: throw IllegalStateException("Cannot open MIDI URI")
@@ -1575,7 +1577,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             current.copy(selectedPercGenre = genre, percPads = updatedPads, grooveBpmOverride = null, statusMessage = "LAT GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollPercKit() else persistAsync()
-    }
     }
 
     fun selectSfxGenre(genre: DubSirenGenre) {
@@ -3543,95 +3544,99 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
-            val checkCancel: () -> Unit = { ensureActive() }
-            val (updatedKitPad, label) = transform(slot.kitPad) ?: return@launch
-            ensureActive()
-            setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
-            val shaped = KitShaper.shapeKit(
-                pads = listOf(updatedKitPad),
-                dynamics = snap.dynamicsMode,
-                tailLimit = snap.tailLimitMode,
-                seed = (padIdx + 1) * 7919,
-                masterColor = snap.masterColorMode,
-                checkCancelled = checkCancel
-            ).first()
-            ensureActive()
-            var updatedListForHistory: List<PadSlotUi>? = null
-            _state.update { st ->
-                val curPads = when (tab) {
-                    1 -> st.sub808Pads
-                    2 -> st.fmPads
-                    3 -> st.modalPads
-                    4 -> st.chipPads
-                    5 -> st.additivePads
-                    6 -> st.chordPads
-                    7 -> st.percPads
-                    9 -> st.sfxPads
-                    10 -> st.bentPads
-                    11 -> st.hybridPads
-                    12 -> st.membranePads
-                    13 -> st.brassPads
-                    15 -> st.pluckPads
-                    16 -> st.clubStabPads
-                    17 -> st.africanPercPads
-                    18 -> st.asianPercPads
-                    20 -> st.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
-                    else -> st.drumPads
-                }
-                if (padIdx !in curPads.indices) return@update st
-                val updatedPads = curPads.toMutableList().apply {
-                    this[padIdx] = this[padIdx].copy(kitPad = shaped)
-                }
-                if (tab != 20) updatedListForHistory = updatedPads
-                val msg = "PAD %02d %s".format(Locale.ROOT, padIdx + 1, label)
-                when (tab) {
-                    1 -> st.copy(sub808Pads = updatedPads, statusMessage = msg)
-                    2 -> st.copy(fmPads = updatedPads, statusMessage = msg)
-                    3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
-                    4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
-                    5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
-                    6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
-                    7 -> st.copy(percPads = updatedPads, statusMessage = msg)
-                    9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
-                    10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
-                    11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
-                    12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
-                    13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
-                    15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
-                    16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
-                    17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
-                    18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
-                    20 -> {
-                        val banks = st.collectorBanks.toMutableList()
-                        if (collectorBankIdx in banks.indices) banks[collectorBankIdx] = updatedPads
-                        st.copy(collectorBanks = banks, statusMessage = msg)
+            try {
+                val checkCancel: () -> Unit = { ensureActive() }
+                val (updatedKitPad, label) = transform(slot.kitPad) ?: return@launch
+                ensureActive()
+                setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
+                val shaped = KitShaper.shapeKit(
+                    pads = listOf(updatedKitPad),
+                    dynamics = snap.dynamicsMode,
+                    tailLimit = snap.tailLimitMode,
+                    seed = (padIdx + 1) * 7919,
+                    masterColor = snap.masterColorMode,
+                    checkCancelled = checkCancel
+                ).first()
+                ensureActive()
+                var updatedListForHistory: List<PadSlotUi>? = null
+                _state.update { st ->
+                    val curPads = when (tab) {
+                        1 -> st.sub808Pads
+                        2 -> st.fmPads
+                        3 -> st.modalPads
+                        4 -> st.chipPads
+                        5 -> st.additivePads
+                        6 -> st.chordPads
+                        7 -> st.percPads
+                        9 -> st.sfxPads
+                        10 -> st.bentPads
+                        11 -> st.hybridPads
+                        12 -> st.membranePads
+                        13 -> st.brassPads
+                        15 -> st.pluckPads
+                        16 -> st.clubStabPads
+                        17 -> st.africanPercPads
+                        18 -> st.asianPercPads
+                        20 -> st.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
+                        else -> st.drumPads
                     }
-                    else -> st.copy(drumPads = updatedPads, statusMessage = msg)
+                    if (padIdx !in curPads.indices) return@update st
+                    val updatedPads = curPads.toMutableList().apply {
+                        this[padIdx] = this[padIdx].copy(kitPad = shaped)
+                    }
+                    if (tab != 20) updatedListForHistory = updatedPads
+                    val msg = "PAD %02d %s".format(Locale.ROOT, padIdx + 1, label)
+                    when (tab) {
+                        1 -> st.copy(sub808Pads = updatedPads, statusMessage = msg)
+                        2 -> st.copy(fmPads = updatedPads, statusMessage = msg)
+                        3 -> st.copy(modalPads = updatedPads, statusMessage = msg)
+                        4 -> st.copy(chipPads = updatedPads, statusMessage = msg)
+                        5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
+                        6 -> st.copy(chordPads = updatedPads, statusMessage = msg)
+                        7 -> st.copy(percPads = updatedPads, statusMessage = msg)
+                        9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                        10 -> st.copy(bentPads = updatedPads, statusMessage = msg)
+                        11 -> st.copy(hybridPads = updatedPads, statusMessage = msg)
+                        12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
+                        13 -> st.copy(brassPads = updatedPads, statusMessage = msg)
+                        15 -> st.copy(pluckPads = updatedPads, statusMessage = msg)
+                        16 -> st.copy(clubStabPads = updatedPads, statusMessage = msg)
+                        17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
+                        18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
+                        20 -> {
+                            val banks = st.collectorBanks.toMutableList()
+                            if (collectorBankIdx in banks.indices) banks[collectorBankIdx] = updatedPads
+                            st.copy(collectorBanks = banks, statusMessage = msg)
+                        }
+                        else -> st.copy(drumPads = updatedPads, statusMessage = msg)
+                    }
                 }
-            }
-            updatedListForHistory?.let { list ->
-                when (tab) {
-                    1 -> sub808History.updateCurrentPads(list)
-                    2 -> fmHistory.updateCurrentPads(list)
-                    3 -> modalHistory.updateCurrentPads(list)
-                    4 -> chipHistory.updateCurrentPads(list)
-                    5 -> additiveHistory.updateCurrentPads(list)
-                    6 -> chordHistory.updateCurrentPads(list)
-                    7 -> percHistory.updateCurrentPads(list)
-                    9 -> sfxHistory.updateCurrentPads(list)
-                    10 -> bentHistory.updateCurrentPads(list)
-                    11 -> hybridHistory.updateCurrentPads(list)
-                    12 -> membraneHistory.updateCurrentPads(list)
-                    13 -> brassHistory.updateCurrentPads(list)
-                    15 -> pluckHistory.updateCurrentPads(list)
-                    16 -> clubStabHistory.updateCurrentPads(list)
-                    17 -> africanPercHistory.updateCurrentPads(list)
-                    18 -> asianPercHistory.updateCurrentPads(list)
-                    else -> drumHistory.updateCurrentPads(list)
+                updatedListForHistory?.let { list ->
+                    when (tab) {
+                        1 -> sub808History.updateCurrentPads(list)
+                        2 -> fmHistory.updateCurrentPads(list)
+                        3 -> modalHistory.updateCurrentPads(list)
+                        4 -> chipHistory.updateCurrentPads(list)
+                        5 -> additiveHistory.updateCurrentPads(list)
+                        6 -> chordHistory.updateCurrentPads(list)
+                        7 -> percHistory.updateCurrentPads(list)
+                        9 -> sfxHistory.updateCurrentPads(list)
+                        10 -> bentHistory.updateCurrentPads(list)
+                        11 -> hybridHistory.updateCurrentPads(list)
+                        12 -> membraneHistory.updateCurrentPads(list)
+                        13 -> brassHistory.updateCurrentPads(list)
+                        15 -> pluckHistory.updateCurrentPads(list)
+                        16 -> clubStabHistory.updateCurrentPads(list)
+                        17 -> africanPercHistory.updateCurrentPads(list)
+                        18 -> asianPercHistory.updateCurrentPads(list)
+                        else -> drumHistory.updateCurrentPads(list)
+                    }
                 }
+                previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
+                persistAsync()
+            } finally {
+                setGenerationProgress(false)
             }
-            previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
-            persistAsync()
         }
     }
 
@@ -4290,8 +4295,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             18 -> current.asianPercSeedHex
             else -> current.drumSeedHex
         }
-        val shareCode = buildActiveKitShareCode()
         viewModelScope.launch(Dispatchers.IO) {
+            val shareCode = buildActiveKitShareCode()
             val saved = vaultStorage.saveKit(
                 name = customName,
                 engineTag = tag,
@@ -4315,7 +4320,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadKitFromVault(kit: SavedUserKit) {
-        viewModelScope.launch(Dispatchers.IO) {
+        vaultLoadJob?.cancel()
+        vaultLoadJob = viewModelScope.launch(Dispatchers.IO) {
             val loadedPads = vaultStorage.loadKitPads(kit)
             if (loadedPads == null || loadedPads.size != 16) {
                 _state.update { it.copy(statusMessage = "ERR: CORRUPT VAULT KIT") }
@@ -4509,7 +4515,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             18 -> asianPercRollJob?.cancel()
             else -> drumRollJob?.cancel()
         }
-        viewModelScope.launch(Dispatchers.Default) {
+        shareImportJob?.cancel()
+        shareImportJob = viewModelScope.launch(Dispatchers.Default) {
             lastKitTab = targetTab
             when (targetTab) {
                 1 -> {
@@ -5089,13 +5096,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             onNeedUsbPermission(device)
             return
         }
-        val current = _state.value
+        var started = false
+        var currentSnap: GeneratorUiState? = null
+        _state.update { st ->
+            if (st.isExporting || st.batchQueue.isEmpty()) st
+            else {
+                started = true
+                currentSnap = st
+                st.copy(isExporting = true, statusMessage = "BATCH CONNECTING USB...")
+            }
+        }
+        val current = currentSnap ?: return
+        if (!started) return
         val entries = current.batchQueue.values.toList()
-        if (current.isExporting || entries.isEmpty()) return
         val exportedCollectorIndices = entries.mapNotNull { it.sourceCollectorBankIndex }.toSet()
 
         viewModelScope.launch {
-            _state.update { it.copy(isExporting = true, statusMessage = "BATCH CONNECTING USB...") }
             val result = exporter.exportBatchBanks(
                 device = device,
                 projectNum1Based = current.targetProject,
@@ -5388,8 +5404,16 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val bpm = current.grooveBpmOverride ?: baseBpm
 
+        var started = false
+        _state.update { st ->
+            if (st.isExporting) st
+            else {
+                started = true
+                st.copy(isExporting = true, statusMessage = "CONNECTING USB...")
+            }
+        }
+        if (!started) return
         viewModelScope.launch {
-            _state.update { it.copy(isExporting = true, statusMessage = "CONNECTING USB...") }
             val result = exporter.exportBank(
                 device = device,
                 projectNum1Based = current.targetProject,
