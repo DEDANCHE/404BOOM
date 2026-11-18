@@ -344,8 +344,9 @@ object HandPercSynth {
                             beadGrainEnv = 0.55 + rng.nextUnitDouble() * 0.65
                             beadGrainSign = if (rng.nextUnitDouble() < 0.5) 1.0 else -1.0
                         }
+                        val grainLpAlpha = 1.0 - 0.75.pow(96000.0 / renderRate)
                         val rawGrain = beadGrainEnv * beadGrainSign * (0.65 + 0.35 * white) * modeEnv[0]
-                        grainLp += 0.25 * (rawGrain - grainLp)
+                        grainLp += grainLpAlpha * (rawGrain - grainLp)
                         beadGrainEnv *= beadGrainStep
                         val ratchet = if (p.articulation == HandPercArticulation.SCRAPE) {
                             val strokePos = (sampleIdx.toDouble() / (decaySec * renderRate).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)

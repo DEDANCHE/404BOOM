@@ -71,9 +71,9 @@ object KitShareCodec {
                 lockMask = lockMask or (1 shl slot.index)
             }
         }
-        val cleanEngine = engineTag.replace("|", "").trim()
-        val cleanGenre = genreEnumName.replace("|", "").trim()
-        val cleanSeed = seedHex.replace("|", "").trim()
+        val cleanEngine = engineTag.replace("|", "").replace("\r", "").replace("\n", "").trim()
+        val cleanGenre = genreEnumName.replace("|", "").replace("\r", "").replace("\n", "").trim()
+        val cleanSeed = seedHex.replace("|", "").replace("\r", "").replace("\n", "").trim()
         val keyName = Sub808Synth.noteName(rootNote)
         val maskHex = "%04X".format(Locale.ROOT, lockMask)
         return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|$bpm|$cleanSeed|$maskHex"
@@ -88,9 +88,10 @@ object KitShareCodec {
         val genreName = parts[2].trim()
         val rootNote = parseKeyName(parts[3].trim()) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4].trim()) }.getOrElse { MusicalScale.NATURAL_MINOR }
-        val bpm = parts[5].trim().toIntOrNull()?.coerceIn(60, 200) ?: 120
-        val seedHex = parts[6].trim().uppercase(Locale.ROOT).filter { it in '0'..'9' || it in 'A'..'F' }.take(4).padStart(4, '0')
-        val lockMask = parts.getOrNull(7)?.trim()?.toIntOrNull(16) ?: 0
+        val bpm = parts[5].trim().toIntOrNull()?.coerceIn(40, 200) ?: 120
+        val rawSeed = parts[6].trim().uppercase(Locale.ROOT).filter { it in '0'..'9' || it in 'A'..'F' }
+        val seedHex = if (rawSeed.isEmpty()) "0404" else rawSeed.take(4).padStart(4, '0')
+        val lockMask = (parts.getOrNull(7)?.trim()?.toIntOrNull(16) ?: 0) and 0xFFFF
         return DecodedKitShareCode(
             engineTag = engineTag,
             genreName = genreName,
@@ -375,7 +376,7 @@ class PresetVaultStorage(context: Context) {
                 val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
                 existing[id] = SavedUserKit(
                     id = id,
-                    name = obj.optString("name", "IMPORTED KIT"),
+                    name = obj.optString("name", "IMPORTED KIT").take(28),
                     engineTag = obj.optString("engineTag", "VA"),
                     genreShort = obj.optString("genreShort", "CUSTOM"),
                     genreEnumName = obj.optString("genreEnumName", ""),

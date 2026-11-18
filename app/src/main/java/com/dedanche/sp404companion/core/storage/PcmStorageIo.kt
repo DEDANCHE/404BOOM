@@ -9,7 +9,12 @@ internal object PcmStorageIo {
     fun writeShortArrayLE(file: File, pcm: ShortArray) {
         val buf = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (s in pcm) buf.putShort(s)
-        file.writeBytes(buf.array())
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeBytes(buf.array())
+        if (!tmp.renameTo(file)) {
+            file.writeBytes(buf.array())
+            tmp.delete()
+        }
     }
 
     fun readShortArrayLE(file: File): ShortArray? {

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +95,6 @@ fun AsciiGeneratorScreen(
     onLaunchVaultRestore: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
-    val peakLevel by viewModel.previewPeakLevel.collectAsState()
     val haptics = LocalHapticFeedback.current
     val theme = state.asciiTheme
     val fg = Color(theme.fgHex)
@@ -353,14 +353,6 @@ fun AsciiGeneratorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val vuBars = (peakLevel * 8f).toInt().coerceIn(0, 8)
-                    val vuAscii = buildString(10) {
-                        append('[')
-                        for (b in 0 until 8) {
-                            append(if (b < vuBars) (if (b >= 7) '!' else '|') else '.')
-                        }
-                        append(']')
-                    }
                     Text(
                         text = "> ${state.statusMessage}",
                         color = accent,
@@ -370,18 +362,11 @@ fun AsciiGeneratorScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    if (vuBars > 0) {
-                        Text(
-                            text = vuAscii,
-                            color = if (vuBars >= 7) fg else accent,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
+                    AsciiOledPeakMeter(
+                        peakLevelFlow = viewModel.previewPeakLevel,
+                        fg = fg,
+                        accent = accent
+                    )
 
                     if ((state.activeTab in 0..18 || state.isPadsTab) && !state.isExporting) {
                         Row(
@@ -3252,6 +3237,37 @@ private fun AsciiExportCheckboxRow(
             softWrap = false
         )
     }
+}
+
+/** Isolates 100 Hz preview peak meter updates so the root screen does not recompose during playback. */
+@Composable
+private fun AsciiOledPeakMeter(
+    peakLevelFlow: StateFlow<Float>,
+    fg: Color,
+    accent: Color
+) {
+    val peakLevel by peakLevelFlow.collectAsState()
+    val vuBars = (peakLevel * 8f).toInt().coerceIn(0, 8)
+    if (vuBars <= 0) return
+    val vuAscii = remember(vuBars) {
+        buildString(10) {
+            append('[')
+            for (b in 0 until 8) {
+                append(if (b < vuBars) (if (b >= 7) '!' else '|') else '.')
+            }
+            append(']')
+        }
+    }
+    Text(
+        text = vuAscii,
+        color = if (vuBars >= 7) fg else accent,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.padding(start = 4.dp)
+    )
 }
 
 /** Keeps large screen sections in separate generated methods without adding layout nodes. */

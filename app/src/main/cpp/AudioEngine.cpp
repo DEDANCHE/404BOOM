@@ -146,57 +146,60 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_destroy(JNIEnv*,jobject,jlong h) {delete ptr(h);}
 extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_service(JNIEnv*,jobject,jlong h) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);e.service();return e.error;
+    auto* ep=ptr(h);if(!ep)return -1;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.service();return e.error;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_suspend(JNIEnv*,jobject,jlong h,jboolean pause) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);e.suspend(pause);
+    auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.suspend(pause);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_device(JNIEnv*,jobject,jlong h,jint device) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);e.setDevice(device);
+    auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.setDevice(device);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_load(JNIEnv* env,jobject,jlong h,jshortArray pcm) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);
+    auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     jsize size=env->GetArrayLength(pcm);if(size<=0 || size>rate*30)return 0;
     std::vector<jshort> source(size);env->GetShortArrayRegion(pcm,0,size,source.data());if(env->ExceptionCheck())return 0;
     std::vector<float> samples(size);for(int i=0;i<size;i++)samples[i]=source[i]/32768.0f;
     return static_cast<jlong>(e.put(std::move(samples)));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_retire(JNIEnv*,jobject,jlong h,jlong id) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);e.retire(id);e.collect();
+    auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.retire(id);e.collect();
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_play(JNIEnv*,jobject,jlong h,jlong id,jint group,jlong frame,jfloat gain) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);return e.play(id,group,static_cast<uint64_t>(std::max<jlong>(0,frame)),gain);
+    auto* ep=ptr(h);if(!ep || !std::isfinite(gain))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);return e.play(id,group,static_cast<uint64_t>(std::max<jlong>(0,frame)),gain);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_command(JNIEnv*,jobject,jlong h,jint kind,jint token) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);Command c;
+    auto* ep=ptr(h);if(!ep)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
     c.kind=kind==0?Kind::Stop:kind==1?Kind::StopGroove:Kind::BassOff;c.token=token;return e.mixer.enqueue(c);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_note(JNIEnv* env,jobject,jlong h,jfloatArray values,jint note,jint token,jfloat velocity,jboolean legato,jboolean held,jlong frame) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);if(env->GetArrayLength(values)!=40)return false;
-    Command c;c.kind=Kind::BassOn;env->GetFloatArrayRegion(values,0,40,c.bass.p.data());
+    auto* ep=ptr(h);if(!ep || !values || !std::isfinite(velocity))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);if(env->GetArrayLength(values)!=40)return false;
+    Command c;c.kind=Kind::BassOn;env->GetFloatArrayRegion(values,0,40,c.bass.p.data());if(env->ExceptionCheck())return false;
     for(float v:c.bass.p)if(!std::isfinite(v))return false;
     c.note=note;c.token=token;c.gain=velocity;c.legato=legato;c.held=held;c.frame=std::max<jlong>(0,frame);
     return e.mixer.enqueue(c);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jfloatArray bassValues,jintArray notes,jboolean legato) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);
+    auto* ep=ptr(h);if(!ep || !ids || !groups || !masks || !bassValues || !notes || !std::isfinite(bpm) || !std::isfinite(swing))return false;
+    auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || env->GetArrayLength(masks)!=16 || env->GetArrayLength(notes)!=16 || env->GetArrayLength(bassValues)!=640)return false;
     std::array<jlong,16> sampleIds{};std::array<jint,16> gs{},ms{},ns{};std::array<float,640> bs{};
     env->GetLongArrayRegion(ids,0,16,sampleIds.data());env->GetIntArrayRegion(groups,0,16,gs.data());
     env->GetIntArrayRegion(masks,0,16,ms.data());env->GetIntArrayRegion(notes,0,16,ns.data());env->GetFloatArrayRegion(bassValues,0,640,bs.data());
+    if(env->ExceptionCheck())return false;
+    for(float v:bs)if(!std::isfinite(v))return false;
     auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->legato=legato;
     for(int i=0;i<16;i++) {
         bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);bank->notes[i]=ns[i];bank->isBass[i]=ns[i]>=0;
         std::copy_n(bs.data()+40*i,40,bank->bass[i].p.data());
-        if(auto* sample=e.find(sampleIds[i])) {sample->refs.fetch_add(1,std::memory_order_relaxed);bank->samples[i]=sample;}
+        if(auto* sample=e.find(sampleIds[i]); sample && !sample->retired) {sample->refs.fetch_add(1,std::memory_order_relaxed);bank->samples[i]=sample;}
     }
     return e.groove(std::move(bank));
 }
-extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_clock(JNIEnv*,jobject,jlong h) {return ptr(h)->mixer.clock.load(std::memory_order_acquire);}
-extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_step(JNIEnv*,jobject,jlong h) {return ptr(h)->mixer.currentStep.load(std::memory_order_relaxed);}
-extern "C" JNIEXPORT jfloat JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_peak(JNIEnv*,jobject,jlong h) {return ptr(h)->mixer.peak.load(std::memory_order_relaxed);}
+extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_clock(JNIEnv*,jobject,jlong h) {auto* ep=ptr(h);return ep?ep->mixer.clock.load(std::memory_order_acquire):0;}
+extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_step(JNIEnv*,jobject,jlong h) {auto* ep=ptr(h);return ep?ep->mixer.currentStep.load(std::memory_order_relaxed):-1;}
+extern "C" JNIEXPORT jfloat JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_peak(JNIEnv*,jobject,jlong h) {auto* ep=ptr(h);return ep?ep->mixer.peak.load(std::memory_order_relaxed):0.0f;}
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_metrics(JNIEnv* env,jobject,jlong h) {
-    auto& e=*ptr(h);std::lock_guard<std::mutex> lock(e.control);
+    auto* ep=ptr(h);if(!ep)return env->NewLongArray(6);auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     jlong values[6]={e.bufferFrames(),e.xruns(),static_cast<jlong>(e.mixer.overflow.load(std::memory_order_relaxed)),e.worstNs(),e.callbacks(),e.p99Micros()};
     jlongArray out=env->NewLongArray(6);if(out)env->SetLongArrayRegion(out,0,6,values);return out;
 }

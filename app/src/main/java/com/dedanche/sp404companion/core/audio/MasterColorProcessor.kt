@@ -33,6 +33,7 @@ object MasterColorProcessor {
      */
     fun process(pcm: ShortArray, mode: MasterColorMode, sampleRate: Int = 48000): ShortArray {
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
+        val sampleRate = sampleRate.coerceAtLeast(8000)
 
         val out = ShortArray(pcm.size)
         when (mode) {
@@ -144,10 +145,13 @@ object MasterColorProcessor {
             }
 
             MasterColorMode.GLUE_LIMITER -> {
-                // Bus Glue Limiter: 1 ms attack / 60 ms release peak envelope follower + soft ceiling
+                // Bus Glue Limiter: 1 ms attack / 60 ms release peak envelope follower + soft ceiling + 5 Hz DC block
                 var peakEnv = 0.0
                 val att = exp(-1.0 / (sampleRate * 0.001))
                 val rel = exp(-1.0 / (sampleRate * 0.060))
+                var dcIn = 0.0
+                var dcOut = 0.0
+                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
                 val makeup = 1.25
                 for (i in pcm.indices) {
                     val x = (pcm[i] / 32768.0) * makeup
@@ -161,19 +165,24 @@ object MasterColorProcessor {
                         (0.72 + (peakEnv - 0.72) * 0.22) / peakEnv
                     } else 1.0
                     val limited = SynthAudioCommon.softLimit(x * compGain)
-                    out[i] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val dc = limited - dcIn + dcCoeff * dcOut
+                    dcIn = limited
+                    dcOut = dc
+                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }
         }
 
-        val fade = minOf(16, out.size / 4)
-        for (f in 0 until fade) {
-            val w = f.toDouble() / fade
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+        if (out.size >= 4) {
+            val fade = minOf(16, out.size / 4)
+            for (f in 0 until fade) {
+                val w = f.toDouble() / fade
+                out[f] = (out[f] * w).roundToInt().toShort()
+                out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+            }
+            out[0] = 0
+            out[out.lastIndex] = 0
         }
-        out[0] = 0
-        out[out.lastIndex] = 0
         return out
     }
 }

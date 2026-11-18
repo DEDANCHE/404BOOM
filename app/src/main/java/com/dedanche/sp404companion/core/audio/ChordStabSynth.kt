@@ -171,27 +171,30 @@ object ChordStabSynth {
      * Renders a [ChordStabPatch] at 2x oversampling (96 kHz) and decimates to 48 kHz mono 16-bit PCM.
      */
     fun render(patch: ChordStabPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
-        val rng = FastAudioRng(patch.seed.toLong() xor 0x9E3779B97F4A7C15uL.toLong())
-        val rootMidi = patch.rootMidi.coerceIn(24, 84)
-        val invIntervals = voicedIntervals(patch.quality.intervals, patch.inversion, patch.spreadVoicing)
-        val staccatoMult = when (patch.articulation) {
+        checkCancelled()
+        val validated = patch.validated()
+        if (velocity <= 0 || validated.level <= 0f) return ShortArray(0)
+        val rng = FastAudioRng(validated.seed.toLong() xor 0x9E3779B97F4A7C15uL.toLong())
+        val rootMidi = validated.rootMidi.coerceIn(24, 84)
+        val invIntervals = voicedIntervals(validated.quality.intervals, validated.inversion, validated.spreadVoicing)
+        val staccatoMult = when (validated.articulation) {
             VoiceArticulation.MUTED -> 0.36
             VoiceArticulation.SLAP -> 0.72
             else -> 1.0
         }
-        val decaySec = (patch.decayMs.bounded(380f, 45f, 2200f) / 1000.0) * staccatoMult
-        val detuneCents = patch.unisonDetuneCents.bounded(12f, 0f, 45f).toDouble()
-        val chorusMix = patch.chorusMix.bounded(0.35f, 0f, 1f).toDouble()
-        val tapeEchoMix = patch.tapeEchoMix.bounded(0.25f, 0f, 0.85f).toDouble()
-        val tapeEchoSec = patch.tapeEchoMs.bounded(185f, 40f, 450f) / 1000.0
-        val wowFlutter = patch.wowFlutter.bounded(0.14f, 0f, 1f).toDouble()
-        val strumSec = patch.strumMs.bounded(0f, 0f, 28f) / 1000.0
-        val isReverse = patch.articulation == VoiceArticulation.BACKWARD
+        val decaySec = (validated.decayMs.bounded(380f, 45f, 2200f) / 1000.0) * staccatoMult
+        val detuneCents = validated.unisonDetuneCents.bounded(12f, 0f, 45f).toDouble()
+        val chorusMix = validated.chorusMix.bounded(0.35f, 0f, 1f).toDouble()
+        val tapeEchoMix = validated.tapeEchoMix.bounded(0.25f, 0f, 0.85f).toDouble()
+        val tapeEchoSec = validated.tapeEchoMs.bounded(185f, 40f, 450f) / 1000.0
+        val wowFlutter = validated.wowFlutter.bounded(0.14f, 0f, 1f).toDouble()
+        val strumSec = validated.strumMs.bounded(0f, 0f, 28f) / 1000.0
+        val isReverse = validated.articulation == VoiceArticulation.BACKWARD
         val dynamic = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.28 + 0.72 * dynamic.pow(1.20)
-        val baseCutoffHz = patch.cutoffHz.bounded(2800f, 280f, 18500f).toDouble() * (0.62 + 0.38 * dynamic)
-        val resonanceQ = patch.resonance.bounded(1.45f, 0.5f, 5.5f).toDouble()
-        val filterEnvSemi = patch.filterEnvSemi.bounded(18f, -24f, 48f).toDouble() *
+        val baseCutoffHz = validated.cutoffHz.bounded(2800f, 280f, 18500f).toDouble() * (0.62 + 0.38 * dynamic)
+        val resonanceQ = validated.resonance.bounded(1.45f, 0.5f, 5.5f).toDouble()
+        val filterEnvSemi = validated.filterEnvSemi.bounded(18f, -24f, 48f).toDouble() *
             (0.58 + 0.42 * dynamic) *
             (if (patch.articulation == VoiceArticulation.SLAP) 1.25 else 1.0)
         val filterDecaySec = (patch.filterDecayMs.bounded(160f, 8f, 1200f) / 1000.0) * staccatoMult
