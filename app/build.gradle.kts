@@ -26,10 +26,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            applicationIdSuffix = ".audio"
-            versionNameSuffix = "-audio-review"
-        }
         release {
             isMinifyEnabled = false
             // Configure a real release signingConfig before Play Store / production distribution.
@@ -37,13 +33,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-        }
-        create("audioPreview") {
-            initWith(getByName("release"))
-            applicationIdSuffix = ".audio"
-            versionNameSuffix = "-audio-preview"
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += "release"
         }
     }
     compileOptions {
@@ -62,11 +51,6 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
-    }
-    sourceSets.getByName("audioPreview") {
-        java.srcDir("src/debug/java")
-        res.srcDir("src/debug/res")
-        manifest.srcFile("src/debug/AndroidManifest.xml")
     }
 }
 

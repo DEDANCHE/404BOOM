@@ -6,6 +6,7 @@ import android.hardware.usb.UsbDevice
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.AdditiveDrumSynth
 import com.dedanche.sp404companion.core.audio.AdditiveSpectralMode
@@ -4210,7 +4211,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         subHarmonicShape = kp.sub808Patch.subHarmonicShape + delta(0.08),
                         waveShapeMix = kp.sub808Patch.waveShapeMix + delta(0.10),
                         detuneCents = if (kp.sub808Patch.detuneCents > 0f) kp.sub808Patch.detuneCents * drift(0.85, 1.18) else 0f,
-                        organDrawbars = if (kp.sub808Patch.organDrawbars > 0f) kp.sub808Patch.organDrawbars + delta(0.08) else 0f,
                         accent = if (kp.sub808Patch.accent > 0f || kp.sub808Patch.ladderFilter) kp.sub808Patch.accent + delta(0.10) else 0f,
                         drive = kp.sub808Patch.drive + delta(0.08),
                         punchSemi = kp.sub808Patch.punchSemi + rng.nextDouble(-2.5, 2.5).toFloat(),

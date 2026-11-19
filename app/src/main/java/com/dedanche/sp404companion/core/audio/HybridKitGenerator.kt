@@ -151,9 +151,7 @@ object HybridKitGenerator {
         val pad13Engine = when (target) {
             HybridKitGenre.AFRO_WORLD_HYBRID -> HybridSource.AFR
             HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.PRC
-            HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> HybridSource.STB
-            HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.CRD
-            HybridKitGenre.DANCEHALL_90S_HYBRID -> HybridSource.LAT
+            HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.STB
             HybridKitGenre.GLITCH_CIRCUIT_HYB, HybridKitGenre.INDUSTRIAL_HYBRID -> HybridSource.BNT
             HybridKitGenre.TRAP_DRILL_HYBRID -> HybridSource.PLK
             HybridKitGenre.HYPER_GLITCH_HYBRID -> HybridSource.CHP
@@ -286,7 +284,7 @@ object HybridKitGenerator {
             val g = when (target) {
                 HybridKitGenre.TRAP_DRILL_HYBRID -> BrassHornGenre.DRILL_DARK_BRASS
                 HybridKitGenre.PHONK_MEMPHIS_HYBRID -> BrassHornGenre.TRAP_TUBA
-                HybridKitGenre.BOOMBAP_90S_HYBRID -> BrassHornGenre.BOOMBAP_MEMPHIS_HORN
+                HybridKitGenre.BOOMBAP_90S_HYBRID -> BrassHornGenre.FUNK_SECTION
                 HybridKitGenre.AFRO_WORLD_HYBRID -> BrassHornGenre.AFROBEAT_HORNS
                 HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID -> BrassHornGenre.REGGAE_STEPPERS_HORN
                 else -> BrassHornGenre.FUNK_SECTION

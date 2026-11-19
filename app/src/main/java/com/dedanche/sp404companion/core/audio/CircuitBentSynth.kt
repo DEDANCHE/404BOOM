@@ -686,7 +686,7 @@ object CircuitBentSynth {
             val muteGrp = if (targetGenre == CircuitBentGenre.GLITCH_TOY_PERC && padIndex in 10..11) {
                 ChokeGroups.HATS
             } else {
-                ChokeGroups.NONE
+                0
             }
             pads.add(KitPad(padIndex, label, ShortArray(0), muteGroup = muteGrp, bentPatch = patch))
         }

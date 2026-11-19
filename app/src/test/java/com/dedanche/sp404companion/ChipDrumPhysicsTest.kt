@@ -169,10 +169,10 @@ class ChipDrumPhysicsTest {
         // 3. SID_C64 kit enables sidNonlinearFilter on core drums & matches Open Hat LFSR divider to Closed Hat
         val sidKit = ChipDrumSynth.generateRandomChipKit(
             genre = ChipDrumGenre.SID_C64,
-            rootMidi = 36,
+            rootNote = 36,
             scale = MusicalScale.NATURAL_MINOR,
-            rng = Random(6581),
-            renderPadIndices = emptySet()
+            random = Random(6581),
+            activePadIndices = emptySet()
         )
         assertTrue("SID_C64 kick1 should enable 6581 sidNonlinearFilter", sidKit[0].chipPatch!!.sidNonlinearFilter)
         assertTrue("SID_C64 snare should enable 6581 sidNonlinearFilter", sidKit[2].chipPatch!!.sidNonlinearFilter)

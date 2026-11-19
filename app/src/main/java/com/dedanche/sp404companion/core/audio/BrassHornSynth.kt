@@ -522,17 +522,24 @@ object BrassHornSynth {
             else -> BrassArticulation.STAB
         }
 
-        val (lipBuzz, flareHz, scoop, detune, baseDecay, baseBrassiness, baseRoom) = when (genre) {
-            BrassHornGenre.TRAP_TUBA -> arrayOf(0.76f, if (isSubBlast) 1550f else 3300f, -2.0f, 15f, if (isSubBlast) 520f + rng.nextFloat() * 160f else 320f + rng.nextFloat() * 140f, 0.80f, 0.25f)
-            BrassHornGenre.FUNK_SECTION -> arrayOf(0.70f, 5200f, -1.1f, 10f, 200f + rng.nextFloat() * 140f, 0.74f, 0.14f)
-            BrassHornGenre.MIAMI_BASS_HORN -> arrayOf(0.82f, 4800f, -1.8f, 22f, 360f + rng.nextFloat() * 200f, 0.68f, 0.18f)
-            BrassHornGenre.JAZZ_MUTED -> arrayOf(0.56f, 3200f, -1.3f, 6f, 260f + rng.nextFloat() * 160f, 0.58f, 0.19f)
-            BrassHornGenre.ORCH_STAB -> arrayOf(0.72f, 4200f, -0.8f, 18f, 450f + rng.nextFloat() * 260f, 0.76f, 0.32f)
-            BrassHornGenre.AFROBEAT_HORNS -> arrayOf(0.74f, 4900f, -1.5f, 14f, 250f + rng.nextFloat() * 170f, 0.78f, 0.16f)
-            BrassHornGenre.REGGAE_STEPPERS_HORN -> arrayOf(0.58f, 3100f, -1.4f, 11f, 390f + rng.nextFloat() * 230f, 0.56f, 0.26f)
-            BrassHornGenre.DRILL_DARK_BRASS -> arrayOf(0.80f, if (isSubBlast) 1650f else 3200f, -2.8f, 17f, 460f + rng.nextFloat() * 220f, 0.84f, 0.28f)
-            BrassHornGenre.ANY -> arrayOf(0.66f, 3800f, -1.4f, 13f, 330f, 0.68f, 0.18f)
+        val genreParams = when (genre) {
+            BrassHornGenre.TRAP_TUBA -> floatArrayOf(0.76f, if (isSubBlast) 1550f else 3300f, -2.0f, 15f, if (isSubBlast) 520f + rng.nextFloat() * 160f else 320f + rng.nextFloat() * 140f, 0.80f, 0.25f)
+            BrassHornGenre.FUNK_SECTION -> floatArrayOf(0.70f, 5200f, -1.1f, 10f, 200f + rng.nextFloat() * 140f, 0.74f, 0.14f)
+            BrassHornGenre.MIAMI_BASS_HORN -> floatArrayOf(0.82f, 4800f, -1.8f, 22f, 360f + rng.nextFloat() * 200f, 0.68f, 0.18f)
+            BrassHornGenre.JAZZ_MUTED -> floatArrayOf(0.56f, 3200f, -1.3f, 6f, 260f + rng.nextFloat() * 160f, 0.58f, 0.19f)
+            BrassHornGenre.ORCH_STAB -> floatArrayOf(0.72f, 4200f, -0.8f, 18f, 450f + rng.nextFloat() * 260f, 0.76f, 0.32f)
+            BrassHornGenre.AFROBEAT_HORNS -> floatArrayOf(0.74f, 4900f, -1.5f, 14f, 250f + rng.nextFloat() * 170f, 0.78f, 0.16f)
+            BrassHornGenre.REGGAE_STEPPERS_HORN -> floatArrayOf(0.58f, 3100f, -1.4f, 11f, 390f + rng.nextFloat() * 230f, 0.56f, 0.26f)
+            BrassHornGenre.DRILL_DARK_BRASS -> floatArrayOf(0.80f, if (isSubBlast) 1650f else 3200f, -2.8f, 17f, 460f + rng.nextFloat() * 220f, 0.84f, 0.28f)
+            BrassHornGenre.ANY -> floatArrayOf(0.66f, 3800f, -1.4f, 13f, 330f, 0.68f, 0.18f)
         }
+        val lipBuzz = genreParams[0]
+        val flareHz = genreParams[1]
+        val scoop = genreParams[2]
+        val detune = genreParams[3]
+        val baseDecay = genreParams[4]
+        val baseBrassiness = genreParams[5]
+        val baseRoom = genreParams[6]
 
         val decay = when (articulation) {
             BrassArticulation.STACCATO_POP -> (baseDecay * 0.52f).coerceIn(95f, 175f)

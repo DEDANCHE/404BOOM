@@ -1,22 +1,7 @@
 package com.dedanche.sp404companion
 
-import com.dedanche.sp404companion.core.audio.BiquadFilter
-import com.dedanche.sp404companion.core.audio.ChordQuality
-import com.dedanche.sp404companion.core.audio.DrumSynth
-import com.dedanche.sp404companion.core.audio.KitDynamicsMode
-import com.dedanche.sp404companion.core.audio.KitPad
-import com.dedanche.sp404companion.core.audio.KitShaper
-import com.dedanche.sp404companion.core.audio.MasterColorMode
-import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.PluckEngineMode
-import com.dedanche.sp404companion.core.audio.Sub808Synth
-import com.dedanche.sp404companion.core.audio.SuperPluckGenre
-import com.dedanche.sp404companion.core.audio.SuperPluckPatch
-import com.dedanche.sp404companion.core.audio.SuperPluckSynth
-import com.dedanche.sp404companion.core.audio.TailLimitMode
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import com.dedanche.sp404companion.core.audio.*
+import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
@@ -259,7 +244,7 @@ class SuperPluckPhysicsTest {
             Math.floorMod(midi - rootClass, 12) in scale.intervals
 
         // 1. Melodic engines [BRS], [PLK], [STB], [CRD] never clamp out of scale on any pad 0..15
-        val brsKit = BrassHornSynth.generateRandomBrassKit(BrassHornGenre.JAZZ_MILES_MUTE, rootNote, scale, rng, noAudio)
+        val brsKit = BrassHornSynth.generateRandomBrassKit(BrassHornGenre.JAZZ_MUTED, rootNote, scale, rng, noAudio)
         val plkKit = SuperPluckSynth.generateRandomPluckKit(SuperPluckGenre.MELODIC_TRAP, rootNote, scale, rng, noAudio)
         val stbKit = ClubStabSynth.generateRandomClubStabKit(ClubStabGenre.HOUSE_90S_M1, rootNote, scale, rng, noAudio)
         val crdKit = ChordStabSynth.generateRandomChordKit(ChordStabGenre.NEO_SOUL_CHORD, rootNote, scale, rng, noAudio)

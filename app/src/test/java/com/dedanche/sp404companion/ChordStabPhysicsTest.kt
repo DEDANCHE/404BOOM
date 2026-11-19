@@ -1,21 +1,7 @@
 package com.dedanche.sp404companion
 
-import com.dedanche.sp404companion.core.audio.BiquadFilter
-import com.dedanche.sp404companion.core.audio.ChordQuality
-import com.dedanche.sp404companion.core.audio.ChordStabGenre
-import com.dedanche.sp404companion.core.audio.ChordStabPatch
-import com.dedanche.sp404companion.core.audio.ChordStabSynth
-import com.dedanche.sp404companion.core.audio.KitDynamicsMode
-import com.dedanche.sp404companion.core.audio.KitPad
-import com.dedanche.sp404companion.core.audio.KitShaper
-import com.dedanche.sp404companion.core.audio.MasterColorMode
-import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.PolyStackTimbre
-import com.dedanche.sp404companion.core.audio.Sub808Synth
-import com.dedanche.sp404companion.core.audio.TailLimitMode
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import com.dedanche.sp404companion.core.audio.*
+import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
