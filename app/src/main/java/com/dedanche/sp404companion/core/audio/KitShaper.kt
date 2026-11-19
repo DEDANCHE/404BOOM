@@ -467,6 +467,25 @@ object KitShaper {
     }
 
     /**
+     * Convenience single-pad overload returning the mono/interleaved Float32 export array directly.
+     */
+    fun resolvePadFloatForExport(
+        pad: KitPad,
+        dynamics: KitDynamicsMode = KitDynamicsMode.HARD_127,
+        tailLimit: TailLimitMode = TailLimitMode.FULL,
+        seed: Int = 404,
+        masterColor: MasterColorMode = MasterColorMode.CLEAN,
+        exportStereo: Boolean = false,
+        checkCancelled: () -> Unit = {}
+    ): FloatArray = resolvePadFloatForExport(
+        pad = pad,
+        padsInKit = listOf(pad),
+        config = KitShapingConfig(dynamics = dynamics, tailLimit = tailLimit, seed = seed, masterColor = masterColor),
+        exportStereo = exportStereo,
+        checkCancelled = checkCancelled
+    ).first
+
+    /**
      * Re-renders [pad] in native 32-bit float from its patch (when available) through the full
      * float shaping chain, avoiding any 16-bit intermediate quantization for 24-bit and 32-bit float exports.
      */

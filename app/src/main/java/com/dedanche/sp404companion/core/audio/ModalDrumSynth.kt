@@ -644,10 +644,10 @@ object ModalDrumSynth {
         val kick1Label = if (targetGenre == ModalDrumGenre.JAPANESE_TAIKO) "Taiko ${Sub808Synth.noteName(subKickMidi)}" else "MdlKick ${Sub808Synth.noteName(subKickMidi)}"
         pads.add(KitPad(0, kick1Label, ShortArray(0), muteGroup = 0, modalPatch = kick1))
 
-        // Pad 02: Modal Resonant / Dub Kick
+        // Pad 02: Modal Resonant / Dub Kick (scale-locked sub fundamental)
         val kick2 = ModalDrumPatch(
             voice = DrumVoice.KICK,
-            fundamentalHz = random.nextDouble(42.0, 54.0).toFloat(),
+            fundamentalHz = percussionScaleHz(subKickMidi, subKickMidi, scale, 40f, 65f),
             decayMs = random.nextDouble(230.0, 390.0).toFloat(),
             geometry = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) ModalGeometry.PLATE_METAL else ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = ModalExciter.MALLET_IMPULSE,
@@ -876,10 +876,15 @@ object ModalDrumSynth {
         }
         pads.add(KitPad(9, talkLabel, ShortArray(0), muteGroup = 0, modalPatch = talkingDrum))
 
-        // Pad 11: Hollow Woodblock / Log Drum / Hyoshigi
+        // Pad 11: Hollow Woodblock / Log Drum / Hyoshigi (scale-locked)
+        val woodLogTargetMidi = scale.octaveNote(subKickMidi, if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 1 else 3)
         val woodLog = ModalDrumPatch(
             voice = DrumVoice.PERC,
-            fundamentalHz = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(110.0, 165.0).toFloat() else random.nextDouble(380.0, 640.0).toFloat(),
+            fundamentalHz = percussionScaleHz(
+                woodLogTargetMidi, subKickMidi, scale,
+                if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 95f else 360f,
+                if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 180f else 660f
+            ),
             decayMs = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(240.0, 420.0).toFloat() else random.nextDouble(90.0, 180.0).toFloat(),
             geometry = if (targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.AFRO_TALKING)) ModalGeometry.TUBE_HOLLOW else ModalGeometry.BAR_MARIMBA,
             exciter = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) ModalExciter.PLUCK_WAVEGUIDE else ModalExciter.MALLET_IMPULSE,
@@ -1003,9 +1008,10 @@ object ModalDrumSynth {
             ModalDrumGenre.ANY -> "Modal Shaker"
         }
 
+        val modalTomTargetMidi = scale.quantizeSemitoneOffset(subKickMidi, 15)
         val tom = ModalDrumPatch(
             voice = DrumVoice.TOM,
-            fundamentalHz = random.nextDouble(135.0, 225.0).toFloat(),
+            fundamentalHz = percussionScaleHz(modalTomTargetMidi, subKickMidi, scale, 125f, 235f),
             decayMs = random.nextDouble(160.0, 310.0).toFloat(),
             geometry = when (targetGenre) {
                 ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE -> ModalGeometry.TUBE_HOLLOW

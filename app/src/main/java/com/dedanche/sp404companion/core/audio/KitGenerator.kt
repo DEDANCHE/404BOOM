@@ -262,8 +262,11 @@ object KitGenerator {
             pads.add(KitPad(1, slideLabel, if (1 in activePadIndices) Sub808Synth.render(p808Slide, overrideNote = rootNote, fromNote = slideFrom, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Slide))
         }
 
-        // Pad 2: Main Kick
-        val kick1 = DrumSynth.randomPatch(DrumVoice.KICK, targetFlavor, random)
+        // Pad 2: Main Kick (tuned in-key with the kit's sub-bass fundamental)
+        val subKickMidi = MusicalScale.subKickMidiNote(36 + Math.floorMod(rootNote, 12))
+        val kick1 = DrumSynth.randomPatch(DrumVoice.KICK, targetFlavor, random).let {
+            it.copy(pitchHz = percussionScaleHz(subKickMidi, subKickMidi, scale, 40f, 78f)).validated()
+        }
         val kick1Label = when (targetFlavor) {
             KitFlavor.ACID_RAVE -> "Acid 909 Kick"
             KitFlavor.AMAPIANO_LOG -> "Amapiano Kick"
@@ -324,8 +327,15 @@ object KitGenerator {
         )
         pads.add(KitPad(5, "Pedal Hat", ShortArray(0), muteGroup = 1, drumPatch = hatPedal))
 
-        // Pad 6: Open Hat (OPN lane in [GRD], Choke Group 1)
-        val hatOpen = DrumSynth.randomPatch(DrumVoice.OPEN_HAT, targetFlavor, random)
+        // Pad 6: Open Hat (OPN lane in [GRD], Choke Group 1) - matched to Closed Hat bronze register
+        val hatOpen = DrumSynth.randomPatch(DrumVoice.OPEN_HAT, targetFlavor, random).let {
+            it.copy(
+                pitchHz = (hatClosed.pitchHz * random.nextDouble(0.96, 1.04)).toFloat()
+                    .coerceIn(DrumVoice.OPEN_HAT.pitchRange),
+                analogDrift = hatClosed.analogDrift,
+                vintageMode = hatClosed.vintageMode
+            ).validated()
+        }
         val openHatLabel = when (targetFlavor) {
             KitFlavor.HOUSE_909, KitFlavor.ACID_RAVE -> "909 Open Hat"
             KitFlavor.TECHNO_CLUB -> "909 Offbeat Hat"
@@ -368,10 +378,15 @@ object KitGenerator {
         }
         pads.add(KitPad(8, clapLabel, ShortArray(0), muteGroup = 0, drumPatch = clap))
 
-        // Pad 9: Low Floor Tom / Conga
+        // Pad 9: Low Floor Tom / Conga (scale-locked to tonic octave)
+        val lowTomMidi = scale.octaveNote(subKickMidi, 1)
+        val lowTomHz = percussionScaleHz(lowTomMidi, subKickMidi, scale, 62f, 112f)
         val useCongaOn9 = targetFlavor in setOf(KitFlavor.AMAPIANO_LOG, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON)
         val pad9Patch = if (useCongaOn9) {
-            DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(percMode = PercMode.CONGA)
+            DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
+                pitchHz = lowTomHz,
+                percMode = PercMode.CONGA
+            ).validated()
         } else {
             DrumSynth.randomPatch(DrumVoice.TOM, targetFlavor, random).let {
                 val decay = if (targetFlavor in setOf(
@@ -383,7 +398,7 @@ object KitGenerator {
                 } else {
                     random.nextDouble(220.0, 360.0).toFloat()
                 }
-                it.copy(pitchHz = random.nextDouble(65.0, 95.0).toFloat(), decayMs = decay)
+                it.copy(pitchHz = lowTomHz, decayMs = decay).validated()
             }
         }
         val pad9Label = when (targetFlavor) {
@@ -407,9 +422,13 @@ object KitGenerator {
             KitFlavor.SYNTHWAVE_80S, KitFlavor.JERSEY_CLUB, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE -> false
             else -> random.nextBoolean()
         }
+        val hiTomMidi = scale.fifthNote(lowTomMidi)
         val pad10 = if (!useShaker) {
             DrumSynth.randomPatch(DrumVoice.TOM, targetFlavor, random).let {
-                it.copy(pitchHz = random.nextDouble(135.0, 195.0).toFloat(), decayMs = random.nextDouble(140.0, 220.0).toFloat())
+                it.copy(
+                    pitchHz = percussionScaleHz(hiTomMidi, subKickMidi, scale, 120f, 215f),
+                    decayMs = random.nextDouble(140.0, 220.0).toFloat()
+                ).validated()
             }
         } else {
             DrumSynth.randomPatch(DrumVoice.SHAKER, targetFlavor, random)
@@ -475,6 +494,8 @@ object KitGenerator {
                 noiseDecayMs = random.nextDouble(42.0, 92.0).toFloat(),
                 snareSnappy = random.nextDouble(0.60, 0.94).toFloat(),
                 drive = (it.drive * 0.72f).coerceIn(0f, 1f),
+                driveCharacter = snare1.driveCharacter,
+                vintageMode = snare1.vintageMode,
                 articulation = ghostSnareArticulation
             ).validated()
         }
@@ -499,8 +520,9 @@ object KitGenerator {
             KitFlavor.RANDOM -> "Ghost Snare"
         }
 
+        val woodblockMidi = scale.octaveNote(subKickMidi, 3)
         val woodblockPatch = DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
-            pitchHz = random.nextDouble(440.0, 780.0).toFloat(),
+            pitchHz = percussionScaleHz(woodblockMidi, subKickMidi, scale, 420f, 820f),
             decayMs = random.nextDouble(54.0, 120.0).toFloat(),
             sweep = random.nextDouble(0.16, 0.44).toFloat(),
             percMode = PercMode.WOODBLOCK
@@ -532,8 +554,9 @@ object KitGenerator {
             KitFlavor.SYNTHWAVE_80S, KitFlavor.BREAKCORE_IDM, KitFlavor.FOOTWORK_JUKE, KitFlavor.MIAMI_BASS,
             KitFlavor.JERSEY_CLUB, KitFlavor.DANCEHALL_90S
         )
+        val agogoMidi = scale.fifthNote(woodblockMidi)
         val agogoPatch = DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
-            pitchHz = random.nextDouble(if (isZapPercGenre) 620.0 else 540.0, if (isZapPercGenre) 940.0 else 860.0).toFloat(),
+            pitchHz = percussionScaleHz(agogoMidi, subKickMidi, scale, if (isZapPercGenre) 580f else 500f, if (isZapPercGenre) 960f else 880f),
             decayMs = random.nextDouble(if (isZapPercGenre) 105.0 else 125.0, if (isZapPercGenre) 200.0 else 235.0).toFloat(),
             sweep = random.nextDouble(if (isZapPercGenre) 0.45 else 0.20, if (isZapPercGenre) 0.80 else 0.48).toFloat(),
             drive = random.nextDouble(if (isZapPercGenre) 0.22 else 0.10, if (isZapPercGenre) 0.48 else 0.28).toFloat(),

@@ -27,7 +27,7 @@ enum class HybridKitGenre(
     UKG_2STEP_HYBRID("UKG 2-Step: 808 + VA + STB + PLK", "UKG Hybrid", "Organ-sub 808, 2-step ghost snares, UKG chord stab & pluck")
 }
 
-private enum class HybridSource { SUB, VA, MDL, CHP, ADD, AFR, ASI, PRC, STB, BRS, PLK, SFX, BNT, FM }
+private enum class HybridSource { SUB, VA, MDL, CHP, ADD, CRD, LAT, AFR, ASI, PRC, STB, BRS, PLK, SFX, BNT, FM }
 
 private data class HybridRoute(val engine: HybridSource, val sourceIndex: Int)
 
@@ -152,10 +152,12 @@ object HybridKitGenerator {
             HybridKitGenre.AFRO_WORLD_HYBRID -> HybridSource.AFR
             HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.PRC
             HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> HybridSource.STB
+            HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.CRD
+            HybridKitGenre.DANCEHALL_90S_HYBRID -> HybridSource.LAT
             HybridKitGenre.GLITCH_CIRCUIT_HYB, HybridKitGenre.INDUSTRIAL_HYBRID -> HybridSource.BNT
             HybridKitGenre.TRAP_DRILL_HYBRID -> HybridSource.PLK
             HybridKitGenre.HYPER_GLITCH_HYBRID -> HybridSource.CHP
-            HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.FM
+            HybridKitGenre.DNB_JUNGLE_HYBRID -> HybridSource.FM
             else -> HybridSource.MDL
         }
         val pad14Engine = when (target) {
@@ -187,6 +189,8 @@ object HybridKitGenerator {
         // Source pad numbers describe musical roles, not destination pad numbers.
         fun accentRoute(destination: Int, engine: HybridSource): HybridRoute = route(engine, when (engine) {
             HybridSource.STB -> if (destination == 14) 10 else 4 // chord rows, not organ-sub pad 0
+            HybridSource.CRD -> 12 // soulful chord chop / stab
+            HybridSource.LAT -> 8 // timbale rim / cascara hit
             HybridSource.BRS -> 10 // upper horn chord, not sub blast
             HybridSource.PLK -> 5 // melodic single pluck, not bass pluck
             HybridSource.SFX -> 0
@@ -251,13 +255,18 @@ object HybridKitGenerator {
         if (HybridSource.AFR in sources) {
             val g = when (target) {
                 HybridKitGenre.AMAPIANO_AFRO_HYBRID -> AfricanPercGenre.AMAPIANO_LOG
+                HybridKitGenre.AFRO_WORLD_HYBRID -> AfricanPercGenre.AFROBEAT_LAGOS
                 HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> AfricanPercGenre.NYABINGHI_ROOTS
                 else -> AfricanPercGenre.WEST_AFRICAN_MANDE
             }
             banks[HybridSource.AFR] = AfricanPercSynth.generateRandomAfricanPercKit(g, kitRoot, scale, random, noAudio, checked)
         }
         if (HybridSource.ASI in sources) {
-            banks[HybridSource.ASI] = AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, kitRoot, scale, random, noAudio, checked)
+            val g = when (target) {
+                HybridKitGenre.EAST_ASIAN_CINEMA -> AsianPercGenre.TAIKO_MATSURI
+                else -> AsianPercGenre.JAVANESE_GAMELAN
+            }
+            banks[HybridSource.ASI] = AsianPercSynth.generateRandomAsianPercKit(g, kitRoot, scale, random, noAudio, checked)
         }
         if (HybridSource.PRC in sources) {
             val g = if (target == HybridKitGenre.EAST_ASIAN_CINEMA) MembraneDrumGenre.TAIKO_CINEMA else MembraneDrumGenre.INDUSTRIAL_MEM
@@ -275,7 +284,10 @@ object HybridKitGenerator {
         }
         if (HybridSource.BRS in sources) {
             val g = when (target) {
-                HybridKitGenre.TRAP_DRILL_HYBRID, HybridKitGenre.PHONK_MEMPHIS_HYBRID -> BrassHornGenre.TRAP_TUBA
+                HybridKitGenre.TRAP_DRILL_HYBRID -> BrassHornGenre.DRILL_DARK_BRASS
+                HybridKitGenre.PHONK_MEMPHIS_HYBRID -> BrassHornGenre.TRAP_TUBA
+                HybridKitGenre.BOOMBAP_90S_HYBRID -> BrassHornGenre.BOOMBAP_MEMPHIS_HORN
+                HybridKitGenre.AFRO_WORLD_HYBRID -> BrassHornGenre.AFROBEAT_HORNS
                 HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID, HybridKitGenre.DANCEHALL_90S_HYBRID -> BrassHornGenre.REGGAE_STEPPERS_HORN
                 else -> BrassHornGenre.FUNK_SECTION
             }
@@ -294,13 +306,35 @@ object HybridKitGenerator {
         if (HybridSource.SFX in sources) {
             val g = when (target) {
                 HybridKitGenre.DANCEHALL_90S_HYBRID -> DubSirenGenre.DANCEHALL_LASER
-                HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> DubSirenGenre.JUNGLE_RUDEBOY
+                HybridKitGenre.DNB_JUNGLE_HYBRID -> DubSirenGenre.JUNGLE_RUDEBOY
+                HybridKitGenre.RAVE_CLUB_90S -> DubSirenGenre.STEPPERS_ALARM
+                HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> DubSirenGenre.SOUNDSYSTEM_DROP
                 else -> DubSirenGenre.ROOTS_DUB_SIREN
             }
             banks[HybridSource.SFX] = DubSirenSynth.generateRandomSfxKit(g, kitRoot, scale, random, noAudio, checked)
         }
         if (HybridSource.BNT in sources) {
-            banks[HybridSource.BNT] = CircuitBentSynth.generateRandomBentKit(CircuitBentGenre.DATA_CORRUPTION, kitRoot, scale, random, noAudio, checked)
+            val g = when (target) {
+                HybridKitGenre.HYPER_GLITCH_HYBRID -> CircuitBentGenre.ATARI_PUNK_ZAP
+                HybridKitGenre.INDUSTRIAL_HYBRID -> CircuitBentGenre.CLOCK_STARVED_TOY
+                else -> CircuitBentGenre.DATA_CORRUPTION
+            }
+            banks[HybridSource.BNT] = CircuitBentSynth.generateRandomBentKit(g, kitRoot, scale, random, noAudio, checked)
+        }
+        if (HybridSource.CRD in sources) {
+            val g = when (target) {
+                HybridKitGenre.BOOMBAP_90S_HYBRID -> ChordStabGenre.BOOM_BAP_SOUL
+                HybridKitGenre.DANCEHALL_90S_HYBRID -> ChordStabGenre.DANCEHALL_90S
+                else -> ChordStabGenre.DUB_TECHNO
+            }
+            banks[HybridSource.CRD] = ChordStabSynth.generateRandomChordKit(g, kitRoot, scale, random, noAudio, checked)
+        }
+        if (HybridSource.LAT in sources) {
+            val g = when (target) {
+                HybridKitGenre.DANCEHALL_90S_HYBRID -> HandPercGenre.REGGAETON_PERREO
+                else -> HandPercGenre.SALSA_CUBANA
+            }
+            banks[HybridSource.LAT] = HandPercSynth.generateRandomPercKit(g, kitRoot, scale, random, noAudio, checked)
         }
 
         val pads = routes.mapIndexed { destination, assignment ->
@@ -311,7 +345,7 @@ object HybridKitGenerator {
             val group = when {
                 destination <= 1 -> ChokeGroups.BASS
                 destination in 4..6 -> ChokeGroups.HATS
-                assignment.engine == HybridSource.STB || prepared.brassPatch?.isChordStab == true -> ChokeGroups.CHORDS
+                assignment.engine == HybridSource.STB || assignment.engine == HybridSource.CRD || prepared.brassPatch?.isChordStab == true -> ChokeGroups.CHORDS
                 else -> 0 // Source-bank drum groups must not choke HYB hats or bass.
             }
             val tag = if (assignment.engine == HybridSource.SUB) "808" else assignment.engine.name
@@ -351,15 +385,19 @@ object HybridKitGenerator {
         fun name(old: Int, note: Int): String = pad.name.replace(Sub808Synth.noteName(old), Sub808Synth.noteName(note))
         pad.clubStabPatch?.let { patch ->
             val note = inScale(patch.rootMidi, 45..72)
-            return pad.copy(name = name(patch.rootMidi, note), clubStabPatch = patch.copy(rootMidi = note, vintageMode = VintageMode.CLEAN_16BIT).validated())
+            return pad.copy(name = name(patch.rootMidi, note), clubStabPatch = patch.copy(rootMidi = note).validated())
+        }
+        pad.chordPatch?.let { patch ->
+            val note = inScale(patch.rootMidi, 45..72)
+            return pad.copy(name = name(patch.rootMidi, note), chordPatch = patch.copy(rootMidi = note).validated())
         }
         pad.brassPatch?.let { patch ->
             val note = inScale(patch.rootMidi, 44..80)
-            return pad.copy(name = name(patch.rootMidi, note), brassPatch = patch.copy(rootMidi = note, vintageMode = VintageMode.CLEAN_16BIT).validated())
+            return pad.copy(name = name(patch.rootMidi, note), brassPatch = patch.copy(rootMidi = note).validated())
         }
         pad.pluckPatch?.let { patch ->
             val note = inScale(patch.rootMidi, 48..78)
-            return pad.copy(name = name(patch.rootMidi, note), pluckPatch = patch.copy(rootMidi = note, vintageMode = VintageMode.CLEAN_16BIT).validated())
+            return pad.copy(name = name(patch.rootMidi, note), pluckPatch = patch.copy(rootMidi = note).validated())
         }
         return pad
     }
@@ -372,6 +410,8 @@ object HybridKitGenerator {
         HybridSource.MDL -> ModalDrumSynth.render(requireNotNull(pad.modalPatch), checkCancelled = checked)
         HybridSource.CHP -> ChipDrumSynth.render(requireNotNull(pad.chipPatch), checkCancelled = checked)
         HybridSource.ADD -> AdditiveDrumSynth.render(requireNotNull(pad.additivePatch), checkCancelled = checked)
+        HybridSource.CRD -> ChordStabSynth.render(requireNotNull(pad.chordPatch), checkCancelled = checked)
+        HybridSource.LAT -> HandPercSynth.render(requireNotNull(pad.percPatch), checkCancelled = checked)
         HybridSource.AFR -> AfricanPercSynth.renderPad(requireNotNull(pad.africanPercPatch), checkCancelled = checked)
         HybridSource.ASI -> AsianPercSynth.renderPad(requireNotNull(pad.asianPercPatch), checkCancelled = checked)
         HybridSource.PRC -> MembraneDrumSynth.renderPad(requireNotNull(pad.membranePatch), checkCancelled = checked)

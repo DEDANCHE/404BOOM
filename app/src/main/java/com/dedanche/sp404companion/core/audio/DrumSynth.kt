@@ -119,9 +119,11 @@ object DrumSynth {
         val clapRng = FastAudioRng(patch.seed.toLong() xor 0x13198A2E03707344L)
         val noiseRng = FastAudioRng(patch.seed.toLong() xor 0x3C6EF372FE94F82BL)
         val drift = patch.analogDrift.bounded(0f, 0f, 1f).toDouble()
-        val driftPitch = if (drift > 0) 1.0 + driftRng.nextDouble(-0.015, 0.015) * drift else 1.0
-        val driftCutoff = if (drift > 0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
-        val driftDecay = if (drift > 0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
+        val driftPitch = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.015, 0.015) * drift else 1.0
+        val driftCutoff = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
+        val driftDecay = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
+        val thermalFreqHz = 3.1 + driftRng.nextUnitDouble() * 2.4
+        val thermalPhaseOffset = driftRng.nextUnitDouble() * TWO_PI
 
         val basePitch = patch.pitchHz.bounded(
             DrumPatch.default(patch.voice).pitchHz,
@@ -136,6 +138,7 @@ object DrumSynth {
 
         val dynamic = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.28 + 0.72 * dynamic.pow(1.3)
+        val velSweep = sweep * (0.88 + 0.12 * dynamic)
         val cutoff = (patch.toneHz * driftCutoff.toFloat()).bounded(8000f, 800f, 18000f) *
             (1.0 - patch.velocityTone.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 0.85)
         val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
@@ -154,16 +157,20 @@ object DrumSynth {
         val isHat = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT
         val isCymbal = patch.voice == DrumVoice.CYMBAL
         val isCowbell = patch.voice == DrumVoice.COWBELL
-        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) || isHat || isCymbal || isCowbell) 4 else 2
+        val isRim = patch.voice == DrumVoice.RIMSHOT
+        val isClap = patch.voice == DrumVoice.CLAP
+        val isSnare = patch.voice == DrumVoice.SNARE
+        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) || isHat || isCymbal || isCowbell || isRim) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decay)
         val dt = 1.0 / renderRate
+        val controlDt = dt * oversample
         val hpCutoff = when {
             isHat -> (patch.toneHz * 0.65f).bounded(7500f, 5500f, 12000f).toDouble()
             isCymbal -> (patch.toneHz * 0.45f).bounded(6000f, 4000f, 10000f).toDouble()
             else -> 1800.0
         }
-        val highPassAlpha = 1.0 - exp(-2 * PI * hpCutoff / renderRate)
+        val highPassAlpha = 1.0 - exp(-TWO_PI * hpCutoff / renderRate)
 
         val postChain = PostChainProcessor(
             drive = drive,
@@ -178,45 +185,100 @@ object DrumSynth {
             applyVintageQuantize = true
         )
 
+        val resQ = patch.resonance.bounded(0.707f, 0.5f, 8.0f).toDouble()
         val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -36f, 48f).toDouble()
         val filterDecaySec = patch.filterDecayMs.bounded(45f, 4f, 600f) / 1000.0
-        val filterControlStep = exp(-(dt * oversample) / filterDecaySec)
+        val filterControlStep = exp(-controlDt / filterDecaySec)
         var filterEnv = 1.0
         var lastSvfCutoff = cutoff
 
-        // One consistent resonant filter topology throughout the control range.
-        val resonantSvf = ResonantSvf(cutoff, patch.resonance.bounded(0.707f, 0.5f, 8.0f).toDouble(), renderRate)
+        // Dual-stage 24 dB/oct OTA-saturated analog filter when resonance or envelope sweep is active
+        val use24DbFilter = resQ > 1.65 || abs(filterEnvSemi) > 6.0
+        val resonantSvf1 = ResonantSvf(cutoff, resQ, renderRate)
+        val resonantSvf2 = if (use24DbFilter) ResonantSvf((cutoff * 1.12).coerceAtMost(18000.0), 0.76, renderRate) else null
+
+        // Authentic Roland TR-808 nonlinear Bridged-T resonator bank (Kick, Dual-Shell Snare, Tom, Dual-Hoop Rimshot, Perc)
         val bridgeMix = patch.bridgeMix.bounded(0.25f, 0f, 1f).toDouble()
-        val bridgeQ = (if (patch.voice == DrumVoice.KICK) 4.5 + bridgeMix * 5.5 else 3.8 + bridgeMix * 4.2).coerceAtMost(8.0)
-        // The BP returns unit center gain; Q restores impulse excitation scale, not steady-state makeup gain.
-        val bridgeGainComp = bridgeQ * .45
-        val twinTResonator = if (bridgeMix > 0.0 && (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.SNARE)) {
-            ResonantSvf(pitch.toDouble(), bridgeQ, renderRate)
-        } else {
-            null
-        }
-        var lastTwinTCutoff = pitch.toDouble()
+        val usePrimaryBridge = bridgeMix > 0.0 && (
+            patch.voice == DrumVoice.KICK ||
+                isSnare ||
+                isRim ||
+                patch.voice == DrumVoice.TOM ||
+                (patch.voice == DrumVoice.PERC && patch.percMode != PercMode.AGOGO)
+            )
+        val bridge2Ratio = if (isRim) 3.62 else 1.74
+        val bridge2DecayMult = if (isRim) 0.85 else 1.6
+        val bridgedT1 = if (usePrimaryBridge) BridgedTResonator(renderRate) else null
+        val bridgedT2 = if (bridgeMix > 0.0 && (isSnare || isRim)) BridgedTResonator(renderRate) else null
+        val bridgeTrigSec = minOf(0.0014, 0.22 / pitch.toDouble().coerceAtLeast(50.0)).coerceAtLeast(0.00025)
+        val bridgeTrigScale = PI / (2.0 * bridgeTrigSec * renderRate)
+        val bridge2TrigSec = minOf(0.0011, 0.22 / (pitch.toDouble() * bridge2Ratio).coerceAtLeast(80.0)).coerceAtLeast(0.00018)
+        val bridge2TrigScale = PI / (2.0 * bridge2TrigSec * renderRate)
+        val bridgeDiodeDrive = (0.55 + 0.55 * bridgeMix + 0.30 * dynamic).coerceIn(0.45, 1.45)
+        bridgedT1?.set(pitch.toDouble(), decay * 6.0, bridgeDiodeDrive)
+        bridgedT2?.set((pitch.toDouble() * bridge2Ratio).coerceAtMost(3600.0), decay * bridge2DecayMult, bridgeDiodeDrive * 0.9)
+        var lastBridgeFreq = pitch.toDouble()
+
         val transientPunch = patch.transientPunch.bounded(0f, -1f, 1f)
         val sustainPunch = patch.sustainPunch.bounded(0f, -1f, 1f)
-
         val snappy = patch.snareSnappy.bounded(0.5f, 0f, 1f).toDouble()
-        val hatBpf = if (isHat) ResonantSvf((6800.0 + (pitch - 360.0) * 4.5).coerceIn(5200.0, 11500.0), 1.65, renderRate) else null
-        val hatHpf = if (isHat) ResonantSvf(5800.0, 0.707, renderRate) else null
-        val cymbalBpf = if (isCymbal) ResonantSvf((pitch * 1.15).coerceIn(2800.0, 14500.0), 1.45, renderRate) else null
-        val cymbalHpf = if (isCymbal) ResonantSvf((pitch * 0.75).coerceIn(2000.0, 11000.0), 0.707, renderRate) else null
-        // Snare wire resonance brightens as snareSnappy increases
-        val snareWireBpf = if (patch.voice == DrumVoice.SNARE && noiseMix > 0f) {
-            ResonantSvf((pitch * (11.5 + 4.5 * snappy)).coerceIn(1800.0, 4600.0), 1.35, renderRate)
-        } else {
-            null
-        }
-        val clapBpf = if (patch.voice == DrumVoice.CLAP && noiseMix > 0f) ResonantSvf((pitch * 3.4).coerceIn(850.0, 2200.0), 1.85, renderRate) else null
+
+        // Authentic TR-808 6-oscillator Schmitt-trigger metallic pulse bank (hats + cymbal)
+        val metalBank = if (isHat || isCymbal) VaSixOscMetalBank(metalRng, drift, renderRate) else null
+        val hatHpf = if (isHat) ResonantSvf(5800.0, 0.72, renderRate) else null
+        val hatBpf = if (isHat) ResonantSvf((6400.0 + (pitch - 360.0) * 4.5 + 850.0 * dynamic).coerceIn(5200.0, 12200.0), 1.65, renderRate) else null
+        val hatAirHpf = if (isHat) ResonantSvf(9200.0, 0.90, renderRate) else null
+
+        // TR-808 dual-VCA cymbal filters: bronze crash body + long sizzle sheen
+        val cymbalCrashBpf = if (isCymbal) ResonantSvf((pitch * 0.78).coerceIn(2200.0, 8800.0), 1.45, renderRate) else null
+        val cymbalSizzleHpf = if (isCymbal) ResonantSvf((pitch * 1.32).coerceIn(3600.0, 12000.0), 0.85, renderRate) else null
+
+        // Dual-band snare wire bed + acoustic bottom-head coupling lag
+        val snareWireBpf = if (isSnare && noiseMix > 0f) {
+            ResonantSvf((pitch * (11.0 + 5.0 * snappy)).coerceIn(1800.0, 4800.0), 1.38, renderRate)
+        } else null
+        val snareWireAirHpf = if (isSnare && noiseMix > 0f) ResonantSvf(5400.0, 0.95, renderRate) else null
+
+        // TR-909 beater-attack bandpass on KICK / TOM noise keeps sub-bass 100% mud-free
+        val beaterNoiseBpf = if ((patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) && noiseMix > 0f) {
+            ResonantSvf(if (patch.voice == DrumVoice.KICK) 1900.0 else 1600.0, 1.15, renderRate)
+        } else null
+
+        // Dual-formant cupped-palm + finger-slap handclap cavity resonators (per-burst ensemble shading)
+        val clapBpf1BaseHz = (pitch * 3.2).coerceIn(900.0, 1650.0)
+        val clapBpf1 = if (isClap && noiseMix > 0f) ResonantSvf(clapBpf1BaseHz, 2.1, renderRate) else null
+        val clapBpf2 = if (isClap && noiseMix > 0f) ResonantSvf((pitch * 6.8).coerceIn(2100.0, 3800.0), 1.45, renderRate) else null
+        val clapBurstFormantMult = doubleArrayOf(0.94, 1.05, 0.98, 1.00)
+
         val noiseColorQ = patch.noiseColorQ.bounded(0f, 0f, 6f).toDouble()
         val noiseColorMix = noiseColorQ / (1.0 + noiseColorQ)
-        val noiseColorBpf = if (noiseColorQ > 0.0 && (noiseMix > 0f || patch.voice == DrumVoice.SHAKER))
-            ResonantSvf((cutoff * .72).coerceIn(400.0, 14000.0), noiseColorQ.coerceAtLeast(.5), renderRate) else null
-        val cowbellHpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 0.82).coerceIn(360.0, 560.0), 0.75, renderRate) else null
-        val cowbellBpf = if (patch.voice == DrumVoice.COWBELL) ResonantSvf((pitch * 1.48).coerceIn(650.0, 1850.0), 1.65, renderRate) else null
+        val noiseColorBpf = if (noiseColorQ > 0.0 && (noiseMix > 0f || patch.voice == DrumVoice.SHAKER)) {
+            ResonantSvf((cutoff * 0.72).coerceIn(400.0, 14000.0), noiseColorQ.coerceAtLeast(0.5), renderRate)
+        } else null
+
+        // TR-808 dual-formant nasal cowbell filters + asymmetric Schmitt pulse phases
+        val cowbellHpf = if (isCowbell) ResonantSvf((pitch * 0.82).coerceIn(360.0, 560.0), 0.75, renderRate) else null
+        val cowbellBpf = if (isCowbell) ResonantSvf((pitch * 1.48).coerceIn(650.0, 1850.0), 1.75, renderRate) else null
+        val cowbellUpperBpf = if (isCowbell) ResonantSvf((pitch * 2.65).coerceIn(1200.0, 4400.0), 1.55, renderRate) else null
+        var cowbellPulsePhase0 = 0.0
+        var cowbellPulsePhase1 = 0.0
+
+        // Rimshot wooden/metallic hoop resonator & shaker/conga formants
+        val rimBpf = if (isRim) ResonantSvf((pitch * 3.8).coerceIn(1200.0, 2800.0), 1.65, renderRate) else null
+        val shakerBodyBpf = if (patch.voice == DrumVoice.SHAKER) ResonantSvf((pitch * 0.52).coerceIn(2400.0, 7200.0), 2.1, renderRate) else null
+        val congaSlapBpf = if (patch.voice == DrumVoice.PERC && patch.percMode == PercMode.CONGA) {
+            ResonantSvf(1450.0, 1.4, renderRate)
+        } else null
+
+        // 2-tap zero-feedback studio early-reflection halo for clap, open hat, and cymbal
+        val useErHalo = isClap || patch.voice == DrumVoice.OPEN_HAT || isCymbal
+        val erTap1 = ((if (isClap) 0.0041 else 0.0029) * renderRate).roundToInt().coerceAtLeast(16)
+        val erTap2 = ((if (isClap) 0.0076 else 0.0053) * renderRate).roundToInt().coerceAtLeast(erTap1 + 8)
+        val erBuf = if (useErHalo) DoubleArray(erTap2 + 8) else null
+        var erIdx = 0
+        var erLp = 0.0
+        val erLpAlpha = 1.0 - exp(-TWO_PI * (if (isClap) 5800.0 else 9200.0) / renderRate)
+        val erWet = if (isClap) 0.18 else 0.15
 
         // Precomputed incremental decay multipliers (eliminates per-sample exp() calls)
         val mainDecayStep = exp(-dt / decay)
@@ -227,22 +289,25 @@ object DrumSynth {
 
         val pitchDecayStep = exp(-dt / actualPitchDecay)
         val kickFastPitchStep = exp(-dt / 0.0035)
+        val snareWireRiseStep = exp(-dt / 0.0014)
 
         val noiseDecayStep = exp(-dt / noiseDecay)
-        val snareWireNoiseStep = exp(-dt * 1.12 / noiseDecay)
+        // Velocity-coupled snare wire decay: soft ghost hits decay tighter, hard hits bloom open
+        val snareWireNoiseStep = exp(-dt * (1.28 - 0.24 * dynamic) / noiseDecay)
         val openHatNoiseFastStep = exp(-dt / 0.018)
         val closedHatNoiseFastStep = exp(-dt / 0.005)
         val kickTomNoiseStep = exp(-dt / minOf(decay * 0.22, 0.022))
         val metalNoiseStep = exp(-dt / minOf(decay * 0.35, 0.032))
 
-        val kickBodyHarmStep = exp(-dt / (decay * 0.4))
-        val tomHarmStep = exp(-dt / (decay * 0.38))
+        val kickBodyHarmStep = exp(-dt / (decay * 0.38))
+        val tomHarm1Step = exp(-dt / (decay * 0.38))
+        val tomHarm2Step = exp(-dt / (decay * 0.18))
         val snareHarm1Step = exp(-dt / (decay * 0.48))
-        val snareHarm2Step = exp(-dt / (decay * 0.22))
+        val snareHarm2Step = exp(-dt / (decay * 0.20))
         val clapToneStep = exp(-dt / 0.018)
-        val rimHarm1Step = exp(-dt / (decay * 0.55))
-        val rimHarm2Step = exp(-dt / (decay * 0.25))
-        val percWoodStep = exp(-dt / (decay * 0.35))
+        val rimHarm1Step = exp(-dt / (decay * 0.52))
+        val rimHarm2Step = exp(-dt / (decay * 0.24))
+        val percWoodStep = exp(-dt / (decay * 0.32))
         val percConga1Step = exp(-dt / (decay * 0.24))
         val percConga2Step = exp(-dt / (decay * 0.12))
         val percAgogo1Step = exp(-dt / (decay * 0.55))
@@ -257,6 +322,7 @@ object DrumSynth {
 
         var pitchDecayEnv = 1.0
         var kickFastPitchEnv = 1.0
+        var snareWireRiseEnv = 1.0
 
         var noiseDecayEnv = 1.0
         var snareWireNoiseEnv = 1.0
@@ -266,7 +332,8 @@ object DrumSynth {
         var metalNoiseEnv = 1.0
 
         var kickBodyHarmEnv = 1.0
-        var tomHarmEnv = 1.0
+        var tomHarm1Env = 1.0
+        var tomHarm2Env = 1.0
         var snareHarm1Env = 1.0
         var snareHarm2Env = 1.0
         var clapToneEnv = 1.0
@@ -281,16 +348,17 @@ object DrumSynth {
 
         var lowNoise = 0.0
         var phase = 0.0
-        var tomPhase = 0.0
-        var snarePhase = 0.0
+        var tomPhase1 = 0.0
+        var tomPhase2 = 0.0
+        var snarePhase1 = 0.0
         var snarePhase2 = 0.0
         var rimPhase1 = 0.0
         var rimPhase2 = 0.0
-        var percPhase = 0.0
+        var percPhase1 = 0.0
         var percPhase2 = 0.0
         var clickPhase = 0.0
         var shakerLowNoise = 0.0
-        var shakerAlpha = 1.0 - exp(-2 * PI * pitch.coerceIn(1000f, 18000f).toDouble() / renderRate)
+        var shakerAlpha = 1.0 - exp(-TWO_PI * (pitch.coerceIn(1000f, 18000f) * 0.85) / renderRate)
         val hat = isHat || isCymbal || patch.voice == DrumVoice.SHAKER
 
         val bellRatios = doubleArrayOf(1.0, patch.bellRatio.bounded(1.48f, 1f, 3f).toDouble())
@@ -308,47 +376,46 @@ object DrumSynth {
         }
         val bellHarmEnv = DoubleArray(5) { 1.0 }
 
-        // 808-style six-oscillator pulse cluster, normalized to the 360 Hz patch reference.
-        val ratios = doubleArrayOf(245.0 / 360.0, 306.0 / 360.0, 384.0 / 360.0, 522.0 / 360.0, 638.0 / 360.0, 822.0 / 360.0)
-        val hatPhases = DoubleArray(ratios.size)
-        val cymbalRatios = doubleArrayOf(1.0, 1.342, 1.488, 1.821, 2.115, 2.455)
-        val cymbalPhases = DoubleArray(cymbalRatios.size)
-        val hatDetune = DoubleArray(ratios.size) { if (drift > 0) 1.0 + metalRng.nextDouble(-0.012, 0.012) * drift else 1.0 }
-        val cymbalDetune = DoubleArray(cymbalRatios.size) { if (drift > 0) 1.0 + metalRng.nextDouble(-0.012, 0.012) * drift else 1.0 }
-
-        // Humanized multi-clap: random palm strength + subtle timing jitter prevents metallic comb-filtering
+        // Humanized multi-clap: TR-808/909 3 pre-flams + main impact + RC reverberant bloom tail
         val spreadSec = patch.clapSpreadMs.bounded(12f, 4f, 28f) / 1000.0
-        val clapStepSec = spreadSec * 0.75
-        val clapBurstGain = DoubleArray(4) { if (patch.voice == DrumVoice.CLAP) 0.88 + clapRng.nextUnitDouble() * 0.24 else 1.0 }
+        val clapStepSec = spreadSec * 0.74
+        val clapBurstGain = DoubleArray(4) { if (isClap) 0.86 + clapRng.nextUnitDouble() * 0.26 else 1.0 }
         val clapBurstStart = DoubleArray(4) { b ->
-            if (patch.voice == DrumVoice.CLAP && b > 0) {
-                (b * clapStepSec + clapRng.nextDouble(-0.0016, 0.0016)).coerceAtLeast(0.0)
+            if (isClap && b > 0) {
+                (b * clapStepSec + clapRng.nextDouble(-0.0015, 0.0015)).coerceAtLeast(0.0)
             } else {
                 b * clapStepSec
             }
         }
         val clapBurstEnv = DoubleArray(4)
         val clapBurstStarted = BooleanArray(4)
-        val clapBurstStep = exp(-dt / 0.0045)
+        val clapBurstStep = exp(-dt / 0.0042)
         val clapTailStart = clapBurstStart[3]
         var clapTailEnv = 1.0
         var clapTailRiseEnv = 1.0
-        val clapTailRiseStep = exp(-dt / 0.004)
+        val clapTailRiseStep = exp(-dt / 0.0038)
         val customNoiseDecay = patch.noiseDecayMs > 0f
         val clapTailStep = if (customNoiseDecay) noiseDecayStep else mainDecayStep
 
-        val shakerPeakT = maxOf((if (customNoiseDecay) noiseDecay else decay) * .32, .008)
-        val bellTau = if (patch.articulation == VoiceArticulation.RIDE) (decay * .55).coerceIn(.10, .28) else 0.0
-        val lastEvent = maxOf(if (patch.voice == DrumVoice.CLAP) clapTailStart + .004 else 0.0,
-            if (patch.voice == DrumVoice.SHAKER) shakerPeakT else 0.0, attackSeconds,
+        val shakerPeakT = maxOf((if (customNoiseDecay) noiseDecay else decay) * 0.32, 0.008)
+        val bellTau = if (patch.articulation == VoiceArticulation.RIDE) (decay * 0.55).coerceIn(0.10, 0.28) else 0.0
+        val lastEvent = maxOf(
+            if (isClap) clapTailStart + 0.004 else 0.0,
+            if (useErHalo) 0.008 else 0.0,
+            if (patch.voice == DrumVoice.SHAKER) shakerPeakT else 0.0,
+            attackSeconds,
             when (patch.articulation) {
-                VoiceArticulation.FORWARD -> decay * .16
-                VoiceArticulation.BACKWARD -> decay * .48
+                VoiceArticulation.FORWARD -> decay * 0.16
+                VoiceArticulation.BACKWARD -> decay * 0.48
                 else -> 0.0
-            })
-        val tail = PercussionRenderTail(SAMPLE_RATE,
+            }
+        )
+        val tail = PercussionRenderTail(
+            SAMPLE_RATE,
             maxOf(decay, if (noiseMix > 0f || patch.voice == DrumVoice.SHAKER) noiseDecay else 0.0, bellTau),
-            lastEvent, maximumSeconds = 8.0)
+            lastEvent,
+            maximumSeconds = 8.0
+        )
         val length = tail.maxFrames
         val pcm = ShortArray(length)
         var frames = length
@@ -360,26 +427,28 @@ object DrumSynth {
 
         var oscPitch = pitch.toDouble()
         for (i in 0 until length * oversample) {
-            if (i % 1024 == 0) checked()
+            if ((i and 1023) == 0) checked()
             val t = i * dt
             val envelope = when (patch.voice) {
                 DrumVoice.OPEN_HAT -> openHatFastEnv * 0.32 + mainDecayEnv * 0.68
                 DrumVoice.CLOSED_HAT -> mainDecayEnv * (0.78 + 0.22 * closedHatFastEnv)
-                DrumVoice.CYMBAL -> cymbalFastEnv * 0.38 + mainDecayEnv * 0.62
+                DrumVoice.CYMBAL -> cymbalFastEnv * 0.34 + mainDecayEnv * 0.66
                 DrumVoice.COWBELL -> cowbellFastEnv * 0.42 + mainDecayEnv * 0.58
                 else -> mainDecayEnv
             }
 
-            if ((i and 7) == 0) {
-                oscPitch = if (sweep <= 0f) {
-                    pitch.toDouble()
+            // 48 kHz control-rate updates for zipper-free pitch sweeps, filter envelopes, and Bridged-T tracking
+            if (i % oversample == 0) {
+                val thermalMult = if (drift > 0.0 && !(patch.voice == DrumVoice.KICK && pitch < 90f)) {
+                    1.0 + 0.0022 * drift * SynthAudioCommon.fastSinRad(TWO_PI * thermalFreqHz * t + thermalPhaseOffset)
+                } else 1.0
+                oscPitch = if (velSweep <= 0.0) {
+                    (pitch * thermalMult).coerceIn(24.0, 16000.0)
                 } else if (patch.voice == DrumVoice.KICK) {
-                    // Musical exponential semitone sweep for analog kick drop
-                    val semiDrop = sweep * (26.0 * pitchDecayEnv + 14.0 * kickFastPitchEnv)
-                    (pitch * VaPitchRatio.at(semiDrop)).coerceAtMost(1800.0)
+                    val semiDrop = velSweep * (26.0 * pitchDecayEnv + 14.0 * kickFastPitchEnv)
+                    (pitch * VaPitchRatio.at(semiDrop) * thermalMult).coerceAtMost(1800.0)
                 } else {
-                    // Exponential semitone sweep for acoustic membrane/percussion drop
-                    val semiDrop = sweep * when (patch.voice) {
+                    val semiDrop = velSweep * when (patch.voice) {
                         DrumVoice.TOM -> 18.0 * pitchDecayEnv
                         DrumVoice.SNARE -> 12.0 * pitchDecayEnv
                         DrumVoice.CLAP -> 10.0 * pitchDecayEnv
@@ -389,35 +458,35 @@ object DrumSynth {
                         DrumVoice.SHAKER -> 10.0 * pitchDecayEnv
                         DrumVoice.PERC -> when (patch.percMode) {
                             PercMode.WOODBLOCK -> 7.0 * pitchDecayEnv
-                            PercMode.CONGA -> 14.0 * pitchDecayEnv
-                            PercMode.AGOGO -> 6.0 * pitchDecayEnv
+                            PercMode.CONGA -> 15.0 * pitchDecayEnv
+                            PercMode.AGOGO -> if (sweep > 0.4f) 22.0 * pitchDecayEnv else 6.0 * pitchDecayEnv
                         }
                         else -> 0.0
                     }
-                    (pitch * VaPitchRatio.at(semiDrop)).coerceAtMost(16000.0)
+                    (pitch * VaPitchRatio.at(semiDrop) * thermalMult).coerceAtMost(16000.0)
                 }
-            }
-            if (i % oversample == 0) {
+
                 if (filterEnvSemi != 0.0) {
                     val fMult = VaPitchRatio.at(filterEnvSemi * filterEnv)
                     filterEnv *= filterControlStep
                     val targetCut = (cutoff * fMult).coerceIn(120.0, 18000.0)
                     if (abs(targetCut - lastSvfCutoff) > 4.0) {
-                        resonantSvf.setCutoff(targetCut)
+                        resonantSvf1.setCutoff(targetCut)
+                        resonantSvf2?.setCutoff((targetCut * 1.12).coerceAtMost(18000.0))
                         lastSvfCutoff = targetCut
                     }
                 }
-                if (twinTResonator != null) {
-                    val targetBridgeCutoff = oscPitch.coerceIn(28.0, 1200.0)
-                    if (abs(targetBridgeCutoff - lastTwinTCutoff) > .5) {
-                        twinTResonator.setCutoff(targetBridgeCutoff)
-                        lastTwinTCutoff = targetBridgeCutoff
+                if (bridgedT1 != null) {
+                    val targetBridgeHz = oscPitch.coerceIn(28.0, 1400.0)
+                    if (abs(targetBridgeHz - lastBridgeFreq) > 0.4) {
+                        bridgedT1.set(targetBridgeHz, decay * 6.0, bridgeDiodeDrive)
+                        bridgedT2?.set((targetBridgeHz * bridge2Ratio).coerceAtMost(3600.0), decay * bridge2DecayMult, bridgeDiodeDrive * 0.9)
+                        lastBridgeFreq = targetBridgeHz
                     }
                 }
-
             }
             if (patch.voice == DrumVoice.SHAKER && (i and (shakerControlStride - 1)) == 0 && abs(oscPitch - lastShakerPitch) > 4.0) {
-                shakerAlpha = 1.0 - exp(-2 * PI * oscPitch.coerceIn(1000.0, 18000.0) / renderRate)
+                shakerAlpha = 1.0 - exp(-TWO_PI * (oscPitch.coerceIn(1000.0, 18000.0) * 0.85) / renderRate)
                 lastShakerPitch = oscPitch
             }
             val dPhase = TWO_PI * oscPitch / renderRate
@@ -433,13 +502,13 @@ object DrumSynth {
                             Sub808Click.NONE -> 0.0
                             Sub808Click.ANALOG_TICK -> if (t < 0.002) {
                                 val win = 0.5 * (1.0 + cos(PI * t / 0.002))
-                                win * sin(TWO_PI * 3400.0 * t) * clickLevel * 0.8
+                                win * sin(TWO_PI * 3400.0 * t) * clickLevel * 0.80
                             } else 0.0
                             Sub808Click.TOP_KICK -> if (t < 0.004) {
                                 val fPop = 120.0 + 750.0 * kickFastPitchEnv
                                 clickPhase = (clickPhase + TWO_PI * fPop / renderRate).let { if (it >= TWO_PI) it % TWO_PI else it }
                                 val win = 0.5 * (1.0 + cos(PI * t / 0.004))
-                                sin(clickPhase) * win * clickLevel * 0.9
+                                sin(clickPhase) * win * clickLevel * 0.90
                             } else 0.0
                             Sub808Click.WOOD_THUD -> if (t < 0.004) {
                                 val win = 0.5 * (1.0 + cos(PI * t / 0.004))
@@ -447,34 +516,52 @@ object DrumSynth {
                             } else 0.0
                         }
                     } else 0.0
-                    val bodyHarm = 0.08 * SynthAudioCommon.fastSinRad(2.0 * phase) * kickBodyHarmEnv
-                    val sweptBody = (SynthAudioCommon.fastSinRad(phase) + bodyHarm) * 0.95
-                    val bodyOut = if (twinTResonator != null) {
-                        val noiseExciter = if (t < 0.006) (1.0 - t / 0.006) * highNoise * 0.03 else 0.0
-                        val trigger = (if (t < 0.002) sin(PI * t / 0.002) * 1.4 else 0.0) + noiseExciter
-                        val bridgeBody = twinTResonator.processBandPass(trigger) * bridgeGainComp
-                        sweptBody * (1.0 - bridgeMix * 0.35) + bridgeBody * (bridgeMix * 0.75)
+                    // TR-909 triangle-core diode sine shaper + TR-808 nonlinear Bridged-T resonator
+                    val vcoWarmth = (0.12 + 0.42 * kickBodyHarmEnv) * (1.0 - bridgeMix * 0.45)
+                    val bodyHarm = 0.06 * SynthAudioCommon.fastSinRad(2.0 * phase) * kickBodyHarmEnv
+                    val sweptBody = (vaDiodeSineShaper(phase, vcoWarmth) + bodyHarm) * 0.94
+                    val bodyOut = if (bridgedT1 != null) {
+                        val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                        val noiseTrig = if (t < 0.003) (1.0 - t / 0.003) * highNoise * 0.0035 else 0.0
+                        val bridgeBody = bridgedT1.process(trig + noiseTrig)
+                        sweptBody * (1.0 - bridgeMix * 0.48) + bridgeBody * (bridgeMix * 0.54)
                     } else sweptBody
                     bodyOut + kickClick
                 }
                 DrumVoice.TOM -> {
-                    tomPhase = (tomPhase + dPhase * 1.58).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    0.82 * SynthAudioCommon.fastSinRad(phase) + 0.24 * SynthAudioCommon.fastSinRad(tomPhase) * tomHarmEnv
+                    tomPhase1 = (tomPhase1 + dPhase * 1.593).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    tomPhase2 = (tomPhase2 + dPhase * 2.136).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    val headSlap = if (t < 0.0035) {
+                        val win = sin(PI * t / 0.0035)
+                        sin(TWO_PI * (pitch * 5.2).coerceIn(550.0, 1800.0) * t) * win * (0.14 + 0.14 * sweep) * dynamic
+                    } else 0.0
+                    val besselShell = 0.78 * vaDiodeSineShaper(phase, 0.24 * tomHarm1Env) +
+                        0.24 * SynthAudioCommon.fastSinRad(tomPhase1) * tomHarm1Env +
+                        0.11 * SynthAudioCommon.fastSinRad(tomPhase2) * tomHarm2Env
+                    val bodyOut = if (bridgedT1 != null) {
+                        val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                        val bridgeTom = bridgedT1.process(trig)
+                        besselShell * (1.0 - bridgeMix * 0.40) + bridgeTom * (bridgeMix * 0.46)
+                    } else besselShell
+                    bodyOut + headSlap
                 }
                 DrumVoice.SNARE -> {
-                    snarePhase = (snarePhase + dPhase * 1.52).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    snarePhase2 = (snarePhase2 + dPhase * 2.14).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    val stickSnap = if (t < 0.0025) {
-                        val win = 0.5 * (1.0 + cos(PI * t / 0.0025))
-                        sin(TWO_PI * 2400.0 * t) * win * 0.25
+                    // Dual TR-909 detuned diode shells + Dual TR-808 Bridged-T resonators (1.0x + 1.74x)
+                    snarePhase1 = (snarePhase1 + dPhase * 1.68).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    snarePhase2 = (snarePhase2 + dPhase * 2.29).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    val stickSnap = if (t < 0.0024) {
+                        val win = 0.5 * (1.0 + cos(PI * t / 0.0024))
+                        (sin(TWO_PI * 2400.0 * t) * 0.72 + sin(TWO_PI * 4100.0 * t) * 0.28) * win * 0.26 * (0.65 + 0.35 * dynamic)
                     } else 0.0
-                    val modalShell = 0.72 * SynthAudioCommon.fastSinRad(phase) + 0.36 * SynthAudioCommon.fastSinRad(snarePhase) * snareHarm1Env +
-                        0.16 * SynthAudioCommon.fastSinRad(snarePhase2) * snareHarm2Env
-                    val bridgeShell = if (twinTResonator != null) {
-                        val noiseExciter = if (t < 0.006) (1.0 - t / 0.006) * white * 0.04 else 0.0
-                        val trigger = (if (t < 0.0018) sin(PI * t / 0.0018) * 1.35 else 0.0) + noiseExciter
-                        val twin = twinTResonator.processBandPass(trigger) * bridgeGainComp
-                        modalShell * (1.0 - bridgeMix * 0.35) + twin * (bridgeMix * 0.70)
+                    val upperExc = 0.65 + 0.35 * dynamic
+                    val modalShell = 0.68 * vaDiodeSineShaper(phase, 0.28 * snareHarm1Env) +
+                        0.36 * vaDiodeSineShaper(snarePhase1, 0.18 * snareHarm1Env) * snareHarm1Env * upperExc +
+                        0.15 * SynthAudioCommon.fastSinRad(snarePhase2) * snareHarm2Env * upperExc
+                    val bridgeShell = if (bridgedT1 != null && bridgedT2 != null) {
+                        val trig1 = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                        val trig2 = if (t < bridge2TrigSec) sin(PI * t / bridge2TrigSec) * bridge2TrigScale else 0.0
+                        val twin = bridgedT1.process(trig1) * 0.68 + bridgedT2.process(trig2) * 0.42 * upperExc
+                        modalShell * (1.0 - bridgeMix * 0.44) + twin * (bridgeMix * 0.52)
                     } else modalShell
                     bridgeShell + stickSnap
                 }
@@ -501,93 +588,127 @@ object DrumSynth {
                     for (hIdx in 0 until 5) {
                         bellHarmEnv[hIdx] *= bellHarmStep[hIdx]
                     }
-                    // 808-inspired intermodulation between the two tunable bell banks.
-                    val interMod = bell0 * bell1 * (0.28 * cowbellFastEnv + 0.08)
-                    val rawBell = (bell0 * 0.54 + bell1 * 0.50 + interMod) * 0.85
-                    val hpBell = cowbellHpf?.processHighPass(rawBell) ?: rawBell
-                    hpBell * 0.58 + (cowbellBpf?.processBandPass(hpBell) ?: hpBell) * 0.72
-                }
-                DrumVoice.CLAP -> sin(phase) * 0.35 * clapToneEnv
-                DrumVoice.RIMSHOT -> {
-                    rimPhase1 = (rimPhase1 + dPhase * 1.84).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    rimPhase2 = (rimPhase2 + dPhase * 3.85).let { if (it >= TWO_PI) it % TWO_PI else it }
-                    val stickClick = if (t < 0.0035) {
-                        val win = 0.5 * (1.0 + cos(PI * t / 0.0035))
-                        sin(TWO_PI * 3800.0 * t) * win * 0.55
+                    // Authentic TR-808 asymmetric Schmitt-pulse even-harmonic body (0.47 / 0.53 duty)
+                    val inc0 = (oscPitch / renderRate).coerceAtMost(0.45)
+                    val inc1 = ((oscPitch * bellRatios[1]) / renderRate).coerceAtMost(0.45)
+                    cowbellPulsePhase0 = (cowbellPulsePhase0 + inc0).let { if (it >= 1.0) it - floor(it) else it }
+                    cowbellPulsePhase1 = (cowbellPulsePhase1 + inc1).let { if (it >= 1.0) it - floor(it) else it }
+                    val pulseMix = 0.34 * (1.0 - bellDamping * 0.65)
+                    val sq0 = vaPulse(cowbellPulsePhase0, inc0, 0.47) * 0.62
+                    val sq1 = vaPulse(cowbellPulsePhase1, inc1, 0.53) * 0.62 * bellUpperEnv[1]
+                    val b0 = bell0 * (1.0 - pulseMix) + sq0 * pulseMix
+                    val b1 = bell1 * (1.0 - pulseMix) + sq1 * pulseMix
+
+                    val malletPing = if (t < 0.0014) {
+                        sin(PI * t / 0.0014) * sin(TWO_PI * (pitch * 4.8).coerceIn(1800.0, 5200.0) * t) * 0.28 * dynamic
                     } else 0.0
-                    sin(phase) * 0.58 + sin(rimPhase1) * 0.34 * rimHarm1Env +
-                        sin(rimPhase2) * 0.22 * rimHarm2Env + stickClick
+                    // TR-808 intermodulation + pre-filter asymmetric diode clipping -> dual resonant nasal formants
+                    val interMod = b0 * b1 * (0.30 * cowbellFastEnv + 0.09)
+                    val preClip = (b0 * 0.54 + b1 * 0.50 + interMod) * 1.15
+                    val diodeBell = (tanh(preClip * 1.35 + 0.06 * preClip * preClip) / 1.35) + malletPing
+                    val hpBell = cowbellHpf?.processHighPass(diodeBell) ?: diodeBell
+                    val midFormant = cowbellBpf?.processBandPass(hpBell) ?: hpBell
+                    val upperWeight = 0.34 * (1.0 - bellDamping * 0.72)
+                    val upperFormant = cowbellUpperBpf?.processBandPass(hpBell) ?: 0.0
+                    hpBell * 0.44 + midFormant * 0.78 + upperFormant * upperWeight
+                }
+                DrumVoice.CLAP -> SynthAudioCommon.fastSinRad(phase) * 0.32 * clapToneEnv
+                DrumVoice.RIMSHOT -> {
+                    // Exact TR-808 dual-bridged-T wood-shell (1.0x) + metallic-hoop (3.62x) + diode clipper
+                    rimPhase1 = (rimPhase1 + dPhase * 1.84).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    rimPhase2 = (rimPhase2 + dPhase * 3.62).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    val stickClick = if (t < 0.0028) {
+                        val win = 0.5 * (1.0 + cos(PI * t / 0.0028))
+                        (sin(TWO_PI * 3650.0 * t) * 0.72 + sin(TWO_PI * 5900.0 * t) * 0.28) * win * 0.52 * (0.70 + 0.30 * dynamic)
+                    } else 0.0
+                    val rimModes = SynthAudioCommon.fastSinRad(phase) * 0.56 +
+                        SynthAudioCommon.fastSinRad(rimPhase1) * 0.36 * rimHarm1Env +
+                        SynthAudioCommon.fastSinRad(rimPhase2) * 0.28 * rimHarm2Env
+                    val rimBody = if (bridgedT1 != null && bridgedT2 != null) {
+                        val trig1 = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                        val trig2 = if (t < bridge2TrigSec) sin(PI * t / bridge2TrigSec) * bridge2TrigScale else 0.0
+                        val twinRim = bridgedT1.process(trig1) * 0.62 + bridgedT2.process(trig2) * 0.48
+                        rimModes * (1.0 - bridgeMix * 0.45) + twinRim * (bridgeMix * 0.55)
+                    } else rimModes
+                    val diodeRim = tanh((rimBody + stickClick) * 1.28) / 1.18
+                    val bpRim = rimBpf?.processBandPass(diodeRim) ?: diodeRim
+                    diodeRim * 0.62 + bpRim * 0.58
                 }
                 DrumVoice.SHAKER -> 0.0
                 DrumVoice.CYMBAL -> {
-                    var cymbalMetal = 0.0
-                    var prevPulse = 0.0
-                    for (idx in cymbalRatios.indices) {
-                        val r = cymbalRatios[idx]
-                        val freq = oscPitch * r * cymbalDetune[idx]
-                        val inc = (freq / renderRate).coerceAtMost(0.45)
-                        val cp = (cymbalPhases[idx] + inc).let { if (it >= 1.0) it - floor(it) else it }
-                        cymbalPhases[idx] = cp
-                        val duty = 0.36
-                        val pulse = vaPulse(cp, inc, duty) * .72
-                        val ring = if (idx > 0) pulse * prevPulse * 0.38 else 0.0
-                        cymbalMetal += (pulse * 0.8 + ring) * partialGain(freq)
-                        prevPulse = pulse
-                    }
-                    cymbalMetal /= cymbalRatios.size
-                    val bandpassed = cymbalBpf?.processBandPass(cymbalMetal) ?: cymbalMetal
-                    (cymbalHpf?.processHighPass(bandpassed + cymbalMetal * 0.35) ?: bandpassed) * 2.8 * (1.0 + 0.06 * sin(TWO_PI * 6.3 * t))
+                    // TR-808 6-oscillator Schmitt cluster with CMOS rail-crosstalk shimmer + dual crash/sizzle VCA
+                    val clusterBaseHz = (oscPitch / 10.5).coerceIn(240.0, 950.0)
+                    val metal = metalBank!!.process(clusterBaseHz, ringAmount = 0.46, cmosCrossTalk = 0.028)
+                    val crashBody = (cymbalCrashBpf?.processBandPass(metal) ?: metal) * cymbalFastEnv
+                    val sizzleTail = (cymbalSizzleHpf?.processHighPass(metal) ?: metal) * mainDecayEnv
+                    val shimmer = 1.0 + 0.07 * SynthAudioCommon.fastSinRad(TWO_PI * 5.7 * t) +
+                        0.05 * SynthAudioCommon.fastSinRad(TWO_PI * 11.3 * t)
+                    (crashBody * 1.55 + sizzleTail * 1.85) * shimmer
                 }
                 DrumVoice.PERC -> {
                     when (patch.percMode) {
                         PercMode.WOODBLOCK -> {
-                            percPhase = (percPhase + dPhase * 2.32).let { if (it >= TWO_PI) it % TWO_PI else it }
-                            val woodClick = if (t < 0.0035) {
-                                val win = 0.5 * (1.0 + cos(PI * t / 0.0035))
-                                sin(TWO_PI * 3100.0 * t) * win * 0.45
+                            // TR-808 Clave / hollow wooden bar (1.0x + 2.756x + bridged-T wood cavity)
+                            percPhase1 = (percPhase1 + dPhase * 2.756).let { if (it >= TWO_PI) it % TWO_PI else it }
+                            val woodClick = if (t < 0.0026) {
+                                val win = 0.5 * (1.0 + cos(PI * t / 0.0026))
+                                sin(TWO_PI * 3150.0 * t) * win * 0.42 * (0.7 + 0.3 * dynamic)
                             } else 0.0
-                            sin(phase) * 0.78 + sin(percPhase) * 0.32 * percWoodEnv + woodClick
+                            val bar = SynthAudioCommon.fastSinRad(phase) * 0.76 +
+                                SynthAudioCommon.fastSinRad(percPhase1) * 0.30 * percWoodEnv
+                            val body = if (bridgedT1 != null) {
+                                val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                                bar * (1.0 - bridgeMix * 0.42) + bridgedT1.process(trig) * (bridgeMix * 0.48)
+                            } else bar
+                            tanh((body + woodClick) * 1.15) / 1.10
                         }
                         PercMode.CONGA -> {
-                            percPhase = (percPhase + dPhase * 1.59).let { if (it >= TWO_PI) it % TWO_PI else it }
-                            percPhase2 = (percPhase2 + dPhase * 2.14).let { if (it >= TWO_PI) it % TWO_PI else it }
-                            val slap = if (t < 0.006) (1.0 - t / 0.006) * highNoise * 0.38 else 0.0
-                            sin(phase) * 0.76 + sin(percPhase) * 0.28 * percConga1Env +
-                                sin(percPhase2) * 0.16 * percConga2Env + slap
+                            // TR-808 Conga: Bessel membrane modes + bridged-T wooden shell + bandpassed palm slap
+                            percPhase1 = (percPhase1 + dPhase * 1.593).let { if (it >= TWO_PI) it % TWO_PI else it }
+                            percPhase2 = (percPhase2 + dPhase * 2.136).let { if (it >= TWO_PI) it % TWO_PI else it }
+                            val rawSlap = if (t < 0.007) (1.0 - t / 0.007) * white else 0.0
+                            val slap = (congaSlapBpf?.processBandPass(rawSlap) ?: rawSlap) * 0.55 * dynamic
+                            val skin = vaDiodeSineShaper(phase, 0.22 * percConga1Env) * 0.74 +
+                                SynthAudioCommon.fastSinRad(percPhase1) * 0.28 * percConga1Env +
+                                SynthAudioCommon.fastSinRad(percPhase2) * 0.14 * percConga2Env
+                            val body = if (bridgedT1 != null) {
+                                val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                                skin * (1.0 - bridgeMix * 0.42) + bridgedT1.process(trig) * (bridgeMix * 0.48)
+                            } else skin
+                            body + slap
                         }
                         PercMode.AGOGO -> {
-                            percPhase = (percPhase + dPhase * 2.52).let { if (it >= TWO_PI) it % TWO_PI else it }
+                            // Dual metallic bell + cross-ring-mod (and diode laser punch when sweep > 0.4)
+                            percPhase1 = (percPhase1 + dPhase * 2.52).let { if (it >= TWO_PI) it % TWO_PI else it }
                             percPhase2 = (percPhase2 + dPhase * 4.65).let { if (it >= TWO_PI) it % TWO_PI else it }
-                            val ping = if (t < 0.003) {
-                                val win = 0.5 * (1.0 + cos(PI * t / 0.003))
-                                sin(TWO_PI * 4400.0 * t) * win * 0.35
+                            val ping = if (t < 0.0028) {
+                                val win = 0.5 * (1.0 + cos(PI * t / 0.0028))
+                                sin(TWO_PI * 4400.0 * t) * win * 0.36 * dynamic
                             } else 0.0
-                            sin(phase) * 0.62 + sin(percPhase) * 0.34 * percAgogo1Env +
-                                sin(percPhase2) * 0.18 * percAgogo2Env + ping
+                            val m0 = SynthAudioCommon.fastSinRad(phase)
+                            val m1 = SynthAudioCommon.fastSinRad(percPhase1) * percAgogo1Env
+                            val m2 = SynthAudioCommon.fastSinRad(percPhase2) * percAgogo2Env
+                            val ring = m0 * m1 * 0.22
+                            val raw = m0 * 0.60 + m1 * 0.32 + m2 * 0.16 + ring + ping
+                            if (sweep > 0.4f) tanh(raw * 1.32) / 1.18 else raw
                         }
                     }
                 }
                 else -> {
-                    // PolyBLEP asymmetric Schmitt-trigger pulse cluster + ring intermodulation
-                    var metal = 0.0
-                    var prevSq = 0.0
-                    for (idx in ratios.indices) {
-                        val ratio = ratios[idx]
-                        val baseF = oscPitch * ratio * hatDetune[idx]
-                        val inc = (baseF / renderRate).coerceAtMost(0.45)
-                        val hp = (hatPhases[idx] + inc).let { if (it >= 1.0) it - floor(it) else it }
-                        hatPhases[idx] = hp
-                        val duty = 0.42
-                        val sq = vaPulse(hp, inc, duty) * .72
-                        val ring = if (idx > 0) sq * prevSq * 0.42 else 0.0
-                        metal += (sq * 0.85 + ring) * partialGain(baseF)
-                        prevSq = sq
-                    }
-                    metal /= ratios.size
+                    // Authentic TR-808 6-oscillator Schmitt-trigger hi-hat cluster + VCA CV-feedthrough tick
+                    val crossTalk = if (patch.voice == DrumVoice.OPEN_HAT) 0.018 else 0.006
+                    val metal = metalBank!!.process(oscPitch, ringAmount = 0.44, cmosCrossTalk = crossTalk)
                     val hpMetal = hatHpf?.processHighPass(metal) ?: metal
                     val bandpassed = hatBpf?.processBandPass(hpMetal) ?: hpMetal
-                    val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.14 * sin(TWO_PI * 7.2 * t)) else 1.0
-                    (bandpassed * 0.72 + hpMetal * 0.58) * 2.5 * openShimmer
+                    val air = hatAirHpf?.processHighPass(hpMetal) ?: 0.0
+                    val vcaTick = if (t < 0.0009) {
+                        sin(PI * t / 0.0009) * sin(TWO_PI * 6800.0 * t) * 0.14 * dynamic
+                    } else 0.0
+                    val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) {
+                        1.0 + 0.11 * SynthAudioCommon.fastSinRad(TWO_PI * 7.2 * t) +
+                            0.06 * SynthAudioCommon.fastSinRad(TWO_PI * 13.7 * t)
+                    } else 1.0
+                    (bandpassed * 0.72 + hpMetal * 0.46 + air * 0.42) * 2.55 * openShimmer + vcaTick
                 }
             }
 
@@ -596,28 +717,33 @@ object DrumSynth {
                     var bursts = 0.0
                     for (burst in 0..3) {
                         if (t >= clapBurstStart[burst]) {
-                            if (!clapBurstStarted[burst]) { clapBurstStarted[burst] = true; clapBurstEnv[burst] = 1.0 }
-                            bursts += clapBurstEnv[burst] * 0.72 * clapBurstGain[burst]
+                            if (!clapBurstStarted[burst]) {
+                                clapBurstStarted[burst] = true
+                                clapBurstEnv[burst] = 1.0
+                                clapBpf1?.setCutoff((clapBpf1BaseHz * clapBurstFormantMult[burst]).coerceIn(850.0, 1800.0))
+                            }
+                            bursts += clapBurstEnv[burst] * 0.74 * clapBurstGain[burst]
                             clapBurstEnv[burst] *= clapBurstStep
                         }
                     }
-                    val tail = if (t >= clapTailStart) {
+                    val tailBurst = if (t >= clapTailStart) {
                         val bloom = 1.0 - clapTailRiseEnv
-                        val v = 0.52 * clapTailEnv * bloom
+                        val v = 0.54 * clapTailEnv * bloom
                         clapTailEnv *= clapTailStep
                         clapTailRiseEnv *= clapTailRiseStep
                         v
                     } else 0.0
-                    minOf(bursts + tail, 1.15)
+                    minOf(bursts + tailBurst, 1.18)
                 }
                 DrumVoice.SHAKER -> {
                     val x = t / shakerPeakT
                     val base = if (x > 0.0) x.pow(1.35) * exp(1.35 * (1.0 - x)) else 0.0
-                    val grain = 1.0 + 0.18 * sin(TWO_PI * 145.0 * t) * cos(TWO_PI * 83.0 * t)
+                    val grain = 1.0 + 0.16 * SynthAudioCommon.fastSinRad(TWO_PI * 145.0 * t) *
+                        SynthAudioCommon.fastSinRad(TWO_PI * 83.0 * t + 1.1)
                     (base * grain).coerceIn(0.0, 1.0)
                 }
                 DrumVoice.OPEN_HAT -> openHatNoiseFastEnv * 0.32 + noiseDecayEnv * 0.68
-                DrumVoice.CLOSED_HAT -> noiseDecayEnv * (0.8 + 0.2 * closedHatNoiseFastEnv)
+                DrumVoice.CLOSED_HAT -> noiseDecayEnv * (0.80 + 0.20 * closedHatNoiseFastEnv)
                 DrumVoice.KICK, DrumVoice.TOM ->
                     if (customNoiseDecay) noiseDecayEnv else kickTomNoiseEnv
                 DrumVoice.COWBELL, DrumVoice.RIMSHOT, DrumVoice.PERC ->
@@ -625,42 +751,68 @@ object DrumSynth {
                 else -> noiseDecayEnv
             }
 
-            val baseNoise = if (hat || patch.voice == DrumVoice.SNARE || patch.voice == DrumVoice.CLAP) highNoise else white
-            val noiseSource = if (noiseColorBpf != null) baseNoise * (1.0 - noiseColorMix) + noiseColorBpf.processBandPass(baseNoise) * noiseColorMix else baseNoise
+            val baseNoise = if (hat || isSnare || isClap) highNoise else white
+            val noiseSource = if (noiseColorBpf != null) {
+                baseNoise * (1.0 - noiseColorMix) + noiseColorBpf.processBandPass(baseNoise) * noiseColorMix
+            } else baseNoise
+
             val signal = when {
-                patch.voice == DrumVoice.SNARE -> {
-                    val shell = tonal * (0.85 - snappy * 0.22) * envelope
+                isSnare -> {
+                    val shell = tonal * (0.84 - snappy * 0.20) * envelope
                     val wireMid = snareWireBpf?.processBandPass(noiseSource) ?: noiseSource
-                    val wireMod = (1.0 - 0.38 * kickFastPitchEnv) * (1.0 + 0.24 * sin(phase))
-                    val wireSource = (wireMid * 0.48 + noiseSource * 0.62) * wireMod
-                    val wEnv = snareWireNoiseEnv
-                    shell + wireSource * noiseMix * wEnv * (0.42 + snappy * 0.72)
+                    val wireAir = snareWireAirHpf?.processHighPass(noiseSource) ?: 0.0
+                    // Acoustic bottom-head coupling rise (1.4 ms) + shell-vibration AM wire buzz
+                    val wireRise = 1.0 - snareWireRiseEnv
+                    val wireMod = (0.35 + 0.65 * wireRise) * (1.0 + 0.22 * SynthAudioCommon.fastSinRad(phase))
+                    val wireSource = (wireMid * 0.48 + noiseSource * 0.44 + wireAir * (0.22 + 0.20 * dynamic)) * wireMod
+                    shell + wireSource * noiseMix * snareWireNoiseEnv * (0.44 + snappy * 0.72)
                 }
-                patch.voice == DrumVoice.CLAP -> {
-                    val palm = clapBpf?.processBandPass(noiseSource) ?: noiseSource
-                    val clapNoise = (palm * 0.68 + noiseSource * 0.48) * 1.9
-                    tonal * (1.0 - noiseMix * 0.8) * envelope + clapNoise * noiseMix * noiseEnvelope
+                isClap -> {
+                    val palm = clapBpf1?.processBandPass(noiseSource) ?: noiseSource
+                    val slap = clapBpf2?.processBandPass(noiseSource) ?: 0.0
+                    val shapedNoise = tanh((palm * 0.76 + slap * 0.52 + noiseSource * 0.34) * 1.24) * 1.55
+                    tonal * (1.0 - noiseMix * 0.80) * envelope + shapedNoise * noiseMix * noiseEnvelope
                 }
                 patch.voice == DrumVoice.SHAKER -> {
                     shakerLowNoise += shakerAlpha * (noiseSource - shakerLowNoise)
-                    val bright = noiseSource - shakerLowNoise
-                    (noiseSource * (1 - noiseMix) * 0.75 + bright * (0.25 + 0.85 * noiseMix)) * noiseEnvelope * 1.5
+                    val brightAir = noiseSource - shakerLowNoise
+                    val gourd = shakerBodyBpf?.processBandPass(noiseSource) ?: 0.0
+                    (noiseSource * (1.0 - noiseMix) * 0.55 + gourd * 0.48 + brightAir * (0.32 + 0.78 * noiseMix)) * noiseEnvelope * 1.48
                 }
-                patch.voice == DrumVoice.CYMBAL ->
-                    tonal * (1.0 - noiseMix * 0.55) * envelope + noiseSource * (noiseMix * .90) * noiseEnvelope
+                isCymbal ->
+                    tonal * (1.0 - noiseMix * 0.52) + noiseSource * (noiseMix * 0.88) * noiseEnvelope
                 isHat ->
-                    tonal * (1.0 - noiseMix * 0.45) * envelope + noiseSource * (noiseMix * .95) * noiseEnvelope
-                else -> tonal * (1 - noiseMix) * envelope + noiseSource * noiseMix * noiseEnvelope
+                    tonal * (1.0 - noiseMix * 0.45) * envelope + noiseSource * (noiseMix * 0.92) * noiseEnvelope
+                beaterNoiseBpf != null ->
+                    tonal * (1.0 - noiseMix) * envelope + beaterNoiseBpf.processBandPass(noiseSource) * noiseMix * noiseEnvelope * 1.35
+                else -> tonal * (1.0 - noiseMix) * envelope + noiseSource * noiseMix * noiseEnvelope
             }
 
-            // Filter stage: Resonant SVF
-            val filterOutput = resonantSvf.process(signal)
+            // Filter stage: 12/24 dB/oct Resonant SVF with inter-stage analog OTA soft clip
+            val stage1 = resonantSvf1.process(signal)
+            val filterOutput = if (resonantSvf2 != null) {
+                resonantSvf2.process(tanh(stage1 * 1.14) / 1.14)
+            } else stage1
+
+            // 2-tap zero-feedback studio early-reflection halo for clap, open hat, and cymbal
+            val haloOutput = if (erBuf != null) {
+                val erSize = erBuf.size
+                var t1 = erIdx - erTap1
+                if (t1 < 0) t1 += erSize
+                var t2 = erIdx - erTap2
+                if (t2 < 0) t2 += erSize
+                val tapSum = erBuf[t1] * 0.58 - erBuf[t2] * 0.42
+                erLp += erLpAlpha * (tapSum - erLp)
+                erBuf[erIdx] = filterOutput
+                if (++erIdx == erSize) erIdx = 0
+                filterOutput + erLp * erWet
+            } else filterOutput
 
             val frame = i / oversample
             val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
             val release = tail.fade(frame)
             val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
-            if (postChain.step(i, voiceRefinement.process(filterOutput, t, oscPitch), attack * release * level * velGain * punch)) {
+            if (postChain.step(i, voiceRefinement.process(haloOutput, t, oscPitch), attack * release * level * velGain * punch)) {
                 val limited = postChain.outputSample
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                 if (tail.shouldStop(frame, pcm[frame])) { frames = frame + 1; break }
@@ -669,7 +821,8 @@ object DrumSynth {
             // Advance only this voice's active envelope state.
             mainDecayEnv *= mainDecayStep
             if (sweep > 0f) pitchDecayEnv *= pitchDecayStep
-            if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.SNARE) kickFastPitchEnv *= kickFastPitchStep
+            if (patch.voice == DrumVoice.KICK) kickFastPitchEnv *= kickFastPitchStep
+            if (isSnare) snareWireRiseEnv *= snareWireRiseStep
             if (noiseMix > 0f) noiseDecayEnv *= noiseDecayStep
             when (patch.voice) {
                 DrumVoice.KICK -> {
@@ -692,7 +845,8 @@ object DrumSynth {
                     openHatNoiseFastEnv *= openHatNoiseFastStep
                 }
                 DrumVoice.TOM -> {
-                    tomHarmEnv *= tomHarmStep
+                    tomHarm1Env *= tomHarm1Step
+                    tomHarm2Env *= tomHarm2Step
                     if (!customNoiseDecay) kickTomNoiseEnv *= kickTomNoiseStep
                 }
                 DrumVoice.COWBELL -> {
@@ -1787,12 +1941,12 @@ object DrumSynth {
         val enriched = when (voice) {
             DrumVoice.KICK -> {
                 val bridge = when (targetFlavor) {
-                    KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.BOOM_BAP,
+                    KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.TRAP_DRILL, KitFlavor.BOOM_BAP,
                     KitFlavor.WEST_COAST, KitFlavor.PHONK_DRIFT, KitFlavor.FOOTWORK_JUKE ->
-                        random.nextDouble(0.45, 0.78).toFloat()
+                        random.nextDouble(0.50, 0.82).toFloat()
                     KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.DNB_JUNGLE, KitFlavor.RAGE_HYPER ->
-                        random.nextDouble(0.08, 0.22).toFloat()
-                    else -> random.nextDouble(0.22, 0.45).toFloat()
+                        random.nextDouble(0.08, 0.24).toFloat()
+                    else -> random.nextDouble(0.24, 0.48).toFloat()
                 }
                 val fEnv = if (targetFlavor in setOf(
                         KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.RAGE_HYPER,
@@ -1803,9 +1957,15 @@ object DrumSynth {
                 rawPatch.copy(bridgeMix = bridge, filterEnvSemi = fEnv, filterDecayMs = fDec)
             }
             DrumVoice.SNARE -> {
-                val bridge = random.nextDouble(0.22, 0.52).toFloat()
+                val bridge = when (targetFlavor) {
+                    KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.TRAP_DRILL, KitFlavor.FOOTWORK_JUKE ->
+                        random.nextDouble(0.45, 0.72).toFloat()
+                    KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE ->
+                        random.nextDouble(0.16, 0.34).toFloat()
+                    else -> random.nextDouble(0.24, 0.52).toFloat()
+                }
                 val nColorQ = random.nextDouble(1.1, 2.6).toFloat()
-                val fEnv = if (targetFlavor in setOf(KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER, KitFlavor.DNB_JUNGLE)) {
+                val fEnv = if (targetFlavor in setOf(KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER, KitFlavor.DNB_JUNGLE, KitFlavor.ACID_RAVE)) {
                     random.nextDouble(8.0, 18.0).toFloat()
                 } else 0f
                 rawPatch.copy(bridgeMix = bridge, noiseColorQ = nColorQ, filterEnvSemi = fEnv, filterDecayMs = random.nextDouble(30.0, 65.0).toFloat())
@@ -1816,17 +1976,32 @@ object DrumSynth {
                 filterDecayMs = random.nextDouble(35.0, 75.0).toFloat()
             )
             DrumVoice.TOM -> {
-                val fEnv = if (targetFlavor in setOf(KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB)) {
+                val bridge = when (targetFlavor) {
+                    KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.FOOTWORK_JUKE, KitFlavor.TRAP_DRILL ->
+                        random.nextDouble(0.48, 0.78).toFloat()
+                    KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE ->
+                        random.nextDouble(0.14, 0.30).toFloat()
+                    else -> random.nextDouble(0.24, 0.48).toFloat()
+                }
+                val fEnv = if (targetFlavor in setOf(KitFlavor.SYNTHWAVE_80S, KitFlavor.HOUSE_909, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE)) {
                     random.nextDouble(10.0, 22.0).toFloat()
                 } else 0f
-                rawPatch.copy(filterEnvSemi = fEnv, filterDecayMs = random.nextDouble(35.0, 80.0).toFloat())
+                rawPatch.copy(bridgeMix = bridge, filterEnvSemi = fEnv, filterDecayMs = random.nextDouble(35.0, 80.0).toFloat())
+            }
+            DrumVoice.PERC -> {
+                val bridge = when (targetFlavor) {
+                    KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.TRAP_DRILL, KitFlavor.FOOTWORK_JUKE ->
+                        random.nextDouble(0.45, 0.75).toFloat()
+                    else -> random.nextDouble(0.20, 0.45).toFloat()
+                }
+                rawPatch.copy(bridgeMix = bridge)
             }
             DrumVoice.SHAKER -> rawPatch.copy(
                 noiseColorQ = random.nextDouble(1.4, 2.8).toFloat()
             )
             else -> rawPatch
         }
-        return enriched.copy(vintageMode = VintageMode.CLEAN_16BIT).validated()
+        return enriched.validated()
     }
 
     fun renderMultiVelocity(

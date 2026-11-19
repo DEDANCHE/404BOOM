@@ -238,20 +238,52 @@ fun KitPad.telemetrySummary(): String = when {
         sub808Patch.decayMs.roundToInt(),
         (sub808Patch.drive * 100f).roundToInt()
     )
-    fmPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
-        Locale.ROOT,
-        fmPatch.carrierHz.roundToInt(),
-        fmPatch.decayMs.roundToInt(),
-        fmPatch.toneHz / 1000f,
-        (fmPatch.drive * 100f).roundToInt()
-    )
-    modalPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
-        Locale.ROOT,
-        modalPatch.fundamentalHz.roundToInt(),
-        modalPatch.decayMs.roundToInt(),
-        modalPatch.toneHz / 1000f,
-        (modalPatch.drive * 100f).roundToInt()
-    )
+    fmPatch != null -> {
+        val algTag = when (fmPatch.algorithm) {
+            FmAlgorithm.SERIAL_3_2_1 -> "SER"
+            FmAlgorithm.PARALLEL_23_1 -> "PAR"
+            FmAlgorithm.DUAL_CARRIER_1_2 -> "DUAL"
+            FmAlgorithm.Y_BRANCH_3_TO_12 -> "YBR"
+            FmAlgorithm.RING_MOD_12_3 -> "RNG"
+        }
+        val wfTag = when (fmPatch.operatorWaveform) {
+            FmOperatorWaveform.SINE -> "SIN"
+            FmOperatorWaveform.HALF_SINE -> "HLF"
+            FmOperatorWaveform.ABS_SINE -> "ABS"
+            FmOperatorWaveform.FEEDBACK_SAW -> "SAW"
+        }
+        "%s/%s | %dHZ | %dMS | %.1fK".format(
+            Locale.ROOT,
+            algTag,
+            wfTag,
+            fmPatch.carrierHz.roundToInt(),
+            fmPatch.decayMs.roundToInt(),
+            fmPatch.toneHz / 1000f
+        )
+    }
+    modalPatch != null -> {
+        val geomTag = when (modalPatch.geometry) {
+            ModalGeometry.MEMBRANE_CIRCULAR -> "MEM"
+            ModalGeometry.BAR_MARIMBA -> "BAR"
+            ModalGeometry.PLATE_METAL -> "PLT"
+            ModalGeometry.TUBE_HOLLOW -> "TUB"
+            ModalGeometry.BELL_BRONZE -> "BEL"
+        }
+        val excTag = when (modalPatch.exciter) {
+            ModalExciter.MALLET_IMPULSE -> "MLT"
+            ModalExciter.BRUSH_BURST -> "BRS"
+            ModalExciter.PLUCK_WAVEGUIDE -> "WVG"
+            ModalExciter.BOW_FRICTION -> "BOW"
+        }
+        "%s/%s | %dHZ | %dMS | %.1fK".format(
+            Locale.ROOT,
+            geomTag,
+            excTag,
+            modalPatch.fundamentalHz.roundToInt(),
+            modalPatch.decayMs.roundToInt(),
+            modalPatch.toneHz / 1000f
+        )
+    }
     chipPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
         Locale.ROOT,
         (if (chipPatch.waveform.isNoiseOnly) chipPatch.lfsrRateHz else chipPatch.baseHz).roundToInt(),
@@ -259,13 +291,24 @@ fun KitPad.telemetrySummary(): String = when {
         chipPatch.toneHz / 1000f,
         (chipPatch.drive * 100f).roundToInt()
     )
-    additivePatch != null -> "%dHZ | %dP | %.1fK | DRV %d%%".format(
-        Locale.ROOT,
-        additivePatch.fundamentalHz.roundToInt(),
-        additivePatch.partialCount,
-        additivePatch.toneHz / 1000f,
-        (additivePatch.drive * 100f).roundToInt()
-    )
+    additivePatch != null -> {
+        val modeTag = when (additivePatch.spectralMode) {
+            AdditiveSpectralMode.HARMONIC_ORGAN -> "ORG"
+            AdditiveSpectralMode.ODD_HOLLOW_SQUARE -> "ODD"
+            AdditiveSpectralMode.METALLIC_INHARMONIC -> "MET"
+            AdditiveSpectralMode.FORMANT_RESONANT -> "FRM"
+            AdditiveSpectralMode.COMB_PHASER -> "CMB"
+            AdditiveSpectralMode.CLUSTER_STACK -> "CLS"
+        }
+        "%s | %dHZ | %dP | %.1fK | D%d%%".format(
+            Locale.ROOT,
+            modeTag,
+            additivePatch.fundamentalHz.roundToInt(),
+            additivePatch.partialCount,
+            additivePatch.toneHz / 1000f,
+            (additivePatch.drive * 100f).roundToInt()
+        )
+    }
     chordPatch != null -> {
         val invTag = if (chordPatch.inversion >= 0) "+${chordPatch.inversion}" else "${chordPatch.inversion}"
         val sprTag = if (chordPatch.articulation == VoiceArticulation.BACKWARD) "REV" else if (chordPatch.spreadVoicing) "SPR" else "CLS"
@@ -288,10 +331,11 @@ fun KitPad.telemetrySummary(): String = when {
         (percPatch.cavityMix * 100f).roundToInt(),
         percPatch.toneHz / 1000f
     )
-    sfxPatch != null -> "%s | %dHZ | SP %d%% | EC %d%%".format(
+    sfxPatch != null -> "%s | %dHZ | %s | SP %d%% | EC %d%%".format(
         Locale.ROOT,
         sfxPatch.mode.shortLabel.take(5),
         sfxPatch.carrierHz.roundToInt(),
+        sfxPatch.echoMode.shortLabel,
         (sfxPatch.springMix * 100f).roundToInt(),
         (sfxPatch.tapeEchoMix * 100f).roundToInt()
     )
@@ -309,26 +353,36 @@ fun KitPad.telemetrySummary(): String = when {
         (membranePatch.tensionBloom * 100f).roundToInt(),
         (membranePatch.shellResonance * 100f).roundToInt()
     )
-    brassPatch != null -> "%s | LIP %d%% | FLT %.1fK | DTN %dC".format(
+    brassPatch != null -> {
+        val mute = brassPatch.effectiveMute()
+        val voiceTag = if (mute != com.dedanche.sp404companion.core.audio.BrassMuteType.OPEN) {
+            mute.shortTag.uppercase(Locale.ROOT)
+        } else {
+            brassPatch.instrument.shortTag.uppercase(Locale.ROOT)
+        }
+        val artTag = brassPatch.articulation.shortTag.ifEmpty { "STAB" }.uppercase(Locale.ROOT)
+        "%s %s | BRS %d%% | FLT %.1fK | %s".format(
+            Locale.ROOT,
+            voiceTag,
+            Sub808Synth.noteName(brassPatch.rootMidi),
+            (brassPatch.brassiness * 100f).roundToInt(),
+            brassPatch.flareCutoffHz / 1000f,
+            artTag
+        )
+    }
+    pluckPatch != null -> "%s %s | FLT %.1fK | ECH %d%%".format(
         Locale.ROOT,
-        Sub808Synth.noteName(brassPatch.rootMidi),
-        (brassPatch.lipBuzz * 100f).roundToInt(),
-        brassPatch.flareCutoffHz / 1000f,
-        brassPatch.sectionDetuneCents.roundToInt()
-    )
-    pluckPatch != null -> "%s | %dV | FLT %.1fK | ECH %d%%".format(
-        Locale.ROOT,
+        pluckPatch.resolvedMode().shortTag.uppercase(Locale.ROOT),
         Sub808Synth.noteName(pluckPatch.rootMidi),
-        pluckPatch.unisonVoices,
         pluckPatch.filterStartHz / 1000f,
         (pluckPatch.echoMix * 100f).roundToInt()
     )
-    clubStabPatch != null -> "%s%s | %.1fK | ORG %d%% | SLP %d%%".format(
+    clubStabPatch != null -> "%s %s%s | %.1fK | SLP %d%%".format(
         Locale.ROOT,
+        clubStabPatch.resolvedStyle().shortTag.uppercase(Locale.ROOT),
         Sub808Synth.noteName(clubStabPatch.rootMidi),
         clubStabPatch.quality.shortLabel,
         clubStabPatch.cutoffHz / 1000f,
-        (clubStabPatch.organMix * 100f).roundToInt(),
         (clubStabPatch.slapEchoMix * 100f).roundToInt()
     )
     africanPercPatch != null -> "%s | %.0fHZ | BUZ %d%% | %dMS".format(
@@ -3244,9 +3298,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         secondHarmonic = kp.sub808Patch.secondHarmonic + toneTilt * 0.14f,
                         waveShapeMix = kp.sub808Patch.waveShapeMix + toneTilt * 0.12f,
                         drive = kp.sub808Patch.drive + driveDelta,
+                        subHarmonicShape = (kp.sub808Patch.subHarmonicShape + driveDelta * 0.25f).coerceIn(0f, 1f),
                         transientPunch = kp.sub808Patch.transientPunch + punchDelta,
                         punchSemi = kp.sub808Patch.punchSemi + punchDelta * 12f,
                         clickLevel = kp.sub808Patch.clickLevel + punchDelta * 0.5f,
+                        accent = if (kp.sub808Patch.accent > 0f || kp.sub808Patch.ladderFilter) {
+                            (kp.sub808Patch.accent + punchDelta * 0.35f).coerceIn(0f, 1f)
+                        } else kp.sub808Patch.accent,
                         resonance = kp.sub808Patch.resonance + resDelta
                     ).validated()
                     val updatedName = if (semiInt != 0) {
@@ -3284,6 +3342,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         drive = kp.fmPatch.drive + driveDelta,
                         feedback = kp.fmPatch.feedback + driveDelta * 0.25f,
                         transientPunch = kp.fmPatch.transientPunch + punchDelta,
+                        transientIndexBoost = (kp.fmPatch.transientIndexBoost + punchDelta * 0.45f).coerceIn(0f, 1f),
                         pitchSweepSemi = kp.fmPatch.pitchSweepSemi + punchDelta * 14f,
                         resonance = kp.fmPatch.resonance + resDelta
                     ).validated()
@@ -3359,7 +3418,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         formantDepth = kp.additivePatch.formantDepth + resDelta * 0.10f,
                         drive = kp.additivePatch.drive + driveDelta,
                         harmonicStretch = kp.additivePatch.harmonicStretch + driveDelta * 0.25f,
+                        phaseCoupling = (kp.additivePatch.phaseCoupling + driveDelta * 0.35f).coerceIn(0f, 1f),
                         transientPunch = kp.additivePatch.transientPunch + punchDelta,
+                        malletHardness = (kp.additivePatch.malletHardness + punchDelta * 0.45f).coerceIn(0f, 1f),
                         pitchSweepSemi = kp.additivePatch.pitchSweepSemi + punchDelta * 12f,
                         resonance = kp.additivePatch.resonance + resDelta
                     ).validated()
@@ -3395,6 +3456,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val p = kp.percPatch.copy(
                         articulation = handPercArticulation ?: kp.percPatch.articulation,
                         carrierHz = kp.percPatch.carrierHz * pitchRatio,
+                        cavityHz = kp.percPatch.cavityHz * pitchRatio,
                         decayMs = kp.percPatch.decayMs * decayMult,
                         toneHz = kp.percPatch.toneHz * toneMult,
                         drive = kp.percPatch.drive + driveDelta,
@@ -3402,7 +3464,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         cavityMix = (kp.percPatch.cavityMix + resDelta * 0.08f).coerceIn(0f, 1f),
                         resonanceQ = kp.percPatch.resonanceQ + resDelta
                     ).validated()
-                    kp.copy(percPatch = p, pcm = ShortArray(0))
+                    val newName = if (pitchDeltaSemis != 0f) {
+                        val oldMidi = (69.0 + 12.0 * kotlin.math.log2(kp.percPatch.carrierHz / 440.0)).roundToInt()
+                        val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.carrierHz / 440.0)).roundToInt()
+                        replaceChordNoteToken(kp.name, oldMidi, newMidi)
+                    } else kp.name
+                    kp.copy(name = newName, percPatch = p, pcm = ShortArray(0))
                 }
                 kp.sfxPatch != null -> {
                     val p = kp.sfxPatch.copy(
@@ -3412,7 +3479,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         cutoffHz = kp.sfxPatch.cutoffHz * toneMult,
                         drive = kp.sfxPatch.drive + driveDelta,
                         springMix = (kp.sfxPatch.springMix + punchDelta).coerceIn(0f, 0.9f),
+                        springDrip = (kp.sfxPatch.springDrip + punchDelta * 0.65f).coerceIn(0f, 1f),
                         tapeEchoMix = (kp.sfxPatch.tapeEchoMix + resDelta * 0.14f).coerceIn(0f, 0.85f),
+                        filterEnvAmount = (kp.sfxPatch.filterEnvAmount + toneTilt * 0.35f).coerceIn(-1f, 1f),
                         resonanceQ = kp.sfxPatch.resonanceQ + resDelta
                     ).validated()
                     kp.copy(sfxPatch = p, pcm = ShortArray(0))
@@ -3431,7 +3500,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val newName = if (pitchDeltaSemis != 0f) {
                         val oldMidi = (69.0 + 12.0 * kotlin.math.log2(kp.bentPatch.carrierHz / 440.0)).roundToInt()
                         val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.carrierHz / 440.0)).roundToInt()
-                        if (kp.name == "Bent " + Sub808Synth.noteName(oldMidi)) "Bent " + Sub808Synth.noteName(newMidi) else kp.name
+                        replaceChordNoteToken(kp.name, oldMidi, newMidi)
                     } else kp.name
                     kp.copy(name = newName, bentPatch = p, pcm = ShortArray(0))
                 }
@@ -3461,6 +3530,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         flareCutoffHz = kp.brassPatch.flareCutoffHz * toneMult,
                         drive = kp.brassPatch.drive + driveDelta,
                         lipBuzz = kp.brassPatch.lipBuzz + punchDelta,
+                        brassiness = kp.brassPatch.brassiness + punchDelta,
                         resonanceQ = kp.brassPatch.resonanceQ + resDelta
                     ).validated()
                     kp.copy(name = newName, brassPatch = p, pcm = ShortArray(0))
@@ -3496,13 +3566,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 kp.africanPercPatch != null -> {
                     val p = kp.africanPercPatch.copy(
                         fundamentalHz = kp.africanPercPatch.fundamentalHz * pitchRatio,
+                        cavityHz = kp.africanPercPatch.cavityHz * pitchRatio,
                         decayMs = kp.africanPercPatch.decayMs * decayMult,
                         cutoffHz = kp.africanPercPatch.cutoffHz * toneMult,
                         drive = kp.africanPercPatch.drive + driveDelta,
                         buzzAmount = kp.africanPercPatch.buzzAmount + punchDelta,
                         resonanceQ = kp.africanPercPatch.resonanceQ + resDelta
                     ).validated()
-                    kp.copy(africanPercPatch = p, pcm = ShortArray(0))
+                    val newName = if (pitchDeltaSemis != 0f) {
+                        val oldMidi = (69.0 + 12.0 * kotlin.math.log2(kp.africanPercPatch.fundamentalHz / 440.0)).roundToInt()
+                        val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.fundamentalHz / 440.0)).roundToInt()
+                        replaceChordNoteToken(kp.name, oldMidi, newMidi)
+                    } else kp.name
+                    kp.copy(name = newName, africanPercPatch = p, pcm = ShortArray(0))
                 }
                 kp.asianPercPatch != null -> {
                     val p = kp.asianPercPatch.copy(
@@ -3512,7 +3588,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         drive = kp.asianPercPatch.drive + driveDelta,
                         resonanceQ = kp.asianPercPatch.resonanceQ + resDelta
                     ).validated()
-                    kp.copy(asianPercPatch = p.withPunchDelta(punchDelta), pcm = ShortArray(0))
+                    val newName = if (pitchDeltaSemis != 0f) {
+                        val oldMidi = (69.0 + 12.0 * kotlin.math.log2(kp.asianPercPatch.fundamentalHz / 440.0)).roundToInt()
+                        val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.fundamentalHz / 440.0)).roundToInt()
+                        replaceChordNoteToken(kp.name, oldMidi, newMidi)
+                    } else kp.name
+                    kp.copy(name = newName, asianPercPatch = p.withPunchDelta(punchDelta), pcm = ShortArray(0))
                 }
                 else -> {
                     val pcm = tweakRawPcm(kp.pcm, pitchRatio, decayMult, toneMult, driveDelta, checkCancel, resDelta)
@@ -4126,7 +4207,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         secondHarmonic = kp.sub808Patch.secondHarmonic + delta(0.08),
                         thirdHarmonic = kp.sub808Patch.thirdHarmonic + delta(0.06),
                         subOsc = kp.sub808Patch.subOsc + delta(0.08),
+                        subHarmonicShape = kp.sub808Patch.subHarmonicShape + delta(0.08),
                         waveShapeMix = kp.sub808Patch.waveShapeMix + delta(0.10),
+                        detuneCents = if (kp.sub808Patch.detuneCents > 0f) kp.sub808Patch.detuneCents * drift(0.85, 1.18) else 0f,
+                        organDrawbars = if (kp.sub808Patch.organDrawbars > 0f) kp.sub808Patch.organDrawbars + delta(0.08) else 0f,
+                        accent = if (kp.sub808Patch.accent > 0f || kp.sub808Patch.ladderFilter) kp.sub808Patch.accent + delta(0.10) else 0f,
                         drive = kp.sub808Patch.drive + delta(0.08),
                         punchSemi = kp.sub808Patch.punchSemi + rng.nextDouble(-2.5, 2.5).toFloat(),
                         transientPunch = kp.sub808Patch.transientPunch + delta(0.10)
@@ -4148,6 +4233,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         pitchSweepSemi = kp.fmPatch.pitchSweepSemi + rng.nextDouble(-3.5, 3.5).toFloat(),
                         toneHz = kp.fmPatch.toneHz * drift(0.86, 1.16),
                         drive = kp.fmPatch.drive + delta(0.08),
+                        opDetuneCents = (kp.fmPatch.opDetuneCents + rng.nextDouble(-2.5, 4.0).toFloat()).coerceIn(0f, 35f),
+                        transientIndexBoost = (kp.fmPatch.transientIndexBoost + delta(0.16)).coerceIn(0f, 1f),
                         seed = newSeed
                     ).validated()
                     kp.copy(fmPatch = p, pcm = ShortArray(0))
@@ -4208,6 +4295,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         spectralShiftHz = kp.additivePatch.spectralShiftHz + rng.nextDouble(-18.0, 18.0).toFloat(),
                         toneHz = kp.additivePatch.toneHz * drift(0.86, 1.16),
                         drive = kp.additivePatch.drive + delta(0.08),
+                        partialBloomMs = (kp.additivePatch.partialBloomMs + rng.nextDouble(-10.0, 14.0).toFloat()).coerceIn(0f, 180f),
+                        phaseCoupling = (kp.additivePatch.phaseCoupling + delta(0.14)).coerceIn(0f, 1f),
+                        malletHardness = (kp.additivePatch.malletHardness + delta(0.16)).coerceIn(0f, 1f),
                         seed = newSeed
                     ).validated()
                     kp.copy(additivePatch = p, pcm = ShortArray(0))
@@ -4256,22 +4346,34 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         modRateHz = kp.sfxPatch.modRateHz * drift(0.75, 1.32),
                         durationMs = kp.sfxPatch.durationMs * drift(0.85, 1.18),
                         springMix = kp.sfxPatch.springMix + delta(0.14),
+                        springDrip = kp.sfxPatch.springDrip + delta(0.18),
                         tapeEchoMix = kp.sfxPatch.tapeEchoMix + delta(0.12),
                         cutoffHz = kp.sfxPatch.cutoffHz * drift(0.85, 1.18),
+                        filterEnvAmount = kp.sfxPatch.filterEnvAmount + delta(0.22),
                         drive = kp.sfxPatch.drive + delta(0.09),
+                        lfoShape = if (rng.nextFloat() < 0.25f) SirenLfoShape.entries[rng.nextInt(SirenLfoShape.entries.size)] else kp.sfxPatch.lfoShape,
+                        echoMode = if (rng.nextFloat() < 0.25f) SpaceEchoMode.entries[rng.nextInt(SpaceEchoMode.entries.size)] else kp.sfxPatch.echoMode,
                         seed = newSeed
                     ).validated()
                     kp.copy(sfxPatch = p, pcm = ShortArray(0))
                 }
                 kp.bentPatch != null -> {
                     val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.bentPatch.carrierHz / 440.0)).roundToInt()
-                    val namedNote = kp.name == "Bent " + Sub808Synth.noteName(nominalMidi)
+                    val namedNote = listOf("Speak ", "Droop ", "XOR ", "Cap ", "Glitch ", "BitArp ", "Bent ").any {
+                        kp.name == it + Sub808Synth.noteName(nominalMidi)
+                    }
                     val p = kp.bentPatch.copy(
                         carrierHz = if (namedNote) kp.bentPatch.carrierHz else kp.bentPatch.carrierHz * drift(.82, 1.22),
                         clockStarve = kp.bentPatch.clockStarve + delta(0.16),
                         bendIntensity = kp.bentPatch.bendIntensity + delta(0.16),
+                        formantHz = kp.bentPatch.formantHz * drift(0.85, 1.18),
+                        dutyCycle = kp.bentPatch.dutyCycle + delta(0.12),
+                        sputter = kp.bentPatch.sputter + delta(0.14),
+                        subMix = kp.bentPatch.subMix + delta(0.10),
+                        glitchSlewMs = kp.bentPatch.glitchSlewMs * drift(0.80, 1.25),
                         decayMs = kp.bentPatch.decayMs * drift(0.84, 1.18),
                         cutoffHz = kp.bentPatch.cutoffHz * drift(0.84, 1.20),
+                        resonanceQ = kp.bentPatch.resonanceQ + delta(0.45),
                         drive = kp.bentPatch.drive + delta(0.10),
                         seed = newSeed
                     ).validated()
@@ -4293,10 +4395,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 kp.brassPatch != null -> {
                     val p = kp.brassPatch.copy(
                         lipBuzz = kp.brassPatch.lipBuzz + delta(0.14),
+                        brassiness = kp.brassPatch.brassiness + delta(0.16),
                         scoopSemis = kp.brassPatch.scoopSemis + delta(0.6),
                         sectionDetuneCents = kp.brassPatch.sectionDetuneCents * drift(0.82, 1.22),
                         decayMs = kp.brassPatch.decayMs * drift(0.85, 1.18),
                         flareCutoffHz = kp.brassPatch.flareCutoffHz * drift(0.85, 1.18),
+                        roomMix = kp.brassPatch.roomMix + delta(0.06),
                         drive = kp.brassPatch.drive + delta(0.10),
                         seed = newSeed
                     ).validated()
@@ -4308,6 +4412,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         filterDecayMs = kp.pluckPatch.filterDecayMs * drift(0.82, 1.22),
                         filterStartHz = kp.pluckPatch.filterStartHz * drift(0.84, 1.20),
                         decayMs = kp.pluckPatch.decayMs * drift(0.85, 1.18),
+                        pickPosition = kp.pluckPatch.pickPosition + delta(0.06),
+                        roomMix = kp.pluckPatch.roomMix + delta(0.05),
                         drive = kp.pluckPatch.drive + delta(0.10),
                         seed = newSeed
                     ).validated()
@@ -4318,6 +4424,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         organMix = kp.clubStabPatch.organMix + delta(0.14),
                         pianoHammer = kp.clubStabPatch.pianoHammer + delta(0.14),
                         slapEchoMix = kp.clubStabPatch.slapEchoMix + delta(0.10),
+                        chorusMix = kp.clubStabPatch.chorusMix + delta(0.10),
+                        compPump = kp.clubStabPatch.compPump + delta(0.08),
                         decayMs = kp.clubStabPatch.decayMs * drift(0.86, 1.18),
                         cutoffHz = kp.clubStabPatch.cutoffHz * drift(0.84, 1.20),
                         drive = kp.clubStabPatch.drive + delta(0.10),

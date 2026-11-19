@@ -72,7 +72,10 @@ internal class VoiceRefinement(
     }
 }
 
-/** Four TPT one-poles with feedback solved before the cascade; saturation stays at render rate. */
+/**
+ * Four TPT one-poles with TB-303/Moog passband resonance compensation and mid-ladder saturation.
+ * Strictly passive feedback with zero DC offset; saturation stays at render rate.
+ */
 internal class LadderFilter(private val sampleRate: Int) {
     private val states = DoubleArray(4)
     private var g = 0.0
@@ -83,12 +86,17 @@ internal class LadderFilter(private val sampleRate: Int) {
         feedback = ((q - .5) / 7.5).coerceIn(0.0, 1.0) * 3.8
     }
     fun process(input: Double): Double {
-        val s = (1-g) * (g*g*g*states[0] + g*g*states[1] + g*states[2] + states[3])
-        var value = tanh((input - feedback * s) / (1 + feedback * g.pow(4)))
+        val s = (1.0 - g) * (g * g * g * states[0] + g * g * states[1] + g * states[2] + states[3])
+        // Passband resonance compensation preserves chest-rattling low end at high Acid 303 Q
+        val compInput = input * (1.0 + 0.34 * feedback)
+        var value = tanh((compInput - feedback * s) / (1.0 + feedback * g * g * g * g))
         for (i in states.indices) {
             val v = (value - states[i]) * g
             value = v + states[i]
             states[i] = (value + v).coerceIn(-8.0, 8.0)
+            if (i == 1 && feedback > 1.1) {
+                value = tanh(value * 1.12) / 1.12
+            }
         }
         return value
     }
@@ -98,43 +106,68 @@ internal class BassTexture(private val genre: Sub808Genre?, private val rate: In
     val isRumble = genre == Sub808Genre.TECHNO_RUMBLE
     private val delayA = DoubleArray(if (!isRumble) 1 else (rate * 60.0 / (if (bpm.isFinite()) bpm.coerceIn(60f, 200f) else 128f) / 4).toInt().coerceAtLeast(1))
     private val delayB = DoubleArray((delayA.size * 1.493).toInt().coerceAtLeast(1))
-    val maximumDelaySeconds = if (isRumble) delayB.size.toDouble() / rate else 0.0
+    private val apBuf = DoubleArray(if (!isRumble) 1 else (rate * 0.0113).toInt().coerceAtLeast(16))
+    val maximumDelaySeconds = if (isRumble) (delayB.size + apBuf.size).toDouble() / rate else 0.0
     // The sum of feedback magnitudes is bounded by .575 per longest-delay return.
     val tailSeconds = if (isRumble) maximumDelaySeconds * ceil(ln(.0001) / ln(.575)) else 0.0
     private var phase1 = 0.0
     private var phase2 = 0.0
     private var a = 0
     private var b = 0
-    private var lp = 0.0
-    private val alpha = 1.0 - exp(-2 * PI * 240 / rate)
-    private val donkModStep = exp(-1.0 / (rate * .035))
-    private val donkAmpStep = exp(-1.0 / (rate * .075))
-    private val logAmpStep = exp(-1.0 / (rate * .06))
+    private var apIdx = 0
+    private var lp1 = 0.0
+    private var lp2 = 0.0
+    private var rumbleDc = 0.0
+    private val alpha = 1.0 - exp(-2.0 * PI * 215.0 / rate)
+    private val dcAlpha = 1.0 - exp(-2.0 * PI * 32.0 / rate)
+    private val donkModStep = exp(-1.0 / (rate * .034))
+    private val donkAmpStep = exp(-1.0 / (rate * .078))
+    private val logModStep = exp(-1.0 / (rate * .042))
+    private val logAmpStep = exp(-1.0 / (rate * .065))
     private var modEnv = 1.0
     private var ampEnv = 1.0
 
     fun process(input: Double, hz: Double, envelope: Double): Double = when (genre) {
         Sub808Genre.DONK_BOUNCE -> {
+            // Classic UK Hardbass / DX100 dual-modulator (2.0x + 3.0x) hollow wooden FM knock
             phase1 = (phase1 + hz / rate).let { it - floor(it) }
-            val texture = sin(2 * PI * phase1 + 2.8 * sin(4 * PI * phase1) * modEnv) * ampEnv * .18
+            val pRad = 2.0 * PI * phase1
+            val mod = (2.6 * SynthAudioCommon.fastSinRad(2.0 * pRad) + 1.15 * SynthAudioCommon.fastSinRad(3.0 * pRad)) * modEnv
+            val texture = SynthAudioCommon.fastSinRad(pRad + mod) * ampEnv * 0.21
             modEnv *= donkModStep
             ampEnv *= donkAmpStep
             input + texture * envelope
         }
         Sub808Genre.AMAPIANO_LOG -> {
+            // Authentic FL DX10 Amapiano Log Drum: decaying-index 2.0x FM knock + 2.756x wooden bar overtone
+            phase1 = (phase1 + hz / rate).let { it - floor(it) }
             phase2 = (phase2 + hz * 2.756 / rate).let { it - floor(it) }
-            val texture = (sin(2 * PI * phase2) + .4 * sin(4 * PI * phase2)) * ampEnv * .14
+            val pRad = 2.0 * PI * phase1
+            val fmKnock = SynthAudioCommon.fastSinRad(pRad + 2.35 * modEnv * SynthAudioCommon.fastSinRad(2.0 * pRad)) * 0.16
+            val logBar = SynthAudioCommon.fastSinRad(2.0 * PI * phase2) * 0.09
+            val texture = (fmKnock + logBar) * ampEnv
+            modEnv *= logModStep
             ampEnv *= logAmpStep
             input + texture * envelope
         }
         Sub808Genre.TECHNO_RUMBLE -> {
-            val wet = .5 * (delayA[a] + delayB[b])
-            lp += alpha * (wet - lp)
-            delayA[a] = input * .35 + lp * .62
-            delayB[b] = input * .27 - lp * .53
+            // Warehouse Berghain 16th-note diffused sub-rumble: 2-pole 215 Hz LP + 32 Hz DC/sub-mud guard + Schroeder diffuser
+            val wet = 0.5 * (delayA[a] + delayB[b])
+            val apZ = apBuf[apIdx]
+            val diffused = -0.45 * wet + apZ
+            apBuf[apIdx] = wet + 0.45 * diffused
+            if (++apIdx == apBuf.size) apIdx = 0
+
+            lp1 += alpha * (diffused - lp1)
+            lp2 += alpha * (lp1 - lp2)
+            rumbleDc += dcAlpha * (lp2 - rumbleDc)
+            val cleanRumble = lp2 - rumbleDc
+
+            delayA[a] = input * 0.35 + cleanRumble * 0.58
+            delayB[b] = input * 0.27 - cleanRumble * 0.52
             a = if (a + 1 == delayA.size) 0 else a + 1
             b = if (b + 1 == delayB.size) 0 else b + 1
-            input * .85 + lp * .5
+            input * 0.85 + cleanRumble * 0.54
         }
         else -> input
     }

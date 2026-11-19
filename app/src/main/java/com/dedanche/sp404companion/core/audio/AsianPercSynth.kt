@@ -305,7 +305,7 @@ object AsianPercSynth {
             Triple(if (isOkinawa) "Paranku Rim" else "Taiko Ka Rim", 0, AsianPercPatch(
                 voiceType = AsianPercVoice.TAIKO_RIM,
                 pitchGlideSemi = 0f,
-                fundamentalHz = vary(680f, 0.10f),
+                fundamentalHz = tuned(percussionScaleHz(bonangHiMidi, subMidi, scale, 520f, 880f)),
                 decayMs = vary(88f, 0.16f),
                 brightness = vary(0.92f, 0.08f),
                 cutoffHz = vary(9800f, 0.10f),
@@ -346,7 +346,7 @@ object AsianPercSynth {
             )),
             Triple(pad6Name, ChokeGroups.HATS, AsianPercPatch(
                 voiceType = AsianPercVoice.CHAPPA_CYMBAL,
-                fundamentalHz = vary(if (isBalinese) 960f else if (isTibetan) 1320f else 840f, 0.09f),
+                fundamentalHz = tuned(percussionScaleHz(bonangHiMidi + 12, subMidi, scale, if (isTibetan) 980f else 680f, if (isTibetan) 1680f else 1240f)),
                 decayMs = vary(if (isTibetan) 130f else 85f, 0.16f),
                 ombakBeatHz = vary(ombakRate, 0.15f),
                 brightness = vary(0.88f, 0.08f),
@@ -359,7 +359,7 @@ object AsianPercSynth {
             )),
             Triple(pad7Name, ChokeGroups.HATS, AsianPercPatch(
                 voiceType = AsianPercVoice.CHAPPA_CYMBAL,
-                fundamentalHz = vary(if (isBalinese) 960f else if (isTibetan) 1320f else 840f, 0.09f),
+                fundamentalHz = tuned(percussionScaleHz(bonangHiMidi + 12, subMidi, scale, if (isTibetan) 980f else 680f, if (isTibetan) 1680f else 1240f)),
                 decayMs = vary(if (isOpera || isTibetan) 620f else 440f, 0.16f),
                 ombakBeatHz = vary(ombakRate, 0.15f),
                 brightness = vary(0.94f, 0.06f),
@@ -388,7 +388,7 @@ object AsianPercSynth {
             Triple(pad9Name, 0, AsianPercPatch(
                 voiceType = if (isZen) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.HYOSHIGI_CLACK,
                 pitchGlideSemi = 0f,
-                fundamentalHz = vary(if (isZen) 640f else 1180f, 0.08f),
+                fundamentalHz = tuned(percussionScaleHz(bonangHiMidi + 7, subMidi, scale, if (isZen) 480f else 880f, if (isZen) 840f else 1560f)),
                 decayMs = vary(95f, 0.15f),
                 brightness = 0.95f,
                 cutoffHz = vary(10400f, 0.08f),

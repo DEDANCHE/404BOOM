@@ -254,7 +254,7 @@ object AfricanPercSynth {
             )),
             Triple(bassLabel1, 0, AfricanPercPatch(
                 voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else if (isAmapiano || (isShona && random.nextBoolean())) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DUNUN_BASS,
-                fundamentalHz = vary(Sub808Synth.midiToHz(octMidi).toFloat().coerceIn(72f, 240f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(octMidi, subMidi, scale, 72f, 240f), 0.04f),
                 decayMs = vary(if (isAmapiano) 290f else 210f, 0.15f),
                 pitchBendSemi = vary(if (isAmapiano) 9f else 6.5f, 0.16f),
                 pitchBendMs = vary(28f, 0.16f),
@@ -268,8 +268,12 @@ object AfricanPercSynth {
                 seed = nextSeed()
             )),
             Triple(bassLabel2, 0, AfricanPercPatch(
-                voiceType = if (isEthio || isGnawa) AfricanPercVoice.KEBERO_RIM else if (isAmapiano && random.nextBoolean()) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DUNUN_BASS,
-                fundamentalHz = if (isEthio || isGnawa) vary(720f, 0.07f) else vary(Sub808Synth.midiToHz(fifthMidi).toFloat().coerceIn(85f, 175f), 0.06f),
+                voiceType = if (isEthio || isGnawa) AfricanPercVoice.KEBERO_RIM else if (isAmapiano) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DUNUN_BASS,
+                fundamentalHz = if (isEthio || isGnawa) {
+                    percussionScaleHz(upperOctMidi + 12, subMidi, scale, 540f, 920f)
+                } else {
+                    vary(percussionScaleHz(fifthMidi, subMidi, scale, 75f, 175f), 0.04f)
+                },
                 decayMs = vary(if (isEthio || isGnawa) 85f else 280f, 0.15f),
                 pitchBendSemi = vary(if (isEthio || isGnawa) 0.7f else 8f, 0.16f),
                 pitchBendMs = vary(34f, 0.15f),
@@ -281,15 +285,15 @@ object AfricanPercSynth {
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", ChokeGroups.HATS, AfricanPercPatch(
-                voiceType = AfricanPercVoice.DJEMBE_BASS,
-                fundamentalHz = vary((bassHz * (1.28f + random.nextFloat() * 0.22f)).coerceIn(68f, 125f), 0.06f),
-                decayMs = vary(310f, 0.14f),
-                pitchBendSemi = vary(9f, 0.15f),
+            Triple(if (isAmapiano) "Log Drum 4th" else if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", if (isAmapiano) ChokeGroups.BASS else ChokeGroups.HATS, AfricanPercPatch(
+                voiceType = if (isAmapiano) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DJEMBE_BASS,
+                fundamentalHz = vary(percussionScaleHz(scale.quantizeSemitoneOffset(subMidi, 5), subMidi, scale, 56f, 128f), 0.04f),
+                decayMs = vary(if (isAmapiano) 340f else 310f, 0.14f),
+                pitchBendSemi = vary(if (isAmapiano) 10.5f else 9f, 0.15f),
                 pitchBendMs = vary(36f, 0.15f),
                 cavityHz = vary(82f, 0.10f),
-                cavityMix = vary(0.68f, 0.10f),
-                cutoffHz = vary(3200f, 0.14f),
+                cavityMix = vary(if (isAmapiano) 0.46f else 0.68f, 0.10f),
+                cutoffHz = vary(if (isAmapiano) 2600f else 3200f, 0.14f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -298,7 +302,7 @@ object AfricanPercSynth {
             // Pads 4..7: Hand Drum / Djembe / Conga Articulations (Choke Group)
             Triple(midLabel4, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else AfricanPercVoice.DJEMBE_OPEN,
-                fundamentalHz = vary(Sub808Synth.midiToHz(thirdMidi).toFloat().coerceIn(165f, 310f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(thirdMidi, subMidi, scale, 165f, 310f), 0.04f),
                 decayMs = vary(240f, 0.14f),
                 pitchBendSemi = vary(5.5f, 0.18f),
                 pitchBendMs = vary(28f, 0.15f),
@@ -312,7 +316,7 @@ object AfricanPercSynth {
             )),
             Triple(slapLabel5, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else AfricanPercVoice.DJEMBE_SLAP,
-                fundamentalHz = vary(Sub808Synth.midiToHz(upperFifthMidi).toFloat().coerceIn(250f, 460f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(upperFifthMidi, subMidi, scale, 250f, 460f), 0.04f),
                 decayMs = vary(if (isAmapiano) 115f else if (isSabar) 125f else 155f, 0.15f),
                 pitchBendSemi = vary(if (isSabar) 9.5f else 7f, 0.16f),
                 pitchBendMs = vary(18f, 0.15f),
@@ -327,7 +331,7 @@ object AfricanPercSynth {
             )),
             Triple(if (isSabar) "Sabar Flam" else "Djembe Flam", ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = AfricanPercVoice.DJEMBE_FLAM,
-                fundamentalHz = vary(Sub808Synth.midiToHz(upperFifthMidi - 2).toFloat().coerceIn(230f, 430f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(upperFifthMidi - 2, subMidi, scale, 230f, 430f), 0.04f),
                 decayMs = vary(185f, 0.14f),
                 pitchBendSemi = vary(6.5f, 0.16f),
                 pitchBendMs = vary(22f, 0.15f),
@@ -342,7 +346,7 @@ object AfricanPercSynth {
             )),
             Triple(if (isSabar) "Nder Mute" else "Djembe Mute", ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = AfricanPercVoice.DJEMBE_MUTE,
-                fundamentalHz = vary(Sub808Synth.midiToHz(octMidi + 5).toFloat().coerceIn(140f, 245f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(octMidi + 5, subMidi, scale, 140f, 245f), 0.04f),
                 decayMs = vary(82f, 0.16f),
                 pitchBendSemi = vary(3.2f, 0.18f),
                 pitchBendMs = vary(16f, 0.15f),
@@ -357,7 +361,7 @@ object AfricanPercSynth {
             // Pads 8..11: Talking Drum & Forged Iron Bells
             Triple(if (isSabar) "Tama Glide Up" else "Tama Lo-Hi", 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.TAMA_TALKING,
-                fundamentalHz = vary(Sub808Synth.midiToHz(thirdMidi - 2).toFloat().coerceIn(135f, 245f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(thirdMidi - 2, subMidi, scale, 135f, 245f), 0.04f),
                 decayMs = vary(290f, 0.14f),
                 pitchBendSemi = vary(if (isSoukous || isSabar) 11.5f else 9.5f, 0.15f),
                 pitchBendMs = vary(110f, 0.18f),
@@ -372,7 +376,7 @@ object AfricanPercSynth {
             )),
             Triple(if (isSabar) "Tama Glide Dn" else "Tama Hi-Lo", 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.TAMA_TALKING,
-                fundamentalHz = vary(Sub808Synth.midiToHz(thirdMidi).toFloat().coerceIn(145f, 260f), 0.06f),
+                fundamentalHz = vary(percussionScaleHz(thirdMidi, subMidi, scale, 145f, 260f), 0.04f),
                 decayMs = vary(260f, 0.14f),
                 pitchBendSemi = vary(if (isSabar) 10.5f else 8.5f, 0.15f),
                 pitchBendMs = vary(95f, 0.18f),
@@ -416,7 +420,7 @@ object AfricanPercSynth {
             // Pads 12..15: Shakers, Balafon & Mbira
             Triple(if (isNyabinghi) "Gourd Rattle" else if (isShona) "Hosho Shake" else "Shekere Down", 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.SHEKERE_RATTLE,
-                fundamentalHz = vary(320f, 0.12f),
+                fundamentalHz = percussionScaleHz(upperFifthMidi, subMidi, scale, 240f, 420f),
                 decayMs = vary(if (isAmapiano || isShona) 195f else 165f, 0.16f),
                 cavityHz = vary(360f, 0.12f),
                 cavityMix = vary(0.42f, 0.15f),
@@ -430,7 +434,7 @@ object AfricanPercSynth {
             )),
             Triple(if (isShona) "Hosho Accent" else "Shekere Slap", 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.SHEKERE_RATTLE,
-                fundamentalHz = vary(180f, 0.12f),
+                fundamentalHz = percussionScaleHz(thirdMidi, subMidi, scale, 140f, 250f),
                 decayMs = vary(115f, 0.16f),
                 cavityHz = vary(210f, 0.12f),
                 cavityMix = vary(0.72f, 0.12f),

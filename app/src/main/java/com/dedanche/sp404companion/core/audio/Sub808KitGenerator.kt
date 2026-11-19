@@ -56,13 +56,21 @@ object Sub808KitGenerator {
             Sub808Genre.ANY -> "808"
         }
 
-        fun analogVariation(note: Int, extraDrive: Float = 0f, extraPunch: Float = 0f): Sub808Patch {
+        fun analogVariation(
+            note: Int,
+            extraDrive: Float = 0f,
+            extraPunch: Float = 0f,
+            decayScale: Float = 1f
+        ): Sub808Patch {
             val centsDrift = random.nextDouble(-3.5, 3.5).toFloat()
             val toneJitter = random.nextDouble(0.94, 1.06).toFloat()
             val minOctaveCutoff = (Sub808Synth.noteToHz(note) * 2.2).toFloat()
             val notePunchCap = if (note > 48) (22f - (note - 48) * 0.7f).coerceAtLeast(10f) else 24f
+            // Natural register decay scaling keeps higher 808 runs tight and mud-free
+            val registerDecayMult = Math.pow(2.0, ((kitRoot - note) / 42.0).coerceIn(-0.35, 0.15)).toFloat()
             return basePatch.copy(
                 rootNote = note,
+                decayMs = (basePatch.decayMs * decayScale * registerDecayMult).coerceIn(85f, 2400f),
                 tuneCents = (basePatch.tuneCents + centsDrift).coerceIn(-50f, 50f),
                 toneHz = maxOf(basePatch.toneHz * toneJitter, minOctaveCutoff).coerceIn(150f, 12000f),
                 drive = (basePatch.drive + extraDrive).coerceIn(0f, 1f),
@@ -86,7 +94,8 @@ object Sub808KitGenerator {
         lowNotes.forEachIndexed { idx, note ->
             checked()
             val patch = if (idx == 1) {
-                analogVariation(note, extraDrive = 0.14f, extraPunch = 4f)
+                // Pad 2: Tight pocket / short punchy root 808 for alternating long & short bass hits
+                analogVariation(note, extraDrive = 0.14f, extraPunch = 4f, decayScale = 0.64f)
             } else {
                 analogVariation(note)
             }
@@ -103,7 +112,8 @@ object Sub808KitGenerator {
             val patch = analogVariation(
                 note,
                 extraDrive = if (offset == 2) 0.08f else 0.03f,
-                extraPunch = if (offset == 1) 2.5f else 0f
+                extraPunch = if (offset == 1) 2.5f else 0f,
+                decayScale = 0.76f
             )
             val label = "$prefix ${Sub808Synth.noteName(note)}"
             val pcm = ShortArray(0)
@@ -111,15 +121,20 @@ object Sub808KitGenerator {
         }
 
         val rootLow = kitRoot.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val secondLow = scaleNotes.getOrElse(1) { kitRoot + 1 }.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val fifthLow = scale.fifthNote(kitRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val rootHigh = scale.octaveNote(kitRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val fifthHigh = scale.quantizeSemitoneOffset(kitRoot, 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val isDarkSlideGenre = targetGenre in setOf(
+            Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER,
+            Sub808Genre.TECHNO_RUMBLE, Sub808Genre.BAILE_FUNK
+        )
 
         val slidePairs = listOf(
             Triple("SLD", fifthLow, rootLow),
             Triple("DRP", rootHigh, rootLow),
             Triple("RIS", rootLow, rootHigh),
-            Triple("DRP", fifthHigh, fifthLow)
+            if (isDarkSlideGenre) Triple("SLD", secondLow, rootLow) else Triple("DRP", fifthHigh, fifthLow)
         )
 
         slidePairs.forEachIndexed { offset, (tag, fromN, toN) ->
@@ -131,9 +146,15 @@ object Sub808KitGenerator {
                 GlideCurve.EXPONENTIAL
             }
             val minOctaveCutoff = (Sub808Synth.noteToHz(maxOf(fromN, toN)) * 2.2).toFloat()
+            val slideAccent = if (targetGenre == Sub808Genre.ACID_303) (basePatch.accent + 0.16f).coerceIn(0f, 1f) else basePatch.accent
+            val slideDrive = if (offset == 1 && targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER)) {
+                (basePatch.drive + 0.06f).coerceIn(0f, 1f)
+            } else basePatch.drive
             val patch = basePatch.copy(
                 rootNote = toN,
                 toneHz = maxOf(basePatch.toneHz, minOctaveCutoff).coerceIn(150f, 12000f),
+                drive = slideDrive,
+                accent = slideAccent,
                 punchSemi = 0f,
                 glideMs = random.nextDouble(95.0, 175.0).toFloat(),
                 glideCurve = curve,

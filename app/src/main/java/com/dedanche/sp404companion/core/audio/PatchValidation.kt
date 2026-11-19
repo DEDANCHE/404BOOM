@@ -62,7 +62,8 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         carrierHz, decayMs, mod1Ratio, mod1Index, mod1DecayMs, mod2Ratio, mod2Index, mod2DecayMs,
         feedback, pitchSweepSemi, pitchDecayMs, noiseMix, noiseDecayMs, noiseHpHz, toneHz,
         resonance, drive, attackMs, transientPunch, level, phaseStartDeg, filterEnvSemi, filterDecayMs, fbDecayMs, modAttackMs,
-        op4Ratio, op4Index, op4DecayMs, mod1FixedHz, mod2FixedHz
+        op4Ratio, op4Index, op4DecayMs, mod1FixedHz, mod2FixedHz,
+        opDetuneCents, transientIndexBoost
     )
     return copy(
         carrierHz = carrierHz.coerceIn(28f, 12000f),
@@ -95,7 +96,9 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         op4DecayMs = op4DecayMs.coerceIn(2f, 600f),
         mod1FixedHz = mod1FixedHz.coerceIn(0f, 16000f),
         mod2FixedHz = mod2FixedHz.coerceIn(0f, 16000f),
-        chordSemitones = normalizedFmChordSteps(chordSemitones)
+        chordSemitones = normalizedFmChordSteps(chordSemitones),
+        opDetuneCents = opDetuneCents.coerceIn(0f, 35f),
+        transientIndexBoost = transientIndexBoost.coerceIn(0f, 1f)
     )
 }
 
@@ -167,7 +170,8 @@ fun AdditiveDrumPatch.validated(): AdditiveDrumPatch {
         spectralTilt, highPartialDecayExp, formantCenter, formantDepth, formantSweep, combRate, combDepth,
         spectralShiftHz, pitchSweepSemi, pitchDecayMs, noiseMix,
         noiseDecayMs, noiseHpHz, toneHz, resonance, drive,
-        attackMs, transientPunch, level
+        attackMs, transientPunch, level,
+        partialBloomMs, phaseCoupling, malletHardness
     )
     return copy(
         fundamentalHz = fundamentalHz.coerceIn(28f, 8000f),
@@ -193,7 +197,10 @@ fun AdditiveDrumPatch.validated(): AdditiveDrumPatch {
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.2f, 40f),
         transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f)
+        level = level.coerceIn(0f, 1f),
+        partialBloomMs = partialBloomMs.coerceIn(0f, 180f),
+        phaseCoupling = phaseCoupling.coerceIn(0f, 1f),
+        malletHardness = malletHardness.coerceIn(0f, 1f)
     )
 }
 
