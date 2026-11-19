@@ -1002,6 +1002,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var shareImportJob: Job? = null
     private var smpPullJob: Job? = null
     private var mixtapeBuildJob: Job? = null
+    private var deferredRestoreJob: Job? = null
     private var persistJob: Job? = null
     private var lastKitTab: Int = 0
     private val padFlashJobs = mutableMapOf<Int, Job>()
@@ -1060,9 +1061,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshUsbStatus()
         viewModelScope.launch(Dispatchers.IO) {
-            val kits = vaultStorage.listKits()
-            val restored = storage.load()
-            if (restored != null) {
+            val startupPair = storage.loadStartup()
+            if (startupPair != null) {
+                val (restored, stateJson) = startupPair
                 val resDrum = if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TRAP_DRILL else restored.selectedDrumGenre
                 val res808 = if (restored.selected808Genre == Sub808Genre.ANY) Sub808Genre.TRAP_DRILL else restored.selected808Genre
                 val resFm = if (restored.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.DIGITONE_CLUB else restored.selectedFmGenre
@@ -1082,26 +1083,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAsianPerc = if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre
 
                 if (restored.drumPads.size == 16) drumHistory.push(restored.drumSeedHex, resDrum, restored.drumPads)
-                if (restored.sub808Pads.size == 16) sub808History.push(restored.sub808SeedHex, res808, restored.sub808Pads)
-                if (restored.fmPads.size == 16) fmHistory.push(restored.fmSeedHex, resFm, restored.fmPads)
-                if (restored.modalPads.size == 16) modalHistory.push(restored.modalSeedHex, resModal, restored.modalPads)
-                if (restored.chipPads.size == 16) chipHistory.push(restored.chipSeedHex, resChip, restored.chipPads)
-                if (restored.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, restored.additivePads)
-                if (restored.chordPads.size == 16) chordHistory.push(restored.chordSeedHex, resChord, restored.chordPads)
-                if (restored.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, restored.percPads)
-                if (restored.sfxPads.size == 16) sfxHistory.push(restored.sfxSeedHex, resSfx, restored.sfxPads)
-                if (restored.bentPads.size == 16) bentHistory.push(restored.bentSeedHex, resBent, restored.bentPads)
-                if (restored.hybridPads.size == 16) hybridHistory.push(restored.hybridSeedHex, resHybrid, restored.hybridPads)
-                if (restored.membranePads.size == 16) membraneHistory.push(restored.membraneSeedHex, resMembrane, restored.membranePads)
-                if (restored.brassPads.size == 16) brassHistory.push(restored.brassSeedHex, resBrass, restored.brassPads)
-                if (restored.pluckPads.size == 16) pluckHistory.push(restored.pluckSeedHex, resPluck, restored.pluckPads)
-                if (restored.clubStabPads.size == 16) clubStabHistory.push(restored.clubStabSeedHex, resClubStab, restored.clubStabPads)
-                if (restored.africanPercPads.size == 16) africanPercHistory.push(restored.africanPercSeedHex, resAfricanPerc, restored.africanPercPads)
-                if (restored.asianPercPads.size == 16) asianPercHistory.push(restored.asianPercSeedHex, resAsianPerc, restored.asianPercPads)
 
                 _state.update {
                     it.copy(
-                        savedKits = kits,
                         selectedDrumGenre = restored.selectedDrumGenre,
                         resolvedDrumGenre = resDrum,
                         drumSeedHex = restored.drumSeedHex,
@@ -1109,67 +1093,51 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         selected808Genre = restored.selected808Genre,
                         resolved808Genre = res808,
                         sub808SeedHex = restored.sub808SeedHex,
-                        sub808Pads = restored.sub808Pads,
                         selectedFmGenre = restored.selectedFmGenre,
                         resolvedFmGenre = resFm,
                         fmSeedHex = restored.fmSeedHex,
-                        fmPads = restored.fmPads,
                         selectedModalGenre = restored.selectedModalGenre,
                         resolvedModalGenre = resModal,
                         modalSeedHex = restored.modalSeedHex,
-                        modalPads = restored.modalPads,
                         selectedChipGenre = restored.selectedChipGenre,
                         resolvedChipGenre = resChip,
                         chipSeedHex = restored.chipSeedHex,
-                        chipPads = restored.chipPads,
                         selectedAdditiveGenre = restored.selectedAdditiveGenre,
                         resolvedAdditiveGenre = resAdditive,
                         additiveSeedHex = restored.additiveSeedHex,
-                        additivePads = restored.additivePads,
                         selectedChordGenre = restored.selectedChordGenre,
                         resolvedChordGenre = resChord,
                         chordSeedHex = restored.chordSeedHex,
-                        chordPads = restored.chordPads,
                         selectedPercGenre = restored.selectedPercGenre,
                         resolvedPercGenre = resPerc,
                         percSeedHex = restored.percSeedHex,
-                        percPads = restored.percPads,
                         selectedSfxGenre = restored.selectedSfxGenre,
                         resolvedSfxGenre = resSfx,
                         sfxSeedHex = restored.sfxSeedHex,
-                        sfxPads = restored.sfxPads,
                         selectedBentGenre = restored.selectedBentGenre,
                         resolvedBentGenre = resBent,
                         bentSeedHex = restored.bentSeedHex,
-                        bentPads = restored.bentPads,
                         selectedHybridGenre = restored.selectedHybridGenre,
                         resolvedHybridGenre = resHybrid,
                         hybridSeedHex = restored.hybridSeedHex,
-                        hybridPads = restored.hybridPads,
                         selectedMembraneGenre = restored.selectedMembraneGenre,
                         resolvedMembraneGenre = resMembrane,
                         membraneSeedHex = restored.membraneSeedHex,
-                        membranePads = restored.membranePads,
                         selectedBrassGenre = restored.selectedBrassGenre,
                         resolvedBrassGenre = resBrass,
                         brassSeedHex = restored.brassSeedHex,
-                        brassPads = restored.brassPads,
                         selectedPluckGenre = restored.selectedPluckGenre,
                         resolvedPluckGenre = resPluck,
                         pluckSeedHex = restored.pluckSeedHex,
-                        pluckPads = restored.pluckPads,
                         selectedClubStabGenre = restored.selectedClubStabGenre,
                         resolvedClubStabGenre = resClubStab,
                         clubStabSeedHex = restored.clubStabSeedHex,
-                        clubStabPads = restored.clubStabPads,
                         selectedAfricanPercGenre = restored.selectedAfricanPercGenre,
                         resolvedAfricanPercGenre = resAfricanPerc,
                         africanPercSeedHex = restored.africanPercSeedHex,
-                        africanPercPads = restored.africanPercPads,
                         selectedAsianPercGenre = restored.selectedAsianPercGenre,
                         resolvedAsianPercGenre = resAsianPerc,
                         asianPercSeedHex = restored.asianPercSeedHex,
-                        asianPercPads = restored.asianPercPads,
                         selectedScale = restored.selectedScale,
                         rootNote = restored.rootNote,
                         exportTarget = restored.exportTarget,
@@ -1184,8 +1152,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         autoRollOnGenreChange = restored.autoRollOnGenreChange,
                         asciiTheme = restored.asciiTheme,
                         hapticsEnabled = restored.hapticsEnabled,
-                        collectorBanks = restored.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) },
-                        activeCollectorBankIndex = restored.activeCollectorBankIndex.coerceIn(0, (restored.collectorBanks.size - 1).coerceAtLeast(0)),
                         statusMessage = if (restored.drumPads.size == 16) {
                             "RESTORED VA: ${restored.selectedDrumGenre.shortLabel.uppercase()} #${restored.drumSeedHex}"
                         } else {
@@ -1196,11 +1162,56 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 if (restored.midiLiveTarget != UsbMidiLiveTarget.OFF) {
                     midiTrigger.ensureConnected()
                 }
-            } else {
+                deferredRestoreJob = viewModelScope.launch(Dispatchers.IO) {
+                    val def = storage.loadDeferred(stateJson)
+                    if (def.sub808Pads.size == 16) sub808History.push(restored.sub808SeedHex, res808, def.sub808Pads)
+                    if (def.fmPads.size == 16) fmHistory.push(restored.fmSeedHex, resFm, def.fmPads)
+                    if (def.modalPads.size == 16) modalHistory.push(restored.modalSeedHex, resModal, def.modalPads)
+                    if (def.chipPads.size == 16) chipHistory.push(restored.chipSeedHex, resChip, def.chipPads)
+                    if (def.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, def.additivePads)
+                    if (def.chordPads.size == 16) chordHistory.push(restored.chordSeedHex, resChord, def.chordPads)
+                    if (def.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, def.percPads)
+                    if (def.sfxPads.size == 16) sfxHistory.push(restored.sfxSeedHex, resSfx, def.sfxPads)
+                    if (def.bentPads.size == 16) bentHistory.push(restored.bentSeedHex, resBent, def.bentPads)
+                    if (def.hybridPads.size == 16) hybridHistory.push(restored.hybridSeedHex, resHybrid, def.hybridPads)
+                    if (def.membranePads.size == 16) membraneHistory.push(restored.membraneSeedHex, resMembrane, def.membranePads)
+                    if (def.brassPads.size == 16) brassHistory.push(restored.brassSeedHex, resBrass, def.brassPads)
+                    if (def.pluckPads.size == 16) pluckHistory.push(restored.pluckSeedHex, resPluck, def.pluckPads)
+                    if (def.clubStabPads.size == 16) clubStabHistory.push(restored.clubStabSeedHex, resClubStab, def.clubStabPads)
+                    if (def.africanPercPads.size == 16) africanPercHistory.push(restored.africanPercSeedHex, resAfricanPerc, def.africanPercPads)
+                    if (def.asianPercPads.size == 16) asianPercHistory.push(restored.asianPercSeedHex, resAsianPerc, def.asianPercPads)
+                    _state.update { st ->
+                        st.copy(
+                            sub808Pads = st.sub808Pads.ifEmpty { def.sub808Pads },
+                            fmPads = st.fmPads.ifEmpty { def.fmPads },
+                            modalPads = st.modalPads.ifEmpty { def.modalPads },
+                            chipPads = st.chipPads.ifEmpty { def.chipPads },
+                            additivePads = st.additivePads.ifEmpty { def.additivePads },
+                            chordPads = st.chordPads.ifEmpty { def.chordPads },
+                            percPads = st.percPads.ifEmpty { def.percPads },
+                            sfxPads = st.sfxPads.ifEmpty { def.sfxPads },
+                            bentPads = st.bentPads.ifEmpty { def.bentPads },
+                            hybridPads = st.hybridPads.ifEmpty { def.hybridPads },
+                            membranePads = st.membranePads.ifEmpty { def.membranePads },
+                            brassPads = st.brassPads.ifEmpty { def.brassPads },
+                            pluckPads = st.pluckPads.ifEmpty { def.pluckPads },
+                            clubStabPads = st.clubStabPads.ifEmpty { def.clubStabPads },
+                            africanPercPads = st.africanPercPads.ifEmpty { def.africanPercPads },
+                            asianPercPads = st.asianPercPads.ifEmpty { def.asianPercPads },
+                            collectorBanks = if (st.collectorBanks.size == 1 && st.collectorBanks[0].all { s -> s.isEmptyCollectorSlot() }) {
+                                def.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }
+                            } else st.collectorBanks,
+                            activeCollectorBankIndex = def.activeCollectorBankIndex.coerceIn(0, (def.collectorBanks.size - 1).coerceAtLeast(0))
+                        )
+                    }
+                }
+            }
+            // Roll active [VA] tab immediately if storage did not restore one
+            if (_state.value.drumPads.size != 16) rollDrumKit(initial = true)
+            viewModelScope.launch(Dispatchers.IO) {
+                val kits = vaultStorage.listKits()
                 _state.update { it.copy(savedKits = kits) }
             }
-            // Roll active [VA] tab if storage did not restore one
-            if (_state.value.drumPads.size != 16) rollDrumKit(initial = true)
         }
     }
 
@@ -1208,13 +1219,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         persistJob?.cancel()
         persistJob = viewModelScope.launch(Dispatchers.IO) {
             delay(80)
+            deferredRestoreJob?.join()
             storage.save(_state.value)
         }
     }
 
     fun setTab(tabIndex: Int) {
         refreshUsbStatus()
-        val next = tabIndex.coerceIn(0, 20)
+        val requested = tabIndex.coerceIn(0, 20)
+        val next = if (requested in setOf(6, 11, 13, 15, 16)) 0 else requested
         if (next in 0..18) {
             lastKitTab = next
         }
@@ -1255,8 +1268,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = msg
             )
         }
+        val pendingRestore = deferredRestoreJob
+        if (next != 0 && pendingRestore?.isActive == true) {
+            viewModelScope.launch(Dispatchers.Default) {
+                pendingRestore.join()
+                if (_state.value.activeTab == next) rollIfMissingForTab(next)
+            }
+        } else {
+            rollIfMissingForTab(next)
+        }
+    }
+
+    private fun rollIfMissingForTab(tab: Int) {
         val st = _state.value
-        when (next) {
+        when (tab) {
             0 -> if (st.drumPads.size != 16) rollDrumKit(initial = true)
             1 -> if (st.sub808Pads.size != 16) roll808Kit(initial = true)
             2 -> if (st.fmPads.size != 16) rollFmKit(initial = true)

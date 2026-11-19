@@ -108,12 +108,34 @@ data class RestoredAppSnapshot(
 )
 
 class LocalKitStorage(context: Context) {
+    data class DeferredAppPads(
+        val sub808Pads: List<PadSlotUi>,
+        val fmPads: List<PadSlotUi>,
+        val modalPads: List<PadSlotUi>,
+        val chipPads: List<PadSlotUi>,
+        val additivePads: List<PadSlotUi>,
+        val chordPads: List<PadSlotUi>,
+        val percPads: List<PadSlotUi>,
+        val sfxPads: List<PadSlotUi>,
+        val bentPads: List<PadSlotUi>,
+        val hybridPads: List<PadSlotUi>,
+        val membranePads: List<PadSlotUi>,
+        val brassPads: List<PadSlotUi>,
+        val pluckPads: List<PadSlotUi>,
+        val clubStabPads: List<PadSlotUi>,
+        val africanPercPads: List<PadSlotUi>,
+        val asianPercPads: List<PadSlotUi>,
+        val collectorBanks: List<List<PadSlotUi>>,
+        val activeCollectorBankIndex: Int
+    )
+
     private val appContext = context.applicationContext
     private val stateFile = File(appContext.filesDir, "sp404_ascii_state.json")
     private val kitDir = File(appContext.filesDir, "current_kit").apply { mkdirs() }
     private val ioLock = Any()
     // Keyed by filename -> (pcm.size, 64-bit FNV-1a) so metadata-only saves skip redundant PCM disk writes.
     private val lastSavedPcmFingerprints = HashMap<String, Pair<Int, Long>>()
+    private val lastSavedPcmRefs = HashMap<String, ShortArray>()
 
     private fun pcmFingerprint(pcm: ShortArray): Pair<Int, Long> {
         var hash = -3750763034362895579L // 0xcbf29ce484222325L
@@ -225,11 +247,17 @@ class LocalKitStorage(context: Context) {
             if (isEmpty) {
                 if (pcmFile.exists()) pcmFile.delete()
                 lastSavedPcmFingerprints.remove(fileName)
+                lastSavedPcmRefs.remove(fileName)
             } else {
-                val fp = pcmFingerprint(pcm)
-                if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
-                    PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
-                    lastSavedPcmFingerprints[fileName] = fp
+                val cachedRef = lastSavedPcmRefs[fileName]
+                val sameRef = cachedRef === pcm && pcmFile.exists() && pcmFile.length() == pcm.size * 2L
+                if (!sameRef) {
+                    val fp = pcmFingerprint(pcm)
+                    if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
+                        PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
+                        lastSavedPcmFingerprints[fileName] = fp
+                    }
+                    lastSavedPcmRefs[fileName] = pcm
                 }
             }
             arr.put(
@@ -265,10 +293,15 @@ class LocalKitStorage(context: Context) {
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, slot.index)
             val pcmFile = File(kitDir, fileName)
             val pcm = slot.kitPad.pcm
-            val fp = pcmFingerprint(pcm)
-            if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
-                PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
-                lastSavedPcmFingerprints[fileName] = fp
+            val cachedRef = lastSavedPcmRefs[fileName]
+            val sameRef = cachedRef === pcm && pcmFile.exists() && pcmFile.length() == pcm.size * 2L
+            if (!sameRef) {
+                val fp = pcmFingerprint(pcm)
+                if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
+                    PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
+                    lastSavedPcmFingerprints[fileName] = fp
+                }
+                lastSavedPcmRefs[fileName] = pcm
             }
             arr.put(
                 JSONObject().apply {
@@ -282,7 +315,7 @@ class LocalKitStorage(context: Context) {
         return arr
     }
 
-    fun load(): RestoredAppSnapshot? = synchronized(ioLock) {
+    fun loadStartup(): Pair<RestoredAppSnapshot, JSONObject>? = synchronized(ioLock) {
         if (!stateFile.exists()) return null
         return runCatching {
             val json = JSONObject(stateFile.readText(Charsets.UTF_8))
@@ -339,37 +372,7 @@ class LocalKitStorage(context: Context) {
             val haptics = json.optBoolean("hapticsEnabled", true)
 
             val drumPads = deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
-            val sub808Pads = deserializePads("sub808", json.optJSONArray("sub808Pads"))
-            val fmPads = deserializePads("fm", json.optJSONArray("fmPads"))
-            val modalPads = deserializePads("modal", json.optJSONArray("modalPads"))
-            val chipPads = deserializePads("chip", json.optJSONArray("chipPads"))
-            val additivePads = deserializePads("additive", json.optJSONArray("additivePads"))
-            val chordPads = deserializePads("chord", json.optJSONArray("chordPads"))
-            val percPads = deserializePads("perc", json.optJSONArray("percPads"))
-            val sfxPads = deserializePads("sfx", json.optJSONArray("sfxPads"))
-            val bentPads = deserializePads("bent", json.optJSONArray("bentPads"))
-            val hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads"))
-            val membranePads = deserializePads("membrane", json.optJSONArray("membranePads"))
-            val brassPads = deserializePads("brass", json.optJSONArray("brassPads"))
-            val pluckPads = deserializePads("pluck", json.optJSONArray("pluckPads"))
-            val clubStabPads = deserializePads("clubStab", json.optJSONArray("clubStabPads"))
-            val africanPercPads = deserializePads("africanPerc", json.optJSONArray("africanPercPads"))
-            val asianPercPads = deserializePads("asianPerc", json.optJSONArray("asianPercPads"))
-            val collectorArr = json.optJSONArray("collectorBanks")
-            val restoredCollectorBanks = if (collectorArr != null && collectorArr.length() > 0) {
-                val out = mutableListOf<List<PadSlotUi>>()
-                for (bIdx in 0 until collectorArr.length()) {
-                    val bank = deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx))
-                    if (bank.size == 16) out.add(bank)
-                }
-                out.ifEmpty { listOf(emptyCollectorBank()) }
-            } else {
-                listOf(emptyCollectorBank())
-            }
-            val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
-                .coerceIn(0, (restoredCollectorBanks.size - 1).coerceAtLeast(0))
-
-            RestoredAppSnapshot(
+            val snapshot = RestoredAppSnapshot(
                 selectedDrumGenre = drumGenre,
                 selected808Genre = sub808Genre,
                 selectedFmGenre = fmGenre,
@@ -419,26 +422,89 @@ class LocalKitStorage(context: Context) {
                 asciiTheme = asciiTheme,
                 hapticsEnabled = haptics,
                 drumPads = drumPads,
-                sub808Pads = sub808Pads,
-                fmPads = fmPads,
-                modalPads = modalPads,
-                chipPads = chipPads,
-                additivePads = additivePads,
-                chordPads = chordPads,
-                percPads = percPads,
-                sfxPads = sfxPads,
-                bentPads = bentPads,
-                hybridPads = hybridPads,
-                membranePads = membranePads,
-                brassPads = brassPads,
-                pluckPads = pluckPads,
-                clubStabPads = clubStabPads,
-                africanPercPads = africanPercPads,
-                asianPercPads = asianPercPads,
-                collectorBanks = restoredCollectorBanks,
-                activeCollectorBankIndex = activeCollectorBankIdx
+                sub808Pads = emptyList(),
+                fmPads = emptyList(),
+                modalPads = emptyList(),
+                chipPads = emptyList(),
+                additivePads = emptyList(),
+                chordPads = emptyList(),
+                percPads = emptyList(),
+                sfxPads = emptyList(),
+                bentPads = emptyList(),
+                hybridPads = emptyList(),
+                membranePads = emptyList(),
+                brassPads = emptyList(),
+                pluckPads = emptyList(),
+                clubStabPads = emptyList(),
+                africanPercPads = emptyList(),
+                asianPercPads = emptyList(),
+                collectorBanks = listOf(emptyCollectorBank()),
+                activeCollectorBankIndex = 0
             )
+            snapshot to json
         }.getOrNull()
+    }
+
+    fun loadDeferred(json: JSONObject): DeferredAppPads = synchronized(ioLock) {
+        val collectorArr = json.optJSONArray("collectorBanks")
+        val restoredCollectorBanks = if (collectorArr != null && collectorArr.length() > 0) {
+            val out = mutableListOf<List<PadSlotUi>>()
+            for (bIdx in 0 until collectorArr.length()) {
+                val bank = deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx))
+                if (bank.size == 16) out.add(bank)
+            }
+            out.ifEmpty { listOf(emptyCollectorBank()) }
+        } else {
+            listOf(emptyCollectorBank())
+        }
+        val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
+            .coerceIn(0, (restoredCollectorBanks.size - 1).coerceAtLeast(0))
+
+        DeferredAppPads(
+            sub808Pads = deserializePads("sub808", json.optJSONArray("sub808Pads")),
+            fmPads = deserializePads("fm", json.optJSONArray("fmPads")),
+            modalPads = deserializePads("modal", json.optJSONArray("modalPads")),
+            chipPads = deserializePads("chip", json.optJSONArray("chipPads")),
+            additivePads = deserializePads("additive", json.optJSONArray("additivePads")),
+            chordPads = deserializePads("chord", json.optJSONArray("chordPads")),
+            percPads = deserializePads("perc", json.optJSONArray("percPads")),
+            sfxPads = deserializePads("sfx", json.optJSONArray("sfxPads")),
+            bentPads = deserializePads("bent", json.optJSONArray("bentPads")),
+            hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads")),
+            membranePads = deserializePads("membrane", json.optJSONArray("membranePads")),
+            brassPads = deserializePads("brass", json.optJSONArray("brassPads")),
+            pluckPads = deserializePads("pluck", json.optJSONArray("pluckPads")),
+            clubStabPads = deserializePads("clubStab", json.optJSONArray("clubStabPads")),
+            africanPercPads = deserializePads("africanPerc", json.optJSONArray("africanPercPads")),
+            asianPercPads = deserializePads("asianPerc", json.optJSONArray("asianPercPads")),
+            collectorBanks = restoredCollectorBanks,
+            activeCollectorBankIndex = activeCollectorBankIdx
+        )
+    }
+
+    fun load(): RestoredAppSnapshot? = synchronized(ioLock) {
+        val (startup, json) = loadStartup() ?: return null
+        val deferred = loadDeferred(json)
+        return startup.copy(
+            sub808Pads = deferred.sub808Pads,
+            fmPads = deferred.fmPads,
+            modalPads = deferred.modalPads,
+            chipPads = deferred.chipPads,
+            additivePads = deferred.additivePads,
+            chordPads = deferred.chordPads,
+            percPads = deferred.percPads,
+            sfxPads = deferred.sfxPads,
+            bentPads = deferred.bentPads,
+            hybridPads = deferred.hybridPads,
+            membranePads = deferred.membranePads,
+            brassPads = deferred.brassPads,
+            pluckPads = deferred.pluckPads,
+            clubStabPads = deferred.clubStabPads,
+            africanPercPads = deferred.africanPercPads,
+            asianPercPads = deferred.asianPercPads,
+            collectorBanks = deferred.collectorBanks,
+            activeCollectorBankIndex = deferred.activeCollectorBankIndex
+        )
     }
 
     private fun deserializeCollectorBank(bankIndex: Int, arr: JSONArray?): List<PadSlotUi> {
@@ -455,7 +521,7 @@ class LocalKitStorage(context: Context) {
                 val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, idx)
                 val pcmFile = File(kitDir, fileName)
                 val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: ShortArray(0)
-                if (pcm.isNotEmpty()) lastSavedPcmFingerprints[fileName] = pcmFingerprint(pcm)
+                if (pcm.isNotEmpty()) lastSavedPcmRefs[fileName] = pcm
                 val pad = KitPad(
                     padIndex = idx,
                     name = if (pcm.isEmpty()) "---" else obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
@@ -482,7 +548,7 @@ class LocalKitStorage(context: Context) {
             } else {
                 PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
             }
-            lastSavedPcmFingerprints[fileName] = pcmFingerprint(pcm)
+            lastSavedPcmRefs[fileName] = pcm
             val pad = KitPad(
                 padIndex = idx,
                 name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),

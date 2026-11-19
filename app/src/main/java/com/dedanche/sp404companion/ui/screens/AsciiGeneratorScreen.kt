@@ -526,34 +526,6 @@ fun AsciiGeneratorScreen(
                         onCycleAddOddEven = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadAddOddEven()
-                        },
-                        onCycleChordTimbre = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChordTimbre()
-                        },
-                        onCycleChordQuality = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChordQuality()
-                        },
-                        onCycleChordInversion = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChordInversion()
-                        },
-                        onCycleChordEcho = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChordEcho()
-                        },
-                        onCycleChordStrum = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChordStrum()
-                        },
-                        onToggleChordSpread = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadChordSpread()
-                        },
-                        onCycleChordOctave = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChordOctave()
                         }
                     )
                 }
@@ -572,15 +544,10 @@ fun AsciiGeneratorScreen(
                     val isModal = state.isModalTab
                     val isChip = state.isChipTab
                     val isAdditive = state.isAdditiveTab
-                    val isChord = state.isChordTab
                     val isPerc = state.isPercTab
                     val isSfx = state.isSfxTab
                     val isBent = state.isBentTab
-                    val isHybrid = state.isHybridTab
                     val isMembrane = state.isMembraneTab
-                    val isBrass = state.isBrassTab
-                    val isPluck = state.isPluckTab
-                    val isClubStab = state.isClubStabTab
                     val isAfricanPerc = state.isAfricanPercTab
                     val isAsianPerc = state.isAsianPercTab
 
@@ -596,15 +563,10 @@ fun AsciiGeneratorScreen(
                         isModal -> state.selectedModalGenre.shortLabel.uppercase()
                         isChip -> state.selectedChipGenre.shortLabel.uppercase()
                         isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
-                        isChord -> state.selectedChordGenre.shortLabel.uppercase()
                         isPerc -> state.selectedPercGenre.shortLabel.uppercase()
                         isSfx -> state.selectedSfxGenre.shortLabel.uppercase()
                         isBent -> state.selectedBentGenre.shortLabel.uppercase()
-                        isHybrid -> state.selectedHybridGenre.shortLabel.uppercase()
                         isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
-                        isBrass -> state.selectedBrassGenre.shortLabel.uppercase()
-                        isPluck -> state.selectedPluckGenre.shortLabel.uppercase()
-                        isClubStab -> state.selectedClubStabGenre.shortLabel.uppercase()
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                         isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
                         else -> state.selectedDrumGenre.shortLabel.uppercase()
@@ -616,15 +578,10 @@ fun AsciiGeneratorScreen(
                         isModal -> "ROLL MDL"
                         isChip -> "ROLL CHP"
                         isAdditive -> "ROLL ADD"
-                        isChord -> "ROLL CRD"
                         isPerc -> "ROLL LAT"
                         isSfx -> "ROLL SFX"
                         isBent -> "ROLL BNT"
-                        isHybrid -> "ROLL HYB"
                         isMembrane -> "ROLL PRC"
-                        isBrass -> "ROLL BRS"
-                        isPluck -> "ROLL PLK"
-                        isClubStab -> "ROLL STB"
                         isAfricanPerc -> "ROLL AFR"
                         isAsianPerc -> "ROLL ASI"
                         else -> "ROLL VA"
@@ -937,7 +894,7 @@ fun AsciiGeneratorScreen(
         }
 
         ScreenSection {
-            // === GENRE PICKER MODAL (VA / 808 / FM / MODAL / CHIP / HYBRID) ===
+            // === GENRE PICKER MODAL ===
             if (showGenrePicker) {
                 Box(
                     modifier = Modifier
@@ -959,15 +916,10 @@ fun AsciiGeneratorScreen(
                                     3 -> "+-- SELECT MODAL STYLE --+"
                                     4 -> "+-- SELECT CHIPTUNE STYLE --+"
                                     5 -> "+-- SELECT ADDITIVE STYLE --+"
-                                    6 -> "+-- SELECT CHORD CHOP STYLE --+"
                                     7 -> "+-- SELECT LATIN PERC STYLE --+"
                                     9 -> "+-- SELECT DUB SIREN / SFX --+"
                                     10 -> "+-- SELECT CIRCUIT-BENT MODE --+"
-                                    11 -> "+-- SELECT HYBRID FUSION --+"
                                     12 -> "+-- SELECT PRC MEMBRANE --+"
-                                    13 -> "+-- SELECT BRASS / HORN --+"
-                                    15 -> "+-- SELECT SUPER-PLUCK --+"
-                                    16 -> "+-- SELECT CLUB STAB --+"
                                     17 -> "+-- SELECT AFRICAN PERC --+"
                                     18 -> "+-- SELECT ASIAN PERC --+"
                                     else -> "+-- SELECT VA DRUM GENRE --+"
@@ -1047,17 +999,6 @@ fun AsciiGeneratorScreen(
                                             .clickable { viewModel.selectAdditiveGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
-                                6 -> items(viewModel.availableChordGenres) { genre ->
-                                    val selected = genre == state.selectedChordGenre
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else fg,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectChordGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
                                 7 -> items(viewModel.availablePercGenres) { genre ->
                                     val selected = genre == state.selectedPercGenre
                                     val itemColor = if (isPrism) prismColors[1] else accent
@@ -1094,18 +1035,6 @@ fun AsciiGeneratorScreen(
                                             .clickable { viewModel.selectBentGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
-                                11 -> items(viewModel.availableHybridGenres) { genre ->
-                                    val selected = genre == state.selectedHybridGenre
-                                    val itemColor = if (isPrism) fg else accent
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else itemColor,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectHybridGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
                                 12 -> items(viewModel.availableMembraneGenres) { genre ->
                                     val selected = genre == state.selectedMembraneGenre
                                     val itemColor = if (isPrism) prismColors[2] else fg
@@ -1116,42 +1045,6 @@ fun AsciiGeneratorScreen(
                                         fontSize = 13.sp,
                                         modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                             .clickable { viewModel.selectMembraneGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
-                                13 -> items(viewModel.availableBrassGenres) { genre ->
-                                    val selected = genre == state.selectedBrassGenre
-                                    val itemColor = if (isPrism) prismColors[3] else accent
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else itemColor,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectBrassGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
-                                15 -> items(viewModel.availablePluckGenres) { genre ->
-                                    val selected = genre == state.selectedPluckGenre
-                                    val itemColor = if (isPrism) prismColors[5] else accent
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else itemColor,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectPluckGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
-                                16 -> items(viewModel.availableClubStabGenres) { genre ->
-                                    val selected = genre == state.selectedClubStabGenre
-                                    val itemColor = if (isPrism) prismColors[0] else fg
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else itemColor,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectClubStabGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
                                 17 -> items(viewModel.availableAfricanPercGenres) { genre ->
@@ -1225,15 +1118,10 @@ fun AsciiGeneratorScreen(
                                 3 -> "+-- EXPORT 16 MODAL PADS TO BANK --+"
                                 4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
                                 5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
-                                6 -> "+-- EXPORT 16 CHORD PADS TO BANK --+"
                                 7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
                                 9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                                 10 -> "+-- EXPORT 16 BNT PADS TO BANK --+"
-                                11 -> "+-- EXPORT 16 HYBRID PADS TO BANK --+"
                                 12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
-                                13 -> "+-- EXPORT 16 BRASS PADS TO BANK --+"
-                                15 -> "+-- EXPORT 16 PLUCK PADS TO BANK --+"
-                                16 -> "+-- EXPORT 16 CLUB STAB PADS TO BANK --+"
                                 17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                                 18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
                                 20 -> "+-- EXPORT [PADS] BANK ${state.activeCollectorBankIndex + 1} --+"
@@ -2563,14 +2451,7 @@ private fun AsciiPadTweakBar(
     onToggleMuteGroup: () -> Unit,
     onCycleAddMode: () -> Unit = {},
     onCycleAddFormant: () -> Unit = {},
-    onCycleAddOddEven: () -> Unit = {},
-    onCycleChordTimbre: () -> Unit = {},
-    onCycleChordQuality: () -> Unit = {},
-    onCycleChordInversion: () -> Unit = {},
-    onCycleChordEcho: () -> Unit = {},
-    onCycleChordStrum: () -> Unit = {},
-    onToggleChordSpread: () -> Unit = {},
-    onCycleChordOctave: () -> Unit = {}
+    onCycleAddOddEven: () -> Unit = {}
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
@@ -2660,8 +2541,7 @@ private fun AsciiPadTweakBar(
             }
         }
         val addPatch = kitPad?.additivePatch
-        val crdPatch = kitPad?.chordPatch
-        if (addPatch != null || crdPatch != null) {
+        if (addPatch != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2669,139 +2549,48 @@ private fun AsciiPadTweakBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (addPatch != null) {
-                    Text(
-                        text = "[SPEC: ${addPatch.spectralMode.label.uppercase()}]",
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .border(1.dp, accent)
-                            .clickable(onClick = onCycleAddMode)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "[FRM: ${(addPatch.formantDepth * 100f).roundToInt()}%]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleAddFormant)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    val oddTag = when {
-                        addPatch.oddEvenBalance < -0.3f -> "ODD"
-                        addPatch.oddEvenBalance > 0.3f -> "EVEN"
-                        else -> "BAL"
-                    }
-                    Text(
-                        text = "[HARM: $oddTag]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleAddOddEven)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
+                Text(
+                    text = "[SPEC: ${addPatch.spectralMode.label.uppercase()}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .clickable(onClick = onCycleAddMode)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[FRM: ${(addPatch.formantDepth * 100f).roundToInt()}%]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(onClick = onCycleAddFormant)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                val oddTag = when {
+                    addPatch.oddEvenBalance < -0.3f -> "ODD"
+                    addPatch.oddEvenBalance > 0.3f -> "EVEN"
+                    else -> "BAL"
                 }
-                if (crdPatch != null) {
-                    Text(
-                        text = "[TIMB: ${crdPatch.timbre.shortLabel.uppercase()}]",
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .border(1.dp, accent)
-                            .clickable(onClick = onCycleChordTimbre)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "[QUAL: ${crdPatch.quality.shortLabel.uppercase()}]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleChordQuality)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    val invLabel = if (crdPatch.inversion >= 0) "+${crdPatch.inversion}" else "${crdPatch.inversion}"
-                    Text(
-                        text = "[INV: $invLabel]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleChordInversion)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "[${if (crdPatch.spreadVoicing) "SPRD" else "CLSE"}]",
-                        color = if (crdPatch.spreadVoicing) accent else fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, if (crdPatch.spreadVoicing) accent else dim)
-                            .clickable(onClick = onToggleChordSpread)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "[OCT: ${com.dedanche.sp404companion.core.audio.Sub808Synth.noteName(crdPatch.rootMidi).last()}]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleChordOctave)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "[ECH: ${(crdPatch.tapeEchoMix * 100f).roundToInt()}%]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleChordEcho)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                    val strmTag = if (crdPatch.articulation == com.dedanche.sp404companion.core.audio.VoiceArticulation.BACKWARD) "REV" else "${crdPatch.strumMs.roundToInt()}ms"
-                    Text(
-                        text = "[STRM: $strmTag]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable(onClick = onCycleChordStrum)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
+                Text(
+                    text = "[HARM: $oddTag]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(onClick = onCycleAddOddEven)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
             }
         }
         if (isLandscape) {
