@@ -8,9 +8,15 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbManager
+import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
+import com.dedanche.sp404companion.core.audio.AudioDecoder
 import com.dedanche.sp404companion.core.audio.DrumSynth
+import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShaper
+import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -313,12 +319,59 @@ class Sp404UsbBankExporter(context: Context) {
         }
     }
 
+    private fun encodePadWav(
+        pad: KitPad,
+        padsInKit: List<KitPad>,
+        fmt: WavBitFormat,
+        exportStereo: Boolean,
+        shapingConfig: KitShapingConfig?,
+        floatCache: MutableMap<Int, Pair<FloatArray, Int>>,
+        cacheKey: Int
+    ): ByteArray {
+        if (fmt == WavBitFormat.PCM_16BIT && !KitShaper.hasPatch(pad)) {
+            val (pcmData, channels) = pad.resolvedPcm(exportStereo)
+            return Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
+        }
+        val (floatPcm, channels) = floatCache.getOrPut(cacheKey) {
+            KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
+        }
+        return Sp404UsbProtocol.floatPcmToWav(floatPcm, fmt, DrumSynth.SAMPLE_RATE, channels)
+    }
+
+    private fun buildKitReadme(
+        bankChar: Char,
+        genreTag: String,
+        suggestedBpm: Int,
+        pads: List<KitPad>,
+        activeFormats: List<WavBitFormat>,
+        exportStereo: Boolean,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
+    ): String = buildString {
+        appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
+        appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
+        appendLine("=================================================================")
+        pads.forEachIndexed { idx, pad ->
+            val choke = if (pad.pcm.isNotEmpty() && pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
+            val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
+            appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
+        }
+        if (groovePattern != null) {
+            appendLine()
+            append(AsciiGrooveSequencer.buildGrooveSummaryText(groovePattern, suggestedBpm, swingOverride))
+        }
+        appendLine()
+        appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/ and batch import to Bank $bankChar (SHIFT + PAD 14).")
+    }
+
     fun exportBatchLocalZip(
         outputStream: OutputStream,
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        exportStereo: Boolean = false
+        exportStereo: Boolean = false,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
     ) {
         val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
@@ -334,6 +387,7 @@ class Sp404UsbBankExporter(context: Context) {
                 val cleanGenre = entry.genreLabel.replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "KIT" }
                 val baseFolder = "BANK_${entry.bankChar}_${entry.engineTag}_${cleanGenre}_${entry.seedHex}"
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
+                val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
 
                 for (fmt in activeFormats) {
                     val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
@@ -342,10 +396,18 @@ class Sp404UsbBankExporter(context: Context) {
                         val fileName = formatExportWavName(entry.engineTag, pad, idx, seq++)
                         val wavName = "$folder/$fileName"
                         zip.putNextEntry(ZipEntry(wavName))
-                        val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-                        zip.write(Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels))
+                        zip.write(
+                            encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig, floatCache, idx)
+                        )
                         zip.closeEntry()
                     }
+                }
+
+                val bankGroove = entry.groovePattern ?: groovePattern
+                if (bankGroove != null) {
+                    zip.putNextEntry(ZipEntry("$baseFolder/GROOVE_PATTERN.mid"))
+                    zip.write(AsciiGrooveSequencer.exportPatternToMidi(bankGroove, entry.suggestedBpm, swingOverride))
+                    zip.closeEntry()
                 }
             }
 
@@ -365,12 +427,16 @@ class Sp404UsbBankExporter(context: Context) {
         pads: List<KitPad>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
-        exportStereo: Boolean = false
+        exportStereo: Boolean = false,
+        shapingConfig: KitShapingConfig? = null,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
     ) {
         val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         val totalFiles = pads.count { it.pcm.isNotEmpty() } * activeFormats.size
         var seq = reserveExportSequenceStart(totalFiles)
+        val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
         ZipOutputStream(outputStream).use { zip ->
             for (fmt in activeFormats) {
                 val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
@@ -379,31 +445,30 @@ class Sp404UsbBankExporter(context: Context) {
                     val fileName = formatExportWavName(engineTag, pad, idx, seq++)
                     val wavName = "$prefixDir$fileName"
                     zip.putNextEntry(ZipEntry(wavName))
-                    val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-                    zip.write(Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels))
+                    zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig, floatCache, idx))
                     zip.closeEntry()
                 }
             }
 
-            val readme = buildString {
-                appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
-                appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
-                appendLine("=================================================================")
-                pads.forEachIndexed { idx, pad ->
-                    val choke = if (pad.pcm.isNotEmpty() && pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
-                    val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
-                    appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
-                }
-                appendLine()
-                if (multiFmt) {
-                    appendLine("Each format is stored in its own subfolder; copy 16-bit 48kHz WAVs to SD card /IMPORT/ and batch import to Bank $bankChar (SHIFT + PAD 14).")
-                } else {
-                    appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/ and batch import to Bank $bankChar (SHIFT + PAD 14).")
-                }
-            }
+            val readme = buildKitReadme(
+                bankChar = bankChar,
+                genreTag = genreTag,
+                suggestedBpm = suggestedBpm,
+                pads = pads,
+                activeFormats = activeFormats,
+                exportStereo = exportStereo,
+                groovePattern = groovePattern,
+                swingOverride = swingOverride
+            )
             zip.putNextEntry(ZipEntry("README.txt"))
             zip.write(readme.toByteArray(Charsets.UTF_8))
             zip.closeEntry()
+
+            if (groovePattern != null) {
+                zip.putNextEntry(ZipEntry("GROOVE_PATTERN.mid"))
+                zip.write(AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride))
+                zip.closeEntry()
+            }
         }
     }
 
@@ -416,7 +481,10 @@ class Sp404UsbBankExporter(context: Context) {
         pads: List<KitPad>,
         formats: Set<WavBitFormat>,
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
-        exportStereo: Boolean = false
+        exportStereo: Boolean = false,
+        shapingConfig: KitShapingConfig? = null,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
     ): Int {
         val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
@@ -434,6 +502,7 @@ class Sp404UsbBankExporter(context: Context) {
         ) ?: throw IllegalStateException("Cannot create folder $safeFolderName")
 
         var writtenFiles = 0
+        val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
         for (fmt in activeFormats) {
             val targetDirUri = if (multiFmt) {
                 DocumentsContract.createDocument(
@@ -452,8 +521,7 @@ class Sp404UsbBankExporter(context: Context) {
                 val fileUri = DocumentsContract.createDocument(resolver, targetDirUri, "audio/wav", fileName)
                     ?: throw IllegalStateException("Cannot create $fileName")
                 val wrote = resolver.openOutputStream(fileUri)?.use { out ->
-                    val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-                    out.write(Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels))
+                    out.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig, floatCache, idx))
                     true
                 } ?: false
                 if (!wrote) {
@@ -465,15 +533,25 @@ class Sp404UsbBankExporter(context: Context) {
 
         val readmeUri = DocumentsContract.createDocument(resolver, kitFolderUri, "text/plain", "README.txt")
         if (readmeUri != null) {
-            val readme = buildString {
-                appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
-                appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
-                pads.forEachIndexed { idx, pad ->
-                    val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
-                    appendLine("PAD %02d : %s".format(Locale.ROOT, idx + 1, padLabel))
+            val readme = buildKitReadme(
+                bankChar = bankChar,
+                genreTag = genreTag,
+                suggestedBpm = suggestedBpm,
+                pads = pads,
+                activeFormats = activeFormats,
+                exportStereo = exportStereo,
+                groovePattern = groovePattern,
+                swingOverride = swingOverride
+            )
+            resolver.openOutputStream(readmeUri)?.use { it.write(readme.toByteArray(Charsets.UTF_8)) }
+        }
+        if (groovePattern != null) {
+            val midUri = DocumentsContract.createDocument(resolver, kitFolderUri, "audio/midi", "GROOVE_PATTERN.mid")
+            if (midUri != null) {
+                resolver.openOutputStream(midUri)?.use {
+                    it.write(AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride))
                 }
             }
-            resolver.openOutputStream(readmeUri)?.use { it.write(readme.toByteArray(Charsets.UTF_8)) }
         }
         return writtenFiles
     }
@@ -483,7 +561,9 @@ class Sp404UsbBankExporter(context: Context) {
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat>,
-        exportStereo: Boolean = false
+        exportStereo: Boolean = false,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
     ): Int {
         var total = 0
         entries.forEach { entry ->
@@ -498,17 +578,133 @@ class Sp404UsbBankExporter(context: Context) {
                 suggestedBpm = entry.suggestedBpm,
                 pads = entry.pads,
                 formats = formats,
-                exportStereo = exportStereo
+                exportStereo = exportStereo,
+                shapingConfig = entry.shapingConfig,
+                groovePattern = entry.groovePattern ?: groovePattern,
+                swingOverride = swingOverride
             )
         }
         return total
     }
 
-    private suspend fun selectProjectAndCheckProtect(
-        session: UsbSession,
-        targetProj0: Int,
-        banksToCheck: List<Char>
-    ) {
+    /**
+     * Reads metadata (pad names, byte sizes, mute groups, bus FX assignments) for all 16 pads
+     * of [bankChar] in [projectNum1Based] from a connected SP-404MKII over USB CDC control frames.
+     */
+    suspend fun inspectHardwareBank(
+        device: UsbDevice,
+        projectNum1Based: Int,
+        bankChar: Char
+    ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>> {
+        require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
+        require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
+        val results = ArrayList<Sp404UsbProtocol.ParsedPadBlockMetadata>(16)
+        val res = withSp404Session(device) { session ->
+            ensureProjectSelected(session, projectNum1Based - 1)
+            val bankIdx = bankChar - 'A'
+            for (padOffset in 0 until 16) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                val padId = (bankIdx shl 4) or padOffset
+                val padLo = (padId and 0xFF).toByte()
+                val padHi = ((padId shr 8) and 0xFF).toByte()
+                sendRawLocked(session, Sp404UsbProtocol.padBlockRequest(padId))
+                val rawBlock = awaitControlReply(session, timeoutMs = 3000L) { p ->
+                    p.size >= Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
+                        p[0] == Sp404UsbProtocol.REPLY_PAD_BLOCK &&
+                        p[1] == padLo && p[2] == padHi
+                } ?: throw IllegalStateException("Timeout reading pad $bankChar${padOffset + 1}")
+                Sp404UsbProtocol.parsePadBlockMetadata(rawBlock)?.let { results.add(it) }
+            }
+        }
+        return res.map { results }
+    }
+
+    /**
+     * Pulls an SP-404MKII SD card bank (`BANK1-01.SMP..BANK1-16.SMP` inside `/EXPORT/PROJECT_XX/SMPL`
+     * or a selected folder) via Storage Access Framework and decodes `RFWV` audio into 16 [KitPad]s.
+     */
+    fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char): List<KitPad> {
+        require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
+        val bankNum = (bankChar - 'A') + 1
+        val resolver = appContext.contentResolver
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val foundFiles = HashMap<Int, Uri>(16)
+        val padRegex = Regex("^BANK${bankNum}-(\\d{2})\\.SMP$", RegexOption.IGNORE_CASE)
+
+        fun scanDir(dirDocId: String, depth: Int) {
+            if (depth > 2) return
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+            resolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                ),
+                null, null, null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else continue
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth == 0 || name.equals("SMPL", ignoreCase = true)) {
+                            scanDir(docId, depth + 1)
+                        }
+                    } else {
+                        val match = padRegex.matchEntire(name)
+                        if (match != null) {
+                            val pad1 = match.groupValues[1].toIntOrNull()
+                            if (pad1 != null && pad1 in 1..16) {
+                                foundFiles[pad1 - 1] = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        scanDir(rootDocId, 0)
+
+        return (0 until 16).map { padIdx ->
+            val fileUri = foundFiles[padIdx]
+            val parsed = fileUri?.let { uri ->
+                resolver.openInputStream(uri)?.use { stream ->
+                    PcmStorageIo.readBoundedBytes(stream, 16 * 1024 * 1024)
+                }?.let { Sp404UsbProtocol.parseRfwvSmp(it) }
+            }
+            if (parsed == null) {
+                KitPad(padIndex = padIdx, name = "EMPTY", pcm = ShortArray(0))
+            } else {
+                val resampled = if (parsed.sampleRate != DrumSynth.SAMPLE_RATE) {
+                    AudioDecoder.resampleLinear(parsed.pcm, parsed.channels, parsed.sampleRate, DrumSynth.SAMPLE_RATE)
+                } else {
+                    parsed.pcm
+                }
+                val monoPcm: ShortArray
+                val stereoPcm: ShortArray?
+                if (parsed.channels == 2) {
+                    val frames = resampled.size / 2
+                    monoPcm = ShortArray(frames) { f -> ((resampled[f * 2].toInt() + resampled[f * 2 + 1].toInt()) / 2).toShort() }
+                    stereoPcm = resampled
+                } else {
+                    monoPcm = resampled
+                    stereoPcm = null
+                }
+                KitPad(
+                    padIndex = padIdx,
+                    name = "SP_${bankChar}%02d".format(Locale.ROOT, padIdx + 1),
+                    pcm = monoPcm,
+                    stereoPcm = stereoPcm
+                )
+            }
+        }
+    }
+
+    private suspend fun ensureProjectSelected(session: UsbSession, targetProj0: Int) {
         session.framer.clearQueues()
         val currentProj0 = queryCurrentProject(session)
         if (currentProj0 != targetProj0) {
@@ -539,6 +735,14 @@ class Sp404UsbBankExporter(context: Context) {
                 )
             }
         }
+    }
+
+    private suspend fun selectProjectAndCheckProtect(
+        session: UsbSession,
+        targetProj0: Int,
+        banksToCheck: List<Char>
+    ) {
+        ensureProjectSelected(session, targetProj0)
 
         // Pre-check Bank Protect flag via FD -> 7D project settings
         sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))

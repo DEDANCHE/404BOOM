@@ -29,8 +29,53 @@ data class SavedUserKit(
     val createdAtMs: Long,
     val padNames: List<String>,
     val padMuteGroups: List<Int>,
-    val padLocked: List<Boolean>
+    val padLocked: List<Boolean>,
+    val isFavorite: Boolean = false,
+    val tags: List<String> = emptyList()
 )
+
+object PresetVaultFilter {
+    fun buildDefaultTags(
+        engineTag: String,
+        genreShort: String,
+        bpm: Int,
+        scale: MusicalScale,
+        extraTags: List<String> = emptyList()
+    ): List<String> {
+        val raw = mutableListOf<String>()
+        raw.add(engineTag.uppercase(Locale.ROOT))
+        genreShort.uppercase(Locale.ROOT)
+            .split(Regex("[^A-Z0-9]+"))
+            .filter { it.length >= 2 }
+            .take(2)
+            .forEach { raw.add(it) }
+        raw.add("${bpm}BPM")
+        raw.add(scale.name.substringBefore('_').uppercase(Locale.ROOT))
+        extraTags.forEach { token ->
+            val clean = token.trim().uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9_-]"), "").take(16)
+            if (clean.isNotEmpty()) raw.add(clean)
+        }
+        return raw.distinct().take(8)
+    }
+
+    fun filterKits(
+        kits: List<SavedUserKit>,
+        query: String,
+        favoritesOnly: Boolean
+    ): List<SavedUserKit> {
+        val q = query.trim().uppercase(Locale.ROOT).removePrefix("#")
+        return kits.filter { kit ->
+            if (favoritesOnly && !kit.isFavorite) return@filter false
+            if (q.isEmpty()) return@filter true
+            kit.name.uppercase(Locale.ROOT).contains(q) ||
+                kit.engineTag.uppercase(Locale.ROOT).contains(q) ||
+                kit.genreShort.uppercase(Locale.ROOT).contains(q) ||
+                kit.seedHex.uppercase(Locale.ROOT).contains(q) ||
+                "${kit.suggestedBpm}BPM".contains(q) ||
+                kit.tags.any { it.uppercase(Locale.ROOT).contains(q) }
+        }.sortedWith(compareByDescending<SavedUserKit> { it.isFavorite }.thenByDescending { it.createdAtMs })
+    }
+}
 
 data class DecodedKitShareCode(
     val engineTag: String,
@@ -50,7 +95,9 @@ data class BatchBankEntry(
     val suggestedBpm: Int,
     val is808Kit: Boolean,
     val pads: List<KitPad>,
-    val sourceCollectorBankIndex: Int? = null
+    val sourceCollectorBankIndex: Int? = null,
+    val shapingConfig: com.dedanche.sp404companion.core.audio.KitShapingConfig? = null,
+    val groovePattern: com.dedanche.sp404companion.core.audio.GroovePattern? = null
 )
 
 object KitShareCodec {
@@ -154,22 +201,36 @@ class PresetVaultStorage(context: Context) {
                         val names = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) }
                         val mutes = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) }
                         val locks = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
+                        val tagsArr = obj.optJSONArray("tags")
+                        val engineTag = obj.optString("engineTag", "VA")
+                        val genreShort = obj.optString("genreShort", "CUSTOM")
+                        val scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
+                        val bpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200)
+                        val tags = if (tagsArr != null) {
+                            (0 until tagsArr.length()).mapNotNull { tIdx ->
+                                tagsArr.optString(tIdx).takeIf { it.isNotBlank() }
+                            }
+                        } else {
+                            PresetVaultFilter.buildDefaultTags(engineTag, genreShort, bpm, scale)
+                        }
                         out.add(
                             SavedUserKit(
                                 id = id,
                                 name = obj.optString("name", "USER KIT"),
-                                engineTag = obj.optString("engineTag", "VA"),
-                                genreShort = obj.optString("genreShort", "CUSTOM"),
+                                engineTag = engineTag,
+                                genreShort = genreShort,
                                 genreEnumName = obj.optString("genreEnumName", ""),
                                 seedHex = obj.optString("seedHex", "0404"),
                                 rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
-                                scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
-                                suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
+                                scale = scale,
+                                suggestedBpm = bpm,
                                 shareCode = obj.optString("shareCode", ""),
                                 createdAtMs = obj.optLong("createdAtMs", 0L),
                                 padNames = names,
                                 padMuteGroups = mutes,
-                                padLocked = locks
+                                padLocked = locks,
+                                isFavorite = obj.optBoolean("isFavorite", false),
+                                tags = tags
                             )
                         )
                     }
@@ -191,7 +252,9 @@ class PresetVaultStorage(context: Context) {
         scale: MusicalScale,
         suggestedBpm: Int,
         shareCode: String,
-        pads: List<PadSlotUi>
+        pads: List<PadSlotUi>,
+        tags: List<String> = emptyList(),
+        isFavorite: Boolean = false
     ): SavedUserKit? = synchronized(ioLock) {
         if (pads.size != 16) return null
         return runCatching {
@@ -214,6 +277,14 @@ class PresetVaultStorage(context: Context) {
                 locksArr.put(slot.isLocked)
             }
 
+            val resolvedTags = PresetVaultFilter.buildDefaultTags(
+                engineTag = engineTag,
+                genreShort = genreShort,
+                bpm = suggestedBpm,
+                scale = scale,
+                extraTags = tags
+            )
+
             val entry = SavedUserKit(
                 id = id,
                 name = name.trim().ifEmpty { "${engineTag}_${genreShort}_$seedHex" }.take(28),
@@ -228,13 +299,44 @@ class PresetVaultStorage(context: Context) {
                 createdAtMs = System.currentTimeMillis(),
                 padNames = (0 until 16).map { namesArr.getString(it) },
                 padMuteGroups = (0 until 16).map { mutesArr.getInt(it) },
-                padLocked = (0 until 16).map { locksArr.getBoolean(it) }
+                padLocked = (0 until 16).map { locksArr.getBoolean(it) },
+                isFavorite = isFavorite,
+                tags = resolvedTags
             )
 
             val existing = listKits().filter { it.id != id }
             writeIndex(listOf(entry) + existing)
             entry
         }.getOrNull()
+    }
+
+    fun toggleFavorite(kitId: String): SavedUserKit? = synchronized(ioLock) {
+        val current = listKits()
+        var updatedEntry: SavedUserKit? = null
+        val updated = current.map { k ->
+            if (k.id == kitId) {
+                k.copy(isFavorite = !k.isFavorite).also { updatedEntry = it }
+            } else k
+        }
+        if (updatedEntry != null) {
+            writeIndex(updated)
+        }
+        updatedEntry
+    }
+
+    fun updateKitTags(kitId: String, extraTags: List<String>): SavedUserKit? = synchronized(ioLock) {
+        val current = listKits()
+        var updatedEntry: SavedUserKit? = null
+        val updated = current.map { k ->
+            if (k.id == kitId) {
+                val merged = PresetVaultFilter.buildDefaultTags(k.engineTag, k.genreShort, k.suggestedBpm, k.scale, extraTags)
+                k.copy(tags = merged).also { updatedEntry = it }
+            } else k
+        }
+        if (updatedEntry != null) {
+            writeIndex(updated)
+        }
+        updatedEntry
     }
 
     fun loadKitPads(kit: SavedUserKit): List<PadSlotUi>? = synchronized(ioLock) {
@@ -374,21 +476,35 @@ class PresetVaultStorage(context: Context) {
                 val namesArr = obj.optJSONArray("padNames") ?: JSONArray()
                 val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
                 val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
+                val tagsArr = obj.optJSONArray("tags")
+                val engTag = obj.optString("engineTag", "VA")
+                val gShort = obj.optString("genreShort", "CUSTOM")
+                val sc = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
+                val bpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200)
+                val restoredTags = if (tagsArr != null) {
+                    (0 until tagsArr.length()).mapNotNull { tIdx ->
+                        tagsArr.optString(tIdx).takeIf { it.isNotBlank() }
+                    }
+                } else {
+                    PresetVaultFilter.buildDefaultTags(engTag, gShort, bpm, sc)
+                }
                 existing[id] = SavedUserKit(
                     id = id,
                     name = obj.optString("name", "IMPORTED KIT").take(28),
-                    engineTag = obj.optString("engineTag", "VA"),
-                    genreShort = obj.optString("genreShort", "CUSTOM"),
+                    engineTag = engTag,
+                    genreShort = gShort,
                     genreEnumName = obj.optString("genreEnumName", ""),
                     seedHex = obj.optString("seedHex", "0404"),
                     rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
-                    scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR },
-                    suggestedBpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200),
+                    scale = sc,
+                    suggestedBpm = bpm,
                     shareCode = obj.optString("shareCode", ""),
                     createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
                     padNames = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) },
                     padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) },
-                    padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) }
+                    padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) },
+                    isFavorite = obj.optBoolean("isFavorite", false),
+                    tags = restoredTags
                 )
                 addedCount++
             }
@@ -422,6 +538,8 @@ class PresetVaultStorage(context: Context) {
                     put("padNames", namesArr)
                     put("padMuteGroups", mutesArr)
                     put("padLocked", locksArr)
+                    put("isFavorite", k.isFavorite)
+                    put("tags", JSONArray().apply { k.tags.forEach { put(it) } })
                 }
             )
         }

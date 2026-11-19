@@ -8,8 +8,10 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.media.AudioManager
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var pendingBatchExport: Boolean = false
     private var pendingFollowUpFileExportBank: Char? = null
     private var pendingFollowUpBatchFileExport: Boolean = false
+    private var pendingScanBank: Char? = null
 
     private val createZipLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -97,6 +100,35 @@ class MainActivity : ComponentActivity() {
         viewModel.restoreVaultFromUri(uri)
     }
 
+    private val importAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importAudioSampleUri(uri, resolveDisplayName(uri))
+        } else {
+            viewModel.importAudioSampleUri(null)
+        }
+    }
+
+    private val pullSmpTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        viewModel.pullSp404SmpBankFromTreeUri(treeUri)
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) {
+                    val raw = c.getString(idx).orEmpty()
+                    if (raw.isNotBlank()) return raw.substringBeforeLast('.')
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "SAMPLE" } ?: "SAMPLE"
+    }
+
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -115,9 +147,13 @@ class MainActivity : ComponentActivity() {
                     viewModel.refreshUsbStatus()
                     val bank = pendingExportBank
                     val isBatch = pendingBatchExport
+                    val scanBank = pendingScanBank
                     pendingExportBank = null
                     pendingBatchExport = false
-                    if (granted && isBatch) {
+                    pendingScanBank = null
+                    if (granted && scanBank != null) {
+                        viewModel.scanHardwareBank(scanBank) { viewModel.notifyUsbPermissionDenied() }
+                    } else if (granted && isBatch) {
                         val launchFollowUp = pendingFollowUpBatchFileExport
                         pendingFollowUpBatchFileExport = false
                         viewModel.exportBatchQueueToSp404(
@@ -232,6 +268,15 @@ class MainActivity : ComponentActivity() {
                 },
                 onLaunchVaultRestore = {
                     restoreVaultLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                },
+                onLaunchAudioImport = {
+                    importAudioLauncher.launch(arrayOf("audio/*"))
+                },
+                onLaunchSmpBankPull = {
+                    pullSmpTreeLauncher.launch(null)
+                },
+                onRequestHardwareScanUsbPermission = { device, bank ->
+                    requestUsbPermission(device, bankToRetry = null, isBatch = false, scanBank = bank)
                 }
             )
         }
@@ -258,12 +303,13 @@ class MainActivity : ComponentActivity() {
 
     private var usbPermissionRequestCode = 1001
 
-    private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false) {
+    private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false, scanBank: Char? = null) {
         if (device.vendorId != Sp404UsbProtocol.VENDOR_ID || device.productId != Sp404UsbProtocol.PRODUCT_ID) return
         val mgr = usbManager ?: return
         if (viewModel.state.value.isExporting) return
         pendingExportBank = bankToRetry
         pendingBatchExport = isBatch
+        pendingScanBank = scanBank
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

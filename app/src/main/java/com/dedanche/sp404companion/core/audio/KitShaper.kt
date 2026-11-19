@@ -277,6 +277,13 @@ fun AsianPercGenre.suggestedBpm(): Int = when (this) {
     AsianPercGenre.ANY -> 118
 }
 
+data class KitShapingConfig(
+    val dynamics: KitDynamicsMode = KitDynamicsMode.HARD_127,
+    val tailLimit: TailLimitMode = TailLimitMode.FULL,
+    val seed: Int = 404,
+    val masterColor: MasterColorMode = MasterColorMode.CLEAN
+)
+
 object KitShaper {
 
     fun shapeKit(
@@ -401,5 +408,121 @@ object KitShaper {
         }
         out[out.lastIndex] = 0
         return out
+    }
+
+    private fun applyTailLimitFloat(pcm: FloatArray, maxSeconds: Float?, sampleRate: Int): FloatArray {
+        if (maxSeconds == null || pcm.isEmpty()) return pcm
+        val maxSamples = (maxSeconds * sampleRate).toInt().coerceAtLeast(sampleRate / 20)
+        if (pcm.size <= maxSamples) return pcm
+
+        val out = pcm.copyOf(maxSamples)
+        val fadeSamples = maxOf((maxSamples * 0.25).toInt(), (sampleRate * 0.015).toInt()).coerceAtMost(maxSamples)
+        val fadeStart = maxSamples - fadeSamples
+        for (i in 0 until fadeSamples) {
+            val phase = PI * i.toDouble() / fadeSamples.toDouble()
+            val env = 0.5 * (1.0 + cos(phase))
+            out[fadeStart + i] = (out[fadeStart + i] * env).toFloat()
+        }
+        out[out.lastIndex] = 0f
+        return out
+    }
+
+    fun hasPatch(pad: KitPad): Boolean =
+        pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null ||
+            pad.chipPatch != null || pad.additivePatch != null || pad.chordPatch != null ||
+            pad.percPatch != null || pad.sfxPatch != null || pad.bentPatch != null ||
+            pad.membranePatch != null || pad.brassPatch != null || pad.pluckPatch != null ||
+            pad.clubStabPatch != null || pad.africanPercPatch != null || pad.asianPercPatch != null ||
+            pad.sub808Patch != null
+
+    private fun renderPatchFloat(pad: KitPad, velocity: Int, checkCancelled: () -> Unit): FloatArray? {
+        if (!hasPatch(pad)) return null
+        return FloatRenderCapture.capture {
+            when {
+                pad.drumPatch != null -> DrumSynth.render(pad.drumPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.chordPatch != null -> ChordStabSynth.render(pad.chordPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.sub808Patch != null -> Sub808Synth.render(
+                    patch = pad.sub808Patch.copy(level = 1f),
+                    overrideNote = pad.sub808Patch.rootNote,
+                    velocity = velocity,
+                    fromNote = pad.sub808Patch.glideFromNote,
+                    checkCancelled = checkCancelled
+                )
+                else -> ShortArray(0)
+            }
+        }
+    }
+
+    /**
+     * Re-renders [pad] in native 32-bit float from its patch (when available) through the full
+     * float shaping chain, avoiding any 16-bit intermediate quantization for 24-bit and 32-bit float exports.
+     */
+    fun resolvePadFloatForExport(
+        pad: KitPad,
+        padsInKit: List<KitPad>,
+        config: KitShapingConfig?,
+        exportStereo: Boolean,
+        checkCancelled: () -> Unit = {}
+    ): Pair<FloatArray, Int> {
+        if (pad.pcm.isEmpty()) return FloatArray(0) to 1
+        val cfg = config ?: KitShapingConfig()
+        val rng = Random(cfg.seed xor 0x5A17)
+        var vel = 127
+        for (p in padsInKit) {
+            val drawn = pickVelocityForPad(p.padIndex, cfg.dynamics, rng)
+            if (p.padIndex == pad.padIndex) {
+                vel = drawn
+                break
+            }
+        }
+
+        val rawFloat = renderPatchFloat(pad, vel, checkCancelled)
+        if (rawFloat == null || rawFloat.isEmpty()) {
+            val (shortPcm, ch) = pad.resolvedPcm(exportStereo)
+            return FloatArray(shortPcm.size) { shortPcm[it] / 32768.0f } to ch
+        }
+
+        val trimmed = applyTailLimitFloat(rawFloat, cfg.tailLimit.maxSeconds, DrumSynth.SAMPLE_RATE)
+        val voiceBaseDbfs = voiceHeadroomDbfs(pad)
+        val dynamic = vel.coerceIn(1, 127) / 127.0
+        val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
+        val targetDbfs = voiceBaseDbfs + velOffsetDb
+        val colored = MasterColorProcessor.processFloat(trimmed, cfg.masterColor, DrumSynth.SAMPLE_RATE)
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val scaled = AudioDecoder.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
+        val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled) else scaled
+        if (!exportStereo || monoFloat.isEmpty()) return monoFloat to 1
+        val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat)
+        return if (stereoFloat.size >= 2) stereoFloat to 2 else monoFloat to 1
+    }
+
+    /**
+     * Resolves a -1.0 dBTP true-peak limited and TPDF noise-shaped 16-bit PCM array directly
+     * from native Float32 synthesis when [pad] has a patch; falls back to [pad.resolvedPcm] otherwise.
+     */
+    fun resolvePadMastered16BitForExport(
+        pad: KitPad,
+        padsInKit: List<KitPad>,
+        config: KitShapingConfig?,
+        exportStereo: Boolean,
+        checkCancelled: () -> Unit = {}
+    ): Pair<ShortArray, Int> {
+        if (pad.pcm.isEmpty() || !hasPatch(pad)) return pad.resolvedPcm(exportStereo)
+        val (floatPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled)
+        val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
+        return ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
     }
 }

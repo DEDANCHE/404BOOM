@@ -64,6 +64,188 @@ struct Ladder {
 
 enum class TextureMode { None = 0, AmapianoLog = 1, DonkBounce = 2, TechnoRumble = 3 };
 
+// Stable field order is mirrored by PolyPatch layout in NativeAudio.kt. Never allocate in tick().
+struct PolyPatch {
+    std::array<float, 16> p{};
+    PolyPatch() {
+        p={0.f, -30.f, -30.f, -30.f, 14.f, 0.7f, 4.f, 380.f, 180.f, 2600.f, 1.4f, 24.f, 160.f, 0.25f, 0.15f, 0.35f};
+    }
+};
+
+class LivePolyPool {
+    struct Voice {
+        PolyPatch patch;
+        Svf filter;
+        std::array<double, 4> phaseA{}, phaseB{}, inc{};
+        double subPhase=0, subInc=0, env=0, releaseStart=0, age=0, envAge=0, releaseAge=0;
+        double dcIn=0, dcOut=0, vel=1.0, lastOut=0;
+        int token=-1, control=0;
+        uint64_t born=0;
+        bool active=false, releasing=false, gate=false;
+        static inline const double dcPole = std::exp(-2.0 * pi * 8.0 / rate);
+
+        void on(const PolyPatch& next, int midiNote, float velocity, bool held, int key, uint64_t birthOrder) {
+            patch = next;
+            vel = clamp(velocity, 0.0f, 1.0f);
+            const double det = std::pow(2.0, clamp(patch.p[4], 0.f, 50.f) / 1200.0);
+            for (int v = 0; v < 4; v++) {
+                const float semis = patch.p[v];
+                if (semis < -24.f) {
+                    inc[v] = 0.0;
+                } else {
+                    const double noteHz = 440.0 * std::pow(2.0, (midiNote + semis - 69.0) / 12.0);
+                    inc[v] = clamp(noteHz, 15.0, rate * 0.45) / rate;
+                    phaseA[v] = 0.13 * v;
+                    phaseB[v] = 0.37 * v;
+                }
+            }
+            const double rootHz = 440.0 * std::pow(2.0, (midiNote - 69.0) / 12.0);
+            subInc = clamp(rootHz * 0.5, 15.0, rate * 0.45) / rate;
+            subPhase = 0;
+            (void)det;
+            filter = {};
+            filter.set(clamp(patch.p[9], 40.f, 18000.f), clamp(patch.p[10], 0.5f, 8.f), rate);
+            env = 0; age = 0; envAge = 0; releaseAge = 0; releaseStart = 0;
+            dcIn = dcOut = lastOut = 0; control = 0;
+            token = key; born = birthOrder; gate = held; releasing = false; active = true;
+        }
+
+        void off() {
+            if (active && !releasing) {
+                releasing = true;
+                releaseAge = 0;
+                releaseStart = env;
+            }
+        }
+
+        float tick() {
+            if (!active) return 0.f;
+            const double dt = 1.0 / rate;
+            const double attack = std::max(0.0008, patch.p[6] / 1000.0);
+            const double decay = std::max(0.02, patch.p[7] / 1000.0);
+            const double release = std::max(0.015, patch.p[8] / 1000.0);
+            if (!gate && !releasing && age >= attack + decay * 0.65) off();
+
+            if (releasing) {
+                env = releaseStart * std::exp(-releaseAge * 6.907755 / release);
+                releaseAge += dt;
+                if (releaseAge >= release || env < 1e-4) {
+                    active = false;
+                    env = 0;
+                    return 0.f;
+                }
+            } else if (envAge < attack) {
+                env = 0.5 * (1.0 - std::cos(pi * envAge / attack));
+            } else {
+                env = 0.35 + 0.65 * std::exp(-(envAge - attack) / (decay * 0.45));
+            }
+
+            const double det = std::pow(2.0, clamp(patch.p[4], 0.f, 50.f) / 1200.0);
+            const double wMix = clamp(patch.p[5], 0.f, 1.f);
+            double sum = 0.0;
+            int activeNotes = 0;
+            for (int v = 0; v < 4; v++) {
+                if (inc[v] <= 0.0) continue;
+                activeNotes++;
+                const double iA = inc[v] * det;
+                const double iB = inc[v] / det;
+                phaseA[v] = wrap(phaseA[v] + iA);
+                phaseB[v] = wrap(phaseB[v] + iB);
+                sum += 0.5 * (morph(phaseA[v], iA, wMix) + morph(phaseB[v], iB, wMix));
+            }
+            if (activeNotes > 0) sum /= std::sqrt(static_cast<double>(activeNotes));
+            subPhase = wrap(subPhase + subInc);
+            sum += std::sin(2.0 * pi * subPhase) * clamp(patch.p[13], 0.f, 1.f);
+
+            if ((control++ & 15) == 0) {
+                const double fDecay = std::max(0.005, patch.p[12] / 1000.0);
+                const double fEnv = std::exp(-age / fDecay);
+                const double cut = patch.p[9] * std::pow(2.0, (patch.p[11] * fEnv) / 12.0);
+                filter.set(cut, clamp(patch.p[10], 0.5f, 8.f), rate);
+            }
+            double filtered = filter.low(sum * env);
+            const double drv = clamp(patch.p[14], 0.f, 1.f);
+            if (drv > 0.01) {
+                const double g = 1.0 + drv * 3.0;
+                filtered = filtered + drv * (std::tanh(filtered * g) / std::tanh(g) - filtered);
+            }
+            double dc = filtered - dcIn + dcPole * dcOut;
+            dcIn = filtered; dcOut = dc;
+            age += dt; envAge += dt;
+            const double out = dc * vel * patch.p[15];
+            lastOut = out;
+            return static_cast<float>(out);
+        }
+    };
+
+    std::array<Voice, 4> pool{};
+    uint64_t birthCounter = 0;
+
+public:
+    void on(const PolyPatch& p, int note, float vel, bool held, int token) {
+        Voice* slot = nullptr;
+        for (auto& v : pool) {
+            if (v.active && v.token == token) { slot = &v; break; }
+            if (!v.active && !slot) slot = &v;
+        }
+        if (!slot) {
+            slot = &*std::min_element(pool.begin(), pool.end(), [](const Voice& a, const Voice& b) {
+                return a.born < b.born;
+            });
+        }
+        slot->on(p, note, vel, held, token, ++birthCounter);
+    }
+
+    void off(int token = -1) {
+        for (auto& v : pool) {
+            if (v.active && (token < 0 || v.token == token)) v.off();
+        }
+    }
+
+    float tick() {
+        float sum = 0.f;
+        for (auto& v : pool) {
+            if (v.active) sum += v.tick();
+        }
+        return sum;
+    }
+
+    bool anyActive() const {
+        for (const auto& v : pool) if (v.active) return true;
+        return false;
+    }
+};
+
+struct MacroFilterState {
+    int mode = 0; // 0 = off, 1 = LPF, 2 = HPF
+    double targetCutoff = 18000.0;
+    double currentCutoff = 18000.0;
+    double resonanceQ = 0.707;
+    Svf svf;
+    int control = 0;
+
+    void set(int m, double cutoff, double q) {
+        mode = std::clamp(m, 0, 2);
+        targetCutoff = clamp(cutoff, 25.0, rate * 0.45);
+        resonanceQ = clamp(q, 0.5, 8.0);
+        if (mode == 0) {
+            currentCutoff = targetCutoff;
+            svf = {};
+        } else {
+            svf.set(currentCutoff, resonanceQ, rate);
+        }
+    }
+
+    float process(float x) {
+        if (mode == 0) return x;
+        currentCutoff += 0.008 * (targetCutoff - currentCutoff);
+        if ((control++ & 15) == 0) {
+            svf.set(currentCutoff, resonanceQ, rate);
+        }
+        return static_cast<float>(mode == 1 ? svf.low(x) : svf.high(x));
+    }
+};
+
 // Stable field order is mirrored by Sub808Patch.liveValues(). Never allocate in tick().
 struct BassPatch {
     std::array<float, 40> p{};
@@ -229,16 +411,17 @@ struct GrooveBank {
     bool legato=false;
     std::atomic<bool> finished{false};
 };
-enum class Kind { Play, Stop, Groove, StopGroove, BassOn, BassOff };
+enum class Kind { Play, Stop, Groove, StopGroove, BassOn, BassOff, PolyOn, PolyOff, MacroFilter };
 struct Command {
     Kind kind=Kind::Stop;
     uint64_t frame=0, order=0;
     Sample* sample=nullptr;
     GrooveBank* bank=nullptr;
-    int group=0, note=36, token=-1;
-    float gain=1;
+    int group=0, note=36, token=-1, macroMode=0;
+    float gain=1, macroCutoff=18000.f, macroQ=0.707f;
     bool legato=false, held=false;
     BassPatch bass;
+    PolyPatch poly;
 };
 
 template<typename T, size_t N> class SpscQueue {
@@ -272,6 +455,8 @@ class Mixer {
     int step=0;
     uint64_t frame=0, order=0;
     Live808 bass;
+    LivePolyPool polyPool;
+    MacroFilterState macroFilter;
     float limiterGain=1;
     static constexpr int fadeLength=240;
     void retire(Voice& v) {if(v.sample)v.sample->refs.fetch_sub(1,std::memory_order_release);v={};}
@@ -311,10 +496,13 @@ class Mixer {
             case Kind::Play:start(c.sample,c.group,c.gain);break;
             case Kind::BassOn: bass.on(c.bass,c.note,c.gain,c.legato,c.held,c.token);break;
             case Kind::BassOff:bass.off(c.token);break;
+            case Kind::PolyOn: polyPool.on(c.poly,c.note,c.gain,c.held,c.token);break;
+            case Kind::PolyOff:polyPool.off(c.token);break;
+            case Kind::MacroFilter:macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);break;
             case Kind::Stop:
                 for(auto& v:voices)if(v.sample)v.fade=v.fade>0?std::min(v.fade,fadeLength):fadeLength;
-                bass.off();break;
-            case Kind::StopGroove:stopGroove();bass.off();break;
+                bass.off();polyPool.off();break;
+            case Kind::StopGroove:stopGroove();bass.off();polyPool.off();break;
             case Kind::Groove:
                 if(!groove){groove=c.bank;nextStep=static_cast<double>(frame);step=0;}
                 else {if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);nextGroove=c.bank;}
@@ -366,7 +554,8 @@ public:
                 double offset=(clamp(groove->swing,50,68)-50)/100;
                 nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*4)*(1+(step%2==0?offset:-offset));step=(step+1)&15;
             }
-            float x=bass.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
+            float x=bass.tick()+polyPool.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
+            x=macroFilter.process(x);
             // Gain-only emergency limiter: no universal attack fade or per-sample waveshaper.
             float wanted=std::abs(x)>.95f?.95f/std::abs(x):1;
             limiterGain=wanted<limiterGain?wanted:limiterGain+(1-limiterGain)*.0002f;
@@ -383,7 +572,7 @@ public:
     void reset() {
         stopGroove();for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
         Command c;while(commands.pop(c))discard(c);for(size_t i=0;i<pendingCount;i++)discard(pending[i]);pendingCount=0;
-        bass=Live808{};limiterGain=1;
+        bass=Live808{};polyPool=LivePolyPool{};macroFilter=MacroFilterState{};limiterGain=1;
     }
 };
 }

@@ -327,6 +327,21 @@ object AsciiGrooveSequencer {
         return out.array()
     }
 
+    fun buildGrooveSummaryText(pattern: GroovePattern, bpm: Int, swingOverride: Int? = null): String {
+        val swing = (swingOverride ?: pattern.swingPercent).coerceIn(50, 68)
+        return buildString {
+            appendLine("GROOVE: ${pattern.name} | $bpm BPM | SWING $swing% (MIDI: GROOVE_PATTERN.mid)")
+            for (step in 0 until 16) {
+                val activePads = pattern.steps.getOrElse(step) { emptyList() }
+                    .filter { it in 0..15 }
+                    .joinToString(",") { "%02d".format(java.util.Locale.ROOT, it + 1) }
+                if (activePads.isNotEmpty()) {
+                    appendLine("  STEP %02d : PADS [%s]".format(java.util.Locale.ROOT, step + 1, activePads))
+                }
+            }
+        }
+    }
+
     /** Stock grooves use the VA role layout. Edited grids retain literal pad assignments. */
     fun forEngineLayout(pattern: GroovePattern, activeTab: Int): GroovePattern {
         if (pattern == SUB808_MELODIC_GROOVE || pattern == CHORD_CHOP_GROOVE) return pattern

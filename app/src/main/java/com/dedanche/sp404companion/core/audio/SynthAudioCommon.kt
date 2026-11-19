@@ -519,7 +519,7 @@ class PostChainProcessor(
         val gainStaged = limited - finalDcIn + dcCoeff * finalDcOut
         finalDcIn = limited
         finalDcOut = gainStaged
-        return if (firStage1 != null) {
+        val emitted = if (firStage1 != null) {
             firStage1.push(gainStaged)
             if (oversample == 4) {
                 if ((tick and 1) == 1) {
@@ -549,6 +549,8 @@ class PostChainProcessor(
                 false
             }
         }
+        if (emitted) FloatRenderCapture.record(outputSample)
+        return emitted
     }
 }
 
@@ -584,13 +586,19 @@ class FastAudioRng(seed: Long) {
 object SynthAudioCommon {
     /** Retain a short floor tail; avoid keeping multi-second buffers of inaudible resonator state. */
     fun trimRenderedTail(pcm: ShortArray): ShortArray {
-        if (pcm.size <= 4800) return pcm
+        if (pcm.size <= 4800) {
+            FloatRenderCapture.finalizeWithTrim(pcm.size, trimmed = false)
+            return pcm
+        }
         val peak = pcm.maxOf { abs(it.toInt()) }
         val threshold = maxOf(2.0, peak * .0002511886)
         var last = pcm.lastIndex
         while (last > 0 && abs(pcm[last].toInt()) <= threshold) last--
         val length = (last + 481).coerceAtLeast(3000).coerceAtMost(pcm.size)
-        if (pcm.size - length < 2048) return pcm
+        if (pcm.size - length < 2048) {
+            FloatRenderCapture.finalizeWithTrim(pcm.size, trimmed = false)
+            return pcm
+        }
         val out = pcm.copyOf(length)
         val fade = minOf(240, length / 4)
         for (i in 0 until fade) {
@@ -599,6 +607,7 @@ object SynthAudioCommon {
         }
         out[0] = 0
         out[out.lastIndex] = 0
+        FloatRenderCapture.finalizeWithTrim(length, trimmed = true)
         return out
     }
 
@@ -747,13 +756,11 @@ object SynthAudioCommon {
     }
 
     /**
-     * Renders a mono-compatible, engine-aware 48 kHz interleaved stereo [ShortArray] ([L0, R0, ...])
-     * from any [KitPad]'s mono PCM. Sub-bass below ~135 Hz stays dead-center for phase coherence,
-     * while upper frequencies receive role-based panning and complementary L/R stereo decorrelation.
+     * Unified kit-aware stereo renderer using LR4 120 Hz mono-sub phase lock, role panning,
+     * complementary allpass decorrelation, and damped early-reflection stereo room staging.
      */
-    fun renderStereoFromMonoPad(pad: KitPad, sampleRate: Int = 48000): ShortArray {
-        val mono = pad.pcm
-        if (mono.isEmpty()) return ShortArray(0)
+    private fun renderStereoCoreFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
+        if (mono.isEmpty()) return FloatArray(0)
 
         val isMelodic = pad.chordPatch != null || pad.clubStabPatch != null ||
             pad.pluckPatch != null || pad.brassPatch != null
@@ -777,10 +784,18 @@ object SynthAudioCommon {
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val width = when {
-            isFx -> 0.50
-            isMelodic -> 0.42
+            isFx -> 0.52
+            isMelodic -> 0.44
             isLowAnchor -> 0.0
-            else -> if (worldPercussion) 0.10 else 0.30
+            else -> if (worldPercussion) 0.12 else 0.32
+        }
+        val roomMix = when {
+            isFx -> 0.16
+            isMelodic -> 0.12
+            isLowAnchor -> 0.0
+            worldPercussion -> 0.04
+            pad.padIndex >= 4 -> 0.08
+            else -> 0.03
         }
 
         val angle = (pan + 1.0) * (PI * 0.25)
@@ -788,26 +803,36 @@ object SynthAudioCommon {
         val leftGain = cos(angle) * sqrt2
         val rightGain = sin(angle) * sqrt2
 
-        val lowAlpha = 1.0 - exp(-2.0 * PI * 135.0 / sampleRate)
+        // 24 dB/oct Linkwitz-Riley sub crossover keeps bass <= 120 Hz strictly phase-locked center
+        val subCrossover = CleanSubCrossover(120.0, sampleRate)
         val ap1Coeff = 0.42
         val ap2Coeff = -0.34
         val haasDelay = (0.0065 * sampleRate).roundToInt().coerceIn(32, 768)
         val haasBuf = DoubleArray(haasDelay)
         var haasIdx = 0
 
-        var lowState = 0.0
+        // Short prime early-reflection room taps (2.9 ms / 4.7 ms / 7.1 ms) damped above ~6.5 kHz
+        val erLen = (0.0075 * sampleRate).roundToInt().coerceIn(48, 1024)
+        val erTap1 = (0.0029 * sampleRate).roundToInt().coerceIn(8, erLen - 1)
+        val erTap2 = (0.0047 * sampleRate).roundToInt().coerceIn(12, erLen - 1)
+        val erTap3 = (0.0071 * sampleRate).roundToInt().coerceIn(16, erLen - 1)
+        val erBuf = DoubleArray(erLen)
+        var erIdx = 0
+        val erDampAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / sampleRate)
+        var erLpState = 0.0
+
         var ap1X1 = 0.0
         var ap1Y1 = 0.0
         var ap2X1 = 0.0
         var ap2Y1 = 0.0
 
-        val out = ShortArray(mono.size * 2)
-        val inv32768 = 1.0 / 32768.0
+        val out = FloatArray(mono.size * 2)
         val tailFade = minOf(32, mono.size / 4)
         for (i in mono.indices) {
-            val s = mono[i] * inv32768
-            lowState += lowAlpha * (s - lowState)
-            val high = s - lowState
+            val s = if (mono[i].isFinite()) mono[i].toDouble() else 0.0
+            subCrossover.split(s)
+            val subMono = subCrossover.low
+            val high = subCrossover.high
 
             val ap1Out = -ap1Coeff * high + ap1X1 + ap1Coeff * ap1Y1
             ap1X1 = high
@@ -820,18 +845,52 @@ object SynthAudioCommon {
             haasBuf[haasIdx] = ap2Out
             haasIdx = if (haasIdx + 1 >= haasDelay) 0 else haasIdx + 1
 
+            erLpState += erDampAlpha * (high - erLpState)
+            erBuf[erIdx] = erLpState
+            val t1 = erBuf[(erIdx - erTap1 + erLen) % erLen]
+            val t2 = erBuf[(erIdx - erTap2 + erLen) % erLen]
+            val t3 = erBuf[(erIdx - erTap3 + erLen) % erLen]
+            erIdx = if (erIdx + 1 >= erLen) 0 else erIdx + 1
+
+            val roomL = (t1 * 0.55 - t2 * 0.35 + t3 * 0.25) * roomMix
+            val roomR = (-t1 * 0.35 + t2 * 0.55 - t3 * 0.25) * roomMix
+
             val side = (haasTap * 0.55 + ap2Out * 0.45) * width
-            val l = lowState + high * leftGain + side
-            val r = lowState + high * rightGain - side
+            val l = subMono + high * leftGain + side + roomL
+            val r = subMono + high * rightGain - side + roomR
 
             val endWin = if (tailFade > 0 && i >= mono.size - tailFade) {
                 0.5 * (1.0 - cos(PI * (mono.size - 1 - i).toDouble() / tailFade))
             } else {
                 1.0
             }
-            out[i * 2] = (softLimit(l, ceiling = 0.98, knee = 0.88) * endWin * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-            out[i * 2 + 1] = (softLimit(r, ceiling = 0.98, knee = 0.88) * endWin * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+            out[i * 2] = (softLimit(l, ceiling = 0.98, knee = 0.88) * endWin).toFloat()
+            out[i * 2 + 1] = (softLimit(r, ceiling = 0.98, knee = 0.88) * endWin).toFloat()
         }
-        return if (worldPercussion) reservePercussionHeadroom(out) else out
+        return out
+    }
+
+    /**
+     * Renders a mono-compatible, engine-aware 48 kHz interleaved stereo [ShortArray] ([L0, R0, ...])
+     * from any [KitPad]'s mono PCM using LR4 120 Hz mono-sub crossover and role-aware early reflections.
+     */
+    fun renderStereoFromMonoPad(pad: KitPad, sampleRate: Int = 48000): ShortArray {
+        val mono = pad.pcm
+        if (mono.isEmpty()) return ShortArray(0)
+        val monoFloat = FloatArray(mono.size) { mono[it] / 32768.0f }
+        val stereoFloat = renderStereoCoreFloat(pad, monoFloat, sampleRate)
+        val out = ShortArray(stereoFloat.size) { i ->
+            (stereoFloat[i] * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return if (pad.isWorldPercussion()) reservePercussionHeadroom(out) else out
+    }
+
+    /**
+     * Float32 counterpart to [renderStereoFromMonoPad] preserving full IEEE-754 dynamic range
+     * without 16-bit intermediate quantization.
+     */
+    fun renderStereoFromMonoFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
+        val out = renderStereoCoreFloat(pad, mono, sampleRate)
+        return if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(out) else out
     }
 }

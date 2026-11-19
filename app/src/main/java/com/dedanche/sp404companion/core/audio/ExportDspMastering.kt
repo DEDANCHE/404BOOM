@@ -1,0 +1,181 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * Offline mastering and quantization stage for WAV/hardware exports:
+ * 1) 4x Catmull-Rom intersample true-peak lookahead limiter (-1.0 dBTP ceiling, linked stereo).
+ * 2) Silence-gated TPDF dither + 1st-order psychoacoustic error-feedback noise shaping for 16-bit PCM.
+ * 3) Gentle TPDF dither for 24-bit PCM.
+ */
+object ExportDspMastering {
+
+    internal fun estimateSegmentTruePeak4x(
+        sPrev: Double,
+        s0: Double,
+        s1: Double,
+        s2: Double
+    ): Double {
+        var peak = max(abs(s0), abs(s1))
+        val c0 = s0
+        val c1 = 0.5 * (s1 - sPrev)
+        val c2 = sPrev - 2.5 * s0 + 2.0 * s1 - 0.5 * s2
+        val c3 = 0.5 * (s2 - sPrev) + 1.5 * (s0 - s1)
+        for (sub in 1..3) {
+            val t = sub * 0.25
+            val v = ((c3 * t + c2) * t + c1) * t + c0
+            val a = abs(v)
+            if (a > peak) peak = a
+        }
+        return peak
+    }
+
+    /**
+     * Limits [pcm] (mono or interleaved stereo) so 4x oversampled intersample true peaks do not
+     * exceed [ceilingDb] (default -1.0 dBTP ~= 0.89125). Returns [pcm] directly if already below ceiling.
+     */
+    fun limitTruePeakFloat(
+        pcm: FloatArray,
+        channels: Int = 1,
+        sampleRate: Int = 48000,
+        ceilingDb: Double = -1.0
+    ): FloatArray {
+        val ch = channels.coerceIn(1, 2)
+        val frames = pcm.size / ch
+        if (frames <= 0) return pcm
+        val ceiling = 10.0.pow(ceilingDb / 20.0)
+
+        val framePeaks = DoubleArray(frames)
+        var maxPeak = 0.0
+        for (c in 0 until ch) {
+            for (f in 0 until frames) {
+                val sPrev = if (f > 0) safeSample(pcm[(f - 1) * ch + c]) else 0.0
+                val s0 = safeSample(pcm[f * ch + c])
+                val s1 = if (f + 1 < frames) safeSample(pcm[(f + 1) * ch + c]) else 0.0
+                val s2 = if (f + 2 < frames) safeSample(pcm[(f + 2) * ch + c]) else 0.0
+                val p = estimateSegmentTruePeak4x(sPrev, s0, s1, s2)
+                if (p > framePeaks[f]) framePeaks[f] = p
+                if (p > maxPeak) maxPeak = p
+            }
+        }
+        if (maxPeak <= ceiling) return pcm
+
+        val lookahead = (sampleRate * 0.002).roundToInt().coerceIn(8, 256) // 2 ms lookahead
+        val releaseCoeff = exp(-1.0 / (sampleRate * 0.065).coerceAtLeast(1.0))
+
+        // Lookahead minimum-gain envelope across the lookahead window
+        val envGain = DoubleArray(frames) { 1.0 }
+        var curGain = 1.0
+        for (f in 0 until frames) {
+            val endWin = min(frames - 1, f + lookahead)
+            var minTargetGain = 1.0
+            for (k in f..endWin) {
+                val pk = framePeaks[k]
+                if (pk > ceiling) {
+                    val g = ceiling / pk
+                    if (g < minTargetGain) minTargetGain = g
+                }
+            }
+            curGain = if (minTargetGain < curGain) {
+                // Linear attack toward lookahead target so gain transitions stay click-free
+                val stepAlpha = 1.0 / (lookahead * 0.35).coerceAtLeast(1.0)
+                val blended = curGain + (minTargetGain - curGain) * stepAlpha
+                min(curGain, max(minTargetGain, blended))
+            } else {
+                1.0 - (1.0 - curGain) * releaseCoeff
+            }
+            // Guarantee exact sample safety right at peak frame
+            val immediateReq = if (framePeaks[f] > ceiling) ceiling / framePeaks[f] else 1.0
+            if (immediateReq < curGain) curGain = immediateReq
+            envGain[f] = curGain.coerceIn(0.0, 1.0)
+        }
+
+        val out = FloatArray(pcm.size)
+        for (f in 0 until frames) {
+            val g = envGain[f]
+            for (c in 0 until ch) {
+                val idx = f * ch + c
+                out[idx] = (safeSample(pcm[idx]) * g).toFloat()
+            }
+        }
+        return out
+    }
+
+    /**
+     * Quantizes Float32 [-1.0, 1.0] samples to 16-bit PCM using Triangular PDF (TPDF) dither
+     * and optional 1st-order error-feedback noise shaping. Gated near digital silence so zero tails
+     * remain strictly zero without background hiss.
+     */
+    fun ditherFloatTo16Bit(
+        pcm: FloatArray,
+        channels: Int = 1,
+        seed: Int = 0x404D17,
+        noiseShape: Boolean = true
+    ): ShortArray {
+        val ch = channels.coerceIn(1, 2)
+        val out = ShortArray(pcm.size)
+        var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x9E3779B9L else it }
+        val errHist = DoubleArray(ch)
+        val shapeCoeff = if (noiseShape) 0.55 else 0.0
+
+        for (i in pcm.indices) {
+            val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
+            val c = i % ch
+            if (abs(s) < 1e-6) {
+                errHist[c] *= 0.25
+                if (abs(errHist[c]) < 1e-7) errHist[c] = 0.0
+                out[i] = 0
+                continue
+            }
+            rng = nextRng32(rng)
+            val u1 = (rng ushr 8).toDouble() / 16777216.0
+            rng = nextRng32(rng)
+            val u2 = (rng ushr 8).toDouble() / 16777216.0
+            val tpdf = u1 - u2 // [-1.0, +1.0) LSB triangular PDF
+
+            val scaled = s * 32767.0 - shapeCoeff * errHist[c]
+            val q = kotlin.math.round(scaled + tpdf).coerceIn(-32768.0, 32767.0)
+            errHist[c] = (q - scaled).coerceIn(-2.0, 2.0)
+            out[i] = q.toInt().toShort()
+        }
+        return out
+    }
+
+    fun ditherFloatTo24BitInt(
+        pcm: FloatArray,
+        seed: Int = 0x404D24
+    ): IntArray {
+        val out = IntArray(pcm.size)
+        var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
+        for (i in pcm.indices) {
+            val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
+            if (abs(s) < 1e-8) {
+                out[i] = 0
+                continue
+            }
+            rng = nextRng32(rng)
+            val u1 = (rng ushr 8).toDouble() / 16777216.0
+            rng = nextRng32(rng)
+            val u2 = (rng ushr 8).toDouble() / 16777216.0
+            val tpdf = (u1 - u2) * 0.5
+            out[i] = kotlin.math.round(s * 8388607.0 + tpdf).toInt().coerceIn(-8388608, 8388607)
+        }
+        return out
+    }
+
+    private fun safeSample(v: Float): Double = if (v.isFinite()) v.toDouble() else 0.0
+
+    private fun nextRng32(state: Long): Long {
+        var x = state
+        x = (x xor (x shl 13)) and 0xFFFFFFFFL
+        x = (x xor (x ushr 17)) and 0xFFFFFFFFL
+        x = (x xor (x shl 5)) and 0xFFFFFFFFL
+        return if (x == 0L) 0x9E3779B9L else x
+    }
+}

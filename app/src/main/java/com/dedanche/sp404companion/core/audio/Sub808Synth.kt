@@ -1041,7 +1041,9 @@ object Sub808Synth {
             val frame = i / oversample
             val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
             if (postChain.step(i, textured, level * punch)) {
-                val limited = postChain.outputSample * tail.fade(frame)
+                val fade = tail.fade(frame)
+                FloatRenderCapture.scaleLast(fade)
+                val limited = postChain.outputSample * fade
                 val sample = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                 pcm[frame] = sample
                 if (tail.shouldStop(frame, sample)) {

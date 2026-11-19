@@ -357,6 +357,7 @@ object BrassHornSynth {
             out[f] = (out[f] * w).roundToInt().toShort()
             out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
         }
+        FloatRenderCapture.applyMicroFade(microFade)
         return SynthAudioCommon.trimRenderedTail(out)
     }
 }
