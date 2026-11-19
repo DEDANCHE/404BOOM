@@ -42,6 +42,7 @@ import com.dedanche.sp404companion.core.audio.AfricanPercSynth
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.AsianPercPatch
 import com.dedanche.sp404companion.core.audio.AsianPercSynth
+import com.dedanche.sp404companion.core.audio.AsianPercVoice
 import com.dedanche.sp404companion.core.audio.ClubStabGenre
 import com.dedanche.sp404companion.core.audio.ClubStabPatch
 import com.dedanche.sp404companion.core.audio.ClubStabSynth
@@ -393,13 +394,23 @@ fun KitPad.telemetrySummary(): String = when {
         (africanPercPatch.buzzAmount * 100f).roundToInt(),
         africanPercPatch.decayMs.roundToInt()
     )
-    asianPercPatch != null -> "%s | %.0fHZ | OMB %.1f | %dMS".format(
-        Locale.ROOT,
-        asianPercPatch.voiceType.shortLabel,
-        asianPercPatch.fundamentalHz,
-        asianPercPatch.ombakBeatHz,
-        asianPercPatch.decayMs.roundToInt()
-    )
+    asianPercPatch != null -> if (asianPercPatch.supportsOmbak) {
+        "%s | %.0fHZ | OMB %.1f | %dMS".format(
+            Locale.ROOT,
+            asianPercPatch.voiceType.shortLabel,
+            asianPercPatch.fundamentalHz,
+            asianPercPatch.ombakBeatHz,
+            asianPercPatch.decayMs.roundToInt()
+        )
+    } else {
+        "%s | %.0fHZ | BRT %d%% | %dMS".format(
+            Locale.ROOT,
+            asianPercPatch.voiceType.shortLabel,
+            asianPercPatch.fundamentalHz,
+            (asianPercPatch.brightness * 100f).roundToInt(),
+            asianPercPatch.decayMs.roundToInt()
+        )
+    }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000) / DrumSynth.SAMPLE_RATE)
 }
 
@@ -729,9 +740,6 @@ data class GeneratorUiState(
     val usbConnected: Boolean = false,
     val powerDrainWarning: Boolean = false,
     val isExporting: Boolean = false,
-    val isGenerating: Boolean = false,
-    val generationProgress: Float = 0f,
-    val generationStage: String = "",
     val statusMessage: String = "READY",
     val exportTarget: UsbExportTarget = UsbExportTarget.DIRECT_BANK,
     val exportUsb404Banks: Boolean = true,
@@ -992,6 +1000,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var tweakJob: Job? = null
     private var vaultLoadJob: Job? = null
     private var shareImportJob: Job? = null
+    private var smpPullJob: Job? = null
+    private var mixtapeBuildJob: Job? = null
     private var persistJob: Job? = null
     private var lastKitTab: Int = 0
     private val padFlashJobs = mutableMapOf<Int, Job>()
@@ -1699,9 +1709,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(statusMessage = "SP-404 SD PULL CANCELLED") }
             return
         }
-        if (_state.value.isGenerating) return
-        viewModelScope.launch(Dispatchers.IO) {
-            _state.update { it.copy(isGenerating = true, generationStage = "PULLING 404 .SMP BANK $bankChar...", statusMessage = "READING BANK $bankChar .SMP FILES...") }
+        if (smpPullJob?.isActive == true) return
+        smpPullJob = viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(statusMessage = "READING BANK $bankChar .SMP FILES...") }
             val res = runCatchingCancellable {
                 exporter.pullProjectSmpBankFromTreeUri(treeUri, bankChar)
             }
@@ -1710,8 +1720,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             if (pads == null || nonEmpty == 0) {
                 _state.update {
                     it.copy(
-                        isGenerating = false,
-                        generationStage = "",
                         statusMessage = res.exceptionOrNull()?.message?.let { m -> "ERR: $m" }
                             ?: "NO BANK${(bankChar - 'A') + 1}-XX.SMP FOUND IN FOLDER"
                     )
@@ -2233,8 +2241,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 collectorBanks = banks,
                 activeCollectorBankIndex = targetIdx,
                 selectedPadIndex = 0,
-                isGenerating = false,
-                generationStage = "",
                 statusMessage = statusMessage
             )
         }
@@ -2290,14 +2296,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            _state.update { it.copy(isGenerating = true, generationStage = "DECODING AUDIO...", statusMessage = "DECODING $displayName...") }
+            _state.update { it.copy(statusMessage = "DECODING $displayName...") }
             val result = AudioDecoder.decode(getApplication(), uri)
             val decoded = result.getOrNull()
             if (decoded == null) {
                 _state.update {
                     it.copy(
-                        isGenerating = false,
-                        generationStage = "",
                         statusMessage = "ERR IMPORT: ${result.exceptionOrNull()?.message ?: "DECODE FAILED"}"
                     )
                 }
@@ -2306,8 +2310,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val bpmEst = AudioDecoder.estimateBpm(decoded.pcmData, decoded.channels, decoded.sampleRate)
             _state.update {
                 it.copy(
-                    isGenerating = false,
-                    generationStage = "",
                     showSampleChopModal = true,
                     importedSampleName = displayName,
                     importedSampleAudio = decoded,
@@ -3252,8 +3254,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
-            setGenerationProgress(true, 0.35f, "TWK PAD %02d".format(Locale.ROOT, padIdx + 1))
-            try {
             val kp = slot.kitPad
             val pitchRatio = 2.0.pow(pitchDeltaSemis / 12.0).toFloat()
             val checkCancel: () -> Unit = { ensureActive() }
@@ -3344,7 +3344,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         feedback = kp.fmPatch.feedback + driveDelta * 0.25f,
                         transientPunch = kp.fmPatch.transientPunch + punchDelta,
                         transientIndexBoost = (kp.fmPatch.transientIndexBoost + punchDelta * 0.45f).coerceIn(0f, 1f),
-                        pitchSweepSemi = kp.fmPatch.pitchSweepSemi + punchDelta * 14f,
+                        pitchSweepSemi = if (kp.fmPatch.pitchSweepSemi >= 0f && punchDelta < 0f) {
+                            (kp.fmPatch.pitchSweepSemi + punchDelta * 14f).coerceAtLeast(0f)
+                        } else {
+                            kp.fmPatch.pitchSweepSemi + punchDelta * 14f
+                        },
                         resonance = kp.fmPatch.resonance + resDelta
                     ).validated()
                     val updatedName = if (namedNote && pitchRatio != 1f) {
@@ -3404,26 +3408,41 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(name = updatedName, chipPatch = p, pcm = ShortArray(0))
                 }
                 kp.additivePatch != null -> {
-                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.additivePatch.fundamentalHz / 440.0)).roundToInt()
+                    val orig = kp.additivePatch
+                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.fundamentalHz / 440.0)).roundToInt()
                     val namedNote = kp.name == "Add Kk " + Sub808Synth.noteName(nominalMidi)
-                    val p = kp.additivePatch.copy(
-                        articulation = articulation ?: kp.additivePatch.articulation,
-                        fundamentalHz = kp.additivePatch.fundamentalHz * pitchRatio,
-                        decayMs = kp.additivePatch.decayMs * decayMult,
-                        noiseDecayMs = kp.additivePatch.noiseDecayMs * subDecayMult,
-                        toneHz = kp.additivePatch.toneHz * toneMult,
-                        spectralTilt = kp.additivePatch.spectralTilt + toneTilt * 0.45f,
-                        highPartialDecayExp = kp.additivePatch.highPartialDecayExp / subDecayMult.coerceIn(0.6f, 1.5f),
-                        combDepth = kp.additivePatch.combDepth + resDelta * 0.14f,
-                        formantCenter = kp.additivePatch.formantCenter + resDelta * 1.1f,
-                        formantDepth = kp.additivePatch.formantDepth + resDelta * 0.10f,
-                        drive = kp.additivePatch.drive + driveDelta,
-                        harmonicStretch = kp.additivePatch.harmonicStretch + driveDelta * 0.25f,
-                        phaseCoupling = (kp.additivePatch.phaseCoupling + driveDelta * 0.35f).coerceIn(0f, 1f),
-                        transientPunch = kp.additivePatch.transientPunch + punchDelta,
-                        malletHardness = (kp.additivePatch.malletHardness + punchDelta * 0.45f).coerceIn(0f, 1f),
-                        pitchSweepSemi = kp.additivePatch.pitchSweepSemi + punchDelta * 12f,
-                        resonance = kp.additivePatch.resonance + resDelta
+                    val combCoupled = orig.combDepth > 0.02f || orig.spectralMode == AdditiveSpectralMode.COMB_PHASER
+                    val formantCoupled = orig.formantDepth > 0.02f || orig.spectralMode == AdditiveSpectralMode.FORMANT_RESONANT
+                    val stretchCoupled = orig.harmonicStretch > 0.05f || orig.spectralMode == AdditiveSpectralMode.COMB_PHASER
+                    val nextStretch = if (stretchCoupled) {
+                        val s = orig.harmonicStretch + driveDelta * 0.25f
+                        if (orig.harmonicStretch >= 0f) s.coerceAtLeast(0f) else s
+                    } else orig.harmonicStretch
+                    val nextCoupling = if (orig.phaseCoupling > 0.01f || orig.spectralMode == AdditiveSpectralMode.METALLIC_INHARMONIC) {
+                        (orig.phaseCoupling + driveDelta * 0.35f).coerceIn(0f, 1f)
+                    } else orig.phaseCoupling
+                    val nextSweep = if (kotlin.math.abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM) {
+                        val sw = orig.pitchSweepSemi + punchDelta * 12f
+                        if (orig.pitchSweepSemi >= 0f) sw.coerceAtLeast(0f) else sw
+                    } else orig.pitchSweepSemi
+                    val p = orig.copy(
+                        articulation = articulation ?: orig.articulation,
+                        fundamentalHz = orig.fundamentalHz * pitchRatio,
+                        decayMs = orig.decayMs * decayMult,
+                        noiseDecayMs = orig.noiseDecayMs * subDecayMult,
+                        toneHz = orig.toneHz * toneMult,
+                        spectralTilt = orig.spectralTilt + toneTilt * 0.45f,
+                        highPartialDecayExp = orig.highPartialDecayExp / subDecayMult.coerceIn(0.6f, 1.5f),
+                        combDepth = if (combCoupled) orig.combDepth + resDelta * 0.14f else orig.combDepth,
+                        formantCenter = if (formantCoupled) orig.formantCenter + resDelta * 1.1f else orig.formantCenter,
+                        formantDepth = if (formantCoupled) orig.formantDepth + resDelta * 0.10f else orig.formantDepth,
+                        drive = orig.drive + driveDelta,
+                        harmonicStretch = nextStretch,
+                        phaseCoupling = nextCoupling,
+                        transientPunch = orig.transientPunch + punchDelta,
+                        malletHardness = (orig.malletHardness + punchDelta * 0.45f).coerceIn(0f, 1f),
+                        pitchSweepSemi = nextSweep,
+                        resonance = orig.resonance + resDelta
                     ).validated()
                     val updatedName = if (namedNote && pitchRatio != 1f) {
                         val updatedMidi = (69.0 + 12.0 * kotlin.math.log2(p.fundamentalHz / 440.0)).roundToInt()
@@ -3603,7 +3622,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             ensureActive()
-            setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
             val shaped = KitShaper.shapeKit(
                 pads = listOf(updatedKitPad),
                 dynamics = snap.dynamicsMode,
@@ -3690,19 +3708,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
             persistAsync()
-            } finally {
-                setGenerationProgress(false)
-            }
-        }
-    }
-
-    private fun setGenerationProgress(active: Boolean, progress: Float = 0f, stage: String = "") {
-        _state.update {
-            it.copy(
-                isGenerating = active,
-                generationProgress = if (active) progress.coerceIn(0f, 1f) else 0f,
-                generationStage = if (active) stage else ""
-            )
         }
     }
 
@@ -3946,19 +3951,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val checkCancel: () -> Unit = { ensureActive() }
-                val (updatedKitPad, label) = transform(slot.kitPad) ?: return@launch
-                ensureActive()
-                setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
-                val shaped = KitShaper.shapeKit(
-                    pads = listOf(updatedKitPad),
-                    dynamics = snap.dynamicsMode,
-                    tailLimit = snap.tailLimitMode,
-                    seed = (padIdx + 1) * 7919,
-                    masterColor = snap.masterColorMode,
-                    checkCancelled = checkCancel
-                ).first()
+            val checkCancel: () -> Unit = { ensureActive() }
+            val (updatedKitPad, label) = transform(slot.kitPad) ?: return@launch
+            ensureActive()
+            val shaped = KitShaper.shapeKit(
+                pads = listOf(updatedKitPad),
+                dynamics = snap.dynamicsMode,
+                tailLimit = snap.tailLimitMode,
+                seed = (padIdx + 1) * 7919,
+                masterColor = snap.masterColorMode,
+                checkCancelled = checkCancel
+            ).first()
                 ensureActive()
                 var updatedListForHistory: List<PadSlotUi>? = null
                 _state.update { st ->
@@ -4036,9 +4039,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
                 persistAsync()
-            } finally {
-                setGenerationProgress(false)
-            }
         }
     }
 
@@ -4048,8 +4048,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
-            setGenerationProgress(true, 0.30f, "REROLL PAD %02d".format(Locale.ROOT, padIdx + 1))
-            try {
             val rng = Random(System.nanoTime())
             val checkCancel: () -> Unit = { ensureActive() }
             val activeSet = setOf(padIdx)
@@ -4153,9 +4151,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
             persistAsync()
-            } finally {
-                setGenerationProgress(false)
-            }
         }
     }
 
@@ -4169,8 +4164,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (slot.isEmptyCollectorSlot()) return
         tweakJob?.cancel()
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
-            setGenerationProgress(true, 0.30f, "MUTATE PAD %02d".format(Locale.ROOT, padIdx + 1))
-            try {
             val rng = Random(System.nanoTime())
             val kp = slot.kitPad
             val checkCancel: () -> Unit = { ensureActive() }
@@ -4230,7 +4223,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         mod2DecayMs = kp.fmPatch.mod2DecayMs * drift(0.86, 1.16),
                         op4Index = if (kp.fmPatch.op4Index > 0f) kp.fmPatch.op4Index * drift(0.85, 1.18) else 0f,
                         feedback = kp.fmPatch.feedback + delta(0.09),
-                        pitchSweepSemi = kp.fmPatch.pitchSweepSemi + rng.nextDouble(-3.5, 3.5).toFloat(),
+                        pitchSweepSemi = if (kp.fmPatch.pitchSweepSemi != 0f ||
+                            kp.fmPatch.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.SNARE, DrumVoice.PERC)
+                        ) {
+                            val drifted = kp.fmPatch.pitchSweepSemi + rng.nextDouble(-3.5, 3.5).toFloat()
+                            if (kp.fmPatch.pitchSweepSemi >= 0f) drifted.coerceAtLeast(0f) else drifted
+                        } else {
+                            0f
+                        },
                         toneHz = kp.fmPatch.toneHz * drift(0.86, 1.16),
                         drive = kp.fmPatch.drive + delta(0.08),
                         opDetuneCents = (kp.fmPatch.opDetuneCents + rng.nextDouble(-2.5, 4.0).toFloat()).coerceIn(0f, 35f),
@@ -4279,25 +4279,48 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(chipPatch = p, pcm = ShortArray(0))
                 }
                 kp.additivePatch != null -> {
-                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.additivePatch.fundamentalHz / 440.0)).roundToInt()
+                    val orig = kp.additivePatch
+                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.fundamentalHz / 440.0)).roundToInt()
                     val namedNote = kp.name == "Add Kk " + Sub808Synth.noteName(nominalMidi)
-                    val p = kp.additivePatch.copy(
-                        fundamentalHz = if (namedNote) kp.additivePatch.fundamentalHz else kp.additivePatch.fundamentalHz * drift(0.94, 1.06),
-                        decayMs = kp.additivePatch.decayMs * drift(0.86, 1.16),
-                        harmonicStretch = kp.additivePatch.harmonicStretch + delta(0.09),
-                        oddEvenBalance = kp.additivePatch.oddEvenBalance + delta(0.18),
-                        spectralTilt = kp.additivePatch.spectralTilt + delta(0.10),
-                        highPartialDecayExp = kp.additivePatch.highPartialDecayExp * drift(0.85, 1.18),
-                        formantCenter = kp.additivePatch.formantCenter + rng.nextDouble(-1.2, 1.2).toFloat(),
-                        formantDepth = kp.additivePatch.formantDepth + delta(0.16),
-                        formantSweep = kp.additivePatch.formantSweep + rng.nextDouble(-1.5, 1.5).toFloat(),
-                        combDepth = kp.additivePatch.combDepth + delta(0.12),
-                        spectralShiftHz = kp.additivePatch.spectralShiftHz + rng.nextDouble(-18.0, 18.0).toFloat(),
-                        toneHz = kp.additivePatch.toneHz * drift(0.86, 1.16),
-                        drive = kp.additivePatch.drive + delta(0.08),
-                        partialBloomMs = (kp.additivePatch.partialBloomMs + rng.nextDouble(-10.0, 14.0).toFloat()).coerceIn(0f, 180f),
-                        phaseCoupling = (kp.additivePatch.phaseCoupling + delta(0.14)).coerceIn(0f, 1f),
-                        malletHardness = (kp.additivePatch.malletHardness + delta(0.16)).coerceIn(0f, 1f),
+                    val isTunedVoice = orig.voice == DrumVoice.COWBELL ||
+                        orig.voice == DrumVoice.TOM ||
+                        orig.voice == DrumVoice.PERC ||
+                        (orig.voice == DrumVoice.CYMBAL && orig.fundamentalHz < 320f)
+                    val nextHz = when {
+                        namedNote -> orig.fundamentalHz
+                        isTunedVoice -> orig.fundamentalHz * drift(0.985, 1.015)
+                        else -> orig.fundamentalHz * drift(0.94, 1.06)
+                    }
+                    val nextStretch = when {
+                        orig.voice == DrumVoice.KICK && kotlin.math.abs(orig.harmonicStretch) < 0.01f -> 0f
+                        kotlin.math.abs(orig.harmonicStretch) < 0.08f -> (orig.harmonicStretch + delta(0.025)).coerceAtLeast(0f)
+                        else -> orig.harmonicStretch + delta(0.09)
+                    }
+                    val formantActive = orig.formantDepth > 0.02f || orig.spectralMode == AdditiveSpectralMode.FORMANT_RESONANT
+                    val combActive = orig.combDepth > 0.02f || orig.spectralMode == AdditiveSpectralMode.COMB_PHASER
+                    val p = orig.copy(
+                        fundamentalHz = nextHz,
+                        decayMs = orig.decayMs * drift(0.86, 1.16),
+                        harmonicStretch = nextStretch,
+                        oddEvenBalance = orig.oddEvenBalance + delta(0.18),
+                        spectralTilt = orig.spectralTilt + delta(0.10),
+                        highPartialDecayExp = orig.highPartialDecayExp * drift(0.85, 1.18),
+                        formantCenter = if (formantActive) orig.formantCenter + rng.nextDouble(-1.2, 1.2).toFloat() else orig.formantCenter,
+                        formantDepth = if (formantActive) orig.formantDepth + delta(0.16) else orig.formantDepth,
+                        formantSweep = if (kotlin.math.abs(orig.formantSweep) > 0.05f || orig.spectralMode == AdditiveSpectralMode.FORMANT_RESONANT) {
+                            orig.formantSweep + rng.nextDouble(-1.5, 1.5).toFloat()
+                        } else 0f,
+                        combDepth = if (combActive) orig.combDepth + delta(0.12) else orig.combDepth,
+                        spectralShiftHz = if (kotlin.math.abs(orig.spectralShiftHz) > 1f) orig.spectralShiftHz + rng.nextDouble(-18.0, 18.0).toFloat() else 0f,
+                        toneHz = orig.toneHz * drift(0.86, 1.16),
+                        drive = orig.drive + delta(0.08),
+                        partialBloomMs = if (orig.partialBloomMs > 1f || orig.voice == DrumVoice.CYMBAL) {
+                            (orig.partialBloomMs + rng.nextDouble(-10.0, 14.0).toFloat()).coerceIn(0f, 180f)
+                        } else 0f,
+                        phaseCoupling = if (orig.phaseCoupling > 0.01f || orig.spectralMode == AdditiveSpectralMode.METALLIC_INHARMONIC) {
+                            (orig.phaseCoupling + delta(0.14)).coerceIn(0f, 1f)
+                        } else 0f,
+                        malletHardness = (orig.malletHardness + delta(0.16)).coerceIn(0f, 1f),
                         seed = newSeed
                     ).validated()
                     kp.copy(additivePatch = p, pcm = ShortArray(0))
@@ -4326,12 +4349,23 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(name = updatedName, chordPatch = p, pcm = ShortArray(0))
                 }
                 kp.percPatch != null -> {
+                    val isRigidTuned = kp.percPatch.body in setOf(
+                        HandPercBody.CLAVE_WOOD, HandPercBody.CAMPANA_AGOGO, HandPercBody.SURDO_TAMBORA
+                    )
+                    val isSkinBend = kp.percPatch.body in setOf(
+                        HandPercBody.CONGA, HandPercBody.BONGO, HandPercBody.SURDO_TAMBORA,
+                        HandPercBody.CUICA, HandPercBody.PANDEIRO_FRAME, HandPercBody.TIMBALE, HandPercBody.CAJON
+                    )
+                    val pitchDrift = if (isRigidTuned) drift(0.97, 1.03) else drift(0.93, 1.07)
                     val p = kp.percPatch.copy(
-                        carrierHz = kp.percPatch.carrierHz * drift(0.88, 1.14),
+                        carrierHz = kp.percPatch.carrierHz * pitchDrift,
                         decayMs = kp.percPatch.decayMs * drift(0.84, 1.18),
-                        cavityHz = kp.percPatch.cavityHz * drift(0.88, 1.14),
+                        cavityHz = kp.percPatch.cavityHz * pitchDrift,
                         cavityMix = kp.percPatch.cavityMix + delta(0.12),
-                        squeezeSemi = kp.percPatch.squeezeSemi + rng.nextDouble(-2.0, 2.0).toFloat(),
+                        squeezeSemi = if (kp.percPatch.squeezeSemi != 0f && isSkinBend) {
+                            val drifted = kp.percPatch.squeezeSemi + rng.nextDouble(-1.8, 1.8).toFloat()
+                            if (kp.percPatch.squeezeSemi > 0f) drifted.coerceAtLeast(0.2f) else drifted
+                        } else kp.percPatch.squeezeSemi,
                         slapSnap = kp.percPatch.slapSnap + delta(0.15),
                         beadDensity = kp.percPatch.beadDensity + delta(0.14),
                         toneHz = kp.percPatch.toneHz * drift(0.85, 1.18),
@@ -4434,9 +4468,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(clubStabPatch = p, pcm = ShortArray(0))
                 }
                 kp.africanPercPatch != null -> {
+                    val isPitchedAfr = kp.africanPercPatch.voiceType in setOf(
+                        AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.MBIRA_TINE,
+                        AfricanPercVoice.GANKOGUI_BELL, AfricanPercVoice.LOG_DRUM
+                    )
+                    val pitchDrift = if (isPitchedAfr) drift(0.985, 1.015) else drift(0.94, 1.06)
                     val p = kp.africanPercPatch.copy(
-                        fundamentalHz = kp.africanPercPatch.fundamentalHz * drift(0.92, 1.09),
+                        fundamentalHz = kp.africanPercPatch.fundamentalHz * pitchDrift,
+                        cavityHz = kp.africanPercPatch.cavityHz * pitchDrift,
                         decayMs = kp.africanPercPatch.decayMs * drift(0.84, 1.18),
+                        pitchBendSemi = if (kp.africanPercPatch.pitchBendSemi != 0f) {
+                            val d = kp.africanPercPatch.pitchBendSemi * drift(0.85, 1.15)
+                            if (kp.africanPercPatch.pitchBendSemi > 0f) d.coerceAtLeast(0.2f) else d
+                        } else 0f,
+                        rattleDensity = if (kp.africanPercPatch.voiceType in setOf(AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.DJEMBE_FLAM)) {
+                            kp.africanPercPatch.rattleDensity + delta(0.14)
+                        } else kp.africanPercPatch.rattleDensity,
                         cutoffHz = kp.africanPercPatch.cutoffHz * drift(0.84, 1.20),
                         drive = kp.africanPercPatch.drive + delta(0.10),
                         buzzAmount = kp.africanPercPatch.buzzAmount + delta(0.14),
@@ -4446,13 +4493,28 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(africanPercPatch = p, pcm = ShortArray(0))
                 }
                 kp.asianPercPatch != null -> {
-                    val p = kp.asianPercPatch.copy(
-                        fundamentalHz = kp.asianPercPatch.fundamentalHz * drift(0.92, 1.09),
-                        decayMs = kp.asianPercPatch.decayMs * drift(0.84, 1.18),
-                        cutoffHz = kp.asianPercPatch.cutoffHz * drift(0.84, 1.20),
-                        drive = kp.asianPercPatch.drive + delta(0.10),
-                        ombakBeatHz = (kp.asianPercPatch.ombakBeatHz + delta(2.2)).coerceIn(0f, 16f),
-                        resonanceQ = kp.asianPercPatch.resonanceQ + delta(0.5),
+                    val orig = kp.asianPercPatch
+                    val isTunedRigid = orig.voiceType in setOf(
+                        AsianPercVoice.GAMELAN_BRONZE,
+                        AsianPercVoice.MOKUGYO_WOOD,
+                        AsianPercVoice.TAIKO_RIM,
+                        AsianPercVoice.HYOSHIGI_CLACK
+                    )
+                    val pitchDrift = if (isTunedRigid) drift(0.985, 1.015) else drift(0.94, 1.06)
+                    val nextGlide = if (kotlin.math.abs(orig.pitchGlideSemi) > 0.05f) {
+                        val d = orig.pitchGlideSemi + delta(1.4)
+                        if (orig.pitchGlideSemi > 0f) d.coerceAtLeast(0.2f) else d.coerceAtMost(-0.2f)
+                    } else 0f
+                    val p = orig.copy(
+                        fundamentalHz = orig.fundamentalHz * pitchDrift,
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        cutoffHz = orig.cutoffHz * drift(0.84, 1.20),
+                        drive = orig.drive + delta(0.10),
+                        ombakBeatHz = if (orig.supportsOmbak) (orig.ombakBeatHz + delta(1.6)).coerceIn(0f, 16f) else orig.ombakBeatHz,
+                        brightness = orig.brightness + delta(0.12),
+                        barrelResonance = if (orig.barrelResonance > 0.02f) orig.barrelResonance + delta(0.10) else orig.barrelResonance,
+                        pitchGlideSemi = nextGlide,
+                        resonanceQ = orig.resonanceQ + delta(0.5),
                         seed = newSeed
                     ).validated()
                     kp.copy(asianPercPatch = p, pcm = ShortArray(0))
@@ -4463,7 +4525,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             ensureActive()
-            setGenerationProgress(true, 0.78f, "SHAPING PAD %02d".format(Locale.ROOT, padIdx + 1))
             val shaped = KitShaper.shapeKit(
                 pads = listOf(mutatedPad),
                 dynamics = snap.dynamicsMode,
@@ -4549,9 +4610,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             previewPlayer.play(shaped.pcm, muteGroup = shaped.muteGroup)
             persistAsync()
-            } finally {
-                setGenerationProgress(false)
-            }
         }
     }
 
@@ -5226,7 +5284,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun autoBuildMixtapeBatch(template: MixtapeTemplate) {
         val current = _state.value
-        if (current.isGenerating || current.isExporting) return
+        if (mixtapeBuildJob?.isActive == true || current.isExporting) return
         val bpm = current.grooveBpmOverride ?: template.defaultBpm
         val rootNote = current.rootNote
         val scale = current.selectedScale
@@ -5281,12 +5339,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
-        viewModelScope.launch(Dispatchers.Default) {
+        mixtapeBuildJob = viewModelScope.launch(Dispatchers.Default) {
             _state.update {
                 it.copy(
-                    isGenerating = true,
-                    generationProgress = 0f,
-                    generationStage = "BUILDING MIXTAPE ${template.name}...",
                     statusMessage = "MIXING ${slots.size} BANKS AT $bpm BPM..."
                 )
             }
@@ -5311,17 +5366,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 _state.update {
                     it.copy(
-                        generationProgress = (idx + 1f) / slots.size,
-                        generationStage = "BUILT BANK ${slot.bank}: ${slot.tag} ${slot.genreLabel.uppercase()}"
+                        statusMessage = "BUILT BANK ${slot.bank} (${idx + 1}/${slots.size}): ${slot.tag} ${slot.genreLabel.uppercase()}"
                     )
                 }
             }
             _state.update { st ->
                 val nextQueue = (st.batchQueue + builtEntries).toSortedMap()
                 st.copy(
-                    isGenerating = false,
-                    generationProgress = 1f,
-                    generationStage = "",
                     batchQueue = nextQueue,
                     statusMessage = "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
                 )
@@ -6185,6 +6236,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         africanPercRollJob?.cancel()
         asianPercRollJob?.cancel()
         tweakJob?.cancel()
+        smpPullJob?.cancel()
+        mixtapeBuildJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
         previewPlayer.shutdown()
         midiTrigger.close()

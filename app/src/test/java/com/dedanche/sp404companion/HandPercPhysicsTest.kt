@@ -176,4 +176,44 @@ class HandPercPhysicsTest {
         assertEquals(0, pandeiro.first().toInt())
         assertTrue(abs(pandeiro.last().toInt()) < 32)
     }
+
+    @Test fun cuicaCleanReleaseShakerSwellVsChickTimbalePitchTrackAndGenreDistinctionHold() {
+        // 1. Cuica releases cleanly past decayMs without lingering stick-slip buzz
+        val cuica = HandPercSynth.render(
+            HandPercPatch(body = HandPercBody.CUICA, articulation = HandPercArticulation.SQUEEZE_BEND, carrierHz = 240f, decayMs = 220f, squeezeSemi = 10f, seed = 901).validated()
+        )
+        val peakRms = rms(cuica, (sr * 0.04).toInt(), (sr * 0.18).toInt())
+        val releaseStart = (sr * 0.34).toInt()
+        if (cuica.size > releaseStart + 480) {
+            assertTrue("Cuica tail should release cleanly past stroke end", rms(cuica, releaseStart, cuica.size) < peakRms * 0.20)
+        }
+
+        // 2. Maraca Chick (MUFFLED) is snappier in early 12 ms vs OPEN Cabasa/Ganza swell
+        val shakerBase = HandPercPatch(body = HandPercBody.SHAKER_GUIRO, carrierHz = 1200f, decayMs = 120f, beadDensity = 0.80f, seed = 902)
+        val maracaChick = HandPercSynth.render(shakerBase.copy(articulation = HandPercArticulation.MUFFLED))
+        val cabasaSwell = HandPercSynth.render(shakerBase.copy(articulation = HandPercArticulation.OPEN))
+        val chickEarlyRatio = rms(maracaChick, 0, (sr * 0.012).toInt()) / rms(maracaChick).coerceAtLeast(1e-6)
+        val swellEarlyRatio = rms(cabasaSwell, 0, (sr * 0.012).toInt()) / rms(cabasaSwell).coerceAtLeast(1e-6)
+        assertTrue("Maraca Chick early attack ratio ($chickEarlyRatio) should exceed OPEN swell ($swellEarlyRatio)", chickEarlyRatio > swellEarlyRatio * 1.15)
+
+        // 3. Timbale rimshot tracks hembra vs macho carrierHz cleanly
+        val timbaleLo = HandPercSynth.render(HandPercPatch(body = HandPercBody.TIMBALE, articulation = HandPercArticulation.SLAP, carrierHz = 280f, decayMs = 180f, seed = 903))
+        val timbaleHi = HandPercSynth.render(HandPercPatch(body = HandPercBody.TIMBALE, articulation = HandPercArticulation.SLAP, carrierHz = 520f, decayMs = 180f, seed = 903))
+        assertFalse("Timbale rimshot should track carrierHz", timbaleLo.contentEquals(timbaleHi))
+
+        // 4. Distinct genre ensembles for Baile Funk, Timba, Merengue & root-anchored Pad 0 bass
+        val samba = HandPercSynth.generateRandomPercKit(HandPercGenre.SAMBA_BATUCADA, 36, MusicalScale.NATURAL_MINOR, Random(77), emptySet())
+        val baile = HandPercSynth.generateRandomPercKit(HandPercGenre.BAILE_FUNK_RIO, 36, MusicalScale.NATURAL_MINOR, Random(77), emptySet())
+        val salsa = HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, 36, MusicalScale.NATURAL_MINOR, Random(77), emptySet())
+        val timba = HandPercSynth.generateRandomPercKit(HandPercGenre.TIMBA_TIMBALES, 36, MusicalScale.NATURAL_MINOR, Random(77), emptySet())
+        val cumbia = HandPercSynth.generateRandomPercKit(HandPercGenre.CUMBIA_COLOMBIA, 36, MusicalScale.NATURAL_MINOR, Random(77), emptySet())
+        val merengue = HandPercSynth.generateRandomPercKit(HandPercGenre.MERENGUE_BACHATA, 36, MusicalScale.NATURAL_MINOR, Random(77), emptySet())
+        assertNotEquals(samba.map { it.name }, baile.map { it.name })
+        assertNotEquals(salsa.map { it.name }, timba.map { it.name })
+        assertNotEquals(cumbia.map { it.name }, merengue.map { it.name })
+        val expectedRootHz = Sub808Synth.midiToHz(MusicalScale.subKickMidiNote(36))
+        val pad0Midi = (69.0 + 12.0 * log2(samba[0].percPatch!!.carrierHz / 440.0)).roundToInt()
+        assertEquals("Pad 0 bass should anchor to root pitch class", Math.floorMod(36, 12), Math.floorMod(pad0Midi, 12))
+        assertTrue("Pad 0 bass should be near root sub Hz", abs(1200.0 * log2(samba[0].percPatch!!.carrierHz / expectedRootHz)) < 1205.0)
+    }
 }

@@ -24,8 +24,18 @@ internal object LatVoiceRenderer {
         val checked = latCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (velocity <= 0 || p.level == 0f) { checked(); return ShortArray(SAMPLE_RATE / 10) }
+        if (velocity <= 0 || p.level <= 0f) {
+            checked()
+            return ShortArray(SAMPLE_RATE / 10)
+        }
+        return LatSession(p, velocity, checked).execute()
+    }
 
+    private class LatSession(
+        private val p: HandPercPatch,
+        velocity: Int,
+        private val checked: () -> Unit
+    ) {
         val phaseRng = FastAudioRng(p.seed.toLong() xor 0x6A09E667F3BCC909uL.toLong())
         val noiseRng = FastAudioRng(p.seed.toLong() xor 0x3C6EF372FE94F82BL)
         val beadRng = FastAudioRng(p.seed.toLong() xor 0x13198A2E03707344L)
@@ -60,6 +70,7 @@ internal object LatVoiceRenderer {
             else -> 1.0
         }
         val decaySec = (p.decayMs / 1000.0) * artDecayMult
+        val invDecaySec = 1.0 / decaySec.coerceAtLeast(1e-4)
         // Muffled finger-loading slightly raises skin pitch (~+0.75 semi) on hand drums
         val mufflePitchMult = if (isMuffled && (p.body == HandPercBody.CONGA || p.body == HandPercBody.BONGO || isPandeiro)) {
             LatPitchRatio.at(0.75)
@@ -78,47 +89,50 @@ internal object LatVoiceRenderer {
             else -> CONGA_RATIOS
         }
         val modeCount = ratios.size
+        val activeModeCount = if (isCuica) 2 else modeCount
         val contact = 0.16 + 0.34 * (1.0 - p.slapSnap)
         val modePhase = DoubleArray(modeCount) { if (it == 0) 0.0 else phaseRng.nextUnitDouble() }
         val modeAmp = DoubleArray(modeCount)
         val modeDecayStep = DoubleArray(modeCount)
-
-        for (m in 0 until modeCount) {
-            val isHandSkin = p.body == HandPercBody.CONGA || p.body == HandPercBody.BONGO || isPandeiro
-            // Authentic slap damps the fundamental (0,1) mode and excites upper rim/whip modes
-            val slapModeWeight = when {
-                isSlap && isHandSkin && m == 0 -> 0.44
-                isSlap && m >= 1 -> 1.65
-                else -> 1.0
-            }
-            val muffleAtten = if (isMuffled && !isCascara && m >= 1) 0.34 else 1.0
-            val baseW = when {
-                isShaker -> if (m == 0) 0.10 else 0.22 / (m + 1)
-                isSurdo -> if (m == 0) 1.05 else 0.32 / (m + 0.85)
-                isClave -> if (m == 0) 1.0 else 0.26 / (m * m + 1.0)
-                isCampana -> if (m <= 1) 0.94 else 0.44 / (m + 0.5)
-                isCascara -> if (m == 0) 0.42 else 0.92 / (1.0 + m * 0.42)
-                p.body == HandPercBody.BONGO -> if (m == 0) 0.92 else 0.95 / (1.0 + m * 0.45)
-                else -> 1.0 / (1.0 + m * 0.70)
-            }
-            val strikeWeight = if (m == 0) 1.0 else 0.58 + 0.42 * abs(sin(PI * contact * (m + 1)))
-            val velocityTilt = (0.54 + 0.46 * velScale).pow(m * 0.28)
-            modeAmp[m] = baseW * slapModeWeight * muffleAtten * strikeWeight * velocityTilt
-
-            val modeDampSlope = when {
-                isClave -> 1.15
-                isCampana -> 0.46
-                isSurdo -> 0.92
-                p.body == HandPercBody.BONGO -> 0.95
-                isCascara -> 0.55
-                else -> 0.65
-            }
-            val slapFundDamp = if (isSlap && isHandSkin && m == 0) 1.75 else 1.0
-            val muffleUpperDamp = if (isMuffled && !isCascara && m >= 1) 2.1 else 1.0
-            val modeTau = (decaySec / ((1.0 + m * modeDampSlope) * slapFundDamp * muffleUpperDamp)).coerceAtLeast(0.004)
-            modeDecayStep[m] = exp(-dt / modeTau)
-        }
         val modeEnv = DoubleArray(modeCount) { 1.0 }
+
+        init {
+            val isHandSkin = p.body == HandPercBody.CONGA || p.body == HandPercBody.BONGO || isPandeiro
+            for (m in 0 until modeCount) {
+                // Authentic slap damps the fundamental (0,1) mode and excites upper rim/whip modes
+                val slapModeWeight = when {
+                    isSlap && isHandSkin && m == 0 -> 0.44
+                    isSlap && m >= 1 -> 1.65
+                    else -> 1.0
+                }
+                val muffleAtten = if (isMuffled && !isCascara && m >= 1) 0.34 else 1.0
+                val baseW = when {
+                    isShaker -> if (m == 0) 0.10 else 0.22 / (m + 1)
+                    isSurdo -> if (m == 0) 1.05 else 0.32 / (m + 0.85)
+                    isClave -> if (m == 0) 1.0 else 0.26 / (m * m + 1.0)
+                    isCampana -> if (m <= 1) 0.94 else 0.44 / (m + 0.5)
+                    isCascara -> if (m == 0) 0.42 else 0.92 / (1.0 + m * 0.42)
+                    p.body == HandPercBody.BONGO -> if (m == 0) 0.92 else 0.95 / (1.0 + m * 0.45)
+                    else -> 1.0 / (1.0 + m * 0.70)
+                }
+                val strikeWeight = if (m == 0) 1.0 else 0.58 + 0.42 * abs(sin(PI * contact * (m + 1)))
+                val velocityTilt = (0.54 + 0.46 * velScale).pow(m * 0.28)
+                modeAmp[m] = baseW * slapModeWeight * muffleAtten * strikeWeight * velocityTilt
+
+                val modeDampSlope = when {
+                    isClave -> 1.15
+                    isCampana -> 0.46
+                    isSurdo -> 0.92
+                    p.body == HandPercBody.BONGO -> 0.95
+                    isCascara -> 0.55
+                    else -> 0.65
+                }
+                val slapFundDamp = if (isSlap && isHandSkin && m == 0) 1.75 else 1.0
+                val muffleUpperDamp = if (isMuffled && !isCascara && m >= 1) 2.1 else 1.0
+                val modeTau = (decaySec / ((1.0 + m * modeDampSlope) * slapFundDamp * muffleUpperDamp)).coerceAtLeast(0.004)
+                modeDecayStep[m] = exp(-dt / modeTau)
+            }
+        }
 
         // Paired beating doublets: bottom-head coupling (Surdo), asymmetric wall (Campana), second bar (Clave)
         val hasDoublet = isSurdo || isCampana || isClave
@@ -127,6 +141,11 @@ internal object LatVoiceRenderer {
             isCampana -> 1.0085
             isClave -> 1.018
             else -> 1.0
+        }
+        val doubletWeight = when {
+            isSurdo -> 0.24
+            isCampana -> 0.32
+            else -> 0.20
         }
         var doubletPhase = phaseRng.nextUnitDouble()
         var doubletEnv = if (hasDoublet) 1.0 else 0.0
@@ -170,12 +189,14 @@ internal object LatVoiceRenderer {
         val cajonSnareHpf = if (isCajon && isSlap) ResonantSvf(2600.0, 1.25, renderRate) else null
         val cajonSnareBpf = if (isCajon && isSlap) ResonantSvf(4200.0, 1.45, renderRate) else null
 
-        // Brazilian Cuica dual sweeping vocal-tract formants (F1 chest + F2 nasal "oo->ee")
+        // Brazilian Cuica dual sweeping vocal-tract formants (F1 chest + F2 nasal "oo->ee") + clean release
         val cuicaF1 = if (isCuica) ResonantSvf((baseHz * 2.4).coerceIn(440.0, 1100.0), 2.8, renderRate) else null
         val cuicaF2 = if (isCuica) ResonantSvf((baseHz * 5.8).coerceIn(1350.0, 2900.0), 2.4, renderRate) else null
         var lastCuicaF1 = (baseHz * 2.4).coerceIn(440.0, 1100.0)
         var lastCuicaF2 = (baseHz * 5.8).coerceIn(1350.0, 2900.0)
         var cuicaStickPhase = 0.0
+        val cuicaReleaseStep = exp(-8.0 * dt * invDecaySec)
+        var cuicaReleaseEnv = 1.0
 
         // Pandeiro 6-partial cupped brass platinelas anchored cleanly at 1850.0 Hz + seeded micro-chink chatter
         val jinglePhases = DoubleArray(PLATINELA_RATIOS.size) { if (it == 0) 0.0 else phaseRng.nextUnitDouble() }
@@ -192,7 +213,6 @@ internal object LatVoiceRenderer {
             )
         } else null
         var nextChinkIdx = 0
-        var ridgeToothPhase = 0.0
 
         // Physical pressure-pulse exciter for Helmholtz air-pumping (Surdo, Cajon, Conga, Heel-Toe)
         val pressurePulseDur = when {
@@ -232,10 +252,16 @@ internal object LatVoiceRenderer {
         val toeStep = exp(-dt / 0.009)
         var toeEnv = 0.0
 
+        // Pitch-tracked Timbale hoop pings and Clave/Campana stick impact frequencies
+        val timbalePingInc1 = (((if (isCascara) 2250.0 else 2080.0) + baseHz * 1.15).coerceIn(1900.0, 4400.0)) * dt
+        val timbalePingInc2 = (((if (isCascara) 2250.0 else 2080.0) + baseHz * 1.15).coerceIn(1900.0, 4400.0) * 1.60).coerceIn(3000.0, 7200.0) * dt
+        val hardImpactInc = (baseHz * (if (isClave) 2.2 else 5.8)).coerceIn(2400.0, 5600.0) * dt
+        val ridgeToothInc = (baseHz * 1.85).coerceIn(1400.0, 5200.0) * dt
         var timbalePingPhase1 = 0.0
         var timbalePingPhase2 = 0.0
         var fmModPhase = 0.0
         var impactClickPhase = 0.0
+        var ridgeToothPhase = 0.0
 
         // Damped 3-tap zero-feedback studio percussion room early reflections
         val roomTap1 = (0.0073 * renderRate).roundToInt().coerceAtLeast(16)
@@ -247,7 +273,7 @@ internal object LatVoiceRenderer {
         var roomLp = 0.0
         val roomLpAlpha = 1.0 - exp(-TWO_PI * 4800.0 / renderRate)
 
-        // Multi-bead Poisson capsule & discrete carved-ridge Guiro/Guira exciter
+        // Multi-bead Poisson capsule & discrete carved-ridge Guiro/Guira exciter (zero pow/exp in loop)
         val beadRate = (460.0 + p.beadDensity * 3900.0) / renderRate
         var beadAccum = 0.0
         var nextBeadInterval = 1.0
@@ -259,6 +285,9 @@ internal object LatVoiceRenderer {
         val ridgeImpulseStep = exp(-dt / 0.0016)
         val ridgeBaseRate = (26.0 + p.beadDensity * 68.0) / renderRate
         val shakerPeakSec = if (isMuffled) 0.008 else maxOf(decaySec * 0.24, 0.012)
+        val invShakerPeak = 1.0 / shakerPeakSec
+        val shakerExpStep = exp(-1.25 * dt * invShakerPeak)
+        var shakerExpEnv = exp(1.25)
 
         var hpLow = 0.0
         val hpAlpha = 1.0 - exp(-TWO_PI * 2800.0 / renderRate)
@@ -294,290 +323,311 @@ internal object LatVoiceRenderer {
         )
 
         val gainScale = p.level * velScale * 0.90
+        var modalCanReturn = false
 
-        renderLoop@ for (outIdx in 0 until totalOut) {
-            if ((outIdx and 255) == 0) checked()
-            for (os in 0 until oversample) {
-                val sampleIdx = outIdx * oversample + os
-                val t = sampleIdx * dt
-                val strokeProgress = t / decaySec.coerceAtLeast(1e-4)
-                val whoop = sin(PI * strokeProgress.coerceIn(0.0, 1.0))
-                val pitchSemi = if (p.articulation == HandPercArticulation.SQUEEZE_BEND) {
-                    p.squeezeSemi * velSqueezeMult * (if (isCuica) 0.22 * squeezeEnv + 0.78 * whoop else whoop)
-                } else {
-                    p.squeezeSemi * velSqueezeMult * squeezeEnv
-                }
-                val pitchMult = LatPitchRatio.at(pitchSemi)
+        private fun wrapNorm(phase: Double): Double =
+            if (phase < 1.0) phase else if (phase < 2.0) phase - 1.0 else phase - floor(phase)
 
-                // 48 kHz control-rate updates for Cuica formants & dynamic acoustic radiation opening
-                if (os == 0) {
-                    if (isCuica) {
-                        val f1Target = (baseHz * pitchMult * (1.85 + 1.35 * whoop)).coerceIn(420.0, 1250.0)
-                        val f2Target = (baseHz * pitchMult * (4.60 + 2.80 * whoop)).coerceIn(1300.0, 3200.0)
-                        if (abs(f1Target - lastCuicaF1) > 3.0) {
-                            cuicaF1!!.setCutoff(f1Target)
-                            lastCuicaF1 = f1Target
-                        }
-                        if (abs(f2Target - lastCuicaF2) > 4.0) {
-                            cuicaF2!!.setCutoff(f2Target)
-                            lastCuicaF2 = f2Target
+        fun execute(): ShortArray {
+            renderLoop@ for (outIdx in 0 until totalOut) {
+                if ((outIdx and 255) == 0) checked()
+                for (os in 0 until oversample) {
+                    val sampleIdx = outIdx * oversample + os
+                    val t = sampleIdx * dt
+                    val raw = stepSample(sampleIdx, os, t)
+                    val shaped = toneSvf.process(raw)
+                    val attackFade = if (sampleIdx < attackTicks) 0.5 * (1.0 - cos(PI * sampleIdx / attackTicks)) else 1.0
+                    if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * tail.fade(outIdx))) {
+                        pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                        if (tail.shouldStop(outIdx, pcm[outIdx]) && !modalCanReturn) {
+                            frames = outIdx + 1
+                            break@renderLoop
                         }
                     }
-                    if (useToneRad && toneRadEnv > 1e-4) {
-                        val targetTone = (baseToneHz * LatPitchRatio.at(toneRadBoostOct * 12.0 * toneRadEnv)).coerceIn(500.0, 18500.0)
-                        if (abs(targetTone - lastToneCutoff) > 6.0) {
-                            toneSvf.setCutoff(targetTone)
-                            lastToneCutoff = targetTone
-                        }
-                        toneRadEnv *= toneRadStep
-                    }
+                    squeezeEnv *= squeezeStep
+                    slapEnv *= slapStep
+                    bordoneraEnv *= bordoneraStep
+                    heelEnv *= heelStep
+                    toeEnv *= toeStep
                 }
+            }
+            val result = tail.finish(pcm, frames)
+            checked()
+            return result
+        }
 
-                var membraneSum = 0.0
-                var modalCanReturn = false
-                for (m in 0 until modeCount) {
-                    if (modeEnv[m] < 1e-8 && sampleIdx > toeDelaySamples + toeRampSamples) continue
-                    val rawFreq = baseHz * ratios[m] * pitchMult
-                    val nyqAtten = if (rawFreq > 19500.0) {
-                        ((22000.0 - rawFreq) / 2500.0).coerceIn(0.0, 1.0)
-                    } else 1.0
-                    if (nyqAtten < 1.0 && abs(pitchSemi) > 0.01 && modeEnv[m] > 1e-4) modalCanReturn = true
-                    modePhase[m] += rawFreq / renderRate
-                    if (modePhase[m] >= 1.0) modePhase[m] -= floor(modePhase[m])
-                    if (nyqAtten > 0.0) {
-                        membraneSum += SynthAudioCommon.fastSinNorm(modePhase[m]) * modeAmp[m] * modeEnv[m] * nyqAtten
-                    }
-                    modeEnv[m] *= modeDecayStep[m]
+        private fun updateControlRate(pitchMult: Double, whoop: Double) {
+            if (isCuica) {
+                val f1Target = (baseHz * pitchMult * (1.85 + 1.35 * whoop)).coerceIn(420.0, 1250.0)
+                val f2Target = (baseHz * pitchMult * (4.60 + 2.80 * whoop)).coerceIn(1300.0, 3200.0)
+                if (abs(f1Target - lastCuicaF1) > maxOf(2.0, lastCuicaF1 * 0.005)) {
+                    cuicaF1!!.setCutoff(f1Target)
+                    lastCuicaF1 = f1Target
                 }
-
-                // Paired beating doublet (Surdo bottom head, Campana folded steel wall, Clave paired rosewood bar)
-                if (hasDoublet && doubletEnv > 1e-7) {
-                    val dFreq = baseHz * doubletRatio * pitchMult
-                    if (dFreq < 21000.0) {
-                        doubletPhase += dFreq / renderRate
-                        if (doubletPhase >= 1.0) doubletPhase -= floor(doubletPhase)
-                        val dWeight = when {
-                            isSurdo -> 0.24
-                            isCampana -> 0.32
-                            else -> 0.20
-                        }
-                        membraneSum += SynthAudioCommon.fastSinNorm(doubletPhase) * dWeight * doubletEnv
-                    }
-                    doubletEnv *= doubletStep
+                if (abs(f2Target - lastCuicaF2) > maxOf(3.0, lastCuicaF2 * 0.005)) {
+                    cuicaF2!!.setCutoff(f2Target)
+                    lastCuicaF2 = f2Target
                 }
-
-                // Nonlinear FM metallic clang (Campana mouth vs dry neck SLAP + subtle Timbale brass-shell shimmer)
-                val fmBell = when {
-                    isCampana -> {
-                        val modRatio = if (isSlap) 1.56 else 1.4815
-                        fmModPhase = (fmModPhase + (baseHz * pitchMult * modRatio) / renderRate) % 1.0
-                        val fmIdx = ((if (isSlap) 2.25 else 1.85) * slapEnv + 0.40 * modeEnv[1]) * (0.7 + 0.3 * dynamic)
-                        SynthAudioCommon.fastSinNorm((modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) % 1.0) * modeEnv[0] * 0.48
-                    }
-                    isTimbale && !isCascara -> {
-                        fmModPhase = (fmModPhase + (baseHz * pitchMult * 2.11) / renderRate) % 1.0
-                        val fmIdx = 0.55 * slapEnv + 0.14 * modeEnv[1]
-                        SynthAudioCommon.fastSinNorm((modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) % 1.0) * modeEnv[0] * 0.20
-                    }
-                    else -> 0.0
+            }
+            if (useToneRad && toneRadEnv > 1e-4) {
+                val targetTone = (baseToneHz * LatPitchRatio.at(toneRadBoostOct * 12.0 * toneRadEnv)).coerceIn(500.0, 18500.0)
+                if (abs(targetTone - lastToneCutoff) > maxOf(2.0, lastToneCutoff * 0.004)) {
+                    toneSvf.setCutoff(targetTone)
+                    lastToneCutoff = targetTone
                 }
-
-                // Direct Helmholtz cavity + wooden stave wall excitation from palm/mallet pressure + membrane
-                val airPulse = if (pressurePulseDur > 0.0 && t < pressurePulseDur) {
-                    latHertzianPulse(t, pressurePulseDur) * pressureGain
-                } else 0.0
-                val cavInput = membraneSum + airPulse
-                val cavSig = (cavityFilter?.processBandPass(cavInput) ?: 0.0) * p.cavityMix * 1.45
-                val staveSig = if (staveResFilter != null) {
-                    staveResFilter.processBandPass(cavInput) * (0.12 + 0.16 * p.cavityMix)
-                } else 0.0
-
-                // Heel-Toe (manoteo / martillo / ponta-palma) second fingertip-toe strike
-                if (isHeelToe && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
-                    val inc = 1.0 / toeRampSamples
-                    toeEnv = (toeEnv + inc).coerceAtMost(1.0)
-                    if (isPandeiro) {
-                        for (j in jingleEnvs.indices) {
-                            jingleEnvs[j] = (jingleEnvs[j] + 0.58 * inc / (1.0 + j * 0.32)).coerceAtMost(1.0)
-                        }
-                    }
-                    for (m in 1 until minOf(4, modeCount)) {
-                        modeEnv[m] = (modeEnv[m] + (0.52 / (1.0 + (m - 1) * 0.5)) * inc).coerceAtMost(1.0)
-                    }
-                }
-
-                val rattling = (isShaker || isScrape) &&
-                    modeEnv[0] > 1e-5 && (!isScrape || strokeProgress < 1.0)
-                val noiseNeeded = rattling || slapEnv > 1e-4 || bordoneraEnv > 1e-4 || heelEnv > 1e-4 ||
-                    toeEnv > 1e-4 || (isCuica && modeEnv[0] > 1e-5)
-                val white = if (noiseNeeded) noiseRng.nextSignedDouble() else 0.0
-                hpLow += hpAlpha * (white - hpLow)
-                val hpNoise = white - hpLow
-
-                // Brazilian Cuica: stick-slip friction oscillator -> dual sweeping vocal formants F1 + F2 + cloth hiss
-                val cuicaSignal = if (isCuica) {
-                    val stickFreq = (baseHz * pitchMult).coerceIn(60.0, 3200.0)
-                    val stickInc = stickFreq / renderRate
-                    cuicaStickPhase += stickInc
-                    if (cuicaStickPhase >= 1.0) cuicaStickPhase -= floor(cuicaStickPhase)
-                    val grip = (0.35 + 0.65 * p.slapSnap) * (0.35 + 0.65 * whoop)
-                    val bowEnv = modeEnv[0] * (0.28 + 0.72 * whoop)
-                    val rawStick = latCuicaStickSlip(cuicaStickPhase, stickInc, grip) * bowEnv
-                    val clothWhisper = hpNoise * bowEnv * (0.045 + 0.03 * p.slapSnap)
-                    val excited = rawStick + clothWhisper
-                    val f1 = cuicaF1!!.processBandPass(excited)
-                    val f2 = cuicaF2!!.processBandPass(excited)
-                    rawStick * 0.30 + f1 * 0.68 + f2 * 0.54
-                } else 0.0
-
-                // Physical strike / shaker / scrape / wire transients
-                val slapTransient = if (isShaker || isScrape) {
-                    val strokeArch = if (isScrape) whoop.coerceAtLeast(0.0) else {
-                        val x = t / shakerPeakSec
-                        if (x > 0.0) (x.pow(1.25) * exp(1.25 * (1.0 - x))).coerceIn(0.0, 1.0) else 0.0
-                    }
-                    val sourceActive = modeEnv[0] > 1e-5 && (!isScrape || strokeProgress < 1.0)
-                    if (sourceActive) {
-                        if (isScrape) {
-                            // Discrete carved-ridge Guiro/Guira tooth impacts accelerating across the stroke arch
-                            ridgeAccum += ridgeBaseRate * (0.65 + 0.75 * strokeArch)
-                            if (ridgeAccum >= 1.0) {
-                                ridgeAccum -= 1.0
-                                ridgeImpulseEnv = 0.68 + 0.32 * beadRng.nextUnitDouble()
-                                beadGrainSign = if (beadRng.nextUnitDouble() < 0.5) 1.0 else -1.0
-                            }
-                        } else {
-                            beadAccum += beadRate
-                            if (beadAccum >= nextBeadInterval) {
-                                beadAccum -= nextBeadInterval
-                                nextBeadInterval = beadRng.nextDouble(0.55, 1.45)
-                                beadGrainEnv = 0.55 + beadRng.nextUnitDouble() * 0.65
-                                beadGrainSign = if (beadRng.nextUnitDouble() < 0.5) 1.0 else -1.0
-                            }
-                        }
-                    }
-                    val toothClick = if (isScrape && ridgeImpulseEnv > 1e-4) {
-                        ridgeToothPhase = (ridgeToothPhase + (baseHz * 1.85).coerceIn(1400.0, 5200.0) / renderRate) % 1.0
-                        SynthAudioCommon.fastSinNorm(ridgeToothPhase) * ridgeImpulseEnv * 0.24 * strokeArch
-                    } else 0.0
-                    val rawGrain = if (sourceActive) {
-                        if (isScrape) {
-                            (ridgeImpulseEnv * beadGrainSign * (0.55 + 0.45 * white) + hpNoise * 0.24) * strokeArch * modeEnv[0]
-                        } else {
-                            (beadGrainEnv * beadGrainSign * (0.62 + 0.38 * white) + hpNoise * 0.34) * (0.45 + 0.55 * strokeArch) * modeEnv[0]
-                        }
-                    } else 0.0
-                    grainLp += grainLpAlpha * (rawGrain - grainLp)
-                    beadGrainEnv *= beadGrainStep
-                    ridgeImpulseEnv *= ridgeImpulseStep
-                    val bodyBand = shakerBandSvf!!.processBandPass(grainLp + toothClick)
-                    val airBand = shakerAirHpf!!.processHighPass(grainLp)
-                    (bodyBand * 0.85 + airBand * 0.52) * (0.95 + p.slapSnap * 0.72)
-                } else {
-                    val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.16 else 0.0
-                    val toeBurst = if (toeEnv > 1e-4) shakerBandSvf!!.processBandPass(hpNoise * toeEnv) * (0.68 + p.slapSnap * 0.48) else 0.0
-                    val slapScale = if (isMuffled && !isCascara) 0.32 else 1.0
-
-                    // Piercing 2-mode steel-hoop timbale rimshot / cascara stick-on-brass click
-                    val timbaleMetallic = if (isTimbale && (isSlap || isCascara) && slapEnv > 1e-4) {
-                        val f1 = if (isCascara) 2680.0 else 2480.0
-                        val f2 = if (isCascara) 4420.0 else 3920.0
-                        timbalePingPhase1 = (timbalePingPhase1 + f1 / renderRate) % 1.0
-                        timbalePingPhase2 = (timbalePingPhase2 + f2 / renderRate) % 1.0
-                        (SynthAudioCommon.fastSinNorm(timbalePingPhase1) * 0.65 +
-                            SynthAudioCommon.fastSinNorm(timbalePingPhase2) * 0.42) * slapEnv * (if (isCascara) 0.36 else 0.42)
-                    } else 0.0
-
-                    // Dry rosewood Clave / folded-steel Campana Hertzian stick impact
-                    val hardImpact = if ((isClave || isCampana) && t < 0.0016) {
-                        val impactHz = if (isClave) 3400.0 else 4400.0
-                        impactClickPhase = (impactClickPhase + impactHz / renderRate) % 1.0
-                        SynthAudioCommon.fastSinNorm(impactClickPhase) * latHertzianPulse(t, 0.0016) * (0.38 + 0.25 * p.slapSnap) * dynamic
-                    } else 0.0
-
-                    // Sympathetic Cajon bordonera snare wires buzzing over 55-95 ms, AM-coupled to faceplate
-                    val cajonWires = if (isCajon && isSlap && bordoneraEnv > 1e-4) {
-                        val wireRaw = white * bordoneraEnv * (1.0 + 0.22 * SynthAudioCommon.fastSinNorm(modePhase[0]))
-                        val wireHi = cajonSnareHpf!!.processHighPass(wireRaw)
-                        val wireMid = cajonSnareBpf!!.processBandPass(wireRaw)
-                        (wireHi * 0.48 + wireMid * 0.42) * (0.55 + 0.45 * p.slapSnap)
-                    } else 0.0
-
-                    // Cupped-palm Conga/Bongo/Cajon/Pandeiro resonant slap crack
-                    val rawSlap = if (slapEnv > 1e-4) hpNoise * p.slapSnap * slapEnv * slapScale else 0.0
-                    val slapCrack = if (slapCrackBpf != null) {
-                        slapCrackBpf.processBandPass(rawSlap) * 0.92 + rawSlap * 0.38
-                    } else {
-                        rawSlap * 0.68
-                    }
-                    slapCrack + heelBurst + toeBurst + timbaleMetallic + hardImpact + cajonWires
-                }
-
-                // Brazilian Pandeiro 6-partial cupped brass platinela jingles (1850 Hz anchor + micro-chink chatter)
-                val jingles = if (isPandeiro) {
-                    if (chinkSamples != null && nextChinkIdx < chinkSamples.size && sampleIdx == chinkSamples[nextChinkIdx]) {
-                        val chinkStrength = (0.38 - nextChinkIdx * 0.09) * (0.5 + 0.5 * p.beadDensity)
-                        for (j in 1 until jingleEnvs.size) {
-                            jingleEnvs[j] = (jingleEnvs[j] + chinkStrength / (1.0 + j * 0.25)).coerceAtMost(1.0)
-                        }
-                        nextChinkIdx++
-                    }
-                    var ring = 0.0
-                    for (j in jinglePhases.indices) {
-                        if (jingleEnvs[j] < 1e-8 && sampleIdx > toeDelaySamples + toeRampSamples) continue
-                        jinglePhases[j] += 1850.0 * PLATINELA_RATIOS[j] / renderRate
-                        if (jinglePhases[j] >= 1.0) jinglePhases[j] -= 1.0
-                        ring += SynthAudioCommon.fastSinNorm(jinglePhases[j]) * jingleEnvs[j] / (1.0 + j * 0.42)
-                        jingleEnvs[j] *= jingleSteps[j]
-                    }
-                    (ring * 0.14 + hpNoise * slapEnv * 0.11) * (0.45 + p.beadDensity)
-                } else 0.0
-
-                val bodyDry = when (p.body) {
-                    HandPercBody.SHAKER_GUIRO -> slapTransient * 1.28 + membraneSum * 0.09 + cavSig * 0.28
-                    HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.66 + fmBell + cavSig * 0.36 + slapTransient * 0.46
-                    HandPercBody.CUICA -> cuicaSignal * 0.88 + cavSig * 0.42 + slapTransient * 0.16
-                    HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.66 + cavSig * 0.35 + jingles + slapTransient * 0.42
-                    HandPercBody.CLAVE_WOOD -> membraneSum * 0.72 + cavSig * 0.52 + slapTransient * 0.56
-                    else -> membraneSum * 0.74 + cavSig * 0.68 + staveSig + slapTransient * 0.66
-                }
-
-                // Damped 3-tap zero-feedback studio percussion room early reflections
-                val raw = if (roomBuf != null) {
-                    val roomLen = roomBuf.size
-                    var t1 = roomWrite - roomTap1
-                    if (t1 < 0) t1 += roomLen
-                    var t2 = roomWrite - roomTap2
-                    if (t2 < 0) t2 += roomLen
-                    var t3 = roomWrite - roomTap3
-                    if (t3 < 0) t3 += roomLen
-                    val erSum = roomBuf[t1] * 0.50 - roomBuf[t2] * 0.34 + roomBuf[t3] * 0.20
-                    roomLp += roomLpAlpha * (erSum - roomLp)
-                    roomBuf[roomWrite] = bodyDry
-                    if (++roomWrite == roomLen) roomWrite = 0
-                    bodyDry + roomLp * roomScale * 0.26
-                } else bodyDry
-
-                val shaped = toneSvf.process(raw)
-                val attackFade = if (sampleIdx < attackTicks) 0.5 * (1.0 - cos(PI * sampleIdx / attackTicks)) else 1.0
-                if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * tail.fade(outIdx))) {
-                    pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    if (tail.shouldStop(outIdx, pcm[outIdx]) && !modalCanReturn) {
-                        frames = outIdx + 1
-                        break@renderLoop
-                    }
-                }
-
-                squeezeEnv *= squeezeStep
-                slapEnv *= slapStep
-                bordoneraEnv *= bordoneraStep
-                heelEnv *= heelStep
-                toeEnv *= toeStep
+                toneRadEnv *= toneRadStep
             }
         }
 
-        val result = tail.finish(pcm, frames)
-        checked()
-        return result
+        private fun stepSample(sampleIdx: Int, os: Int, t: Double): Double {
+            val strokeProgress = t * invDecaySec
+            val whoop = if (strokeProgress < 1.0) SynthAudioCommon.fastSinNorm(0.5 * strokeProgress).coerceAtLeast(0.0) else 0.0
+            val pitchSemi = if (p.articulation == HandPercArticulation.SQUEEZE_BEND) {
+                p.squeezeSemi * velSqueezeMult * (if (isCuica) 0.22 * squeezeEnv + 0.78 * whoop else whoop)
+            } else {
+                p.squeezeSemi * velSqueezeMult * squeezeEnv
+            }
+            val pitchMult = LatPitchRatio.at(pitchSemi)
+
+            if (os == 0) updateControlRate(pitchMult, whoop)
+
+            var membraneSum = 0.0
+            modalCanReturn = false
+            for (m in 0 until activeModeCount) {
+                if (modeEnv[m] < 1e-8 && sampleIdx > toeDelaySamples + toeRampSamples) continue
+                val rawFreq = baseHz * ratios[m] * pitchMult
+                val nyqAtten = if (rawFreq > 19500.0) ((22000.0 - rawFreq) / 2500.0).coerceIn(0.0, 1.0) else 1.0
+                if (nyqAtten < 1.0 && abs(pitchSemi) > 0.01 && modeEnv[m] > 1e-4) modalCanReturn = true
+                val ph = wrapNorm(modePhase[m] + rawFreq * dt)
+                modePhase[m] = ph
+                if (nyqAtten > 0.0) {
+                    membraneSum += SynthAudioCommon.fastSinNorm(ph) * modeAmp[m] * modeEnv[m] * nyqAtten
+                }
+                modeEnv[m] *= modeDecayStep[m]
+            }
+
+            // Paired beating doublet (Surdo bottom head, Campana folded steel wall, Clave paired rosewood bar)
+            if (hasDoublet && doubletEnv > 1e-7) {
+                val dFreq = baseHz * doubletRatio * pitchMult
+                if (dFreq < 21000.0) {
+                    doubletPhase = wrapNorm(doubletPhase + dFreq * dt)
+                    membraneSum += SynthAudioCommon.fastSinNorm(doubletPhase) * doubletWeight * doubletEnv
+                }
+                doubletEnv *= doubletStep
+            }
+
+            // Nyquist-guarded nonlinear FM metallic clang (Campana mouth vs dry neck SLAP + Timbale brass shimmer)
+            val fmBell = when {
+                isCampana -> {
+                    val modRatio = if (isSlap) 1.56 else 1.4815
+                    val modFreq = baseHz * pitchMult * modRatio
+                    fmModPhase = wrapNorm(fmModPhase + modFreq * dt)
+                    val fmIdx = ((if (isSlap) 2.25 else 1.85) * slapEnv + 0.40 * modeEnv[1]) * (0.7 + 0.3 * dynamic)
+                    val fmNyq = ((22000.0 - modFreq * (1.0 + fmIdx * 0.4)) / 3000.0).coerceIn(0.0, 1.0)
+                    SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * 0.48 * fmNyq
+                }
+                isTimbale && !isCascara -> {
+                    val modFreq = baseHz * pitchMult * 2.11
+                    fmModPhase = wrapNorm(fmModPhase + modFreq * dt)
+                    val fmIdx = 0.55 * slapEnv + 0.14 * modeEnv[1]
+                    val fmNyq = ((22000.0 - modFreq * (1.0 + fmIdx * 0.4)) / 3000.0).coerceIn(0.0, 1.0)
+                    SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * 0.20 * fmNyq
+                }
+                else -> 0.0
+            }
+
+            // Direct Helmholtz cavity + wooden stave wall excitation from palm/mallet pressure + membrane
+            val airPulse = if (pressurePulseDur > 0.0 && t < pressurePulseDur) {
+                latHertzianPulse(t, pressurePulseDur) * pressureGain
+            } else 0.0
+            val cavInput = membraneSum + airPulse
+            val cavSig = (cavityFilter?.processBandPass(cavInput) ?: 0.0) * p.cavityMix * 1.45
+            val staveSig = if (staveResFilter != null) {
+                staveResFilter.processBandPass(cavInput) * (0.12 + 0.16 * p.cavityMix)
+            } else 0.0
+
+            // Heel-Toe (manoteo / martillo / ponta-palma) second fingertip-toe strike
+            if (isHeelToe && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
+                val inc = 1.0 / toeRampSamples
+                toeEnv = (toeEnv + inc).coerceAtMost(1.0)
+                if (isPandeiro) {
+                    for (j in jingleEnvs.indices) {
+                        jingleEnvs[j] = (jingleEnvs[j] + 0.58 * inc / (1.0 + j * 0.32)).coerceAtMost(1.0)
+                    }
+                }
+                for (m in 1 until minOf(4, modeCount)) {
+                    modeEnv[m] = (modeEnv[m] + (0.52 / (1.0 + (m - 1) * 0.5)) * inc).coerceAtMost(1.0)
+                }
+            }
+
+            val rattling = (isShaker || isScrape) &&
+                modeEnv[0] > 1e-5 && (!isScrape || strokeProgress < 1.0)
+            val noiseNeeded = rattling || slapEnv > 1e-4 || bordoneraEnv > 1e-4 || heelEnv > 1e-4 ||
+                toeEnv > 1e-4 || (isCuica && modeEnv[0] > 1e-5 && cuicaReleaseEnv > 1e-4)
+            val white = if (noiseNeeded) noiseRng.nextSignedDouble() else 0.0
+            hpLow += hpAlpha * (white - hpLow)
+            val hpNoise = white - hpLow
+
+            // Brazilian Cuica: stick-slip friction oscillator -> dual sweeping vocal formants F1 + F2 + clean release
+            val cuicaSignal = if (isCuica) {
+                if (strokeProgress >= 0.92) cuicaReleaseEnv *= cuicaReleaseStep
+                val stickFreq = (baseHz * pitchMult).coerceIn(60.0, 3200.0)
+                val stickInc = stickFreq * dt
+                cuicaStickPhase = wrapNorm(cuicaStickPhase + stickInc)
+                val grip = (0.35 + 0.65 * p.slapSnap) * (0.35 + 0.65 * whoop)
+                val bowEnv = modeEnv[0] * (0.28 + 0.72 * whoop) * cuicaReleaseEnv
+                val rawStick = if (bowEnv > 1e-5) latCuicaStickSlip(cuicaStickPhase, stickInc, grip) * bowEnv else 0.0
+                val clothWhisper = hpNoise * bowEnv * (0.045 + 0.03 * p.slapSnap)
+                val excited = rawStick + clothWhisper
+                val f1 = cuicaF1!!.processBandPass(excited)
+                val f2 = cuicaF2!!.processBandPass(excited)
+                rawStick * 0.30 + f1 * 0.68 + f2 * 0.54
+            } else 0.0
+
+            val slapTransient = if (isShaker || isScrape) {
+                stepShakerOrScrape(t, strokeProgress, whoop, white, hpNoise)
+            } else {
+                stepStrikeTransients(t, white, hpNoise)
+            }
+            val jingles = if (isPandeiro) stepPandeiroJingles(sampleIdx, hpNoise) else 0.0
+
+            val bodyDry = when (p.body) {
+                HandPercBody.SHAKER_GUIRO -> slapTransient * 1.28 + membraneSum * 0.09 + cavSig * 0.28
+                HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.66 + fmBell + cavSig * 0.36 + slapTransient * 0.46
+                HandPercBody.CUICA -> cuicaSignal * 0.88 + cavSig * 0.42 + slapTransient * 0.16
+                HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.66 + cavSig * 0.35 + jingles + slapTransient * 0.42
+                HandPercBody.CLAVE_WOOD -> membraneSum * 0.72 + cavSig * 0.52 + slapTransient * 0.56
+                else -> membraneSum * 0.74 + cavSig * 0.68 + staveSig + slapTransient * 0.66
+            }
+
+            // Damped 3-tap zero-feedback studio percussion room early reflections
+            return if (roomBuf != null) {
+                val roomLen = roomBuf.size
+                var t1 = roomWrite - roomTap1
+                if (t1 < 0) t1 += roomLen
+                var t2 = roomWrite - roomTap2
+                if (t2 < 0) t2 += roomLen
+                var t3 = roomWrite - roomTap3
+                if (t3 < 0) t3 += roomLen
+                val erSum = roomBuf[t1] * 0.50 - roomBuf[t2] * 0.34 + roomBuf[t3] * 0.20
+                roomLp += roomLpAlpha * (erSum - roomLp)
+                roomBuf[roomWrite] = bodyDry
+                if (++roomWrite == roomLen) roomWrite = 0
+                bodyDry + roomLp * roomScale * 0.26
+            } else bodyDry
+        }
+
+        private fun stepShakerOrScrape(
+            t: Double,
+            strokeProgress: Double,
+            whoop: Double,
+            white: Double,
+            hpNoise: Double
+        ): Double {
+            val strokeArch = if (isScrape) {
+                whoop
+            } else {
+                val x = t * invShakerPeak
+                val arch = if (x > 0.0) (x * sqrt(sqrt(x)) * shakerExpEnv).coerceIn(0.0, 1.0) else 0.0
+                shakerExpEnv *= shakerExpStep
+                arch
+            }
+            val sourceActive = modeEnv[0] > 1e-5 && (!isScrape || strokeProgress < 1.0)
+            if (sourceActive) {
+                if (isScrape) {
+                    // Discrete carved-ridge Guiro/Guira tooth impacts accelerating across the stroke arch
+                    ridgeAccum += ridgeBaseRate * (0.65 + 0.75 * strokeArch)
+                    if (ridgeAccum >= 1.0) {
+                        ridgeAccum -= 1.0
+                        ridgeImpulseEnv = 0.68 + 0.32 * beadRng.nextUnitDouble()
+                        beadGrainSign = if (beadRng.nextUnitDouble() < 0.5) 1.0 else -1.0
+                    }
+                } else {
+                    beadAccum += beadRate
+                    if (beadAccum >= nextBeadInterval) {
+                        beadAccum -= nextBeadInterval
+                        nextBeadInterval = beadRng.nextDouble(0.55, 1.45)
+                        beadGrainEnv = 0.55 + beadRng.nextUnitDouble() * 0.65
+                        beadGrainSign = if (beadRng.nextUnitDouble() < 0.5) 1.0 else -1.0
+                    }
+                }
+            }
+            val toothClick = if (isScrape && ridgeImpulseEnv > 1e-4) {
+                ridgeToothPhase = wrapNorm(ridgeToothPhase + ridgeToothInc)
+                val t1 = SynthAudioCommon.fastSinNorm(ridgeToothPhase)
+                val t2 = SynthAudioCommon.fastSinNorm(ridgeToothPhase * 2.756)
+                (t1 * 0.76 + t2 * (0.18 + 0.16 * p.slapSnap)) * ridgeImpulseEnv * 0.25 * strokeArch
+            } else 0.0
+            val rawGrain = if (sourceActive) {
+                if (isScrape) {
+                    (ridgeImpulseEnv * beadGrainSign * (0.55 + 0.45 * white) + hpNoise * 0.24) * strokeArch * modeEnv[0]
+                } else {
+                    val swell = if (isMuffled) (0.55 + 0.45 * strokeArch) else (0.18 + 0.82 * strokeArch)
+                    (beadGrainEnv * beadGrainSign * (0.62 + 0.38 * white) + hpNoise * 0.34) * swell * modeEnv[0]
+                }
+            } else 0.0
+            grainLp += grainLpAlpha * (rawGrain - grainLp)
+            beadGrainEnv *= beadGrainStep
+            ridgeImpulseEnv *= ridgeImpulseStep
+            val bodyBand = shakerBandSvf!!.processBandPass(grainLp + toothClick)
+            val airBand = shakerAirHpf!!.processHighPass(grainLp)
+            return (bodyBand * 0.85 + airBand * 0.52) * (0.95 + p.slapSnap * 0.72)
+        }
+
+        private fun stepStrikeTransients(t: Double, white: Double, hpNoise: Double): Double {
+            val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.16 else 0.0
+            val toeBurst = if (toeEnv > 1e-4) shakerBandSvf!!.processBandPass(hpNoise * toeEnv) * (0.68 + p.slapSnap * 0.48) else 0.0
+            val slapScale = if (isMuffled && !isCascara) 0.32 else 1.0
+
+            // Pitch-tracked 2-mode steel-hoop timbale rimshot / cascara stick-on-brass click
+            val timbaleMetallic = if (isTimbale && (isSlap || isCascara) && slapEnv > 1e-4) {
+                timbalePingPhase1 = wrapNorm(timbalePingPhase1 + timbalePingInc1)
+                timbalePingPhase2 = wrapNorm(timbalePingPhase2 + timbalePingInc2)
+                (SynthAudioCommon.fastSinNorm(timbalePingPhase1) * 0.65 +
+                    SynthAudioCommon.fastSinNorm(timbalePingPhase2) * 0.42) * slapEnv * (if (isCascara) 0.36 else 0.42)
+            } else 0.0
+
+            // Dry rosewood Clave / folded-steel Campana Hertzian stick impact
+            val hardImpact = if ((isClave || isCampana) && t < 0.0016) {
+                impactClickPhase = wrapNorm(impactClickPhase + hardImpactInc)
+                SynthAudioCommon.fastSinNorm(impactClickPhase) * latHertzianPulse(t, 0.0016) * (0.38 + 0.25 * p.slapSnap) * dynamic
+            } else 0.0
+
+            // Sympathetic Cajon bordonera snare wires buzzing over 55-95 ms, AM-coupled to faceplate
+            val cajonWires = if (isCajon && isSlap && bordoneraEnv > 1e-4) {
+                val wireRaw = white * bordoneraEnv * (1.0 + 0.22 * SynthAudioCommon.fastSinNorm(modePhase[0]))
+                val wireHi = cajonSnareHpf!!.processHighPass(wireRaw)
+                val wireMid = cajonSnareBpf!!.processBandPass(wireRaw)
+                (wireHi * 0.48 + wireMid * 0.42) * (0.55 + 0.45 * p.slapSnap)
+            } else 0.0
+
+            // Cupped-palm Conga/Bongo/Cajon/Pandeiro resonant slap crack
+            val rawSlap = if (slapEnv > 1e-4) hpNoise * p.slapSnap * slapEnv * slapScale else 0.0
+            val slapCrack = if (slapCrackBpf != null) {
+                slapCrackBpf.processBandPass(rawSlap) * 0.92 + rawSlap * 0.38
+            } else {
+                rawSlap * 0.68
+            }
+            return slapCrack + heelBurst + toeBurst + timbaleMetallic + hardImpact + cajonWires
+        }
+
+        private fun stepPandeiroJingles(sampleIdx: Int, hpNoise: Double): Double {
+            if (chinkSamples != null && nextChinkIdx < chinkSamples.size && sampleIdx == chinkSamples[nextChinkIdx]) {
+                val chinkStrength = (0.38 - nextChinkIdx * 0.09) * (0.5 + 0.5 * p.beadDensity) * (if (isMuffled) 0.65 else 1.0)
+                for (j in 1 until jingleEnvs.size) {
+                    jingleEnvs[j] = (jingleEnvs[j] + chinkStrength / (1.0 + j * 0.25)).coerceAtMost(1.0)
+                }
+                nextChinkIdx++
+            }
+            var ring = 0.0
+            for (j in jinglePhases.indices) {
+                if (jingleEnvs[j] < 1e-8 && sampleIdx > toeDelaySamples + toeRampSamples) continue
+                val ph = jinglePhases[j] + 1850.0 * PLATINELA_RATIOS[j] * dt
+                jinglePhases[j] = if (ph >= 1.0) ph - 1.0 else ph
+                ring += SynthAudioCommon.fastSinNorm(jinglePhases[j]) * jingleEnvs[j] / (1.0 + j * 0.42)
+                jingleEnvs[j] *= jingleSteps[j]
+            }
+            return (ring * 0.14 + hpNoise * slapEnv * 0.11) * (0.45 + p.beadDensity)
+        }
     }
 }

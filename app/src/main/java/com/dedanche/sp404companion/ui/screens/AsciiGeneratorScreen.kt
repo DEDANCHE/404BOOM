@@ -2,8 +2,6 @@ package com.dedanche.sp404companion.ui.screens
 
 import android.hardware.usb.UsbDevice
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -205,7 +203,6 @@ fun AsciiGeneratorScreen(
                         Triple(0, "[VA]", fg),
                         Triple(1, "[808]", accent),
                         Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
-                        Triple(11, "[HYB]", if (isPrism) prismColors[1] else accent),
                         Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
                         Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
                         Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
@@ -218,16 +215,9 @@ fun AsciiGeneratorScreen(
                         Triple(10, "[BNT]", if (isPrism) prismColors[5] else accent),
                         Triple(9, "[SFX]", if (isPrism) prismColors[4] else fg)
                     )
-                    val melodicCategoryTabs = listOf(
-                        Triple(6, "[CRD]", if (isPrism) prismColors[0] else fg),
-                        Triple(16, "[STB]", if (isPrism) prismColors[0] else fg),
-                        Triple(15, "[PLK]", if (isPrism) prismColors[5] else accent),
-                        Triple(13, "[BRS]", if (isPrism) prismColors[3] else accent)
-                    )
                     listOf(
                         Triple(0, "[ENG1]", drumCategoryTabs),
-                        Triple(1, "[ENG2]", synthCategoryTabs),
-                        Triple(2, "[MELODIC]", melodicCategoryTabs)
+                        Triple(1, "[ENG2]", synthCategoryTabs)
                     )
                 }
                 val drumCategoryTabs = categories[0].third
@@ -565,14 +555,6 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadChordOctave()
                         }
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AsciiGenerativeProgressBar(
-                        state = state,
-                        fg = fg,
-                        bg = bg,
-                        dim = dim,
-                        accent = accent
                     )
                 }
 
@@ -2005,7 +1987,7 @@ fun AsciiGeneratorScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .background(accent)
-                                    .clickable(enabled = !state.isGenerating && !state.isExporting) {
+                                    .clickable(enabled = !state.isExporting) {
                                         viewModel.autoBuildMixtapeBatch(selectedTemplate)
                                     }
                                     .padding(horizontal = 6.dp, vertical = 5.dp)
@@ -2018,7 +2000,7 @@ fun AsciiGeneratorScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .border(1.dp, fg)
-                                    .clickable(enabled = !state.isGenerating && !state.isExporting) {
+                                    .clickable(enabled = !state.isExporting) {
                                         viewModel.packFavoriteVaultKitsToBatch()
                                     }
                                     .padding(horizontal = 6.dp, vertical = 5.dp)
@@ -2931,105 +2913,6 @@ private fun TweakStepGroup(
 }
 
 @Composable
-private fun AsciiGenerativeProgressBar(
-    state: GeneratorUiState,
-    fg: Color,
-    bg: Color,
-    dim: Color,
-    accent: Color
-) {
-    val pads = state.activePads
-    val totalSlots = pads.size.coerceAtLeast(16)
-    val populatedSlots = pads.count { !it.isEmptyCollectorSlot() }
-    val renderedSlots = pads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
-    val targetFraction = when {
-        state.isGenerating -> state.generationProgress.coerceIn(0.05f, 1f)
-        state.isExporting -> 1f
-        state.isPadsTab -> if (populatedSlots == 0) 0f else renderedSlots.toFloat() / populatedSlots.toFloat()
-        else -> renderedSlots.toFloat() / totalSlots.toFloat()
-    }
-    val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 160),
-        label = "generativeProgress"
-    )
-    val pct = (animatedFraction * 100f).roundToInt().coerceIn(0, 100)
-    val statusLabel = when {
-        state.isGenerating -> "[GEN] ${state.generationStage.ifBlank { "SYNTHESIZING..." }}"
-        state.isExporting -> "[EXP] ${state.statusMessage}"
-        state.isPadsTab -> "[GEN] PADS PCM %02d/%02d".format(Locale.ROOT, renderedSlots, populatedSlots)
-        renderedSlots >= totalSlots -> "[GEN] READY | 16/16 PCM"
-        renderedSlots > 0 -> "[GEN] PRIMED | PCM %02d/16".format(Locale.ROOT, renderedSlots)
-        else -> "[GEN] STANDBY | METADATA 16/16"
-    }
-    val activeBorder = if (state.isGenerating || state.isExporting) accent else dim
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, activeBorder)
-            .background(bg)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = statusLabel,
-                color = if (state.isGenerating || state.isExporting) accent else fg,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "%3d%%".format(Locale.ROOT, pct),
-                color = if (state.isGenerating || state.isExporting || pct == 100) accent else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            val activeCells = (animatedFraction * 16f).roundToInt().coerceIn(0, 16)
-            for (cell in 0 until 16) {
-                val pad = pads.getOrNull(cell)
-                val isRendered = pad != null && !pad.isEmptyCollectorSlot() && pad.kitPad.pcm.isNotEmpty()
-                val filled = if (state.isGenerating || state.isExporting) {
-                    cell < activeCells
-                } else {
-                    isRendered || cell < activeCells
-                }
-                val isSelected = cell == state.selectedPadIndex.coerceIn(0, 15)
-                val cellColor = when {
-                    filled && (state.isGenerating || state.isExporting || isSelected) -> accent
-                    filled -> fg.copy(alpha = 0.85f)
-                    isSelected -> accent.copy(alpha = 0.28f)
-                    else -> dim.copy(alpha = 0.22f)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(cellColor)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun AsciiScaleStrip(
     rootNote: Int,
     scale: MusicalScale,
@@ -3674,7 +3557,7 @@ private fun AsciiOptionsTab(
                     modifier = Modifier
                         .weight(1f)
                         .border(1.dp, accent)
-                        .clickable(enabled = !state.isGenerating) {
+                        .clickable {
                             onLaunchSmpBankPull()
                         }
                         .padding(vertical = 6.dp),

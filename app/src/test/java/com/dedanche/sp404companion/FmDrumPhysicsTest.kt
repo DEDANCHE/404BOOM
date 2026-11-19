@@ -190,4 +190,95 @@ class FmDrumPhysicsTest {
             assertEquals("$retroGenre kick start click", 0, kit[0].pcm.first().toInt())
         }
     }
+
+    @Test fun continuousNyquistGuardAlgorithmPurityTxDcBalanceAndStereoKickAnchorHold() {
+        // 1. Continuous Carson-rule guard keeps high-frequency ABS_SINE hat Op3/Op4 active (no cliff-to-zero mute)
+        val absHatBase = FmDrumPatch(
+            voice = DrumVoice.CLOSED_HAT,
+            carrierHz = 820f,
+            decayMs = 42f,
+            algorithm = FmAlgorithm.SERIAL_3_2_1,
+            mod1Ratio = 3.1416f,
+            mod1Index = 7.5f,
+            mod1DecayMs = 36f,
+            mod2Ratio = 7.414f,
+            mod2Index = 0f,
+            mod2DecayMs = 30f,
+            op4Ratio = 9.17f,
+            op4Index = 0f,
+            op4DecayMs = 24f,
+            operatorWaveform = FmOperatorWaveform.ABS_SINE,
+            feedback = 0.85f,
+            noiseMix = 0f,
+            seed = 777
+        ).validated()
+        val absHatNoOp34 = FmDrumSynth.render(absHatBase)
+        val absHatWithOp3 = FmDrumSynth.render(absHatBase.copy(mod2Index = 6.5f))
+        val absHatWithOp34 = FmDrumSynth.render(absHatBase.copy(mod2Index = 6.5f, op4Index = 3.6f))
+        assertFalse("ABS_SINE hat Op3 should remain active under continuous Nyquist guard", absHatNoOp34.contentEquals(absHatWithOp3))
+        assertFalse("ABS_SINE hat Op4 should remain active under continuous Nyquist guard", absHatWithOp3.contentEquals(absHatWithOp34))
+
+        // 2. DUAL_CARRIER_1_2: when mod2Index == 0, Op3 feedback must not alter Op2 carrier amplitude
+        val dualBase = FmDrumPatch(
+            voice = DrumVoice.KICK,
+            carrierHz = 55f,
+            decayMs = 200f,
+            algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
+            mod1Ratio = 2.0f,
+            mod1Index = 4.5f,
+            mod2Ratio = 4.0f,
+            mod2Index = 0f,
+            feedback = 0f,
+            drive = 0f,
+            seed = 303
+        ).validated()
+        val dualFb0 = FmDrumSynth.render(dualBase.copy(feedback = 0f))
+        val dualFbHi = FmDrumSynth.render(dualBase.copy(feedback = 0.9f))
+        assertTrue("DUAL_CARRIER_1_2 with mod2Index=0 should stay level-invariant to Op3 feedback", dualFb0.contentEquals(dualFbHi))
+        val dualActiveFb0 = FmDrumSynth.render(dualBase.copy(mod2Index = 2.0f, feedback = 0f))
+        val dualActiveFbHi = FmDrumSynth.render(dualBase.copy(mod2Index = 2.0f, feedback = 0.9f))
+        assertFalse("DUAL_CARRIER_1_2 with mod2Index>0 should respond to Op3 feedback", dualActiveFb0.contentEquals(dualActiveFbHi))
+
+        // 3. DC-balanced TX waveforms at high carrier/modulator frequencies stay centered with zero click
+        for (wf in listOf(FmOperatorWaveform.HALF_SINE, FmOperatorWaveform.ABS_SINE, FmOperatorWaveform.FEEDBACK_SAW)) {
+            val pcm = FmDrumSynth.render(
+                FmDrumPatch(
+                    voice = DrumVoice.PERC,
+                    carrierHz = 1800f,
+                    decayMs = 140f,
+                    algorithm = FmAlgorithm.PARALLEL_23_1,
+                    mod1Ratio = 2.5f,
+                    mod1Index = 4.0f,
+                    mod2Ratio = 4.5f,
+                    mod2Index = 2.5f,
+                    operatorWaveform = wf,
+                    drive = 0f,
+                    seed = 909
+                ).validated()
+            )
+            val meanAbs = abs(pcm.sumOf { it.toLong() }.toDouble() / pcm.size)
+            assertTrue("$wf high-freq DC offset too high: $meanAbs", meanAbs < 32767.0 * 0.01)
+            assertEquals("$wf start click", 0, pcm.first().toInt())
+            assertEquals("$wf end click", 0, pcm.last().toInt())
+        }
+
+        // 4. Stereo renderer keeps FM kick strictly mono-centered even on non-0/1 pad indices
+        val kickPatch = FmDrumPatch(DrumVoice.KICK, 52f, 220f, pitchSweepSemi = 24f, seed = 101).validated()
+        val kickPcm = FmDrumSynth.render(kickPatch)
+        val kickPad = KitPad(padIndex = 8, name = "FM Kick Alt", pcm = kickPcm, fmPatch = kickPatch)
+        val stereoKick = SynthAudioCommon.renderStereoFromMonoPad(kickPad)
+        var maxSideDiff = 0
+        for (i in 0 until stereoKick.size step 2) {
+            val diff = abs(stereoKick[i].toInt() - stereoKick[i + 1].toInt())
+            if (diff > maxSideDiff) maxSideDiff = diff
+        }
+        assertTrue("FM kick stereo anchor drifted L/R by $maxSideDiff", maxSideDiff <= 2)
+
+        // 5. Dancehall 90s TX81Z bashment kick & timbale rim + PC-98 shaker/cymbal integrity
+        val dhKit = FmDrumSynth.generateRandomFmKit(FmDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, Random(404), setOf(0, 7))
+        assertEquals(FmOperatorWaveform.HALF_SINE, dhKit[0].fmPatch!!.operatorWaveform)
+        assertEquals("FM Timbale Rim", dhKit[7].name)
+        assertTrue(rms(dhKit[0].pcm) > 0.05)
+        assertTrue(rms(dhKit[7].pcm) > 0.02)
+    }
 }

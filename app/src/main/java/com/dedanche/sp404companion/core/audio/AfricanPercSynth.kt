@@ -238,30 +238,38 @@ object AfricanPercSynth {
         val specs = listOf(
             // Pads 0..3: Low / Bass & Dunun / Log Foundation
             Triple(bassLabel0, ChokeGroups.BASS, AfricanPercPatch(
-                voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else if (isAmapiano) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DUNUN_BASS,
-                fundamentalHz = vary(bassHz, 0.06f),
-                decayMs = vary(if (isAmapiano) 510f else if (isNyabinghi || isGnawa) 490f else 420f, 0.14f),
-                pitchBendSemi = vary(if (isAmapiano) 13.5f else if (isSabar) 12.5f else 11f, 0.14f),
-                pitchBendMs = vary(if (isAmapiano) 62f else 48f, 0.15f),
+                voiceType = when {
+                    isEthio -> AfricanPercVoice.KEBERO_SKIN
+                    isAmapiano || isSoukous -> AfricanPercVoice.LOG_DRUM
+                    else -> AfricanPercVoice.DUNUN_BASS
+                },
+                fundamentalHz = vary(bassHz, if (isAmapiano) 0.004f else if (isSoukous) 0.012f else 0.025f),
+                decayMs = vary(if (isAmapiano) 510f else if (isSoukous) 285f else if (isNyabinghi || isGnawa) 490f else 420f, 0.14f),
+                pitchBendSemi = vary(if (isAmapiano) 13.5f else if (isSabar) 12.5f else if (isSoukous) 7.5f else 11f, 0.14f),
+                pitchBendMs = vary(if (isAmapiano) 62f else if (isSoukous) 34f else 48f, 0.15f),
                 cavityHz = vary((bassHz * 1.12f).coerceIn(48f, 120f), 0.08f),
-                cavityMix = vary(if (isAmapiano) 0.48f else 0.62f, 0.12f),
+                cavityMix = vary(if (isAmapiano) 0.48f else if (isSoukous) 0.52f else 0.62f, 0.12f),
                 buzzAmount = if (isGnawa) vary(0.28f, 0.2f) else 0.12f,
-                cutoffHz = vary(if (isAmapiano) 2100f else 2800f, 0.15f),
+                cutoffHz = vary(if (isAmapiano) 2100f else if (isSoukous) 3400f else 2800f, 0.15f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
             Triple(bassLabel1, 0, AfricanPercPatch(
-                voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else if (isAmapiano || (isShona && random.nextBoolean())) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DUNUN_BASS,
-                fundamentalHz = vary(percussionScaleHz(octMidi, subMidi, scale, 72f, 240f), 0.04f),
-                decayMs = vary(if (isAmapiano) 290f else 210f, 0.15f),
-                pitchBendSemi = vary(if (isAmapiano) 9f else 6.5f, 0.16f),
+                voiceType = when {
+                    isEthio -> AfricanPercVoice.KEBERO_SKIN
+                    isAmapiano || isSoukous || (isShona && random.nextBoolean()) -> AfricanPercVoice.LOG_DRUM
+                    else -> AfricanPercVoice.DUNUN_BASS
+                },
+                fundamentalHz = vary(percussionScaleHz(octMidi, subMidi, scale, 72f, 240f), if (isAmapiano) 0.006f else 0.025f),
+                decayMs = vary(if (isAmapiano) 290f else if (isSoukous) 190f else 210f, 0.15f),
+                pitchBendSemi = vary(if (isAmapiano) 9f else if (isSoukous) 5.5f else 6.5f, 0.16f),
                 pitchBendMs = vary(28f, 0.16f),
-                cavityHz = vary(if (isAmapiano) 128f else 185f, 0.10f),
-                cavityMix = vary(0.38f, 0.14f),
+                cavityHz = vary(if (isAmapiano || isSoukous) 134f else 185f, 0.10f),
+                cavityMix = vary(if (isSoukous) 0.48f else 0.38f, 0.14f),
                 buzzAmount = if (isGnawa) vary(0.35f, 0.2f) else 0.10f,
-                cutoffHz = vary(if (isAmapiano) 3200f else 4600f, 0.14f),
+                cutoffHz = vary(if (isAmapiano) 3200f else if (isSoukous) 4400f else 4600f, 0.14f),
                 drive = vary(driveBase * 0.85f, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -272,7 +280,7 @@ object AfricanPercSynth {
                 fundamentalHz = if (isEthio || isGnawa) {
                     percussionScaleHz(upperOctMidi + 12, subMidi, scale, 540f, 920f)
                 } else {
-                    vary(percussionScaleHz(fifthMidi, subMidi, scale, 75f, 175f), 0.04f)
+                    vary(percussionScaleHz(fifthMidi, subMidi, scale, 75f, 175f), if (isAmapiano) 0.006f else 0.025f)
                 },
                 decayMs = vary(if (isEthio || isGnawa) 85f else 280f, 0.15f),
                 pitchBendSemi = vary(if (isEthio || isGnawa) 0.7f else 8f, 0.16f),
@@ -287,7 +295,7 @@ object AfricanPercSynth {
             )),
             Triple(if (isAmapiano) "Log Drum 4th" else if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", if (isAmapiano) ChokeGroups.BASS else ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isAmapiano) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DJEMBE_BASS,
-                fundamentalHz = vary(percussionScaleHz(scale.quantizeSemitoneOffset(subMidi, 5), subMidi, scale, 56f, 128f), 0.04f),
+                fundamentalHz = vary(percussionScaleHz(scale.quantizeSemitoneOffset(subMidi, 5), subMidi, scale, 56f, 128f), if (isAmapiano) 0.006f else 0.025f),
                 decayMs = vary(if (isAmapiano) 340f else 310f, 0.14f),
                 pitchBendSemi = vary(if (isAmapiano) 10.5f else 9f, 0.15f),
                 pitchBendMs = vary(36f, 0.15f),
@@ -322,7 +330,8 @@ object AfricanPercSynth {
                 pitchBendMs = vary(18f, 0.15f),
                 cavityHz = vary(128f, 0.10f),
                 cavityMix = vary(0.25f, 0.15f),
-                cutoffHz = vary(if (isSabar) 10200f else 8800f, 0.12f),
+                buzzAmount = if (isSabar) vary(0.36f, 0.15f) else 0.18f,
+                cutoffHz = vary(if (isSabar) 10800f else 8800f, 0.12f),
                 resonanceQ = vary(1.8f, 0.15f),
                 drive = vary(driveBase + 0.08f, 0.12f),
                 driveCharacter = driveChar,
@@ -337,8 +346,9 @@ object AfricanPercSynth {
                 pitchBendMs = vary(22f, 0.15f),
                 cavityHz = vary(120f, 0.10f),
                 cavityMix = vary(0.30f, 0.14f),
+                buzzAmount = if (isSabar) vary(0.34f, 0.15f) else 0.18f,
                 rattleDensity = vary(0.72f, 0.15f),
-                cutoffHz = vary(8200f, 0.12f),
+                cutoffHz = vary(if (isSabar) 9600f else 8200f, 0.12f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -392,12 +402,12 @@ object AfricanPercSynth {
             Triple(bellLoLabel, 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.GANKOGUI_BELL,
                 fundamentalHz = bellLoHz,
-                decayMs = vary(if (isGnawa) 220f else 310f, 0.14f),
+                decayMs = vary(if (isGnawa) 235f else 310f, 0.14f),
                 pitchBendSemi = 0.4f,
                 pitchBendMs = 14f,
-                buzzAmount = vary(if (isGnawa) 0.28f else 0.12f, 0.20f),
+                buzzAmount = vary(if (isGnawa) 0.48f else 0.12f, 0.18f),
                 cutoffHz = vary(9600f, 0.10f),
-                resonanceQ = vary(2.0f, 0.15f),
+                resonanceQ = vary(if (isGnawa) 2.3f else 2.0f, 0.15f),
                 drive = vary(0.18f, 0.15f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -406,12 +416,12 @@ object AfricanPercSynth {
             Triple(bellHiLabel, 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.GANKOGUI_BELL,
                 fundamentalHz = bellHiHz,
-                decayMs = vary(if (isGnawa) 140f else 260f, 0.14f),
+                decayMs = vary(if (isGnawa) 118f else 260f, 0.14f),
                 pitchBendSemi = 0.4f,
                 pitchBendMs = 12f,
-                buzzAmount = vary(if (isGnawa) 0.32f else 0.14f, 0.20f),
+                buzzAmount = vary(if (isGnawa) 0.56f else 0.14f, 0.18f),
                 cutoffHz = vary(11200f, 0.10f),
-                resonanceQ = vary(2.1f, 0.15f),
+                resonanceQ = vary(if (isGnawa) 2.4f else 2.1f, 0.15f),
                 drive = vary(0.18f, 0.15f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -494,6 +504,7 @@ object AfricanPercSynth {
         val checked: () -> Unit = {
             if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded AFR render")
             checkCancelled()
+            if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded AFR render")
         }
         checked()
         val config = AfricanRenderConfig(
@@ -541,28 +552,32 @@ object AfricanPercSynth {
                 config = config
             )
 
-            AfricanPercVoice.KEBERO_SKIN -> MembraneDrumSynth.renderAfrican(
-                MembraneDrumPatch(
-                    role = if (p.fundamentalHz >= 250f) MembranePadRole.HIGH_TABLA else MembranePadRole.MID_FRAME,
-                    fundamentalHz = p.fundamentalHz,
-                    strikeRadius = if (p.fundamentalHz >= 250f) 0.72f else 0.30f,
-                    tensionBloom = 0f,
-                    decayMs = p.decayMs.coerceIn(45f, 1800f),
-                    shellResonance = p.cavityMix.coerceIn(0f, 1f),
-                    wireBuzz = (p.buzzAmount * 0.20f).coerceIn(0f, 1f),
-                    malletHardness = if (p.fundamentalHz >= 250f) 0.76f else 0.48f,
-                    cutoffHz = p.cutoffHz.coerceIn(350f, 16000f),
-                    resonanceQ = p.resonanceQ.coerceIn(0.5f, 6.0f),
-                    drive = p.drive,
-                    driveCharacter = p.driveCharacter,
-                    vintageMode = p.vintageMode,
-                    level = p.level,
-                    seed = p.seed
-                ),
-                velocity = velocity,
-                checkCancelled = checked,
-                config = config
-            )
+            AfricanPercVoice.KEBERO_SKIN -> {
+                // Smoothly interpolate strike radius and hardness across bass-to-slap register (no jump at 250 Hz)
+                val highReg = ((p.fundamentalHz - 140f) / 180f).coerceIn(0f, 1f)
+                MembraneDrumSynth.renderAfrican(
+                    MembraneDrumPatch(
+                        role = MembranePadRole.MID_FRAME,
+                        fundamentalHz = p.fundamentalHz,
+                        strikeRadius = 0.28f + 0.44f * highReg,
+                        tensionBloom = 0f,
+                        decayMs = p.decayMs.coerceIn(45f, 1800f),
+                        shellResonance = p.cavityMix.coerceIn(0f, 1f),
+                        wireBuzz = (p.buzzAmount * 0.22f).coerceIn(0f, 1f),
+                        malletHardness = 0.46f + 0.30f * highReg,
+                        cutoffHz = p.cutoffHz.coerceIn(350f, 16000f),
+                        resonanceQ = p.resonanceQ.coerceIn(0.5f, 6.0f),
+                        drive = p.drive,
+                        driveCharacter = p.driveCharacter,
+                        vintageMode = p.vintageMode,
+                        level = p.level,
+                        seed = p.seed
+                    ),
+                    velocity = velocity,
+                    checkCancelled = checked,
+                    config = config
+                )
+            }
 
             AfricanPercVoice.LOG_DRUM -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
@@ -657,7 +672,9 @@ object AfricanPercSynth {
                     damping = 0.35f,
                     malletHardness = 0.86f,
                     stiffness = 0.025f,
-                    wireMix = (p.buzzAmount * 0.15f).coerceIn(0f, 1f),
+                    wireMix = (p.buzzAmount * 0.22f).coerceIn(0f, 1f),
+                    wireDecayMs = (p.decayMs * 0.28f).coerceIn(18f, 95f),
+                    wireHpHz = 3600f,
                     shellRoomMix = (p.cavityMix * 0.20f).coerceIn(0f, 0.5f),
                     toneHz = p.cutoffHz,
                     drive = p.drive,

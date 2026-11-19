@@ -840,7 +840,7 @@ object SynthAudioCommon {
         val isLowAnchor = !isMelodic && !isFx && (
             pad.sub808Patch != null ||
                 pad.padIndex in 0..1 ||
-                pad.drumPatch?.voice == DrumVoice.KICK
+                pad.voice == DrumVoice.KICK
             )
 
         val panTable = doubleArrayOf(

@@ -192,4 +192,82 @@ class AdditiveDrumPhysicsTest {
         assertTrue("Float32 export empty", floats.size >= 2400)
         assertTrue("Float32 export contains NaN/Inf", floats.all { it.isFinite() })
     }
+
+    @Test fun hatToneFilterLowRangeCarsonCouplingGuardAndGenreVoicingsHold() {
+        // 1. Zero velocity renders strict silence
+        val zeroVel = AdditiveDrumSynth.render(AdditiveDrumPatch(DrumVoice.KICK, 55f, 220f), velocity = 0)
+        assertTrue("Zero velocity produced audio", zeroVel.all { it.toInt() == 0 })
+
+        // 2. Hat/cymbal toneHz below 1800 Hz genuinely darkens output (no 1800 Hz floor override)
+        val hatBase = AdditiveDrumPatch(
+            voice = DrumVoice.OPEN_HAT,
+            fundamentalHz = 520f,
+            decayMs = 260f,
+            spectralMode = AdditiveSpectralMode.METALLIC_INHARMONIC,
+            partialCount = 20,
+            noiseMix = 0.4f,
+            drive = 0f,
+            seed = 610
+        )
+        val dark700 = AdditiveDrumSynth.render(hatBase.copy(toneHz = 700f))
+        val mid1600 = AdditiveDrumSynth.render(hatBase.copy(toneHz = 1600f))
+        assertFalse("toneHz=700 and toneHz=1600 should not collapse to identical 1800 Hz output", dark700.contentEquals(mid1600))
+        val darkHi = highBandRms(dark700, 2400.0, 0, (0.15 * sr).toInt())
+        val midHi = highBandRms(mid1600, 2400.0, 0, (0.15 * sr).toInt())
+        assertTrue("Expected toneHz=700 to darken open hat vs 1600 Hz: dark=$darkHi mid=$midHi", darkHi < midHi * 0.55)
+
+        // 3. Extreme sweep (+48 semi) + max phaseCoupling + 4x wavefold stays click-free & bounded
+        val extremeWavefold = AdditiveDrumSynth.render(
+            AdditiveDrumPatch(
+                voice = DrumVoice.CYMBAL,
+                fundamentalHz = 1800f,
+                decayMs = 220f,
+                spectralMode = AdditiveSpectralMode.METALLIC_INHARMONIC,
+                partialCount = 24,
+                harmonicStretch = 0.8f,
+                pitchSweepSemi = 48f,
+                pitchDecayMs = 30f,
+                phaseCoupling = 1.0f,
+                drive = 0.7f,
+                driveCharacter = DriveCharacter.WAVEFOLD,
+                seed = 611
+            )
+        )
+        assertTrue(extremeWavefold.size >= 1200)
+        assertEquals(0, extremeWavefold.first().toInt())
+        assertEquals(0, extremeWavefold.last().toInt())
+        assertTrue("Extreme wavefold RMS out of range: ${rms(extremeWavefold)}", rms(extremeWavefold) in 0.01..0.95)
+
+        // 4. Genre voicing authenticity & clean tuning checks
+        val drillKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DRILL_BELL_DARK, 36, MusicalScale.NATURAL_MINOR, Random(5051), setOf(11))
+        val drillBell = drillKit[11].additivePatch!!
+        assertEquals("Drill Bell", drillKit[11].name)
+        assertTrue("Drill bell stretch too wide: ${drillBell.harmonicStretch}", drillBell.harmonicStretch <= 0.05f)
+        assertEquals(0f, drillBell.spectralShiftHz, 0f)
+        val drillF0 = drillBell.fundamentalHz.toDouble()
+        val drillTierce = dftMagnitude(drillKit[11].pcm, drillF0 * 1.189, (0.02 * sr).toInt(), (0.14 * sr).toInt())
+        val drillTritone = dftMagnitude(drillKit[11].pcm, drillF0 * 1.414, (0.02 * sr).toInt(), (0.14 * sr).toInt())
+        assertTrue("Generated Drill Bell lost minor-3rd tierce: tierce=$drillTierce tritone=$drillTritone", drillTierce > drillTritone * 1.8)
+
+        val clankKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.WAREHOUSE_CLANK, 36, MusicalScale.NATURAL_MINOR, Random(5052), setOf(11))
+        val clankBell = clankKit[11].additivePatch!!
+        assertEquals("Steel Clang", clankKit[11].name)
+        assertTrue("Steel Clang should sit in low-gong register: ${clankBell.fundamentalHz}", clankBell.fundamentalHz in 175f..305f)
+        assertTrue("Steel Clang too quiet", rms(clankKit[11].pcm) > 0.02)
+
+        val dhKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, Random(5053), emptySet())
+        assertEquals(AdditiveSpectralMode.ODD_HOLLOW_SQUARE, dhKit[0].additivePatch!!.spectralMode)
+        assertEquals("Yard Rim", dhKit[7].name)
+        assertTrue("Dancehall signature perc missing formant sweep", abs(dhKit[10].additivePatch!!.formantSweep) >= 2.0f)
+
+        val organKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.SYNTH_ORGAN_BASS, 36, MusicalScale.NATURAL_MINOR, Random(5054), emptySet())
+        assertEquals(0f, organKit[8].additivePatch!!.combDepth, 0f)
+        assertEquals(AdditiveSpectralMode.HARMONIC_ORGAN, organKit[11].additivePatch!!.spectralMode)
+        assertEquals(AdditiveSpectralMode.HARMONIC_ORGAN, organKit[14].additivePatch!!.spectralMode)
+
+        val glassKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, Random(5055), emptySet())
+        assertEquals("Crystal Bell", glassKit[11].name)
+        assertEquals("Crystal Ping", glassKit[14].name)
+        assertEquals(AdditiveSpectralMode.HARMONIC_ORGAN, glassKit[14].additivePatch!!.spectralMode)
+    }
 }

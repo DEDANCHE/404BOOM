@@ -126,5 +126,32 @@ class AfricanRoutingRegressionTest {
             assertTrue("Pruning changed audible modes: "+geometry+" difference "+maxDifference,maxDifference<=2)
         }
     }
+    @Test fun keberoPitchCrossingSoukousLokoleAmapianoLockAndSympatheticMbiraBuzzHold() {
+        // 1. KEBERO_SKIN transitions smoothly across 250 Hz with no discrete jump
+        val keb = AfricanPercPatch(voiceType = AfricanPercVoice.KEBERO_SKIN, fundamentalHz = 249.99f, pitchBendSemi = 0f, drive = 0f)
+        val a = render(keb); val b = render(keb.copy(fundamentalHz = 250.01f))
+        var aa = 0.0; var bb = 0.0; var ab = 0.0
+        for (i in 0 until minOf(4800, a.size, b.size)) {
+            aa += a[i].toDouble() * a[i]; bb += b[i].toDouble() * b[i]; ab += a[i].toDouble() * b[i]
+        }
+        assertTrue("Kebero jumped timbre across 250 Hz", ab / sqrt(aa * bb) > 0.995)
+
+        // 2. CONGOLESE_SOUKOUS Lokole slit-log pads route to LOG_DRUM
+        val soukous = AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.CONGOLESE_SOUKOUS, random = Random(404), activePadIndices = emptySet())
+        assertEquals(AfricanPercVoice.LOG_DRUM, soukous[0].africanPercPatch!!.voiceType)
+        assertEquals(AfricanPercVoice.LOG_DRUM, soukous[1].africanPercPatch!!.voiceType)
+
+        // 3. AMAPIANO_LOG Pad 0 stays locked within 15 cents of the root sub note
+        val rootSubHz = Sub808Synth.midiToHz(MusicalScale.subKickMidiNote(36))
+        val amapiano = AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AMAPIANO_LOG, rootNote = 36, random = Random(404), activePadIndices = emptySet())
+        val centsOff = abs(1200.0 * log2(amapiano[0].africanPercPatch!!.fundamentalHz / rootSubHz))
+        assertTrue("Amapiano Log Drum Lo drifted $centsOff cents off root", centsOff < 15.0)
+
+        // 4. MBIRA_TINE sympathetic dezze buzz modulates cleanly without drowning the tine's harmonic peak
+        val mbiraClean = render(AfricanPercPatch(voiceType = AfricanPercVoice.MBIRA_TINE, fundamentalHz = 523.25f, decayMs = 420f, pitchBendSemi = 0f, buzzAmount = 0f, drive = 0f))
+        val mbiraBuzz = render(AfricanPercPatch(voiceType = AfricanPercVoice.MBIRA_TINE, fundamentalHz = 523.25f, decayMs = 420f, pitchBendSemi = 0f, buzzAmount = 0.6f, drive = 0f))
+        assertFalse("Mbira dezze buzz had no effect", mbiraClean.contentEquals(mbiraBuzz))
+        assertTrue("Mbira tine fundamental drowned by buzz", amplitude(mbiraBuzz, 523.25, 2400, 4800) > amplitude(mbiraBuzz, 420.0, 2400, 4800) * 3.0)
+    }
 
 }

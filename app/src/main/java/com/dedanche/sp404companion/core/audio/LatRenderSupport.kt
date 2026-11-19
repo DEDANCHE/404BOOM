@@ -29,7 +29,7 @@ internal fun latCuicaStickSlip(phaseNorm: Double, inc: Double, grip: Double): Do
     val saw = (1.0 - 2.0 * phaseNorm) + SynthAudioCommon.polyBlep(phaseNorm, w)
     val sine = SynthAudioCommon.fastSinNorm(phaseNorm)
     val slip = saw * (0.48 + 0.34 * grip) + sine * (0.52 - 0.18 * grip)
-    return tanh(slip * (1.25 + 0.85 * grip)) * 0.82
+    return FastDspMath.fastTanh(slip * (1.25 + 0.85 * grip)) * 0.82
 }
 
 /**
@@ -39,6 +39,6 @@ internal fun latCuicaStickSlip(phaseNorm: Double, inc: Double, grip: Double): Do
 internal fun latHertzianPulse(t: Double, durationSec: Double): Double {
     if (t <= 0.0 || t >= durationSec) return 0.0
     val u = t / durationSec
-    val s = sin(PI * u)
+    val s = SynthAudioCommon.fastSinNorm(0.5 * u).coerceAtLeast(0.0)
     return s * sqrt(s)
 }

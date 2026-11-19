@@ -9,11 +9,11 @@ internal fun additiveCancellation(callback: () -> Unit): () -> Unit = {
     if (Thread.currentThread().isInterrupted) throw CancellationException("Superseded ADD render")
 }
 
-/** Full legal signed pitch-sweep range, without pow in the render loop. */
+/** Full legal signed pitch-sweep range (+ nonlinear glide margin), without pow in the render loop. */
 internal object AdditivePitchRatio {
-    private val table = DoubleArray(72 * 16 + 1) { 2.0.pow((it / 16.0 - 24.0) / 12.0) }
+    private val table = DoubleArray(76 * 16 + 1) { 2.0.pow((it / 16.0 - 26.0) / 12.0) }
     fun at(semitones: Double): Double {
-        val position = (semitones.coerceIn(-24.0, 48.0) + 24.0) * 16.0
+        val position = (semitones.coerceIn(-26.0, 50.0) + 26.0) * 16.0
         val index = position.toInt().coerceAtMost(table.lastIndex - 1)
         return table[index] + (table[index + 1] - table[index]) * (position - index)
     }
