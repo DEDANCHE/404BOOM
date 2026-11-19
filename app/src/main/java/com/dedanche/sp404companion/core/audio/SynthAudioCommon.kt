@@ -146,6 +146,56 @@ enum class MusicalScale(val label: String, val intervals: IntArray) {
 }
 
 /**
+ * Precomputed L1-resident LUTs for hot-loop DSP transcendentals (SVF tan(pi * f / sr) and pitch ratios).
+ */
+internal object FastDspMath {
+    private const val TAN_MAX_NORM = 0.455
+    private const val TAN_STEPS = 1024
+    private const val TAN_INV_STEP = TAN_STEPS / TAN_MAX_NORM
+    private val TAN_LUT = DoubleArray(TAN_STEPS + 2) { i ->
+        val norm = (i.toDouble() / TAN_STEPS) * TAN_MAX_NORM
+        tan(PI * norm.coerceIn(0.0, 0.48))
+    }
+
+    private const val SEMI_MIN = -96.0
+    private const val SEMI_MAX = 96.0
+    private const val SEMI_STEPS = 2048
+    private const val SEMI_INV_STEP = SEMI_STEPS / (SEMI_MAX - SEMI_MIN)
+    private val POW2_SEMI_LUT = DoubleArray(SEMI_STEPS + 2) { i ->
+        val semi = SEMI_MIN + (i.toDouble() / SEMI_STEPS) * (SEMI_MAX - SEMI_MIN)
+        2.0.pow(semi / 12.0)
+    }
+
+    fun fastTanNorm(normCutoff: Double): Double {
+        if (normCutoff <= 0.0) return 0.0
+        if (normCutoff >= 0.45) return TAN_LUT[(0.45 * TAN_INV_STEP).toInt()]
+        val scaled = normCutoff * TAN_INV_STEP
+        val idx = scaled.toInt()
+        val frac = scaled - idx
+        val v0 = TAN_LUT[idx]
+        return v0 + (TAN_LUT[idx + 1] - v0) * frac
+    }
+
+    fun fastPow2Semi(semitones: Double): Double {
+        if (semitones <= SEMI_MIN || semitones >= SEMI_MAX) {
+            return if (semitones.isFinite()) 2.0.pow(semitones.coerceIn(-120.0, 120.0) / 12.0) else 1.0
+        }
+        val scaled = (semitones - SEMI_MIN) * SEMI_INV_STEP
+        val idx = scaled.toInt()
+        val frac = scaled - idx
+        val v0 = POW2_SEMI_LUT[idx]
+        return v0 + (POW2_SEMI_LUT[idx + 1] - v0) * frac
+    }
+
+    fun fastTanh(x: Double): Double {
+        if (x >= 4.2) return 1.0
+        if (x <= -4.2) return -1.0
+        val x2 = x * x
+        return x * (10395.0 + x2 * (1260.0 + 21.0 * x2)) / (10395.0 + x2 * (4725.0 + x2 * (210.0 + x2)))
+    }
+}
+
+/**
  * 2nd-order Butterworth biquad filter block (Q = 1/sqrt(2)), used for LR4 crossovers and AA IIR filtering.
  */
 class BiquadFilter(
@@ -182,7 +232,7 @@ class BiquadFilter(
     }
 
     fun process(input: Double): Double {
-        val x = if (input.isFinite()) input else 0.0
+        val x = if (input == input) input else 0.0
         val y = b0 * x + z1
         z1 = b1 * x - a1 * y + z2
         z2 = b2 * x - a2 * y
@@ -275,6 +325,8 @@ class ResonantSvf(
     private val sampleRate: Int = 96000,
     private val sidNonlinear: Boolean = false
 ) {
+    private val invSampleRate = 1.0 / sampleRate
+    private val maxCutoffHz = sampleRate * 0.45
     private var safeQ = if (resonanceQ.isFinite()) resonanceQ.coerceIn(0.5, 30.0) else 1.0
     private var k = 1.0 / safeQ
     private var g = 0.0
@@ -283,14 +335,21 @@ class ResonantSvf(
     private var a3 = 0.0
     private var ic1eq = 0.0
     private var ic2eq = 0.0
+    private var lastCutoffHz = -1.0
 
     init {
         setCutoff(cutoffHz)
     }
 
     fun setCutoff(cutoffHz: Double) {
-        val safeCutoff = if (cutoffHz.isFinite()) cutoffHz.coerceIn(20.0, sampleRate * 0.45) else 1000.0
-        g = tan(PI * safeCutoff / sampleRate)
+        val safeCutoff = if (cutoffHz.isFinite()) {
+            if (cutoffHz < 20.0) 20.0 else if (cutoffHz > maxCutoffHz) maxCutoffHz else cutoffHz
+        } else {
+            1000.0
+        }
+        if (safeCutoff == lastCutoffHz) return
+        lastCutoffHz = safeCutoff
+        g = FastDspMath.fastTanNorm(safeCutoff * invSampleRate)
         a1 = 1.0 / (1.0 + g * (g + k))
         a2 = g * a1
         a3 = g * a2
@@ -304,23 +363,27 @@ class ResonantSvf(
         a3 = g * a2
     }
 
-    private fun shapeSidNode(x: Double): Double =
-        if (sidNonlinear) tanh(x * (if (x >= 0.0) 0.78 else 0.66)) / 0.72 else x
+    private fun clampState(v: Double): Double =
+        if (v >= -16.0 && v <= 16.0) v else if (v > 16.0) 16.0 else if (v < -16.0) -16.0 else 0.0
 
-    private fun sanitizeState() {
-        if (!ic1eq.isFinite()) ic1eq = 0.0 else ic1eq = ic1eq.coerceIn(-16.0, 16.0)
-        if (!ic2eq.isFinite()) ic2eq = 0.0 else ic2eq = ic2eq.coerceIn(-16.0, 16.0)
-    }
+    private fun clampOut(v: Double): Double =
+        if (v >= -4.0 && v <= 4.0) v else if (v > 4.0) 4.0 else if (v < -4.0) -4.0 else 0.0
 
     fun process(v0: Double): Double {
         val input = if (v0.isFinite()) v0 else 0.0
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
-        ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
-        sanitizeState()
-        return if (v2.isFinite()) v2.coerceIn(-4.0, 4.0) else 0.0 // Lowpass output with safety bound
+        val raw1 = 2.0 * v1 - ic1eq
+        val raw2 = 2.0 * v2 - ic2eq
+        if (sidNonlinear) {
+            ic1eq = clampState(tanh(raw1 * (if (raw1 >= 0.0) 0.78 else 0.66)) / 0.72)
+            ic2eq = clampState(tanh(raw2 * 0.68) / 0.68)
+        } else {
+            ic1eq = clampState(raw1)
+            ic2eq = clampState(raw2)
+        }
+        return clampOut(v2) // Lowpass output with safety bound
     }
 
     fun processBandPass(v0: Double): Double {
@@ -328,12 +391,17 @@ class ResonantSvf(
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
-        ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
-        sanitizeState()
+        val raw1 = 2.0 * v1 - ic1eq
+        val raw2 = 2.0 * v2 - ic2eq
+        if (sidNonlinear) {
+            ic1eq = clampState(tanh(raw1 * (if (raw1 >= 0.0) 0.78 else 0.66)) / 0.72)
+            ic2eq = clampState(tanh(raw2 * 0.68) / 0.68)
+        } else {
+            ic1eq = clampState(raw1)
+            ic2eq = clampState(raw2)
+        }
         // Normalize bandpass gain by k = 1 / Q so resonant center gain stays at 0 dB (unity)
-        val bp = k * v1
-        return if (bp.isFinite()) bp.coerceIn(-4.0, 4.0) else 0.0
+        return clampOut(k * v1)
     }
 
     fun processHighPass(v0: Double): Double {
@@ -341,11 +409,16 @@ class ResonantSvf(
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        ic1eq = shapeSidNode(2.0 * v1 - ic1eq)
-        ic2eq = if (sidNonlinear) tanh((2.0 * v2 - ic2eq) * 0.68) / 0.68 else 2.0 * v2 - ic2eq
-        sanitizeState()
-        val hp = input - k * v1 - v2
-        return if (hp.isFinite()) hp.coerceIn(-4.0, 4.0) else 0.0 // Highpass output with safety bound
+        val raw1 = 2.0 * v1 - ic1eq
+        val raw2 = 2.0 * v2 - ic2eq
+        if (sidNonlinear) {
+            ic1eq = clampState(tanh(raw1 * (if (raw1 >= 0.0) 0.78 else 0.66)) / 0.72)
+            ic2eq = clampState(tanh(raw2 * 0.68) / 0.68)
+        } else {
+            ic1eq = clampState(raw1)
+            ic2eq = clampState(raw2)
+        }
+        return clampOut(input - k * v1 - v2) // Highpass output with safety bound
     }
 }
 
@@ -450,11 +523,11 @@ class PostChainProcessor(
     private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, oversample)
     private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, oversample)
 
-    private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
-        val qs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
-        val aaCutoff = (sampleRate * 0.43).coerceIn(16000.0, 20500.0)
-        Array(4) { BiquadFilter(aaCutoff, renderRate, q = qs[it]) }
-    } else null
+    private val aaIirCutoff = (sampleRate * 0.43).coerceIn(16000.0, 20500.0)
+    private val aa0 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .509795579) else null
+    private val aa1 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .601344887) else null
+    private val aa2 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .899976223) else null
+    private val aa3 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = 2.562915448) else null
     private val firStage1 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
     private val firStage2 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR && oversample == 4) HalfBandFir() else null
 
@@ -540,8 +613,7 @@ class PostChainProcessor(
                 }
             }
         } else {
-            var filtered = gainStaged
-            for (filter in aaIir!!) filtered = filter.process(filtered)
+            val filtered = aa3!!.process(aa2!!.process(aa1!!.process(aa0!!.process(gainStaged))))
             if (tick % oversample == oversample - 1) {
                 outputSample = filtered
                 true
@@ -591,7 +663,7 @@ object SynthAudioCommon {
             return pcm
         }
         val peak = pcm.maxOf { abs(it.toInt()) }
-        val threshold = maxOf(2.0, peak * .0002511886)
+        val threshold = maxOf(0.8, peak * .0002511886)
         var last = pcm.lastIndex
         while (last > 0 && abs(pcm[last].toInt()) <= threshold) last--
         val length = (last + 481).coerceAtLeast(3000).coerceAtMost(pcm.size)

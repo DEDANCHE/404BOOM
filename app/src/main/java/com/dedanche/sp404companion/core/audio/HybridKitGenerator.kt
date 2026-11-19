@@ -151,7 +151,9 @@ object HybridKitGenerator {
         val pad13Engine = when (target) {
             HybridKitGenre.AFRO_WORLD_HYBRID -> HybridSource.AFR
             HybridKitGenre.EAST_ASIAN_CINEMA -> HybridSource.PRC
-            HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID, HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.STB
+            HybridKitGenre.RAVE_CLUB_90S, HybridKitGenre.UKG_2STEP_HYBRID, HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID -> HybridSource.STB
+            HybridKitGenre.BOOMBAP_90S_HYBRID -> HybridSource.CRD
+            HybridKitGenre.DANCEHALL_90S_HYBRID -> HybridSource.LAT
             HybridKitGenre.GLITCH_CIRCUIT_HYB, HybridKitGenre.INDUSTRIAL_HYBRID -> HybridSource.BNT
             HybridKitGenre.TRAP_DRILL_HYBRID -> HybridSource.PLK
             HybridKitGenre.HYPER_GLITCH_HYBRID -> HybridSource.CHP

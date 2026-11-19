@@ -111,7 +111,15 @@ object HandPercSynth {
     internal fun renderAfrican(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig): ShortArray =
         renderConfigured(patch, velocity, checkCancelled, config)
 
-    private fun renderConfigured(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig?): ShortArray {
+    private fun renderConfigured(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig?): ShortArray =
+        HandPercSession(patch, velocity, checkCancelled, config).execute()
+
+    private class HandPercSession(
+        patch: HandPercPatch,
+        velocity: Int,
+        private val checkCancelled: () -> Unit,
+        private val config: AfricanRenderConfig?
+    ) {
         val p = patch.validated().let { if (config != null) it.copy(carrierHz = config.fundamentalHz, toneHz = config.cutoffHz, resonanceQ = config.resonanceQ, decayMs = config.decayMs ?: it.decayMs) else it }
         val africanPitch = config?.let { AfricanPitchEnvelope(it, SAMPLE_RATE * 2) }
         val rng = FastAudioRng(p.seed.toLong() xor 0x6A09E667F3BCC909uL.toLong())
@@ -163,27 +171,29 @@ object HandPercSynth {
             DjembeStroke.MUTE -> doubleArrayOf(1.8, 2.6, 3.5, 4.5, 5.5, 6.5)
             null -> null
         }
-        for (m in 0 until modeCount) {
-            val slapBoost = if (p.articulation == HandPercArticulation.SLAP && m >= 1) 1.65 else 1.0
-            val muffleAtten = if (p.articulation == HandPercArticulation.MUFFLED && m >= 1) 0.35 else 1.0
-            val baseW = when (p.body) {
-                HandPercBody.SHAKER_GUIRO -> if (m == 0) 0.12 else 0.25 / (m + 1)
-                HandPercBody.SURDO_TAMBORA -> if (m == 0) 1.0 else 0.36 / (m + 0.8)
-                HandPercBody.CLAVE_WOOD -> if (m == 0) 1.0 else 0.28 / (m * m + 1.0)
-                HandPercBody.CAMPANA_AGOGO -> if (m <= 1) 0.92 else 0.42 / (m + 0.5)
-                else -> (1.0 / (1.0 + m * 0.72)) * slapBoost * muffleAtten
+        init {
+            for (m in 0 until modeCount) {
+                val slapBoost = if (p.articulation == HandPercArticulation.SLAP && m >= 1) 1.65 else 1.0
+                val muffleAtten = if (p.articulation == HandPercArticulation.MUFFLED && m >= 1) 0.35 else 1.0
+                val baseW = when (p.body) {
+                    HandPercBody.SHAKER_GUIRO -> if (m == 0) 0.12 else 0.25 / (m + 1)
+                    HandPercBody.SURDO_TAMBORA -> if (m == 0) 1.0 else 0.36 / (m + 0.8)
+                    HandPercBody.CLAVE_WOOD -> if (m == 0) 1.0 else 0.28 / (m * m + 1.0)
+                    HandPercBody.CAMPANA_AGOGO -> if (m <= 1) 0.92 else 0.42 / (m + 0.5)
+                    else -> (1.0 / (1.0 + m * 0.72)) * slapBoost * muffleAtten
+                }
+                val strikeWeight = if (m == 0) 1.0 else 0.6 + 0.4 * abs(sin(PI * contact * (m + 1)))
+                val velocityTilt = if (djembe != null) (0.5 + 0.5 * velScale).pow(m * 0.3) else 1.0
+                modeAmp[m] = (djembeWeights?.get(m) ?: baseW) * strikeWeight * velocityTilt
+                val modeDampSlope = when (p.body) {
+                    HandPercBody.CLAVE_WOOD -> 1.15
+                    HandPercBody.CAMPANA_AGOGO -> 0.48
+                    HandPercBody.SURDO_TAMBORA -> 0.88
+                    else -> 0.65
+                }
+                val modeTau = (decaySec / (djembeDamping?.get(m) ?: (1.0 + m * modeDampSlope))).coerceAtLeast(0.004)
+                modeDecayStep[m] = exp(-1.0 / (modeTau * renderRate))
             }
-            val strikeWeight = if (m == 0) 1.0 else 0.6 + 0.4 * abs(sin(PI * contact * (m + 1)))
-            val velocityTilt = if (djembe != null) (0.5 + 0.5 * velScale).pow(m * 0.3) else 1.0
-            modeAmp[m] = (djembeWeights?.get(m) ?: baseW) * strikeWeight * velocityTilt
-            val modeDampSlope = when (p.body) {
-                HandPercBody.CLAVE_WOOD -> 1.15
-                HandPercBody.CAMPANA_AGOGO -> 0.48
-                HandPercBody.SURDO_TAMBORA -> 0.88
-                else -> 0.65
-            }
-            val modeTau = (decaySec / (djembeDamping?.get(m) ?: (1.0 + m * modeDampSlope))).coerceAtLeast(0.004)
-            modeDecayStep[m] = exp(-1.0 / (modeTau * renderRate))
         }
         val modeEnv = DoubleArray(modeCount) { 1.0 }
 
@@ -196,9 +206,10 @@ object HandPercSynth {
         val cavityFilter = ResonantSvf(cavHz.coerceIn(45.0, 1200.0), if (djembe != null) 3.2 else cavityQ, renderRate)
         val djembeShell = if (djembe != null) ResonantSvf((baseHz * 3.8).coerceIn(600.0, 5000.0), 2.8, renderRate) else null
         val toneSvf = ResonantSvf(p.toneHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
-        val shakerBandSvf = ResonantSvf((baseHz * 2.2).coerceIn(1400.0, 11500.0), 1.85, renderRate)
-        val cajonSnareHpf = ResonantSvf(2800.0, 1.3, renderRate)
-        val frictionFormant = ResonantSvf((baseHz * 3.8).coerceIn(600.0, 2600.0), 2.2, renderRate)
+        val needShakerSvf = p.body == HandPercBody.SHAKER_GUIRO || p.articulation == HandPercArticulation.SCRAPE || p.articulation == HandPercArticulation.HEEL_TOE
+        val shakerBandSvf = if (needShakerSvf) ResonantSvf((baseHz * 2.2).coerceIn(1400.0, 11500.0), 1.85, renderRate) else null
+        val cajonSnareHpf = if (p.body == HandPercBody.CAJON) ResonantSvf(2800.0, 1.3, renderRate) else null
+        val frictionFormant = if (p.body == HandPercBody.CUICA) ResonantSvf((baseHz * 3.8).coerceIn(600.0, 2600.0), 2.2, renderRate) else null
         val jingleRatios = doubleArrayOf(1.0, 1.37, 1.83, 2.41)
         val jinglePhases = DoubleArray(4)
         val jingleEnvs = DoubleArray(4) { 1.0 }
@@ -249,6 +260,7 @@ object HandPercSynth {
         var hpLow = 0.0
         val hpAlpha = 1.0 - exp(-2.0 * PI * 3000.0 / renderRate)
         var grainLp = 0.0
+        val grainLpAlpha = 1.0 - 0.75.pow(96000.0 / renderRate)
         val fadeSamples = minOf((0.022 * renderRate).roundToInt(), totalOut * oversample / 4).coerceAtLeast(16)
         val totalRender = totalOut * oversample
 
@@ -264,167 +276,162 @@ object HandPercSynth {
 
         val gainScale = p.level * velScale * 0.92
         val pruneDjembeModes = djembe != null && config?.pruneSilentModes == true
+        val invDecaySamples = 1.0 / (decaySec * renderRate).coerceAtLeast(1.0)
+        val roomScale = if (p.body == HandPercBody.SHAKER_GUIRO || p.body == HandPercBody.CLAVE_WOOD) 0.0 else (0.15 + p.cavityMix * 0.30)
 
-        for (outIdx in 0 until totalOut) {
-            if ((outIdx and 255) == 0) checkCancelled()
-            for (os in 0 until oversample) {
-                val sampleIdx = outIdx * oversample + os
-                val pitchSemi = when (p.body) {
-                    HandPercBody.CUICA -> {
-                        val tNorm = sampleIdx.toDouble() / (decaySec * renderRate).coerceAtLeast(1.0)
-                        val whoop = sin((tNorm * PI).coerceIn(0.0, PI))
-                        p.squeezeSemi * (0.25 * squeezeEnv + 0.75 * whoop)
+        fun execute(): ShortArray {
+            for (outIdx in 0 until totalOut) {
+                if ((outIdx and 255) == 0) checkCancelled()
+                for (os in 0 until oversample) {
+                    val sampleIdx = outIdx * oversample + os
+                    val raw = stepSample(sampleIdx)
+                    val shaped = toneSvf.process(raw)
+                    val attackFade = if (sampleIdx < 32) 0.5 * (1.0 - cos(PI * sampleIdx / 32.0)) else 1.0
+                    val tailRem = totalRender - 1 - sampleIdx
+                    val endFade = if (tailRem < fadeSamples) 0.5 * (1.0 - cos(PI * tailRem / fadeSamples)) else 1.0
+                    if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * endFade)) {
+                        pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                     }
-                    else -> p.squeezeSemi * squeezeEnv
+                    squeezeEnv *= squeezeStep
+                    slapEnv *= slapStep
+                    heelEnv *= heelStep
+                    toeEnv *= toeStep
                 }
-                val pitchMult = africanPitch?.nextRatio() ?: 2.0.pow(pitchSemi / 12.0)
-
-                var membraneSum = 0.0
-                for (m in 0 until modeCount) {
-                    // Once the final strike has passed, sub-quantization modes need no oscillator work.
-                    if (pruneDjembeModes && sampleIdx > flamDelay + flamRamp && modeEnv[m] < 1e-8) continue
-                    val rawFreq = baseHz * ratios[m] * pitchMult
-                    val nyqAtten = if (rawFreq > 19500.0) {
-                        ((22000.0 - rawFreq) / 2500.0).coerceIn(0.0, 1.0)
-                    } else {
-                        1.0
-                    }
-                    val f = rawFreq.coerceIn(22.0, 19500.0)
-                    modePhase[m] += f / renderRate
-                    if (modePhase[m] >= 1.0) modePhase[m] -= floor(modePhase[m])
-                    if (nyqAtten > 0.0) {
-                        membraneSum += SynthAudioCommon.fastSinNorm(modePhase[m]) * modeAmp[m] * modeEnv[m] * nyqAtten
-                    }
-                    modeEnv[m] *= modeDecayStep[m]
-                }
-
-                // FM metallic clang overtone for Campana / Agogo / Timbale
-                val fmBell = if (p.body == HandPercBody.CAMPANA_AGOGO) {
-                    fmModPhase = (fmModPhase + (baseHz * 1.4815) / renderRate) % 1.0
-                    val fmIdx = 1.6 * slapEnv + 0.35 * modeEnv[1]
-                    SynthAudioCommon.fastSinNorm((modePhase[0] + fmIdx * SynthAudioCommon.fastSinNorm(fmModPhase)) % 1.0) * modeEnv[0] * 0.45
-                } else 0.0
-
-                // Cuica friction-stick vocal formant waveshaping
-                val cuicaFormant = if (p.body == HandPercBody.CUICA) {
-                    tanh(membraneSum * (1.8 + p.slapSnap * 1.6)) * 0.55
-                } else 0.0
-
-                val pressure = pressurePulse?.let {
-                    val first = it.getOrElse(sampleIdx) { 0.0 }
-                    val second = if (djembe == DjembeStroke.FLAM) it.getOrElse(sampleIdx - flamDelay) { 0.0 } * .65 else 0.0
-                    (first + second) * pressureStrength
-                } ?: 0.0
-                val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum
-                val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
-                // Re-excite a second hand strike without resetting oscillator phase or noise state.
-                if (djembe == DjembeStroke.FLAM && sampleIdx in flamDelay until (flamDelay + flamRamp)) {
-                    for (m in modeEnv.indices) modeEnv[m] = (modeEnv[m] + .65 / ((1.0 + m * .2) * flamRamp)).coerceAtMost(1.0)
-                    slapEnv = (slapEnv + .65 / flamRamp).coerceAtMost(1.0)
-                }
-
-                if (p.articulation == HandPercArticulation.HEEL_TOE && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
-                    val inc = 1.0 / toeRampSamples
-                    toeEnv = (toeEnv + inc).coerceAtMost(1.0)
-                    for (m in 0 until minOf(3, modeCount)) {
-                        modeEnv[m] = (modeEnv[m] + (0.45 / (1.0 + m)) * inc).coerceAtMost(1.0)
-                    }
-                }
-
-                val white = rng.nextSignedDouble()
-                hpLow += hpAlpha * (white - hpLow)
-                val hpNoise = white - hpLow
-
-                val slapTransient = if (p.body == HandPercBody.SHAKER_GUIRO || p.articulation == HandPercArticulation.SCRAPE) {
-                    if (modeEnv[0] > 1e-5) {
-                        val jitter = if (p.articulation == HandPercArticulation.SCRAPE) 1.0 else (0.45 + 1.1 * rng.nextUnitDouble())
-                        beadAccum += beadRate * jitter
-                        if (beadAccum >= 1.0) {
-                            beadAccum -= 1.0
-                            beadGrainEnv = 0.55 + rng.nextUnitDouble() * 0.65
-                            beadGrainSign = if (rng.nextUnitDouble() < 0.5) 1.0 else -1.0
-                        }
-                        val grainLpAlpha = 1.0 - 0.75.pow(96000.0 / renderRate)
-                        val rawGrain = beadGrainEnv * beadGrainSign * (0.65 + 0.35 * white) * modeEnv[0]
-                        grainLp += grainLpAlpha * (rawGrain - grainLp)
-                        beadGrainEnv *= beadGrainStep
-                        val ratchet = if (p.articulation == HandPercArticulation.SCRAPE) {
-                            val strokePos = (sampleIdx.toDouble() / (decaySec * renderRate).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
-                            val arch = sin(strokePos * PI).coerceAtLeast(0.15)
-                            (0.45 + 0.55 * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm(scrapePhase))) * arch
-                        } else 1.0
-                        scrapePhase += scrapeInc
-                        if (scrapePhase >= 1.0) scrapePhase -= floor(scrapePhase)
-                        shakerBandSvf.processBandPass((hpNoise * modeEnv[0] * 0.32 + grainLp * 0.80) * ratchet) * (0.85 + p.slapSnap * 0.70)
-                    } else 0.0
-                } else {
-                    val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.38 else 0.0
-                    val toeBurst = if (toeEnv > 1e-4) shakerBandSvf.processBandPass(hpNoise * toeEnv) * (0.60 + p.slapSnap * 0.45) else 0.0
-                    val slapScale = if (p.articulation == HandPercArticulation.MUFFLED) 0.35 else 1.0
-                    val timbalePing = if (p.body == HandPercBody.TIMBALE && (p.articulation == HandPercArticulation.SLAP || p.articulation == HandPercArticulation.MUFFLED) && slapEnv > 1e-4) {
-                        timbalePingPhase = (timbalePingPhase + (3150.0 / renderRate)) % 1.0
-                        SynthAudioCommon.fastSinNorm(timbalePingPhase) * slapEnv * 0.28
-                    } else 0.0
-                    val cajonWires = if (p.body == HandPercBody.CAJON && p.articulation == HandPercArticulation.SLAP && slapEnv > 1e-4) {
-                        cajonSnareHpf.processHighPass(white * slapEnv) * 0.58
-                    } else 0.0
-                    val slapHead = if (slapEnv > 1e-4) hpNoise * p.slapSnap * slapEnv * 0.72 * slapScale else 0.0
-                    slapHead + heelBurst + toeBurst + timbalePing + cajonWires
-                }
-
-                val jingles = if (p.body == HandPercBody.PANDEIRO_FRAME) {
-                    var ring = 0.0
-                    for (j in jinglePhases.indices) {
-                        jinglePhases[j] += 1850.0 * jingleRatios[j] / renderRate
-                        if (jinglePhases[j] >= 1.0) jinglePhases[j] -= 1.0
-                        ring += SynthAudioCommon.fastSinNorm(jinglePhases[j]) * jingleEnvs[j] / (1.0 + j * 0.45)
-                        jingleEnvs[j] *= jingleSteps[j]
-                    }
-                    (ring * 0.09 + hpNoise * slapEnv * 0.12) * (0.4 + p.beadDensity)
-                } else 0.0
-                val friction = if (p.body == HandPercBody.CUICA) {
-                    if ((sampleIdx and 15) == 0) frictionFormant.setCutoff((baseHz * (3.2 + 2.1 * squeezeEnv)).coerceIn(600.0, 3000.0))
-                    frictionFormant.processBandPass(cuicaFormant + hpNoise * modeEnv[0] * 0.035)
-                } else 0.0
-                val shellContact = djembeShell?.processBandPass(hpNoise * slapEnv) ?: 0.0
-                val bodyDry = if (djembe != null) {
-                    membraneSum * .76 +
-                        cavSig * (if (djembe == DjembeStroke.BASS) 1.15 else .60) +
-                        slapTransient * (if (djembeSlap) .85 else .45) +
-                        shellContact * (if (djembeSlap) .12 else .035)
-                } else when (p.body) {
-                    HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12 + if (config != null) cavSig * 0.75 else 0.0
-                    HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.68 + fmBell + slapTransient * 0.42
-                    HandPercBody.CUICA -> cuicaFormant * 0.7 + friction * 0.3 + cavSig * 0.55 + slapTransient * 0.25
-                    HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.68 + cavSig * 0.35 + jingles + slapTransient * 0.4
-                    else -> membraneSum * 0.76 + cavSig * 0.65 + slapTransient * 0.68
-                }
-                val roomLen = roomBuf.size
-                val rTap1 = roomBuf[(roomWrite - roomTapA + roomLen) % roomLen]
-                val rTap2 = roomBuf[(roomWrite - roomTapB + roomLen) % roomLen]
-                roomBuf[roomWrite] = bodyDry
-                roomWrite = (roomWrite + 1) % roomLen
-                val roomScale = if (p.body == HandPercBody.SHAKER_GUIRO || p.body == HandPercBody.CLAVE_WOOD) 0.0 else (0.15 + p.cavityMix * 0.30)
-                val raw = bodyDry + (rTap1 * 0.12 + rTap2 * 0.07) * roomScale
-
-                val shaped = toneSvf.process(raw)
-                val attackFade = if (sampleIdx < 32) 0.5 * (1.0 - cos(PI * sampleIdx / 32.0)) else 1.0
-                val tailRem = totalRender - 1 - sampleIdx
-                val endFade = if (tailRem < fadeSamples) 0.5 * (1.0 - cos(PI * tailRem / fadeSamples)) else 1.0
-                if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * endFade)) {
-                    pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                }
-
-                squeezeEnv *= squeezeStep
-                slapEnv *= slapStep
-                heelEnv *= heelStep
-                toeEnv *= toeStep
             }
+            pcm[0] = 0
+            pcm[pcm.lastIndex] = 0
+            return SynthAudioCommon.trimRenderedTail(pcm)
         }
 
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
-        return SynthAudioCommon.trimRenderedTail(pcm)
+        private fun stepSample(sampleIdx: Int): Double {
+            val pitchSemi = if (p.body == HandPercBody.CUICA) {
+                val tNorm = sampleIdx * invDecaySamples
+                val whoop = sin((tNorm * PI).coerceIn(0.0, PI))
+                p.squeezeSemi * (0.25 * squeezeEnv + 0.75 * whoop)
+            } else p.squeezeSemi * squeezeEnv
+            val pitchMult = africanPitch?.nextRatio() ?: FastDspMath.fastPow2Semi(pitchSemi)
+
+            var membraneSum = 0.0
+            for (m in 0 until modeCount) {
+                if (pruneDjembeModes && sampleIdx > flamDelay + flamRamp && modeEnv[m] < 1e-8) continue
+                val rawFreq = baseHz * ratios[m] * pitchMult
+                val nyqAtten = if (rawFreq > 19500.0) ((22000.0 - rawFreq) / 2500.0).coerceIn(0.0, 1.0) else 1.0
+                val f = rawFreq.coerceIn(22.0, 19500.0)
+                modePhase[m] += f / renderRate
+                if (modePhase[m] >= 1.0) modePhase[m] -= floor(modePhase[m])
+                if (nyqAtten > 0.0) {
+                    membraneSum += SynthAudioCommon.fastSinNorm(modePhase[m]) * modeAmp[m] * modeEnv[m] * nyqAtten
+                }
+                modeEnv[m] *= modeDecayStep[m]
+            }
+
+            val fmBell = if (p.body == HandPercBody.CAMPANA_AGOGO) {
+                fmModPhase = (fmModPhase + (baseHz * 1.4815) / renderRate).let { if (it >= 1.0) it - floor(it) else it }
+                val fmIdx = 1.6 * slapEnv + 0.35 * modeEnv[1]
+                SynthAudioCommon.fastSinNorm((modePhase[0] + fmIdx * SynthAudioCommon.fastSinNorm(fmModPhase)).let { it - floor(it) }) * modeEnv[0] * 0.45
+            } else 0.0
+
+            val cuicaFormant = if (p.body == HandPercBody.CUICA) {
+                FastDspMath.fastTanh(membraneSum * (1.8 + p.slapSnap * 1.6)) * 0.55
+            } else 0.0
+
+            val pressure = if (pressurePulse != null) {
+                val first = if (sampleIdx < pressurePulse.size) pressurePulse[sampleIdx] else 0.0
+                val s2Idx = sampleIdx - flamDelay
+                val second = if (djembe == DjembeStroke.FLAM && s2Idx >= 0 && s2Idx < pressurePulse.size) pressurePulse[s2Idx] * .65 else 0.0
+                (first + second) * pressureStrength
+            } else 0.0
+            val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum
+            val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
+
+            if (djembe == DjembeStroke.FLAM && sampleIdx in flamDelay until (flamDelay + flamRamp)) {
+                for (m in modeEnv.indices) modeEnv[m] = (modeEnv[m] + .65 / ((1.0 + m * .2) * flamRamp)).coerceAtMost(1.0)
+                slapEnv = (slapEnv + .65 / flamRamp).coerceAtMost(1.0)
+            }
+            if (p.articulation == HandPercArticulation.HEEL_TOE && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
+                val inc = 1.0 / toeRampSamples
+                toeEnv = (toeEnv + inc).coerceAtMost(1.0)
+                for (m in 0 until minOf(3, modeCount)) modeEnv[m] = (modeEnv[m] + (0.45 / (1.0 + m)) * inc).coerceAtMost(1.0)
+            }
+
+            val white = rng.nextSignedDouble()
+            hpLow += hpAlpha * (white - hpLow)
+            val hpNoise = white - hpLow
+
+            val slapTransient = stepTransients(sampleIdx, white, hpNoise)
+            val jingles = stepJingles(hpNoise)
+            val friction = if (frictionFormant != null) {
+                if ((sampleIdx and 15) == 0) frictionFormant.setCutoff((baseHz * (3.2 + 2.1 * squeezeEnv)).coerceIn(600.0, 3000.0))
+                frictionFormant.processBandPass(cuicaFormant + hpNoise * modeEnv[0] * 0.035)
+            } else 0.0
+            val shellContact = djembeShell?.processBandPass(hpNoise * slapEnv) ?: 0.0
+            val bodyDry = if (djembe != null) {
+                membraneSum * .76 +
+                    cavSig * (if (djembe == DjembeStroke.BASS) 1.15 else .60) +
+                    slapTransient * (if (djembeSlap) .85 else .45) +
+                    shellContact * (if (djembeSlap) .12 else .035)
+            } else when (p.body) {
+                HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12 + if (config != null) cavSig * 0.75 else 0.0
+                HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.68 + fmBell + slapTransient * 0.42
+                HandPercBody.CUICA -> cuicaFormant * 0.7 + friction * 0.3 + cavSig * 0.55 + slapTransient * 0.25
+                HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.68 + cavSig * 0.35 + jingles + slapTransient * 0.4
+                else -> membraneSum * 0.76 + cavSig * 0.65 + slapTransient * 0.68
+            }
+            val roomLen = roomBuf.size
+            val rTap1 = roomBuf[(roomWrite - roomTapA + roomLen) % roomLen]
+            val rTap2 = roomBuf[(roomWrite - roomTapB + roomLen) % roomLen]
+            roomBuf[roomWrite] = bodyDry
+            if (++roomWrite == roomLen) roomWrite = 0
+            return bodyDry + (rTap1 * 0.12 + rTap2 * 0.07) * roomScale
+        }
+
+        private fun stepTransients(sampleIdx: Int, white: Double, hpNoise: Double): Double {
+            if (p.body == HandPercBody.SHAKER_GUIRO || p.articulation == HandPercArticulation.SCRAPE) {
+                if (modeEnv[0] <= 1e-5) return 0.0
+                val jitter = if (p.articulation == HandPercArticulation.SCRAPE) 1.0 else (0.45 + 1.1 * rng.nextUnitDouble())
+                beadAccum += beadRate * jitter
+                if (beadAccum >= 1.0) {
+                    beadAccum -= 1.0
+                    beadGrainEnv = 0.55 + rng.nextUnitDouble() * 0.65
+                    beadGrainSign = if (rng.nextUnitDouble() < 0.5) 1.0 else -1.0
+                }
+                val rawGrain = beadGrainEnv * beadGrainSign * (0.65 + 0.35 * white) * modeEnv[0]
+                grainLp += grainLpAlpha * (rawGrain - grainLp)
+                beadGrainEnv *= beadGrainStep
+                val ratchet = if (p.articulation == HandPercArticulation.SCRAPE) {
+                    val strokePos = (sampleIdx * invDecaySamples).coerceIn(0.0, 1.0)
+                    val arch = sin(strokePos * PI).coerceAtLeast(0.15)
+                    (0.45 + 0.55 * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm(scrapePhase))) * arch
+                } else 1.0
+                scrapePhase += scrapeInc
+                if (scrapePhase >= 1.0) scrapePhase -= floor(scrapePhase)
+                return shakerBandSvf!!.processBandPass((hpNoise * modeEnv[0] * 0.32 + grainLp * 0.80) * ratchet) * (0.85 + p.slapSnap * 0.70)
+            }
+            val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.38 else 0.0
+            val toeBurst = if (toeEnv > 1e-4) shakerBandSvf!!.processBandPass(hpNoise * toeEnv) * (0.60 + p.slapSnap * 0.45) else 0.0
+            val slapScale = if (p.articulation == HandPercArticulation.MUFFLED) 0.35 else 1.0
+            val timbalePing = if (p.body == HandPercBody.TIMBALE && (p.articulation == HandPercArticulation.SLAP || p.articulation == HandPercArticulation.MUFFLED) && slapEnv > 1e-4) {
+                timbalePingPhase = (timbalePingPhase + (3150.0 / renderRate)).let { if (it >= 1.0) it - floor(it) else it }
+                SynthAudioCommon.fastSinNorm(timbalePingPhase) * slapEnv * 0.28
+            } else 0.0
+            val cajonWires = if (cajonSnareHpf != null && p.articulation == HandPercArticulation.SLAP && slapEnv > 1e-4) {
+                cajonSnareHpf.processHighPass(white * slapEnv) * 0.58
+            } else 0.0
+            val slapHead = if (slapEnv > 1e-4) hpNoise * p.slapSnap * slapEnv * 0.72 * slapScale else 0.0
+            return slapHead + heelBurst + toeBurst + timbalePing + cajonWires
+        }
+
+        private fun stepJingles(hpNoise: Double): Double {
+            if (p.body != HandPercBody.PANDEIRO_FRAME) return 0.0
+            var ring = 0.0
+            for (j in jinglePhases.indices) {
+                jinglePhases[j] += 1850.0 * jingleRatios[j] / renderRate
+                if (jinglePhases[j] >= 1.0) jinglePhases[j] -= 1.0
+                ring += SynthAudioCommon.fastSinNorm(jinglePhases[j]) * jingleEnvs[j] / (1.0 + j * 0.45)
+                jingleEnvs[j] *= jingleSteps[j]
+            }
+            return (ring * 0.09 + hpNoise * slapEnv * 0.12) * (0.4 + p.beadDensity)
+        }
     }
 
     fun resolveGenre(genre: HandPercGenre, random: Random): HandPercGenre =
@@ -638,8 +645,8 @@ object HandPercSynth {
                 "Pandeiro Thumb" to makePatch(HandPercBody.PANDEIRO_FRAME, HandPercArticulation.MUFFLED, lowCongaHz * 0.92f, 195f, 108f, 0.54f, 2.8f, 0.40f, toneHz = 3800f),
                 "Pandeiro Slap" to makePatch(HandPercBody.PANDEIRO_FRAME, HandPercArticulation.SLAP, highCongaHz * 1.06f, 120f, 148f, 0.30f, 2.0f, 0.80f, toneHz = 9800f),
                 "Tamborim Bossa" to makePatch(HandPercBody.BONGO, HandPercArticulation.SLAP, highCongaHz * 1.32f, 128f, 175f, 0.24f, 2.4f, 0.76f, toneHz = 9200f),
-                "Cuica Suave" to makePatch(HandPercBody.CUICA, HandPercArticulation.SQUEEZE_BEND, midCongaHz * 1.16f, 250f, 200f, 0.48f, 7.6f, 0.34f, toneHz = 4600f),
                 "Agogo Bossa" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.OPEN, bellLoHz, 220f, 440f, 0.25f, 0.4f, 0.60f, toneHz = 9800f),
+                "Cuica Suave" to makePatch(HandPercBody.CUICA, HandPercArticulation.SQUEEZE_BEND, midCongaHz * 1.16f, 250f, 200f, 0.48f, 7.6f, 0.34f, toneHz = 4600f),
                 "Bongo Suave" to makePatch(HandPercBody.BONGO, HandPercArticulation.HEEL_TOE, midCongaHz * 1.12f, 170f, 146f, 0.34f, 1.8f, 0.44f, toneHz = 7800f),
                 "Surdo Corte" to makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.MUFFLED, rootBassHz * 1.30f, 180f, 90f, 0.56f, 2.0f, 0.34f, toneHz = 3100f)
             )

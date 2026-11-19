@@ -95,12 +95,7 @@ object CircuitBentSynth {
         val noiseRng = FastAudioRng(p.seed.toLong() xor 0x3C6EF372FE94F82BL)
         val velScale = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
 
-        val oversample = if (
-            p.mode == BentCircuitMode.XOR_RING_GLITCH ||
-            p.mode == BentCircuitMode.CAPACITOR_SQUEAL ||
-            p.drive > 0.25f ||
-            p.carrierHz > 520f
-        ) 4 else 2
+        val oversample = if (p.drive > 0.58f) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
         val decaySec = p.decayMs / 1000.0
         // Stop scheduling new source events before considering quiet output, then drain filter state.

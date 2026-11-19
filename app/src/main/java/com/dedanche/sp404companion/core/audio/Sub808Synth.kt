@@ -770,7 +770,8 @@ object Sub808Synth {
         val lfoDepth = patch.lfoDepth.bounded(0f, 0f, 1f).toDouble()
         val noiseGrit = patch.noiseGrit.bounded(0f, 0f, 1f).toDouble()
         val random = FastAudioRng((note * 1000L + (cents * 10).toLong()) xor 0xBB67AE8584CAA73BUL.toLong())
-        val level = patch.level.bounded(0.85f, 0f, 1f) * (1.0 - velSens * (1.0 - dynamic) * 0.7)
+        val velLevelScale = if (velSens > 0.0) (1.0 - 0.90 * (1.0 - dynamic)).pow(0.25 + 0.75 * velSens) else 1.0
+        val level = patch.level.bounded(0.85f, 0f, 1f) * velLevelScale
 
         val waveShapeInit = patch.waveShapeMix.bounded(0f, 0f, 1f).toDouble()
         val oversample = if (patch.ladderFilter ||
@@ -818,8 +819,8 @@ object Sub808Synth {
         val baseFilterEnvSemi = patch.filterEnvSemi.bounded(0f, -24f, 36f).toDouble()
         val baseFilterDecaySec = patch.filterDecayMs.bounded(65f, 4f, 600f) / 1000.0
         // Roland TB-303 accent gimmick: boosts filter envelope sweep depth and tightens decay snap
-        val effFilterEnvSemi = (baseFilterEnvSemi + accent * dynamic * 14.0).coerceIn(-24.0, 48.0)
-        val effFilterDecaySec = (baseFilterDecaySec * (1.0 - accent * 0.35).coerceAtLeast(0.45)).coerceAtLeast(0.004)
+        val effFilterEnvSemi = (baseFilterEnvSemi + accent * dynamic * 20.0).coerceIn(-24.0, 48.0)
+        val effFilterDecaySec = (baseFilterDecaySec * (1.0 - accent * 0.18).coerceAtLeast(0.65)).coerceAtLeast(0.004)
         val waveShape = patch.waveShapeMix.bounded(0f, 0f, 1f).toDouble()
         val organDrawbars = patch.organDrawbars
 
@@ -888,7 +889,7 @@ object Sub808Synth {
 
         val unisonBlend = if (detuneCents > 0.0) 0.56 else 0.0
         val organExtra = if (organDrawbars) 1.06 else 0.0
-        val subPresenceExtra = subShape * 0.22
+        val subPresenceExtra = subShape * 0.46
         val fixedWeight = 1.0 + unisonBlend * 0.65 + secondHarmLevel * 0.7 + thirdHarmLevel * 0.7 + organExtra + subPresenceExtra
         var normFactor = 1.0 / (fixedWeight + subOscLevel * subGuard * .7)
         val hasLfo = lfoRate > 0.0 && lfoDepth > 0.0
@@ -1043,8 +1044,8 @@ object Sub808Synth {
 
             // MaxxBass-style psychoacoustic fundamental 2nd/3rd presence for small-speaker translation
             val oscSubPresence = if (env > 0.0 && subShape > 0.0) {
-                (SynthAudioCommon.fastSinRad(secondHarmPhase) * 0.22 +
-                    SynthAudioCommon.fastSinRad(thirdHarmPhase) * 0.08) * subShape
+                (SynthAudioCommon.fastSinRad(secondHarmPhase) * 0.46 +
+                    SynthAudioCommon.fastSinRad(thirdHarmPhase) * 0.20) * subShape
             } else 0.0
 
             val chestBloom = if (env > 0.0 && chestBloomEnv > 1e-5) {

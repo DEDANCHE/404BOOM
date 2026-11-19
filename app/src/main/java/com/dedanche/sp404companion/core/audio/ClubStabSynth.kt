@@ -346,14 +346,21 @@ object ClubStabSynth {
         checkCancelled()
         val p = patch.validated()
         if (velocity <= 0 || p.level <= 0f) return ShortArray(0)
+        return ClubSession(p, velocity, checkCancelled).execute()
+    }
 
+    private class ClubSession(
+        private val p: ClubStabPatch,
+        velocity: Int,
+        private val checkCancelled: () -> Unit
+    ) {
         val style = p.resolvedStyle()
-        val oversample = if (p.drive > 0.35f && p.rootMidi >= 60) 4 else 2
+        val oversample = if (p.drive > 0.70f && p.rootMidi >= 60) 4 else 2
         val renderRate = SR * oversample
         val invRenderRate = 1.0 / renderRate
         val velLin = velocity.coerceIn(1, 127) / 127.0
         val velNorm = velLin.pow(0.75)
-        val velBright = 0.54 + 0.46 * velLin.pow(0.85)
+        val velBright = 0.34 + 0.66 * velLin.pow(0.90)
         val rng = FastAudioRng(p.seed.toLong() * 618033988L + 13L)
 
         val intervals = p.quality.intervals
@@ -427,6 +434,7 @@ object ClubStabSynth {
         val invAtkSamples = 1.0 / atkSamples
         val hasDetune = p.detuneCents > 0.1f
 
+        init {
         for (v in 0 until voiceCount) {
             val midi = (p.rootMidi + intervals[v]).coerceIn(24, 92)
             // Subtle Railsback stretch tuning on M1 House Piano & Deep Rhodes
@@ -464,6 +472,7 @@ object ClubStabSynth {
             voiceFiltTol[v] = if (hasDetune) (0.955 + rng.nextUnitDouble() * 0.09) else 1.0
             voiceGain[v] = if (v == 0) 1.08 else if (v == voiceCount - 1) 0.96 else 0.94
             voiceHarmAtten[v] = 1.0 - ((hz - 750.0) / 2400.0).coerceIn(0.0, 0.72)
+        }
         }
 
         val voiceNorm = 1.0 / sqrt(voiceGain.sumOf { it * it }.coerceAtLeast(1.0))
@@ -595,30 +604,89 @@ object ClubStabSynth {
         val invFadeSamples = 1.0 / fadeSamples
         val organMixD = p.organMix.toDouble()
         val sawMixD = 1.0 - organMixD
-        val hammerAmt = p.pianoHammer.toDouble()
-        val useHammer = hammerAmt > 0.001
+        val hammerAmt = p.pianoHammer.toDouble() * (0.28 + 0.72 * velLin * velLin)
+        val useHammer = p.pianoHammer > 0.001f
+        var maxVoiceStartSample = 0
+        init {
+            for (v in 0 until voiceCount) {
+                if (voiceStartSample[v] > maxVoiceStartSample) maxVoiceStartSample = voiceStartSample[v]
+            }
+        }
+        val minVoicesDoneSample = maxVoiceStartSample + atkSamples
+        val quietThresholdFrames = if (useSlap) {
+            ((slapSec * 1.15 + 0.045) * SR).roundToInt().coerceAtLeast(1920)
+        } else {
+            1920
+        }
+        var quietFrames = 0
+        var renderedFrames = totalSamples
 
-        for (n in 0 until totalSamples * oversample) {
-            if ((n and 1023) == 0) {
-                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
-                checkCancelled()
+        var polySum = 0.0
+        var hammerSum = 0.0
+        var discoStringSum = 0.0
+        var discoHornSum = 0.0
+
+        fun execute(): ShortArray {
+            for (n in 0 until totalSamples * oversample) {
+                if ((n and 1023) == 0) {
+                    if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                    checkCancelled()
+                }
+
+                val modLfo = SynthAudioCommon.fastSinNorm(pwmPhase)
+                pwmPhase = (pwmPhase + pwmInc).let { if (it >= 1.0) it - 1.0 else it }
+                val white = rng.nextSigned()
+
+                val raveSnapMult = if (raveSnapEnv > 1e-4) {
+                    val m = FastDspMath.fastPow2Semi(1.6 * raveSnapEnv)
+                    raveSnapEnv *= raveSnapStep
+                    m
+                } else 1.0
+
+                val anyVoiceAlive = stepVoices(n, modLfo, raveSnapMult)
+                val dry = stepDryPhaserComp(n, white, modLfo)
+                val chorused = stepChorus(dry)
+                val roomed = stepRoom(chorused)
+                val wet = stepSlap(roomed)
+
+                val frame = n / oversample
+                val fadeOut = if (frame >= totalSamples - fadeSamples) {
+                    val rem = (totalSamples - 1 - frame).coerceAtLeast(0).toDouble() * invFadeSamples
+                    0.5 * (1.0 - cos(PI * rem))
+                } else 1.0
+
+                if (postChain.step(n, wet, p.level * velNorm * fadeOut)) {
+                    val sampleOut = postChain.outputSample
+                    out[frame] = (sampleOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (n >= minVoicesDoneSample && !anyVoiceAlive && abs(sampleOut) < 1.5e-4) {
+                        if (++quietFrames >= quietThresholdFrames) {
+                            renderedFrames = frame + 1
+                            break
+                        }
+                    } else {
+                        quietFrames = 0
+                    }
+                }
             }
 
-            val modLfo = SynthAudioCommon.fastSinNorm(pwmPhase)
-            pwmPhase = (pwmPhase + pwmInc).let { if (it >= 1.0) it - 1.0 else it }
-            val white = rng.nextSigned()
+            val renderedOut = if (renderedFrames < out.size) out.copyOf(renderedFrames.coerceAtLeast(16)) else out
+            val microFade = minOf(32, renderedOut.size / 4)
+            for (f in 0 until microFade) {
+                val w = 0.5 * (1.0 - cos(PI * f / microFade))
+                renderedOut[f] = (renderedOut[f] * w).roundToInt().toShort()
+                renderedOut[renderedOut.lastIndex - f] = (renderedOut[renderedOut.lastIndex - f] * w).roundToInt().toShort()
+            }
+            FloatRenderCapture.applyMicroFade(microFade)
+            return SynthAudioCommon.trimRenderedTail(renderedOut)
+        }
 
-            val raveSnapMult = if (raveSnapEnv > 1e-4) {
-                val m = 2.0.pow((1.6 * raveSnapEnv) / 12.0)
-                raveSnapEnv *= raveSnapStep
-                m
-            } else 1.0
-
-            val filtTick = (n and 3) == 0
-            var polySum = 0.0
-            var hammerSum = 0.0
-            var discoStringSum = 0.0
-            var discoHornSum = 0.0
+        private fun stepVoices(n: Int, modLfo: Double, raveSnapMult: Double): Boolean {
+            val filtTick = (n and 7) == 0
+            polySum = 0.0
+            hammerSum = 0.0
+            discoStringSum = 0.0
+            discoHornSum = 0.0
+            var anyVoiceAlive = false
 
             for (v in 0 until voiceCount) {
                 val ls = n - voiceStartSample[v]
@@ -629,13 +697,14 @@ object ClubStabSynth {
                 if (ls >= voiceHoldSamples[v]) voiceAmpEnv[v] = curAmp * voiceDecayStep[v]
                 val vEnv = atk * curAmp
                 if (vEnv <= 1e-6) continue
+                anyVoiceAlive = true
 
                 val curFilt = voiceFiltEnv[v]
                 voiceFiltEnv[v] = curFilt * voiceFiltStep[v]
-                if (filtTick && abs(curFilt - voiceFiltLast[v]) > 1e-4) {
+                if (filtTick && abs(curFilt - voiceFiltLast[v]) > 2.5e-4) {
                     val envSpan = when (style) {
                         ClubStabStyle.JUNO_RAVE_STAB, ClubStabStyle.FRENCH_DISCO_CHORD -> 0.24 + 1.10 * curFilt
-                        ClubStabStyle.M1_HOUSE_PIANO -> 0.34 + 0.90 * curFilt
+                        ClubStabStyle.M1_HOUSE_PIANO -> 0.24 + 0.95 * curFilt
                         else -> 0.32 + 0.82 * curFilt
                     }
                     val cut = (p.cutoffHz * voiceFiltTol[v] * velBright * envSpan).coerceIn(220.0, 14500.0)
@@ -695,14 +764,15 @@ object ClubStabSynth {
                         val p4 = (phC * 4.028).let { it - floor(it) }
                         val p5 = (phA * 5.055).let { it - floor(it) }
                         val p6 = (phB * 6.095).let { it - floor(it) }
-                        val f2 = SynthAudioCommon.fastSinNorm(p2) * (0.32 + 0.16 * vPerc) * harmAtten
-                        val f3 = SynthAudioCommon.fastSinNorm(p3) * (0.18 + 0.28 * vPerc) * harmAtten
-                        val f4 = SynthAudioCommon.fastSinNorm(p4) * (0.09 + 0.24 * vPerc) * harmAtten
+                        val velHi = 0.25 + 0.75 * velLin * velLin
+                        val f2 = SynthAudioCommon.fastSinNorm(p2) * (0.28 + 0.16 * vPerc) * harmAtten
+                        val f3 = SynthAudioCommon.fastSinNorm(p3) * (0.12 + 0.28 * vPerc * velHi) * harmAtten
+                        val f4 = SynthAudioCommon.fastSinNorm(p4) * (0.04 + 0.30 * vPerc * velHi) * harmAtten
                         val f56 = if (dtA * 6.1 < 0.42) {
-                            (SynthAudioCommon.fastSinNorm(p5) * 0.16 + SynthAudioCommon.fastSinNorm(p6) * 0.12) * vPerc2 * velLin * harmAtten
+                            (SynthAudioCommon.fastSinNorm(p5) * 0.22 + SynthAudioCommon.fastSinNorm(p6) * 0.16) * vPerc2 * velHi * harmAtten
                         } else 0.0
-                        val fmMod = SynthAudioCommon.fastSinNorm(p3) * (0.90 * vPerc * velLin * (0.4 + 0.6 * hammerAmt) * harmAtten)
-                        val fmStrike = SynthAudioCommon.fastSinNorm(phC + fmMod * INV_TWO_PI) * 0.42 * (0.32 + 0.68 * vPerc)
+                        val fmMod = SynthAudioCommon.fastSinNorm(p3) * (1.05 * vPerc * velHi * (0.35 + 0.65 * hammerAmt) * harmAtten)
+                        val fmStrike = SynthAudioCommon.fastSinNorm(phC + fmMod * INV_TWO_PI) * 0.44 * (0.25 + 0.75 * vPerc) * velHi
                         val subGlue = SynthAudioCommon.fastSinNorm(subPh) * (0.16 * organMixD)
                         if (useHammer && vHam > 1e-4) hammerSum += vHam * voiceGain[v] * 1.18
                         f1 + f2 + f3 + f4 + f56 + fmStrike + subGlue
@@ -769,10 +839,13 @@ object ClubStabSynth {
                 }
 
                 var vf = voiceSvf1[v].process(voiceSrc * voiceGain[v] * vEnv)
-                if (useFourPole) vf = voiceSvf2[v].process(tanh(vf * 1.08) / 1.08)
+                if (useFourPole) vf = voiceSvf2[v].process(FastDspMath.fastTanh(vf * 1.08) / 1.08)
                 polySum += vf
             }
+            return anyVoiceAlive
+        }
 
+        private fun stepDryPhaserComp(n: Int, white: Double, modLfo: Double): Double {
             // Dual-band hammer strike (steel bite + woody cabinet thump on piano)
             val hammerKnock = if (useHammer && hammerSum > 1e-4) {
                 val hAmt = hammerSum * voiceNorm * hammerAmt
@@ -849,7 +922,7 @@ object ClubStabSynth {
             if (p.isFrenchPhased && dry != 0.0) {
                 if ((n and 7) == 0) {
                     val sweepNorm = 0.5 + 0.5 * SynthAudioCommon.fastSinNorm(phaserLfoPhase)
-                    val notchHz = 260.0 * 2.0.pow(3.55 * sweepNorm)
+                    val notchHz = 260.0 * FastDspMath.fastPow2Semi(3.55 * 12.0 * sweepNorm)
                     phaserA = allpassCoeffForHz(notchHz, renderRate)
                 }
                 phaserLfoPhase = (phaserLfoPhase + phaserLfoInc).let { if (it >= 1.0) it - 1.0 else it }
@@ -874,88 +947,64 @@ object ClubStabSynth {
                 val gComp = if (compEnv > thresh) (thresh + (compEnv - thresh) * ratio) / compEnv else 1.0
                 dry *= gComp * (1.0 + 0.32 * effPump)
             }
-
-            // 3-phase Hermite BBD Chorus
-            val chorused = if (useChorus) {
-                chorusBuf[chorusWrite] = dry
-                val d0 = ((7.2 + 2.4 * SynthAudioCommon.fastSinNorm(chorusPhase)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val t0 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d0)
-                val ph1 = (chorusPhase + 0.333333).let { if (it >= 1.0) it - 1.0 else it }
-                val d1 = ((9.6 + 2.4 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val t1 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d1)
-                val ph2 = (chorusPhase + 0.666667).let { if (it >= 1.0) it - 1.0 else it }
-                val d2 = ((12.0 + 2.4 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val t2 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d2)
-                chorusWrite = (chorusWrite + 1) and chorusMask
-                chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
-                bbdLp += bbdLpAlpha * ((t0 + t1 + t2) * (1.0 / 3.0) - bbdLp)
-                dry * (1.0 - effChorus * 0.26) + bbdLp * (effChorus * 0.68)
-            } else {
-                dry
-            }
-
-            // Club-booth / warehouse 6-tap early reflections + dual Hadamard room tail
-            val roomed = if (useRoom) {
-                roomBuf[roomWrite] = chorused
-                var er = 0.0
-                for (tIdx in roomTaps.indices) {
-                    er += roomBuf[(roomWrite - roomTaps[tIdx]) and roomMask] * roomGains[tIdx]
-                }
-                roomWrite = (roomWrite + 1) and roomMask
-                roomLp += roomLpAlpha * (er - roomLp)
-
-                val rdA = tailBufA[(tailWriteA - tailDelayA) and tailMaskA]
-                val rdB = tailBufB[(tailWriteB - tailDelayB) and tailMaskB]
-                tailLpA += tailDampAlpha * (rdA - tailLpA)
-                tailLpB += tailDampAlpha * (rdB - tailLpB)
-                val fbA = (tailLpA + tailLpB) * (0.7071 * tailFeedback)
-                val fbB = (tailLpA - tailLpB) * (0.7071 * tailFeedback)
-                tailBufA[tailWriteA] = roomLp * 0.52 + fbA
-                tailBufB[tailWriteB] = roomLp * 0.48 + fbB
-                tailWriteA = (tailWriteA + 1) and tailMaskA
-                tailWriteB = (tailWriteB + 1) and tailMaskB
-
-                val roomWet = roomLp * 0.66 + (tailLpA - tailLpB) * 0.36
-                chorused * (1.0 - effRoom * 0.22) + roomWet * effRoom
-            } else {
-                chorused
-            }
-
-            // Dual-tap syncopated tape-modulated club slapback / dub echo
-            val wet = if (useSlap) {
-                val slapSend = slapHp.process(roomed)
-                val modShift = SynthAudioCommon.fastSinNorm(slapModPhase) * (0.0009 * renderRate)
-                slapModPhase = (slapModPhase + slapModInc).let { if (it >= 1.0) it - 1.0 else it }
-                val mainDelay = (slapNominal + modShift).coerceIn(16.0, (slapSize - 6).toDouble())
-                val preDelay = (mainDelay * 0.667).coerceAtLeast(10.0)
-                val rawSlap = hermiteRead(slapBuf, slapMask, slapWrite - mainDelay) * 0.72 +
-                    hermiteRead(slapBuf, slapMask, slapWrite - preDelay) * 0.32
-                slapLpState += slapLpAlpha * (rawSlap - slapLpState)
-                slapBuf[slapWrite] = tanh((slapSend * 0.78 + slapLpState * 0.30) * 0.92) / 0.92
-                slapWrite = (slapWrite + 1) and slapMask
-                roomed + slapLpState * p.slapEchoMix
-            } else {
-                roomed
-            }
-
-            val frame = n / oversample
-            val fadeOut = if (frame >= totalSamples - fadeSamples) {
-                val rem = (totalSamples - 1 - frame).coerceAtLeast(0).toDouble() * invFadeSamples
-                0.5 * (1.0 - cos(PI * rem))
-            } else 1.0
-
-            if (postChain.step(n, wet, p.level * velNorm * fadeOut)) {
-                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-            }
+            return dry
         }
 
-        val microFade = minOf(32, out.size / 4)
-        for (f in 0 until microFade) {
-            val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+        private fun stepChorus(dry: Double): Double {
+            if (!useChorus) return dry
+            chorusBuf[chorusWrite] = dry
+            val d0 = ((7.2 + 2.4 * SynthAudioCommon.fastSinNorm(chorusPhase)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val t0 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d0)
+            val ph1 = (chorusPhase + 0.333333).let { if (it >= 1.0) it - 1.0 else it }
+            val d1 = ((9.6 + 2.4 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val t1 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d1)
+            val ph2 = (chorusPhase + 0.666667).let { if (it >= 1.0) it - 1.0 else it }
+            val d2 = ((12.0 + 2.4 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val t2 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d2)
+            chorusWrite = (chorusWrite + 1) and chorusMask
+            chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
+            bbdLp += bbdLpAlpha * ((t0 + t1 + t2) * (1.0 / 3.0) - bbdLp)
+            return dry * (1.0 - effChorus * 0.26) + bbdLp * (effChorus * 0.68)
         }
-        FloatRenderCapture.applyMicroFade(microFade)
-        return SynthAudioCommon.trimRenderedTail(out)
+
+        private fun stepRoom(chorused: Double): Double {
+            if (!useRoom) return chorused
+            roomBuf[roomWrite] = chorused
+            var er = 0.0
+            for (tIdx in roomTaps.indices) {
+                er += roomBuf[(roomWrite - roomTaps[tIdx]) and roomMask] * roomGains[tIdx]
+            }
+            roomWrite = (roomWrite + 1) and roomMask
+            roomLp += roomLpAlpha * (er - roomLp)
+
+            val rdA = tailBufA[(tailWriteA - tailDelayA) and tailMaskA]
+            val rdB = tailBufB[(tailWriteB - tailDelayB) and tailMaskB]
+            tailLpA += tailDampAlpha * (rdA - tailLpA)
+            tailLpB += tailDampAlpha * (rdB - tailLpB)
+            val fbA = (tailLpA + tailLpB) * (0.7071 * tailFeedback)
+            val fbB = (tailLpA - tailLpB) * (0.7071 * tailFeedback)
+            tailBufA[tailWriteA] = roomLp * 0.52 + fbA
+            tailBufB[tailWriteB] = roomLp * 0.48 + fbB
+            tailWriteA = (tailWriteA + 1) and tailMaskA
+            tailWriteB = (tailWriteB + 1) and tailMaskB
+
+            val roomWet = roomLp * 0.66 + (tailLpA - tailLpB) * 0.36
+            return chorused * (1.0 - effRoom * 0.22) + roomWet * effRoom
+        }
+
+        private fun stepSlap(roomed: Double): Double {
+            if (!useSlap) return roomed
+            val slapSend = slapHp.process(roomed)
+            val modShift = SynthAudioCommon.fastSinNorm(slapModPhase) * (0.0009 * renderRate)
+            slapModPhase = (slapModPhase + slapModInc).let { if (it >= 1.0) it - 1.0 else it }
+            val mainDelay = (slapNominal + modShift).coerceIn(16.0, (slapSize - 6).toDouble())
+            val preDelay = (mainDelay * 0.667).coerceAtLeast(10.0)
+            val rawSlap = hermiteRead(slapBuf, slapMask, slapWrite - mainDelay) * 0.72 +
+                hermiteRead(slapBuf, slapMask, slapWrite - preDelay) * 0.32
+            slapLpState += slapLpAlpha * (rawSlap - slapLpState)
+            slapBuf[slapWrite] = FastDspMath.fastTanh((slapSend * 0.78 + slapLpState * 0.30) * 0.92) / 0.92
+            slapWrite = (slapWrite + 1) and slapMask
+            return roomed + slapLpState * p.slapEchoMix
+        }
     }
 }

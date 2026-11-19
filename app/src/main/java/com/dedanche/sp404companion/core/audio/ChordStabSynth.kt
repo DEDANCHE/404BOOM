@@ -212,6 +212,14 @@ object ChordStabSynth {
         checkCancelled()
         val vPatch = patch.validated()
         if (velocity <= 0 || vPatch.level <= 0f) return ShortArray(0)
+        return ChordSession(vPatch, velocity, checkCancelled).execute()
+    }
+
+    private class ChordSession(
+        private val vPatch: ChordStabPatch,
+        velocity: Int,
+        private val checkCancelled: () -> Unit
+    ) {
 
         val rng = FastAudioRng(vPatch.seed.toLong() xor 0x9E3779B97F4A7C15uL.toLong())
         val rootMidi = vPatch.rootMidi.coerceIn(24, 84)
@@ -348,7 +356,9 @@ object ChordStabSynth {
         val voiceAttackSamples = max(24, (attackSec * renderRate).roundToInt())
         val invVoiceAttackSamples = 1.0 / voiceAttackSamples
         val hasAnalogSpread = detuneCents > 0.1 || strumSec > 1e-4
+        val subMidi = (rootMidi + invIntervals.first() - 12).coerceIn(24, 72)
 
+        init {
         for (v in invIntervals.indices) {
             val midi = (rootMidi + invIntervals[v]).coerceIn(20, 108)
             // Subtle Railsback piano stretch tuning on Rhodes & Vinyl EP (+2.2c/oct above C4, -1.2c/oct below)
@@ -409,7 +419,6 @@ object ChordStabSynth {
             }
         }
 
-        val subMidi = (rootMidi + invIntervals.first() - 12).coerceIn(24, 72)
         if (addSubNote) {
             val subIdx = voiceCount - 1
             val subHz = Sub808Synth.noteToHz(subMidi)
@@ -436,6 +445,7 @@ object ChordStabSynth {
                     superDetuneMults[idx] = 2.0.pow((SUPERSAW_OFFSETS[s] * max(5.0, detuneCents * 0.5)) / 1200.0)
                 }
             }
+        }
         }
         val voiceNorm = 0.72 / sqrt(voiceGain.sumOf { it * it }.coerceAtLeast(1.0))
 
@@ -632,52 +642,135 @@ object ChordStabSynth {
         } else 0.0
 
         val pitchScaleLn2 = (pitchSweepSemi / 12.0) * LN2
-
-        for (i in 0 until renderLen) {
-            if ((i and 2047) == 0) {
-                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
-                checkCancelled()
+        var maxVoiceStartSample = 0
+        init {
+            for (v in 0 until voiceCount) {
+                if (voiceStartSample[v] > maxVoiceStartSample) maxVoiceStartSample = voiceStartSample[v]
             }
-            val t = i * invRenderRate
+        }
+        val minVoicesDoneSample = maxVoiceStartSample + voiceAttackSamples
+        val quietThresholdFrames = if (useEcho) {
+            ((tapeEchoSec * 1.15 + 0.045) * SAMPLE_RATE).roundToInt().coerceAtLeast(1920)
+        } else {
+            1920 // 40 ms
+        }
+        var quietFrames = 0
+        var renderedFrames = length
 
-            // Smooth per-sample pitch & wow computation (zero zipper artifacts)
-            val wowRatio = if (useWow) {
-                val w = SynthAudioCommon.fastSinNorm(wowPhaseSlow) * 0.72 + SynthAudioCommon.fastSinNorm(wowPhaseFast) * 0.28
-                1.0 + w * 0.0085 * wowFlutter
-            } else 1.0
-            val pitchRatio = if (hasPitchSweep && pitchEnv > 1e-6) {
-                exp(pitchScaleLn2 * pitchEnv)
-            } else 1.0
-            val pitchWow = pitchRatio * wowRatio
+        var chordFilteredSum = 0.0
+        var orchBrassLowSum = 0.0
+        var orchBrassHiSum = 0.0
+        var orchStringSum = 0.0
+        var vinylHornSum = 0.0
+        var choirMaleSum = 0.0
+        var choirFemSum = 0.0
+        var choirBellSum = 0.0
+        var hammerNoiseSum = 0.0
 
-            // Morph Male & Female 3-formant vocal tracts smoothly between "Ooh" and "Ah"
-            if (timbre == PolyStackTimbre.DARK_DRILL_CHOIR && (i and 15) == 0) {
-                val morph = 0.5 + 0.5 * SynthAudioCommon.fastSinNorm(choirMorphPhase)
-                choirMaleF1.setCutoff(300.0 + 230.0 * morph)
-                choirMaleF2.setCutoff(720.0 + 310.0 * morph)
-                choirMaleF3.setCutoff(2180.0 + 180.0 * morph)
-                choirFemF1.setCutoff(380.0 + 290.0 * morph)
-                choirFemF2.setCutoff(960.0 + 410.0 * morph)
-                choirFemF3.setCutoff(2640.0 + 240.0 * morph)
+        fun execute(): ShortArray {
+            for (i in 0 until renderLen) {
+                if ((i and 2047) == 0) {
+                    if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                    checkCancelled()
+                }
+                val t = i * invRenderRate
+                val wowRatio = if (useWow) {
+                    val w = SynthAudioCommon.fastSinNorm(wowPhaseSlow) * 0.72 + SynthAudioCommon.fastSinNorm(wowPhaseFast) * 0.28
+                    1.0 + w * 0.0085 * wowFlutter
+                } else 1.0
+                val pitchRatio = if (hasPitchSweep && pitchEnv > 1e-6) {
+                    FastDspMath.fastPow2Semi(pitchSweepSemi * pitchEnv)
+                } else 1.0
+                val pitchWow = pitchRatio * wowRatio
+
+                if (timbre == PolyStackTimbre.DARK_DRILL_CHOIR && (i and 15) == 0) {
+                    val morph = 0.5 + 0.5 * SynthAudioCommon.fastSinNorm(choirMorphPhase)
+                    choirMaleF1.setCutoff(300.0 + 230.0 * morph)
+                    choirMaleF2.setCutoff(720.0 + 310.0 * morph)
+                    choirMaleF3.setCutoff(2180.0 + 180.0 * morph)
+                    choirFemF1.setCutoff(380.0 + 290.0 * morph)
+                    choirFemF2.setCutoff(960.0 + 410.0 * morph)
+                    choirFemF3.setCutoff(2640.0 + 240.0 * morph)
+                }
+
+                val lfoWave = SynthAudioCommon.fastSinNorm(modLfoPhase)
+                val white = rng.nextSignedDouble()
+                noiseLpState += noiseHpAlpha * (white - noiseLpState)
+                val hpNoise = white - noiseLpState
+
+                val anyVoiceAlive = stepVoices(i, t, lfoWave, pitchWow)
+                val noiseSig = if (useNoise) {
+                    if (isVinyl) {
+                        val tick = if (rng.nextUnitDouble() < 0.0028) white * 1.4 else 0.0
+                        val pop = if (rng.nextUnitDouble() < 0.00035) white * 3.2 else 0.0
+                        crackleLp += crackleAlpha * ((tick + pop) - crackleLp)
+                        (hpNoise * 0.20 + crackleLp) * noiseMix * globalAmpEnv
+                    } else {
+                        hpNoise * noiseMix * tineGlobalEnv * 0.65
+                    }
+                } else 0.0
+
+                val bodyOut = stepBodyMix(white, hpNoise, lfoWave, noiseSig)
+                val gatedVoice = evalGatedVoice(t, bodyOut)
+                val chorusOut = stepChorus(gatedVoice)
+                val spaced = stepRoomOrSpring(chorusOut)
+                val wetSignal = stepEcho(spaced)
+
+                val frame = i shr 1
+                val tailRelease = ((length - 1 - frame) * invReleaseSamples).coerceIn(0.0, 1.0)
+                val punch = SynthAudioCommon.transientMultiplier(t, vPatch.transientPunch, 0.016, 0f)
+                val totalGain = tailRelease * level * velGain * punch
+
+                if (postChain.step(i, wetSignal, totalGain)) {
+                    val limited = postChain.outputSample
+                    pcm[frame] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (!isReverse && i >= minVoicesDoneSample && !anyVoiceAlive && abs(limited) < 1.5e-4) {
+                        if (++quietFrames >= quietThresholdFrames) {
+                            renderedFrames = frame + 1
+                            break
+                        }
+                    } else {
+                        quietFrames = 0
+                    }
+                }
+
+                globalAmpEnv *= globalAmpDecayStep
+                pitchEnv *= pitchDecayStep
+                tineGlobalEnv *= tine1DecayStep
+                keyClickEnv *= keyClickDecayStep
+                modLfoPhase = (modLfoPhase + modLfoInc).let { if (it >= 1.0) it - 1.0 else it }
+                if (timbre == PolyStackTimbre.DARK_DRILL_CHOIR) {
+                    choirMorphPhase = (choirMorphPhase + choirMorphInc).let { if (it >= 1.0) it - 1.0 else it }
+                }
+                if (useWow) {
+                    wowPhaseSlow = (wowPhaseSlow + wowIncSlow).let { if (it >= 1.0) it - 1.0 else it }
+                    wowPhaseFast = (wowPhaseFast + wowIncFast).let { if (it >= 1.0) it - 1.0 else it }
+                }
             }
 
-            val lfoWave = SynthAudioCommon.fastSinNorm(modLfoPhase)
-            val white = rng.nextSignedDouble()
-            noiseLpState += noiseHpAlpha * (white - noiseLpState)
-            val hpNoise = white - noiseLpState
+            val renderedPcm = if (renderedFrames < pcm.size) pcm.copyOf(renderedFrames.coerceAtLeast(16)) else pcm
+            val microFade = minOf(32, renderedPcm.size / 4)
+            for (f in 0 until microFade) {
+                val w = 0.5 * (1.0 - cos(PI * f / microFade))
+                renderedPcm[f] = (renderedPcm[f] * w).roundToInt().toShort()
+                renderedPcm[renderedPcm.lastIndex - f] = (renderedPcm[renderedPcm.lastIndex - f] * w).roundToInt().toShort()
+            }
+            FloatRenderCapture.applyMicroFade(microFade)
+            return SynthAudioCommon.trimRenderedTail(renderedPcm)
+        }
 
-            val updateFiltTick = (i and 3) == 0
-
-            // True polyphonic per-voice synthesis + per-voice VCF filtering
-            var chordFilteredSum = 0.0
-            var orchBrassLowSum = 0.0
-            var orchBrassHiSum = 0.0
-            var orchStringSum = 0.0
-            var vinylHornSum = 0.0
-            var choirMaleSum = 0.0
-            var choirFemSum = 0.0
-            var choirBellSum = 0.0
-            var hammerNoiseSum = 0.0
+        private fun stepVoices(i: Int, t: Double, lfoWave: Double, pitchWow: Double): Boolean {
+            val updateFiltTick = (i and 7) == 0
+            chordFilteredSum = 0.0
+            orchBrassLowSum = 0.0
+            orchBrassHiSum = 0.0
+            orchStringSum = 0.0
+            vinylHornSum = 0.0
+            choirMaleSum = 0.0
+            choirFemSum = 0.0
+            choirBellSum = 0.0
+            hammerNoiseSum = 0.0
+            var anyVoiceAlive = false
 
             for (v in 0 until voiceCount) {
                 val localSamples = i - voiceStartSample[v]
@@ -697,6 +790,7 @@ object ChordStabSynth {
                     1.0
                 }
                 if (vAmp <= 1e-5) continue
+                anyVoiceAlive = true
 
                 // Per-voice filter envelope (each strummed note triggers its OWN fresh VCF sweep!)
                 val curVFilterEnv = if (isReverse) {
@@ -706,8 +800,8 @@ object ChordStabSynth {
                     voiceFilterEnv[v] = f * voiceFilterDecayStep[v]
                     f
                 }
-                if (updateFiltTick && abs(curVFilterEnv - voiceLastFiltEnv[v]) > 1e-4) {
-                    val envRatio = 2.0.pow((filterEnvSemi * curVFilterEnv) / 12.0)
+                if (updateFiltTick && abs(curVFilterEnv - voiceLastFiltEnv[v]) > 2.5e-4) {
+                    val envRatio = FastDspMath.fastPow2Semi(filterEnvSemi * curVFilterEnv)
                     val cutHz = (baseCutoffHz * voiceCutoffTolerance[v] * envRatio).coerceIn(180.0, 18500.0)
                     voiceSvf1[v].setCutoff(cutHz)
                     if (useFourPole) voiceSvf2[v].setCutoff((cutHz * 1.06).coerceIn(220.0, 18500.0))
@@ -744,13 +838,41 @@ object ChordStabSynth {
                 val pb = voicePhaseB[v]
                 val pc = voicePhaseC[v]
                 val voiceWeight = voiceGain[v] * nyquistFade * vAmp
+                stepSingleVoice(v, localSamples, incA, incB, pa, pb, pc, voiceWeight, harmAtten, vTine1, vTine2, vHammer, vVel, vMidi, lfoWave)
 
-                // Run per-voice oscillator + per-voice VCF
-                fun filterVoice(raw: Double): Double {
-                    var y = voiceSvf1[v].process(raw)
-                    if (useFourPole) y = voiceSvf2[v].process(tanh(y * 1.08) / 1.08)
-                    return y
-                }
+                var nextPa = pa + incA
+                if (nextPa >= 1.0) nextPa -= 1.0
+                voicePhaseA[v] = nextPa
+                var nextPb = pb + incB
+                if (nextPb >= 1.0) nextPb -= 1.0
+                voicePhaseB[v] = nextPb
+
+                voiceTineEnv[v] = vTine1 * tine1DecayStep
+                voiceTine2Env[v] = vTine2 * tine2DecayStep
+                voiceHammerEnv[v] = vHammer * hammerDecayStep
+            }
+            return anyVoiceAlive
+        }
+
+        private fun stepSingleVoice(
+            v: Int,
+            localSamples: Int,
+            incA: Double,
+            incB: Double,
+            pa: Double,
+            pb: Double,
+            pc: Double,
+            voiceWeight: Double,
+            harmAtten: Double,
+            vTine1: Double,
+            vTine2: Double,
+            vHammer: Double,
+            vVel: Double,
+            vMidi: Int,
+            lfoWave: Double
+        ) {
+            var filterTarget = 0.0
+            var filterMode = 0 // 0: chordFilteredSum, 1: brassLow/Hi, 2: choirMale/Fem
 
                 when (timbre) {
                     PolyStackTimbre.JAZZ_TAPE_RHODES -> {
@@ -783,7 +905,7 @@ object ChordStabSynth {
                         } else 0.0
 
                         if (vHammer > 0.01) hammerNoiseSum += vHammer * voiceWeight * 0.22
-                        chordFilteredSum += filterVoice((barked + tine1 + tine2) * voiceWeight)
+                        filterTarget = (barked + tine1 + tine2) * voiceWeight
                     }
 
                     PolyStackTimbre.JUNO_CHORUS_SAW -> {
@@ -797,7 +919,7 @@ object ChordStabSynth {
                         if (nSub >= 1.0) nSub -= 1.0
                         voicePhaseSub[v] = nSub
                         val detSaw = if (detuneCents > 0.5) bandlimitedSaw(pb, incB) * 0.24 else 0.0
-                        chordFilteredSum += filterVoice((saw + pulse + subSq + detSaw) * voiceWeight)
+                        filterTarget = (saw + pulse + subSq + detSaw) * voiceWeight
                     }
 
                     PolyStackTimbre.M1_HOUSE_ORGAN -> {
@@ -815,7 +937,7 @@ object ChordStabSynth {
                         val d223 = SynthAudioCommon.fastSinNorm(p3 - p3.toInt()) * (0.22 + 0.48 * vTine1) * harmAtten
                         val p4 = pb * 4.0
                         val d2 = SynthAudioCommon.fastSinNorm(p4 - p4.toInt()) * 0.16 * harmAtten
-                        chordFilteredSum += filterVoice((d16 + d8 + d4 + d223 + d2) * voiceWeight)
+                        filterTarget = (d16 + d8 + d4 + d223 + d2) * voiceWeight
                     }
 
                     PolyStackTimbre.DUB_TECHNO_CHORD -> {
@@ -824,7 +946,7 @@ object ChordStabSynth {
                         val p3 = pa * 3.0
                         val fmMod = SynthAudioCommon.fastSinNorm(p3 - p3.toInt()) * (0.44 * vTine1 * vVel * harmAtten)
                         val fmBell = SynthAudioCommon.fastSinNorm(pa + fmMod * INV_TWO_PI) * 0.30 * vTine1
-                        chordFilteredSum += filterVoice((saw + pulse + fmBell) * voiceWeight)
+                        filterTarget = (saw + pulse + fmBell) * voiceWeight
                     }
 
                     PolyStackTimbre.BRASS_ORCH_HIT -> {
@@ -843,9 +965,9 @@ object ChordStabSynth {
 
                         val str1 = bandlimitedSaw(pa, incA) * 0.44
                         val str2 = bandlimitedSaw(pb, incB) * 0.40
-                        val filtBrass = filterVoice((brassWave * 0.72 + fifthWave) * voiceWeight)
-                        if (vMidi <= 55) orchBrassLowSum += filtBrass else orchBrassHiSum += filtBrass
                         orchStringSum += (str1 + str2) * voiceWeight
+                        filterTarget = (brassWave * 0.72 + fifthWave) * voiceWeight
+                        filterMode = 1
                     }
 
                     PolyStackTimbre.LOFI_VINYL_SAMPLE -> {
@@ -859,7 +981,7 @@ object ChordStabSynth {
                         val sigma = (0.42 * harmAtten) * INV_TWO_PI
                         val h0 = SynthAudioCommon.fastSinNorm(pb)
                         val mutedHorn = SynthAudioCommon.fastSinNorm(pb + sigma * h0) * 0.34
-                        chordFilteredSum += filterVoice(wurlReed * voiceWeight)
+                        filterTarget = wurlReed * voiceWeight
                         vinylHornSum += mutedHorn * voiceWeight
                     }
 
@@ -868,8 +990,8 @@ object ChordStabSynth {
                         val s1 = bandlimitedSaw(pa, incA) * 0.44
                         val s2 = bandlimitedSaw(pb, incB) * 0.40
                         val warmTri = SynthAudioCommon.bandLimitedTriangle(pa, incA) * 0.30
-                        val glottal = filterVoice((s1 + s2 + warmTri) * voiceWeight)
-                        if (vMidi < 56) choirMaleSum += glottal else choirFemSum += glottal
+                        filterTarget = (s1 + s2 + warmTri) * voiceWeight
+                        filterMode = 2
 
                         val incBell = incA * 4.012
                         if (incBell < 0.42 && vTine1 > 0.01) {
@@ -901,36 +1023,23 @@ object ChordStabSynth {
                         // Alpha-Juno swept PWM Hoover layer with rapid sub-chorus motion
                         val hooverPw = (0.34 + 0.22 * lfoWave).coerceIn(0.10, 0.86)
                         val hooverPwm = bandlimitedPulse(pb, incB, hooverPw) * 0.34
-                        chordFilteredSum += filterVoice((centerOsc + cleanSides + hooverPwm) * voiceWeight)
+                        filterTarget = (centerOsc + cleanSides + hooverPwm) * voiceWeight
                     }
                 }
 
-                var nextPa = pa + incA
-                if (nextPa >= 1.0) nextPa -= 1.0
-                voicePhaseA[v] = nextPa
-                var nextPb = pb + incB
-                if (nextPb >= 1.0) nextPb -= 1.0
-                voicePhaseB[v] = nextPb
-
-                voiceTineEnv[v] = vTine1 * tine1DecayStep
-                voiceTine2Env[v] = vTine2 * tine2DecayStep
-                voiceHammerEnv[v] = vHammer * hammerDecayStep
-            }
-
-            // Optional vinyl dust/crackle or analog breath noise
-            val noiseSig = if (useNoise) {
-                if (isVinyl) {
-                    val tick = if (rng.nextUnitDouble() < 0.0028) white * 1.4 else 0.0
-                    val pop = if (rng.nextUnitDouble() < 0.00035) white * 3.2 else 0.0
-                    crackleLp += crackleAlpha * ((tick + pop) - crackleLp)
-                    (hpNoise * 0.20 + crackleLp) * noiseMix * globalAmpEnv
-                } else {
-                    hpNoise * noiseMix * tineGlobalEnv * 0.65
+                var filteredVoice = voiceSvf1[v].process(filterTarget)
+                if (useFourPole) {
+                    filteredVoice = voiceSvf2[v].process(FastDspMath.fastTanh(filteredVoice * 1.08) / 1.08)
                 }
-            } else 0.0
+                when (filterMode) {
+                    1 -> if (vMidi <= 55) orchBrassLowSum += filteredVoice else orchBrassHiSum += filteredVoice
+                    2 -> if (vMidi < 56) choirMaleSum += filteredVoice else choirFemSum += filteredVoice
+                    else -> chordFilteredSum += filteredVoice
+                }
+        }
 
-            // Timbre-specific acoustic body, cabinet, Leslie Doppler, preamp & ensemble mixing
-            var bodyOut = when (timbre) {
+        private fun stepBodyMix(white: Double, hpNoise: Double, lfoWave: Double, noiseSig: Double): Double {
+            return when (timbre) {
                 PolyStackTimbre.BRASS_ORCH_HIT -> {
                     val brassLow = orchBrassLowSum + brassFormantLow.processBandPass(orchBrassLowSum) * 0.38
                     val brassHi = orchBrassHiSum + brassFormantHi.processBandPass(orchBrassHiSum) * 0.36
@@ -1034,150 +1143,115 @@ object ChordStabSynth {
 
                 else -> chordFilteredSum * voiceNorm + noiseSig
             }
+        }
 
+        private fun evalGatedVoice(t: Double, bodyOut: Double): Double {
             val tapeAzimuthDip = if (useAzimuthDip) {
                 1.0 - 0.10 * wowFlutter * (0.5 + 0.5 * SynthAudioCommon.fastSinNorm(wowPhaseSlow))
             } else 1.0
 
-            val gatedVoice = if (!isReverse) {
+            return if (!isReverse) {
                 bodyOut * tapeAzimuthDip
             } else {
                 val attackGain = if (t < attackSec) 0.5 * (1.0 - cos(PI * (t * invAttackSec))) else 1.0
                 val revAmp = if (t <= decaySec) {
-                    (t * invDecaySec).coerceIn(0.0, 1.0).pow(1.85) * attackGain
+                    val u = (t * invDecaySec).coerceIn(0.0, 1.0)
+                    u * (0.70 * u + 0.30 * sqrt(u)) * attackGain
                 } else {
                     reverseTailEnv *= reverseDecayStep
                     reverseTailEnv
                 }
                 bodyOut * revAmp * tapeAzimuthDip
             }
+        }
 
-            // 3-Phase Solina/Juno BBD Ensemble Chorus with Hermite read + 6.8 kHz BBD anti-alias warmth
-            val chorusOut = if (useChorus) {
-                chorusBuf[chorusWrite] = gatedVoice
+        private fun stepChorus(gatedVoice: Double): Double {
+            if (!useChorus) return gatedVoice
+            chorusBuf[chorusWrite] = gatedVoice
 
-                val d0 = ((7.8 + 2.8 * SynthAudioCommon.fastSinNorm(chorusPhase)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val tap0 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d0)
+            val d0 = ((7.8 + 2.8 * SynthAudioCommon.fastSinNorm(chorusPhase)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val tap0 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d0)
 
-                val ph1 = (chorusPhase + 0.333333).let { if (it >= 1.0) it - 1.0 else it }
-                val d1 = ((10.4 + 2.8 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val tap1 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d1)
+            val ph1 = (chorusPhase + 0.333333).let { if (it >= 1.0) it - 1.0 else it }
+            val d1 = ((10.4 + 2.8 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val tap1 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d1)
 
-                val ph2 = (chorusPhase + 0.666667).let { if (it >= 1.0) it - 1.0 else it }
-                val d2 = ((12.9 + 2.8 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val tap2 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d2)
+            val ph2 = (chorusPhase + 0.666667).let { if (it >= 1.0) it - 1.0 else it }
+            val d2 = ((12.9 + 2.8 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val tap2 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d2)
 
-                chorusWrite = (chorusWrite + 1) and chorusMask
-                chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
+            chorusWrite = (chorusWrite + 1) and chorusMask
+            chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
 
-                val rawEnsemble = (tap0 + tap1 + tap2) * (1.0 / 3.0)
-                bbdLpState += bbdLpAlpha * (rawEnsemble - bbdLpState)
-                gatedVoice * (1.0 - chorusMix * 0.30) + bbdLpState * chorusMix * 0.72
-            } else {
-                gatedVoice
-            }
+            val rawEnsemble = (tap0 + tap1 + tap2) * (1.0 / 3.0)
+            bbdLpState += bbdLpAlpha * (rawEnsemble - bbdLpState)
+            return gatedVoice * (1.0 - chorusMix * 0.30) + bbdLpState * chorusMix * 0.72
+        }
 
-            // Acoustic room / hall diffusion OR 4-stage allpass-dispersed Spring Reverb Tank (DUB_TECHNO)
-            val spaced = if (roomMix > 1e-4) {
-                if (useSpringTank) {
-                    val spTap = springBuf[(springWrite - springDelay) and springMask]
-                    var disp = spTap
-                    for (k in 0 until 4) {
-                        val yAp = spApCoeff * (disp - spApY[k]) + spApX[k]
-                        spApX[k] = disp
-                        spApY[k] = yAp
-                        disp = yAp
-                    }
-                    springLp += springLpAlpha * (disp - springLp)
-                    springHp += springHpAlpha * (springLp - springHp)
-                    val cleanSpring = springLp - springHp
-                    springBuf[springWrite] = tanh((chorusOut * 0.65 + cleanSpring * 0.54) * 0.90) / 0.90
-                    springWrite = (springWrite + 1) and springMask
-                    chorusOut * (1.0 - roomMix * 0.22) + cleanSpring * (roomMix * 1.15)
-                } else {
-                    roomBuf[roomWrite] = chorusOut
-                    var er = 0.0
-                    for (tIdx in roomTaps.indices) {
-                        er += roomBuf[(roomWrite - roomTaps[tIdx]) and roomMask] * roomGains[tIdx]
-                    }
-                    roomWrite = (roomWrite + 1) and roomMask
-                    roomLp += roomLpAlpha * (er - roomLp)
-
-                    val rdA = diffBufA[(diffWriteA - diffDelayA) and diffMaskA]
-                    val rdB = diffBufB[(diffWriteB - diffDelayB) and diffMaskB]
-                    diffLpA += diffDampAlpha * (rdA - diffLpA)
-                    diffLpB += diffDampAlpha * (rdB - diffLpB)
-                    val fbA = (diffLpA + diffLpB) * (0.7071 * diffFeedback)
-                    val fbB = (diffLpA - diffLpB) * (0.7071 * diffFeedback)
-                    diffBufA[diffWriteA] = roomLp * 0.52 + fbA
-                    diffBufB[diffWriteB] = roomLp * 0.48 + fbB
-                    diffWriteA = (diffWriteA + 1) and diffMaskA
-                    diffWriteB = (diffWriteB + 1) and diffMaskB
-
-                    val roomWet = roomLp * 0.64 + (diffLpA - diffLpB) * 0.40
-                    chorusOut * (1.0 - roomMix * 0.26) + roomWet * roomMix
+        private fun stepRoomOrSpring(chorusOut: Double): Double {
+            if (roomMix <= 1e-4) return chorusOut
+            return if (useSpringTank) {
+                val spTap = springBuf[(springWrite - springDelay) and springMask]
+                var disp = spTap
+                for (k in 0 until 4) {
+                    val yAp = spApCoeff * (disp - spApY[k]) + spApX[k]
+                    spApX[k] = disp
+                    spApY[k] = yAp
+                    disp = yAp
                 }
+                springLp += springLpAlpha * (disp - springLp)
+                springHp += springHpAlpha * (springLp - springHp)
+                val cleanSpring = springLp - springHp
+                springBuf[springWrite] = FastDspMath.fastTanh((chorusOut * 0.65 + cleanSpring * 0.54) * 0.90) / 0.90
+                springWrite = (springWrite + 1) and springMask
+                chorusOut * (1.0 - roomMix * 0.22) + cleanSpring * (roomMix * 1.15)
             } else {
-                chorusOut
-            }
-
-            // Multi-head wow-modulated RE-201 Space Echo
-            val wetSignal = if (useEcho) {
-                val wowShift = SynthAudioCommon.fastSinNorm(echoWowPhase) * (0.0014 * renderRate) * (0.35 + 0.65 * wowFlutter)
-                echoWowPhase = (echoWowPhase + echoWowInc).let { if (it >= 1.0) it - 1.0 else it }
-
-                val mainDelay = (echoNominalSamples + wowShift).coerceIn(16.0, (echoBufSize - 6).toDouble())
-                val head3 = hermiteRead(echoBuf, echoMask, echoWrite - mainDelay)
-                val echoReadOut = if (vPatch.stereoPingPongTap) {
-                    val head2 = hermiteRead(echoBuf, echoMask, echoWrite - (mainDelay * 0.75).coerceAtLeast(8.0))
-                    val head1 = hermiteRead(echoBuf, echoMask, echoWrite - (mainDelay * 0.50).coerceAtLeast(6.0))
-                    head3 * 0.58 + head2 * 0.30 + head1 * 0.16
-                } else {
-                    head3
+                roomBuf[roomWrite] = chorusOut
+                var er = 0.0
+                for (tIdx in roomTaps.indices) {
+                    er += roomBuf[(roomWrite - roomTaps[tIdx]) and roomMask] * roomGains[tIdx]
                 }
+                roomWrite = (roomWrite + 1) and roomMask
+                roomLp += roomLpAlpha * (er - roomLp)
 
-                echoLpState += echoLpAlpha * (echoReadOut - echoLpState)
-                echoHpLpState += echoHpAlpha * (echoLpState - echoHpLpState)
-                val cleanEchoFb = echoLpState - echoHpLpState
-                echoBuf[echoWrite] = tanh((spaced + cleanEchoFb * echoFeedback) * 0.92) / 0.92
-                echoWrite = (echoWrite + 1) and echoMask
-                spaced + cleanEchoFb * tapeEchoMix
-            } else {
-                spaced
-            }
+                val rdA = diffBufA[(diffWriteA - diffDelayA) and diffMaskA]
+                val rdB = diffBufB[(diffWriteB - diffDelayB) and diffMaskB]
+                diffLpA += diffDampAlpha * (rdA - diffLpA)
+                diffLpB += diffDampAlpha * (rdB - diffLpB)
+                val fbA = (diffLpA + diffLpB) * (0.7071 * diffFeedback)
+                val fbB = (diffLpA - diffLpB) * (0.7071 * diffFeedback)
+                diffBufA[diffWriteA] = roomLp * 0.52 + fbA
+                diffBufB[diffWriteB] = roomLp * 0.48 + fbB
+                diffWriteA = (diffWriteA + 1) and diffMaskA
+                diffWriteB = (diffWriteB + 1) and diffMaskB
 
-            val frame = i shr 1
-            val tailRelease = ((length - 1 - frame) * invReleaseSamples).coerceIn(0.0, 1.0)
-            val punch = SynthAudioCommon.transientMultiplier(t, vPatch.transientPunch, 0.016, 0f)
-            val totalGain = tailRelease * level * velGain * punch
-
-            if (postChain.step(i, wetSignal, totalGain)) {
-                val limited = postChain.outputSample
-                pcm[frame] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-            }
-
-            globalAmpEnv *= globalAmpDecayStep
-            pitchEnv *= pitchDecayStep
-            tineGlobalEnv *= tine1DecayStep
-            keyClickEnv *= keyClickDecayStep
-            modLfoPhase = (modLfoPhase + modLfoInc).let { if (it >= 1.0) it - 1.0 else it }
-            if (timbre == PolyStackTimbre.DARK_DRILL_CHOIR) {
-                choirMorphPhase = (choirMorphPhase + choirMorphInc).let { if (it >= 1.0) it - 1.0 else it }
-            }
-            if (useWow) {
-                wowPhaseSlow = (wowPhaseSlow + wowIncSlow).let { if (it >= 1.0) it - 1.0 else it }
-                wowPhaseFast = (wowPhaseFast + wowIncFast).let { if (it >= 1.0) it - 1.0 else it }
+                val roomWet = roomLp * 0.64 + (diffLpA - diffLpB) * 0.40
+                chorusOut * (1.0 - roomMix * 0.26) + roomWet * roomMix
             }
         }
 
-        val microFade = minOf(32, pcm.size / 4)
-        for (f in 0 until microFade) {
-            val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            pcm[f] = (pcm[f] * w).roundToInt().toShort()
-            pcm[pcm.lastIndex - f] = (pcm[pcm.lastIndex - f] * w).roundToInt().toShort()
+        private fun stepEcho(spaced: Double): Double {
+            if (!useEcho) return spaced
+            val wowShift = SynthAudioCommon.fastSinNorm(echoWowPhase) * (0.0014 * renderRate) * (0.35 + 0.65 * wowFlutter)
+            echoWowPhase = (echoWowPhase + echoWowInc).let { if (it >= 1.0) it - 1.0 else it }
+
+            val mainDelay = (echoNominalSamples + wowShift).coerceIn(16.0, (echoBufSize - 6).toDouble())
+            val head3 = hermiteRead(echoBuf, echoMask, echoWrite - mainDelay)
+            val echoReadOut = if (vPatch.stereoPingPongTap) {
+                val head2 = hermiteRead(echoBuf, echoMask, echoWrite - (mainDelay * 0.75).coerceAtLeast(8.0))
+                val head1 = hermiteRead(echoBuf, echoMask, echoWrite - (mainDelay * 0.50).coerceAtLeast(6.0))
+                head3 * 0.58 + head2 * 0.30 + head1 * 0.16
+            } else {
+                head3
+            }
+
+            echoLpState += echoLpAlpha * (echoReadOut - echoLpState)
+            echoHpLpState += echoHpAlpha * (echoLpState - echoHpLpState)
+            val cleanEchoFb = echoLpState - echoHpLpState
+            echoBuf[echoWrite] = FastDspMath.fastTanh((spaced + cleanEchoFb * echoFeedback) * 0.92) / 0.92
+            echoWrite = (echoWrite + 1) and echoMask
+            return spaced + cleanEchoFb * tapeEchoMix
         }
-        FloatRenderCapture.applyMicroFade(microFade)
-        return SynthAudioCommon.trimRenderedTail(pcm)
     }
 
     private fun diatonicQualityForDegree(

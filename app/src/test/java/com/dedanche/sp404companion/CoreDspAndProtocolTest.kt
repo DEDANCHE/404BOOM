@@ -854,10 +854,10 @@ class CoreDspAndProtocolTest {
                     "HYB $genre pad $idx must carry a valid cross-engine patch",
                     k[idx].drumPatch != null || k[idx].fmPatch != null || k[idx].modalPatch != null ||
                         k[idx].chipPatch != null || k[idx].additivePatch != null ||
-                        k[idx].africanPercPatch != null || k[idx].asianPercPatch != null ||
-                        k[idx].membranePatch != null ||
-                        k[idx].clubStabPatch != null || k[idx].brassPatch != null ||
-                        k[idx].pluckPatch != null ||
+                        k[idx].percPatch != null || k[idx].africanPercPatch != null ||
+                        k[idx].asianPercPatch != null || k[idx].membranePatch != null ||
+                        k[idx].chordPatch != null || k[idx].clubStabPatch != null ||
+                        k[idx].brassPatch != null || k[idx].pluckPatch != null ||
                         k[idx].sfxPatch != null || k[idx].bentPatch != null
                 )
             }

@@ -757,14 +757,14 @@ object ModalDrumSynth {
         val hatClosed = ModalDrumPatch(
             voice = DrumVoice.CLOSED_HAT,
             fundamentalHz = if (isWoodShaker) random.nextDouble(620.0, 880.0).toFloat() else random.nextDouble(420.0, 680.0).toFloat(),
-            decayMs = random.nextDouble(28.0, 55.0).toFloat(),
+            decayMs = random.nextDouble(44.0, 68.0).toFloat(),
             geometry = if (isWoodShaker) ModalGeometry.BAR_MARIMBA else ModalGeometry.PLATE_METAL,
             exciter = ModalExciter.BRUSH_BURST,
             resonanceQ = random.nextDouble(22.0, 45.0).toFloat(),
-            damping = if (isWoodShaker) 0.48f else 0.28f,
-            wireMix = if (isWoodShaker) 0.40f else 0.26f,
-            wireDecayMs = 34f,
-            wireHpHz = if (isWoodShaker) 6200f else 7500f,
+            damping = if (isWoodShaker) 0.44f else 0.28f,
+            wireMix = if (isWoodShaker) 0.62f else 0.56f,
+            wireDecayMs = 46f,
+            wireHpHz = if (isWoodShaker) 5400f else 6200f,
             toneHz = random.nextDouble(12500.0, 17000.0).toFloat(),
             drive = 0.10f,
             vintageMode = vintage,
@@ -908,7 +908,8 @@ object ModalDrumSynth {
         }
         pads.add(KitPad(10, woodLabel, ShortArray(0), muteGroup = 0, modalPatch = woodLog))
 
-        // Pad 12: Bronze Gong / Steel Bell / Agogo
+        // Pad 12: Bronze Gong / Bell / Anvil Pipe / Agogo
+        val isIndustrialPipe = targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE
         val metalBell = ModalDrumPatch(
             voice = DrumVoice.COWBELL,
             fundamentalHz = when (targetGenre) {
@@ -917,18 +918,18 @@ object ModalDrumSynth {
                 else -> random.nextDouble(480.0, 740.0).toFloat()
             },
             decayMs = if (targetGenre == ModalDrumGenre.GAMELAN_BRONZE) random.nextDouble(420.0, 760.0).toFloat() else random.nextDouble(160.0, 320.0).toFloat(),
-            geometry = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.JAPANESE_TAIKO)) ModalGeometry.BELL_BRONZE else ModalGeometry.PLATE_METAL,
+            geometry = if (isIndustrialPipe) ModalGeometry.PLATE_METAL else ModalGeometry.BELL_BRONZE,
             exciter = if (targetGenre == ModalDrumGenre.GAMELAN_BRONZE && random.nextBoolean()) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
             resonanceQ = random.nextDouble(45.0, 95.0).toFloat(),
             damping = 0.24f,
-            malletHardness = 0.88f,
-            waveguideMix = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) 0.45f else 0.15f,
+            malletHardness = 0.84f,
+            waveguideMix = if (isIndustrialPipe) 0.45f else 0f,
             waveguideFeedback = 0.975f,
-            strikePosition = 0.18f,
-            stiffness = 0.065f,
-            shellRoomMix = 0.28f,
+            strikePosition = 0.22f,
+            stiffness = if (isIndustrialPipe) 0.032f else 0.014f,
+            shellRoomMix = 0.26f,
             toneHz = 12500f,
-            drive = if (targetGenre == ModalDrumGenre.INDUSTRIAL_PIPE) 0.38f else 0.16f,
+            drive = if (isIndustrialPipe) 0.36f else 0.14f,
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = nextSeed()

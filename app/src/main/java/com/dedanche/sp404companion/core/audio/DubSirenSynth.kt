@@ -9,6 +9,7 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 import kotlin.random.Random
 
@@ -133,26 +134,25 @@ object DubSirenSynth {
     private const val SAMPLE_RATE = 48_000
     private const val TWO_PI = 2.0 * PI
 
-    /** Cubic Hermite (Catmull-Rom) fractional delay read for glass-smooth tape wow/flutter. */
-    private fun readCubicDelay(buffer: DoubleArray, write: Int, delaySamples: Double): Double {
-        val n = buffer.size
-        var pos = write - delaySamples
-        while (pos < 0.0) pos += n
-        while (pos >= n) pos -= n
-        val i1 = pos.toInt()
+    private fun nextPow2(n: Int): Int {
+        var p = 16
+        while (p < n && p < 262144) p = p shl 1
+        return p
+    }
+
+    /** Power-of-2 bitmasked Cubic Hermite fractional delay read for glass-smooth tape wow/flutter. */
+    private fun hermiteReadMask(buffer: DoubleArray, mask: Int, write: Int, delaySamples: Double): Double {
+        val pos = write - delaySamples
+        val i1 = floor(pos).toInt()
         val t = pos - i1
-        val i0 = if (i1 == 0) n - 1 else i1 - 1
-        val i2 = if (i1 + 1 == n) 0 else i1 + 1
-        val i3 = if (i2 + 1 == n) 0 else i2 + 1
-        val y0 = buffer[i0]
-        val y1 = buffer[i1]
-        val y2 = buffer[i2]
-        val y3 = buffer[i3]
-        val c0 = y1
+        val y0 = buffer[(i1 - 1) and mask]
+        val y1 = buffer[i1 and mask]
+        val y2 = buffer[(i1 + 1) and mask]
+        val y3 = buffer[(i1 + 2) and mask]
         val c1 = 0.5 * (y2 - y0)
         val c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
         val c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2)
-        return ((c3 * t + c2) * t + c1) * t + c0
+        return ((c3 * t + c2) * t + c1) * t + y1
     }
 
     /** Multi-sample 1st-order dispersive allpass H(z) = (a + z^-M) / (1 + a z^-M) for helical spring chirp. */
@@ -167,6 +167,194 @@ object DubSirenSynth {
             val out = coeff * w + delayed
             if (++idx == buf.size) idx = 0
             return out
+        }
+    }
+
+    private class DubSpringTank(renderRate: Int, springMix: Float, private val springDrip: Float) {
+        private val spLenA = (0.0293 * renderRate).roundToInt().coerceAtLeast(128)
+        private val spLenB = (0.0367 * renderRate).roundToInt().coerceAtLeast(160)
+        private val spLenC = (0.0431 * renderRate).roundToInt().coerceAtLeast(192)
+        private val spMaskA = nextPow2(spLenA + 32) - 1
+        private val spMaskB = nextPow2(spLenB + 32) - 1
+        private val spMaskC = nextPow2(spLenC + 32) - 1
+        private val spBufA = DoubleArray(spMaskA + 1)
+        private val spBufB = DoubleArray(spMaskB + 1)
+        private val spBufC = DoubleArray(spMaskC + 1)
+        private var spIdxA = 0
+        private var spIdxB = 0
+        private var spIdxC = 0
+        private val spDripCoeff = (0.24 + 0.45 * springDrip).coerceIn(0.20, 0.70)
+        private val spA0 = DispersiveSpringAllpass(13)
+        private val spA1 = DispersiveSpringAllpass(14)
+        private val spA2 = DispersiveSpringAllpass(15)
+        private val spA3 = DispersiveSpringAllpass(16)
+        private val spB0 = DispersiveSpringAllpass(14)
+        private val spB1 = DispersiveSpringAllpass(15)
+        private val spB2 = DispersiveSpringAllpass(16)
+        private val spB3 = DispersiveSpringAllpass(17)
+        private val spC0 = DispersiveSpringAllpass(15)
+        private val spC1 = DispersiveSpringAllpass(16)
+        private val spC2 = DispersiveSpringAllpass(17)
+        private val spC3 = DispersiveSpringAllpass(18)
+        private val springBodyBand = ResonantSvf(1880.0, 1.45, renderRate)
+        private val springBoingBand = ResonantSvf(192.0, 4.2, renderRate)
+        private var spLpA = 0.0
+        private var spLpB = 0.0
+        private var spLpC = 0.0
+        private val spLoopLpAlpha = 1.0 - exp(-TWO_PI * 3650.0 / renderRate)
+        private var spHpA = 0.0
+        private var spHpPrevA = 0.0
+        private var spHpB = 0.0
+        private var spHpPrevB = 0.0
+        private var spHpC = 0.0
+        private var spHpPrevC = 0.0
+        private val spTankHpAlpha = exp(-TWO_PI * 155.0 / renderRate)
+        private var spOutLp = 0.0
+        private val spOutLpAlpha = 1.0 - exp(-TWO_PI * 4150.0 / renderRate)
+        private var spOutDc = 0.0
+        private var spOutDcPrev = 0.0
+        private val spDcAlpha = exp(-TWO_PI * 42.0 / renderRate)
+        private val spFeedbackGain = (0.62 + 0.16 * springMix + 0.04 * springDrip).coerceAtMost(0.80)
+        private var spModPhase = 0.0
+        private val spModInc = 1.35 / renderRate
+        private val wetMix = springMix.toDouble()
+
+        fun seedModPhase(phase: Double) { spModPhase = phase }
+
+        fun process(filtered: Double): Double {
+            spModPhase = (spModPhase + spModInc).let { if (it >= 1.0) it - floor(it) else it }
+            val spMod = SynthAudioCommon.fastSinNorm(spModPhase) * 2.2
+            val delA = hermiteReadMask(spBufA, spMaskA, spIdxA, spLenA - 8.0 + spMod)
+            val delB = hermiteReadMask(spBufB, spMaskB, spIdxB, spLenB - 8.0 - spMod * 0.85)
+            val delC = hermiteReadMask(spBufC, spMaskC, spIdxC, spLenC - 8.0 + spMod * 0.55)
+
+            val mean2 = (2.0 / 3.0) * (delA + delB + delC)
+            val crashBoost = if (abs(filtered) > 0.65) (filtered * 0.24) else 0.0
+            var sigA = spA0.process(filtered * 0.62 + crashBoost + (mean2 - delA) * spFeedbackGain, spDripCoeff)
+            sigA = spA1.process(sigA, spDripCoeff); sigA = spA2.process(sigA, spDripCoeff); sigA = spA3.process(sigA, spDripCoeff)
+            var sigB = spB0.process(filtered * 0.58 - crashBoost + (mean2 - delB) * spFeedbackGain, spDripCoeff)
+            sigB = spB1.process(sigB, spDripCoeff); sigB = spB2.process(sigB, spDripCoeff); sigB = spB3.process(sigB, spDripCoeff)
+            var sigC = spC0.process(filtered * 0.54 + crashBoost * 0.5 + (mean2 - delC) * spFeedbackGain, spDripCoeff)
+            sigC = spC1.process(sigC, spDripCoeff); sigC = spC2.process(sigC, spDripCoeff); sigC = spC3.process(sigC, spDripCoeff)
+
+            spLpA += spLoopLpAlpha * (sigA - spLpA)
+            spHpA = spTankHpAlpha * (spHpA + spLpA - spHpPrevA); spHpPrevA = spLpA
+            spBufA[spIdxA] = FastDspMath.fastTanh(spHpA * 1.12) / 1.12
+            spIdxA = (spIdxA + 1) and spMaskA
+
+            spLpB += spLoopLpAlpha * (sigB - spLpB)
+            spHpB = spTankHpAlpha * (spHpB + spLpB - spHpPrevB); spHpPrevB = spLpB
+            spBufB[spIdxB] = FastDspMath.fastTanh(spHpB * 1.12) / 1.12
+            spIdxB = (spIdxB + 1) and spMaskB
+
+            spLpC += spLoopLpAlpha * (sigC - spLpC)
+            spHpC = spTankHpAlpha * (spHpC + spLpC - spHpPrevC); spHpPrevC = spLpC
+            spBufC[spIdxC] = FastDspMath.fastTanh(spHpC * 1.12) / 1.12
+            spIdxC = (spIdxC + 1) and spMaskC
+
+            val tankMix = (delA + delB + delC) * 0.42
+            val boingExc = if (abs(filtered) > 0.48) filtered else 0.0
+            val springBoing = springBoingBand.processBandPass(boingExc + tankMix * 0.35) * (0.20 * springDrip)
+            val shapedSpring = springBodyBand.processBandPass(tankMix) * 0.52 + tankMix * 0.48 + springBoing
+            spOutLp += spOutLpAlpha * (shapedSpring - spOutLp)
+            spOutDc = spDcAlpha * (spOutDc + spOutLp - spOutDcPrev); spOutDcPrev = spOutLp
+            return filtered + spOutDc * wetMix
+        }
+    }
+
+    private class DubSpaceEcho(
+        private val renderRate: Int,
+        private val p: DubSirenPatch,
+        private val echoReturnHpf: ResonantSvf?,
+        rng: FastAudioRng
+    ) {
+        private val echoSamples = ((p.echoTimeMs / 1000.0) * renderRate).coerceIn(96.0, renderRate.toDouble())
+        private val echoReqLen = (echoSamples * 1.06 + (0.0016 * renderRate) + 184.0).roundToInt()
+        private val echoMask = nextPow2(echoReqLen) - 1
+        private val echoBuf = DoubleArray(echoMask + 1)
+        private var echoIdx = 0
+        private var echoLp = 0.0
+        private val echoLpAlpha = 1.0 - exp(-TWO_PI * 2450.0 / renderRate)
+        private var echoHpState = 0.0
+        private var echoHpPrev = 0.0
+        private var echoSendHpState = 0.0
+        private var echoSendHpPrev = 0.0
+        private val echoHpAlpha = exp(-TWO_PI * 185.0 / renderRate)
+        private val echoHeadBump = ResonantSvf(340.0, 1.15, renderRate)
+        private var flutterPhase = rng.nextUnitDouble()
+        private val flutterInc = 2.15 / renderRate
+        private var echoWowPhase = rng.nextUnitDouble()
+        private val echoWowInc = 0.42 / renderRate
+        private var splicePhase = rng.nextUnitDouble()
+        private val spliceInc = 5.7 / renderRate
+        private val useDubRateTwist = p.mode == SirenWaveMode.SPACE_ECHO_CHIRP || p.echoFeedback >= 0.72f
+        private val dubRateSign = if ((p.seed and 2) == 0) 1.0 else -1.0
+        private var smoothRateDrift = 0.0
+        private val rateSlewAlpha = 1.0 - exp(-TWO_PI * 12.0 / renderRate)
+        private val fbGain = p.echoFeedback.toDouble()
+        private val mixGain = p.tapeEchoMix * 0.84
+
+        fun process(postSpring: Double, sampleIdx: Int, activeRenderSamples: Int): Double {
+            val targetDrift = if (useDubRateTwist && sampleIdx > activeRenderSamples) {
+                val tailSec = (sampleIdx - activeRenderSamples).toDouble() / renderRate
+                dubRateSign * echoSamples * 0.032 * sin(TWO_PI * 0.55 * tailSec) * exp(-tailSec * 0.45)
+            } else 0.0
+            smoothRateDrift += rateSlewAlpha * (targetDrift - smoothRateDrift)
+
+            val wowFlutter = smoothRateDrift + (0.0011 * renderRate) * (
+                0.58 * SynthAudioCommon.fastSinNorm(flutterPhase) +
+                    0.32 * SynthAudioCommon.fastSinNorm(echoWowPhase) +
+                    0.10 * SynthAudioCommon.fastSinNorm(splicePhase)
+                )
+            val echoDel = when (p.echoMode) {
+                SpaceEchoMode.SINGLE_HEAD ->
+                    hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
+                SpaceEchoMode.DUAL_HEAD -> {
+                    val h2 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples * 0.618 + wowFlutter * 0.72).coerceAtLeast(16.0))
+                    val h3 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
+                    (h3 * 0.78 + h2 * 0.30) / 1.08
+                }
+                SpaceEchoMode.TRIPLE_HEAD_DUB -> {
+                    val h1 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples * 0.382 + wowFlutter * 0.52).coerceAtLeast(16.0))
+                    val h2 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples * 0.667 + wowFlutter * 0.76).coerceAtLeast(16.0))
+                    val h3 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
+                    (h1 * 0.34 + h2 * 0.42 + h3 * 0.52) / 1.28
+                }
+                SpaceEchoMode.PING_PONG_TRIPLET -> {
+                    val h1 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples * 0.333 + wowFlutter * 0.48).coerceAtLeast(16.0))
+                    val h2 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples * 0.750 + wowFlutter * 0.82).coerceAtLeast(16.0))
+                    val h3 = hermiteReadMask(echoBuf, echoMask, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
+                    (h1 * 0.28 + h2 * 0.50 + h3 * 0.48) / 1.26
+                }
+            }
+
+            echoLp += echoLpAlpha * (echoDel - echoLp)
+            val headBumped = echoLp + echoHeadBump.processBandPass(echoLp) * 0.22
+            echoHpState = echoHpAlpha * (echoHpState + headBumped - echoHpPrev)
+            echoHpPrev = headBumped
+            echoSendHpState = echoHpAlpha * (echoSendHpState + postSpring - echoSendHpPrev)
+            echoSendHpPrev = postSpring
+            val tapeIn = echoSendHpState + echoHpState * fbGain
+            echoBuf[echoIdx] = if (tapeIn >= 0.0) {
+                FastDspMath.fastTanh(tapeIn * 1.12) / 1.06
+            } else {
+                FastDspMath.fastTanh(tapeIn * 0.96) / 1.06
+            }
+            echoIdx = (echoIdx + 1) and echoMask
+
+            flutterPhase = (flutterPhase + flutterInc).let { it - floor(it) }
+            echoWowPhase = (echoWowPhase + echoWowInc).let { it - floor(it) }
+            splicePhase = (splicePhase + spliceInc).let { it - floor(it) }
+
+            val echoReturn = if (echoReturnHpf != null) {
+                if ((sampleIdx and 15) == 0 && sampleIdx > activeRenderSamples) {
+                    val tailProgress = ((sampleIdx - activeRenderSamples).toDouble() / (renderRate * 1.8)).coerceIn(0.0, 1.0)
+                    val sweepHz = (p.consoleHpfHz * (1.0 + 1.35 * tailProgress)).coerceIn(40.0, 920.0)
+                    echoReturnHpf.setCutoff(sweepHz)
+                }
+                echoReturnHpf.processHighPass(echoHpState)
+            } else echoHpState
+            return postSpring + echoReturn * mixGain
         }
     }
 
@@ -306,86 +494,13 @@ object DubSirenSynth {
         val hornShockDcAlpha = exp(-TWO_PI * 35.0 / renderRate)
         var hornShockPrev = 0.0
 
-        // --- Accutronics Type-8 3-Spring Householder Helical Reverb Tank ---
         val useSpring = p.springMix > 0f
-        val spLenA = (0.0293 * renderRate).roundToInt().coerceAtLeast(128)
-        val spLenB = (0.0367 * renderRate).roundToInt().coerceAtLeast(160)
-        val spLenC = (0.0431 * renderRate).roundToInt().coerceAtLeast(192)
-        val spBufA = if (useSpring) DoubleArray(spLenA + 32) else DoubleArray(0)
-        val spBufB = if (useSpring) DoubleArray(spLenB + 32) else DoubleArray(0)
-        val spBufC = if (useSpring) DoubleArray(spLenC + 32) else DoubleArray(0)
-        var spIdxA = 0
-        var spIdxB = 0
-        var spIdxC = 0
-        // 12-stage staggered multi-sample dispersive allpass cascade (4 per spring, f_c ~ 2.7..3.7 kHz)
-        // creates the authentic downward-chirping metallic "spring drip" on every sharp attack.
-        val spDripCoeff = (0.24 + 0.45 * p.springDrip).coerceIn(0.20, 0.70)
-        val spAllpassA = if (useSpring) arrayOf(
-            DispersiveSpringAllpass(13),
-            DispersiveSpringAllpass(14),
-            DispersiveSpringAllpass(15),
-            DispersiveSpringAllpass(16)
-        ) else emptyArray()
-        val spAllpassB = if (useSpring) arrayOf(
-            DispersiveSpringAllpass(14),
-            DispersiveSpringAllpass(15),
-            DispersiveSpringAllpass(16),
-            DispersiveSpringAllpass(17)
-        ) else emptyArray()
-        val spAllpassC = if (useSpring) arrayOf(
-            DispersiveSpringAllpass(15),
-            DispersiveSpringAllpass(16),
-            DispersiveSpringAllpass(17),
-            DispersiveSpringAllpass(18)
-        ) else emptyArray()
-        val springBodyBand = if (useSpring) ResonantSvf(1880.0, 1.45, renderRate) else null
-        val springBoingBand = if (useSpring) ResonantSvf(192.0, 4.2, renderRate) else null
-        var spLpA = 0.0
-        var spLpB = 0.0
-        var spLpC = 0.0
-        val spLoopLpAlpha = 1.0 - exp(-TWO_PI * 3650.0 / renderRate)
-        var spHpA = 0.0
-        var spHpPrevA = 0.0
-        var spHpB = 0.0
-        var spHpPrevB = 0.0
-        var spHpC = 0.0
-        var spHpPrevC = 0.0
-        val spTankHpAlpha = exp(-TWO_PI * 155.0 / renderRate)
-        var spOutLp = 0.0
-        val spOutLpAlpha = 1.0 - exp(-TWO_PI * 4150.0 / renderRate)
-        var spOutDc = 0.0
-        var spOutDcPrev = 0.0
-        val spDcAlpha = exp(-TWO_PI * 42.0 / renderRate)
-        val spFeedbackGain = (0.62 + 0.16 * p.springMix + 0.04 * p.springDrip).coerceAtMost(0.80)
-        var spModPhase = rng.nextUnitDouble()
-        val spModInc = 1.35 / renderRate
+        val springTank = if (useSpring) {
+            DubSpringTank(renderRate, p.springMix, p.springDrip).also { it.seedModPhase(rng.nextUnitDouble()) }
+        } else null
 
-        // --- Roland RE-201 Space Echo 3-Head Tape Loop with Cubic Hermite & Capstan Rate-Drift ---
         val useEcho = p.tapeEchoMix > 0f
-        val echoSamples = ((p.echoTimeMs / 1000.0) * renderRate).coerceIn(96.0, renderRate.toDouble())
-        val maxRateDriftSamples = echoSamples * 0.06
-        val maxFlutterSamples = (0.0016 * renderRate) + 24.0
-        val echoBufLen = (echoSamples + maxRateDriftSamples + maxFlutterSamples + 160.0).roundToInt()
-        val echoBuf = if (useEcho) DoubleArray(echoBufLen) else DoubleArray(0)
-        var echoIdx = 0
-        var echoLp = 0.0
-        val echoLpAlpha = 1.0 - exp(-TWO_PI * 2450.0 / renderRate)
-        var echoHpState = 0.0
-        var echoHpPrev = 0.0
-        var echoSendHpState = 0.0
-        var echoSendHpPrev = 0.0
-        val echoHpAlpha = exp(-TWO_PI * 185.0 / renderRate)
-        val echoHeadBump = if (useEcho) ResonantSvf(340.0, 1.15, renderRate) else null
-        var flutterPhase = rng.nextUnitDouble()
-        val flutterInc = 2.15 / renderRate
-        var echoWowPhase = rng.nextUnitDouble()
-        val echoWowInc = 0.42 / renderRate
-        var splicePhase = rng.nextUnitDouble()
-        val spliceInc = 5.7 / renderRate
-        val useDubRateTwist = useEcho && (p.mode == SirenWaveMode.SPACE_ECHO_CHIRP || p.echoFeedback >= 0.72f)
-        val dubRateSign = if ((p.seed and 2) == 0) 1.0 else -1.0
-        var smoothRateDrift = 0.0
-        val rateSlewAlpha = 1.0 - exp(-TWO_PI * 12.0 / renderRate)
+        val spaceEcho = if (useEcho) DubSpaceEcho(renderRate, p, echoReturnHpf, rng) else null
 
         val postChain = PostChainProcessor(
             drive = p.drive.toDouble(),
@@ -423,8 +538,14 @@ object DubSirenSynth {
                     val analogLfo = when (p.lfoShape) {
                         SirenLfoShape.SINE -> SynthAudioCommon.fastSinNorm(modPhase)
                         SirenLfoShape.TRIANGLE -> 1.0 - 4.0 * abs(modPhase - 0.5)
-                        SirenLfoShape.EXP_RAMP_DOWN -> (1.0 - modPhase).pow(1.75) * 2.0 - 1.0
-                        SirenLfoShape.EXP_RAMP_UP -> modPhase.pow(1.75) * 2.0 - 1.0
+                        SirenLfoShape.EXP_RAMP_DOWN -> {
+                            val u = 1.0 - modPhase
+                            (u * (0.25 * u + 0.75 * sqrt(u))) * 2.0 - 1.0
+                        }
+                        SirenLfoShape.EXP_RAMP_UP -> {
+                            val u = modPhase
+                            (u * (0.25 * u + 0.75 * sqrt(u))) * 2.0 - 1.0
+                        }
                         SirenLfoShape.SQUARE_SLEW -> if (modPhase < 0.5) 1.0 else -1.0
                         SirenLfoShape.SAMPLE_HOLD -> {
                             val half = if (modPhase < 0.5) 0 else 1
@@ -676,15 +797,15 @@ object DubSirenSynth {
                     modPhase += modInc
                     if (modPhase >= 1.0) modPhase -= floor(modPhase)
 
-                    // 3. Dual-Stage 24 dB/oct Nonlinear Analog VCF (48 kHz smooth control) + Console HPF
-                    if ((sampleIdx and 1) == 0) {
+                    // 3. Dual-Stage 24 dB/oct Nonlinear Analog VCF (12 kHz control rate) + Console HPF
+                    if ((sampleIdx and 7) == 0) {
                         val effCut = (baseCutoff * FxPitchRatio.at(dynFilterSemi)).coerceIn(140.0, 17800.0)
                         svf1.setCutoff(effCut)
                         svf2.setCutoff((effCut * 1.18).coerceAtMost(17800.0))
                     }
                     val stage1 = svf1.process(dryOsc * sourceForce)
                     val vcfOut = if (!isSubBomb && (p.mode == SirenWaveMode.LASER_ZAP || p.mode == SirenWaveMode.SPACE_ECHO_CHIRP || p.mode == SirenWaveMode.CLASSIC_SIREN)) {
-                        svf2.process(tanh(stage1 * 1.16) / 1.16)
+                        svf2.process(FastDspMath.fastTanh(stage1 * 1.16) / 1.16)
                     } else {
                         stage1
                     }
@@ -699,138 +820,8 @@ object DubSirenSynth {
                     if (consoleHpf != null) consoleHpf.processHighPass(vcfOut) else vcfOut
                 }
 
-                // 4. Accutronics Type-8 3-Spring Householder Helical Reverb Tank + Longitudinal Spring Boing
-                val postSpring = if (useSpring) {
-                    spModPhase = (spModPhase + spModInc).let { if (it >= 1.0) it - floor(it) else it }
-                    val spMod = SynthAudioCommon.fastSinNorm(spModPhase) * 2.2
-                    val delA = readCubicDelay(spBufA, spIdxA, spLenA - 8.0 + spMod)
-                    val delB = readCubicDelay(spBufB, spIdxB, spLenB - 8.0 - spMod * 0.85)
-                    val delC = readCubicDelay(spBufC, spIdxC, spLenC - 8.0 + spMod * 0.55)
-
-                    // Energy-preserving 3x3 Householder reflection coupling across all 3 helical springs
-                    val mean2 = (2.0 / 3.0) * (delA + delB + delC)
-                    val fbA = (mean2 - delA) * spFeedbackGain
-                    val fbB = (mean2 - delB) * spFeedbackGain
-                    val fbC = (mean2 - delC) * spFeedbackGain
-
-                    // Hot transient spring-crash exciter for authentic metallic tank rattle
-                    val crashBoost = if (abs(filtered) > 0.65) (filtered * 0.24) else 0.0
-                    var sigA = filtered * 0.62 + crashBoost + fbA
-                    var sigB = filtered * 0.58 - crashBoost + fbB
-                    var sigC = filtered * 0.54 + crashBoost * 0.5 + fbC
-
-                    // 12-stage dispersive allpass cascade (4 per spring) creates real downward-chirping "spring drip"
-                    for (stage in spAllpassA) sigA = stage.process(sigA, spDripCoeff)
-                    for (stage in spAllpassB) sigB = stage.process(sigB, spDripCoeff)
-                    for (stage in spAllpassC) sigC = stage.process(sigC, spDripCoeff)
-
-                    // In-loop spring damping (3.65 kHz LP) + tank 155 Hz HPF + coil soft saturation
-                    spLpA += spLoopLpAlpha * (sigA - spLpA)
-                    spHpA = spTankHpAlpha * (spHpA + spLpA - spHpPrevA)
-                    spHpPrevA = spLpA
-                    spBufA[spIdxA] = tanh(spHpA * 1.12) / 1.12
-                    if (++spIdxA == spBufA.size) spIdxA = 0
-
-                    spLpB += spLoopLpAlpha * (sigB - spLpB)
-                    spHpB = spTankHpAlpha * (spHpB + spLpB - spHpPrevB)
-                    spHpPrevB = spLpB
-                    spBufB[spIdxB] = tanh(spHpB * 1.12) / 1.12
-                    if (++spIdxB == spBufB.size) spIdxB = 0
-
-                    spLpC += spLoopLpAlpha * (sigC - spLpC)
-                    spHpC = spTankHpAlpha * (spHpC + spLpC - spHpPrevC)
-                    spHpPrevC = spLpC
-                    spBufC[spIdxC] = tanh(spHpC * 1.12) / 1.12
-                    if (++spIdxC == spBufC.size) spIdxC = 0
-
-                    val tankMix = (delA + delB + delC) * 0.42
-                    // 192 Hz longitudinal coil "boing" mode excited by sharp dry attacks
-                    val boingExc = if (abs(filtered) > 0.48) filtered else 0.0
-                    val springBoing = springBoingBand!!.processBandPass(boingExc + tankMix * 0.35) * (0.20 * p.springDrip)
-                    val shapedSpring = springBodyBand!!.processBandPass(tankMix) * 0.52 + tankMix * 0.48 + springBoing
-                    spOutLp += spOutLpAlpha * (shapedSpring - spOutLp)
-                    spOutDc = spDcAlpha * (spOutDc + spOutLp - spOutDcPrev)
-                    spOutDcPrev = spOutLp
-                    filtered + spOutDc * p.springMix
-                } else {
-                    filtered
-                }
-
-                // 5. Roland RE-201 Space Echo 3-Head Tape Loop with Cubic Hermite & Capstan Rate-Drift
-                val wet = if (useEcho) {
-                    // Subtle dub-engineer Repeat Rate knob drift during echo tail creates liquid Doppler repeats
-                    val targetDrift = if (useDubRateTwist && sampleIdx > activeRenderSamples) {
-                        val tailSec = (sampleIdx - activeRenderSamples).toDouble() / renderRate
-                        dubRateSign * echoSamples * 0.032 * sin(TWO_PI * 0.55 * tailSec) * exp(-tailSec * 0.45)
-                    } else 0.0
-                    smoothRateDrift += rateSlewAlpha * (targetDrift - smoothRateDrift)
-
-                    val wowFlutter = smoothRateDrift + (0.0011 * renderRate) * (
-                        0.58 * SynthAudioCommon.fastSinNorm(flutterPhase) +
-                            0.32 * SynthAudioCommon.fastSinNorm(echoWowPhase) +
-                            0.10 * SynthAudioCommon.fastSinNorm(splicePhase)
-                        )
-                    val echoDel = when (p.echoMode) {
-                        SpaceEchoMode.SINGLE_HEAD -> {
-                            readCubicDelay(echoBuf, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
-                        }
-                        SpaceEchoMode.DUAL_HEAD -> {
-                            val h2 = readCubicDelay(echoBuf, echoIdx, (echoSamples * 0.618 + wowFlutter * 0.72).coerceAtLeast(16.0))
-                            val h3 = readCubicDelay(echoBuf, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
-                            (h3 * 0.78 + h2 * 0.30) / 1.08
-                        }
-                        SpaceEchoMode.TRIPLE_HEAD_DUB -> {
-                            val h1 = readCubicDelay(echoBuf, echoIdx, (echoSamples * 0.382 + wowFlutter * 0.52).coerceAtLeast(16.0))
-                            val h2 = readCubicDelay(echoBuf, echoIdx, (echoSamples * 0.667 + wowFlutter * 0.76).coerceAtLeast(16.0))
-                            val h3 = readCubicDelay(echoBuf, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
-                            (h1 * 0.34 + h2 * 0.42 + h3 * 0.52) / 1.28
-                        }
-                        SpaceEchoMode.PING_PONG_TRIPLET -> {
-                            val h1 = readCubicDelay(echoBuf, echoIdx, (echoSamples * 0.333 + wowFlutter * 0.48).coerceAtLeast(16.0))
-                            val h2 = readCubicDelay(echoBuf, echoIdx, (echoSamples * 0.750 + wowFlutter * 0.82).coerceAtLeast(16.0))
-                            val h3 = readCubicDelay(echoBuf, echoIdx, (echoSamples + wowFlutter).coerceAtLeast(16.0))
-                            (h1 * 0.28 + h2 * 0.50 + h3 * 0.48) / 1.26
-                        }
-                    }
-
-                    // Progressive tape-oxide wear: 2.45 kHz head-gap LP + 340 Hz head-bump + 185 Hz in-loop HPF
-                    echoLp += echoLpAlpha * (echoDel - echoLp)
-                    val headBumped = echoLp + echoHeadBump!!.processBandPass(echoLp) * 0.22
-                    echoHpState = echoHpAlpha * (echoHpState + headBumped - echoHpPrev)
-                    echoHpPrev = headBumped
-
-                    echoSendHpState = echoHpAlpha * (echoSendHpState + postSpring - echoSendHpPrev)
-                    echoSendHpPrev = postSpring
-                    val fbGain = p.echoFeedback.toDouble()
-                    val tapeIn = echoSendHpState + echoHpState * fbGain
-                    // Asymmetric RE-201 JFET preamp + magnetic tape hysteresis saturation
-                    val tapeSat = if (tapeIn >= 0.0) {
-                        tanh(tapeIn * 1.12) / 1.06
-                    } else {
-                        tanh(tapeIn * 0.96) / 1.06
-                    }
-                    echoBuf[echoIdx] = tapeSat
-                    if (++echoIdx == echoBufLen) echoIdx = 0
-
-                    flutterPhase = (flutterPhase + flutterInc).let { it - floor(it) }
-                    echoWowPhase = (echoWowPhase + echoWowInc).let { it - floor(it) }
-                    splicePhase = (splicePhase + spliceInc).let { it - floor(it) }
-
-                    // King Tubby Altec Big-Knob return HPF sweeps gracefully upward as the dub echo tail blooms
-                    val echoReturn = if (echoReturnHpf != null) {
-                        if ((sampleIdx and 15) == 0 && sampleIdx > activeRenderSamples) {
-                            val tailProgress = ((sampleIdx - activeRenderSamples).toDouble() / (renderRate * 1.8)).coerceIn(0.0, 1.0)
-                            val sweepHz = (p.consoleHpfHz * (1.0 + 1.35 * tailProgress)).coerceIn(40.0, 920.0)
-                            echoReturnHpf.setCutoff(sweepHz)
-                        }
-                        echoReturnHpf.processHighPass(echoHpState)
-                    } else {
-                        echoHpState
-                    }
-                    postSpring + echoReturn * p.tapeEchoMix * 0.84
-                } else {
-                    postSpring
-                }
+                val postSpring = springTank?.process(filtered) ?: filtered
+                val wet = spaceEcho?.process(postSpring, sampleIdx, activeRenderSamples) ?: postSpring
 
                 val endFade = tail.fade(outIdx)
                 if (postChain.step(sampleIdx, wet, gainScale * endFade)) {

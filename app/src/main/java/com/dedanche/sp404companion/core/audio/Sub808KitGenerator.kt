@@ -121,7 +121,7 @@ object Sub808KitGenerator {
         }
 
         val rootLow = kitRoot.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        val secondLow = scaleNotes.getOrElse(1) { kitRoot + 1 }.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val halfStepHigh = (rootLow + 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val fifthLow = scale.fifthNote(kitRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val rootHigh = scale.octaveNote(kitRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val fifthHigh = scale.quantizeSemitoneOffset(kitRoot, 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
@@ -134,7 +134,7 @@ object Sub808KitGenerator {
             Triple("SLD", fifthLow, rootLow),
             Triple("DRP", rootHigh, rootLow),
             Triple("RIS", rootLow, rootHigh),
-            if (isDarkSlideGenre) Triple("SLD", secondLow, rootLow) else Triple("DRP", fifthHigh, fifthLow)
+            if (isDarkSlideGenre) Triple("SLD", halfStepHigh, rootLow) else Triple("DRP", fifthHigh, fifthLow)
         )
 
         slidePairs.forEachIndexed { offset, (tag, fromN, toN) ->

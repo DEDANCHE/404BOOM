@@ -300,7 +300,7 @@ class BrassHornPhysicsTest {
                     articulation = BrassArticulation.STAB,
                     sectionDetuneCents = 0f,
                     scoopSemis = 0f,
-                    decayMs = 360f,
+                    decayMs = if (midi < 48) 520f else 360f,
                     attackMs = 10f,
                     drive = 0f,
                     roomMix = 0f,
@@ -312,7 +312,7 @@ class BrassHornPhysicsTest {
             val fSharp = Sub808Synth.midiToHz(midi + 1).toDouble()
             val fFlat = Sub808Synth.midiToHz(midi - 1).toDouble()
             val start = (0.04 * sr).toInt()
-            val end = (0.22 * sr).toInt()
+            val end = ((if (midi < 48) 0.44 else 0.22) * sr).toInt().coerceAtMost(pcm.size)
             val mag0 = dftMagnitude(pcm, f0, start, end)
             val magNeighbor = maxOf(dftMagnitude(pcm, fSharp, start, end), dftMagnitude(pcm, fFlat, start, end))
             assertTrue(

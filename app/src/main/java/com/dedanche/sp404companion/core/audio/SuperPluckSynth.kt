@@ -354,6 +354,13 @@ object SuperPluckSynth {
         return -phase / omega
     }
 
+    private fun dcBlockerPhaseDelaySamples(alpha: Double, omega: Double): Double {
+        if (omega <= 1e-6) return 0.0
+        val oneMinusA = 1.0 - alpha
+        val lead = atan2(sin(omega), 1.0 - cos(omega)) - atan2(oneMinusA * sin(omega), 1.0 - oneMinusA * cos(omega))
+        return lead / omega
+    }
+
     private fun bandlimitedSaw(phase: Double, dt: Double): Double =
         2.0 * phase - 1.0 - SynthAudioCommon.polyBlep(phase, dt)
 
@@ -370,9 +377,16 @@ object SuperPluckSynth {
         checkCancelled()
         val p = patch.validated()
         if (velocity <= 0 || p.level <= 0f) return ShortArray(0)
+        return PluckSession(p, velocity, checkCancelled).execute()
+    }
 
+    private class PluckSession(
+        private val p: SuperPluckPatch,
+        velocity: Int,
+        private val checkCancelled: () -> Unit
+    ) {
         val mode = p.resolvedMode()
-        val oversample = if (p.drive > 0.35f && p.rootMidi >= 60) 4 else 2
+        val oversample = if (p.drive > 0.72f) 4 else 2
         val renderRate = SR * oversample
         val invRenderRate = 1.0 / renderRate
         val velLin = velocity.coerceIn(1, 127) / 127.0
@@ -447,6 +461,11 @@ object SuperPluckSynth {
         val ksDcV = DoubleArray(ksCount)
         val ksDcH = DoubleArray(ksCount)
         val ksExcited = BooleanArray(ksCount)
+        val ksBaseReadDelV = DoubleArray(ksCount)
+        val ksBaseReadDelH = DoubleArray(ksCount)
+        val ksCurReadDelV = DoubleArray(ksCount)
+        val ksCurReadDelH = DoubleArray(ksCount)
+        val ksLastPitchMult = DoubleArray(ksCount) { -1.0 }
         val ksStiffA = 0.22
         val ksDcAlpha = (1.0 - exp(-TWO_PI * 16.0 * invRenderRate)).coerceIn(1e-5, 0.05)
         val ksPolDetuneRatio = 2.0.pow(2.4 / 1200.0) // +2.4 cents organic bridge-asymmetry shimmer
@@ -454,13 +473,17 @@ object SuperPluckSynth {
         val baseDecayTau = (p.decayMs / 1000.0 * 0.38).coerceAtLeast(0.025)
         val baseFiltTau = (p.filterDecayMs / 1000.0 * 0.44).coerceAtLeast(0.006)
         val hasDetune = p.detuneCents > 0.1f
+        var maxNoteStartSample = 0
 
+        init {
         for (v in 0 until noteCount) {
             val midi = (p.rootMidi + intervals[v]).coerceIn(20, 96)
             val hz = Sub808Synth.midiToHz(midi).toDouble()
             noteMidi[v] = midi
             noteBaseHz[v] = hz
-            noteStartSample[v] = (v * effStrumSec * renderRate).roundToInt()
+            val startSamp = (v * effStrumSec * renderRate).roundToInt()
+            noteStartSample[v] = startSamp
+            if (startSamp > maxNoteStartSample) maxNoteStartSample = startSamp
 
             val keyScale = 2.0.pow(((60 - midi) / 42.0).coerceIn(-0.42, 0.32))
             noteAmpDecayStep[v] = exp(-1.0 / (renderRate * (baseDecayTau * keyScale).coerceAtLeast(0.024)))
@@ -493,6 +516,18 @@ object SuperPluckSynth {
                 val targetDecayH = (p.decayMs / 1000.0 * 1.45 * keyScale).coerceIn(0.16, 2.6)
                 ksFeedbackV[v] = exp(-2.8 / (hz * targetDecayV)).coerceIn(0.950, 0.9984)
                 ksFeedbackH[v] = exp(-2.8 / (hz * targetDecayH)).coerceIn(0.962, 0.9991)
+
+                val nomHzV = hz.coerceIn(22.0, renderRate * 0.22)
+                val nomHzH = (nomHzV * ksPolDetuneRatio).coerceIn(22.0, renderRate * 0.22)
+                val nomOmV = TWO_PI * nomHzV * invRenderRate
+                val nomOmH = TWO_PI * nomHzH * invRenderRate
+                ksBaseReadDelV[v] = (renderRate / nomHzV - onePolePhaseDelaySamples(ksDampAlphaV[v], nomOmV) - allpassPhaseDelaySamples(ksStiffA, nomOmV) + dcBlockerPhaseDelaySamples(ksDcAlpha, nomOmV))
+                    .coerceIn(4.0, (bufSize - 6).toDouble())
+                ksBaseReadDelH[v] = (renderRate / nomHzH - onePolePhaseDelaySamples(ksDampAlphaH[v], nomOmH) - allpassPhaseDelaySamples(ksStiffA, nomOmH) + dcBlockerPhaseDelaySamples(ksDcAlpha, nomOmH))
+                    .coerceIn(4.0, (bufSize - 6).toDouble())
+                ksCurReadDelV[v] = ksBaseReadDelV[v]
+                ksCurReadDelH[v] = ksBaseReadDelH[v]
+                ksLastPitchMult[v] = 1.0
             } else {
                 var gainSq = 0.0
                 for (u in 0 until uCount) {
@@ -516,6 +551,7 @@ object SuperPluckSynth {
                 val uNorm = 1.0 / sqrt(gainSq.coerceAtLeast(1.0))
                 for (u in 0 until uCount) oscGain[v * uCount + u] *= uNorm
             }
+        }
         }
 
         val subHz = Sub808Synth.midiToHz((p.rootMidi - 12).coerceIn(20, 72)).toDouble()
@@ -633,24 +669,73 @@ object SuperPluckSynth {
         val kalimbaRatio = if (isKalimbaMetal) 2.756 else 3.982
 
         val out = ShortArray(totalSamples)
+        val minNotesDoneSample = maxNoteStartSample + atkSamples
+        val quietThresholdFrames = if (useEcho) {
+            ((p.echoMs * 0.001 * 1.15 + 0.045) * SR).roundToInt().coerceAtLeast(1920)
+        } else {
+            1920
+        }
+        var quietFrames = 0
+        var renderedFrames = totalSamples
+        var polySum = 0.0
 
-        for (n in 0 until totalSamples * oversample) {
-            if ((n and 1023) == 0) {
-                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
-                checkCancelled()
+        fun execute(): ShortArray {
+            for (n in 0 until totalSamples * oversample) {
+                if ((n and 1023) == 0) {
+                    if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("Superseded render")
+                    checkCancelled()
+                }
+
+                val pwmLfo = SynthAudioCommon.fastSinNorm(pwmPhase)
+                pwmPhase = (pwmPhase + pwmInc).let { if (it >= 1.0) it - 1.0 else it }
+                val white = rng.nextSigned()
+
+                val tapeWowMult = if (useTapeWow) {
+                    tapeWowPhase = (tapeWowPhase + tapeWowInc).let { if (it >= 1.0) it - 1.0 else it }
+                    1.0 + 0.0045 * SynthAudioCommon.fastSinNorm(tapeWowPhase)
+                } else 1.0
+
+                val anyNoteAlive = stepVoices(n, pwmLfo, tapeWowMult)
+                val dry = stepDryBody(n, white)
+                val chorused = stepChorus(dry)
+                val spaced = stepRoom(chorused)
+                val mixed = stepEcho(spaced)
+
+                val frame = n / oversample
+                val fadeOut = if (frame >= totalSamples - fadeSamples) {
+                    val rem = (totalSamples - 1 - frame).coerceAtLeast(0).toDouble() * invFadeSamples
+                    0.5 * (1.0 - cos(PI * rem))
+                } else 1.0
+
+                if (postChain.step(n, mixed, p.level * velNorm * fadeOut)) {
+                    val sampleOut = postChain.outputSample
+                    out[frame] = (sampleOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (n >= minNotesDoneSample && !anyNoteAlive && subAmpEnv <= 1e-5 && abs(sampleOut) < 1.5e-4) {
+                        if (++quietFrames >= quietThresholdFrames) {
+                            renderedFrames = frame + 1
+                            break
+                        }
+                    } else {
+                        quietFrames = 0
+                    }
+                }
             }
 
-            val pwmLfo = SynthAudioCommon.fastSinNorm(pwmPhase)
-            pwmPhase = (pwmPhase + pwmInc).let { if (it >= 1.0) it - 1.0 else it }
-            val white = rng.nextSigned()
+            val renderedOut = if (renderedFrames < out.size) out.copyOf(renderedFrames.coerceAtLeast(16)) else out
+            val microFade = minOf(32, renderedOut.size / 4)
+            for (f in 0 until microFade) {
+                val w = 0.5 * (1.0 - cos(PI * f / microFade))
+                renderedOut[f] = (renderedOut[f] * w).roundToInt().toShort()
+                renderedOut[renderedOut.lastIndex - f] = (renderedOut[renderedOut.lastIndex - f] * w).roundToInt().toShort()
+            }
+            FloatRenderCapture.applyMicroFade(microFade)
+            return SynthAudioCommon.trimRenderedTail(renderedOut)
+        }
 
-            val tapeWowMult = if (useTapeWow) {
-                tapeWowPhase = (tapeWowPhase + tapeWowInc).let { if (it >= 1.0) it - 1.0 else it }
-                1.0 + 0.0045 * SynthAudioCommon.fastSinNorm(tapeWowPhase)
-            } else 1.0
-
-            val filtTick = (n and 3) == 0
-            var polySum = 0.0
+        private fun stepVoices(n: Int, pwmLfo: Double, tapeWowMult: Double): Boolean {
+            val filtTick = (n and 7) == 0
+            polySum = 0.0
+            var anyNoteAlive = false
 
             for (v in 0 until noteCount) {
                 val ls = n - noteStartSample[v]
@@ -661,12 +746,13 @@ object SuperPluckSynth {
                 noteAmpEnv[v] = curAmp * noteAmpDecayStep[v]
                 val vAmp = atk * curAmp
                 if (!isKarplus && vAmp <= 1e-6) continue
+                if (!isKarplus) anyNoteAlive = true
 
                 // Dual-slope concave snappy pluck filter curve (snaps fast through highs, lingers in warm mids)
                 val curFilt = noteFiltEnv[v]
                 noteFiltEnv[v] = curFilt * noteFiltDecayStep[v]
-                if (filtTick && abs(curFilt - noteFiltLast[v]) > 1e-4) {
-                    val snappyShape = 0.65 * curFilt.pow(1.62) + 0.35 * curFilt
+                if (filtTick && abs(curFilt - noteFiltLast[v]) > 2.5e-4) {
+                    val snappyShape = curFilt * (0.65 * (0.76 * sqrt(curFilt) + 0.24 * curFilt) + 0.35)
                     val cut = (p.filterEndHz + (noteKeyTrackStart[v] * noteFiltTol[v] - p.filterEndHz) * snappyShape)
                         .coerceIn(70.0, 16000.0)
                     noteSvf1[v].setCutoff(cut)
@@ -682,7 +768,7 @@ object SuperPluckSynth {
                 notePingEnv[v] = vPing * pingStep
                 val harmAtten = noteHarmAtten[v]
 
-                val pitchMult = (if (effPitchSnap > 1e-3 && vSnap > 1e-4) 2.0.pow((effPitchSnap * vSnap) / 12.0) else 1.0) * tapeWowMult
+                val pitchMult = (if (effPitchSnap > 1e-3 && vSnap > 1e-4) FastDspMath.fastPow2Semi(effPitchSnap * vSnap) else 1.0) * tapeWowMult
 
                 val noteOut = when (mode) {
                     PluckEngineMode.KARPLUS_HARP_KOTO -> {
@@ -690,14 +776,11 @@ object SuperPluckSynth {
                         val bufV = ksBufV[v]
                         val bufH = ksBufH[v]
                         val mask = ksMasks[v]
-                        val hzV = (noteBaseHz[v] * pitchMult).coerceIn(22.0, renderRate * 0.22)
-                        val hzH = (hzV * ksPolDetuneRatio).coerceIn(22.0, renderRate * 0.22)
-                        val periodV = renderRate / hzV
-                        val periodH = renderRate / hzH
 
                         if (!ksExcited[v]) {
                             ksExcited[v] = true
-                            val fillLen = ceil(periodV).toInt().coerceIn(8, bufV.size - 8)
+                            val periodV0 = renderRate / (noteBaseHz[v] * pitchMult).coerceIn(22.0, renderRate * 0.22)
+                            val fillLen = ceil(periodV0).toInt().coerceIn(8, bufV.size - 8)
                             val pickOffset = (fillLen * p.pickPosition).roundToInt().coerceIn(1, fillLen - 1)
                             val rawExc = DoubleArray(fillLen)
                             var lpEx = 0.0
@@ -727,12 +810,27 @@ object SuperPluckSynth {
                             ksWriteH[v] = fillLen and mask
                         }
 
+                        if (pitchMult != ksLastPitchMult[v] && ((ls and 7) == 0 || ksLastPitchMult[v] < 0.0)) {
+                            if (abs(pitchMult - 1.0) <= 1e-6) {
+                                ksCurReadDelV[v] = ksBaseReadDelV[v]
+                                ksCurReadDelH[v] = ksBaseReadDelH[v]
+                                ksLastPitchMult[v] = 1.0
+                            } else {
+                                val hzV = (noteBaseHz[v] * pitchMult).coerceIn(22.0, renderRate * 0.22)
+                                val hzH = (hzV * ksPolDetuneRatio).coerceIn(22.0, renderRate * 0.22)
+                                val omegaV = TWO_PI * hzV * invRenderRate
+                                val omegaH = TWO_PI * hzH * invRenderRate
+                                ksCurReadDelV[v] = (renderRate / hzV - onePolePhaseDelaySamples(ksDampAlphaV[v], omegaV) - allpassPhaseDelaySamples(ksStiffA, omegaV) + dcBlockerPhaseDelaySamples(ksDcAlpha, omegaV))
+                                    .coerceIn(4.0, (bufV.size - 6).toDouble())
+                                ksCurReadDelH[v] = (renderRate / hzH - onePolePhaseDelaySamples(ksDampAlphaH[v], omegaH) - allpassPhaseDelaySamples(ksStiffA, omegaH) + dcBlockerPhaseDelaySamples(ksDcAlpha, omegaH))
+                                    .coerceIn(4.0, (bufH.size - 6).toDouble())
+                                ksLastPitchMult[v] = pitchMult
+                            }
+                        }
+
                         // Vertical polarization update
                         val wV = ksWriteV[v]
-                        val omegaV = TWO_PI * hzV * invRenderRate
-                        val readDelV = (periodV - onePolePhaseDelaySamples(ksDampAlphaV[v], omegaV) - allpassPhaseDelaySamples(ksStiffA, omegaV))
-                            .coerceIn(4.0, (bufV.size - 6).toDouble())
-                        val delV = hermiteRead(bufV, mask, wV - readDelV)
+                        val delV = hermiteRead(bufV, mask, wV - ksCurReadDelV[v])
                         val apV = ksStiffA * (delV - ksApYV[v]) + ksApXV[v]
                         ksApXV[v] = delV; ksApYV[v] = apV
                         val dampV = ksDampLpV[v] + ksDampAlphaV[v] * (apV - ksDampLpV[v])
@@ -743,10 +841,7 @@ object SuperPluckSynth {
 
                         // Horizontal polarization update
                         val wH = ksWriteH[v]
-                        val omegaH = TWO_PI * hzH * invRenderRate
-                        val readDelH = (periodH - onePolePhaseDelaySamples(ksDampAlphaH[v], omegaH) - allpassPhaseDelaySamples(ksStiffA, omegaH))
-                            .coerceIn(4.0, (bufH.size - 6).toDouble())
-                        val delH = hermiteRead(bufH, mask, wH - readDelH)
+                        val delH = hermiteRead(bufH, mask, wH - ksCurReadDelH[v])
                         val apH = ksStiffA * (delH - ksApYH[v]) + ksApXH[v]
                         ksApXH[v] = delH; ksApYH[v] = apH
                         val dampH = ksDampLpH[v] + ksDampAlphaH[v] * (apH - ksDampLpH[v])
@@ -763,6 +858,7 @@ object SuperPluckSynth {
                         ksWriteH[v] = (wH + 1) and mask
 
                         val coupledOut = loopV * 0.72 + loopH * 0.44
+                        if (ls < atkSamples || abs(coupledOut) >= 1.5e-4) anyNoteAlive = true
                         noteSvf1[v].process(coupledOut * 1.15) * atk
                     }
 
@@ -936,13 +1032,16 @@ object SuperPluckSynth {
                         noteSideLp[v] += sideHpAlpha * (sides - noteSideLp[v])
                         val cleanSuper = center + (sides - noteSideLp[v])
                         val stage1 = noteSvf1[v].process(cleanSuper * 0.52)
-                        noteSvf2[v].process(tanh(stage1 * 1.12) / 1.10) * 1.92 * vAmp
+                        noteSvf2[v].process(FastDspMath.fastTanh(stage1 * 1.12) / 1.10) * 1.92 * vAmp
                     }
                 }
 
                 polySum += noteOut * noteGain[v]
             }
+            return anyNoteAlive
+        }
 
+        private fun stepDryBody(n: Int, white: Double): Double {
             subPhase += subDt
             if (subPhase >= 1.0) subPhase -= 1.0
             val subSig = if (useSub && subAmpEnv > 1e-5) {
@@ -957,7 +1056,7 @@ object SuperPluckSynth {
                 cl
             } else 0.0
 
-            var dry = when (mode) {
+            return when (mode) {
                 PluckEngineMode.KARPLUS_HARP_KOTO -> {
                     val str = polySum * noteNorm + plectrum
                     str * 0.84 + harpBodyLow.processBandPass(str) * 0.26 +
@@ -986,83 +1085,64 @@ object SuperPluckSynth {
                 }
                 else -> polySum * noteNorm + plectrum + subSig
             }
+        }
 
-            // 3-Phase Hermite BBD Juno Chorus
-            val chorused = if (useChorus) {
-                chorusBuf[chorusWrite] = dry
-                val d0 = ((7.8 + 2.6 * SynthAudioCommon.fastSinNorm(chorusPhase)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val t0 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d0)
-                val ph1 = (chorusPhase + 0.333333).let { if (it >= 1.0) it - 1.0 else it }
-                val d1 = ((10.4 + 2.6 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val t1 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d1)
-                val ph2 = (chorusPhase + 0.666667).let { if (it >= 1.0) it - 1.0 else it }
-                val d2 = ((13.0 + 2.6 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
-                val t2 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d2)
-                chorusWrite = (chorusWrite + 1) and chorusMask
-                chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
-                bbdLp += bbdLpAlpha * ((t0 + t1 + t2) * (1.0 / 3.0) - bbdLp)
-                dry * 0.76 + bbdLp * 0.42
-            } else dry
+        private fun stepChorus(dry: Double): Double {
+            if (!useChorus) return dry
+            chorusBuf[chorusWrite] = dry
+            val d0 = ((7.8 + 2.6 * SynthAudioCommon.fastSinNorm(chorusPhase)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val t0 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d0)
+            val ph1 = (chorusPhase + 0.333333).let { if (it >= 1.0) it - 1.0 else it }
+            val d1 = ((10.4 + 2.6 * SynthAudioCommon.fastSinNorm(ph1)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val t1 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d1)
+            val ph2 = (chorusPhase + 0.666667).let { if (it >= 1.0) it - 1.0 else it }
+            val d2 = ((13.0 + 2.6 * SynthAudioCommon.fastSinNorm(ph2)) * 0.001 * renderRate).coerceIn(4.0, maxBbdDelay)
+            val t2 = hermiteRead(chorusBuf, chorusMask, chorusWrite - d2)
+            chorusWrite = (chorusWrite + 1) and chorusMask
+            chorusPhase = (chorusPhase + chorusInc).let { if (it >= 1.0) it - 1.0 else it }
+            bbdLp += bbdLpAlpha * ((t0 + t1 + t2) * (1.0 / 3.0) - bbdLp)
+            return dry * 0.76 + bbdLp * 0.42
+        }
 
-            // Hadamard-diffused room + crystalline octave-shimmer halo (on Bell/Hyperpop/SuperSaw)
-            val spaced = if (useRoom) {
-                roomBuf[roomWrite] = chorused
-                var er = 0.0
-                for (tIdx in roomTaps.indices) {
-                    er += roomBuf[(roomWrite - roomTaps[tIdx]) and roomMask] * roomGains[tIdx]
-                }
-                roomWrite = (roomWrite + 1) and roomMask
-                roomLp += roomLpAlpha * (er - roomLp)
-
-                val rdA = tailBufA[(tailWriteA - tailDelayA) and tailMaskA]
-                val rdB = tailBufB[(tailWriteB - tailDelayB) and tailMaskB]
-                tailLpA += tailDampAlpha * (rdA - tailLpA)
-                tailLpB += tailDampAlpha * (rdB - tailLpB)
-                val fbA = (tailLpA + tailLpB) * (0.7071 * tailFeedback)
-                val fbB = (tailLpA - tailLpB) * (0.7071 * tailFeedback)
-                val shimmerAdd = if (useShimmerHalo) shimmerBp.processBandPass(abs(roomLp)) * 0.24 else 0.0
-                tailBufA[tailWriteA] = roomLp * 0.50 + shimmerAdd + fbA
-                tailBufB[tailWriteB] = roomLp * 0.46 - shimmerAdd + fbB
-                tailWriteA = (tailWriteA + 1) and tailMaskA
-                tailWriteB = (tailWriteB + 1) and tailMaskB
-
-                val roomWet = roomLp * 0.64 + (tailLpA - tailLpB) * 0.40
-                chorused * (1.0 - effRoom * 0.24) + roomWet * effRoom
-            } else chorused
-
-            // Dotted-8th wow-modulated tape echo
-            val mixed = if (useEcho) {
-                val echoSend = echoHp.process(spaced)
-                val wowShift = SynthAudioCommon.fastSinNorm(echoWowPhase) * (0.0011 * renderRate)
-                echoWowPhase = (echoWowPhase + echoWowInc).let { if (it >= 1.0) it - 1.0 else it }
-                val mainDel = (echoNominal + wowShift).coerceIn(16.0, (echoSize - 6).toDouble())
-                val dottedDel = (mainDel * 0.75).coerceAtLeast(10.0)
-                val delayed = hermiteRead(echoBuf, echoMask, echoWrite - mainDel) * 0.68 +
-                    hermiteRead(echoBuf, echoMask, echoWrite - dottedDel) * 0.36
-                echoLp += echoLpAlpha * (delayed - echoLp)
-                echoBuf[echoWrite] = tanh((echoSend + echoLp * 0.40) * 0.90) / 0.90
-                echoWrite = (echoWrite + 1) and echoMask
-                spaced + echoLp * p.echoMix
-            } else spaced
-
-            val frame = n / oversample
-            val fadeOut = if (frame >= totalSamples - fadeSamples) {
-                val rem = (totalSamples - 1 - frame).coerceAtLeast(0).toDouble() * invFadeSamples
-                0.5 * (1.0 - cos(PI * rem))
-            } else 1.0
-
-            if (postChain.step(n, mixed, p.level * velNorm * fadeOut)) {
-                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+        private fun stepRoom(chorused: Double): Double {
+            if (!useRoom) return chorused
+            roomBuf[roomWrite] = chorused
+            var er = 0.0
+            for (tIdx in roomTaps.indices) {
+                er += roomBuf[(roomWrite - roomTaps[tIdx]) and roomMask] * roomGains[tIdx]
             }
+            roomWrite = (roomWrite + 1) and roomMask
+            roomLp += roomLpAlpha * (er - roomLp)
+
+            val rdA = tailBufA[(tailWriteA - tailDelayA) and tailMaskA]
+            val rdB = tailBufB[(tailWriteB - tailDelayB) and tailMaskB]
+            tailLpA += tailDampAlpha * (rdA - tailLpA)
+            tailLpB += tailDampAlpha * (rdB - tailLpB)
+            val fbA = (tailLpA + tailLpB) * (0.7071 * tailFeedback)
+            val fbB = (tailLpA - tailLpB) * (0.7071 * tailFeedback)
+            val shimmerAdd = if (useShimmerHalo) shimmerBp.processBandPass(abs(roomLp)) * 0.24 else 0.0
+            tailBufA[tailWriteA] = roomLp * 0.50 + shimmerAdd + fbA
+            tailBufB[tailWriteB] = roomLp * 0.46 - shimmerAdd + fbB
+            tailWriteA = (tailWriteA + 1) and tailMaskA
+            tailWriteB = (tailWriteB + 1) and tailMaskB
+
+            val roomWet = roomLp * 0.64 + (tailLpA - tailLpB) * 0.40
+            return chorused * (1.0 - effRoom * 0.24) + roomWet * effRoom
         }
 
-        val microFade = minOf(32, out.size / 4)
-        for (f in 0 until microFade) {
-            val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+        private fun stepEcho(spaced: Double): Double {
+            if (!useEcho) return spaced
+            val echoSend = echoHp.process(spaced)
+            val wowShift = SynthAudioCommon.fastSinNorm(echoWowPhase) * (0.0011 * renderRate)
+            echoWowPhase = (echoWowPhase + echoWowInc).let { if (it >= 1.0) it - 1.0 else it }
+            val mainDel = (echoNominal + wowShift).coerceIn(16.0, (echoSize - 6).toDouble())
+            val dottedDel = (mainDel * 0.75).coerceAtLeast(10.0)
+            val delayed = hermiteRead(echoBuf, echoMask, echoWrite - mainDel) * 0.68 +
+                hermiteRead(echoBuf, echoMask, echoWrite - dottedDel) * 0.36
+            echoLp += echoLpAlpha * (delayed - echoLp)
+            echoBuf[echoWrite] = FastDspMath.fastTanh((echoSend + echoLp * 0.40) * 0.90) / 0.90
+            echoWrite = (echoWrite + 1) and echoMask
+            return spaced + echoLp * p.echoMix
         }
-        FloatRenderCapture.applyMicroFade(microFade)
-        return SynthAudioCommon.trimRenderedTail(out)
     }
 }

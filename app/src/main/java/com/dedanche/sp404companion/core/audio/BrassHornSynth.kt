@@ -192,15 +192,15 @@ object BrassHornSynth {
             valveRippleAmt = 0.05 // Smooth trombone slide glissando
         )
         BrassInstrument.FRENCH_HORN -> InstrumentSpec(
-            bellCutoffHz = 500.0, boreFeedback = 0.69, flareDispersionA = 0.32,
+            bellCutoffHz = 520.0, boreFeedback = 0.69, flareDispersionA = 0.32,
             f1Hz = 370.0, f1Q = 1.7, f1Gain = 0.42,
-            f2Hz = 910.0, f2Q = 1.9, f2Gain = 0.24,
-            f3Hz = 1880.0, f3Q = 2.0, f3Gain = 0.12,
-            mouthpieceHz = 1280.0, mouthpiecePingGain = 0.14,
+            f2Hz = 960.0, f2Q = 1.9, f2Gain = 0.26,
+            f3Hz = 1920.0, f3Q = 2.0, f3Gain = 0.14,
+            mouthpieceHz = 1150.0, mouthpiecePingGain = 0.06,
             lowWarmthHz = 175.0, lowWarmthGain = 0.20,
-            chiffHz = 1350.0, chiffQ = 1.3, chiffGain = 0.12,
-            breathGain = 0.030, shockScale = 0.78, bloomLagSec = 0.032,
-            bellRadGain = 0.86, bellLowLeak = 0.56,
+            chiffHz = 820.0, chiffQ = 1.2, chiffGain = 0.05,
+            breathGain = 0.022, shockScale = 0.96, bloomLagSec = 0.044,
+            bellRadGain = 0.88, bellLowLeak = 0.54,
             vibRateHz = 4.4, vibDepth = 0.0014, boreCoupling = 0.36,
             valveRippleAmt = 0.28 // Horn partial rip
         )
@@ -667,6 +667,16 @@ object BrassHornSynth {
         return -phase / omega
     }
 
+    /** Exact phase lead (samples) of a 1st-order DC blocker y[n] = x[n] - dc[n] with smoothing alpha. */
+    private fun dcPhaseLeadSamples(dcAlpha: Double, omega: Double): Double {
+        if (omega <= 1e-6) return 0.0
+        val c = 1.0 - dcAlpha
+        val s = sin(omega)
+        val co = cos(omega)
+        val lead = atan2(s, 1.0 - co) - atan2(c * s, 1.0 - c * co)
+        return lead / omega
+    }
+
     private class BrassEnvelopeParams(
         val articulation: BrassArticulation,
         val attackSec: Double,
@@ -879,10 +889,10 @@ object BrassHornSynth {
         val mute = p.effectiveMute()
         val velLin = velocity.coerceIn(1, 127) / 127.0
         val velNorm = velLin.pow(0.72)
-        val velShockScale = 0.32 + 0.68 * velLin.pow(0.95)
-        val velBright = 0.50 + 0.50 * velLin.pow(0.85)
+        val velShockScale = 0.16 + 0.84 * velLin.pow(1.10)
+        val velBright = 0.34 + 0.66 * velLin.pow(0.95)
 
-        val oversample = if (p.drive > 0.42f || p.rootMidi >= 75) 4 else 2
+        val oversample = if (p.drive > 0.72f) 4 else 2
         val renderRate = SR * oversample
         val invRenderRate = 1.0 / renderRate
         val rng = FastAudioRng(p.seed.toLong() * 1315423911L + 17L)
@@ -945,6 +955,8 @@ object BrassHornSynth {
         val boreDc = DoubleArray(voiceCount)
         val boreLastOut = DoubleArray(voiceCount)
         val voiceShockEnv = DoubleArray(voiceCount)
+        val voiceCurDelayCorr = DoubleArray(voiceCount)
+        val voiceLastDelayHz = DoubleArray(voiceCount) { -1.0 }
 
         val boreDcAlpha = (1.0 - exp(-2.0 * PI * 18.0 / renderRate)).coerceIn(1e-5, 0.05)
         val muteShockBoost = if (mute == BrassMuteType.STOPPED_CUIVRE) 1.16 else 1.0
@@ -961,8 +973,8 @@ object BrassHornSynth {
             val noteHz = Sub808Synth.midiToHz(midiNote).toDouble()
             val vSpec = registerOrchestratedSpec(p.instrument, midiNote, p.isChordStab)
             val vBellAlpha = (1.0 - exp(-2.0 * PI * vSpec.bellCutoffHz / renderRate)).coerceIn(0.008, 0.85)
-            // Grey & Moorer temporal harmonic bloom: upper cuivré partials lag attack by 15-32 ms and drop faster on release
-            val bloomLag = (vSpec.bloomLagSec + envParams.attackSec * 0.45).coerceIn(0.010, 0.065)
+            // Grey & Moorer temporal harmonic bloom: upper cuivré partials lag attack by 15-45 ms and drop faster on release
+            val bloomLag = (vSpec.bloomLagSec + envParams.attackSec * 1.35).coerceIn(0.014, 0.085)
             val bloomAtkC = 1.0 - exp(-1.0 / (renderRate * bloomLag))
             val bloomRelC = 1.0 - exp(-1.0 / (renderRate * (bloomLag * 0.52).coerceAtLeast(0.006)))
 
@@ -1008,7 +1020,7 @@ object BrassHornSynth {
                 voiceBoreCoupling[vi] = vSpec.boreCoupling
                 voiceBellRadGain[vi] = vSpec.bellRadGain
                 voiceBellLowLeak[vi] = vSpec.bellLowLeak
-                voiceBaseShock[vi] = (0.14 + 0.74 * p.brassiness) * vSpec.shockScale * velShockScale * muteShockBoost
+                voiceBaseShock[vi] = (0.06 + 0.90 * p.brassiness) * vSpec.shockScale * velShockScale * muteShockBoost
                 voiceBloomAtkCoeff[vi] = bloomAtkC
                 voiceBloomRelCoeff[vi] = bloomRelC
                 voiceValveRipple[vi] = vSpec.valveRippleAmt
@@ -1036,10 +1048,11 @@ object BrassHornSynth {
 
         // Authentic physical mute resonator networks
         val muteSeedShift = ((abs(p.seed) % 180) - 90).toDouble()
-        val harmonHpf = BiquadFilter(680.0 + muteSeedShift * 0.4, renderRate, highPass = true, q = 0.85)
+        val harmonHpf = BiquadFilter(560.0 + muteSeedShift * 0.3, renderRate, highPass = true, q = 0.85)
         val harmonPeak1 = ResonantSvf(1840.0 + muteSeedShift, 3.4, renderRate)
         val harmonPeak2 = ResonantSvf(3460.0 + muteSeedShift * 1.4, 3.0, renderRate)
-        val cupHpf = BiquadFilter(210.0, renderRate, highPass = true, q = 0.72)
+        val cupRootHz = Sub808Synth.midiToHz(p.rootMidi).toDouble()
+        val cupHpf = BiquadFilter(minOf(210.0, cupRootHz * 1.45).coerceAtLeast(45.0), renderRate, highPass = true, q = 0.72)
         val cupPeak = ResonantSvf(760.0 + muteSeedShift * 0.5, 1.9, renderRate)
         val cupLpf = ResonantSvf(2300.0 + muteSeedShift, 0.78, renderRate)
         val stoppedHpf = BiquadFilter(490.0, renderRate, highPass = true, q = 0.80)
@@ -1108,6 +1121,14 @@ object BrassHornSynth {
 
         var smoothedBloomEnv = 0.0
         var smoothedMouthPing = 0.0
+        var maxOnsetSample = 0
+        for (v in 0 until voiceCount) {
+            if (voiceOnsetSamples[v] > maxOnsetSample) maxOnsetSample = voiceOnsetSamples[v]
+        }
+        val minVoicesDoneSample = maxOnsetSample + (envParams.attackSec * renderRate).roundToInt() + 64
+        val quietThresholdFrames = (0.045 * SR).roundToInt().coerceAtLeast(1920)
+        var quietFrames = 0
+        var renderedFrames = totalSamples
 
         for (i in 0 until totalSamples * oversample) {
             if ((i and 1023) == 0) {
@@ -1146,7 +1167,7 @@ object BrassHornSynth {
                     pressure *= flutter
                     if (p.articulation == BrassArticulation.SHAKE_GROWL && voiceBaseHz[v] >= 160.0) {
                         val shakeSemis = growlEff * 0.42 * growlOn * shakeWave
-                        growlPitchMod = 2.0.pow(shakeSemis / 12.0)
+                        growlPitchMod = FastDspMath.fastPow2Semi(shakeSemis)
                     }
                 }
 
@@ -1189,7 +1210,7 @@ object BrassHornSynth {
                     0.0
                 }
                 val totalSemis = pitchSemis + attackKickSemis
-                val pitchMult = if (abs(totalSemis) > 1e-4) 2.0.pow(totalSemis / 12.0) else 1.0
+                val pitchMult = if (abs(totalSemis) > 1e-4) FastDspMath.fastPow2Semi(totalSemis) else 1.0
                 val freq = (voiceBaseHz[v] * pitchMult * vibMult * wanderMult * growlPitchMod)
                     .coerceIn(minVoiceHz, maxVoiceHz)
                 val dt = freq * invRenderRate
@@ -1207,7 +1228,7 @@ object BrassHornSynth {
                 }
 
                 // 2-step exact Burgers-Fubini acoustic shockwave steepening driven by lagged shockEnv
-                val sigmaRad = (voiceBaseShock[v] * voiceBrightTrim[v] * (0.14 + 0.86 * shockEnv) * hfGuard * fallDamp)
+                val sigmaRad = (voiceBaseShock[v] * voiceBrightTrim[v] * (0.06 + 0.94 * shockEnv) * hfGuard * fallDamp)
                     .coerceIn(0.0, 0.89)
                 val sigmaNorm = sigmaRad * INV_TWO_PI
                 val s0 = SynthAudioCommon.fastSinNorm(ph)
@@ -1244,13 +1265,19 @@ object BrassHornSynth {
                     val wIdx = boreWrites[v]
                     val vBellAlpha = voiceBellAlpha[v]
                     val vDispA = voiceDispersionA[v]
-                    val omega0 = 2.0 * PI * dt
                     val period = renderRate / freq
-                    val lpDelay = onePolePhaseDelaySamples(vBellAlpha, omega0)
-                    val apDelay = allpassPhaseDelaySamples(vDispA, omega0)
+                    if (voiceLastDelayHz[v] < 0.0 ||
+                        ((localSample and 7) == 0 && abs(freq - voiceLastDelayHz[v]) > voiceBaseHz[v] * 0.0004)
+                    ) {
+                        val omega0 = 2.0 * PI * dt
+                        voiceCurDelayCorr[v] = onePolePhaseDelaySamples(vBellAlpha, omega0) +
+                            allpassPhaseDelaySamples(vDispA, omega0) -
+                            dcPhaseLeadSamples(boreDcAlpha, omega0)
+                        voiceLastDelayHz[v] = freq
+                    }
                     val shockShift = (0.36 * voiceBaseShock[v] * shockEnv * boreLastOut[v].coerceIn(-1.2, 1.2))
                         .coerceIn(-min(period * 0.16, 2.0), min(period * 0.16, 2.0))
-                    val rawDelay = period - lpDelay - apDelay - shockShift
+                    val rawDelay = period - voiceCurDelayCorr[v] - shockShift
                     val effFeedback = if (rawDelay < 4.0) {
                         voiceBoreFeedback[v] * (rawDelay / 4.0).coerceIn(0.15, 1.0)
                     } else {
@@ -1324,8 +1351,8 @@ object BrassHornSynth {
 
             // Control-rate dynamic bell flare filter tracking lagged harmonic bloom + velocity
             if ((i and 15) == 0) {
-                val dynEnv = (0.22 + 0.96 * smoothedBloomEnv.coerceIn(0.0, 1.15))
-                val flareFreq = (p.flareCutoffHz * velBright * dynEnv).coerceIn(280.0, 14500.0)
+                val dynEnv = (0.06 + 1.14 * smoothedBloomEnv.coerceIn(0.0, 1.15))
+                val flareFreq = (p.flareCutoffHz * velBright * (0.72 + 0.34 * p.brassiness) * dynEnv).coerceIn(280.0, 14500.0)
                 flareSvf.setCutoff(flareFreq)
                 boreTopSvf.setCutoff((flareFreq * 1.48).coerceIn(450.0, 15500.0))
             }
@@ -1348,11 +1375,11 @@ object BrassHornSynth {
                 BrassMuteType.OPEN -> bodyColored
                 BrassMuteType.HARMON_STEM_OUT -> {
                     val hp = harmonHpf.process(bodyColored)
-                    hp * 0.24 + harmonPeak1.processBandPass(hp) * 0.96 + harmonPeak2.processBandPass(hp) * 0.72
+                    (hp * 0.28 + harmonPeak1.processBandPass(hp) * 1.15 + harmonPeak2.processBandPass(hp) * 0.88) * 2.15
                 }
                 BrassMuteType.CUP_MUTE -> {
                     val hp = cupHpf.process(bodyColored)
-                    val warm = hp * 0.62 + cupPeak.processBandPass(hp) * 0.56
+                    val warm = hp * 0.65 + cupPeak.processBandPass(hp) * 0.60 + bodyColored * 0.22
                     cupLpf.process(warm)
                 }
                 BrassMuteType.STOPPED_CUIVRE -> {
@@ -1398,17 +1425,27 @@ object BrassHornSynth {
             }
 
             if (postChain.step(i, staged * 0.60, p.level * velNorm * fadeOut)) {
-                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                val sampleOut = postChain.outputSample
+                out[frame] = (sampleOut * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                if (i >= minVoicesDoneSample && activeVoices == 0 && abs(sampleOut) < 1.5e-4) {
+                    if (++quietFrames >= quietThresholdFrames) {
+                        renderedFrames = frame + 1
+                        break
+                    }
+                } else {
+                    quietFrames = 0
+                }
             }
         }
 
-        val microFade = minOf(32, out.size / 4)
+        val renderedOut = if (renderedFrames < out.size) out.copyOf(renderedFrames.coerceAtLeast(16)) else out
+        val microFade = minOf(32, renderedOut.size / 4)
         for (f in 0 until microFade) {
             val w = 0.5 * (1.0 - cos(PI * f / microFade))
-            out[f] = (out[f] * w).roundToInt().toShort()
-            out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+            renderedOut[f] = (renderedOut[f] * w).roundToInt().toShort()
+            renderedOut[renderedOut.lastIndex - f] = (renderedOut[renderedOut.lastIndex - f] * w).roundToInt().toShort()
         }
         FloatRenderCapture.applyMicroFade(microFade)
-        return SynthAudioCommon.trimRenderedTail(out)
+        return SynthAudioCommon.trimRenderedTail(renderedOut)
     }
 }

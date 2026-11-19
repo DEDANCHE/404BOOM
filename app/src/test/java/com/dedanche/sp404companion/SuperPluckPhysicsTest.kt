@@ -145,7 +145,7 @@ class SuperPluckPhysicsTest {
             val fUp = Sub808Synth.midiToHz(midi + 1).toDouble()
             val fDn = Sub808Synth.midiToHz(midi - 1).toDouble()
             val start = (0.03 * sr).toInt()
-            val end = (0.20 * sr).toInt()
+            val end = if (midi < 54) (0.34 * sr).toInt() else (0.20 * sr).toInt()
             val mag0 = dftMagnitude(pcm, f0, start, end)
             val magNeighbor = maxOf(dftMagnitude(pcm, fUp, start, end), dftMagnitude(pcm, fDn, start, end))
             assertTrue(
