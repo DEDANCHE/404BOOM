@@ -47,17 +47,22 @@ import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.ChopMode
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.PadBlendConfig
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.storage.PresetVaultFilter
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
+import com.dedanche.sp404companion.ui.viewmodel.MixtapeTemplate
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import com.dedanche.sp404companion.ui.viewmodel.TweakDisplayValues
@@ -92,7 +97,10 @@ fun AsciiGeneratorScreen(
     onScheduleFollowUpBatchFileExport: () -> Unit = {},
     onLaunchMidiExport: () -> Unit = {},
     onLaunchVaultBackup: () -> Unit = {},
-    onLaunchVaultRestore: () -> Unit = {}
+    onLaunchVaultRestore: () -> Unit = {},
+    onLaunchAudioImport: () -> Unit = {},
+    onLaunchSmpBankPull: () -> Unit = {},
+    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> }
 ) {
     val state by viewModel.state.collectAsState()
     val haptics = LocalHapticFeedback.current
@@ -116,6 +124,7 @@ fun AsciiGeneratorScreen(
     var showBankPicker by remember { mutableStateOf(false) }
     var showVaultModal by remember { mutableStateOf(false) }
     var showBatchModal by remember { mutableStateOf(false) }
+    var showBlendModal by remember { mutableStateOf(false) }
 
     var containerPosInRoot by remember { mutableStateOf(Offset.Zero) }
     var dropZoneBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -156,12 +165,14 @@ fun AsciiGeneratorScreen(
         activeDrag?.let { drag -> dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(drag.rootPos) } == true
     }
 
-    BackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal) {
+    BackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
         showGenrePicker = false
         showScalePicker = false
         showBankPicker = false
         showVaultModal = false
         showBatchModal = false
+        showBlendModal = false
+        if (state.showSampleChopModal) viewModel.dismissSampleChopModal()
     }
 
     BoxWithConstraints(
@@ -320,6 +331,30 @@ fun AsciiGeneratorScreen(
                                 ) {
                                     viewModel.clearCollectorBank()
                                 }
+                            }
+                            AsciiTabButton(
+                                label = "[+IMP WAV]",
+                                selected = false,
+                                fg = accent,
+                                bg = bg
+                            ) {
+                                onLaunchAudioImport()
+                            }
+                            AsciiTabButton(
+                                label = "[BLEND]",
+                                selected = showBlendModal,
+                                fg = fg,
+                                bg = bg
+                            ) {
+                                showBlendModal = true
+                            }
+                            AsciiTabButton(
+                                label = "[SD PULL]",
+                                selected = false,
+                                fg = accent,
+                                bg = bg
+                            ) {
+                                onLaunchSmpBankPull()
                             }
                         } else {
                             visibleEngineTabs.forEach { (idx, label, color) ->
@@ -846,10 +881,13 @@ fun AsciiGeneratorScreen(
                     AsciiOptionsTab(
                         state = state,
                         fg = fg,
+                        bg = bg,
                         accent = accent,
                         dim = dim,
                         prismColors = prismColors,
-                        viewModel = viewModel
+                        viewModel = viewModel,
+                        onLaunchSmpBankPull = onLaunchSmpBankPull,
+                        onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
                     )
                 }
             }
@@ -1451,7 +1489,11 @@ fun AsciiGeneratorScreen(
             if (showVaultModal) {
                 val clipboard = LocalClipboardManager.current
                 var kitNameInput by remember { mutableStateOf("") }
+                var kitTagsInput by remember { mutableStateOf("") }
                 var shareCodeInput by remember { mutableStateOf("") }
+                val filteredKits = remember(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly) {
+                    PresetVaultFilter.filterKits(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly)
+                }
                 val currentShareCode = remember(
                     state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
                     state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
@@ -1514,7 +1556,7 @@ fun AsciiGeneratorScreen(
                                     .padding(horizontal = 8.dp, vertical = 7.dp)
                             ) {
                                 if (kitNameInput.isEmpty()) {
-                                    Text("KIT NAME (OPTIONAL)...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                    Text("KIT NAME...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                 }
                                 BasicTextField(
                                     value = kitNameInput,
@@ -1525,8 +1567,26 @@ fun AsciiGeneratorScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.75f)
+                                    .border(1.dp, dim)
+                                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                            ) {
+                                if (kitTagsInput.isEmpty()) {
+                                    Text("#TAGS...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                }
+                                BasicTextField(
+                                    value = kitTagsInput,
+                                    onValueChange = { kitTagsInput = it.take(36) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                                    cursorBrush = SolidColor(accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Text(
-                                text = "[ SAVE KIT ]",
+                                text = "[ SAVE ]",
                                 color = bg,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
@@ -1534,8 +1594,9 @@ fun AsciiGeneratorScreen(
                                 modifier = Modifier
                                     .background(fg)
                                     .clickable {
-                                        viewModel.saveActiveKitToVault(kitNameInput)
+                                        viewModel.saveActiveKitToVault(kitNameInput, kitTagsInput)
                                         kitNameInput = ""
+                                        kitTagsInput = ""
                                     }
                                     .padding(horizontal = 10.dp, vertical = 7.dp)
                             )
@@ -1627,13 +1688,63 @@ fun AsciiGeneratorScreen(
                             )
                         }
 
+                        // Search & Favorites Filter Bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, dim)
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                if (state.vaultSearchQuery.isEmpty()) {
+                                    Text("SEARCH NAME / ENGINE / #TAG...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                }
+                                BasicTextField(
+                                    value = state.vaultSearchQuery,
+                                    onValueChange = { q -> viewModel.setVaultFilter(query = q) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                                    cursorBrush = SolidColor(accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (state.vaultSearchQuery.isNotEmpty()) {
+                                Text(
+                                    text = "[CLR]",
+                                    color = dim,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .border(1.dp, dim)
+                                        .clickable { viewModel.setVaultFilter(query = "") }
+                                        .padding(horizontal = 5.dp, vertical = 5.dp)
+                                )
+                            }
+                            Text(
+                                text = if (state.vaultFavoritesOnly) "[* FAVS]" else "[  FAVS]",
+                                color = if (state.vaultFavoritesOnly) bg else accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(if (state.vaultFavoritesOnly) accent else bg)
+                                    .border(1.dp, accent)
+                                    .clickable { viewModel.setVaultFilter(favoritesOnly = !state.vaultFavoritesOnly) }
+                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "SAVED KITS (${state.savedKits.size}):",
+                                text = "SAVED KITS (${filteredKits.size}/${state.savedKits.size}):",
                                 color = dim,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp
@@ -1682,10 +1793,10 @@ fun AsciiGeneratorScreen(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (state.savedKits.isEmpty()) {
+                            if (filteredKits.isEmpty()) {
                                 item {
                                     Text(
-                                        text = "(NO SAVED KITS YET — TAP [SAVE KIT] ABOVE)",
+                                        text = if (state.savedKits.isEmpty()) "(NO SAVED KITS YET — TAP [SAVE] ABOVE)" else "(NO MATCHING KITS)",
                                         color = dim,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.sp,
@@ -1693,11 +1804,11 @@ fun AsciiGeneratorScreen(
                                     )
                                 }
                             } else {
-                                items(state.savedKits, key = { it.id }) { kit ->
+                                items(filteredKits, key = { it.id }) { kit ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .border(1.dp, dim)
+                                            .border(1.dp, if (kit.isFavorite) accent else dim)
                                             .padding(6.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
@@ -1711,7 +1822,7 @@ fun AsciiGeneratorScreen(
                                                 }
                                         ) {
                                             Text(
-                                                text = "[${kit.engineTag}] ${kit.name.uppercase()}",
+                                                text = "${if (kit.isFavorite) "*" else " "}[${kit.engineTag}] ${kit.name.uppercase()}",
                                                 color = fg,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 12.sp,
@@ -1725,8 +1836,40 @@ fun AsciiGeneratorScreen(
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 10.sp
                                             )
+                                            if (kit.tags.isNotEmpty()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    kit.tags.forEach { tag ->
+                                                        Text(
+                                                            text = "#$tag",
+                                                            color = dim,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 9.sp,
+                                                            modifier = Modifier.clickable {
+                                                                viewModel.setVaultFilter(query = tag)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = if (kit.isFavorite) "[*]" else "[.]",
+                                                color = if (kit.isFavorite) bg else accent,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .background(if (kit.isFavorite) accent else bg)
+                                                    .border(1.dp, accent)
+                                                    .clickable { viewModel.toggleVaultFavorite(kit.id) }
+                                                    .padding(horizontal = 5.dp, vertical = 4.dp)
+                                            )
                                             if (kit.shareCode.isNotEmpty()) {
                                                 Text(
                                                     text = "[CODE]",
@@ -1831,6 +1974,56 @@ fun AsciiGeneratorScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp
                         )
+
+                        var selectedTemplate by remember { mutableStateOf(MixtapeTemplate.TRAP_DRILL) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "[${selectedTemplate.label}]",
+                                color = accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, accent)
+                                    .clickable {
+                                        val list = MixtapeTemplate.entries
+                                        selectedTemplate = list[(list.indexOf(selectedTemplate) + 1) % list.size]
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                            )
+                            Text(
+                                text = "[+4B MIXTAPE]",
+                                color = bg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(accent)
+                                    .clickable(enabled = !state.isGenerating && !state.isExporting) {
+                                        viewModel.autoBuildMixtapeBatch(selectedTemplate)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                            )
+                            Text(
+                                text = "[+*FAVS]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .border(1.dp, fg)
+                                    .clickable(enabled = !state.isGenerating && !state.isExporting) {
+                                        viewModel.packFavoriteVaultKitsToBatch()
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                            )
+                        }
 
                         allBanks.chunked(5).forEach { rowBanks ->
                             Row(
@@ -1961,6 +2154,377 @@ fun AsciiGeneratorScreen(
                                             onNeedUsbPermission = { device ->
                                                 onRequestBatchUsbPermission(device)
                                             }
+                                        )
+                                    }
+                                    .padding(vertical = 8.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // === PAD BLENDER MODAL (TRANSIENT + BODY CROSSOVER IN [PADS]) ===
+            if (showBlendModal) {
+                val pads = state.currentCollectorBank
+                val firstFilled = pads.indexOfFirst { !it.isEmptyCollectorSlot() }.coerceAtLeast(0)
+                val secondFilled = pads.indexOfFirst { it.index != firstFilled && !it.isEmptyCollectorSlot() }
+                    .let { if (it >= 0) it else firstFilled }
+                val firstEmpty = pads.indexOfFirst { it.isEmptyCollectorSlot() }.let { if (it >= 0) it else state.selectedPadIndex.coerceIn(0, 15) }
+                var slotA by remember { mutableIntStateOf(firstFilled) }
+                var slotB by remember { mutableIntStateOf(secondFilled) }
+                var targetSlot by remember { mutableIntStateOf(firstEmpty) }
+                var crossoverHz by remember { mutableFloatStateOf(240f) }
+                var gainA by remember { mutableFloatStateOf(1.0f) }
+                var gainB by remember { mutableFloatStateOf(1.0f) }
+                var invertB by remember { mutableStateOf(false) }
+                var blendColor by remember { mutableStateOf(MasterColorMode.CLEAN) }
+                var blendName by remember { mutableStateOf("") }
+
+                val padA = pads.getOrNull(slotA)?.kitPad
+                val padB = pads.getOrNull(slotB)?.kitPad
+                val canBlend = padA != null && padB != null && padA.pcm.isNotEmpty() && padB.pcm.isNotEmpty()
+                val blendConfig = PadBlendConfig(
+                    transientGain = gainA,
+                    bodyGain = gainB,
+                    crossoverHz = crossoverHz,
+                    phaseInvertBody = invertB,
+                    colorMode = blendColor
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bg.copy(alpha = 0.97f))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .border(BorderStroke(2.dp, headerBorderBrush))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "+-- [PADS] TRANSIENT + BODY BLENDER --+",
+                                color = accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "[X]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.clickable { showBlendModal = false }
+                            )
+                        }
+
+                        OptionRow(
+                            label = "A (TRANSIENT/TOP)",
+                            value = "[P%02d: %s]".format(Locale.ROOT, slotA + 1, padA?.name?.uppercase() ?: "EMPTY"),
+                            fg = fg,
+                            valueColor = accent,
+                            dim = dim
+                        ) {
+                            slotA = (slotA + 1) % 16
+                        }
+                        OptionRow(
+                            label = "B (BODY/SUB)",
+                            value = "[P%02d: %s]".format(Locale.ROOT, slotB + 1, padB?.name?.uppercase() ?: "EMPTY"),
+                            fg = fg,
+                            valueColor = accent,
+                            dim = dim
+                        ) {
+                            slotB = (slotB + 1) % 16
+                        }
+                        OptionRow(
+                            label = "TARGET OUTPUT PAD",
+                            value = "[P%02d]".format(Locale.ROOT, targetSlot + 1),
+                            fg = fg,
+                            valueColor = fg,
+                            dim = dim
+                        ) {
+                            targetSlot = (targetSlot + 1) % 16
+                        }
+                        OptionRow(
+                            label = "LR4 CROSSOVER",
+                            value = if (crossoverHz <= 30f) "[FULL LAYER]" else "[${crossoverHz.roundToInt()} HZ]",
+                            fg = fg,
+                            valueColor = accent,
+                            dim = dim
+                        ) {
+                            val opts = listOf(0f, 120f, 240f, 450f, 900f)
+                            crossoverHz = opts[(opts.indexOf(crossoverHz) + 1) % opts.size]
+                        }
+                        OptionRow(
+                            label = "GAIN A / B",
+                            value = "[A:${String.format(Locale.ROOT, "%.1f", gainA)} / B:${String.format(Locale.ROOT, "%.1f", gainB)}]",
+                            fg = fg,
+                            valueColor = fg,
+                            dim = dim
+                        ) {
+                            val combos = listOf(1.0f to 1.0f, 1.3f to 0.9f, 0.8f to 1.3f, 0.6f to 1.0f, 1.0f to 0.6f)
+                            val curIdx = combos.indexOfFirst { it.first == gainA && it.second == gainB }
+                            val next = combos[(curIdx + 1) % combos.size]
+                            gainA = next.first
+                            gainB = next.second
+                        }
+                        OptionRow(
+                            label = "PHASE INVERT B",
+                            value = if (invertB) "[180 DEG]" else "[0 DEG]",
+                            fg = fg,
+                            valueColor = if (invertB) accent else fg,
+                            dim = dim
+                        ) {
+                            invertB = !invertB
+                        }
+                        OptionRow(
+                            label = "BLEND COLOR",
+                            value = "[${blendColor.label}]",
+                            fg = fg,
+                            valueColor = accent,
+                            dim = dim
+                        ) {
+                            val list = MasterColorMode.entries
+                            blendColor = list[(list.indexOf(blendColor) + 1) % list.size]
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, dim)
+                                .padding(horizontal = 8.dp, vertical = 7.dp)
+                        ) {
+                            if (blendName.isEmpty()) {
+                                Text("CUSTOM PAD NAME (OPTIONAL)...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            }
+                            BasicTextField(
+                                value = blendName,
+                                onValueChange = { blendName = it.take(18) },
+                                singleLine = true,
+                                textStyle = TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                                cursorBrush = SolidColor(accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "[ AUDITION ]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, fg)
+                                    .clickable(enabled = canBlend) {
+                                        if (padA != null && padB != null) {
+                                            viewModel.previewBlendedPad(padA, padB, blendConfig)
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Text(
+                                text = "[ COMMIT -> P%02d ]".format(Locale.ROOT, targetSlot + 1),
+                                color = bg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(if (canBlend) accent else dim)
+                                    .clickable(enabled = canBlend) {
+                                        if (padA != null && padB != null) {
+                                            viewModel.commitBlendedPad(padA, padB, targetSlot, blendConfig, blendName)
+                                            showBlendModal = false
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // === SAMPLE IMPORT + RESAMPLE & AUTO-CHOP MODAL ===
+            val importedAudio = state.importedSampleAudio
+            if (state.showSampleChopModal && importedAudio != null) {
+                var chopMode by remember { mutableStateOf(ChopMode.TRANSIENT_AUTO) }
+                var sensitivity by remember { mutableFloatStateOf(0.50f) }
+                var pitchSemis by remember { mutableFloatStateOf(0f) }
+                var chopColor by remember { mutableStateOf(state.masterColorMode) }
+                var chokeGroup by remember { mutableIntStateOf(1) }
+                var applyEstBpm by remember { mutableStateOf(state.importedEstimatedBpm != null) }
+
+                val waveAscii = remember(importedAudio) {
+                    val chars = " .:-=+*#%"
+                    val pts = importedAudio.peaks
+                    val step = maxOf(1, pts.size / 34)
+                    buildString {
+                        var i = 0
+                        while (i < pts.size && length < 34) {
+                            val idx = (pts[i] * (chars.length - 1)).roundToInt().coerceIn(0, chars.lastIndex)
+                            append(chars[idx])
+                            i += step
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bg.copy(alpha = 0.97f))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .border(BorderStroke(2.dp, headerBorderBrush))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "+-- SAMPLE IMPORT & CHOPPER --+",
+                                color = accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "[X]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.clickable { viewModel.dismissSampleChopModal() }
+                            )
+                        }
+
+                        Text(
+                            text = "${state.importedSampleName.uppercase()} | ${importedAudio.durationMs}ms | ${importedAudio.channels}CH 48K" +
+                                (state.importedEstimatedBpm?.let { " | ~${it.roundToInt()} BPM" } ?: ""),
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "[$waveAscii]",
+                            color = accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+
+                        OptionRow(
+                            label = "SLICE MODE",
+                            value = "[${chopMode.label}]",
+                            fg = fg,
+                            valueColor = accent,
+                            dim = dim
+                        ) {
+                            val list = ChopMode.entries
+                            chopMode = list[(list.indexOf(chopMode) + 1) % list.size]
+                        }
+                        if (chopMode == ChopMode.TRANSIENT_AUTO) {
+                            OptionRow(
+                                label = "TRANSIENT SENS",
+                                value = "[${(sensitivity * 100).roundToInt()}%]",
+                                fg = fg,
+                                valueColor = fg,
+                                dim = dim
+                            ) {
+                                val opts = listOf(0.25f, 0.45f, 0.65f, 0.85f)
+                                sensitivity = opts[(opts.indexOf(sensitivity) + 1) % opts.size]
+                            }
+                        }
+                        OptionRow(
+                            label = "RESAMPLE PITCH",
+                            value = "[${if (pitchSemis >= 0f) "+" else ""}${pitchSemis.roundToInt()} ST]",
+                            fg = fg,
+                            valueColor = accent,
+                            dim = dim
+                        ) {
+                            val opts = listOf(-12f, -7f, -5f, -2f, 0f, 2f, 5f, 7f, 12f)
+                            pitchSemis = opts[(opts.indexOf(pitchSemis) + 1) % opts.size]
+                        }
+                        OptionRow(
+                            label = "COLOR FX",
+                            value = "[${chopColor.label}]",
+                            fg = fg,
+                            valueColor = fg,
+                            dim = dim
+                        ) {
+                            val list = MasterColorMode.entries
+                            chopColor = list[(list.indexOf(chopColor) + 1) % list.size]
+                        }
+                        OptionRow(
+                            label = "CHOKE MUTE GRP",
+                            value = if (chokeGroup > 0) "[MG $chokeGroup]" else "[OFF]",
+                            fg = fg,
+                            valueColor = fg,
+                            dim = dim
+                        ) {
+                            chokeGroup = if (chokeGroup >= 2) 0 else chokeGroup + 1
+                        }
+                        val estBpm = state.importedEstimatedBpm
+                        if (estBpm != null) {
+                            OptionRow(
+                                label = "APPLY EST TEMPO",
+                                value = if (applyEstBpm) "[YES (~${estBpm.roundToInt()})]" else "[NO]",
+                                fg = fg,
+                                valueColor = accent,
+                                dim = dim
+                            ) {
+                                applyEstBpm = !applyEstBpm
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "[ CANCEL ]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .border(1.dp, dim)
+                                    .clickable { viewModel.dismissSampleChopModal() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                            Text(
+                                text = "[ CHOP -> COLLECTOR ]",
+                                color = bg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(accent)
+                                    .clickable {
+                                        viewModel.commitChoppedSampleToCollector(
+                                            mode = chopMode,
+                                            sensitivity = sensitivity,
+                                            pitchSemitones = pitchSemis,
+                                            colorMode = chopColor,
+                                            chokeGroup = chokeGroup,
+                                            applyEstimatedBpm = applyEstBpm
                                         )
                                     }
                                     .padding(vertical = 8.dp),
@@ -2877,10 +3441,13 @@ private fun AsciiPadMatrix(
 private fun AsciiOptionsTab(
     state: GeneratorUiState,
     fg: Color,
+    bg: Color,
     accent: Color,
     dim: Color,
     prismColors: List<Color>,
-    viewModel: RandomPadGeneratorViewModel
+    viewModel: RandomPadGeneratorViewModel,
+    onLaunchSmpBankPull: () -> Unit = {},
+    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> }
 ) {
     Column(
         modifier = Modifier
@@ -2945,6 +3512,192 @@ private fun AsciiOptionsTab(
             val targets = UsbMidiLiveTarget.entries
             val next = targets[(targets.indexOf(state.midiLiveTarget) + 1) % targets.size]
             viewModel.updateOptions(midiLiveTarget = next)
+        }
+
+        OptionRow(
+            label = "MIDI CLOCK SYNC (24PPQ)",
+            value = if (state.midiClockSyncEnabled) "[ON (${state.activeBpm} BPM)]" else "[OFF]",
+            fg = fg,
+            valueColor = if (state.midiClockSyncEnabled) accent else dim,
+            dim = dim
+        ) {
+            viewModel.toggleMidiClockSync()
+        }
+
+        // Hardware SP-404MKII Live Companion: Bus FX CCs, Bank Volume, Ch16 Chromatic & Bank Scan
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, accent)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "+-- 404MKII HARDWARE LIVE MIDI & INSPECTOR --+",
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (state.hardwareBus1FxOn) "[BUS1:ON]" else "[BUS1:BYP]",
+                    color = if (state.hardwareBus1FxOn) bg else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (state.hardwareBus1FxOn) accent else bg)
+                        .border(1.dp, accent)
+                        .clickable { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
+                        .padding(vertical = 6.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Text(
+                    text = if (state.hardwareBus2FxOn) "[BUS2:ON]" else "[BUS2:BYP]",
+                    color = if (state.hardwareBus2FxOn) bg else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (state.hardwareBus2FxOn) accent else bg)
+                        .border(1.dp, accent)
+                        .clickable { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
+                        .padding(vertical = 6.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Text(
+                    text = "[VOL:${state.hardwareBankVolume}]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .border(1.dp, fg)
+                        .clickable {
+                            val bankIdx = state.midiLiveTarget.bankIndex ?: 0
+                            val levels = listOf(40, 75, 100, 127)
+                            val cur = levels.indexOfFirst { it >= state.hardwareBankVolume }
+                            val next = levels[(cur + 1) % levels.size]
+                            viewModel.setHardwareBankVolume(bankIdx, next)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+                Text(
+                    text = "[CH16:${Sub808Synth.noteName(state.rootNote)}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable { viewModel.triggerChromaticNote(state.rootNote) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+            var fxCtrlIdx by remember { mutableIntStateOf(1) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "[B1 CTRL$fxCtrlIdx]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable { fxCtrlIdx = if (fxCtrlIdx >= 6) 1 else fxCtrlIdx + 1 }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+                listOf(0, 32, 64, 96, 127).forEach { v ->
+                    Text(
+                        text = "[$v]",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, dim)
+                            .clickable { viewModel.sendHardwareBusFxParam(Sp404FxBus.BUS_1, fxCtrlIdx, v) }
+                            .padding(vertical = 5.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+            var inspectBank by remember { mutableStateOf(state.hardwareInspectBank) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "[BANK $inspectBank]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, fg)
+                        .clickable {
+                            val next = if (inspectBank >= 'J') 'A' else (inspectBank + 1)
+                            inspectBank = next
+                            viewModel.selectHardwareInspectBank(next)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+                Text(
+                    text = "[SCAN 404 USB]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(accent)
+                        .clickable(enabled = !state.isExporting) {
+                            viewModel.scanHardwareBank(inspectBank) { device ->
+                                onRequestHardwareScanUsbPermission(device, inspectBank)
+                            }
+                        }
+                        .padding(vertical = 6.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Text(
+                    text = "[PULL .SMP DIR]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, accent)
+                        .clickable(enabled = !state.isGenerating) {
+                            onLaunchSmpBankPull()
+                        }
+                        .padding(vertical = 6.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+            if (state.hardwareInspectResults.isNotEmpty()) {
+                val summary = state.hardwareInspectResults
+                    .chunked(4)
+                    .joinToString("\n") { row ->
+                        row.joinToString(" | ") { meta ->
+                            val idx1 = (meta.padId and 0x0F) + 1
+                            val label = if (meta.isEmpty) "---" else meta.name.take(7)
+                            "%02d:%s".format(Locale.ROOT, idx1, label)
+                        }
+                    }
+                Text(
+                    text = summary,
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp
+                )
+            }
         }
 
         OptionRow(
@@ -3072,6 +3825,16 @@ private fun AsciiOptionsTab(
             dim = dim
         ) {
             viewModel.togglePreviewAudioRouting()
+        }
+
+        OptionRow(
+            label = "NATIVE C++ SVF MACRO",
+            value = "[${state.liveMacroFilter.label}]",
+            fg = fg,
+            valueColor = accent,
+            dim = dim
+        ) {
+            viewModel.cycleLiveMacroFilter()
         }
 
         OptionRow(

@@ -15,6 +15,12 @@ import com.dedanche.sp404companion.core.audio.articulation
 import com.dedanche.sp404companion.core.audio.articulations
 import com.dedanche.sp404companion.core.audio.voice
 import com.dedanche.sp404companion.core.audio.AudioDecoder
+import com.dedanche.sp404companion.core.audio.ChopMode
+import com.dedanche.sp404companion.core.audio.DecodedAudio
+import com.dedanche.sp404companion.core.audio.LiveMacroFilterPreset
+import com.dedanche.sp404companion.core.audio.PadBlendConfig
+import com.dedanche.sp404companion.core.audio.PadBlender
+import com.dedanche.sp404companion.core.audio.SampleSlicer
 import com.dedanche.sp404companion.core.audio.BentCircuitMode
 import com.dedanche.sp404companion.core.audio.BiquadFilter
 import com.dedanche.sp404companion.core.audio.BrassHornGenre
@@ -57,6 +63,7 @@ import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitGenerator
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShaper
+import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MasterColorProcessor
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
@@ -89,8 +96,10 @@ import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
 import com.dedanche.sp404companion.core.usb.Sp404UsbMidiTrigger
+import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
@@ -518,6 +527,15 @@ private data class KitHistoryEntry<G>(
     val pads: List<PadSlotUi>
 )
 
+enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
+    TRAP_DRILL("TRAP / DRILL (VA+808+CRD+BRS)", 140),
+    BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+CRD+SFX)", 92),
+    AFRO_AMAPIANO("AFRO / AMAPIANO (AFR+808+MDL+CRD)", 114),
+    CLUB_RAVE("CLUB / RAVE (STB+VA+FM+PLK)", 128),
+    DUB_SOUNDSYSTEM("DUB SOUND SYSTEM (VA+808+CRD+SFX)", 136),
+    CINEMA_WORLD("WORLD / CINEMA (ASI+PRC+LAT+BRS)", 118)
+}
+
 data class GeneratorUiState(
     val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 6=CRD, 7=LAT, 9=SFX, 10=BNT, 11=HYB, 12=PRC, 13=BRS, 15=PLK, 16=STB, 17=AFR, 18=ASI, 19=OPT, 20=PADS
     // Tab 0: Virtual Analog Drum Synth State
@@ -677,8 +695,23 @@ data class GeneratorUiState(
     val asciiTheme: AsciiTheme = AsciiTheme.PRISM,
     val hapticsEnabled: Boolean = true,
     val previewAudioRouting: PreviewAudioRouting = PreviewAudioRouting.PHONE_LOCAL,
+    val liveMacroFilter: LiveMacroFilterPreset = LiveMacroFilterPreset.OFF,
     // Custom User Kit Vault & Share Code State
     val savedKits: List<SavedUserKit> = emptyList(),
+    val vaultSearchQuery: String = "",
+    val vaultFavoritesOnly: Boolean = false,
+    // Hardware SP-404MKII Companion Live MIDI & Inspector State
+    val midiClockSyncEnabled: Boolean = false,
+    val hardwareBus1FxOn: Boolean = true,
+    val hardwareBus2FxOn: Boolean = true,
+    val hardwareBankVolume: Int = 100,
+    val hardwareInspectBank: Char = 'A',
+    val hardwareInspectResults: List<Sp404UsbProtocol.ParsedPadBlockMetadata> = emptyList(),
+    // Sample Import & Auto-Chop State
+    val showSampleChopModal: Boolean = false,
+    val importedSampleName: String = "",
+    val importedSampleAudio: DecodedAudio? = null,
+    val importedEstimatedBpm: Float? = null,
     // Multi-Bank Batch Queue State (Bank 'A'..'J' -> BatchBankEntry)
     val batchQueue: Map<Char, BatchBankEntry> = emptyMap(),
     // Tab 20: Custom [PADS] Collector Banks (multi-bank 16 empty pads)
@@ -1439,17 +1472,25 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         grooveJob?.cancel()
         grooveJob = null
         previewPlayer.stopGroove()
+        midiTrigger.stopMidiClock()
         _state.update { it.copy(isGroovePlaying = false, currentGrooveStep = -1) }
     }
 
     fun nudgeGrooveBpm() {
         val cur = _state.value.activeBpm
         val next = if (cur >= 175) 75 else cur + 5
+        if (_state.value.isGroovePlaying && _state.value.midiClockSyncEnabled) {
+            midiTrigger.updateMidiClockBpm(next)
+        }
         _state.update { it.copy(grooveBpmOverride = next, statusMessage = "GROOVE TEMPO: $next BPM") }
     }
 
     private fun startGroove() {
         grooveJob?.cancel()
+        val stInit = _state.value
+        if (stInit.midiClockSyncEnabled) {
+            midiTrigger.startMidiClock(stInit.activeBpm)
+        }
         _state.update { it.copy(isGroovePlaying = true, currentGrooveStep = -1) }
         grooveJob = viewModelScope.launch {
             launch {
@@ -1498,6 +1539,132 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             midiTrigger.ensureConnected()
         } else if (!connected) {
             midiTrigger.close()
+        }
+    }
+
+    fun cycleLiveMacroFilter() {
+        val list = LiveMacroFilterPreset.entries
+        val cur = _state.value.liveMacroFilter
+        val next = list[(list.indexOf(cur) + 1) % list.size]
+        previewPlayer.setMacroFilter(next.mode, next.cutoffHz, next.resonanceQ)
+        _state.update { it.copy(liveMacroFilter = next, statusMessage = "NATIVE FILTER: ${next.label}") }
+    }
+
+    fun toggleMidiClockSync() {
+        val next = !_state.value.midiClockSyncEnabled
+        if (next) {
+            midiTrigger.ensureConnected()
+            if (_state.value.isGroovePlaying) {
+                midiTrigger.startMidiClock(_state.value.activeBpm)
+            }
+        } else {
+            midiTrigger.stopMidiClock()
+        }
+        _state.update {
+            it.copy(
+                midiClockSyncEnabled = next,
+                statusMessage = if (next) "USB MIDI CLOCK SYNC: ON (${it.activeBpm} BPM)" else "USB MIDI CLOCK SYNC: OFF"
+            )
+        }
+    }
+
+    fun toggleHardwareBusFx(bus: Sp404FxBus) {
+        val next = when (bus) {
+            Sp404FxBus.BUS_1 -> !_state.value.hardwareBus1FxOn
+            Sp404FxBus.BUS_2 -> !_state.value.hardwareBus2FxOn
+            else -> true
+        }
+        midiTrigger.setBusFxEnabled(bus, next)
+        _state.update { st ->
+            when (bus) {
+                Sp404FxBus.BUS_1 -> st.copy(hardwareBus1FxOn = next, statusMessage = "404 ${bus.shortLabel} FX: ${if (next) "ON" else "BYPASS"}")
+                Sp404FxBus.BUS_2 -> st.copy(hardwareBus2FxOn = next, statusMessage = "404 ${bus.shortLabel} FX: ${if (next) "ON" else "BYPASS"}")
+                else -> st.copy(statusMessage = "404 ${bus.shortLabel} FX TOGGLED")
+            }
+        }
+    }
+
+    fun sendHardwareBusFxParam(bus: Sp404FxBus, paramIdx: Int, value: Int) {
+        midiTrigger.setBusFxParam(bus, paramIdx, value)
+        _state.update { it.copy(statusMessage = "404 ${bus.shortLabel} CTRL $paramIdx = ${value.coerceIn(0, 127)}") }
+    }
+
+    fun setHardwareBankVolume(bankIdx: Int, level: Int) {
+        val clamped = level.coerceIn(0, 127)
+        midiTrigger.setBankVolume(bankIdx, clamped)
+        _state.update { it.copy(hardwareBankVolume = clamped, statusMessage = "404 BANK ${'A' + bankIdx} VOL = $clamped") }
+    }
+
+    fun triggerChromaticNote(note: Int, velocity: Int = 120) {
+        midiTrigger.triggerChromatic(note, velocity)
+    }
+
+    fun selectHardwareInspectBank(bankChar: Char) {
+        if (bankChar in 'A'..'J') {
+            _state.update { it.copy(hardwareInspectBank = bankChar) }
+        }
+    }
+
+    fun scanHardwareBank(bankChar: Char, onNeedUsbPermission: (UsbDevice) -> Unit) {
+        val device = exporter.findSp404Device()
+        if (device == null) {
+            _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
+            return
+        }
+        if (!exporter.hasPermission(device)) {
+            onNeedUsbPermission(device)
+            return
+        }
+        if (_state.value.isExporting) return
+        val proj = _state.value.targetProject
+        viewModelScope.launch {
+            _state.update { it.copy(isExporting = true, hardwareInspectBank = bankChar, statusMessage = "SCANNING 404 PRJ $proj BANK $bankChar...") }
+            val res = exporter.inspectHardwareBank(device, proj, bankChar)
+            _state.update { st ->
+                res.fold(
+                    onSuccess = { list ->
+                        val populated = list.count { !it.isEmpty }
+                        st.copy(
+                            isExporting = false,
+                            hardwareInspectBank = bankChar,
+                            hardwareInspectResults = list,
+                            statusMessage = "404 BANK $bankChar: $populated/16 PADS POPULATED"
+                        )
+                    },
+                    onFailure = { err ->
+                        st.copy(isExporting = false, statusMessage = "ERR SCAN: ${err.message ?: "USB FAIL"}")
+                    }
+                )
+            }
+        }
+    }
+
+    fun pullSp404SmpBankFromTreeUri(treeUri: Uri?, bankChar: Char = _state.value.hardwareInspectBank) {
+        if (treeUri == null) {
+            _state.update { it.copy(statusMessage = "SP-404 SD PULL CANCELLED") }
+            return
+        }
+        if (_state.value.isGenerating) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(isGenerating = true, generationStage = "PULLING 404 .SMP BANK $bankChar...", statusMessage = "READING BANK $bankChar .SMP FILES...") }
+            val res = runCatchingCancellable {
+                exporter.pullProjectSmpBankFromTreeUri(treeUri, bankChar)
+            }
+            val pads = res.getOrNull()
+            val nonEmpty = pads?.count { it.pcm.isNotEmpty() } ?: 0
+            if (pads == null || nonEmpty == 0) {
+                _state.update {
+                    it.copy(
+                        isGenerating = false,
+                        generationStage = "",
+                        statusMessage = res.exceptionOrNull()?.message?.let { m -> "ERR: $m" }
+                            ?: "NO BANK${(bankChar - 'A') + 1}-XX.SMP FOUND IN FOLDER"
+                    )
+                }
+                return@launch
+            }
+            val slots = pads.mapIndexed { idx, p -> PadSlotUi(idx, p, isLocked = false) }
+            placeSlotsIntoCollectorBank(slots, "PULLED $nonEmpty/16 FROM 404 BANK $bankChar -> [PADS]")
         }
     }
 
@@ -1984,6 +2151,160 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         persistAsync()
+    }
+
+    private fun placeSlotsIntoCollectorBank(slots: List<PadSlotUi>, statusMessage: String) {
+        _state.update { current ->
+            val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
+            val targetIdx = if (banks[current.activeCollectorBankIndex].all { it.isEmptyCollectorSlot() }) {
+                current.activeCollectorBankIndex
+            } else {
+                val emptyIdx = banks.indexOfFirst { b -> b.all { it.isEmptyCollectorSlot() } }
+                if (emptyIdx >= 0) emptyIdx else {
+                    banks.add(emptyCollectorBank())
+                    banks.lastIndex
+                }
+            }
+            banks[targetIdx] = slots.take(16).mapIndexed { i, slot ->
+                slot.copy(index = i, kitPad = slot.kitPad.copy(padIndex = i))
+            }.let { list ->
+                if (list.size == 16) list else list + (list.size until 16).map { idx ->
+                    PadSlotUi(idx, KitPad(idx, "EMPTY", ShortArray(0)))
+                }
+            }
+            lastKitTab = 20
+            current.copy(
+                activeTab = 20,
+                collectorBanks = banks,
+                activeCollectorBankIndex = targetIdx,
+                selectedPadIndex = 0,
+                isGenerating = false,
+                generationStage = "",
+                statusMessage = statusMessage
+            )
+        }
+        persistAsync()
+    }
+
+    fun previewBlendedPad(transientPad: KitPad, bodyPad: KitPad, config: PadBlendConfig) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val blended = PadBlender.blendPads(transientPad, bodyPad, config, padIndex = 0)
+            if (blended.pcm.isNotEmpty()) {
+                previewPlayer.playPad(blended, token = 999, allowLive = false)
+            }
+        }
+    }
+
+    fun commitBlendedPad(
+        transientPad: KitPad,
+        bodyPad: KitPad,
+        targetSlotIndex: Int,
+        config: PadBlendConfig,
+        customName: String = ""
+    ) {
+        val slotIdx = targetSlotIndex.coerceIn(0, 15)
+        viewModelScope.launch(Dispatchers.Default) {
+            val blended = PadBlender.blendPads(
+                transientSource = transientPad,
+                bodySource = bodyPad,
+                config = config,
+                padIndex = slotIdx,
+                name = customName.trim().ifEmpty { null }
+            )
+            _state.update { current ->
+                val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
+                val bankIdx = current.activeCollectorBankIndex.coerceIn(0, banks.lastIndex)
+                val updatedBank = banks[bankIdx].mapIndexed { idx, s ->
+                    if (idx == slotIdx) PadSlotUi(idx, blended.copy(padIndex = idx), isLocked = false) else s
+                }
+                banks[bankIdx] = updatedBank
+                current.copy(
+                    collectorBanks = banks,
+                    selectedPadIndex = slotIdx,
+                    statusMessage = "BLENDED [${blended.name.uppercase()}] -> B${bankIdx + 1} PAD ${slotIdx + 1}"
+                )
+            }
+            previewPlayer.playPad(blended, token = slotIdx, allowLive = false)
+            persistAsync()
+        }
+    }
+
+    fun importAudioSampleUri(uri: Uri?, displayName: String = "SAMPLE") {
+        if (uri == null) {
+            _state.update { it.copy(statusMessage = "SAMPLE IMPORT CANCELLED") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(isGenerating = true, generationStage = "DECODING AUDIO...", statusMessage = "DECODING $displayName...") }
+            val result = AudioDecoder.decode(getApplication(), uri)
+            val decoded = result.getOrNull()
+            if (decoded == null) {
+                _state.update {
+                    it.copy(
+                        isGenerating = false,
+                        generationStage = "",
+                        statusMessage = "ERR IMPORT: ${result.exceptionOrNull()?.message ?: "DECODE FAILED"}"
+                    )
+                }
+                return@launch
+            }
+            val bpmEst = AudioDecoder.estimateBpm(decoded.pcmData, decoded.channels, decoded.sampleRate)
+            _state.update {
+                it.copy(
+                    isGenerating = false,
+                    generationStage = "",
+                    showSampleChopModal = true,
+                    importedSampleName = displayName,
+                    importedSampleAudio = decoded,
+                    importedEstimatedBpm = bpmEst,
+                    statusMessage = "LOADED ${displayName.uppercase()} (${decoded.durationMs}ms${bpmEst?.let { b -> " ~${b.roundToInt()}BPM" } ?: ""})"
+                )
+            }
+        }
+    }
+
+    fun commitChoppedSampleToCollector(
+        mode: ChopMode,
+        sensitivity: Float,
+        pitchSemitones: Float,
+        colorMode: MasterColorMode,
+        chokeGroup: Int,
+        applyEstimatedBpm: Boolean
+    ) {
+        val decoded = _state.value.importedSampleAudio ?: return
+        val name = _state.value.importedSampleName.ifBlank { "SMP" }
+        val estBpm = _state.value.importedEstimatedBpm
+        viewModelScope.launch(Dispatchers.Default) {
+            val pads = SampleSlicer.sliceIntoPads(
+                decoded = decoded,
+                baseName = name,
+                mode = mode,
+                sensitivity = sensitivity,
+                pitchSemitones = pitchSemitones,
+                colorMode = colorMode,
+                chokeGroup = chokeGroup
+            )
+            if (pads.isEmpty()) {
+                _state.update { it.copy(statusMessage = "ERR: NO AUDIO SLICES PRODUCED") }
+                return@launch
+            }
+            val slots = (0 until 16).map { idx ->
+                val p = pads.getOrNull(idx) ?: KitPad(idx, "EMPTY", ShortArray(0))
+                PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
+            }
+            placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [PADS]")
+            _state.update {
+                it.copy(
+                    showSampleChopModal = false,
+                    importedSampleAudio = null,
+                    grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) estBpm.roundToInt().coerceIn(60, 200) else it.grooveBpmOverride
+                )
+            }
+        }
+    }
+
+    fun dismissSampleChopModal() {
+        _state.update { it.copy(showSampleChopModal = false, importedSampleAudio = null) }
     }
 
     fun rollActiveKit() {
@@ -4253,7 +4574,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun saveActiveKitToVault(customName: String = "") {
+    fun saveActiveKitToVault(customName: String = "", rawTags: String = "") {
         val current = _state.value
         if (current.activeTab !in 0..18 || current.activePads.size != 16) return
         val (tag, genreShort, genreEnumName) = when (current.activeTab) {
@@ -4294,6 +4615,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             18 -> current.asianPercSeedHex
             else -> current.drumSeedHex
         }
+        val extraTags = rawTags.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
         viewModelScope.launch(Dispatchers.IO) {
             val shareCode = buildActiveKitShareCode()
             val saved = vaultStorage.saveKit(
@@ -4306,7 +4628,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 scale = current.selectedScale,
                 suggestedBpm = current.activeBpm,
                 shareCode = shareCode,
-                pads = current.activePads
+                pads = current.activePads,
+                tags = extraTags
             )
             val updatedList = vaultStorage.listKits()
             _state.update {
@@ -4315,6 +4638,35 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     statusMessage = if (saved != null) "SAVED TO VAULT: ${saved.name.uppercase()}" else "ERR: VAULT SAVE FAILED"
                 )
             }
+        }
+    }
+
+    fun setVaultFilter(
+        query: String = _state.value.vaultSearchQuery,
+        favoritesOnly: Boolean = _state.value.vaultFavoritesOnly
+    ) {
+        _state.update { it.copy(vaultSearchQuery = query, vaultFavoritesOnly = favoritesOnly) }
+    }
+
+    fun toggleVaultFavorite(kitId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = vaultStorage.toggleFavorite(kitId)
+            val updatedList = vaultStorage.listKits()
+            _state.update {
+                it.copy(
+                    savedKits = updatedList,
+                    statusMessage = if (updated?.isFavorite == true) "STARRED: ${updated.name.uppercase()}" else "UPDATED VAULT FAVORITE"
+                )
+            }
+        }
+    }
+
+    fun updateVaultKitTags(kitId: String, rawTags: String) {
+        val extra = rawTags.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+        viewModelScope.launch(Dispatchers.IO) {
+            vaultStorage.updateKitTags(kitId, extra)
+            val updatedList = vaultStorage.listKits()
+            _state.update { it.copy(savedKits = updatedList, statusMessage = "UPDATED VAULT TAGS") }
         }
     }
 
@@ -4682,6 +5034,35 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private fun resolveExportTab(current: GeneratorUiState): Int =
         if (current.activeTab == 20) 20 else (current.activeTab.takeIf { it in 0..18 } ?: lastKitTab)
 
+    private fun buildShapingConfig(st: GeneratorUiState, tab: Int): KitShapingConfig? {
+        if (tab == 20) return null
+        val seedHex = when (tab) {
+            1 -> st.sub808SeedHex
+            2 -> st.fmSeedHex
+            3 -> st.modalSeedHex
+            4 -> st.chipSeedHex
+            5 -> st.additiveSeedHex
+            6 -> st.chordSeedHex
+            7 -> st.percSeedHex
+            9 -> st.sfxSeedHex
+            10 -> st.bentSeedHex
+            11 -> st.hybridSeedHex
+            12 -> st.membraneSeedHex
+            13 -> st.brassSeedHex
+            15 -> st.pluckSeedHex
+            16 -> st.clubStabSeedHex
+            17 -> st.africanPercSeedHex
+            18 -> st.asianPercSeedHex
+            else -> st.drumSeedHex
+        }
+        return KitShapingConfig(
+            dynamics = st.dynamicsMode,
+            tailLimit = st.tailLimitMode,
+            seed = seedHex.toIntOrNull(16) ?: 404,
+            masterColor = st.masterColorMode
+        )
+    }
+
     fun queueActiveKitToBank(bankChar: Char) {
         val current = _state.value
         val tab = current.activeTab
@@ -4722,7 +5103,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             suggestedBpm = current.activeBpm,
             is808Kit = (tab == 1),
             pads = current.activePads.map { it.kitPad.copy(pcm = it.kitPad.pcm.copyOf()) },
-            sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null
+            sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
+            shapingConfig = buildShapingConfig(current, tab),
+            groovePattern = resolveActiveGroovePattern(current)
         )
         _state.update {
             val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
@@ -4730,6 +5113,142 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 batchQueue = nextQueue,
                 statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
             )
+        }
+    }
+
+    fun autoBuildMixtapeBatch(template: MixtapeTemplate) {
+        val current = _state.value
+        if (current.isGenerating || current.isExporting) return
+        val bpm = current.grooveBpmOverride ?: template.defaultBpm
+        val rootNote = current.rootNote
+        val scale = current.selectedScale
+        val dyn = current.dynamicsMode
+        val tail = current.tailLimitMode
+        val color = current.masterColorMode
+
+        data class MixSlot(
+            val bank: Char,
+            val tag: String,
+            val genreLabel: String,
+            val is808: Boolean,
+            val render: (kotlin.random.Random, Int, MusicalScale) -> List<KitPad>
+        )
+
+        val slots: List<MixSlot> = when (template) {
+            MixtapeTemplate.TRAP_DRILL -> listOf(
+                MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r) },
+                MixSlot('B', "808", "Trap 808", true) { r, rn, sc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r) },
+                MixSlot('C', "CRD", "Dark Trap", false) { r, rn, sc -> ChordStabSynth.generateRandomChordKit(ChordStabGenre.TRAP_DARK_PAD, rn, sc, r) },
+                MixSlot('D', "BRS", "Drill Brass", false) { r, rn, sc -> BrassHornSynth.generateRandomBrassKit(BrassHornGenre.DRILL_DARK_BRASS, rn, sc, r) }
+            )
+            MixtapeTemplate.BOOMBAP_LOFI -> listOf(
+                MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r) },
+                MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r) },
+                MixSlot('C', "CRD", "LoFi Jazz", false) { r, rn, sc -> ChordStabSynth.generateRandomChordKit(ChordStabGenre.LOFI_JAZZ_SP, rn, sc, r) },
+                MixSlot('D', "SFX", "Space Echo", false) { r, rn, sc -> DubSirenSynth.generateRandomSfxKit(DubSirenGenre.SPACE_ECHO_SFX, rn, sc, r) }
+            )
+            MixtapeTemplate.AFRO_AMAPIANO -> listOf(
+                MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r) },
+                MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r) },
+                MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r) },
+                MixSlot('D', "CRD", "Neo-Soul Keys", false) { r, rn, sc -> ChordStabSynth.generateRandomChordKit(ChordStabGenre.NEO_SOUL_CHORD, rn, sc, r) }
+            )
+            MixtapeTemplate.CLUB_RAVE -> listOf(
+                MixSlot('A', "VA", "House 909", false) { r, rn, sc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r) },
+                MixSlot('B', "STB", "90s M1 Stab", false) { r, rn, sc -> ClubStabSynth.generateRandomClubStabKit(ClubStabGenre.HOUSE_90S_M1, rn, sc, r) },
+                MixSlot('C', "FM", "Club FM", false) { r, rn, sc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r) },
+                MixSlot('D', "PLK", "Prog Pluck", false) { r, rn, sc -> SuperPluckSynth.generateRandomPluckKit(SuperPluckGenre.PROG_HOUSE_PLK, rn, sc, r) }
+            )
+            MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
+                MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r) },
+                MixSlot('B', "808", "Dub Sub", true) { r, rn, sc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r) },
+                MixSlot('C', "CRD", "Dub Techno", false) { r, rn, sc -> ChordStabSynth.generateRandomChordKit(ChordStabGenre.DUB_TECHNO, rn, sc, r) },
+                MixSlot('D', "SFX", "Dub Siren", false) { r, rn, sc -> DubSirenSynth.generateRandomSfxKit(DubSirenGenre.ROOTS_DUB_SIREN, rn, sc, r) }
+            )
+            MixtapeTemplate.CINEMA_WORLD -> listOf(
+                MixSlot('A', "ASI", "Taiko", false) { r, rn, sc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r) },
+                MixSlot('B', "PRC", "Frame Mem", false) { r, rn, sc -> MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, rn, sc, r) },
+                MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r) },
+                MixSlot('D', "BRS", "Orch Brass", false) { r, rn, sc -> BrassHornSynth.generateRandomBrassKit(BrassHornGenre.ORCH_STAB, rn, sc, r) }
+            )
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            _state.update {
+                it.copy(
+                    isGenerating = true,
+                    generationProgress = 0f,
+                    generationStage = "BUILDING MIXTAPE ${template.name}...",
+                    statusMessage = "MIXING ${slots.size} BANKS AT $bpm BPM..."
+                )
+            }
+            val builtEntries = mutableMapOf<Char, BatchBankEntry>()
+            slots.forEachIndexed { idx, slot ->
+                ensureActive()
+                val seedInt = kotlin.random.Random.nextInt(0x1000, 0x10000)
+                val seedHex = "%04X".format(Locale.ROOT, seedInt)
+                val rng = kotlin.random.Random(seedInt)
+                val rawPads = slot.render(rng, rootNote, scale)
+                val shaped = KitShaper.shapeKit(rawPads, dyn, tail, seedInt, color) { ensureActive() }
+                val cfg = KitShapingConfig(dyn, tail, seedInt, color)
+                builtEntries[slot.bank] = BatchBankEntry(
+                    bankChar = slot.bank,
+                    engineTag = slot.tag,
+                    genreLabel = slot.genreLabel,
+                    seedHex = seedHex,
+                    suggestedBpm = bpm,
+                    is808Kit = slot.is808,
+                    pads = shaped,
+                    shapingConfig = cfg
+                )
+                _state.update {
+                    it.copy(
+                        generationProgress = (idx + 1f) / slots.size,
+                        generationStage = "BUILT BANK ${slot.bank}: ${slot.tag} ${slot.genreLabel.uppercase()}"
+                    )
+                }
+            }
+            _state.update { st ->
+                val nextQueue = (st.batchQueue + builtEntries).toSortedMap()
+                st.copy(
+                    isGenerating = false,
+                    generationProgress = 1f,
+                    generationStage = "",
+                    batchQueue = nextQueue,
+                    statusMessage = "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
+                )
+            }
+        }
+    }
+
+    fun packFavoriteVaultKitsToBatch() {
+        val favorites = _state.value.savedKits.filter { it.isFavorite }.take(10)
+        if (favorites.isEmpty()) {
+            _state.update { it.copy(statusMessage = "NO FAVORITE KITS STARRED IN VAULT YET") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = mutableMapOf<Char, BatchBankEntry>()
+            favorites.forEachIndexed { idx, kit ->
+                val pads = vaultStorage.loadKitPads(kit) ?: return@forEachIndexed
+                val bankChar = 'A' + idx
+                loaded[bankChar] = BatchBankEntry(
+                    bankChar = bankChar,
+                    engineTag = kit.engineTag,
+                    genreLabel = kit.genreShort,
+                    seedHex = kit.seedHex,
+                    suggestedBpm = kit.suggestedBpm,
+                    is808Kit = kit.engineTag.equals("808", ignoreCase = true),
+                    pads = pads.map { it.kitPad }
+                )
+            }
+            _state.update { st ->
+                val nextQueue = (st.batchQueue + loaded).toSortedMap()
+                st.copy(
+                    batchQueue = nextQueue,
+                    statusMessage = "PACKED ${loaded.size} STARRED VAULT KITS INTO BATCH QUEUE"
+                )
+            }
         }
     }
 
@@ -4958,7 +5477,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     pads = pads.map { it.kitPad },
                     formats = formats,
                     engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
-                    exportStereo = current.exportStereo
+                    exportStereo = current.exportStereo,
+                    shapingConfig = buildShapingConfig(current, tab),
+                    groovePattern = resolveActiveGroovePattern(current),
+                    swingOverride = current.grooveSwingOverride
                 )
             }
             val fmtTags = formats.joinToString("+") { it.shortTag }
@@ -5007,7 +5529,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(isExporting = true, statusMessage = "WRITING ${entries.size}-BANK WAV FOLDERS...") }
             val res = runCatchingCancellable {
-                exporter.exportBatchUnzippedToTreeUri(treeUri, current.targetProject, entries, formats, exportStereo = current.exportStereo)
+                exporter.exportBatchUnzippedToTreeUri(
+                    treeUri = treeUri,
+                    projectNum1Based = current.targetProject,
+                    entries = entries,
+                    formats = formats,
+                    exportStereo = current.exportStereo,
+                    groovePattern = resolveActiveGroovePattern(current),
+                    swingOverride = current.grooveSwingOverride
+                )
             }
             val fmtTags = formats.joinToString("+") { it.shortTag }
             _state.update {
@@ -5060,7 +5590,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val out = getApplication<Application>().contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Cannot open destination URI")
                 out.use { stream ->
-                    exporter.exportBatchLocalZip(stream, current.targetProject, entries, current.exportWavFormats, exportStereo = current.exportStereo)
+                    exporter.exportBatchLocalZip(
+                        outputStream = stream,
+                        projectNum1Based = current.targetProject,
+                        entries = entries,
+                        formats = current.exportWavFormats,
+                        exportStereo = current.exportStereo,
+                        groovePattern = resolveActiveGroovePattern(current),
+                        swingOverride = current.grooveSwingOverride
+                    )
                 }
             }
             _state.update {
@@ -5311,7 +5849,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         pads = pads.map { it.kitPad },
                         formats = current.exportWavFormats,
                         engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
-                        exportStereo = current.exportStereo
+                        exportStereo = current.exportStereo,
+                        shapingConfig = buildShapingConfig(current, tab),
+                        groovePattern = resolveActiveGroovePattern(current),
+                        swingOverride = current.grooveSwingOverride
                     )
                 }
             }

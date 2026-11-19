@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,6 +30,14 @@ enum class UsbMidiLiveTarget(val label: String, val bankIndex: Int?) {
     BANK_H("BANK H (CH 8)", 7),
     BANK_I("BANK I (CH 9)", 8),
     BANK_J("BANK J (CH 10)", 9)
+}
+
+enum class Sp404FxBus(val label: String, val shortLabel: String, val midiChannel0: Int) {
+    BUS_1("BUS 1 (CH 1)", "BUS1", 0),
+    BUS_2("BUS 2 (CH 2)", "BUS2", 1),
+    BUS_3("BUS 3 (CH 3)", "BUS3", 2),
+    BUS_4("BUS 4 (CH 4)", "BUS4", 3),
+    INPUT_FX("INPUT FX (CH 5)", "INFX", 4)
 }
 
 class Sp404UsbMidiTrigger(
@@ -57,17 +66,170 @@ class Sp404UsbMidiTrigger(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeNoteJobs = ConcurrentHashMap<Int, Job>()
 
+    @Volatile
+    private var midiClockJob: Job? = null
+
+    @Volatile
+    private var clockBpm: Int = 120
+
+    private fun sendShortMessageAsync(msg: ByteArray) {
+        if (inputPort == null) ensureConnected()
+        scope.launch(Dispatchers.IO) {
+            var port = inputPort
+            if (port == null) {
+                for (attempt in 0 until 8) {
+                    delay(20)
+                    port = inputPort
+                    if (port != null || !isOpening) break
+                }
+            }
+            val activePort = port ?: return@launch
+            val ok = try {
+                synchronized(sendLock) {
+                    if (inputPort !== activePort) return@synchronized
+                    activePort.send(msg, 0, msg.size)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (!ok) {
+                close()
+                ensureConnected()
+            }
+        }
+    }
+
+    fun sendCc(channel0Based: Int, ccNumber: Int, value: Int) {
+        val ch = channel0Based.coerceIn(0, 15)
+        val cc = ccNumber.coerceIn(0, 127)
+        val v = value.coerceIn(0, 127)
+        sendShortMessageAsync(byteArrayOf((0xB0 or ch).toByte(), cc.toByte(), v.toByte()))
+    }
+
+    fun setBusFxEnabled(bus: Sp404FxBus, enabled: Boolean) {
+        sendCc(bus.midiChannel0, 19, if (enabled) 127 else 0)
+    }
+
+    fun setBusFxType(bus: Sp404FxBus, fxNumber: Int) {
+        sendCc(bus.midiChannel0, 83, fxNumber.coerceIn(0, 127))
+    }
+
+    fun setBusFxParam(bus: Sp404FxBus, paramIndex1To6: Int, value: Int) {
+        val cc = when (paramIndex1To6) {
+            1 -> 16
+            2 -> 17
+            3 -> 18
+            4 -> 80
+            5 -> 81
+            else -> 82
+        }
+        sendCc(bus.midiChannel0, cc, value)
+    }
+
+    fun setBankVolume(bankIndex: Int, level0To127: Int) {
+        if (bankIndex !in 0..9) return
+        sendCc(bankIndex, 7, level0To127)
+    }
+
+    /** Sends a Chromatic Mode trigger on SP-404MKII MIDI Channel 16 (zero-based 15). */
+    fun triggerChromatic(note: Int, velocity: Int = 120) {
+        val clampedNote = note.coerceIn(24, 96)
+        val vel = velocity.coerceIn(1, 127)
+        val ch = 15
+        val noteKey = (ch shl 8) or clampedNote
+        triggerNoteOnChannel(channel = ch, note = clampedNote, velocity = vel, noteKey = noteKey, gateMs = 140L)
+    }
+
+    fun startMidiClock(bpm: Int) {
+        clockBpm = bpm.coerceIn(40, 220)
+        if (midiClockJob?.isActive == true) return
+        if (inputPort == null) ensureConnected()
+        midiClockJob = scope.launch(Dispatchers.IO) {
+            var port = inputPort
+            if (port == null) {
+                for (attempt in 0 until 12) {
+                    delay(25)
+                    port = inputPort
+                    if (port != null || !isOpening) break
+                }
+            }
+            val startMsg = byteArrayOf(0xFA.toByte())
+            val clockMsg = byteArrayOf(0xF8.toByte())
+            val stopMsg = byteArrayOf(0xFC.toByte())
+            val initialPort = inputPort
+            if (initialPort != null) {
+                runCatching {
+                    synchronized(sendLock) { initialPort.send(startMsg, 0, 1) }
+                }
+            }
+            var nextTickNs = System.nanoTime()
+            try {
+                while (isActive) {
+                    val activePort = inputPort
+                    if (activePort != null) {
+                        val sent = runCatching {
+                            synchronized(sendLock) {
+                                if (inputPort === activePort) activePort.send(clockMsg, 0, 1)
+                            }
+                        }.isSuccess
+                        if (!sent) ensureConnected()
+                    }
+                    val curBpm = clockBpm.coerceIn(40, 220)
+                    val intervalNs = 60_000_000_000L / (curBpm * 24L)
+                    nextTickNs += intervalNs
+                    val remainingNs = nextTickNs - System.nanoTime()
+                    if (remainingNs > 1_200_000L) {
+                        delay(remainingNs / 1_000_000L)
+                    } else if (remainingNs < -intervalNs * 4L) {
+                        // Reset phase if thread stalled to prevent burst catch-up
+                        nextTickNs = System.nanoTime()
+                    } else {
+                        delay(1L)
+                    }
+                }
+            } finally {
+                val activePort = inputPort
+                if (activePort != null) {
+                    runCatching {
+                        synchronized(sendLock) {
+                            if (inputPort === activePort) activePort.send(stopMsg, 0, 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateMidiClockBpm(bpm: Int) {
+        clockBpm = bpm.coerceIn(40, 220)
+    }
+
+    fun stopMidiClock() {
+        midiClockJob?.cancel()
+        midiClockJob = null
+    }
+
     fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int = 120) {
         if (padIndex !in 0..15 || bankIndex !in 0..9) return
+        val channel = bankIndex and 0x0F
+        val note = (36 + padIndex) and 0x7F
+        val noteKey = (channel shl 8) or note
+        triggerNoteOnChannel(channel, note, velocity.coerceIn(1, 127), noteKey, gateMs = 40L)
+    }
+
+    private fun triggerNoteOnChannel(
+        channel: Int,
+        note: Int,
+        velocity: Int,
+        noteKey: Int,
+        gateMs: Long
+    ) {
         if (inputPort == null) {
             ensureConnected()
         }
 
-        val channel = bankIndex and 0x0F
-        val note = (36 + padIndex) and 0x7F
-        val noteKey = (channel shl 8) or note
-        val vel = velocity.coerceIn(1, 127)
-        val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), vel.toByte())
+        val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), velocity.toByte())
         val noteOff = byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0x00)
 
         val prevJob: Job?
@@ -95,7 +257,7 @@ class Sp404UsbMidiTrigger(
                         activePort.send(noteOn, 0, noteOn.size)
                         noteOnSent = true
                     }
-                    delay(40)
+                    delay(gateMs)
                     synchronized(sendLock) {
                         if (inputPort === activePort) {
                             activePort.send(noteOff, 0, noteOff.size)
@@ -188,6 +350,7 @@ class Sp404UsbMidiTrigger(
     }
 
     fun close() {
+        stopMidiClock()
         synchronized(activeNoteJobs) {
             activeNoteJobs.values.forEach { it.cancel() }
             activeNoteJobs.clear()

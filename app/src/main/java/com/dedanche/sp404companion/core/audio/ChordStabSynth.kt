@@ -587,6 +587,7 @@ object ChordStabSynth {
             pcm[f] = (pcm[f] * w).roundToInt().toShort()
             pcm[pcm.lastIndex - f] = (pcm[pcm.lastIndex - f] * w).roundToInt().toShort()
         }
+        FloatRenderCapture.applyMicroFade(microFade)
         return SynthAudioCommon.trimRenderedTail(pcm)
     }
 

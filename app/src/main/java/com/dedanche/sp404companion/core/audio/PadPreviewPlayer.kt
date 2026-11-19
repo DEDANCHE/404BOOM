@@ -24,6 +24,19 @@ enum class PreviewAudioRouting(val label: String) {
     PHONE_LOCAL("PHONE LOCAL"), SYSTEM_USB("SYSTEM / USB")
 }
 
+enum class LiveMacroFilterPreset(
+    val label: String,
+    val mode: Int,
+    val cutoffHz: Float,
+    val resonanceQ: Float
+) {
+    OFF("OFF (BYPASS)", 0, 18000f, 0.707f),
+    LPF_WARM("LPF 2.4KHZ WARM", 1, 2400f, 1.0f),
+    LPF_DARK("LPF 650HZ SUB", 1, 650f, 1.45f),
+    HPF_CLEAN("HPF 240HZ CUT", 2, 240f, 1.1f),
+    HPF_RADIO("HPF 900HZ LOFI", 2, 900f, 1.55f)
+}
+
 /** A serialized control worker feeds a bounded native queue. The callback performs no JVM work. */
 class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, context: Context? = null) {
     private val application = context?.applicationContext as? Application
@@ -148,6 +161,14 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         }
     }
     fun noteOff(token: Int) { submit { if (performance.hold) accepted(NativeAudio.command(handle, 2, token)) } }
+    fun playPoly(values: FloatArray, note: Int, token: Int = 64, velocity: Float = 0.85f, held: Boolean = false) {
+        if (values.size != 16) return
+        submit { if (foreground) accepted(NativeAudio.polyNote(handle, values, note, token, velocity, held, 0)) }
+    }
+    fun polyNoteOff(token: Int) { submit { accepted(NativeAudio.command(handle, 3, token)) } }
+    fun setMacroFilter(mode: Int, cutoffHz: Float, resonanceQ: Float = 1.2f) {
+        submit { accepted(NativeAudio.macroFilter(handle, mode, cutoffHz, resonanceQ)) }
+    }
     fun setPerformance(live808: Boolean? = null, legato: Boolean? = null, hold: Boolean? = null) {
         submit {
             performance = performance.copy(live808 = live808 ?: performance.live808, legato = legato ?: performance.legato, hold = hold ?: performance.hold)

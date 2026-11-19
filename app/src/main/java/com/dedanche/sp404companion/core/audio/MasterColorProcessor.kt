@@ -33,30 +33,87 @@ object MasterColorProcessor {
      */
     fun process(pcm: ShortArray, mode: MasterColorMode, sampleRate: Int = 48000): ShortArray {
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
-        val sampleRate = sampleRate.coerceAtLeast(8000)
-
         val out = ShortArray(pcm.size)
+        processCore(
+            size = pcm.size,
+            mode = mode,
+            sampleRate = sampleRate,
+            readSample = { idx -> pcm[idx] / 32768.0 },
+            writeSample = { idx, v -> out[idx] = (v * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort() },
+            applyFade = {
+                if (out.size >= 4) {
+                    val fade = minOf(16, out.size / 4)
+                    for (f in 0 until fade) {
+                        val w = f.toDouble() / fade
+                        out[f] = (out[f] * w).roundToInt().toShort()
+                        out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
+                    }
+                    out[0] = 0
+                    out[out.lastIndex] = 0
+                }
+            }
+        )
+        return out
+    }
+
+    /**
+     * Float32 counterpart to [process] preserving full IEEE-754 precision without 16-bit quantization.
+     */
+    fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000): FloatArray {
+        if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
+        val out = FloatArray(pcm.size)
+        processCore(
+            size = pcm.size,
+            mode = mode,
+            sampleRate = sampleRate,
+            readSample = { idx -> pcm[idx].toDouble() },
+            writeSample = { idx, v -> out[idx] = v.toFloat() },
+            applyFade = {
+                if (out.size >= 4) {
+                    val fade = minOf(16, out.size / 4)
+                    for (f in 0 until fade) {
+                        val w = f.toFloat() / fade
+                        out[f] *= w
+                        out[out.lastIndex - f] *= w
+                    }
+                    out[0] = 0f
+                    out[out.lastIndex] = 0f
+                }
+            }
+        )
+        return out
+    }
+
+    private inline fun processCore(
+        size: Int,
+        mode: MasterColorMode,
+        sampleRate: Int,
+        readSample: (Int) -> Double,
+        writeSample: (Int, Double) -> Unit,
+        applyFade: () -> Unit
+    ) {
+        val fs = sampleRate.coerceAtLeast(8000)
         when (mode) {
-            MasterColorMode.CLEAN -> return pcm
+            MasterColorMode.CLEAN -> return
 
             MasterColorMode.SP303_VINYL -> {
                 // SP-303 Vinyl Sim: 3:1 soft-knee compressor + warm low-shelf + fractional-delay turntable wow + 5 Hz DC block
                 var env = 0.0
-                val attackCoeff = exp(-1.0 / (sampleRate * 0.004))
-                val releaseCoeff = exp(-1.0 / (sampleRate * 0.085))
+                val attackCoeff = exp(-1.0 / (fs * 0.004))
+                val releaseCoeff = exp(-1.0 / (fs * 0.085))
                 var lowShelf = 0.0
-                val lowAlpha = 1.0 - exp(-2.0 * PI * 140.0 / sampleRate)
+                val lowAlpha = 1.0 - exp(-2.0 * PI * 140.0 / fs)
                 var dcIn = 0.0
                 var dcOut = 0.0
-                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
+                val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
 
-                val firstVal = if (pcm.isNotEmpty()) pcm[0] / 32768.0 else 0.0
+                val firstVal = if (size > 0) readSample(0) else 0.0
                 val delayBuf = DoubleArray(WOW_BUF_SIZE) { firstVal }
                 var writeIdx = 0
-                val twoPiOverFs = 2.0 * PI / sampleRate
+                val twoPiOverFs = 2.0 * PI / fs
 
-                for (i in pcm.indices) {
-                    val x = pcm[i] / 32768.0
+                for (i in 0 until size) {
+                    val x = readSample(i)
                     val absX = abs(x)
                     env = if (absX > env) {
                         attackCoeff * env + (1.0 - attackCoeff) * absX
@@ -81,25 +138,25 @@ object MasterColorProcessor {
                     val dc = wowed - dcIn + dcCoeff * dcOut
                     dcIn = wowed
                     dcOut = dc
-                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    writeSample(i, dc)
                 }
             }
 
             MasterColorMode.SP404_CASSETTE -> {
                 // SP-404 Cassette Sim: asymmetric tape saturation + tape flutter + 11.5 kHz tape head rolloff
                 var lp = 0.0
-                val lpAlpha = 1.0 - exp(-2.0 * PI * 11500.0 / sampleRate)
+                val lpAlpha = 1.0 - exp(-2.0 * PI * 11500.0 / fs)
                 var dcIn = 0.0
                 var dcOut = 0.0
-                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
+                val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
 
-                val firstVal = if (pcm.isNotEmpty()) pcm[0] / 32768.0 else 0.0
+                val firstVal = if (size > 0) readSample(0) else 0.0
                 val delayBuf = DoubleArray(WOW_BUF_SIZE) { firstVal }
                 var writeIdx = 0
-                val twoPiOverFs = 2.0 * PI / sampleRate
+                val twoPiOverFs = 2.0 * PI / fs
 
-                for (i in pcm.indices) {
-                    val x = pcm[i] / 32768.0
+                for (i in 0 until size) {
+                    val x = readSample(i)
                     val asym = if (x >= 0.0) tanh(x * 1.65) else tanh(x * 1.25) / 0.85
                     val norm = asym / tanh(1.65)
 
@@ -113,24 +170,24 @@ object MasterColorProcessor {
                     val dc = lp - dcIn + dcCoeff * dcOut
                     dcIn = lp
                     dcOut = dc
-                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    writeSample(i, dc)
                 }
             }
 
             MasterColorMode.SP1200_26KHZ -> {
                 // E-mu SP-1200: 26.04 kHz sample-and-hold aliasing + 12-bit DAC quantization + SSM2044-style 4-pole filter + DC block
-                val holdPeriod = sampleRate / 26040.0
+                val holdPeriod = fs / 26040.0
                 var holdTimer = 0.0
                 var heldSample = 0.0
-                val ssmStage1 = ResonantSvf(11200.0, 0.82, sampleRate)
-                val ssmStage2 = ResonantSvf(11200.0, 0.82, sampleRate)
+                val ssmStage1 = ResonantSvf(11200.0, 0.82, fs)
+                val ssmStage2 = ResonantSvf(11200.0, 0.82, fs)
                 var dcIn = 0.0
                 var dcOut = 0.0
-                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
+                val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
 
-                for (i in pcm.indices) {
+                for (i in 0 until size) {
                     if (holdTimer <= 0.0) {
-                        val raw = (pcm[i] / 32768.0) * 1.12
+                        val raw = readSample(i) * 1.12
                         heldSample = ((raw * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
                         holdTimer += holdPeriod
                     }
@@ -140,21 +197,21 @@ object MasterColorProcessor {
                     val dc = sat - dcIn + dcCoeff * dcOut
                     dcIn = sat
                     dcOut = dc
-                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    writeSample(i, dc)
                 }
             }
 
             MasterColorMode.GLUE_LIMITER -> {
                 // Bus Glue Limiter: 1 ms attack / 60 ms release peak envelope follower + soft ceiling + 5 Hz DC block
                 var peakEnv = 0.0
-                val att = exp(-1.0 / (sampleRate * 0.001))
-                val rel = exp(-1.0 / (sampleRate * 0.060))
+                val att = exp(-1.0 / (fs * 0.001))
+                val rel = exp(-1.0 / (fs * 0.060))
                 var dcIn = 0.0
                 var dcOut = 0.0
-                val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
+                val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
                 val makeup = 1.25
-                for (i in pcm.indices) {
-                    val x = (pcm[i] / 32768.0) * makeup
+                for (i in 0 until size) {
+                    val x = readSample(i) * makeup
                     val absX = abs(x)
                     peakEnv = if (absX > peakEnv) {
                         att * peakEnv + (1.0 - att) * absX
@@ -168,21 +225,10 @@ object MasterColorProcessor {
                     val dc = limited - dcIn + dcCoeff * dcOut
                     dcIn = limited
                     dcOut = dc
-                    out[i] = (dc * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    writeSample(i, dc)
                 }
             }
         }
-
-        if (out.size >= 4) {
-            val fade = minOf(16, out.size / 4)
-            for (f in 0 until fade) {
-                val w = f.toDouble() / fade
-                out[f] = (out[f] * w).roundToInt().toShort()
-                out[out.lastIndex - f] = (out[out.lastIndex - f] * w).roundToInt().toShort()
-            }
-            out[0] = 0
-            out[out.lastIndex] = 0
-        }
-        return out
+        applyFade()
     }
 }

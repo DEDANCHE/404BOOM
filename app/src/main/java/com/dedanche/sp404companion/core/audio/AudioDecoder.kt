@@ -35,6 +35,29 @@ object AudioDecoder {
         var codec: MediaCodec? = null
 
         try {
+            // Fast, bit-exact RIFF/WAVE path (handles 8/16/24-bit PCM and 32-bit IEEE float WAVs directly)
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val header = ByteArray(12)
+                val readHeader = stream.read(header)
+                if (readHeader == 12 &&
+                    String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                    String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
+                ) {
+                    val rest = com.dedanche.sp404companion.core.storage.PcmStorageIo.readBoundedBytes(
+                        stream,
+                        48 * 1024 * 1024 - 12
+                    )
+                    if (rest != null) {
+                        val allBytes = ByteArray(12 + rest.size)
+                        System.arraycopy(header, 0, allBytes, 0, 12)
+                        System.arraycopy(rest, 0, allBytes, 12, rest.size)
+                        WavFileDecoder.decodeOrNull(allBytes)?.let { wavDecoded ->
+                            return@withContext Result.success(wavDecoded)
+                        }
+                    }
+                }
+            }
+
             val pfd = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: return@withContext Result.failure(Exception("Cannot open file descriptor for URI: $uri"))
 
@@ -229,7 +252,7 @@ object AudioDecoder {
         return output
     }
 
-    private fun generatePeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {
+    internal fun generatePeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {
         val ch = channels.coerceAtLeast(1)
         val totalFrames = pcm.size / ch
         if (totalFrames <= 0) return FloatArray(0)
@@ -642,6 +665,51 @@ object AudioDecoder {
         for (i in pcm.indices) {
             val limited = SynthAudioCommon.softLimit(pcm[i] * inv32767) * outScale
             out[i] = limited.roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    /**
+     * Float32 counterpart to [matchHeadroom] preserving full IEEE-754 precision.
+     */
+    fun matchHeadroomFloat(pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0): FloatArray {
+        if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
+        val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
+        if (safePostGain <= 0.0) return FloatArray(pcm.size)
+        var peakAbs = 0.0
+        for (s in pcm) {
+            val a = if (s.isFinite()) kotlin.math.abs(s.toDouble()) else 0.0
+            if (a > peakAbs) peakAbs = a
+        }
+        if (peakAbs <= 1e-5) {
+            return if (safePostGain < 0.99999) FloatArray(pcm.size) { (pcm[it] * safePostGain).toFloat() } else pcm
+        }
+
+        val activeThreshold = maxOf(peakAbs * 0.01, 2.0 / 32767.0)
+        var sumSq = 0.0
+        var activeCount = 0
+        for (s in pcm) {
+            val v = if (s.isFinite()) s.toDouble() else 0.0
+            val a = kotlin.math.abs(v)
+            if (a >= activeThreshold) {
+                sumSq += v * v
+                activeCount++
+            }
+        }
+        if (activeCount == 0) return pcm
+        val currentRms = kotlin.math.sqrt(sumSq / activeCount)
+        if (currentRms <= 1e-5) return pcm
+
+        val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
+        val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)
+        val maxLinearBeforeSoftLimit = 1.15 / peakAbs
+        val gain = minOf(Math.pow(10.0, gainDb / 20.0), maxLinearBeforeSoftLimit)
+
+        val out = FloatArray(pcm.size)
+        for (i in pcm.indices) {
+            val s = if (pcm[i].isFinite()) pcm[i].toDouble() else 0.0
+            val limited = SynthAudioCommon.softLimit(s * gain) * safePostGain
+            out[i] = limited.toFloat()
         }
         return out
     }

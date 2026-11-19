@@ -1,5 +1,6 @@
 package com.dedanche.sp404companion.core.usb
 
+import com.dedanche.sp404companion.core.audio.ExportDspMastering
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -85,6 +86,22 @@ object Sp404UsbProtocol {
     data class DecodedSeptet(val value: Int, val flags: Int) {
         val isLast: Boolean get() = (flags and 0b100) != 0
     }
+
+    data class ParsedPadBlockMetadata(
+        val padId: Int,
+        val name: String,
+        val fileSize: Int,
+        val muteGroup: Int,
+        val busFxAssign: Int
+    ) {
+        val isEmpty: Boolean get() = fileSize <= SMP_HEADER_LEN && name.isBlank()
+    }
+
+    data class ParsedRfwvSample(
+        val pcm: ShortArray,
+        val channels: Int,
+        val sampleRate: Int
+    )
 
     sealed class FileApiReply {
         data class Status(val result: Int, val extra: Int) : FileApiReply()
@@ -338,12 +355,12 @@ object Sp404UsbProtocol {
     fun pcmToStandardWav(pcm: ShortArray, sampleRate: Int = 48000, channels: Int = 1): ByteArray =
         pcmToWav(pcm, WavBitFormat.PCM_16BIT, sampleRate, channels)
 
-    fun pcmToWav(
-        pcm: ShortArray,
-        format: WavBitFormat = WavBitFormat.PCM_16BIT,
-        sampleRate: Int = 48000,
-        channels: Int = 1
-    ): ByteArray {
+    private fun allocateWavBuffer(
+        sampleCount: Int,
+        format: WavBitFormat,
+        sampleRate: Int,
+        channels: Int
+    ): ByteBuffer {
         val ch = channels.coerceIn(1, 2)
         val bytesPerSample = when (format) {
             WavBitFormat.PCM_16BIT -> 2
@@ -351,23 +368,40 @@ object Sp404UsbProtocol {
             WavBitFormat.FLOAT_32BIT -> 4
         }
         val blockAlign = ch * bytesPerSample
-        val audioFormatCode: Short = if (format == WavBitFormat.FLOAT_32BIT) 3 else 1 // 1 = PCM, 3 = IEEE Float
-        val dataSize = pcm.size * bytesPerSample
-        val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        val isFloat = format == WavBitFormat.FLOAT_32BIT
+        val audioFormatCode: Short = if (isFloat) 3 else 1 // 1 = PCM, 3 = IEEE Float
+        val dataSize = sampleCount * bytesPerSample
+        val headerSize = if (isFloat) 58 else 44
+        val buf = ByteBuffer.allocate(headerSize + dataSize).order(ByteOrder.LITTLE_ENDIAN)
         buf.put("RIFF".toByteArray(Charsets.US_ASCII))
-        buf.putInt(36 + dataSize)
+        buf.putInt((headerSize - 8) + dataSize)
         buf.put("WAVE".toByteArray(Charsets.US_ASCII))
         buf.put("fmt ".toByteArray(Charsets.US_ASCII))
-        buf.putInt(16)
+        buf.putInt(if (isFloat) 18 else 16)
         buf.putShort(audioFormatCode)
         buf.putShort(ch.toShort())
         buf.putInt(sampleRate)
         buf.putInt(sampleRate * blockAlign)
         buf.putShort(blockAlign.toShort())
         buf.putShort(format.bitsPerSample.toShort())
+        if (isFloat) {
+            buf.putShort(0) // cbSize = 0 for non-PCM WAVE_FORMAT_IEEE_FLOAT
+            buf.put("fact".toByteArray(Charsets.US_ASCII))
+            buf.putInt(4)
+            buf.putInt(sampleCount / ch)
+        }
         buf.put("data".toByteArray(Charsets.US_ASCII))
         buf.putInt(dataSize)
+        return buf
+    }
 
+    fun pcmToWav(
+        pcm: ShortArray,
+        format: WavBitFormat = WavBitFormat.PCM_16BIT,
+        sampleRate: Int = 48000,
+        channels: Int = 1
+    ): ByteArray {
+        val buf = allocateWavBuffer(pcm.size, format, sampleRate, channels)
         when (format) {
             WavBitFormat.PCM_16BIT -> {
                 for (s in pcm) buf.putShort(s)
@@ -384,6 +418,40 @@ object Sp404UsbProtocol {
                 for (s in pcm) {
                     val f = (s.toFloat() / 32768.0f).coerceIn(-1.0f, 1.0f)
                     buf.putFloat(f)
+                }
+            }
+        }
+        return buf.array()
+    }
+
+    fun floatPcmToWav(
+        pcm: FloatArray,
+        format: WavBitFormat = WavBitFormat.FLOAT_32BIT,
+        sampleRate: Int = 48000,
+        channels: Int = 1
+    ): ByteArray {
+        val ch = channels.coerceIn(1, 2)
+        val buf = allocateWavBuffer(pcm.size, format, sampleRate, ch)
+        when (format) {
+            WavBitFormat.PCM_16BIT -> {
+                val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate, ceilingDb = -1.0)
+                val dithered = ExportDspMastering.ditherFloatTo16Bit(mastered, ch, noiseShape = true)
+                for (s in dithered) {
+                    buf.putShort(s)
+                }
+            }
+            WavBitFormat.PCM_24BIT -> {
+                val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate, ceilingDb = -1.0)
+                val dithered = ExportDspMastering.ditherFloatTo24BitInt(mastered)
+                for (v24 in dithered) {
+                    buf.put((v24 and 0xFF).toByte())
+                    buf.put(((v24 shr 8) and 0xFF).toByte())
+                    buf.put(((v24 shr 16) and 0xFF).toByte())
+                }
+            }
+            WavBitFormat.FLOAT_32BIT -> {
+                for (s in pcm) {
+                    buf.putFloat(if (s.isFinite()) s else 0.0f)
                 }
             }
         }
@@ -414,5 +482,51 @@ object Sp404UsbProtocol {
         System.arraycopy(cleanName, 0, block, 175, cleanName.size)
 
         return longControl(block)
+    }
+
+    fun parsePadBlockMetadata(rawBlock1E: ByteArray): ParsedPadBlockMetadata? {
+        if (rawBlock1E.size < PAD_BLOCK_WRITE_LEN || rawBlock1E[0] != REPLY_PAD_BLOCK) return null
+        val padId = (rawBlock1E[1].toInt() and 0xFF) or ((rawBlock1E[2].toInt() and 0xFF) shl 8)
+        val buf = ByteBuffer.wrap(rawBlock1E).order(ByteOrder.LITTLE_ENDIAN)
+        val fileSize = buf.getInt(3 + 0 * 4)
+        val muteGroup = buf.getInt(3 + 7 * 4).coerceIn(0, 10)
+        val busFxAssign = buf.getInt(3 + 20 * 4).coerceIn(0, 2)
+        val nameEnd = (175 until 199).firstOrNull { rawBlock1E[it] == 0.toByte() } ?: 199
+        val name = String(rawBlock1E, 175, (nameEnd - 175).coerceAtLeast(0), Charsets.US_ASCII)
+            .filter { it.code in 0x20..0x7E }
+            .trim()
+        return ParsedPadBlockMetadata(
+            padId = padId,
+            name = name,
+            fileSize = fileSize,
+            muteGroup = muteGroup,
+            busFxAssign = busFxAssign
+        )
+    }
+
+    fun parseRfwvSmp(bytes: ByteArray): ParsedRfwvSample? {
+        if (bytes.size <= SMP_HEADER_LEN) return null
+        if (bytes[0] != 'R'.code.toByte() ||
+            bytes[1] != 'F'.code.toByte() ||
+            bytes[2] != 'W'.code.toByte() ||
+            bytes[3] != 'V'.code.toByte()
+        ) {
+            return null
+        }
+        val hdr = ByteBuffer.wrap(bytes, 0, 20).order(ByteOrder.BIG_ENDIAN)
+        val sampleRate = hdr.getInt(8)
+        val channels = hdr.getInt(12)
+        val bitsPerSample = hdr.getInt(16)
+        if (sampleRate !in 8000..192000 || channels !in 1..2 || bitsPerSample != 16) return null
+
+        val sampleCount = (bytes.size - SMP_HEADER_LEN) / 2
+        if (sampleCount <= 0) return null
+        val pcm = ShortArray(sampleCount)
+        for (i in 0 until sampleCount) {
+            val hi = bytes[SMP_HEADER_LEN + i * 2].toInt()
+            val lo = bytes[SMP_HEADER_LEN + i * 2 + 1].toInt() and 0xFF
+            pcm[i] = ((hi shl 8) or lo).toShort()
+        }
+        return ParsedRfwvSample(pcm = pcm, channels = channels, sampleRate = sampleRate)
     }
 }

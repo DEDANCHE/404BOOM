@@ -6,10 +6,14 @@ import com.dedanche.sp404companion.core.audio.AdditiveDrumSynth
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.DrumPatch
+import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.audio.DrumVoice
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumSynth
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShaper
+import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumSynth
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -95,7 +99,7 @@ class PresetVaultAndShareCodecTest {
 
         assertEquals(44 + 8, wav16.size)
         assertEquals(44 + 12, wav24.size)
-        assertEquals(44 + 16, wav32.size)
+        assertEquals(58 + 16, wav32.size)
 
         val buf24 = ByteBuffer.wrap(wav24).order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(1, buf24.getShort(20).toInt())   // PCM
@@ -103,9 +107,82 @@ class PresetVaultAndShareCodecTest {
         assertEquals(24, buf24.getShort(34).toInt())  // 24-bit
 
         val buf32 = ByteBuffer.wrap(wav32).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(18, buf32.getInt(16))            // fmt chunk size 18 (cbSize=0)
         assertEquals(3, buf32.getShort(20).toInt())   // IEEE Float
         assertEquals(48000, buf32.getInt(24))
         assertEquals(32, buf32.getShort(34).toInt())  // 32-bit float
+        assertEquals(0, buf32.getShort(36).toInt())   // cbSize = 0
+        assertEquals("fact", String(wav32, 38, 4, Charsets.US_ASCII))
+        assertEquals(4, buf32.getInt(42))             // fact chunk size
+        assertEquals(pcm.size, buf32.getInt(46))      // dwSampleLength (frame count)
+        assertEquals("data", String(wav32, 50, 4, Charsets.US_ASCII))
+        assertEquals(16, buf32.getInt(54))            // data chunk size
+    }
+
+    @Test
+    fun realFloat32And24BitExportPreserveSub16BitPrecision() {
+        val patch = DrumPatch(
+            voice = DrumVoice.KICK,
+            pitchHz = 52f,
+            decayMs = 260f,
+            sweep = 0.6f,
+            pitchDecayMs = 55f,
+            drive = 0.25f
+        )
+        val pad = KitShaper.shapeKit(
+            pads = listOf(KitPad(0, "KICK", DrumSynth.render(patch), drumPatch = patch)),
+            dynamics = com.dedanche.sp404companion.core.audio.KitDynamicsMode.HARD_127,
+            tailLimit = com.dedanche.sp404companion.core.audio.TailLimitMode.FULL,
+            seed = 404,
+            masterColor = MasterColorMode.CLEAN
+        ).first()
+
+        val cfg = KitShapingConfig(seed = 404, masterColor = MasterColorMode.CLEAN)
+        val (monoFloat, monoCh) = KitShaper.resolvePadFloatForExport(pad, listOf(pad), cfg, exportStereo = false)
+        assertEquals(1, monoCh)
+        assertTrue(monoFloat.isNotEmpty())
+
+        val wav32 = Sp404UsbProtocol.floatPcmToWav(monoFloat, WavBitFormat.FLOAT_32BIT, 48000, monoCh)
+        assertEquals(58 + monoFloat.size * 4, wav32.size)
+        val buf32 = ByteBuffer.wrap(wav32).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals("fact", String(wav32, 38, 4, Charsets.US_ASCII))
+        assertEquals(monoFloat.size, buf32.getInt(46))
+
+        var off16BitGridCount = 0
+        var finiteNonZeroCount = 0
+        for (i in monoFloat.indices) {
+            val s = buf32.getFloat(58 + i * 4)
+            assertTrue(s.isFinite())
+            if (kotlin.math.abs(s) > 1e-4f) {
+                finiteNonZeroCount++
+                val scaled16 = s * 32768.0f
+                if (kotlin.math.abs(scaled16 - kotlin.math.round(scaled16)) > 1e-3f) {
+                    off16BitGridCount++
+                }
+            }
+        }
+        assertTrue("Expected nonzero float samples", finiteNonZeroCount > 100)
+        assertTrue(
+            "Expected sub-16-bit float precision off 1/32768 grid, got $off16BitGridCount/$finiteNonZeroCount",
+            off16BitGridCount > finiteNonZeroCount / 2
+        )
+
+        val wav24 = Sp404UsbProtocol.floatPcmToWav(monoFloat, WavBitFormat.PCM_24BIT, 48000, monoCh)
+        assertEquals(44 + monoFloat.size * 3, wav24.size)
+        var nonZeroLsbCount = 0
+        for (i in monoFloat.indices) {
+            if (wav24[44 + i * 3] != 0.toByte()) nonZeroLsbCount++
+        }
+        assertTrue("Expected non-zero 24-bit LSBs from real float pipeline", nonZeroLsbCount > 100)
+
+        val (stereoFloat, stereoCh) = KitShaper.resolvePadFloatForExport(pad, listOf(pad), cfg, exportStereo = true)
+        assertEquals(2, stereoCh)
+        assertEquals(monoFloat.size * 2, stereoFloat.size)
+        val wavStereo32 = Sp404UsbProtocol.floatPcmToWav(stereoFloat, WavBitFormat.FLOAT_32BIT, 48000, stereoCh)
+        val bufStereo32 = ByteBuffer.wrap(wavStereo32).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(2, bufStereo32.getShort(22).toInt())
+        assertEquals(monoFloat.size, bufStereo32.getInt(46))
+        assertEquals(stereoFloat.size * 4, bufStereo32.getInt(54))
     }
 
     @Test
