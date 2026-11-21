@@ -155,9 +155,15 @@ object MasterColorProcessor {
         sampleRate: Int = 48000
     ): Pair<FloatArray, FloatArray> {
         val frames = minOf(left.size, right.size)
-        if (mode == MasterColorMode.CLEAN || frames == 0) return left to right
+        if (mode == MasterColorMode.CLEAN || frames == 0) {
+            val l = if (left.size == frames) left else left.copyOf(frames)
+            val r = if (right.size == frames) right else right.copyOf(frames)
+            return l to r
+        }
         if (mode != MasterColorMode.SP303_VINYL && mode != MasterColorMode.GLUE_LIMITER) {
-            return processFloat(left, mode, sampleRate) to processFloat(right, mode, sampleRate)
+            val lIn = if (left.size == frames) left else left.copyOf(frames)
+            val rIn = if (right.size == frames) right else right.copyOf(frames)
+            return processFloat(lIn, mode, sampleRate) to processFloat(rIn, mode, sampleRate)
         }
         val outL = FloatArray(frames)
         val outR = FloatArray(frames)

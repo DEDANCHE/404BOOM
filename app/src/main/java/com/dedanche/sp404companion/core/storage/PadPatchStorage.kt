@@ -31,17 +31,17 @@ internal object PadPatchStorage {
             if (wrapper.optInt("version") != 1) return pad
             val data = wrapper.getJSONObject("data")
             pad.copy(
-                drumPatch = decode(data, "drumPatch", DrumPatch::class.java),
-                sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java),
-                fmPatch = decode(data, "fmPatch", FmDrumPatch::class.java),
-                modalPatch = decode(data, "modalPatch", ModalDrumPatch::class.java),
-                chipPatch = decode(data, "chipPatch", ChipDrumPatch::class.java),
-                additivePatch = decode(data, "additivePatch", AdditiveDrumPatch::class.java),
-                percPatch = decode(data, "percPatch", HandPercPatch::class.java),
-                sfxPatch = decode(data, "sfxPatch", DubSirenPatch::class.java),
-                membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java),
-                africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java),
-                asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java),
+                drumPatch = decode(data, "drumPatch", DrumPatch::class.java)?.validated(),
+                sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java)?.validated(),
+                fmPatch = decode(data, "fmPatch", FmDrumPatch::class.java)?.validated(),
+                modalPatch = decode(data, "modalPatch", ModalDrumPatch::class.java)?.validated(),
+                chipPatch = decode(data, "chipPatch", ChipDrumPatch::class.java)?.validated(),
+                additivePatch = decode(data, "additivePatch", AdditiveDrumPatch::class.java)?.validated(),
+                percPatch = decode(data, "percPatch", HandPercPatch::class.java)?.validated(),
+                sfxPatch = decode(data, "sfxPatch", DubSirenPatch::class.java)?.validated(),
+                membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java)?.validated(),
+                africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
+                asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
             )
         }.getOrDefault(pad)
     }
@@ -76,6 +76,8 @@ internal object PadPatchStorage {
             } else if (value is Float && !value.isFinite()) {
                 return false
             } else if (value is Double && !value.isFinite()) {
+                return false
+            } else if (value is Collection<*> && value.any { it == null }) {
                 return false
             }
         }

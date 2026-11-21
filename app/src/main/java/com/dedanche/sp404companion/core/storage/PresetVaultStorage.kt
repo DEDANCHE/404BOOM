@@ -623,7 +623,13 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
             }
             addedCount
         } finally {
-            unpublished.forEach { it.deleteRecursively() }
+            unpublished.forEach {
+                val parent = it.parentFile
+                it.deleteRecursively()
+                if (parent != null && parent.isDirectory && parent.list()?.isEmpty() == true) {
+                    parent.delete()
+                }
+            }
             stagingDir.deleteRecursively()
         }
     }

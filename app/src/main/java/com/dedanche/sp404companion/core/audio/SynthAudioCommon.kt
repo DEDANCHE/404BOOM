@@ -803,13 +803,15 @@ object SynthAudioCommon {
     ): Double {
         if ((!punch.isFinite() || punch == 0f) && (!sustainPunch.isFinite() || sustainPunch == 0f)) return 1.0
         val attackMult = if (punch.isFinite() && punch != 0f && timeSeconds < durationSeconds) {
-            val window = (1.0 - (timeSeconds / durationSeconds)).coerceIn(0.0, 1.0)
+            val u = (timeSeconds / durationSeconds).coerceIn(0.0, 1.0)
+            val window = 0.5 * (1.0 + cos(PI * u))
             (1.0 + punch.toDouble() * window * 1.5).coerceAtLeast(0.0)
         } else 1.0
 
         val sustainMult = if (sustainPunch.isFinite() && sustainPunch != 0f && timeSeconds > durationSeconds) {
             val tBody = timeSeconds - durationSeconds
-            val fadeIn = (tBody / 0.02).coerceIn(0.0, 1.0)
+            val u = (tBody / 0.02).coerceIn(0.0, 1.0)
+            val fadeIn = 0.5 * (1.0 - cos(PI * u))
             (1.0 + sustainPunch.toDouble() * 0.8 * fadeIn).coerceAtLeast(0.0)
         } else 1.0
 
@@ -927,7 +929,8 @@ object SynthAudioCommon {
             val roomL = (t1 * 0.55 - t2 * 0.35 + t3 * 0.25) * roomMix
             val roomR = (-t1 * 0.35 + t2 * 0.55 - t3 * 0.25) * roomMix
 
-            val side = (haasTap * 0.55 + ap2Out * 0.45) * width
+            val transientCenterLock = (i.toDouble() / (0.0022 * sampleRate)).coerceIn(0.0, 1.0)
+            val side = (haasTap * 0.55 + ap2Out * 0.45) * width * transientCenterLock
             val l = subMono + high * leftGain + side + roomL
             val r = subMono + high * rightGain - side + roomR
 

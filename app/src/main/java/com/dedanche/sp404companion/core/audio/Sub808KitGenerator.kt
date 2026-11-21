@@ -109,13 +109,22 @@ object Sub808KitGenerator {
         highNotes.forEachIndexed { offset, note ->
             checked()
             val padIdx = 8 + offset
+            val isPocketGhost = offset == 3
+            val effNote = if (isPocketGhost) scale.fifthNote(kitRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE) else note
             val patch = analogVariation(
-                note,
-                extraDrive = if (offset == 2) 0.08f else 0.03f,
-                extraPunch = if (offset == 1) 2.5f else 0f,
-                decayScale = 0.76f
-            )
-            val label = "$prefix ${Sub808Synth.noteName(note)}"
+                effNote,
+                extraDrive = if (offset == 2) 0.08f else if (isPocketGhost) -0.04f else 0.03f,
+                extraPunch = if (offset == 1 || isPocketGhost) 3.0f else 0f,
+                decayScale = if (isPocketGhost) 0.52f else 0.76f
+            ).let {
+                if (isPocketGhost) {
+                    it.copy(
+                        toneHz = (it.toneHz * 0.84f).coerceIn(180f, 12000f),
+                        level = (it.level * 0.88f).coerceIn(0.45f, 0.95f)
+                    )
+                } else it
+            }
+            val label = if (isPocketGhost) "$prefix GHOST ${Sub808Synth.noteName(effNote)}" else "$prefix ${Sub808Synth.noteName(effNote)}"
             val pcm = ShortArray(0)
             pads.add(KitPad(padIndex = padIdx, name = label, pcm = pcm, muteGroup = ChokeGroups.BASS, sub808Patch = patch))
         }
@@ -123,8 +132,8 @@ object Sub808KitGenerator {
         val rootLow = kitRoot.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val halfStepHigh = (rootLow + 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val fifthLow = scale.fifthNote(kitRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val seventhLow = scaleNotes.getOrElse(6) { kitRoot + 10 }.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val rootHigh = scale.octaveNote(kitRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        val fifthHigh = scale.quantizeSemitoneOffset(kitRoot, 19).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val isDarkSlideGenre = targetGenre in setOf(
             Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER,
             Sub808Genre.TECHNO_RUMBLE, Sub808Genre.BAILE_FUNK
@@ -134,7 +143,7 @@ object Sub808KitGenerator {
             Triple("SLD", fifthLow, rootLow),
             Triple("DRP", rootHigh, rootLow),
             Triple("RIS", rootLow, rootHigh),
-            if (isDarkSlideGenre) Triple("SLD", halfStepHigh, rootLow) else Triple("DRP", fifthHigh, fifthLow)
+            if (isDarkSlideGenre) Triple("SLD", halfStepHigh, rootLow) else Triple("SLD", seventhLow, rootLow)
         )
 
         slidePairs.forEachIndexed { offset, (tag, fromN, toN) ->
@@ -150,12 +159,13 @@ object Sub808KitGenerator {
             val slideDrive = if (offset == 1 && targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER)) {
                 (basePatch.drive + 0.06f).coerceIn(0f, 1f)
             } else basePatch.drive
+            val retainedKnock = (basePatch.punchSemi * 0.32f).coerceIn(-12f, 10f)
             val patch = basePatch.copy(
                 rootNote = toN,
                 toneHz = maxOf(basePatch.toneHz, minOctaveCutoff).coerceIn(150f, 12000f),
                 drive = slideDrive,
                 accent = slideAccent,
-                punchSemi = 0f,
+                punchSemi = retainedKnock,
                 glideMs = random.nextDouble(95.0, 175.0).toFloat(),
                 glideCurve = curve,
                 glideFromNote = fromN

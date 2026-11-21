@@ -304,6 +304,7 @@ class Sp404UsbMidiTrigger(
                 }
             }
             activeNoteJobs[noteKey] = job
+            job.invokeOnCompletion { activeNoteJobs.remove(noteKey, job) }
         }
     }
 

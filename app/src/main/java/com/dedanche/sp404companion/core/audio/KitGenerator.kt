@@ -250,10 +250,19 @@ object KitGenerator {
             pads.add(KitPad(1, slideLabel, if (1 in activePadIndices) Sub808Synth.render(p808Slide, overrideNote = rootNote, fromNote = slideFrom, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Slide))
         }
 
-        // Pad 2: Main Kick (tuned in-key with the kit's sub-bass fundamental)
+        // Pad 2: Main Kick (tuned in-key with the kit's sub-bass fundamental while preserving genre register)
         val subKickMidi = MusicalScale.subKickMidiNote(36 + Math.floorMod(rootNote, 12))
         val kick1 = DrumSynth.randomPatch(DrumVoice.KICK, targetFlavor, random).let {
-            it.copy(pitchHz = percussionScaleHz(subKickMidi, subKickMidi, scale, 40f, 78f)).validated()
+            val minKickHz = (it.pitchHz * 0.82f).coerceIn(38f, 70f)
+            val maxKickHz = (it.pitchHz * 1.22f).coerceIn(minKickHz + 6f, 78f)
+            val rootKickHz = percussionScaleHz(subKickMidi, subKickMidi, scale, minKickHz, maxKickHz)
+            val fifthKickHz = percussionScaleHz(scale.fifthNote(subKickMidi), subKickMidi, scale, minKickHz, maxKickHz)
+            val tunedKickHz = if (kotlin.math.abs(fifthKickHz - it.pitchHz) < kotlin.math.abs(rootKickHz - it.pitchHz) * 0.85f) {
+                fifthKickHz
+            } else {
+                rootKickHz
+            }
+            it.copy(pitchHz = tunedKickHz).validated()
         }
         val kick1Label = when (targetFlavor) {
             KitFlavor.ACID_RAVE -> "Acid 909 Kick"
@@ -278,8 +287,13 @@ object KitGenerator {
         }
         pads.add(KitPad(2, kick1Label, ShortArray(0), muteGroup = 0, drumPatch = kick1))
 
-        // Pad 3: Main Snare (SNR lane in [GRD])
-        val snare1 = DrumSynth.randomPatch(DrumVoice.SNARE, targetFlavor, random)
+        // Pad 3: Main Snare (SNR lane in [GRD], shell fundamental quantized in-key within genre register)
+        val snareMidi = scale.octaveNote(subKickMidi, 2)
+        val snare1 = DrumSynth.randomPatch(DrumVoice.SNARE, targetFlavor, random).let {
+            val minSnr = (it.pitchHz * 0.86f).coerceIn(155f, 260f)
+            val maxSnr = (it.pitchHz * 1.16f).coerceIn(minSnr + 18f, 305f)
+            it.copy(pitchHz = percussionScaleHz(snareMidi, subKickMidi, scale, minSnr, maxSnr)).validated()
+        }
         val snareLabel = when (targetFlavor) {
             KitFlavor.ACID_RAVE -> "Acid 909 Snr"
             KitFlavor.AMAPIANO_LOG -> "Log Snare"
@@ -333,8 +347,13 @@ object KitGenerator {
         }
         pads.add(KitPad(6, openHatLabel, ShortArray(0), muteGroup = 1, drumPatch = hatOpen))
 
-        // Pad 7: Rimshot / Sidestick (PRC lane in [GRD])
-        val rim = DrumSynth.randomPatch(DrumVoice.RIMSHOT, targetFlavor, random)
+        // Pad 7: Rimshot / Sidestick (PRC lane in [GRD], woody shell mode tuned in-key)
+        val rimMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 3))
+        val rim = DrumSynth.randomPatch(DrumVoice.RIMSHOT, targetFlavor, random).let {
+            val minRim = (it.pitchHz * 0.86f).coerceIn(310f, 520f)
+            val maxRim = (it.pitchHz * 1.16f).coerceIn(minRim + 35f, 640f)
+            it.copy(pitchHz = percussionScaleHz(rimMidi, subKickMidi, scale, minRim, maxRim)).validated()
+        }
         val pad7Label = when (targetFlavor) {
             KitFlavor.AMAPIANO_LOG -> "Amapiano Rim"
             KitFlavor.UK_GARAGE -> "2-Step Rim"
@@ -439,11 +458,16 @@ object KitGenerator {
         pads.add(KitPad(10, pad10Label, ShortArray(0), muteGroup = 0, drumPatch = pad10))
 
         // Pad 11: Cowbell / Ride Cymbal
+        val cowbellMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 3))
         val preferCymbal = targetFlavor in setOf(KitFlavor.DNB_JUNGLE, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP)
         val pad11 = if (preferCymbal) {
             DrumSynth.randomPatch(DrumVoice.CYMBAL, targetFlavor, random)
         } else {
-            DrumSynth.randomPatch(DrumVoice.COWBELL, targetFlavor, random)
+            DrumSynth.randomPatch(DrumVoice.COWBELL, targetFlavor, random).let {
+                val minBell = (it.pitchHz * 0.88f).coerceIn(460f, 760f)
+                val maxBell = (it.pitchHz * 1.14f).coerceIn(minBell + 45f, 890f)
+                it.copy(pitchHz = percussionScaleHz(cowbellMidi, subKickMidi, scale, minBell, maxBell)).validated()
+            }
         }
         val pad11Label = if (pad11.voice == DrumVoice.CYMBAL) {
             when (targetFlavor) {
@@ -476,18 +500,16 @@ object KitGenerator {
                 if (random.nextBoolean()) VoiceArticulation.STANDARD else VoiceArticulation.MUTED
             else -> if (random.nextDouble() < 0.72) VoiceArticulation.SLAP else VoiceArticulation.MUTED
         }
-        val ghostSnarePatch = DrumSynth.randomPatch(DrumVoice.SNARE, targetFlavor, random).let {
-            it.copy(
-                pitchHz = random.nextDouble(225.0, 325.0).toFloat(),
-                decayMs = random.nextDouble(52.0, 108.0).toFloat(),
-                noiseDecayMs = random.nextDouble(42.0, 92.0).toFloat(),
-                snareSnappy = random.nextDouble(0.60, 0.94).toFloat(),
-                drive = (it.drive * 0.72f).coerceIn(0f, 1f),
-                driveCharacter = snare1.driveCharacter,
-                vintageMode = snare1.vintageMode,
-                articulation = ghostSnareArticulation
-            ).validated()
-        }
+        val ghostSnarePatch = snare1.copy(
+            pitchHz = (snare1.pitchHz * random.nextDouble(0.99, 1.05)).toFloat().coerceIn(165f, 325f),
+            decayMs = (snare1.decayMs * random.nextDouble(0.42, 0.58)).toFloat().coerceIn(48f, 112f),
+            noiseDecayMs = random.nextDouble(38.0, 88.0).toFloat(),
+            toneHz = (snare1.toneHz * random.nextDouble(0.76, 0.88)).toFloat().coerceIn(2400f, 14000f),
+            snareSnappy = (snare1.snareSnappy * random.nextDouble(0.78, 0.96)).toFloat().coerceIn(0.35f, 0.94f),
+            drive = (snare1.drive * 0.72f).coerceIn(0f, 1f),
+            level = (snare1.level * 0.84f).coerceIn(0.45f, 0.90f),
+            articulation = ghostSnareArticulation
+        ).validated()
         val ghostSnareLabel = when (targetFlavor) {
             KitFlavor.ACID_RAVE, KitFlavor.HOUSE_909 -> "909 Ghost Snr"
             KitFlavor.TECHNO_CLUB -> "909 Tight Ghost"
@@ -573,7 +595,11 @@ object KitGenerator {
         }
 
         val pad15Pair = if (preferCymbal) {
-            val bellPatch = DrumSynth.randomPatch(DrumVoice.COWBELL, targetFlavor, random)
+            val bellPatch = DrumSynth.randomPatch(DrumVoice.COWBELL, targetFlavor, random).let {
+                val minBell = (it.pitchHz * 0.88f).coerceIn(460f, 760f)
+                val maxBell = (it.pitchHz * 1.14f).coerceIn(minBell + 45f, 890f)
+                it.copy(pitchHz = percussionScaleHz(cowbellMidi, subKickMidi, scale, minBell, maxBell)).validated()
+            }
             val bellLabel = when (targetFlavor) {
                 KitFlavor.DNB_JUNGLE -> "Break Cowbell"
                 KitFlavor.DUB_REGGAE -> "Dub Cowbell"

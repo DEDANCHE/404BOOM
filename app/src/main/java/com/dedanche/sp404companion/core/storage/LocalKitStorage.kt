@@ -210,7 +210,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 savedPads.putAll(nextPads)
                 val live = nextPads.values.flatMap { listOf(it.file, PcmStorageIo.stereoFile(it.file)) }.toSet()
                 kitDir.listFiles()?.forEach { file ->
-                    if (versionedPcm.matches(file.name) && file !in live) file.delete()
+                    if ((versionedPcm.matches(file.name) && file !in live) || file.name.endsWith(".pcm.tmp")) {
+                        file.delete()
+                    }
                 }
             } else {
                 newFiles.forEach { it.delete() }
@@ -311,7 +313,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val asciiTheme = enumOrDefault(json.optString("asciiTheme"), AsciiTheme.PRISM)
             val haptics = json.optBoolean("hapticsEnabled", true)
 
-            val drumPads = deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
+            val drumPads = runCatching {
+                deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
+            }.getOrDefault(emptyList())
             val snapshot = RestoredAppSnapshot(
                 resolvedDrumGenre = runCatching { KitFlavor.valueOf(json.optString("resolvedDrumGenre")) }.getOrNull(),
                 resolved808Genre = runCatching { Sub808Genre.valueOf(json.optString("resolved808Genre")) }.getOrNull(),

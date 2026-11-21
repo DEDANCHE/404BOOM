@@ -2022,9 +2022,9 @@ fun AsciiGeneratorScreen(
                 val secondFilled = pads.indexOfFirst { it.index != firstFilled && !it.isEmptyCollectorSlot() }
                     .let { if (it >= 0) it else firstFilled }
                 val firstEmpty = pads.indexOfFirst { it.isEmptyCollectorSlot() }.let { if (it >= 0) it else state.selectedPadIndex.coerceIn(0, 15) }
-                var slotA by remember { mutableIntStateOf(firstFilled) }
-                var slotB by remember { mutableIntStateOf(secondFilled) }
-                var targetSlot by remember { mutableIntStateOf(firstEmpty) }
+                var slotA by remember(state.activeCollectorBankIndex) { mutableIntStateOf(firstFilled) }
+                var slotB by remember(state.activeCollectorBankIndex) { mutableIntStateOf(secondFilled) }
+                var targetSlot by remember(state.activeCollectorBankIndex) { mutableIntStateOf(firstEmpty) }
                 var crossoverHz by remember { mutableFloatStateOf(240f) }
                 var gainA by remember { mutableFloatStateOf(1.0f) }
                 var gainB by remember { mutableFloatStateOf(1.0f) }
@@ -3002,12 +3002,12 @@ private fun AsciiPadMatrix(
                                                         if (shouldDrag) {
                                                             draggingPointers.add(pid)
                                                             change.consume()
-                                                            if (outOfBounds && releasedPointers.add(pid)) {
+                                                            if (outOfBounds && releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
                                                                 onTouchUp()
                                                             }
                                                             onDragMoveState(idx, pid.value, padLabelState, padPosInRoot + change.position)
                                                         } else if (outOfBounds) {
-                                                            if (releasedPointers.add(pid)) {
+                                                            if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
                                                                 onTouchUp()
                                                             }
                                                         }
@@ -3022,7 +3022,7 @@ private fun AsciiPadMatrix(
                                                             }
                                                         }
                                                         downPositions.remove(pid)
-                                                        if (releasedPointers.add(pid)) {
+                                                        if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
                                                             onTouchUp()
                                                         }
                                                     }

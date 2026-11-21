@@ -78,21 +78,23 @@ internal class VoiceRefinement(
             VoiceArticulation.FORWARD, VoiceArticulation.BACKWARD -> {
                 val peak = if (articulation == VoiceArticulation.FORWARD) .16 else .48
                 val u = t / (decay * peak).coerceAtLeast(.006)
-                val stroke = if (u > 0.0) u.pow(1.3) * exp(1.3 * (1-u)) else 0.0
-                (signal * .75 + bright * collision.coerceAtMost(1.0) * .16) * stroke
+                val stroke = if (u > 0.0) u.pow(0.85) * exp(0.85 * (1.0 - u)) else 0.0
+                (signal * .82 + bright * collision.coerceAtMost(1.0) * .16) * (0.35 + 0.65 * stroke)
             }
         }
     }
 }
 
 /**
- * Four TPT one-poles with TB-303/Moog passband resonance compensation and mid-ladder saturation.
- * Strictly passive feedback with zero DC offset; saturation stays at render rate.
+ * Four TPT one-poles with TB-303/Moog passband resonance compensation, AC-coupled feedback,
+ * and mid-ladder saturation. Strictly passive feedback with zero DC offset.
  */
 internal class LadderFilter(private val sampleRate: Int) {
     private val states = DoubleArray(4)
     private var g = 0.0
     private var feedback = 0.0
+    private var fbHp = 0.0
+    private val fbHpAlpha = 1.0 - exp(-2.0 * PI * 28.0 / sampleRate)
     fun set(cutoff: Double, q: Double) {
         val safeCutoff = if (cutoff.isFinite()) cutoff.coerceIn(20.0, sampleRate * .42) else 1000.0
         val safeQ = if (q.isFinite()) q else 0.707
@@ -103,9 +105,11 @@ internal class LadderFilter(private val sampleRate: Int) {
     fun process(input: Double): Double {
         val safeIn = if (input.isFinite()) input else 0.0
         val s = (1.0 - g) * (g * g * g * states[0] + g * g * states[1] + g * states[2] + states[3])
+        fbHp += fbHpAlpha * (s - fbHp)
+        val sAc = s - fbHp * 0.45
         // Passband resonance compensation preserves chest-rattling low end at high Acid 303 Q
         val compInput = safeIn * (1.0 + 0.34 * feedback)
-        var value = tanh((compInput - feedback * s) / (1.0 + feedback * g * g * g * g))
+        var value = tanh((compInput - feedback * sAc) / (1.0 + feedback * g * g * g * g))
         for (i in states.indices) {
             val v = (value - states[i]) * g
             value = v + states[i]
@@ -128,6 +132,7 @@ internal class BassTexture(private val genre: Sub808Genre?, private val rate: In
     val tailSeconds = if (isRumble) maximumDelaySeconds * ceil(ln(.0001) / ln(.575)) else 0.0
     private var phase1 = 0.0
     private var phase2 = 0.0
+    private var phase3 = 0.0
     private var a = 0
     private var b = 0
     private var apIdx = 0
@@ -140,8 +145,12 @@ internal class BassTexture(private val genre: Sub808Genre?, private val rate: In
     private val donkAmpStep = exp(-1.0 / (rate * .078))
     private val logModStep = exp(-1.0 / (rate * .042))
     private val logAmpStep = exp(-1.0 / (rate * .065))
+    private val logMalletStep = exp(-1.0 / (rate * .0055))
+    private val rumbleDuckStep = exp(-1.0 / (rate * .052))
     private var modEnv = 1.0
     private var ampEnv = 1.0
+    private var malletEnv = 1.0
+    private var rumbleDuckEnv = 1.0
 
     fun process(input: Double, hz: Double, envelope: Double): Double = when (genre) {
         Sub808Genre.DONK_BOUNCE -> {
@@ -155,19 +164,24 @@ internal class BassTexture(private val genre: Sub808Genre?, private val rate: In
             input + texture * envelope
         }
         Sub808Genre.AMAPIANO_LOG -> {
-            // Authentic FL DX10 Amapiano Log Drum: decaying-index 2.0x FM knock + 2.756x wooden bar overtone
+            // Authentic FL DX10 Amapiano Log Drum: decaying-index 1:2 & 1:3 FM knock + [2.756, 5.404] hardwood bar modes + mallet tap
             phase1 = (phase1 + hz / rate).let { it - floor(it) }
             phase2 = (phase2 + hz * 2.756 / rate).let { it - floor(it) }
+            phase3 = (phase3 + hz * 5.404 / rate).let { it - floor(it) }
             val pRad = 2.0 * PI * phase1
-            val fmKnock = SynthAudioCommon.fastSinRad(pRad + 2.35 * modEnv * SynthAudioCommon.fastSinRad(2.0 * pRad)) * 0.16
-            val logBar = SynthAudioCommon.fastSinRad(2.0 * PI * phase2) * 0.09
-            val texture = (fmKnock + logBar) * ampEnv
+            val mod = (2.45 * SynthAudioCommon.fastSinRad(2.0 * pRad) + 0.85 * SynthAudioCommon.fastSinRad(3.0 * pRad) * modEnv) * modEnv
+            val fmKnock = SynthAudioCommon.fastSinRad(pRad + mod) * 0.17
+            val logBar = SynthAudioCommon.fastSinRad(2.0 * PI * phase2) * 0.095 +
+                SynthAudioCommon.fastSinRad(2.0 * PI * phase3) * 0.045 * modEnv
+            val mallet = SynthAudioCommon.fastSinRad(pRad * 12.0) * malletEnv * 0.075
+            val texture = (fmKnock + logBar) * ampEnv + mallet
             modEnv *= logModStep
             ampEnv *= logAmpStep
+            malletEnv *= logMalletStep
             input + texture * envelope
         }
         Sub808Genre.TECHNO_RUMBLE -> {
-            // Warehouse Berghain 16th-note diffused sub-rumble: 2-pole 215 Hz LP + 32 Hz DC/sub-mud guard + Schroeder diffuser
+            // Warehouse Berghain 16th-note diffused sub-rumble with internal kick-ducking sidechain envelope
             val wet = 0.5 * (delayA[a] + delayB[b])
             val apZ = apBuf[apIdx]
             val diffused = -0.45 * wet + apZ
@@ -183,7 +197,9 @@ internal class BassTexture(private val genre: Sub808Genre?, private val rate: In
             delayB[b] = input * 0.27 - cleanRumble * 0.52
             a = if (a + 1 == delayA.size) 0 else a + 1
             b = if (b + 1 == delayB.size) 0 else b + 1
-            input * 0.85 + cleanRumble * 0.54
+            val duckGain = 1.0 - 0.72 * rumbleDuckEnv
+            rumbleDuckEnv *= rumbleDuckStep
+            input * 0.86 + cleanRumble * 0.56 * duckGain
         }
         else -> input
     }

@@ -1,5 +1,6 @@
 # Add project specific ProGuard / R8 rules here.
 # Keep JSON model enums serialized by name via enumValueOf/name
+-keep class com.dedanche.sp404companion.** extends java.lang.Enum { *; }
 -keepclassmembers class * extends java.lang.Enum {
     <fields>;
     public static **[] values();

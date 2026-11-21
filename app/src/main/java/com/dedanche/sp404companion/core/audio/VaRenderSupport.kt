@@ -84,6 +84,8 @@ internal class BridgedTResonator(private val sampleRate: Int) {
         val shaped = if (diodeSat > 1e-4) tanh(ny * k) / tanh(k) else ny
         return shaped + 0.065 * (nx * nx - ny * ny)
     }
+
+    fun phaseAngle(): Double = atan2(y, x)
 }
 
 /**
@@ -106,12 +108,17 @@ internal class VaSixOscMetalBank(
         if (drift > 0.0) (base + rng.nextDouble(-0.035, 0.035) * drift).coerceIn(0.32, 0.68) else base
     }
 
-    fun process(baseHz: Double, ringAmount: Double = 0.44, cmosCrossTalk: Double = 0.0): Double {
+    fun process(
+        baseHz: Double,
+        ringAmount: Double = 0.44,
+        cmosCrossTalk: Double = 0.0,
+        noiseJitter: Double = 0.0
+    ): Double {
         var sum = 0.0
         var prevSq = 0.0
         for (idx in 0 until 6) {
             val freq = baseHz * RATIOS_808[idx] * detunes[idx]
-            val pull = if (idx > 0 && cmosCrossTalk > 0.0) prevSq * cmosCrossTalk else 0.0
+            val pull = (if (idx > 0 && cmosCrossTalk > 0.0) prevSq * cmosCrossTalk else 0.0) + noiseJitter * 0.012
             val inc = ((freq * (1.0 + pull)) / renderRate).coerceIn(1e-6, 0.45)
             val p = (phases[idx] + inc).let { if (it >= 1.0) it - floor(it) else it }
             phases[idx] = p

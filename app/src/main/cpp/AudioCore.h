@@ -28,11 +28,13 @@ inline double triangle(double p, double dt) {
 }
 inline double morph(double p, double dt, double mix) {
     if(mix<=0)return std::sin(2*pi*p);
-    if(mix>=1)return 1-2*p+blep(p,dt);
+    if(mix>=1)return (1-2*p+blep(p,dt))*(pi*.5);
     const double tri = triangle(p, dt);
     if (mix <= 0.5) return std::sin(2*pi*p) * (1-2*mix) + tri * 2*mix;
+    const double sawMix = 2*mix-1;
     const double saw = 1 - 2*p + blep(p, dt);
-    return tri * (2-2*mix) + saw * (2*mix-1);
+    const double gainComp = 1.0 + (pi * 0.5 - 1.0) * sawMix;
+    return (tri * (1-sawMix) + saw * sawMix) * gainComp;
 }
 
 inline double flushDenormal(double v) { return std::abs(v) < 1e-18 ? 0.0 : v; }
@@ -57,7 +59,8 @@ struct Svf {
 
 struct Ladder {
     std::array<double,4> state{};
-    double g=0,k=0;
+    double g=0,k=0,fbHp=0;
+    static inline const double fbHpAlpha = 1.0 - std::exp(-2.0 * pi * 28.0 / (rate * 4));
     void set(double hz,double q) {
         if (!std::isfinite(hz)) hz = 1000.0;
         if (!std::isfinite(q)) q = 0.707;
@@ -65,8 +68,15 @@ struct Ladder {
     }
     double process(double x) {
         double s=(1-g)*(g*g*g*state[0]+g*g*state[1]+g*state[2]+state[3]);
-        double y=std::tanh((x-k*s)/(1+k*g*g*g*g));
-        for(auto& z:state){double v=(y-z)*g;y=v+z;z=flushDenormal(clamp(y+v,-8,8));}return y;
+        fbHp=flushDenormal(fbHp+fbHpAlpha*(s-fbHp));
+        double sAc=s-fbHp*0.45;
+        double comp=x*(1.0+0.34*k);
+        double y=std::tanh((comp-k*sAc)/(1+k*g*g*g*g));
+        for(size_t i=0;i<state.size();i++){
+            double v=(y-state[i])*g;y=v+state[i];state[i]=flushDenormal(clamp(y+v,-8,8));
+            if(i==1 && k>1.1) y=std::tanh(y*1.12)/1.12;
+        }
+        return y;
     }
 };
 
@@ -122,10 +132,10 @@ class Live808 {
     double phase=0, plus=.165, minus=.335, sub=0, targetHz=65.406, glideStart=65.406;
     double hz=65.406, age=0, envAge=0, releaseAge=0, releaseStart=0, env=0;
     double dcIn=0,dcOut=0, grit=0, clickPhase=0, vel=1.0, declick=0.0, lastOut=0.0;
-    double detuneRatio=1,driveGain=1,driveNorm=1,driveAutoGain=1,subDrive=1,subNorm=1,logStart=0,logTarget=0;
+    double detuneRatio=1,detuneMinusRatio=1,driveGain=1,driveNorm=1,driveAutoGain=1,subDrive=1,subNorm=1,logStart=0,logTarget=0;
     int roomLengthA=12000,roomLengthB=17920;
     uint64_t rng=0xA54FF53A5F1D36F1ULL;
-    bool releasing=false, gate=false;
+    bool releasing=false, gate=false, gliding=false;
     int control=0;
     static constexpr int os=4;
     static inline const double dcPole = std::exp(-2.0 * pi * 3.5 / (rate * os));
@@ -146,11 +156,13 @@ class Live808 {
 public:
     bool active=false;
     int note=36, token=-1;
-    void on(const BassPatch& next, int n, float velocity, bool legato, bool held, int key) {
+    uint64_t bornOrder=0;
+    void on(const BassPatch& next, int n, float velocity, bool legato, bool held, int key, uint64_t cmdOrder=0) {
         if(velocity<=0){off(key);return;}
-        const bool keep=legato && active && !releasing;
+        const bool keep=legato && active && (!releasing || releaseAge==0.0);
         n = std::clamp(n, 0, 127);
         patch=next;
+        for(float& v:patch.p) if(!std::isfinite(v)) v=0.f;
         patch.p[4]=static_cast<float>(clamp(patch.p[4],-48.0,60.0));
         patch.p[6]=static_cast<float>(clamp(patch.p[6],0.0,4.0));
         patch.p[7]=static_cast<float>(clamp(patch.p[7],20.0,20000.0));
@@ -164,6 +176,7 @@ public:
         if(next.p[32]>=0) glideStart=std::max(1.0, 440*std::pow(2.0,(clamp(next.p[32],0.0,127.0)-69.0+clamp(next.p[33],-1200.0,1200.0)/100.0)/12.0));
         else glideStart=(legato && active)?std::max(1.0, hz):targetHz;
         detuneRatio=std::pow(2.0,clamp(patch.p[25],-1200.0,1200.0)/1200.0);
+        detuneMinusRatio=std::pow(2.0,-clamp(patch.p[25],-1200.0,1200.0)*0.83/1200.0);
         driveGain=1+patch.p[6]*5;driveNorm=std::tanh(driveGain);driveAutoGain=1/std::sqrt(1+.6*patch.p[6]);
         subDrive=1+patch.p[28]*2.2;subNorm=std::tanh(subDrive);
         logStart=std::log(glideStart);logTarget=std::log(targetHz);
@@ -177,11 +190,13 @@ public:
                 roomA.fill(0.f); roomB.fill(0.f); roomLow=0; roomIndexA=0; roomIndexB=0;
             }
         }
-        sideHp.set(100,.707,rate*os); subLp1.set(90,.707,rate*os); subLp2.set(90,.707,rate*os);
-        upperHp1.set(90,.707,rate*os); upperHp2.set(90,.707,rate*os);
+        const double subCut=clamp(targetHz*1.38,90.0,420.0);
+        const double reeseCut=clamp(std::max(90.0,targetHz*1.35),90.0,420.0);
+        sideHp.set(reeseCut,.707,rate*os); subLp1.set(subCut,.707,rate*os); subLp2.set(subCut,.707,rate*os);
+        upperHp1.set(subCut,.707,rate*os); upperHp2.set(subCut,.707,rate*os);
         const double qs[]={.509795579,.601344887,.899976223,2.562915448};
         for(size_t i=0;i<aa.size();i++)aa[i].set(18500,qs[i],rate*os);
-        age=0; releasing=false; gate=held; active=true; note=n; token=key; control=0;
+        age=0; releasing=false; gliding=keep; gate=held; active=true; note=n; token=key; bornOrder=cmdOrder; control=0;
     }
     void off(int key=-1) { if(active && (key<0 || key==token) && !releasing) {releasing=true;releaseAge=0;releaseStart=env;} }
     float tick() {
@@ -200,47 +215,78 @@ public:
             } else if(envAge<attack) env=.5*(1-std::cos(pi*envAge/attack));
             else env=p[2]+(1-p[2])*std::exp(-(envAge-attack)/(decay*.45));
             const double gs=std::max(.00001,p[14]/1000.0);
-            double u=clamp(age/gs,0,1);
-            if(static_cast<int>(p[18])==0) u=1-std::exp(-age/(gs*.35));
-            else if(static_cast<int>(p[18])==2) u=u*u*(3-2*u);
+            const double holdSec=gs>.00002?std::min(0.018,gs*0.20):0.0;
+            const double activeGs=std::max(.00001,gs-holdSec);
+            double u=age<holdSec?0.0:clamp((age-holdSec)/activeGs,0,1);
+            if(age>=holdSec) {
+                if(static_cast<int>(p[18])==0) u=1-std::exp(-(age-holdSec)/(activeGs*.35));
+                else if(static_cast<int>(p[18])==2) u=u*u*(3-2*u);
+            }
             double base=gs>.00002?std::exp(logStart+(logTarget-logStart)*u):targetHz;
             double lfo=p[23]!=0?std::sin(2*pi*p[22]*age)*p[23]:0;
-            hz=std::max(1.0, base*std::pow(2.0,p[4]*std::exp(-age/std::max(.002,p[5]/1000.0))/12)*std::max(0.05, 1+.04*lfo));
-            const double inc=hz/(rate*os), det=detuneRatio;
-            phase=wrap(phase+inc); plus=wrap(plus+inc*det); minus=wrap(minus+inc/det); sub=wrap(sub+inc*.5);
+            const double punchEnv=std::exp(-age/std::max(.002,p[5]/1000.0));
+            const double fastWhip=(!gliding && p[4]>4.0)?std::min(6.0,p[4]*0.24)*vel*std::exp(-age/.0035):0.0;
+            const double pitchWhip=gliding?0.0:(p[4]*punchEnv+fastWhip)/12.0;
+            hz=std::max(1.0, base*std::pow(2.0,pitchWhip)*std::max(0.05, 1+.0045*lfo));
+            const double inc=clamp(hz/(rate*os),0.0,0.45);
+            const double incPlus=clamp(inc*detuneRatio,0.0,0.45), incMinus=clamp(inc*detuneMinusRatio,0.0,0.45);
+            phase=wrap(phase+inc); plus=wrap(plus+incPlus); minus=wrap(minus+incMinus); sub=wrap(sub+inc*.5);
             double core=morph(phase,inc,clamp(p[30],0,1));
-            double sides=p[25]>0?.24*(morph(plus,inc*det,p[30])+morph(minus,inc/det,p[30])):0;
+            double sides=p[25]>0?.28*(morph(plus,incPlus,p[30])+morph(minus,incMinus,p[30])):0;
             sides=sideHp.high(sides);
             double subGuard=clamp((hz-28)/18,0,1), subWave=std::sin(2*pi*sub);
             if(p[28]!=0)subWave=subWave*(1-p[28]*.55)+std::tanh(subWave*subDrive)/subNorm*p[28]*.55;
-            double body=core+sides+subWave*p[8]*subGuard+std::sin(4*pi*phase)*p[9]+std::sin(6*pi*phase)*p[10];
-            if(p[31]>0) body+=(std::sin(4*pi*phase)*.42+std::sin(6*pi*phase)*.28+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.25+.75*std::exp(-envAge/.085));
-            body/=std::max(0.05, 1+(p[25]>0?.312:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.7)+std::max(0.0,p[10]*.7)+(p[31]>0?.65:0));
+            const double harmDecay=std::exp(-envAge/clamp(decay*0.42,0.055,0.24));
+            const double harmBloom=0.48+0.34*harmDecay+0.18*punchEnv;
+            const double h2=std::cos(4*pi*phase);
+            const double h3=-std::sin(6*pi*phase);
+            const double subPresence=p[28]>0?(h2*0.46+h3*0.20)*p[28]:0.0;
+            const double chestBloom=(!gliding && p[4]>=6.0 && p[7]>600.0)?h2*0.08*std::exp(-age/.014)*vel:0.0;
+            double body=core+sides+subWave*p[8]*subGuard+subPresence+chestBloom+(h2*p[9]+h3*p[10])*harmBloom;
+            if(p[31]>0) body+=(h2*.42+h3*.28+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.25+.75*std::exp(-envAge/.085));
+            body/=std::max(0.05, 1+(p[25]>0?.364:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.48)+std::max(0.0,p[10]*.44)+p[28]*.46+(p[31]>0?.65:0));
             grit+=.08*(random()*p[24]*.22-grit);
             double click=0;
-            if(age<.004 && p[17]>0) {
+            if(!gliding && age<.004 && p[17]>0) {
                 double w=.5*(1+std::cos(pi*age/.004));
                 if(static_cast<int>(p[16])==1) click=age<.002?std::sin(2*pi*1800*age)*.5*(1+std::cos(pi*age/.002))*.45:0;
                 else if(static_cast<int>(p[16])==2) {clickPhase=wrap(clickPhase+(90+450*std::exp(-age/.0012))/(rate*os));click=std::sin(2*pi*clickPhase)*w*.5;}
                 else if(static_cast<int>(p[16])==3) click=(std::sin(2*pi*950*age)+.3*std::sin(2*pi*1900*age))*std::exp(-age/.0012)*w*.45;
             }
             double raw=(body+grit)*env+click*p[17]*.38;
-            if((control++&31)==0) {
-                double cut=p[7]*(1-sens*(1-vel)*.5)*std::pow(2.0,p[27]*std::exp(-age/std::max(.004,p[29]/1000.0))/12)*(1+.45*lfo);
-                if(p[36]>0)ladder.set(cut,p[13]);else filter.set(cut,p[13],rate*os);
-            }
-            raw*=1+p[37]*vel*.25;
-            double filtered=p[36]>0?ladder.process(raw):filter.low(raw);
             texturePhase=wrap(texturePhase+inc*2.756);
-            if(tex==static_cast<int>(TextureMode::AmapianoLog))filtered+=(std::sin(2*pi*texturePhase)+.4*std::sin(4*pi*texturePhase))*std::exp(-age/.06)*.14;
-            if(tex==static_cast<int>(TextureMode::DonkBounce))filtered+=std::sin(2*pi*phase+2.8*std::sin(4*pi*phase)*std::exp(-age/.035))*std::exp(-age/.075)*.18;
+            if(tex==static_cast<int>(TextureMode::AmapianoLog)){
+                const double logModEnv=std::exp(-age/.042);
+                const double logAmpEnv=std::exp(-age/.065);
+                const double fmKnock=std::sin(2*pi*phase+(2.45*std::sin(4*pi*phase)+0.85*std::sin(6*pi*phase)*logModEnv)*logModEnv)*0.17;
+                const double logBar=std::sin(2*pi*texturePhase)*0.095+std::sin(4*pi*texturePhase)*0.045*logModEnv;
+                const double mallet=std::sin(24*pi*phase)*std::exp(-age/.0055)*0.075;
+                raw+=((fmKnock+logBar)*logAmpEnv+mallet)*env;
+            }
+            if(tex==static_cast<int>(TextureMode::DonkBounce)){
+                const double donkMod=(2.6*std::sin(4*pi*phase)+1.15*std::sin(6*pi*phase))*std::exp(-age/.034);
+                raw+=std::sin(2*pi*phase+donkMod)*std::exp(-age/.078)*env*.21;
+            }
+            if((control++&31)==0) {
+                const double effFilterSemi=clamp(p[27]+p[37]*vel*20.0,-24.0,48.0);
+                const double effFilterDecay=std::max(.004,(p[29]/1000.0)*std::max(0.65,1.0-p[37]*0.18));
+                const double fEnv=std::exp(-age/effFilterDecay);
+                const double lfoFilter=lfo!=0?std::pow(2.0,11.0*lfo/12.0):1.0;
+                double cut=p[7]*(1-sens*(1-vel)*.5)*std::pow(2.0,effFilterSemi*fEnv/12.0)*lfoFilter;
+                const double res=p[36]>0?std::min(7.6,static_cast<double>(p[13])*(1.0+0.16*p[37]*fEnv)):static_cast<double>(p[13]);
+                if(p[36]>0)ladder.set(cut,res);else filter.set(cut,res,rate*os);
+            }
+            raw*=1+p[37]*vel*.28;
+            double filtered=p[36]>0?ladder.process(raw):filter.low(raw);
             double driven;
             if(p[34]>0) {double low=subLp2.low(subLp1.low(filtered));double high=upperHp2.high(upperHp1.high(filtered));driven=low+shape(high);}
             else driven=shape(filtered);
             if(p[19]>0) {double levels=p[19]<1.5?2048:128;driven=std::round(driven*levels)/levels;}
             double dc=flushDenormal(driven-dcIn+dcPole*dcOut);dcIn=driven;dcOut=dc;
-            double punch=std::max(0.0, 1+p[20]*1.5*clamp(1-age/.015,0,1));
-            double sustain=std::max(0.0, 1+p[26]*.8*clamp((age-.015)/.02,0,1));
+            const double punchWin=age<.015?.5*(1+std::cos(pi*(age/.015))):0.0;
+            double punch=std::max(0.0, 1+p[20]*1.5*punchWin);
+            const double sustWin=age>.015?.5*(1-std::cos(pi*clamp((age-.015)/.02,0,1))):0.0;
+            double sustain=std::max(0.0, 1+p[26]*.8*sustWin);
             double sample=dc*p[12]*normGain*(1-sens*(1-vel)*.7)*punch*sustain;
             sample=std::tanh(sample/1.05)*1.05;
             for(auto& f:aa) sample=f.low(sample);
@@ -254,10 +300,11 @@ public:
         const double send=rumble?out:0;
         roomA[roomIndexA++]=static_cast<float>(flushDenormal(send*.35+roomLow*.62));
         roomB[roomIndexB++]=static_cast<float>(flushDenormal(send*.27-roomLow*.53));
-        const double dry=rumble?out*.85:out;
+        const double dry=rumble?out*.86:out;
+        const double rumbleDuck=rumble?(1.0-0.72*std::exp(-age/.052)):1.0;
         declick*=declickStep;
         if(std::abs(declick)<1e-6)declick=0;
-        const double rendered=dry+(rumble?roomLow*.5:0.0)+declick;
+        const double rendered=dry+(rumble?roomLow*.56*rumbleDuck:0.0)+declick;
         lastOut=std::isfinite(rendered)?rendered:0.0;
         return static_cast<float>(lastOut);
     }
@@ -333,7 +380,7 @@ class Mixer {
         if(cutoff==processedReleaseOrder)return;
         if(bass.active) {
             const auto rel=releaseFor(bassRelease,bass.token);
-            if(rel>processedReleaseOrder && rel<=cutoff)bass.off();
+            if(rel>bass.bornOrder && rel>processedReleaseOrder && rel<=cutoff)bass.off();
         }
         processedReleaseOrder=cutoff;
     }
@@ -384,7 +431,7 @@ class Mixer {
         switch(c.kind) {
             case Kind::Play:start(c.sample,c.group,c.gain);break;
             case Kind::BassOn:
-                if(c.order>releaseFor(bassRelease,c.token))bass.on(c.bass,c.note,c.gain,c.legato,c.held,c.token);
+                if(c.order>releaseFor(bassRelease,c.token))bass.on(c.bass,c.note,c.gain,c.legato,c.held,c.token,c.order);
                 break;
             case Kind::BassOff:bass.off(c.token);break;
             case Kind::MacroFilter:macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);break;

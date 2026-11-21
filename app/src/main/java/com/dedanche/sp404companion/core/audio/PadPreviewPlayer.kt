@@ -93,7 +93,10 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
         override fun onActivityPaused(activity: Activity) = Unit
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
-        override fun onActivityDestroyed(activity: Activity) = Unit
+        override fun onActivityDestroyed(activity: Activity) {
+            activeActivities.remove(activity)
+            if (activeActivities.isEmpty()) setForeground(false)
+        }
     }
 
     init {
