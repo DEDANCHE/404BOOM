@@ -190,7 +190,9 @@ fun AsciiGeneratorScreen(
             showScalePicker,
             showBankPicker,
             showVaultModal,
-            showBatchModal
+            showBatchModal,
+            showBlendModal,
+            state.showSampleChopModal
         ) {
             activeDrag = null
         }
@@ -212,7 +214,6 @@ fun AsciiGeneratorScreen(
                         Triple(3, "[MDL]", if (isPrism) prismColors[3] else accent),
                         Triple(5, "[ADD]", if (isPrism) prismColors[5] else accent),
                         Triple(4, "[CHP]", if (isPrism) prismColors[4] else fg),
-                        Triple(10, "[BNT]", if (isPrism) prismColors[5] else accent),
                         Triple(9, "[SFX]", if (isPrism) prismColors[4] else fg)
                     )
                     listOf(
@@ -403,7 +404,7 @@ fun AsciiGeneratorScreen(
                         accent = accent
                     )
 
-                    if ((state.activeTab in 0..18 || state.isPadsTab) && !state.isExporting) {
+                    if ((state.isEngineTab || state.isPadsTab) && !state.isExporting) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier.padding(start = 4.dp)
@@ -479,7 +480,7 @@ fun AsciiGeneratorScreen(
             }
 
             ScreenSection {
-                if (state.activeTab in 0..18 || state.isPadsTab) {
+                if (state.isEngineTab || state.isPadsTab) {
                     val audioPerformance by viewModel.previewPerformance.collectAsState()
                     audioPerformance.error?.let { message ->
                         Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
@@ -537,7 +538,7 @@ fun AsciiGeneratorScreen(
 
             ScreenSection {
                 // === TAB CONTENT ===
-                if (state.activeTab in 0..18 || state.isPadsTab) {
+                if (state.isEngineTab || state.isPadsTab) {
                     val isPads = state.isPadsTab
                     val is808 = state.is808Tab
                     val isFm = state.isFmTab
@@ -546,7 +547,6 @@ fun AsciiGeneratorScreen(
                     val isAdditive = state.isAdditiveTab
                     val isPerc = state.isPercTab
                     val isSfx = state.isSfxTab
-                    val isBent = state.isBentTab
                     val isMembrane = state.isMembraneTab
                     val isAfricanPerc = state.isAfricanPercTab
                     val isAsianPerc = state.isAsianPercTab
@@ -565,7 +565,6 @@ fun AsciiGeneratorScreen(
                         isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                         isPerc -> state.selectedPercGenre.shortLabel.uppercase()
                         isSfx -> state.selectedSfxGenre.shortLabel.uppercase()
-                        isBent -> state.selectedBentGenre.shortLabel.uppercase()
                         isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                         isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
@@ -580,7 +579,6 @@ fun AsciiGeneratorScreen(
                         isAdditive -> "ROLL ADD"
                         isPerc -> "ROLL LAT"
                         isSfx -> "ROLL SFX"
-                        isBent -> "ROLL BNT"
                         isMembrane -> "ROLL PRC"
                         isAfricanPerc -> "ROLL AFR"
                         isAsianPerc -> "ROLL ASI"
@@ -918,7 +916,6 @@ fun AsciiGeneratorScreen(
                                     5 -> "+-- SELECT ADDITIVE STYLE --+"
                                     7 -> "+-- SELECT LATIN PERC STYLE --+"
                                     9 -> "+-- SELECT DUB SIREN / SFX --+"
-                                    10 -> "+-- SELECT CIRCUIT-BENT MODE --+"
                                     12 -> "+-- SELECT PRC MEMBRANE --+"
                                     17 -> "+-- SELECT AFRICAN PERC --+"
                                     18 -> "+-- SELECT ASIAN PERC --+"
@@ -1023,18 +1020,6 @@ fun AsciiGeneratorScreen(
                                             .clickable { viewModel.selectSfxGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
-                                10 -> items(viewModel.availableBentGenres) { genre ->
-                                    val selected = genre == state.selectedBentGenre
-                                    val itemColor = if (isPrism) prismColors[5] else accent
-                                    Text(
-                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                                        color = if (selected) bg else itemColor,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                            .clickable { viewModel.selectBentGenre(genre); showGenrePicker = false }.padding(8.dp)
-                                    )
-                                }
                                 12 -> items(viewModel.availableMembraneGenres) { genre ->
                                     val selected = genre == state.selectedMembraneGenre
                                     val itemColor = if (isPrism) prismColors[2] else fg
@@ -1120,7 +1105,6 @@ fun AsciiGeneratorScreen(
                                 5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                                 7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
                                 9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
-                                10 -> "+-- EXPORT 16 BNT PADS TO BANK --+"
                                 12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
                                 17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                                 18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
@@ -1367,20 +1351,17 @@ fun AsciiGeneratorScreen(
                 val currentShareCode = remember(
                     state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
                     state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
-                    state.chordSeedHex, state.percSeedHex,
-                    state.sfxSeedHex, state.bentSeedHex,
-                    state.hybridSeedHex, state.resolvedDrumGenre, state.resolved808Genre,
+                    state.percSeedHex, state.sfxSeedHex,
+                    state.resolvedDrumGenre, state.resolved808Genre,
                     state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
-                    state.resolvedChordGenre, state.resolvedPercGenre,
-                    state.resolvedSfxGenre, state.resolvedBentGenre,
-                    state.resolvedMembraneGenre, state.resolvedBrassGenre,
-                    state.resolvedPluckGenre, state.resolvedClubStabGenre,
+                    state.resolvedPercGenre, state.resolvedSfxGenre,
+                    state.resolvedMembraneGenre,
                     state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre,
-                    state.membraneSeedHex, state.brassSeedHex,
-                    state.pluckSeedHex, state.clubStabSeedHex,
+                    state.membraneSeedHex,
                     state.africanPercSeedHex, state.asianPercSeedHex,
-                    state.hybridSeedHex, state.resolvedHybridGenre, state.activeBpm,
-                    state.rootNote, state.selectedScale, state.activePads.map { it.isLocked }
+                    state.activeBpm,
+                    state.rootNote, state.selectedScale, state.activePads,
+                    state.dynamicsMode, state.tailLimitMode, state.masterColorMode
                 ) { viewModel.buildActiveKitShareCode() }
 
                 Box(
@@ -2231,12 +2212,12 @@ fun AsciiGeneratorScreen(
             // === SAMPLE IMPORT + RESAMPLE & AUTO-CHOP MODAL ===
             val importedAudio = state.importedSampleAudio
             if (state.showSampleChopModal && importedAudio != null) {
-                var chopMode by remember { mutableStateOf(ChopMode.TRANSIENT_AUTO) }
-                var sensitivity by remember { mutableFloatStateOf(0.50f) }
-                var pitchSemis by remember { mutableFloatStateOf(0f) }
-                var chopColor by remember { mutableStateOf(state.masterColorMode) }
-                var chokeGroup by remember { mutableIntStateOf(1) }
-                var applyEstBpm by remember { mutableStateOf(state.importedEstimatedBpm != null) }
+                var chopMode by remember(importedAudio) { mutableStateOf(ChopMode.TRANSIENT_AUTO) }
+                var sensitivity by remember(importedAudio) { mutableFloatStateOf(0.45f) }
+                var pitchSemis by remember(importedAudio) { mutableFloatStateOf(0f) }
+                var chopColor by remember(importedAudio) { mutableStateOf(state.masterColorMode) }
+                var chokeGroup by remember(importedAudio) { mutableIntStateOf(1) }
+                var applyEstBpm by remember(importedAudio) { mutableStateOf(state.importedEstimatedBpm != null) }
 
                 val waveAscii = remember(importedAudio) {
                     val chars = " .:-=+*#%"
@@ -2497,49 +2478,51 @@ private fun AsciiPadTweakBar(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            val canEdit = hasPad && !state.isExporting
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
-                    color = if (!hasPad) dim.copy(alpha = 0.45f) else if (isChoke) bg else fg,
+                    color = if (!canEdit) dim.copy(alpha = 0.45f) else if (isChoke) bg else fg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .border(1.dp, if (!hasPad) dim.copy(alpha = 0.45f) else if (isChoke) accent else dim)
+                        .border(1.dp, if (!canEdit) dim.copy(alpha = 0.45f) else if (isChoke) accent else dim)
                         .background(if (isChoke) accent else Color.Transparent)
-                        .clickable(enabled = hasPad, onClick = onToggleMuteGroup)
+                        .clickable(enabled = canEdit, onClick = onToggleMuteGroup)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
                 Text(
                     text = "[MUTATE]",
-                    color = if (hasPad) fg else dim.copy(alpha = 0.45f),
+                    color = if (canEdit) fg else dim.copy(alpha = 0.45f),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .border(1.dp, if (hasPad) dim else dim.copy(alpha = 0.45f))
-                        .clickable(enabled = hasPad, onClick = onMutatePad)
+                        .border(1.dp, if (canEdit) dim else dim.copy(alpha = 0.45f))
+                        .clickable(enabled = canEdit, onClick = onMutatePad)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
                 if (!state.isPadsTab) {
                     val rerollRed = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
                     Text(
                         text = "[REROLL]",
-                        color = rerollRed,
+                        color = if (canEdit) rerollRed else dim.copy(alpha = 0.45f),
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .border(1.dp, rerollRed)
-                            .clickable(onClick = onRerollPad)
+                            .border(1.dp, if (canEdit) rerollRed else dim.copy(alpha = 0.45f))
+                            .clickable(enabled = canEdit, onClick = onRerollPad)
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
             }
         }
+        val canTweak = hasPad && !state.isExporting
         val addPatch = kitPad?.additivePatch
         if (addPatch != null) {
             Row(
@@ -2559,7 +2542,7 @@ private fun AsciiPadTweakBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .border(1.dp, accent)
-                        .clickable(onClick = onCycleAddMode)
+                        .clickable(enabled = canTweak, onClick = onCycleAddMode)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
                 Text(
@@ -2571,7 +2554,7 @@ private fun AsciiPadTweakBar(
                     maxLines = 1,
                     modifier = Modifier
                         .border(1.dp, dim)
-                        .clickable(onClick = onCycleAddFormant)
+                        .clickable(enabled = canTweak, onClick = onCycleAddFormant)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
                 val oddTag = when {
@@ -2588,7 +2571,7 @@ private fun AsciiPadTweakBar(
                     maxLines = 1,
                     modifier = Modifier
                         .border(1.dp, dim)
-                        .clickable(onClick = onCycleAddOddEven)
+                        .clickable(enabled = canTweak, onClick = onCycleAddOddEven)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
@@ -2599,12 +2582,12 @@ private fun AsciiPadTweakBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
-                TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
-                TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
-                TweakStepGroup("DRV", tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
-                TweakStepGroup("PNC", tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
-                TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+                TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
+                TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
+                TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                TweakStepGroup("DRV", tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
+                TweakStepGroup("PNC", tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
             }
         } else {
             Column(
@@ -2616,18 +2599,18 @@ private fun AsciiPadTweakBar(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
-                    TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
-                    TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                    TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
+                    TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
+                    TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TweakStepGroup("DRV", tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
-                    TweakStepGroup("PNC", tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
-                    TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = hasPad, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+                    TweakStepGroup("DRV", tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
+                    TweakStepGroup("PNC", tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                    TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
                 }
             }
         }
@@ -3300,7 +3283,7 @@ private fun AsciiOptionsTab(
                     )
                 }
             }
-            var inspectBank by remember { mutableStateOf(state.hardwareInspectBank) }
+            val inspectBank = state.hardwareInspectBank
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3315,7 +3298,6 @@ private fun AsciiOptionsTab(
                         .border(1.dp, fg)
                         .clickable {
                             val next = if (inspectBank >= 'J') 'A' else (inspectBank + 1)
-                            inspectBank = next
                             viewModel.selectHardwareInspectBank(next)
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp)

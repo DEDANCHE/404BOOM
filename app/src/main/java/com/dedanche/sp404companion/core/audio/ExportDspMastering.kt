@@ -52,8 +52,10 @@ object ExportDspMastering {
         val ceiling = 10.0.pow(ceilingDb / 20.0)
 
         val framePeaks = DoubleArray(frames)
-        val maxPeak = measurePeak(pcm, ch, framePeaks)
-        if (maxPeak <= ceiling) return pcm
+        val hasNonFinite = pcm.any { !it.isFinite() }
+        val sanitized = if (hasNonFinite) FloatArray(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f } else pcm
+        val maxPeak = measurePeak(sanitized, ch, framePeaks)
+        if (maxPeak <= ceiling) return sanitized
 
         val lookahead = (sampleRate * 0.002).roundToInt().coerceIn(8, 256) // 2 ms lookahead
         val releaseCoeff = exp(-1.0 / (sampleRate * 0.065).coerceAtLeast(1.0))

@@ -65,8 +65,6 @@ internal class FxCurve(function: (Double) -> Double) {
 }
 
 internal object FxCurves {
-    val sag = FxCurve { it.pow(1.35) }
-    val capacitor = FxCurve { (1.0 - it).pow(1.6) }
     val laser = FxCurve { (1.0 - it).pow(2.2) }
     val riser = FxCurve { it.pow(1.6) }
     val rewindUp = FxCurve { it.pow(1.85) }
@@ -91,17 +89,6 @@ internal fun fxPulse(phase: Double, increment: Double, width: Double, widthChang
     val shifted = ph + 1.0 - width
     pulse -= SynthAudioCommon.polyBlep(if (shifted >= 1.0) shifted - 1.0 else shifted, fallingWidth)
     return pulse - (2.0 * width - 1.0)
-}
-
-/** Fractional read; current tape heads always stay within one buffer length of the write head. */
-internal fun fxDelayRead(buffer: DoubleArray, write: Int, delay: Int, offset: Double): Double {
-    var position = write - delay + offset
-    if (position < 0.0) position += buffer.size
-    if (position >= buffer.size) position -= buffer.size
-    val i = position.toInt()
-    val next = if (i + 1 == buffer.size) 0 else i + 1
-    val fraction = position - i
-    return buffer[i] + (buffer[next] - buffer[i]) * fraction
 }
 
 internal fun fxScaleSteps(baseMidi: Int, root: Int, scale: MusicalScale): List<Int> {

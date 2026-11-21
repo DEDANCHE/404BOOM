@@ -258,7 +258,7 @@ object AsciiGrooveSequencer {
     fun exportPatternToMidi(pattern: GroovePattern, bpm: Int, swingOverride: Int? = null): ByteArray {
         val ppq = 480
         val stepTicks = ppq / 4 // 120 ticks per 16th note
-        val clampedBpm = bpm.coerceIn(60, 200)
+        val clampedBpm = bpm.coerceIn(40, 200)
         val usPerQuarter = 60_000_000 / clampedBpm
         val swingPct = (swingOverride ?: pattern.swingPercent).coerceIn(50, 68)
         val swingOffset = kotlin.math.round((swingPct - 50) / 100.0 * stepTicks).toInt()
@@ -268,14 +268,12 @@ object AsciiGrooveSequencer {
 
         for (step in 0 until 16) {
             val baseTick = step * stepTicks + if (step % 2 == 1) swingOffset else 0
-            val pads = pattern.steps.getOrElse(step) { emptyList() }
+            val pads = pattern.steps.getOrElse(step) { emptyList() }.filter { it in 0..15 }.distinct()
             for (padIdx in pads) {
-                if (padIdx in 0..15) {
-                    val note = 36 + padIdx
-                    val vel = if (step % 4 == 0) 122 else 104
-                    events.add(MidiEvent(baseTick, 0x90, note, vel))
-                    events.add(MidiEvent(baseTick + 60, 0x80, note, 0))
-                }
+                val note = 36 + padIdx
+                val vel = if (step % 4 == 0) 122 else 104
+                events.add(MidiEvent(baseTick, 0x90, note, vel))
+                events.add(MidiEvent(baseTick + 60, 0x80, note, 0))
             }
         }
         events.sortWith(compareBy({ it.tick }, { it.status }))
@@ -347,9 +345,7 @@ object AsciiGrooveSequencer {
         if (pattern == SUB808_MELODIC_GROOVE || pattern == CHORD_CHOP_GROOVE) return pattern
         val roles = when (activeTab) {
             // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other drum engines: 0 kick, 1 alt kick, 2 snare, 3 clap.
-            2, 3, 4, 5, 7, 8, 12 -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
-            // [BNT]: 0..7 melodic scale-locked bent notes, 8 kick, 9 snare, 10..15 noise/hats/glitches.
-            10 -> intArrayOf(8, 0, 8, 9, 10, 2, 11, 4, 1, 3, 5, 6, 12, 13, 14, 15)
+            2, 3, 4, 5, 7, 12 -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
             // [AFR]: 0 Dunun bass, 8 Log Drum, 5 Djembe Slap, 12..13 Shekere Hats, 10 Bell, 4 Djembe Tone
             17 -> intArrayOf(0, 8, 0, 5, 12, 10, 13, 4, 1, 2, 6, 7, 9, 11, 14, 15)
             // [ASI]: 0 Odaiko Boom, 15 Dora Gong, 2 Shime-Daiko, 6..7 Chappa Hats, 3 Rim Kaka, 5 Mokugyo
@@ -358,7 +354,7 @@ object AsciiGrooveSequencer {
             20 -> return pattern
             else -> return pattern
         }
-        return pattern.copy(steps = pattern.steps.map { step -> step.map { roles[it.coerceIn(0, 15)] }.distinct() })
+        return pattern.copy(steps = pattern.steps.map { step -> step.filter { it in 0..15 }.map { roles[it] }.distinct() })
     }
 
     fun patternForTab(
@@ -368,35 +364,13 @@ object AsciiGrooveSequencer {
         modalGenre: ModalDrumGenre,
         chipGenre: ChipDrumGenre,
         additiveGenre: AdditiveDrumGenre,
-        chordGenre: ChordStabGenre = ChordStabGenre.ANY,
         percGenre: HandPercGenre = HandPercGenre.ANY,
         sfxGenre: DubSirenGenre = DubSirenGenre.ANY,
-        bentGenre: CircuitBentGenre = CircuitBentGenre.ANY,
         membraneGenre: MembraneDrumGenre = MembraneDrumGenre.ANY,
-        brassGenre: BrassHornGenre = BrassHornGenre.ANY,
-        pluckGenre: SuperPluckGenre = SuperPluckGenre.ANY,
-        clubStabGenre: ClubStabGenre = ClubStabGenre.ANY,
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
-        asianPercGenre: AsianPercGenre = AsianPercGenre.ANY,
-        hybridGenre: HybridKitGenre
+        asianPercGenre: AsianPercGenre = AsianPercGenre.ANY
     ): GroovePattern {
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
-        if (activeTab in setOf(13, 15, 16)) {
-            val label = when (activeTab) {
-                13 -> "BRS"
-                15 -> "PLK"
-                else -> "STB"
-            }
-            val swing = if (activeTab == 16 && clubStabGenre == ClubStabGenre.UKG_2STEP) 56 else 50
-            return CHORD_CHOP_GROOVE.copy(name = "$label GROOVE", swingPercent = swing)
-        }
-        if (activeTab == 6) return when (chordGenre) {
-            ChordStabGenre.DUB_TECHNO -> CHORD_CHOP_GROOVE.copy(name = "DUB CRD", swingPercent = 50)
-            ChordStabGenre.DANCEHALL_90S -> CHORD_CHOP_GROOVE.copy(name = "90s DH CRD", swingPercent = 56)
-            ChordStabGenre.HOUSE_90S_M1, ChordStabGenre.DETROIT_RAVE, ChordStabGenre.TRANCE_EUPHORIA ->
-                CHORD_CHOP_GROOVE.copy(name = "CLUB CRD", swingPercent = 52)
-            else -> CHORD_CHOP_GROOVE
-        }
         if (activeTab == 9) return CHORD_CHOP_GROOVE.copy(
             name = "SFX DUB",
             swingPercent = if (sfxGenre == DubSirenGenre.DANCEHALL_LASER) 55 else 50
@@ -442,20 +416,6 @@ object AsciiGrooveSequencer {
                 HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MERENGUE_BACHATA -> FOUR_FLOOR_GROOVE
                 HandPercGenre.BOSSA_NOVA, HandPercGenre.AFRO_PERUVIAN -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
-            }
-            10 -> when (bentGenre) {
-                CircuitBentGenre.DATA_CORRUPTION, CircuitBentGenre.GLITCH_TOY_PERC -> DNB_BREAK_GROOVE
-                CircuitBentGenre.ATARI_PUNK_ZAP -> FOUR_FLOOR_GROOVE
-                else -> TRAP_DRILL_GROOVE
-            }
-            11 -> when (hybridGenre) {
-                HybridKitGenre.UKG_2STEP_HYBRID -> UKG_2STEP_GROOVE
-                HybridKitGenre.DANCEHALL_90S_HYBRID -> DANCEHALL_90S_GROOVE
-                HybridKitGenre.AMAPIANO_AFRO_HYBRID, HybridKitGenre.AFRO_WORLD_HYBRID, HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> AFRO_DEMBOW_GROOVE
-                HybridKitGenre.INDUSTRIAL_HYBRID, HybridKitGenre.ACID_TECHNO_HYBRID, HybridKitGenre.RAVE_CLUB_90S -> FOUR_FLOOR_GROOVE
-                HybridKitGenre.DNB_JUNGLE_HYBRID, HybridKitGenre.GLITCH_CIRCUIT_HYB -> DNB_BREAK_GROOVE
-                HybridKitGenre.BOOMBAP_90S_HYBRID, HybridKitGenre.EAST_ASIAN_CINEMA -> BOOM_BAP_GROOVE
-                else -> TRAP_DRILL_GROOVE
             }
             12 -> when (membraneGenre) {
                 MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS -> FOUR_FLOOR_GROOVE

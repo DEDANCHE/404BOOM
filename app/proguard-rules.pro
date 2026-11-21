@@ -5,3 +5,10 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# Keep Gson-serialized synth patch models and nested types
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keep class com.dedanche.sp404companion.core.audio.**Patch { *; }
+-keep class com.dedanche.sp404companion.core.audio.**Patch$* { *; }
+-keep class com.dedanche.sp404companion.core.audio.KitPad { *; }
+-keep class com.dedanche.sp404companion.core.storage.** { *; }

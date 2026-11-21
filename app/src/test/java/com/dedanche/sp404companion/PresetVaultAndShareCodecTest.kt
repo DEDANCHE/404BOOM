@@ -45,8 +45,8 @@ class PresetVaultAndShareCodecTest {
             )
         }
         val code = KitShareCodec.encode(
-            engineTag = "HYB",
-            genreEnumName = "TRAP_DRILL_HYBRID",
+            engineTag = "FM",
+            genreEnumName = "DIGITONE_CLUB",
             rootNote = 38, // D2
             scale = MusicalScale.HARMONIC_MINOR,
             bpm = 142,
@@ -55,8 +55,8 @@ class PresetVaultAndShareCodecTest {
         )
         val decoded = KitShareCodec.decode(code)
         assertNotNull(decoded)
-        assertEquals("HYB", decoded!!.engineTag)
-        assertEquals("TRAP_DRILL_HYBRID", decoded.genreName)
+        assertEquals("FM", decoded!!.engineTag)
+        assertEquals("DIGITONE_CLUB", decoded.genreName)
         assertEquals(38, decoded.rootNote)
         assertEquals(MusicalScale.HARMONIC_MINOR, decoded.scale)
         assertEquals(142, decoded.bpm)
@@ -266,29 +266,29 @@ class PresetVaultAndShareCodecTest {
     }
 
     @Test
-    fun chordShareCodecRoundTripPreservesEngineAndSeed() {
+    fun africanShareCodecRoundTripPreservesEngineAndSeed() {
         val dummyPads = (0 until 16).map { idx ->
             PadSlotUi(
                 index = idx,
-                kitPad = KitPad(idx, "CRD $idx", ShortArray(16)),
+                kitPad = KitPad(idx, "AFR $idx", ShortArray(16)),
                 isLocked = idx in setOf(0, 7, 15)
             )
         }
         val code = KitShareCodec.encode(
-            engineTag = "CRD",
-            genreEnumName = "LOFI_JAZZ_SP",
+            engineTag = "AFR",
+            genreEnumName = "AFROBEAT_LAGOS",
             rootNote = 36,
             scale = MusicalScale.NATURAL_MINOR,
-            bpm = 84,
+            bpm = 114,
             seedHex = "0C4D",
             pads = dummyPads
         )
         val decoded = KitShareCodec.decode(code)
         assertNotNull(decoded)
-        assertEquals("CRD", decoded!!.engineTag)
-        assertEquals("LOFI_JAZZ_SP", decoded.genreName)
+        assertEquals("AFR", decoded!!.engineTag)
+        assertEquals("AFROBEAT_LAGOS", decoded.genreName)
         assertEquals(36, decoded.rootNote)
-        assertEquals(84, decoded.bpm)
+        assertEquals(114, decoded.bpm)
         assertEquals("0C4D", decoded.seedHex)
         assertEquals((1 shl 0) or (1 shl 7) or (1 shl 15), decoded.lockMask)
     }

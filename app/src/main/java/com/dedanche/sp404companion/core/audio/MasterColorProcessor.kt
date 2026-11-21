@@ -60,15 +60,175 @@ object MasterColorProcessor {
      * Float32 counterpart to [process] preserving full IEEE-754 precision without 16-bit quantization.
      */
     fun processInterleaved(pcm: ShortArray, channels: Int, mode: MasterColorMode, sampleRate: Int): ShortArray {
-        if (channels == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate)
-        val frames = pcm.size / channels
+        val ch = channels.coerceAtLeast(1)
+        if (ch == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate)
+        val frames = pcm.size / ch
         val output = ShortArray(pcm.size)
-        for (channel in 0 until channels) {
-            val input = ShortArray(frames) { pcm[it * channels + channel] }
+        if (ch == 2 && (mode == MasterColorMode.SP303_VINYL || mode == MasterColorMode.GLUE_LIMITER)) {
+            val fs = sampleRate.coerceAtLeast(8000)
+            val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
+            val twoPiOverFs = 2.0 * PI / fs
+            val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
+            var env = 0.0
+            if (mode == MasterColorMode.SP303_VINYL) {
+                val attackCoeff = exp(-1.0 / (fs * 0.004))
+                val releaseCoeff = exp(-1.0 / (fs * 0.085))
+                val lowAlpha = 1.0 - exp(-2.0 * PI * 140.0 / fs)
+                var lowShelfL = 0.0; var lowShelfR = 0.0
+                var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
+                val firstL = if (frames > 0) pcm[0] / 32768.0 else 0.0
+                val firstR = if (frames > 0) pcm[1] / 32768.0 else 0.0
+                val delayL = DoubleArray(WOW_BUF_SIZE) { firstL }
+                val delayR = DoubleArray(WOW_BUF_SIZE) { firstR }
+                var writeIdx = 0
+                for (i in 0 until frames) {
+                    val xL = pcm[i * 2] / 32768.0
+                    val xR = pcm[i * 2 + 1] / 32768.0
+                    val linkedAbs = maxOf(abs(xL), abs(xR))
+                    env = if (linkedAbs > env) attackCoeff * env + (1.0 - attackCoeff) * linkedAbs
+                    else releaseCoeff * env + (1.0 - releaseCoeff) * linkedAbs
+                    val gain = if (env > 0.20) (0.20 + (env - 0.20) * 0.34) / env else 1.0
+                    val compL = xL * gain * 1.28; val compR = xR * gain * 1.28
+                    lowShelfL += lowAlpha * (compL - lowShelfL); lowShelfR += lowAlpha * (compR - lowShelfR)
+                    val satL = tanh((compL + lowShelfL * 0.22) * 1.35) / tanh(1.35)
+                    val satR = tanh((compR + lowShelfR * 0.22) * 1.35) / tanh(1.35)
+                    delayL[writeIdx] = satL; delayR[writeIdx] = satR
+                    val modDelay = (14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)) * delayScale
+                    val wL = catmullRomRead(delayL, writeIdx - modDelay)
+                    val wR = catmullRomRead(delayR, writeIdx - modDelay)
+                    writeIdx = (writeIdx + 1) and WOW_BUF_MASK
+                    val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
+                    val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
+                    output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                }
+            } else {
+                val att = exp(-1.0 / (fs * 0.001))
+                val rel = exp(-1.0 / (fs * 0.060))
+                var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
+                val makeup = 1.25
+                for (i in 0 until frames) {
+                    val xL = (pcm[i * 2] / 32768.0) * makeup
+                    val xR = (pcm[i * 2 + 1] / 32768.0) * makeup
+                    val linkedAbs = maxOf(abs(xL), abs(xR))
+                    env = if (linkedAbs > env) att * env + (1.0 - att) * linkedAbs
+                    else rel * env + (1.0 - rel) * linkedAbs
+                    val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.20) / env else 1.0
+                    val yL = SynthAudioCommon.softLimit(xL * gain)
+                    val yR = SynthAudioCommon.softLimit(xR * gain)
+                    val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL
+                    val dcR = yR - dcInR + dcCoeff * dcOutR; dcInR = yR; dcOutR = dcR
+                    output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            if (frames >= 4) {
+                val fade = minOf(16, frames / 4)
+                for (f in 0 until fade) {
+                    val w = f.toDouble() / fade
+                    output[f * 2] = (output[f * 2] * w).roundToInt().toShort()
+                    output[f * 2 + 1] = (output[f * 2 + 1] * w).roundToInt().toShort()
+                    val tail = frames - 1 - f
+                    output[tail * 2] = (output[tail * 2] * w).roundToInt().toShort()
+                    output[tail * 2 + 1] = (output[tail * 2 + 1] * w).roundToInt().toShort()
+                }
+                output[0] = 0; output[1] = 0
+                output[(frames - 1) * 2] = 0; output[(frames - 1) * 2 + 1] = 0
+            }
+            return output
+        }
+        for (channel in 0 until ch) {
+            val input = ShortArray(frames) { pcm[it * ch + channel] }
             val processed = process(input, mode, sampleRate)
-            for (frame in 0 until frames) output[frame * channels + channel] = processed[frame]
+            for (frame in 0 until frames) output[frame * ch + channel] = processed[frame]
         }
         return output
+    }
+
+    /**
+     * Stereo-linked float32 counterpart to [processInterleaved] for dual-channel float buffers.
+     */
+    fun processStereoFloat(
+        left: FloatArray,
+        right: FloatArray,
+        mode: MasterColorMode,
+        sampleRate: Int = 48000
+    ): Pair<FloatArray, FloatArray> {
+        val frames = minOf(left.size, right.size)
+        if (mode == MasterColorMode.CLEAN || frames == 0) return left to right
+        if (mode != MasterColorMode.SP303_VINYL && mode != MasterColorMode.GLUE_LIMITER) {
+            return processFloat(left, mode, sampleRate) to processFloat(right, mode, sampleRate)
+        }
+        val outL = FloatArray(frames)
+        val outR = FloatArray(frames)
+        val fs = sampleRate.coerceAtLeast(8000)
+        val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
+        val twoPiOverFs = 2.0 * PI / fs
+        val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
+        var env = 0.0
+        if (mode == MasterColorMode.SP303_VINYL) {
+            val attackCoeff = exp(-1.0 / (fs * 0.004))
+            val releaseCoeff = exp(-1.0 / (fs * 0.085))
+            val lowAlpha = 1.0 - exp(-2.0 * PI * 140.0 / fs)
+            var lowShelfL = 0.0; var lowShelfR = 0.0
+            var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
+            val firstL = left[0].toDouble().let { if (it.isFinite()) it else 0.0 }
+            val firstR = right[0].toDouble().let { if (it.isFinite()) it else 0.0 }
+            val delayL = DoubleArray(WOW_BUF_SIZE) { firstL }
+            val delayR = DoubleArray(WOW_BUF_SIZE) { firstR }
+            var writeIdx = 0
+            for (i in 0 until frames) {
+                val xL = left[i].toDouble().let { if (it.isFinite()) it else 0.0 }
+                val xR = right[i].toDouble().let { if (it.isFinite()) it else 0.0 }
+                val linkedAbs = maxOf(abs(xL), abs(xR))
+                env = if (linkedAbs > env) attackCoeff * env + (1.0 - attackCoeff) * linkedAbs
+                else releaseCoeff * env + (1.0 - releaseCoeff) * linkedAbs
+                val gain = if (env > 0.20) (0.20 + (env - 0.20) * 0.34) / env else 1.0
+                val compL = xL * gain * 1.28; val compR = xR * gain * 1.28
+                lowShelfL += lowAlpha * (compL - lowShelfL); lowShelfR += lowAlpha * (compR - lowShelfR)
+                val satL = tanh((compL + lowShelfL * 0.22) * 1.35) / tanh(1.35)
+                val satR = tanh((compR + lowShelfR * 0.22) * 1.35) / tanh(1.35)
+                delayL[writeIdx] = satL; delayR[writeIdx] = satR
+                val modDelay = (14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)) * delayScale
+                val wL = catmullRomRead(delayL, writeIdx - modDelay)
+                val wR = catmullRomRead(delayR, writeIdx - modDelay)
+                writeIdx = (writeIdx + 1) and WOW_BUF_MASK
+                val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
+                val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
+                outL[i] = dcL.toFloat()
+                outR[i] = dcR.toFloat()
+            }
+        } else {
+            val att = exp(-1.0 / (fs * 0.001))
+            val rel = exp(-1.0 / (fs * 0.060))
+            var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
+            val makeup = 1.25
+            for (i in 0 until frames) {
+                val xL = left[i].toDouble().let { if (it.isFinite()) it else 0.0 } * makeup
+                val xR = right[i].toDouble().let { if (it.isFinite()) it else 0.0 } * makeup
+                val linkedAbs = maxOf(abs(xL), abs(xR))
+                env = if (linkedAbs > env) att * env + (1.0 - att) * linkedAbs
+                else rel * env + (1.0 - rel) * linkedAbs
+                val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.20) / env else 1.0
+                val yL = SynthAudioCommon.softLimit(xL * gain)
+                val yR = SynthAudioCommon.softLimit(xR * gain)
+                val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL
+                val dcR = yR - dcInR + dcCoeff * dcOutR; dcInR = yR; dcOutR = dcR
+                outL[i] = dcL.toFloat()
+                outR[i] = dcR.toFloat()
+            }
+        }
+        if (frames >= 4) {
+            val fade = minOf(16, frames / 4)
+            for (f in 0 until fade) {
+                val w = (f.toDouble() / fade).toFloat()
+                outL[f] *= w; outR[f] *= w
+                outL[frames - 1 - f] *= w; outR[frames - 1 - f] *= w
+            }
+            outL[0] = 0f; outR[0] = 0f
+            outL[frames - 1] = 0f; outR[frames - 1] = 0f
+        }
+        return outL to outR
     }
 
     fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000): FloatArray {
@@ -78,8 +238,8 @@ object MasterColorProcessor {
             size = pcm.size,
             mode = mode,
             sampleRate = sampleRate,
-            readSample = { idx -> pcm[idx].toDouble() },
-            writeSample = { idx, v -> out[idx] = v.toFloat() },
+            readSample = { idx -> val v = pcm[idx].toDouble(); if (v.isFinite()) v else 0.0 },
+            writeSample = { idx, v -> out[idx] = if (v.isFinite()) v.toFloat() else 0f },
             applyFade = {
                 if (out.size >= 4) {
                     val fade = minOf(16, out.size / 4)
@@ -143,7 +303,8 @@ object MasterColorProcessor {
 
                     // Subtle turntable wow (0.55 Hz + 1.8 Hz, ~14 samples center delay) with cubic Hermite interp
                     delayBuf[writeIdx] = sat
-                    val modDelay = 14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)
+                    val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
+                    val modDelay = (14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)) * delayScale
                     val wowed = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
@@ -174,7 +335,8 @@ object MasterColorProcessor {
 
                     // Cassette capstan flutter (2.4 Hz + 6.1 Hz) with cubic Hermite interpolation
                     delayBuf[writeIdx] = norm
-                    val modDelay = 10.0 + 3.2 * sin(2.4 * twoPiOverFs * i) + 1.4 * sin(6.1 * twoPiOverFs * i)
+                    val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
+                    val modDelay = (10.0 + 3.2 * sin(2.4 * twoPiOverFs * i) + 1.4 * sin(6.1 * twoPiOverFs * i)) * delayScale
                     val fluttered = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 

@@ -175,9 +175,9 @@ object Sp404UsbProtocol {
     }
 
     fun encodeSeptet(value: Int, topFlags: Int = 0): ByteArray {
-        val v = value.toLong() and 0x7FFFFFFFFL
+        val v = value.toLong() and 0xFFFFFFFFL
         return byteArrayOf(
-            (((v shr 28) and 0x7FL).toInt() or topFlags).toByte(),
+            (((v shr 28) and 0x0FL).toInt() or (topFlags and 0x70)).toByte(),
             ((v shr 21) and 0x7FL).toByte(),
             ((v shr 14) and 0x7FL).toByte(),
             ((v shr 7) and 0x7FL).toByte(),
@@ -186,7 +186,7 @@ object Sp404UsbProtocol {
     }
 
     fun decodeSeptetFullOrNull(bytes: ByteArray, offset: Int): DecodedSeptet? {
-        if (offset + 5 > bytes.size) return null
+        if (offset < 0 || offset > bytes.size - 5) return null
         var raw = 0L
         for (i in 0 until 5) {
             val b = bytes[offset + i].toInt() and 0xFF
@@ -253,7 +253,7 @@ object Sp404UsbProtocol {
             SYSEX_CMD_STATUS -> FileApiReply.Status(result = first.value, extra = second.value)
             SYSEX_CMD_DATA -> {
                 val len = second.value
-                if (len < 0 || 14 + len > sysex.size - 1) return null
+                if (len < 0 || len > sysex.size - 15) return null
                 FileApiReply.Data(
                     handle = first.value,
                     isLast = second.isLast,
@@ -271,6 +271,7 @@ object Sp404UsbProtocol {
     }
 
     fun fileApiFrame(txId: Int, op: Int, firstArg: ByteArray, secondArg: ByteArray, tail: ByteArray): ByteArray {
+        require(firstArg.size == 5 && secondArg.size == 5) { "File API septet arguments must be 5 bytes each" }
         val sysexLen = 3 + 2 + 5 + 5 + tail.size + 1
         val buf = ByteBuffer.allocate(16 + sysexLen).order(ByteOrder.LITTLE_ENDIAN)
         buf.put(KIND_LONG)
@@ -288,8 +289,15 @@ object Sp404UsbProtocol {
         return buf.array()
     }
 
+    private fun encodeRemotePathBytes(remotePath: String): ByteArray {
+        require(remotePath.isNotEmpty() && remotePath.all { it.code in 0x20..0x7E }) {
+            "Remote path must contain printable ASCII characters only"
+        }
+        return (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
+    }
+
     fun fileOpenWrite(txId: Int, remotePath: String): ByteArray {
-        val pathBytes = (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
+        val pathBytes = encodeRemotePathBytes(remotePath)
         return fileApiFrame(txId, FILE_OP_OPEN, encodeSeptet(0x602), encodeSeptet(pathBytes.size), pathBytes)
     }
 
@@ -308,17 +316,17 @@ object Sp404UsbProtocol {
         fileApiFrame(txId, FILE_OP_CLOSE, encodeSeptet(handle), encodeSeptet(0), byteArrayOf(0x00))
 
     fun fileUnlink(txId: Int, remotePath: String): ByteArray {
-        val pathBytes = (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
+        val pathBytes = encodeRemotePathBytes(remotePath)
         return fileApiFrame(txId, FILE_OP_UNLINK, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
     fun fileMkdir(txId: Int, remotePath: String): ByteArray {
-        val pathBytes = (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
+        val pathBytes = encodeRemotePathBytes(remotePath)
         return fileApiFrame(txId, FILE_OP_MKDIR, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
     fun fileStat(txId: Int, remotePath: String): ByteArray {
-        val pathBytes = (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
+        val pathBytes = encodeRemotePathBytes(remotePath)
         return fileApiFrame(txId, FILE_OP_STAT, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
@@ -362,6 +370,7 @@ object Sp404UsbProtocol {
         channels: Int
     ): ByteBuffer {
         val ch = channels.coerceIn(1, 2)
+        require(sampleCount >= 0 && sampleCount % ch == 0) { "Invalid WAV sample count $sampleCount for $ch channels" }
         val bytesPerSample = when (format) {
             WavBitFormat.PCM_16BIT -> 2
             WavBitFormat.PCM_24BIT -> 3
@@ -370,10 +379,13 @@ object Sp404UsbProtocol {
         val blockAlign = ch * bytesPerSample
         val isFloat = format == WavBitFormat.FLOAT_32BIT
         val audioFormatCode: Short = if (isFloat) 3 else 1 // 1 = PCM, 3 = IEEE Float
-        val dataSize = sampleCount * bytesPerSample
+        val dataSizeLong = sampleCount.toLong() * bytesPerSample
         val headerSize = if (isFloat) 58 else 44
-        val padding = dataSize and 1
-        val buf = ByteBuffer.allocate(headerSize + dataSize + padding).order(ByteOrder.LITTLE_ENDIAN)
+        val padding = (dataSizeLong and 1L).toInt()
+        val totalBytes = headerSize.toLong() + dataSizeLong + padding
+        require(totalBytes <= Int.MAX_VALUE) { "WAV buffer exceeds 2GB limit" }
+        val dataSize = dataSizeLong.toInt()
+        val buf = ByteBuffer.allocate(totalBytes.toInt()).order(ByteOrder.LITTLE_ENDIAN)
         buf.put("RIFF".toByteArray(Charsets.US_ASCII))
         buf.putInt((headerSize - 8) + dataSize + padding)
         buf.put("WAVE".toByteArray(Charsets.US_ASCII))
@@ -475,6 +487,9 @@ object Sp404UsbProtocol {
         muteGroup: Int = 0,
         busFxAssign: Int = 0
     ): ByteArray {
+        require(rawBlock1E.size >= PAD_BLOCK_WRITE_LEN && rawBlock1E[0] == REPLY_PAD_BLOCK) {
+            "Invalid pad metadata block for import patch"
+        }
         val block = rawBlock1E.copyOf(PAD_BLOCK_WRITE_LEN)
         val buf = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
         buf.putInt(3 + 0 * 4, fileSize)

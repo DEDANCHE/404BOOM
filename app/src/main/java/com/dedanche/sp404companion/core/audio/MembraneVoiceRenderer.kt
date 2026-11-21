@@ -27,7 +27,7 @@ internal object MembraneVoiceRenderer {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (p.level == 0f) return ShortArray(RATE / 10)
+        if (velocity <= 0 || p.level <= 0f) return ShortArray(RATE / 10)
         val renderRate = RATE * 2
         val vel = (velocity.coerceIn(1, 127) / 127.0).pow(.75)
         val decay = p.decayMs * .001 * .34

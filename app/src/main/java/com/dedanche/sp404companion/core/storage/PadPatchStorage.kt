@@ -16,14 +16,9 @@ internal object PadPatchStorage {
         pad.modalPatch?.let { data.put("modalPatch", JSONObject(gson.toJson(it))) }
         pad.chipPatch?.let { data.put("chipPatch", JSONObject(gson.toJson(it))) }
         pad.additivePatch?.let { data.put("additivePatch", JSONObject(gson.toJson(it))) }
-        pad.chordPatch?.let { data.put("chordPatch", JSONObject(gson.toJson(it))) }
         pad.percPatch?.let { data.put("percPatch", JSONObject(gson.toJson(it))) }
         pad.sfxPatch?.let { data.put("sfxPatch", JSONObject(gson.toJson(it))) }
-        pad.bentPatch?.let { data.put("bentPatch", JSONObject(gson.toJson(it))) }
         pad.membranePatch?.let { data.put("membranePatch", JSONObject(gson.toJson(it))) }
-        pad.brassPatch?.let { data.put("brassPatch", JSONObject(gson.toJson(it))) }
-        pad.pluckPatch?.let { data.put("pluckPatch", JSONObject(gson.toJson(it))) }
-        pad.clubStabPatch?.let { data.put("clubStabPatch", JSONObject(gson.toJson(it))) }
         pad.africanPercPatch?.let { data.put("africanPercPatch", JSONObject(gson.toJson(it))) }
         pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
         return if (data.length() == 0) null else JSONObject().put("version", 1).put("data", data).toString()
@@ -42,24 +37,48 @@ internal object PadPatchStorage {
                 modalPatch = decode(data, "modalPatch", ModalDrumPatch::class.java),
                 chipPatch = decode(data, "chipPatch", ChipDrumPatch::class.java),
                 additivePatch = decode(data, "additivePatch", AdditiveDrumPatch::class.java),
-                chordPatch = decode(data, "chordPatch", ChordStabPatch::class.java),
                 percPatch = decode(data, "percPatch", HandPercPatch::class.java),
                 sfxPatch = decode(data, "sfxPatch", DubSirenPatch::class.java),
-                bentPatch = decode(data, "bentPatch", CircuitBentPatch::class.java),
                 membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java),
-                brassPatch = decode(data, "brassPatch", BrassHornPatch::class.java),
-                pluckPatch = decode(data, "pluckPatch", SuperPluckPatch::class.java),
-                clubStabPatch = decode(data, "clubStabPatch", ClubStabPatch::class.java),
                 africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java),
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java),
             )
         }.getOrDefault(pad)
     }
 
-    private fun <T> decode(data: JSONObject, key: String, type: Class<T>): T? {
+    private fun <T : Any> decode(data: JSONObject, key: String, type: Class<T>): T? {
         val json = data.optJSONObject(key) ?: return null
         val tree = JsonParser.parseString(json.toString())
-        val restored = gson.fromJson(tree, type)
-        return restored.takeIf { JsonParser.parseString(gson.toJson(it)) == tree }
+        if (!tree.isJsonObject) return null
+        val restored = gson.fromJson(tree, type) ?: return null
+        if (!hasValidNonNullProperties(restored)) return null
+        val reEncoded = JsonParser.parseString(gson.toJson(restored))
+        if (!reEncoded.isJsonObject) return null
+        val originalObj = tree.asJsonObject
+        val reEncodedObj = reEncoded.asJsonObject
+        for ((fieldName, originalVal) in originalObj.entrySet()) {
+            val reEncodedVal = reEncodedObj.get(fieldName) ?: return null
+            if (reEncodedVal != originalVal) return null
+        }
+        return restored
+    }
+
+    private val sub808NullableFields = setOf("glideFromNote", "genre")
+
+    private fun hasValidNonNullProperties(obj: Any): Boolean {
+        for (field in obj.javaClass.declaredFields) {
+            if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.isSynthetic) continue
+            field.isAccessible = true
+            val value = runCatching { field.get(obj) }.getOrNull()
+            if (value == null) {
+                val allowedNull = obj is Sub808Patch && field.name in sub808NullableFields
+                if (!allowedNull) return false
+            } else if (value is Float && !value.isFinite()) {
+                return false
+            } else if (value is Double && !value.isFinite()) {
+                return false
+            }
+        }
+        return true
     }
 }

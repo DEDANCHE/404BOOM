@@ -49,7 +49,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private var foreground = true
     private var serviceRetry = 0
     private var poll = 0
-    private val maxCacheBytes = 64L * 1024 * 1024
+    private val maxCacheBytes = 32L * 1024 * 1024
     private val maxNativeFrames = DrumSynth.SAMPLE_RATE * 30
     private class PcmCacheKey(val pcm: ShortArray, val sampleRate: Int) {
         override fun equals(other: Any?): Boolean =
@@ -81,13 +81,16 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         override fun onActivityStarted(activity: Activity) {
             val wasEmpty = activeActivities.isEmpty()
             activeActivities.add(activity)
-            if (wasEmpty) setForeground(true)
+            if (wasEmpty || !foreground) setForeground(true)
+        }
+        override fun onActivityResumed(activity: Activity) {
+            if (activeActivities.add(activity) && !foreground) setForeground(true)
         }
         override fun onActivityStopped(activity: Activity) {
-            if (activeActivities.remove(activity) && activeActivities.isEmpty()) setForeground(false)
+            activeActivities.remove(activity)
+            if (activeActivities.isEmpty()) setForeground(false)
         }
         override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-        override fun onActivityResumed(activity: Activity) = Unit
         override fun onActivityPaused(activity: Activity) = Unit
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
@@ -100,18 +103,18 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             catch (e: LinkageError) { publishError("Audio engine unavailable: ${e.message}") }
         }
         worker.scheduleAtFixedRate({
-            if (!released.get() && handle != 0L) runCatching {
-                if (foreground && serviceRetry-- <= 0) {
+            if (!released.get() && handle != 0L && foreground) runCatching {
+                if (serviceRetry-- <= 0) {
                     val result = NativeAudio.service(handle)
                     serviceRetry = if (result == 0) 0 else 50
                     if (result != 0) publishError("Audio stream error $result; retrying")
                     else if (performance.error?.startsWith("Audio stream error") == true) { performance = performance.copy(error = null); _performance.value = performance }
                 }
-                if (foreground && needsGrooveInstall) installGroove()
-                val peak = if (foreground) NativeAudio.peak(handle) else 0f
+                if (needsGrooveInstall) installGroove()
+                val peak = NativeAudio.peak(handle)
                 _peakLevel.value = max(peak, _peakLevel.value * .89f).coerceIn(0f, 1f)
                 val count = NativeAudio.drainGrooveEvents(handle, nativeGrooveEvents)
-                if (foreground && requestedGroove != null) {
+                if (requestedGroove != null) {
                     for (i in 0 until count) {
                         val word = nativeGrooveEvents[i * 2 + 1]
                         val event = PlayedGrooveStep(nativeGrooveEvents[i * 2], (word and 15).toInt(),
@@ -179,11 +182,6 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         }
     }
     fun noteOff(token: Int) { submit { if (performance.hold) accepted(NativeAudio.command(handle, 2, token)) } }
-    fun playPoly(values: FloatArray, note: Int, token: Int = 64, velocity: Float = 0.85f, held: Boolean = false) {
-        if (values.size != 16) return
-        submit { if (foreground) accepted(NativeAudio.polyNote(handle, values, note, token, velocity, held, 0)) }
-    }
-    fun polyNoteOff(token: Int) { submit { accepted(NativeAudio.command(handle, 3, token)) } }
     fun setMacroFilter(mode: Int, cutoffHz: Float, resonanceQ: Float = 1.2f) {
         submit { accepted(NativeAudio.macroFilter(handle, mode, cutoffHz, resonanceQ)) }
     }
@@ -257,7 +255,15 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     fun shutdown() {
         if (!released.compareAndSet(false, true)) return
         application?.unregisterActivityLifecycleCallbacks(lifecycle)
-        worker.execute { if (handle != 0L) { NativeAudio.destroy(handle); handle = 0L }; cache.clear() }
+        grooveEvents.close()
+        worker.execute {
+            if (handle != 0L) {
+                NativeAudio.destroy(handle)
+                handle = 0L
+            }
+            cache.clear()
+            cacheBytes = 0L
+        }
         worker.shutdown()
     }
 }

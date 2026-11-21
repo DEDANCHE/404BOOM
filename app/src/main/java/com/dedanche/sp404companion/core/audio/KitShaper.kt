@@ -133,21 +133,6 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.ANY -> 128
 }
 
-fun ChordStabGenre.suggestedBpm(): Int = when (this) {
-    ChordStabGenre.DUB_TECHNO -> 122
-    ChordStabGenre.HOUSE_90S_M1 -> 124
-    ChordStabGenre.LOFI_JAZZ_SP -> 84
-    ChordStabGenre.NEO_SOUL_CHORD -> 88
-    ChordStabGenre.DETROIT_RAVE -> 134
-    ChordStabGenre.TRANCE_EUPHORIA -> 138
-    ChordStabGenre.BOOM_BAP_SOUL -> 90
-    ChordStabGenre.TRAP_DARK_PAD -> 138
-    ChordStabGenre.SYNTHWAVE_BRASS -> 116
-    ChordStabGenre.UKG_SPEED_CHORD -> 134
-    ChordStabGenre.DANCEHALL_90S -> 96
-    ChordStabGenre.ANY -> 118
-}
-
 fun HandPercGenre.suggestedBpm(): Int = when (this) {
     HandPercGenre.SALSA_CUBANA -> 118
     HandPercGenre.SAMBA_BATUCADA -> 132
@@ -172,35 +157,6 @@ fun DubSirenGenre.suggestedBpm(): Int = when (this) {
     DubSirenGenre.ANY -> 96
 }
 
-fun CircuitBentGenre.suggestedBpm(): Int = when (this) {
-    CircuitBentGenre.SPEAK_BENT -> 110
-    CircuitBentGenre.CLOCK_STARVED_TOY -> 124
-    CircuitBentGenre.DATA_CORRUPTION -> 144
-    CircuitBentGenre.ATARI_PUNK_ZAP -> 136
-    CircuitBentGenre.GLITCH_TOY_PERC -> 150
-    CircuitBentGenre.LOFI_MODEM_CHAOS -> 132
-    CircuitBentGenre.ANY -> 128
-}
-
-fun HybridKitGenre.suggestedBpm(): Int = when (this) {
-    HybridKitGenre.ACID_TECHNO_HYBRID -> 136
-    HybridKitGenre.PHONK_MEMPHIS_HYBRID -> 130
-    HybridKitGenre.TRAP_DRILL_HYBRID -> 142
-    HybridKitGenre.UKG_2STEP_HYBRID -> 134
-    HybridKitGenre.AMAPIANO_AFRO_HYBRID -> 113
-    HybridKitGenre.INDUSTRIAL_HYBRID -> 138
-    HybridKitGenre.HYPER_GLITCH_HYBRID -> 150
-    HybridKitGenre.BOOMBAP_90S_HYBRID -> 92
-    HybridKitGenre.DUB_SOUNDSYSTEM_HYBRID -> 84
-    HybridKitGenre.DANCEHALL_90S_HYBRID -> 96
-    HybridKitGenre.DNB_JUNGLE_HYBRID -> 174
-    HybridKitGenre.AFRO_WORLD_HYBRID -> 116
-    HybridKitGenre.EAST_ASIAN_CINEMA -> 104
-    HybridKitGenre.RAVE_CLUB_90S -> 136
-    HybridKitGenre.GLITCH_CIRCUIT_HYB -> 148
-    HybridKitGenre.ANY -> 128
-}
-
 fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
     MembraneDrumGenre.TAIKO_CINEMA -> 108
     MembraneDrumGenre.FRAME_BODHRAN -> 116
@@ -211,42 +167,6 @@ fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
     MembraneDrumGenre.BRAZIL_BATUCADA -> 130
     MembraneDrumGenre.TRIBAL_RITUAL -> 98
     MembraneDrumGenre.ANY -> 112
-}
-
-fun BrassHornGenre.suggestedBpm(): Int = when (this) {
-    BrassHornGenre.TRAP_TUBA -> 142
-    BrassHornGenre.FUNK_SECTION -> 106
-    BrassHornGenre.MIAMI_BASS_HORN -> 128
-    BrassHornGenre.JAZZ_MUTED -> 90
-    BrassHornGenre.ORCH_STAB -> 132
-    BrassHornGenre.AFROBEAT_HORNS -> 112
-    BrassHornGenre.REGGAE_STEPPERS_HORN -> 82
-    BrassHornGenre.DRILL_DARK_BRASS -> 144
-    BrassHornGenre.ANY -> 120
-}
-
-fun SuperPluckGenre.suggestedBpm(): Int = when (this) {
-    SuperPluckGenre.PROG_HOUSE_PLK -> 126
-    SuperPluckGenre.MELODIC_TRAP -> 140
-    SuperPluckGenre.SYNTHWAVE_80S -> 112
-    SuperPluckGenre.UKG_PLUCK -> 134
-    SuperPluckGenre.TRANCE_ARP -> 138
-    SuperPluckGenre.AFRO_DANCEHALL_PLK -> 108
-    SuperPluckGenre.HYPERPOP_GLITCH_PLK -> 152
-    SuperPluckGenre.LOFI_TAPE_HARP -> 86
-    SuperPluckGenre.ANY -> 128
-}
-
-fun ClubStabGenre.suggestedBpm(): Int = when (this) {
-    ClubStabGenre.HOUSE_90S_M1 -> 124
-    ClubStabGenre.UKG_2STEP -> 134
-    ClubStabGenre.JUNGLE_RAVE -> 168
-    ClubStabGenre.DEEP_HOUSE -> 120
-    ClubStabGenre.FRENCH_TOUCH -> 125
-    ClubStabGenre.DETROIT_TECHNO_CHORD -> 132
-    ClubStabGenre.HARDCORE_BREAKBEAT_92 -> 154
-    ClubStabGenre.AMAPIANO_JAZZ_CHORD -> 113
-    ClubStabGenre.ANY -> 126
 }
 
 fun AfricanPercGenre.suggestedBpm(): Int = when (this) {
@@ -302,7 +222,8 @@ object KitShaper {
             val vel = velocities[index]
             if (pad.padIndex !in activePadIndices) return@mapIndexed pad
             val stereo = pad.stereoPcm
-            if (stereo != null && stereo.isNotEmpty()) {
+            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
+            if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
                 val rate = DrumSynth.SAMPLE_RATE
                 val frames = stereo.size / 2
                 val left = applyTailLimit(ShortArray(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate)
@@ -311,11 +232,12 @@ object KitShaper {
                 val colored = MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate)
                 val velocity = vel.coerceIn(1, 127) / 127.0
                 val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
-                val shaped = AudioDecoder.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset)
+                val rawShaped = AudioDecoder.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
+                val shaped = if (pad.isWorldPercussion()) reservePercussionHeadroom(rawShaped) else rawShaped
                 val mono = ShortArray(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
                 return@mapIndexed pad.copy(pcm = mono, stereoPcm = shaped)
             }
-            val basePcm = if (vel == 127 && pad.pcm.isNotEmpty()) {
+            val basePcm = if (vel == 127 && pad.pcm.isNotEmpty() && (masterColor == MasterColorMode.CLEAN || padGain >= 0.999f || !hasPatch(pad))) {
                 pad.pcm
             } else {
                 when {
@@ -324,14 +246,9 @@ object KitShaper {
                     pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.chordPatch != null -> ChordStabSynth.render(pad.chordPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                    pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                     pad.sub808Patch != null -> Sub808Synth.render(
@@ -350,7 +267,6 @@ object KitShaper {
             val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
             val targetDbfs = voiceBaseDbfs + velOffsetDb
             val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
-            val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
             val scaled = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
             pad.copy(pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled, stereoPcm = null)
         }
@@ -358,8 +274,6 @@ object KitShaper {
 
     private fun voiceHeadroomDbfs(pad: KitPad): Float {
         if (pad.sub808Patch != null) return -13.5f
-        if (pad.chordPatch != null || pad.clubStabPatch != null) return -15.5f
-        if (pad.brassPatch != null || pad.pluckPatch != null) return -15.0f
         if (pad.africanPercPatch != null) {
             return if (pad.africanPercPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) -18.0f else -14.5f
         }
@@ -373,7 +287,6 @@ object KitShaper {
             return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
         }
         if (pad.sfxPatch != null) return -16.5f
-        if (pad.bentPatch != null) return -15.0f
         if (pad.percPatch != null) {
             return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
         }
@@ -443,10 +356,10 @@ object KitShaper {
 
     fun hasPatch(pad: KitPad): Boolean =
         pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null ||
-            pad.chipPatch != null || pad.additivePatch != null || pad.chordPatch != null ||
-            pad.percPatch != null || pad.sfxPatch != null || pad.bentPatch != null ||
-            pad.membranePatch != null || pad.brassPatch != null || pad.pluckPatch != null ||
-            pad.clubStabPatch != null || pad.africanPercPatch != null || pad.asianPercPatch != null ||
+            pad.chipPatch != null || pad.additivePatch != null ||
+            pad.percPatch != null || pad.sfxPatch != null ||
+            pad.membranePatch != null ||
+            pad.africanPercPatch != null || pad.asianPercPatch != null ||
             pad.sub808Patch != null
 
     private fun renderPatchFloat(pad: KitPad, velocity: Int, checkCancelled: () -> Unit): FloatArray? {
@@ -458,14 +371,9 @@ object KitShaper {
                 pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.chordPatch != null -> ChordStabSynth.render(pad.chordPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.bentPatch != null -> CircuitBentSynth.render(pad.bentPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.brassPatch != null -> BrassHornSynth.renderPad(pad.brassPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.pluckPatch != null -> SuperPluckSynth.renderPad(pad.pluckPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.clubStabPatch != null -> ClubStabSynth.renderPad(pad.clubStabPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.sub808Patch != null -> Sub808Synth.render(
@@ -538,7 +446,7 @@ object KitShaper {
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
         val colored = MasterColorProcessor.processFloat(trimmed, cfg.masterColor, DrumSynth.SAMPLE_RATE)
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.chordPatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.bentPatch?.level ?: pad.membranePatch?.level ?: pad.brassPatch?.level ?: pad.pluckPatch?.level ?: pad.clubStabPatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = AudioDecoder.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
         val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled) else scaled
         if (!exportStereo || monoFloat.isEmpty()) return monoFloat to 1
@@ -557,7 +465,14 @@ object KitShaper {
         exportStereo: Boolean,
         checkCancelled: () -> Unit = {}
     ): Pair<ShortArray, Int> {
-        if (pad.pcm.isEmpty() || !hasPatch(pad)) return pad.resolvedPcm(exportStereo)
+        if (pad.pcm.isEmpty()) return pad.resolvedPcm(exportStereo)
+        if (!hasPatch(pad)) {
+            val (rawShorts, ch) = pad.resolvedPcm(exportStereo)
+            val floatPcm = FloatArray(rawShorts.size) { rawShorts[it] / 32768f }
+            val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
+            if (limited === floatPcm) return rawShorts to ch
+            return ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
+        }
         val (floatPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled)
         val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
         return ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch

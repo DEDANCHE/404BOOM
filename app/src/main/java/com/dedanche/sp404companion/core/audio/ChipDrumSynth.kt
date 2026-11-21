@@ -166,7 +166,7 @@ object ChipDrumSynth {
     fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = chipCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || patch.level == 0f) {
+        if (velocity <= 0 || patch.level <= 0f) {
             checked()
             return ShortArray(SAMPLE_RATE / 10)
         }
@@ -256,7 +256,11 @@ object ChipDrumSynth {
             ChipWaveform.PULSE_75 -> 0.75
             else -> 0.25
         }
-        val endDuty = if (patch.dutyCycleEnd in 0.05f..0.95f) patch.dutyCycleEnd.toDouble() else startDuty
+        val endDuty = if (patch.dutyCycleEnd.isFinite() && patch.dutyCycleEnd > 0f) {
+            patch.dutyCycleEnd.coerceIn(0.05f, 0.95f).toDouble()
+        } else {
+            startDuty
+        }
 
         var oscPhase = 0.0 // Normalized 0.0..1.0 phase accumulator
         var ringPhase = 0.0

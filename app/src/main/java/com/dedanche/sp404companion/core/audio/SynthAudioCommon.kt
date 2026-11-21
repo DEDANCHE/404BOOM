@@ -167,7 +167,7 @@ internal object FastDspMath {
     }
 
     fun fastTanNorm(normCutoff: Double): Double {
-        if (normCutoff <= 0.0) return 0.0
+        if (!normCutoff.isFinite() || normCutoff <= 0.0) return 0.0
         if (normCutoff >= 0.45) return TAN_LUT[(0.45 * TAN_INV_STEP).toInt()]
         val scaled = normCutoff * TAN_INV_STEP
         val idx = scaled.toInt()
@@ -177,8 +177,9 @@ internal object FastDspMath {
     }
 
     fun fastPow2Semi(semitones: Double): Double {
+        if (!semitones.isFinite()) return 1.0
         if (semitones <= SEMI_MIN || semitones >= SEMI_MAX) {
-            return if (semitones.isFinite()) 2.0.pow(semitones.coerceIn(-120.0, 120.0) / 12.0) else 1.0
+            return 2.0.pow(semitones.coerceIn(-120.0, 120.0) / 12.0)
         }
         val scaled = (semitones - SEMI_MIN) * SEMI_INV_STEP
         val idx = scaled.toInt()
@@ -188,6 +189,7 @@ internal object FastDspMath {
     }
 
     fun fastTanh(x: Double): Double {
+        if (!x.isFinite()) return 0.0
         if (x >= 4.2) return 1.0
         if (x <= -4.2) return -1.0
         val x2 = x * x
@@ -214,9 +216,10 @@ class BiquadFilter(
 
     init {
         val safeCutoff = if (cutoffHz.isFinite()) cutoffHz.coerceIn(15.0, sampleRate * 0.45) else 1000.0
+        val safeQ = if (q.isFinite()) q.coerceIn(.5, 8.0) else 1.0 / sqrt(2.0)
         val omega = 2.0 * PI * safeCutoff / sampleRate
         val cosW = cos(omega)
-        val alpha = sin(omega) / (2.0 * q.coerceIn(.5, 8.0))
+        val alpha = sin(omega) / (2.0 * safeQ)
         val norm = 1.0 + alpha
         if (highPass) {
             b0 = (1.0 + cosW) * 0.5 / norm
@@ -232,11 +235,11 @@ class BiquadFilter(
     }
 
     fun process(input: Double): Double {
-        val x = if (input == input) input else 0.0
+        val x = if (input.isFinite()) input else 0.0
         val y = b0 * x + z1
         z1 = b1 * x - a1 * y + z2
         z2 = b2 * x - a2 * y
-        return y
+        return if (y.isFinite()) y else 0.0
     }
 }
 
@@ -507,7 +510,8 @@ class PostChainProcessor(
 ) {
     private val saturator = FixedDriveSaturator(drive, driveCharacter)
     private val renderRate = sampleRate * oversample
-    private val subCrossover = if (subProtect && drive > 0.0) CleanSubCrossover(subCutoffHz, renderRate) else null
+    private val vintageActive = applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT
+    private val subCrossover = if (subProtect && (drive > 0.0 || vintageActive)) CleanSubCrossover(subCutoffHz, renderRate) else null
     private val wavefoldAdaa = if (driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
     private val dcCoeff = exp(-2.0 * PI * dcCutoffHz / renderRate)
     private var lastDcIn = 0.0
@@ -517,7 +521,6 @@ class PostChainProcessor(
     private var vintageEnv = 0.0
     private var vintageErr = 0.0
     private var lofiQuantLp = 0.0
-    private val vintageActive = applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT
     private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
     private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
     private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, oversample)
@@ -551,7 +554,8 @@ class PostChainProcessor(
         val driven = cleanSub + upperDriven
 
         val quantized = if (vintageActive) {
-            val absDriven = abs(driven) * outputGain
+            val safeGain = if (outputGain.isFinite()) abs(outputGain) else 1.0
+            val absDriven = abs(driven) * safeGain
             vintageEnv = if (absDriven > vintageEnv) {
                 absDriven
             } else {
@@ -834,10 +838,8 @@ object SynthAudioCommon {
     private fun renderStereoCoreFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
         if (mono.isEmpty()) return FloatArray(0)
 
-        val isMelodic = pad.chordPatch != null || pad.clubStabPatch != null ||
-            pad.pluckPatch != null || pad.brassPatch != null
-        val isFx = pad.sfxPatch != null || pad.bentPatch != null
-        val isLowAnchor = !isMelodic && !isFx && (
+        val isFx = pad.sfxPatch != null
+        val isLowAnchor = !isFx && (
             pad.sub808Patch != null ||
                 pad.padIndex in 0..1 ||
                 pad.voice == DrumVoice.KICK
@@ -851,19 +853,17 @@ object SynthAudioCommon {
         )
         val worldPercussion = pad.isWorldPercussion()
         val pan = when {
-            isMelodic || isLowAnchor -> 0.0
+            isLowAnchor -> 0.0
             isFx -> ((pad.padIndex % 5) - 2) * 0.08
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val width = when {
             isFx -> 0.52
-            isMelodic -> 0.44
             isLowAnchor -> 0.0
             else -> if (worldPercussion) 0.12 else 0.32
         }
         val roomMix = when {
             isFx -> 0.16
-            isMelodic -> 0.12
             isLowAnchor -> 0.0
             worldPercussion -> 0.04
             pad.padIndex >= 4 -> 0.08

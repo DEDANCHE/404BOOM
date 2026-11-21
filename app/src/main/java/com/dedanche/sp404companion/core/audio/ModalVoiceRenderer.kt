@@ -122,7 +122,7 @@ internal object ModalVoiceRenderer {
     fun render(patch: ModalDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray {
         val checked = modalCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || patch.level == 0f) {
+        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) <= 0f) {
             checked()
             return ShortArray(SAMPLE_RATE / 10)
         }

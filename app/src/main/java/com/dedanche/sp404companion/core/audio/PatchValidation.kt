@@ -2,9 +2,8 @@ package com.dedanche.sp404companion.core.audio
 
 /**
  * Reject corrupt numbers before they reach UI formatting; normalize supported, finite patch values.
- * Note: newer engines (HandPercPatch, DubSirenPatch,
- * CircuitBentPatch) define `.validated()` on their own patch classes using
- * non-throwing `.bounded(...)` fallback clamping.
+ * Note: newer engines (HandPercPatch, DubSirenPatch) define `.validated()`
+ * on their own patch classes using non-throwing `.bounded(...)` fallback clamping.
  */
 private fun requireFinite(vararg values: Float) {
     require(values.all { it.isFinite() }) { "Preset contains non-finite numeric values" }
@@ -201,35 +200,5 @@ fun AdditiveDrumPatch.validated(): AdditiveDrumPatch {
         partialBloomMs = partialBloomMs.coerceIn(0f, 180f),
         phaseCoupling = phaseCoupling.coerceIn(0f, 1f),
         malletHardness = malletHardness.coerceIn(0f, 1f)
-    )
-}
-
-fun ChordStabPatch.validated(): ChordStabPatch {
-    requireFinite(
-        decayMs, unisonDetuneCents, chorusMix, tapeEchoMix, tapeEchoMs, wowFlutter,
-        strumMs, cutoffHz, resonance, filterEnvSemi, filterDecayMs, pitchSweepSemi, pitchDecayMs,
-        attackMs, noiseMix, drive, transientPunch, level
-    )
-    return copy(
-        rootMidi = rootMidi.coerceIn(24, 84),
-        inversion = inversion.coerceIn(-3, 3),
-        decayMs = decayMs.coerceIn(45f, 2200f),
-        unisonDetuneCents = unisonDetuneCents.coerceIn(0f, 45f),
-        chorusMix = chorusMix.coerceIn(0f, 1f),
-        tapeEchoMix = tapeEchoMix.coerceIn(0f, 0.85f),
-        tapeEchoMs = tapeEchoMs.coerceIn(40f, 450f),
-        wowFlutter = wowFlutter.coerceIn(0f, 1f),
-        strumMs = strumMs.coerceIn(0f, 28f),
-        cutoffHz = cutoffHz.coerceIn(280f, 18500f),
-        resonance = resonance.coerceIn(0.5f, 5.5f),
-        filterEnvSemi = filterEnvSemi.coerceIn(-24f, 48f),
-        filterDecayMs = filterDecayMs.coerceIn(8f, 1200f),
-        pitchSweepSemi = pitchSweepSemi.coerceIn(-12f, 24f),
-        pitchDecayMs = pitchDecayMs.coerceIn(4f, 300f),
-        attackMs = attackMs.coerceIn(0.3f, 120f),
-        noiseMix = noiseMix.coerceIn(0f, 0.6f),
-        drive = drive.coerceIn(0f, 1f),
-        transientPunch = transientPunch.coerceIn(-1f, 1f),
-        level = level.coerceIn(0f, 1f)
     )
 }

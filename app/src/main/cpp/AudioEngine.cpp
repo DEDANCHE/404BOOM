@@ -3,13 +3,34 @@
 #include <jni.h>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <unordered_map>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 
 namespace boom {
-class Engine final : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
+class Engine final {
+    struct CallbackBridge final : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
+        std::mutex errorMutex;
+        std::atomic<Engine*> owner{nullptr};
+        explicit CallbackBridge(Engine* engine) : owner(engine) {}
+        void detach() {
+            std::lock_guard<std::mutex> lock(errorMutex);
+            owner.store(nullptr, std::memory_order_release);
+        }
+        oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s, void* data, int32_t frames) override {
+            Engine* e = owner.load(std::memory_order_acquire);
+            if (!e) return oboe::DataCallbackResult::Stop;
+            return e->handleAudioReady(s, data, frames);
+        }
+        void onErrorAfterClose(oboe::AudioStream* s, oboe::Result r) override {
+            std::lock_guard<std::mutex> lock(errorMutex);
+            Engine* e = owner.load(std::memory_order_acquire);
+            if (e) e->handleErrorAfterClose(s, r);
+        }
+    };
+    std::shared_ptr<CallbackBridge> callbacksBridge;
     std::shared_ptr<oboe::AudioStream> stream;
     std::unique_ptr<oboe::LatencyTuner> tuner;
     std::unordered_map<uint64_t,std::unique_ptr<Sample>> samples;
@@ -24,7 +45,13 @@ public:
     Mixer mixer;
     std::mutex control; // JNI/control only. The data callback never touches it.
     int error=0;
-    ~Engine() {close();mixer.reset();collect();}
+    Engine() : callbacksBridge(std::make_shared<CallbackBridge>(this)) {}
+    ~Engine() {
+        close();
+        if (callbacksBridge) callbacksBridge->detach();
+        mixer.reset();
+        collect();
+    }
     void close() {
         if(stream){stream->requestStop();stream->close();stream.reset();}
         tuner.reset();
@@ -45,12 +72,18 @@ public:
             ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
             ->setUsage(oboe::Usage::Game)
             ->setContentType(oboe::ContentType::Music)
-            ->setDataCallback(this)->setErrorCallback(this);
+            ->setDataCallback(callbacksBridge)->setErrorCallback(callbacksBridge);
         if(device>0)builder.setDeviceId(device);
         auto result=builder.openStream(stream);
         if(result!=oboe::Result::OK){builder.setSharingMode(oboe::SharingMode::Shared);result=builder.openStream(stream);}
+        if(result!=oboe::Result::OK && device>0){
+            builder.setDeviceId(oboe::kUnspecified);
+            builder.setSharingMode(oboe::SharingMode::Shared);
+            result=builder.openStream(stream);
+        }
         if(result==oboe::Result::OK) {
-            stream->setBufferSizeInFrames(stream->getFramesPerBurst()*2);
+            const int32_t burst = stream->getFramesPerBurst();
+            if (burst > 0) stream->setBufferSizeInFrames(burst * 2);
             tuner=std::make_unique<oboe::LatencyTuner>(*stream);
             result=stream->requestStart();
         }
@@ -63,7 +96,7 @@ public:
         if(value){close();mixer.reset();collect();}
         else restart.store(true,std::memory_order_release);
     }
-    oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s,void* data,int32_t frames) override {
+    oboe::DataCallbackResult handleAudioReady(oboe::AudioStream* s,void* data,int32_t frames) {
         const auto begin=std::chrono::steady_clock::now();
         const int32_t channels=std::max<int32_t>(1,s->getChannelCount());
         if(s->getFormat()==oboe::AudioFormat::Float) {
@@ -95,7 +128,7 @@ public:
         callbackHistogram[bin].fetch_add(1,std::memory_order_relaxed);callbackCount.fetch_add(1,std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
     }
-    void onErrorAfterClose(oboe::AudioStream*,oboe::Result) override {restart.store(true,std::memory_order_release);}
+    void handleErrorAfterClose(oboe::AudioStream*,oboe::Result) {restart.store(true,std::memory_order_release);}
     uint64_t put(std::vector<float>&& pcm) {
         auto sample=std::make_unique<Sample>();sample->id=nextId++;sample->pcm=std::move(pcm);
         uint64_t id=sample->id;samples.emplace(id,std::move(sample));return id;
@@ -104,7 +137,7 @@ public:
     bool play(uint64_t id,int group,uint64_t frame,float gain) {
         auto* sample=find(id);if(!sample || sample->retired)return false;
         sample->refs.fetch_add(1,std::memory_order_relaxed);
-        Command c;c.kind=Kind::Play;c.sample=sample;c.group=group;c.frame=frame;c.gain=gain;
+        Command c;c.kind=Kind::Play;c.sample=sample;c.group=group;c.frame=frame;c.gain=std::clamp(gain,0.0f,4.0f);
         if(mixer.enqueue(c))return true;
         sample->refs.fetch_sub(1,std::memory_order_release);return false;
     }
@@ -142,7 +175,8 @@ static Engine* ptr(jlong h){return reinterpret_cast<Engine*>(h);}
 
 using namespace boom;
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_create(JNIEnv*,jobject) {
-    return reinterpret_cast<jlong>(new Engine());
+    try { return reinterpret_cast<jlong>(new Engine()); }
+    catch (const std::bad_alloc&) { return 0; }
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_destroy(JNIEnv*,jobject,jlong h) {delete ptr(h);}
 extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_service(JNIEnv*,jobject,jlong h) {
@@ -157,9 +191,21 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_load(JNIEnv* env,jobject,jlong h,jshortArray pcm) {
     auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     jsize size=env->GetArrayLength(pcm);if(size<=0 || size>rate*30)return 0;
-    std::vector<jshort> source(size);env->GetShortArrayRegion(pcm,0,size,source.data());if(env->ExceptionCheck())return 0;
-    std::vector<float> samples(size);for(int i=0;i<size;i++)samples[i]=source[i]/32768.0f;
-    return static_cast<jlong>(e.put(std::move(samples)));
+    try {
+        std::vector<float> samples(static_cast<size_t>(size));
+        jshort chunk[4096];
+        jsize offset=0;
+        while(offset<size) {
+            const jsize count=std::min<jsize>(4096, size-offset);
+            env->GetShortArrayRegion(pcm,offset,count,chunk);
+            if(env->ExceptionCheck())return 0;
+            for(jsize i=0;i<count;i++) samples[static_cast<size_t>(offset+i)]=chunk[i]/32768.0f;
+            offset+=count;
+        }
+        return static_cast<jlong>(e.put(std::move(samples)));
+    } catch (const std::bad_alloc&) {
+        return 0;
+    }
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_retire(JNIEnv*,jobject,jlong h,jlong id) {
     auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.retire(id);e.collect();
@@ -169,20 +215,13 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_command(JNIEnv*,jobject,jlong h,jint kind,jint token) {
     auto* ep=ptr(h);if(!ep)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
-    c.kind=kind==0?Kind::Stop:kind==1?Kind::StopGroove:kind==3?Kind::PolyOff:Kind::BassOff;c.token=token;return e.mixer.enqueue(c);
+    c.kind=kind==0?Kind::Stop:kind==1?Kind::StopGroove:Kind::BassOff;c.token=token;return e.mixer.enqueue(c);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_note(JNIEnv* env,jobject,jlong h,jfloatArray values,jint note,jint token,jfloat velocity,jboolean legato,jboolean held,jlong frame) {
     auto* ep=ptr(h);if(!ep || !values || !std::isfinite(velocity))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);if(env->GetArrayLength(values)!=40)return false;
     Command c;c.kind=Kind::BassOn;env->GetFloatArrayRegion(values,0,40,c.bass.p.data());if(env->ExceptionCheck())return false;
     for(float v:c.bass.p)if(!std::isfinite(v))return false;
     c.note=note;c.token=token;c.gain=velocity;c.legato=legato;c.held=held;c.frame=std::max<jlong>(0,frame);
-    return e.mixer.enqueue(c);
-}
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_polyNote(JNIEnv* env,jobject,jlong h,jfloatArray values,jint note,jint token,jfloat velocity,jboolean held,jlong frame) {
-    auto* ep=ptr(h);if(!ep || !values || !std::isfinite(velocity))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);if(env->GetArrayLength(values)!=16)return false;
-    Command c;c.kind=Kind::PolyOn;env->GetFloatArrayRegion(values,0,16,c.poly.p.data());if(env->ExceptionCheck())return false;
-    for(float v:c.poly.p)if(!std::isfinite(v))return false;
-    c.note=note;c.token=token;c.gain=velocity;c.held=held;c.frame=std::max<jlong>(0,frame);
     return e.mixer.enqueue(c);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_macroFilter(JNIEnv*,jobject,jlong h,jint mode,jfloat cutoffHz,jfloat resonanceQ) {
@@ -195,22 +234,28 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || env->GetArrayLength(masks)!=16 || env->GetArrayLength(notes)!=16 || env->GetArrayLength(bassValues)!=640)return false;
     std::array<jlong,16> sampleIds{};std::array<jint,16> gs{},ms{},ns{};std::array<float,640> bs{};
-    env->GetLongArrayRegion(ids,0,16,sampleIds.data());env->GetIntArrayRegion(groups,0,16,gs.data());
-    env->GetIntArrayRegion(masks,0,16,ms.data());env->GetIntArrayRegion(notes,0,16,ns.data());env->GetFloatArrayRegion(bassValues,0,640,bs.data());
-    if(env->ExceptionCheck())return false;
+    env->GetLongArrayRegion(ids,0,16,sampleIds.data());if(env->ExceptionCheck())return false;
+    env->GetIntArrayRegion(groups,0,16,gs.data());if(env->ExceptionCheck())return false;
+    env->GetIntArrayRegion(masks,0,16,ms.data());if(env->ExceptionCheck())return false;
+    env->GetIntArrayRegion(notes,0,16,ns.data());if(env->ExceptionCheck())return false;
+    env->GetFloatArrayRegion(bassValues,0,640,bs.data());if(env->ExceptionCheck())return false;
     for(float v:bs)if(!std::isfinite(v))return false;
     for(auto id:sampleIds) {
         if(id==0)continue;
         const auto* sample=e.find(id);
         if(!sample || sample->retired)return false;
     }
-    auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->legato=legato;
-    for(int i=0;i<16;i++) {
-        bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);bank->notes[i]=ns[i];bank->isBass[i]=ns[i]>=0;
-        std::copy_n(bs.data()+40*i,40,bank->bass[i].p.data());
-        if(auto* sample=e.find(sampleIds[i]); sample && !sample->retired) {sample->refs.fetch_add(1,std::memory_order_relaxed);bank->samples[i]=sample;}
+    try {
+        auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->legato=legato;
+        for(int i=0;i<16;i++) {
+            bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);bank->notes[i]=ns[i];bank->isBass[i]=ns[i]>=0;
+            std::copy_n(bs.data()+40*i,40,bank->bass[i].p.data());
+            if(auto* sample=e.find(sampleIds[i]); sample && !sample->retired) {sample->refs.fetch_add(1,std::memory_order_relaxed);bank->samples[i]=sample;}
+        }
+        return e.groove(std::move(bank));
+    } catch (const std::bad_alloc&) {
+        return false;
     }
-    return e.groove(std::move(bank));
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_clock(JNIEnv*,jobject,jlong h) {auto* ep=ptr(h);return ep?ep->mixer.clock.load(std::memory_order_acquire):0;}
 extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_drainGrooveEvents(

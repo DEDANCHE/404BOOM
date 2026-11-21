@@ -39,7 +39,12 @@ object AudioDecoder {
             // Fast, bit-exact RIFF/WAVE path (handles 8/16/24-bit PCM and 32-bit IEEE float WAVs directly)
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val header = ByteArray(12)
-                val readHeader = stream.read(header)
+                var readHeader = 0
+                while (readHeader < 12) {
+                    val n = stream.read(header, readHeader, 12 - readHeader)
+                    if (n <= 0) break
+                    readHeader += n
+                }
                 if (readHeader == 12 &&
                     String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
                     String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
@@ -632,20 +637,21 @@ object AudioDecoder {
         if (minLag > maxLag) return null
 
         var bestLag = -1
-        var bestCorr = -Float.MAX_VALUE
+        var bestCorr = -Double.MAX_VALUE
         for (lag in minLag..maxLag) {
-            var corr = 0f
+            var corr = 0.0
             val n = envLen - lag
             for (i in 0 until n) {
-                corr += env[i] * env[i + lag]
+                corr += env[i].toDouble() * env[i + lag].toDouble()
             }
-            if (corr > bestCorr) {
-                bestCorr = corr
+            val normCorr = if (n > 0) corr / n else 0.0
+            if (normCorr > bestCorr) {
+                bestCorr = normCorr
                 bestLag = lag
             }
         }
 
-        if (bestLag > 0 && bestCorr > 0f) {
+        if (bestLag > 0 && bestCorr > 0.0) {
             val estimated = ((actualEnvRate * 60.0) / bestLag).toFloat()
             // Normalize to nominal 70-140 range if doubled/halved
             var finalBpm = estimated

@@ -2,19 +2,14 @@ package com.dedanche.sp404companion.core.storage
 
 import android.content.Context
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.AfricanPercGenre
+import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
-import com.dedanche.sp404companion.core.audio.ChordStabGenre
-import com.dedanche.sp404companion.core.audio.CircuitBentGenre
 import com.dedanche.sp404companion.core.audio.DubSirenGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
-import com.dedanche.sp404companion.core.audio.HybridKitGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
-import com.dedanche.sp404companion.core.audio.AfricanPercGenre
-import com.dedanche.sp404companion.core.audio.AsianPercGenre
-import com.dedanche.sp404companion.core.audio.BrassHornGenre
-import com.dedanche.sp404companion.core.audio.ClubStabGenre
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.MasterColorMode
@@ -22,7 +17,6 @@ import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Sub808Genre
-import com.dedanche.sp404companion.core.audio.SuperPluckGenre
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
@@ -45,17 +39,11 @@ data class RestoredAppSnapshot(
     val selectedModalGenre: ModalDrumGenre,
     val selectedChipGenre: ChipDrumGenre,
     val selectedAdditiveGenre: AdditiveDrumGenre,
-    val selectedChordGenre: ChordStabGenre,
     val selectedPercGenre: HandPercGenre,
     val selectedSfxGenre: DubSirenGenre,
-    val selectedBentGenre: CircuitBentGenre,
     val selectedMembraneGenre: MembraneDrumGenre,
-    val selectedBrassGenre: BrassHornGenre,
-    val selectedPluckGenre: SuperPluckGenre,
-    val selectedClubStabGenre: ClubStabGenre,
     val selectedAfricanPercGenre: AfricanPercGenre,
     val selectedAsianPercGenre: AsianPercGenre,
-    val selectedHybridGenre: HybridKitGenre,
     val selectedScale: MusicalScale,
     val rootNote: Int,
     val drumSeedHex: String,
@@ -64,15 +52,9 @@ data class RestoredAppSnapshot(
     val modalSeedHex: String,
     val chipSeedHex: String,
     val additiveSeedHex: String,
-    val chordSeedHex: String,
     val percSeedHex: String,
     val sfxSeedHex: String,
-    val bentSeedHex: String,
-    val hybridSeedHex: String,
     val membraneSeedHex: String,
-    val brassSeedHex: String,
-    val pluckSeedHex: String,
-    val clubStabSeedHex: String,
     val africanPercSeedHex: String,
     val asianPercSeedHex: String,
     val exportTarget: UsbExportTarget,
@@ -93,15 +75,9 @@ data class RestoredAppSnapshot(
     val modalPads: List<PadSlotUi>,
     val chipPads: List<PadSlotUi>,
     val additivePads: List<PadSlotUi>,
-    val chordPads: List<PadSlotUi>,
     val percPads: List<PadSlotUi>,
     val sfxPads: List<PadSlotUi>,
-    val bentPads: List<PadSlotUi>,
-    val hybridPads: List<PadSlotUi>,
     val membranePads: List<PadSlotUi>,
-    val brassPads: List<PadSlotUi>,
-    val pluckPads: List<PadSlotUi>,
-    val clubStabPads: List<PadSlotUi>,
     val africanPercPads: List<PadSlotUi>,
     val asianPercPads: List<PadSlotUi>,
     val collectorBanks: List<List<PadSlotUi>> = emptyList(),
@@ -112,15 +88,9 @@ data class RestoredAppSnapshot(
     val resolvedModalGenre: ModalDrumGenre? = null,
     val resolvedChipGenre: ChipDrumGenre? = null,
     val resolvedAdditiveGenre: AdditiveDrumGenre? = null,
-    val resolvedChordGenre: ChordStabGenre? = null,
     val resolvedPercGenre: HandPercGenre? = null,
     val resolvedSfxGenre: DubSirenGenre? = null,
-    val resolvedBentGenre: CircuitBentGenre? = null,
-    val resolvedHybridGenre: HybridKitGenre? = null,
     val resolvedMembraneGenre: MembraneDrumGenre? = null,
-    val resolvedBrassGenre: BrassHornGenre? = null,
-    val resolvedPluckGenre: SuperPluckGenre? = null,
-    val resolvedClubStabGenre: ClubStabGenre? = null,
     val resolvedAfricanPercGenre: AfricanPercGenre? = null,
     val resolvedAsianPercGenre: AsianPercGenre? = null,
     val groovePreset: GroovePreset = GroovePreset.AUTO,
@@ -138,15 +108,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val modalPads: List<PadSlotUi>,
         val chipPads: List<PadSlotUi>,
         val additivePads: List<PadSlotUi>,
-        val chordPads: List<PadSlotUi>,
         val percPads: List<PadSlotUi>,
         val sfxPads: List<PadSlotUi>,
-        val bentPads: List<PadSlotUi>,
-        val hybridPads: List<PadSlotUi>,
         val membranePads: List<PadSlotUi>,
-        val brassPads: List<PadSlotUi>,
-        val pluckPads: List<PadSlotUi>,
-        val clubStabPads: List<PadSlotUi>,
         val africanPercPads: List<PadSlotUi>,
         val asianPercPads: List<PadSlotUi>,
         val collectorBanks: List<List<PadSlotUi>>,
@@ -172,17 +136,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("selectedModalGenre", state.selectedModalGenre.name)
                     put("selectedChipGenre", state.selectedChipGenre.name)
                     put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
-                    put("selectedChordGenre", state.selectedChordGenre.name)
                     put("selectedPercGenre", state.selectedPercGenre.name)
                     put("selectedSfxGenre", state.selectedSfxGenre.name)
-                    put("selectedBentGenre", state.selectedBentGenre.name)
                     put("selectedMembraneGenre", state.selectedMembraneGenre.name)
-                    put("selectedBrassGenre", state.selectedBrassGenre.name)
-                    put("selectedPluckGenre", state.selectedPluckGenre.name)
-                    put("selectedClubStabGenre", state.selectedClubStabGenre.name)
                     put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
                     put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
-                    put("selectedHybridGenre", state.selectedHybridGenre.name)
                     put("selectedScale", state.selectedScale.name)
                     put("rootNote", state.rootNote)
                     put("drumSeedHex", state.drumSeedHex)
@@ -191,15 +149,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("modalSeedHex", state.modalSeedHex)
                     put("chipSeedHex", state.chipSeedHex)
                     put("additiveSeedHex", state.additiveSeedHex)
-                    put("chordSeedHex", state.chordSeedHex)
                     put("percSeedHex", state.percSeedHex)
                     put("sfxSeedHex", state.sfxSeedHex)
-                    put("bentSeedHex", state.bentSeedHex)
-                    put("hybridSeedHex", state.hybridSeedHex)
                     put("membraneSeedHex", state.membraneSeedHex)
-                    put("brassSeedHex", state.brassSeedHex)
-                    put("pluckSeedHex", state.pluckSeedHex)
-                    put("clubStabSeedHex", state.clubStabSeedHex)
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
                     put("exportTarget", state.exportTarget.name)
@@ -220,15 +172,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("resolvedModalGenre", state.resolvedModalGenre.name)
                     put("resolvedChipGenre", state.resolvedChipGenre.name)
                     put("resolvedAdditiveGenre", state.resolvedAdditiveGenre.name)
-                    put("resolvedChordGenre", state.resolvedChordGenre.name)
                     put("resolvedPercGenre", state.resolvedPercGenre.name)
                     put("resolvedSfxGenre", state.resolvedSfxGenre.name)
-                    put("resolvedBentGenre", state.resolvedBentGenre.name)
-                    put("resolvedHybridGenre", state.resolvedHybridGenre.name)
                     put("resolvedMembraneGenre", state.resolvedMembraneGenre.name)
-                    put("resolvedBrassGenre", state.resolvedBrassGenre.name)
-                    put("resolvedPluckGenre", state.resolvedPluckGenre.name)
-                    put("resolvedClubStabGenre", state.resolvedClubStabGenre.name)
                     put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
                     put("resolvedAsianPercGenre", state.resolvedAsianPercGenre.name)
                     put("groovePreset", state.groovePreset.name)
@@ -244,15 +190,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("modalPads", serializePads("modal", state.modalPads, nextPads, newFiles))
                     put("chipPads", serializePads("chip", state.chipPads, nextPads, newFiles))
                     put("additivePads", serializePads("additive", state.additivePads, nextPads, newFiles))
-                    put("chordPads", serializePads("chord", state.chordPads, nextPads, newFiles))
                     put("percPads", serializePads("perc", state.percPads, nextPads, newFiles))
                     put("sfxPads", serializePads("sfx", state.sfxPads, nextPads, newFiles))
-                    put("bentPads", serializePads("bent", state.bentPads, nextPads, newFiles))
-                    put("hybridPads", serializePads("hybrid", state.hybridPads, nextPads, newFiles))
                     put("membranePads", serializePads("membrane", state.membranePads, nextPads, newFiles))
-                    put("brassPads", serializePads("brass", state.brassPads, nextPads, newFiles))
-                    put("pluckPads", serializePads("pluck", state.pluckPads, nextPads, newFiles))
-                    put("clubStabPads", serializePads("clubStab", state.clubStabPads, nextPads, newFiles))
                     put("africanPercPads", serializePads("africanPerc", state.africanPercPads, nextPads, newFiles))
                     put("asianPercPads", serializePads("asianPerc", state.asianPercPads, nextPads, newFiles))
                     put("collectorBanksCount", state.collectorBanks.size)
@@ -263,11 +203,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     }
                     put("collectorBanks", collectorArr)
                 }
-                val tmp = File(filesDir, "sp404_ascii_state.json.tmp")
-                tmp.writeText(root.toString(), Charsets.UTF_8)
-                java.nio.file.Files.move(tmp.toPath(), stateFile.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                PcmStorageIo.writeAtomicText(stateFile, root.toString())
             }
             if (result.isSuccess) {
                 savedPads.clear()
@@ -344,17 +280,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val modalGenre = enumOrDefault(json.optString("selectedModalGenre"), ModalDrumGenre.AMAPIANO_LOG)
             val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
-            val chordGenre = enumOrDefault(json.optString("selectedChordGenre"), ChordStabGenre.LOFI_JAZZ_SP)
             val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.SALSA_CUBANA)
             val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), DubSirenGenre.ROOTS_DUB_SIREN)
-            val bentGenre = enumOrDefault(json.optString("selectedBentGenre"), CircuitBentGenre.SPEAK_BENT)
             val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
-            val brassGenre = enumOrDefault(json.optString("selectedBrassGenre"), BrassHornGenre.TRAP_TUBA)
-            val pluckGenre = enumOrDefault(json.optString("selectedPluckGenre"), SuperPluckGenre.PROG_HOUSE_PLK)
-            val clubStabGenre = enumOrDefault(json.optString("selectedClubStabGenre"), ClubStabGenre.HOUSE_90S_M1)
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
             val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
-            val hybridGenre = enumOrDefault(json.optString("selectedHybridGenre"), HybridKitGenre.TRAP_DRILL_HYBRID)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
             val drumSeedHex = json.optString("drumSeedHex").ifEmpty { json.optString("currentSeedHex", "0404") }
@@ -363,15 +293,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val modalSeedHex = json.optString("modalSeedHex", "0D04")
             val chipSeedHex = json.optString("chipSeedHex", "0C04")
             val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
-            val chordSeedHex = json.optString("chordSeedHex", "0C4D")
             val percSeedHex = json.optString("percSeedHex", "0E04")
             val sfxSeedHex = json.optString("sfxSeedHex", "0504")
-            val bentSeedHex = json.optString("bentSeedHex", "0B97")
-            val hybridSeedHex = json.optString("hybridSeedHex", "0704")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
-            val brassSeedHex = json.optString("brassSeedHex", "0B85")
-            val pluckSeedHex = json.optString("pluckSeedHex", "091C")
-            val clubStabSeedHex = json.optString("clubStabSeedHex", "057B")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
             val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
@@ -395,15 +319,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedModalGenre = runCatching { ModalDrumGenre.valueOf(json.optString("resolvedModalGenre")) }.getOrNull(),
                 resolvedChipGenre = runCatching { ChipDrumGenre.valueOf(json.optString("resolvedChipGenre")) }.getOrNull(),
                 resolvedAdditiveGenre = runCatching { AdditiveDrumGenre.valueOf(json.optString("resolvedAdditiveGenre")) }.getOrNull(),
-                resolvedChordGenre = runCatching { ChordStabGenre.valueOf(json.optString("resolvedChordGenre")) }.getOrNull(),
                 resolvedPercGenre = runCatching { HandPercGenre.valueOf(json.optString("resolvedPercGenre")) }.getOrNull(),
                 resolvedSfxGenre = runCatching { DubSirenGenre.valueOf(json.optString("resolvedSfxGenre")) }.getOrNull(),
-                resolvedBentGenre = runCatching { CircuitBentGenre.valueOf(json.optString("resolvedBentGenre")) }.getOrNull(),
-                resolvedHybridGenre = runCatching { HybridKitGenre.valueOf(json.optString("resolvedHybridGenre")) }.getOrNull(),
                 resolvedMembraneGenre = runCatching { MembraneDrumGenre.valueOf(json.optString("resolvedMembraneGenre")) }.getOrNull(),
-                resolvedBrassGenre = runCatching { BrassHornGenre.valueOf(json.optString("resolvedBrassGenre")) }.getOrNull(),
-                resolvedPluckGenre = runCatching { SuperPluckGenre.valueOf(json.optString("resolvedPluckGenre")) }.getOrNull(),
-                resolvedClubStabGenre = runCatching { ClubStabGenre.valueOf(json.optString("resolvedClubStabGenre")) }.getOrNull(),
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
@@ -416,17 +334,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 selectedModalGenre = modalGenre,
                 selectedChipGenre = chipGenre,
                 selectedAdditiveGenre = additiveGenre,
-                selectedChordGenre = chordGenre,
                 selectedPercGenre = percGenre,
                 selectedSfxGenre = sfxGenre,
-                selectedBentGenre = bentGenre,
                 selectedMembraneGenre = membraneGenre,
-                selectedBrassGenre = brassGenre,
-                selectedPluckGenre = pluckGenre,
-                selectedClubStabGenre = clubStabGenre,
                 selectedAfricanPercGenre = africanPercGenre,
                 selectedAsianPercGenre = asianPercGenre,
-                selectedHybridGenre = hybridGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
                 drumSeedHex = drumSeedHex,
@@ -435,15 +347,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 modalSeedHex = modalSeedHex,
                 chipSeedHex = chipSeedHex,
                 additiveSeedHex = additiveSeedHex,
-                chordSeedHex = chordSeedHex,
                 percSeedHex = percSeedHex,
                 sfxSeedHex = sfxSeedHex,
-                bentSeedHex = bentSeedHex,
-                hybridSeedHex = hybridSeedHex,
                 membraneSeedHex = membraneSeedHex,
-                brassSeedHex = brassSeedHex,
-                pluckSeedHex = pluckSeedHex,
-                clubStabSeedHex = clubStabSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
                 exportTarget = exportTarget,
@@ -464,15 +370,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 modalPads = emptyList(),
                 chipPads = emptyList(),
                 additivePads = emptyList(),
-                chordPads = emptyList(),
                 percPads = emptyList(),
                 sfxPads = emptyList(),
-                bentPads = emptyList(),
-                hybridPads = emptyList(),
                 membranePads = emptyList(),
-                brassPads = emptyList(),
-                pluckPads = emptyList(),
-                clubStabPads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
                 collectorBanks = listOf(emptyCollectorBank()),
@@ -487,7 +387,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val restoredCollectorBanks = if (collectorArr != null && collectorArr.length() > 0) {
             val out = mutableListOf<List<PadSlotUi>>()
             for (bIdx in 0 until collectorArr.length()) {
-                val bank = deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx))
+                val bank = runCatching { deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx)) }
+                    .getOrDefault(emptyList())
                 if (bank.size == 16) out.add(bank)
             }
             out.ifEmpty { listOf(emptyCollectorBank()) }
@@ -497,23 +398,20 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
             .coerceIn(0, (restoredCollectorBanks.size - 1).coerceAtLeast(0))
 
+        fun safePads(prefix: String, key: String): List<PadSlotUi> =
+            runCatching { deserializePads(prefix, json.optJSONArray(key)) }.getOrDefault(emptyList())
+
         DeferredAppPads(
-            sub808Pads = deserializePads("sub808", json.optJSONArray("sub808Pads")),
-            fmPads = deserializePads("fm", json.optJSONArray("fmPads")),
-            modalPads = deserializePads("modal", json.optJSONArray("modalPads")),
-            chipPads = deserializePads("chip", json.optJSONArray("chipPads")),
-            additivePads = deserializePads("additive", json.optJSONArray("additivePads")),
-            chordPads = deserializePads("chord", json.optJSONArray("chordPads")),
-            percPads = deserializePads("perc", json.optJSONArray("percPads")),
-            sfxPads = deserializePads("sfx", json.optJSONArray("sfxPads")),
-            bentPads = deserializePads("bent", json.optJSONArray("bentPads")),
-            hybridPads = deserializePads("hybrid", json.optJSONArray("hybridPads")),
-            membranePads = deserializePads("membrane", json.optJSONArray("membranePads")),
-            brassPads = deserializePads("brass", json.optJSONArray("brassPads")),
-            pluckPads = deserializePads("pluck", json.optJSONArray("pluckPads")),
-            clubStabPads = deserializePads("clubStab", json.optJSONArray("clubStabPads")),
-            africanPercPads = deserializePads("africanPerc", json.optJSONArray("africanPercPads")),
-            asianPercPads = deserializePads("asianPerc", json.optJSONArray("asianPercPads")),
+            sub808Pads = safePads("sub808", "sub808Pads"),
+            fmPads = safePads("fm", "fmPads"),
+            modalPads = safePads("modal", "modalPads"),
+            chipPads = safePads("chip", "chipPads"),
+            additivePads = safePads("additive", "additivePads"),
+            percPads = safePads("perc", "percPads"),
+            sfxPads = safePads("sfx", "sfxPads"),
+            membranePads = safePads("membrane", "membranePads"),
+            africanPercPads = safePads("africanPerc", "africanPercPads"),
+            asianPercPads = safePads("asianPerc", "asianPercPads"),
             collectorBanks = restoredCollectorBanks,
             activeCollectorBankIndex = activeCollectorBankIdx
         )
@@ -528,15 +426,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             modalPads = deferred.modalPads,
             chipPads = deferred.chipPads,
             additivePads = deferred.additivePads,
-            chordPads = deferred.chordPads,
             percPads = deferred.percPads,
             sfxPads = deferred.sfxPads,
-            bentPads = deferred.bentPads,
-            hybridPads = deferred.hybridPads,
             membranePads = deferred.membranePads,
-            brassPads = deferred.brassPads,
-            pluckPads = deferred.pluckPads,
-            clubStabPads = deferred.clubStabPads,
             africanPercPads = deferred.africanPercPads,
             asianPercPads = deferred.asianPercPads,
             collectorBanks = deferred.collectorBanks,
@@ -558,14 +450,18 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, idx)
                 val pcmFile = resolvePadAudio(obj, fileName)
                 val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: ShortArray(0)
+                val stereo = PcmStorageIo.readStereo(pcmFile, pcm.size)
                 val pad = KitPad(
                     padIndex = idx,
                     name = if (pcm.isEmpty()) "---" else obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
                     pcm = pcm,
                     preserveRenderedAudio = true,
-                    stereoPcm = PcmStorageIo.readStereo(pcmFile, pcm.size),
+                    stereoPcm = stereo,
                     muteGroup = if (pcm.isEmpty()) 0 else obj.optInt("muteGroup", 0)
                 )
+                if (pcm.isNotEmpty() && versionedPcm.matches(pcmFile.name)) {
+                    savedPads["collector_${bankIndex}_${idx}"] = SavedPad(pcmFile, pcm, stereo)
+                }
                 list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = pcm.isNotEmpty() && obj.optBoolean("isLocked", false)))
             }
         }
@@ -586,14 +482,18 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             } else {
                 PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
             }
+            val stereo = PcmStorageIo.readStereo(pcmFile, pcm.size)
             val pad = KitPad(
                 padIndex = idx,
                 name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
                 pcm = pcm,
                 preserveRenderedAudio = true,
-                stereoPcm = PcmStorageIo.readStereo(pcmFile, pcm.size),
+                stereoPcm = stereo,
                 muteGroup = obj.optInt("muteGroup", if (prefix == "sub808") ChokeGroups.BASS else 0)
             )
+            if (versionedPcm.matches(pcmFile.name)) {
+                savedPads["${prefix}_${idx}"] = SavedPad(pcmFile, pcm, stereo)
+            }
             list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }
         return list

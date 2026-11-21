@@ -13,14 +13,9 @@ data class KitPad(
     val modalPatch: ModalDrumPatch? = null,
     val chipPatch: ChipDrumPatch? = null,
     val additivePatch: AdditiveDrumPatch? = null,
-    val chordPatch: ChordStabPatch? = null,
     val percPatch: HandPercPatch? = null,
     val sfxPatch: DubSirenPatch? = null,
-    val bentPatch: CircuitBentPatch? = null,
     val membranePatch: MembraneDrumPatch? = null,
-    val brassPatch: BrassHornPatch? = null,
-    val pluckPatch: SuperPluckPatch? = null,
-    val clubStabPatch: ClubStabPatch? = null,
     val africanPercPatch: AfricanPercPatch? = null,
     val asianPercPatch: AsianPercPatch? = null,
     val stereoPcm: ShortArray? = null,
@@ -47,14 +42,9 @@ data class KitPad(
             modalPatch == other.modalPatch &&
             chipPatch == other.chipPatch &&
             additivePatch == other.additivePatch &&
-            chordPatch == other.chordPatch &&
             percPatch == other.percPatch &&
             sfxPatch == other.sfxPatch &&
-            bentPatch == other.bentPatch &&
             membranePatch == other.membranePatch &&
-            brassPatch == other.brassPatch &&
-            pluckPatch == other.pluckPatch &&
-            clubStabPatch == other.clubStabPatch &&
             africanPercPatch == other.africanPercPatch &&
             asianPercPatch == other.asianPercPatch
     }
@@ -72,14 +62,9 @@ data class KitPad(
         result = 31 * result + (modalPatch?.hashCode() ?: 0)
         result = 31 * result + (chipPatch?.hashCode() ?: 0)
         result = 31 * result + (additivePatch?.hashCode() ?: 0)
-        result = 31 * result + (chordPatch?.hashCode() ?: 0)
         result = 31 * result + (percPatch?.hashCode() ?: 0)
         result = 31 * result + (sfxPatch?.hashCode() ?: 0)
-        result = 31 * result + (bentPatch?.hashCode() ?: 0)
         result = 31 * result + (membranePatch?.hashCode() ?: 0)
-        result = 31 * result + (brassPatch?.hashCode() ?: 0)
-        result = 31 * result + (pluckPatch?.hashCode() ?: 0)
-        result = 31 * result + (clubStabPatch?.hashCode() ?: 0)
         result = 31 * result + (africanPercPatch?.hashCode() ?: 0)
         result = 31 * result + (asianPercPatch?.hashCode() ?: 0)
         return result
@@ -386,8 +371,9 @@ object KitGenerator {
         val lowTomHz = percussionScaleHz(lowTomMidi, subKickMidi, scale, 62f, 112f)
         val useCongaOn9 = targetFlavor in setOf(KitFlavor.AMAPIANO_LOG, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.BAILE_FUNK, KitFlavor.REGGAETON)
         val pad9Patch = if (useCongaOn9) {
+            val congaHz = percussionScaleHz(scale.octaveNote(lowTomMidi, 1), subKickMidi, scale, 200f, 320f)
             DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
-                pitchHz = lowTomHz,
+                pitchHz = congaHz,
                 percMode = PercMode.CONGA
             ).validated()
         } else {

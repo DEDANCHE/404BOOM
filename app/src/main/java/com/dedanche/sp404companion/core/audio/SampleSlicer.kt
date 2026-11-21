@@ -81,7 +81,7 @@ object WavFileDecoder {
             } else if (chunkId == "data") {
                 dataOffset = chunkDataStart
                 dataSize = safeSize
-                break
+                if (audioFormat != -1) break
             }
 
             pos = chunkEnd.toInt()
@@ -302,10 +302,19 @@ object SampleSlicer {
                     else detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount).toList()
                 }
                 val onsets = mutableListOf<Int>()
-                for (frame in channelOnsets.sorted()) {
+                val scored = channelOnsets.distinct().map { frame ->
+                    var peak = 0f
+                    val end = min(totalFrames - 1, frame + 64)
+                    for (k in frame..end) {
+                        if (activity[k] > peak) peak = activity[k]
+                    }
+                    frame to peak
+                }.sortedByDescending { it.second }
+                for ((frame, _) in scored) {
                     if (onsets.size == maxSliceCount) break
-                    if (onsets.isEmpty() || frame - onsets.last() >= spacing) onsets.add(frame)
+                    if (onsets.none { abs(frame - it) < spacing }) onsets.add(frame)
                 }
+                onsets.sort()
                 if (onsets.isEmpty()) {
                     equalGridBoundaries(totalFrames, min(16, maxSliceCount))
                 } else {
@@ -321,11 +330,12 @@ object SampleSlicer {
         val cleanBase = baseName.replace(Regex("[^A-Za-z0-9_-]"), "").take(10).ifEmpty { "SMP" }
         val maxPadFrames = decoded.sampleRate * 8 // cap individual imported pad slice at 8 seconds
 
-        return boundaries.mapIndexedNotNull { idx, (rawStart, rawEnd) ->
+        var outIdx = 0
+        return boundaries.mapNotNull { (rawStart, rawEnd) ->
             val start = rawStart.coerceIn(0, totalFrames - 1)
             val end = min(rawEnd.coerceIn(start + 1, totalFrames), start + maxPadFrames)
             val sliceFrames = end - start
-            if (sliceFrames < 64) return@mapIndexedNotNull null
+            if (sliceFrames < 64) return@mapNotNull null
 
             val slicePcm = ShortArray(sliceFrames * ch)
             System.arraycopy(decoded.pcmData, start * ch, slicePcm, 0, sliceFrames * ch)
@@ -354,9 +364,10 @@ object SampleSlicer {
                 stereoOut = null
             }
 
-            val padName = if (boundaries.size == 1) cleanBase else "%s_%02d".format(cleanBase, idx + 1)
+            val currentIdx = outIdx++
+            val padName = if (boundaries.size == 1) cleanBase else "%s_%02d".format(cleanBase, currentIdx + 1)
             KitPad(
-                padIndex = idx,
+                padIndex = currentIdx,
                 name = padName.take(18),
                 pcm = monoOut,
                 stereoPcm = stereoOut,

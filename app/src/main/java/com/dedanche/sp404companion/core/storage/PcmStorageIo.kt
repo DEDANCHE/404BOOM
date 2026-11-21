@@ -1,18 +1,47 @@
 package com.dedanche.sp404companion.core.storage
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 internal object PcmStorageIo {
+    fun writeAtomicBytes(file: File, bytes: ByteArray) {
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        try {
+            FileOutputStream(tmp).use { fos ->
+                fos.write(bytes)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
+    }
+
+    fun writeAtomicText(file: File, text: String) {
+        writeAtomicBytes(file, text.toByteArray(Charsets.UTF_8))
+    }
+
     fun writeShortArrayLE(file: File, pcm: ShortArray) {
         val buf = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (s in pcm) buf.putShort(s)
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeBytes(buf.array())
-        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        writeAtomicBytes(file, buf.array())
     }
 
     fun readShortArrayLE(file: File): ShortArray? {
@@ -30,7 +59,7 @@ internal object PcmStorageIo {
     fun readStereo(mono: File, frames: Int): ShortArray? {
         val file = stereoFile(mono)
         if (!file.exists()) return null
-        check(file.length() == frames * 4L) { "Invalid stereo length in ${file.name}" }
+        check(frames >= 0 && file.length() == frames * 4L) { "Invalid stereo length in ${file.name}" }
         return checkNotNull(readShortArrayLE(file))
     }
 
@@ -40,7 +69,8 @@ internal object PcmStorageIo {
         var total = 0
         while (true) {
             val read = input.read(buffer)
-            if (read <= 0) break
+            if (read < 0) break
+            if (read == 0) continue
             total += read
             if (total > maxBytes) return null
             out.write(buffer, 0, read)

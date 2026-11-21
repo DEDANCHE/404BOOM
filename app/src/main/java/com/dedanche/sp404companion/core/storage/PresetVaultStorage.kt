@@ -137,17 +137,20 @@ object KitShareCodec {
 
     fun decode(raw: String): DecodedKitShareCode? {
         val clean = raw.trim()
-        val parts = clean.split("|")
+        val parts = clean.split("|").map { it.trim() }
         if (parts.size < 7 || parts[0] !in setOf(PREFIX, LEGACY_PREFIX)) return null
+        if (parts[0] == LEGACY_PREFIX && parts.size !in 7..8) return null
         val engineTag = parts[1].uppercase(Locale.ROOT)
-        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "CRD", "LAT", "PER", "SFX", "BNT", "PRC", "DRM", "BRS", "PLK", "STB", "AFR", "ASI", "HYB")) return null
-        val genreName = parts[2].trim()
-        val rootNote = parseKeyName(parts[3].trim()) ?: 36
-        val scale = runCatching { MusicalScale.valueOf(parts[4].trim()) }.getOrElse { MusicalScale.NATURAL_MINOR }
-        val bpm = parts[5].trim().toIntOrNull()?.coerceIn(40, 200) ?: 120
-        val rawSeed = parts[6].trim().uppercase(Locale.ROOT).filter { it in '0'..'9' || it in 'A'..'F' }
+        if (engineTag !in setOf("VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX", "PRC", "DRM", "AFR", "ASI")) return null
+        val genreName = parts[2]
+        val rootNote = parseKeyName(parts[3]) ?: 36
+        val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
+        val bpm = parts[5].toIntOrNull()?.coerceIn(40, 200) ?: 120
+        val rawSeed = parts[6].uppercase(Locale.ROOT).removePrefix("0X").filter { it in '0'..'9' || it in 'A'..'F' }
         val seedHex = if (rawSeed.isEmpty()) "0404" else rawSeed.take(4).padStart(4, '0')
-        val lockMask = (parts.getOrNull(7)?.trim()?.toIntOrNull(16) ?: 0) and 0xFFFF
+        val parsedLockMask = parts.getOrNull(7)?.toIntOrNull(16)
+        if (parsedLockMask != null && parsedLockMask < 0) return null
+        val lockMask = (parsedLockMask ?: 0) and 0xFFFF
         val shaping = if (parts[0] == PREFIX) {
             if (parts.size != 11) return null
             runCatching {
@@ -191,6 +194,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
     companion object {
         private const val MAX_ZIP_ENTRY_BYTES = 4 * 1024 * 1024 // 4 MB per PCM / JSON entry
         private const val MAX_ZIP_TOTAL_BYTES = 128 * 1024 * 1024 // 128 MB total uncompressed
+        private const val MAX_ZIP_ENTRIES = 4096
         private val VALID_KIT_ID_REGEX = Regex("^kit_[A-Za-z0-9_-]+$")
         private val VALID_ZIP_PCM_REGEX = Regex("^kit_[A-Za-z0-9_-]+/pad_(0[0-9]|1[0-5])(?:_stereo)?\\.pcm$")
     }
@@ -240,7 +244,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                         val engineTag = obj.optString("engineTag", "VA")
                         val genreShort = obj.optString("genreShort", "CUSTOM")
                         val scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
-                        val bpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200)
+                        val bpm = obj.optInt("suggestedBpm", 120).coerceIn(40, 200)
                         val tags = if (tagsArr != null) {
                             (0 until tagsArr.length()).mapNotNull { tIdx ->
                                 tagsArr.optString(tIdx).takeIf { it.isNotBlank() }
@@ -256,7 +260,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                                 genreShort = genreShort,
                                 genreEnumName = obj.optString("genreEnumName", ""),
                                 seedHex = obj.optString("seedHex", "0404"),
-                                rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
+                                rootNote = obj.optInt("rootNote", 36).coerceIn(24, 84),
                                 scale = scale,
                                 suggestedBpm = bpm,
                                 shareCode = obj.optString("shareCode", ""),
@@ -297,15 +301,18 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         isFavorite: Boolean = false
     ): SavedUserKit? = synchronized(ioLock) {
         if (pads.size != 16) return null
+        var createdKitFolder: File? = null
         return runCatching {
             val existing = readIndex()
-            val baseId = "kit_${System.currentTimeMillis()}_${seedHex}"
+            val safeSeed = seedHex.replace(Regex("[^A-Za-z0-9_-]"), "").ifEmpty { "0404" }
+            val baseId = "kit_${System.currentTimeMillis()}_${safeSeed}"
             var id = baseId
             var suffix = 1
             while (File(vaultDir, id).exists()) {
                 id = "${baseId}_${suffix++}"
             }
             val kitFolder = resolveSafeKitDir(id)?.apply { mkdirs() } ?: return null
+            createdKitFolder = kitFolder
             val namesArr = JSONArray()
             val mutesArr = JSONArray()
             val locksArr = JSONArray()
@@ -352,48 +359,55 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
             )
 
             writeIndex(listOf(entry) + existing)
+            createdKitFolder = null
             entry
+        }.onFailure {
+            createdKitFolder?.deleteRecursively()
         }.getOrNull()
     }
 
     fun toggleFavorite(kitId: String): SavedUserKit? = synchronized(ioLock) {
-        val current = readIndex()
-        var updatedEntry: SavedUserKit? = null
-        val updated = current.map { k ->
-            if (k.id == kitId) {
-                k.copy(isFavorite = !k.isFavorite).also { updatedEntry = it }
-            } else k
-        }
-        if (updatedEntry != null) {
-            writeIndex(updated)
-        }
-        updatedEntry
+        runCatching {
+            val current = readIndex()
+            var updatedEntry: SavedUserKit? = null
+            val updated = current.map { k ->
+                if (k.id == kitId) {
+                    k.copy(isFavorite = !k.isFavorite).also { updatedEntry = it }
+                } else k
+            }
+            if (updatedEntry != null) {
+                writeIndex(updated)
+            }
+            updatedEntry
+        }.getOrNull()
     }
 
     fun updateKitTags(kitId: String, extraTags: List<String>): SavedUserKit? = synchronized(ioLock) {
-        val current = readIndex()
-        var updatedEntry: SavedUserKit? = null
-        val updated = current.map { k ->
-            if (k.id == kitId) {
-                val merged = PresetVaultFilter.buildDefaultTags(k.engineTag, k.genreShort, k.suggestedBpm, k.scale, extraTags)
-                k.copy(tags = merged).also { updatedEntry = it }
-            } else k
-        }
-        if (updatedEntry != null) {
-            writeIndex(updated)
-        }
-        updatedEntry
+        runCatching {
+            val current = readIndex()
+            var updatedEntry: SavedUserKit? = null
+            val updated = current.map { k ->
+                if (k.id == kitId) {
+                    val merged = PresetVaultFilter.buildDefaultTags(k.engineTag, k.genreShort, k.suggestedBpm, k.scale, extraTags)
+                    k.copy(tags = merged).also { updatedEntry = it }
+                } else k
+            }
+            if (updatedEntry != null) {
+                writeIndex(updated)
+            }
+            updatedEntry
+        }.getOrNull()
     }
 
     fun loadKitPads(kit: SavedUserKit): List<PadSlotUi>? = synchronized(ioLock) {
-        val current = readIndex().firstOrNull { it.id == kit.id } ?: return null
-        val kitFolder = audioFolder(current) ?: return null
-        if (!kitFolder.exists()) return null
         return runCatching {
+            val current = readIndex().firstOrNull { it.id == kit.id } ?: return@runCatching null
+            val kitFolder = audioFolder(current) ?: return@runCatching null
+            if (!kitFolder.exists()) return@runCatching null
             val out = ArrayList<PadSlotUi>(16)
             for (i in 0 until 16) {
                 val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, i))
-                val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return null
+                val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return@runCatching null
                 val pad = KitPad(
                     padIndex = i,
                     name = current.padNames.getOrElse(i) { "PAD %02d".format(Locale.ROOT, i + 1) },
@@ -482,27 +496,39 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
 
         try {
             ZipInputStream(inputStream).use { zis ->
+                var entryCount = 0
+                val seenEntries = mutableSetOf<String>()
                 var entry = zis.nextEntry
                 while (entry != null) {
+                    if (++entryCount > MAX_ZIP_ENTRIES) {
+                        throw IllegalArgumentException("Vault backup exceeds max entry count ($MAX_ZIP_ENTRIES)")
+                    }
                     val name = entry.name
-                    if (!entry.isDirectory && !name.contains("..") && !name.contains('\\')) {
+                    if (!entry.isDirectory) {
+                        if (name.contains("..") || name.contains('\\')) {
+                            throw IllegalArgumentException("Invalid vault backup entry path: $name")
+                        }
+                        if (!seenEntries.add(name)) {
+                            throw IllegalArgumentException("Duplicate vault backup entry: $name")
+                        }
                         val isIndex = name == "vault_index.json"
                         val isValidPcm = VALID_ZIP_PCM_REGEX.matches(name)
-                        if (isIndex || isValidPcm) {
-                            val remainingBudget = (MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes).coerceAtLeast(0)
-                            val maxForEntry = minOf(maxZipEntryBytes(name), remainingBudget)
-                            val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
-                                ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
-                            totalUncompressedBytes += bytes.size
-                            if (isIndex) {
-                                importedIndexBytes = bytes
-                            } else {
-                                val stagedFile = File(stagingDir, name)
-                                if (stagedFile.canonicalPath.startsWith(stagingRootCanonical + File.separator)) {
-                                    stagedFile.parentFile?.mkdirs()
-                                    stagedFile.writeBytes(bytes)
-                                    stagedFiles[name] = stagedFile
-                                }
+                        if (!isIndex && !isValidPcm) {
+                            throw IllegalArgumentException("Unexpected vault backup entry: $name")
+                        }
+                        val remainingBudget = (MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes).coerceAtLeast(0)
+                        val maxForEntry = minOf(maxZipEntryBytes(name), remainingBudget)
+                        val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
+                            ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
+                        totalUncompressedBytes += bytes.size
+                        if (isIndex) {
+                            importedIndexBytes = bytes
+                        } else {
+                            val stagedFile = File(stagingDir, name)
+                            if (stagedFile.canonicalPath.startsWith(stagingRootCanonical + File.separator)) {
+                                stagedFile.parentFile?.mkdirs()
+                                stagedFile.writeBytes(bytes)
+                                stagedFiles[name] = stagedFile
                             }
                         }
                     }
@@ -556,7 +582,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                 val engTag = obj.optString("engineTag", "VA")
                 val gShort = obj.optString("genreShort", "CUSTOM")
                 val sc = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
-                val bpm = obj.optInt("suggestedBpm", 120).coerceIn(60, 200)
+                val bpm = obj.optInt("suggestedBpm", 120).coerceIn(40, 200)
                 val restoredTags = if (tagsArr != null) {
                     (0 until tagsArr.length()).mapNotNull { tIdx ->
                         tagsArr.optString(tIdx).takeIf { it.isNotBlank() }
@@ -571,7 +597,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                     genreShort = gShort,
                     genreEnumName = obj.optString("genreEnumName", ""),
                     seedHex = obj.optString("seedHex", "0404"),
-                    rootNote = obj.optInt("rootNote", 36).coerceIn(36, 47),
+                    rootNote = obj.optInt("rootNote", 36).coerceIn(24, 84),
                     scale = sc,
                     suggestedBpm = bpm,
                     shareCode = obj.optString("shareCode", ""),
@@ -638,10 +664,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                 }
             )
         }
-        val tmp = File(vaultDir, "vault_index.json.tmp")
-        tmp.writeText(arr.toString(), Charsets.UTF_8)
-        java.nio.file.Files.move(tmp.toPath(), indexFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        PcmStorageIo.writeAtomicText(indexFile, arr.toString())
         cachedIndex = kits
     }
 }

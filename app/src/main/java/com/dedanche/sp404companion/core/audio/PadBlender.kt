@@ -56,13 +56,14 @@ object PadBlender {
             }
             val outL = blendMonoFloat(tL, bL, config)
             val outR = blendMonoFloat(tR, bR, config)
-            val coloredL = colorAndLimitChannel(outL, config.colorMode)
-            val coloredR = colorAndLimitChannel(outR, config.colorMode)
+            val (rawColoredL, rawColoredR) = MasterColorProcessor.processStereoFloat(outL, outR, config.colorMode, DrumSynth.SAMPLE_RATE)
+            val coloredL = limitChannel(rawColoredL)
+            val coloredR = limitChannel(rawColoredR)
             val stereo = ShortArray(outFrames * 2)
             monoFloat = FloatArray(outFrames)
             for (f in 0 until outFrames) {
-                val l = coloredL[f]
-                val r = coloredR[f]
+                val l = if (coloredL[f].isFinite()) coloredL[f] else 0f
+                val r = if (coloredR[f].isFinite()) coloredR[f] else 0f
                 stereo[f * 2] = (l * 32767.0f).roundToInt().coerceIn(-32767, 32767).toShort()
                 stereo[f * 2 + 1] = (r * 32767.0f).roundToInt().coerceIn(-32767, 32767).toShort()
                 monoFloat[f] = 0.5f * (l + r)
@@ -149,7 +150,11 @@ object PadBlender {
 
     private fun colorAndLimitChannel(input: FloatArray, colorMode: MasterColorMode): FloatArray {
         if (input.isEmpty()) return input
-        val colored = MasterColorProcessor.processFloat(input, colorMode, DrumSynth.SAMPLE_RATE)
+        return limitChannel(MasterColorProcessor.processFloat(input, colorMode, DrumSynth.SAMPLE_RATE))
+    }
+
+    private fun limitChannel(colored: FloatArray): FloatArray {
+        if (colored.isEmpty()) return colored
         return FloatArray(colored.size) { index ->
             if (index == 0 || index == colored.lastIndex) 0f
             else SynthAudioCommon.softLimit(colored[index].toDouble()).toFloat()

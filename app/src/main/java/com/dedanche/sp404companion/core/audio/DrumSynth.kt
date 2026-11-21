@@ -113,7 +113,7 @@ object DrumSynth {
     fun render(patch: DrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = vaCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || patch.level == 0f) { checked(); return ShortArray(SAMPLE_RATE / 10) }
+        if (velocity <= 0 || patch.level <= 0f) { checked(); return ShortArray(SAMPLE_RATE / 10) }
         return DrumSession(patch, velocity, checked).execute()
     }
 

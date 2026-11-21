@@ -4,5 +4,4 @@ package com.dedanche.sp404companion.core.audio
 object ChokeGroups {
     const val HATS = 1
     const val BASS = 2
-    const val CHORDS = 3
 }

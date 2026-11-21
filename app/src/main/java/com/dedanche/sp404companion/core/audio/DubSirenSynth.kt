@@ -133,6 +133,7 @@ data class DubSirenPatch(
 object DubSirenSynth {
     private const val SAMPLE_RATE = 48_000
     private const val TWO_PI = 2.0 * PI
+    private val HORN_REED_WEIGHTS = doubleArrayOf(0.36, 0.26, 0.24, 0.20)
 
     private fun nextPow2(n: Int): Int {
         var p = 16
@@ -362,7 +363,7 @@ object DubSirenSynth {
         val checked = fxCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (p.level == 0f) return ShortArray(SAMPLE_RATE / 10)
+        if (velocity <= 0 || p.level <= 0f) return ShortArray(SAMPLE_RATE / 10)
         val rng = FastAudioRng(p.seed.toLong() xor 0x243F6A8885A308D3L)
         val velScale = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
 
@@ -659,12 +660,12 @@ object DubSirenSynth {
                                     else -> 1.0
                                 }
                             } else 1.0
-                            if (useDoubleHornPump && !hornPump2Triggered && activeNorm >= 0.27) {
+                            if (useDoubleHornPump && !hornPump2Triggered && activeNorm >= 0.245) {
                                 hornPump2Triggered = true
                                 airBurstEnv = 0.85
                             }
-                            val localSec = if (useDoubleHornPump && activeNorm >= 0.27) {
-                                (activeNorm - 0.27) * durSec
+                            val localSec = if (useDoubleHornPump && activeNorm >= 0.245) {
+                                (activeNorm - 0.245) * durSec
                             } else {
                                 activeNorm * durSec
                             }
@@ -675,13 +676,12 @@ object DubSirenSynth {
                             val dtBase = instHz / renderRate
 
                             var reedSum = 0.0
-                            val reedWeights = doubleArrayOf(0.36, 0.26, 0.24, 0.20)
                             for (v in 0 until 4) {
                                 val dtV = (dtBase * hornRatios[v]).coerceAtMost(0.45)
                                 clusterPhases[v] = (clusterPhases[v] + dtV).let { if (it >= 1.0) it - floor(it) else it }
                                 val sawV = (2.0 * clusterPhases[v] - 1.0) - SynthAudioCommon.polyBlep(clusterPhases[v], dtV)
                                 val sqV = fxPulse(clusterPhases[v], dtV, 0.36)
-                                reedSum += (sawV * 0.68 + sqV * 0.32) * reedWeights[v]
+                                reedSum += (sawV * 0.68 + sqV * 0.32) * HORN_REED_WEIGHTS[v]
                             }
                             subPhase = (subPhase + dtBase * 0.5).let { if (it >= 1.0) it - floor(it) else it }
                             val sub = SynthAudioCommon.fastSinNorm(subPhase)
@@ -803,8 +803,9 @@ object DubSirenSynth {
                         svf1.setCutoff(effCut)
                         svf2.setCutoff((effCut * 1.18).coerceAtMost(17800.0))
                     }
+                    val useStage2 = !isSubBomb && (p.mode == SirenWaveMode.LASER_ZAP || p.mode == SirenWaveMode.SPACE_ECHO_CHIRP || p.mode == SirenWaveMode.CLASSIC_SIREN)
                     val stage1 = svf1.process(dryOsc * sourceForce)
-                    val vcfOut = if (!isSubBomb && (p.mode == SirenWaveMode.LASER_ZAP || p.mode == SirenWaveMode.SPACE_ECHO_CHIRP || p.mode == SirenWaveMode.CLASSIC_SIREN)) {
+                    val vcfOut = if (useStage2) {
                         svf2.process(FastDspMath.fastTanh(stage1 * 1.16) / 1.16)
                     } else {
                         stage1
@@ -815,8 +816,9 @@ object DubSirenSynth {
                         vcfOut
                     }
                 } else {
+                    val useStage2 = !isSubBomb && (p.mode == SirenWaveMode.LASER_ZAP || p.mode == SirenWaveMode.SPACE_ECHO_CHIRP || p.mode == SirenWaveMode.CLASSIC_SIREN)
                     val stage1 = svf1.process(0.0)
-                    val vcfOut = svf2.process(stage1)
+                    val vcfOut = if (useStage2) svf2.process(stage1) else stage1
                     if (consoleHpf != null) consoleHpf.processHighPass(vcfOut) else vcfOut
                 }
 

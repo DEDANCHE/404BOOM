@@ -20,10 +20,13 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -32,6 +35,7 @@ class MainActivity : ComponentActivity() {
         private const val KEY_PENDING_BATCH_EXPORT = "pending_batch_export"
         private const val KEY_PENDING_FOLLOWUP_BANK = "pending_followup_bank"
         private const val KEY_PENDING_FOLLOWUP_BATCH = "pending_followup_batch"
+        private const val KEY_PENDING_SCAN_BANK = "pending_scan_bank"
     }
 
     private val viewModel: RandomPadGeneratorViewModel by viewModels()
@@ -172,7 +176,7 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else if (granted && bank != null) {
-                        val followUpBank = pendingFollowUpFileExportBank
+                        val followUpBank = pendingFollowUpFileExportBank.takeIf { it == bank }
                         pendingFollowUpFileExportBank = null
                         viewModel.exportActiveKitToSp404Bank(
                             bankChar = bank,
@@ -191,7 +195,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                    } else if (!granted && (isBatch || bank != null)) {
+                    } else if (!granted && (isBatch || bank != null || scanBank != null)) {
                         pendingFollowUpFileExportBank = null
                         pendingFollowUpBatchFileExport = false
                         viewModel.notifyUsbPermissionDenied()
@@ -208,6 +212,7 @@ class MainActivity : ComponentActivity() {
             pendingBatchExport = savedInstanceState.getBoolean(KEY_PENDING_BATCH_EXPORT, false)
             pendingFollowUpFileExportBank = savedInstanceState.getString(KEY_PENDING_FOLLOWUP_BANK)?.firstOrNull()
             pendingFollowUpBatchFileExport = savedInstanceState.getBoolean(KEY_PENDING_FOLLOWUP_BATCH, false)
+            pendingScanBank = savedInstanceState.getString(KEY_PENDING_SCAN_BANK)?.firstOrNull()
         }
         volumeControlStream = AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
@@ -226,9 +231,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val state by viewModel.state.collectAsState()
-            LaunchedEffect(state.orientationMode) {
-                requestedOrientation = state.orientationMode.activityOrientation
+            val orientationFlow = remember(viewModel) {
+                viewModel.state.map { it.orientationMode }.distinctUntilChanged()
+            }
+            val orientationMode by orientationFlow.collectAsState(initial = viewModel.state.value.orientationMode)
+            LaunchedEffect(orientationMode) {
+                requestedOrientation = orientationMode.activityOrientation
             }
 
             AsciiGeneratorScreen(
@@ -288,6 +296,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(KEY_PENDING_BATCH_EXPORT, pendingBatchExport)
         outState.putString(KEY_PENDING_FOLLOWUP_BANK, pendingFollowUpFileExportBank?.toString())
         outState.putBoolean(KEY_PENDING_FOLLOWUP_BATCH, pendingFollowUpBatchFileExport)
+        outState.putString(KEY_PENDING_SCAN_BANK, pendingScanBank?.toString())
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -306,7 +315,17 @@ class MainActivity : ComponentActivity() {
     private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false, scanBank: Char? = null) {
         if (device.vendorId != Sp404UsbProtocol.VENDOR_ID || device.productId != Sp404UsbProtocol.PRODUCT_ID) return
         val mgr = usbManager ?: return
-        if (viewModel.state.value.isExporting) return
+        if (viewModel.state.value.isExporting) {
+            pendingFollowUpFileExportBank = null
+            pendingFollowUpBatchFileExport = false
+            return
+        }
+        if (bankToRetry == null || pendingFollowUpFileExportBank != bankToRetry) {
+            pendingFollowUpFileExportBank = null
+        }
+        if (!isBatch) {
+            pendingFollowUpBatchFileExport = false
+        }
         pendingExportBank = bankToRetry
         pendingBatchExport = isBatch
         pendingScanBank = scanBank

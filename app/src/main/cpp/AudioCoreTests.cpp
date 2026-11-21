@@ -130,15 +130,15 @@ int main() {
         tracking=false;CHECK(earlyCrossings>=12 && earlyCrossings<=14);
     }
     {
-        Mixer m;PolyPatch pp;pp.p[0]=0.f;pp.p[1]=3.f;pp.p[2]=7.f;pp.p[3]=10.f;
-        Command c;c.kind=Kind::PolyOn;c.poly=pp;c.note=60;c.token=7;c.gain=0.8f;c.held=true;CHECK(m.enqueue(c));
+        Mixer m;
         Command mf;mf.kind=Kind::MacroFilter;mf.macroMode=1;mf.macroCutoff=900.f;mf.macroQ=1.6f;CHECK(m.enqueue(mf));
+        Command c;c.kind=Kind::BassOn;c.note=36;c.token=7;c.gain=0.8f;c.held=true;CHECK(m.enqueue(c));
         std::array<float,256> out{};double energy=0;
         tracking=true;
         for(int blk=0;blk<20;blk++){m.render(out.data(),256);for(float x:out){CHECK(std::isfinite(x));energy+=x*x;}}
         tracking=false;
         CHECK(energy>0.5);
-        Command off;off.kind=Kind::PolyOff;off.token=7;CHECK(m.enqueue(off));
+        Command off;off.kind=Kind::BassOff;off.token=7;CHECK(m.enqueue(off));
         m.reset();
     }
     CHECK(allocations==0);

@@ -17,7 +17,7 @@ fun DrumVoice.articulations(): List<VoiceArticulation> = when (this) {
 }
 
 val KitPad.voice: DrumVoice? get() = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
-val KitPad.articulation: VoiceArticulation get() = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation ?: chipPatch?.articulation ?: additivePatch?.articulation ?: chordPatch?.articulation ?: VoiceArticulation.STANDARD
+val KitPad.articulation: VoiceArticulation get() = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation ?: chipPatch?.articulation ?: additivePatch?.articulation ?: VoiceArticulation.STANDARD
 
 /** Seeded collision excitation and distinct physical gestures shared by the drum renderers. */
 internal class VoiceRefinement(
@@ -33,6 +33,9 @@ internal class VoiceRefinement(
     private var collision = 0.0
     private var low = 0.0
     private var brightLp = 0.0
+    private val sampleRateInv = 1.0 / sampleRate.coerceAtLeast(1)
+    private var sidestickPhase1 = 0.0
+    private var sidestickPhase2 = 0.0
     private val noiseAlpha = 1.0 - exp(-2.0 * PI * 2500 / sampleRate)
     private val brightLpAlpha = 1.0 - exp(-2.0 * PI * 9500 / sampleRate)
     fun process(input: Double, t: Double, pitch: Double): Double {
@@ -52,11 +55,21 @@ internal class VoiceRefinement(
             VoiceArticulation.MUTED -> signal * exp(-t / (decay * .32).coerceAtLeast(.012))
             VoiceArticulation.SLAP -> signal * (.65 + .35 * exp(-t / .025)) + bright * exp(-t / .0025) * .12
             VoiceArticulation.PEDAL -> {
-                val contact = exp(-t / .003) + if (t >= .006) .45 * exp(-(t - .006) / .004) else 0.0
+                val bounce = if (t >= .006) {
+                    val dt = t - .006
+                    val ramp = (dt / .0006).coerceIn(0.0, 1.0)
+                    .45 * ramp * exp(-dt / .004)
+                } else 0.0
+                val contact = exp(-t / .003) + bounce
                 signal * exp(-t / .022) + (bright * .10 + sin(2 * PI * 950 * t) * .10) * contact
             }
-            VoiceArticulation.SIDESTICK -> signal * .45 * exp(-t / .032) +
-                (sin(2 * PI * pitch * 1.84 * t) * .22 + sin(2 * PI * pitch * 3.85 * t) * .12) * exp(-t / .018)
+            VoiceArticulation.SIDESTICK -> {
+                val safePitch = if (pitch.isFinite() && pitch > 0.0) pitch else 220.0
+                sidestickPhase1 = (sidestickPhase1 + safePitch * 1.84 * sampleRateInv).let { it - floor(it) }
+                sidestickPhase2 = (sidestickPhase2 + safePitch * 3.85 * sampleRateInv).let { it - floor(it) }
+                signal * .45 * exp(-t / .032) +
+                    (sin(2 * PI * sidestickPhase1) * .22 + sin(2 * PI * sidestickPhase2) * .12) * exp(-t / .018)
+            }
             VoiceArticulation.RIDE -> {
                 val bellTau = (decay * 0.55).coerceIn(0.10, 0.28)
                 val bellEnv = if (t < bellTau * 7.0) exp(-t / bellTau) * 0.09 else 0.0
@@ -81,14 +94,17 @@ internal class LadderFilter(private val sampleRate: Int) {
     private var g = 0.0
     private var feedback = 0.0
     fun set(cutoff: Double, q: Double) {
-        val t = tan(PI * cutoff.coerceIn(20.0, sampleRate * .42) / sampleRate)
+        val safeCutoff = if (cutoff.isFinite()) cutoff.coerceIn(20.0, sampleRate * .42) else 1000.0
+        val safeQ = if (q.isFinite()) q else 0.707
+        val t = tan(PI * safeCutoff / sampleRate)
         g = t / (1.0 + t)
-        feedback = ((q - .5) / 7.5).coerceIn(0.0, 1.0) * 3.8
+        feedback = ((safeQ - .5) / 7.5).coerceIn(0.0, 1.0) * 3.8
     }
     fun process(input: Double): Double {
+        val safeIn = if (input.isFinite()) input else 0.0
         val s = (1.0 - g) * (g * g * g * states[0] + g * g * states[1] + g * states[2] + states[3])
         // Passband resonance compensation preserves chest-rattling low end at high Acid 303 Q
-        val compInput = input * (1.0 + 0.34 * feedback)
+        val compInput = safeIn * (1.0 + 0.34 * feedback)
         var value = tanh((compInput - feedback * s) / (1.0 + feedback * g * g * g * g))
         for (i in states.indices) {
             val v = (value - states[i]) * g
@@ -98,7 +114,7 @@ internal class LadderFilter(private val sampleRate: Int) {
                 value = tanh(value * 1.12) / 1.12
             }
         }
-        return value
+        return if (value.isFinite()) value else 0.0
     }
 }
 

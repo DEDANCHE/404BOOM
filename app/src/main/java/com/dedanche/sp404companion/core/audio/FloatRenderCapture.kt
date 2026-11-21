@@ -16,9 +16,13 @@ internal object FloatRenderCapture {
         var data = FloatArray(initialCapacity)
         var size = 0
 
+        private val maxSamples = DrumSynth.SAMPLE_RATE * 60
+
         fun append(sample: Float) {
+            if (size >= maxSamples) return
             if (size == data.size) {
-                data = data.copyOf(data.size + (data.size shr 1).coerceAtLeast(4096))
+                val nextSize = minOf(maxSamples, data.size + (data.size shr 1).coerceAtLeast(4096))
+                data = data.copyOf(nextSize)
             }
             data[size++] = sample
         }
@@ -29,23 +33,16 @@ internal object FloatRenderCapture {
             }
         }
 
-        fun applyMicroFade(microFade: Int) {
-            if (microFade <= 0 || size < microFade * 2) return
-            for (f in 0 until microFade) {
-                val w = (0.5 * (1.0 - cos(PI * f / microFade))).toFloat()
-                data[f] *= w
-                data[size - 1 - f] *= w
-            }
-        }
-
         fun finalizeLength(targetLength: Int, applyEndFade: Boolean, fadeFrames: Int): FloatArray {
+            if (targetLength <= 0) return FloatArray(0)
             if (size == 0) return FloatArray(targetLength)
-            val len = targetLength.coerceIn(1, size)
-            val out = data.copyOf(len)
+            val copyLen = minOf(targetLength, size)
+            val out = FloatArray(targetLength)
+            data.copyInto(out, 0, 0, copyLen)
             if (applyEndFade && fadeFrames > 0) {
-                val fade = minOf(fadeFrames, len / 4)
+                val fade = minOf(fadeFrames, copyLen / 4)
                 for (i in 0 until fade) {
-                    val idx = out.lastIndex - i
+                    val idx = copyLen - 1 - i
                     out[idx] = (out[idx] * (i.toDouble() / fade)).toFloat()
                 }
             }
@@ -68,11 +65,6 @@ internal object FloatRenderCapture {
         threadBuffer.get()?.scaleLast(factor)
     }
 
-    fun applyMicroFade(microFade: Int) {
-        if (activeCount.get() == 0) return
-        threadBuffer.get()?.applyMicroFade(microFade)
-    }
-
     fun finalizeWithTrim(targetLength: Int, trimmed: Boolean): FloatArray? {
         if (activeCount.get() == 0) return null
         val buf = threadBuffer.get() ?: return null
@@ -92,7 +84,7 @@ internal object FloatRenderCapture {
             if (shortPcm.isEmpty()) return FloatArray(0)
             if (buf.size == 0) return FloatArray(shortPcm.size)
             if (buf.size == shortPcm.size) {
-                buf.data.copyOf(buf.size)
+                if (buf.data.size == buf.size) buf.data else buf.data.copyOf(buf.size)
             } else {
                 buf.finalizeLength(shortPcm.size, applyEndFade = false, fadeFrames = 0)
             }

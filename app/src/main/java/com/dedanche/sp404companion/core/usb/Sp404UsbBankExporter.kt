@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -82,14 +83,9 @@ class Sp404UsbBankExporter(context: Context) {
                 pad.modalPatch != null -> "MDL"
                 pad.chipPatch != null -> "CHP"
                 pad.additivePatch != null -> "ADD"
-                pad.chordPatch != null -> "CRD"
                 pad.percPatch != null -> "LAT"
                 pad.sfxPatch != null -> "SFX"
-                pad.bentPatch != null -> "BNT"
                 pad.membranePatch != null -> "PRC"
-                pad.brassPatch != null -> "BRS"
-                pad.pluckPatch != null -> "PLK"
-                pad.clubStabPatch != null -> "STB"
                 pad.africanPercPatch != null -> "AFR"
                 pad.asianPercPatch != null -> "ASI"
                 else -> "PADS"
@@ -224,15 +220,21 @@ class Sp404UsbBankExporter(context: Context) {
                 keepaliveJob = launch {
                     while (isActive) {
                         delay(Sp404UsbProtocol.KEEPALIVE_INTERVAL_MS)
-                        runCatching { sendRawLocked(session, Sp404UsbProtocol.STATUS_KEEPALIVE) }
+                        try {
+                            sendRawLocked(session, Sp404UsbProtocol.STATUS_KEEPALIVE)
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (_: Exception) {
+                        }
                     }
                 }
                 try {
                     block(session)
+                    keepaliveJob?.cancelAndJoin()
                     if (dataClaimed && controlClaimed) {
                         runCatching {
                             // Best-effort 9D stop command on clean disconnect (per SparkyMK2)
-                            sendRaw(conn, epOut, Sp404UsbProtocol.stopCommand())
+                            sendRawLocked(session, Sp404UsbProtocol.stopCommand())
                         }
                     }
                 } finally {
@@ -246,11 +248,9 @@ class Sp404UsbBankExporter(context: Context) {
             Result.failure(e)
         } finally {
             keepaliveJob?.cancel()
-            runCatching {
-                if (dataClaimed) conn.releaseInterface(dataInterface)
-                if (controlClaimed) conn.releaseInterface(controlIf)
-                conn.close()
-            }
+            if (dataClaimed) runCatching { conn.releaseInterface(dataInterface) }
+            if (controlClaimed) runCatching { conn.releaseInterface(controlIf) }
+            runCatching { conn.close() }
         }
     }
 
@@ -624,6 +624,7 @@ class Sp404UsbBankExporter(context: Context) {
                 suggestedBpm = entry.suggestedBpm,
                 pads = entry.pads,
                 formats = formats,
+                engineTag = entry.engineTag,
                 exportStereo = exportStereo,
                 shapingConfig = entry.shapingConfig,
                 groovePattern = entry.groovePattern ?: groovePattern,
@@ -797,12 +798,14 @@ class Sp404UsbBankExporter(context: Context) {
         ensureProjectSelected(session, targetProj0)
 
         // Pre-check Bank Protect flag via FD -> 7D project settings
-        sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))
-        val settings7D = awaitControlReply(session, timeoutMs = 3000L) { p ->
+        fun matchesSettings(p: ByteArray) =
             p.size >= Sp404UsbProtocol.PROJECT_SETTINGS_LEN &&
                 p[0] == Sp404UsbProtocol.REPLY_PROJECT_SETTINGS &&
                 (p[1].toInt() and 0xFF) == targetProj0
-        } ?: throw IllegalStateException("Timeout reading SP-404MKII project settings")
+        session.framer.discardControl(::matchesSettings)
+        sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))
+        val settings7D = awaitControlReply(session, timeoutMs = 3000L, ::matchesSettings)
+            ?: throw IllegalStateException("Timeout reading SP-404MKII project settings")
 
         val protectedBanks = banksToCheck.filter { bank ->
             Sp404UsbProtocol.isBankProtectedIn7D(settings7D, bank - 'A')
@@ -945,9 +948,19 @@ class Sp404UsbBankExporter(context: Context) {
                     closeWrittenFileChecked(session, handle, "flash close $bankChar${padOffset + 1}")
                     fileClosed = true
                 } finally {
-                    if (!fileClosed && session.fileRepliesReliable) {
-                        runCatching {
-                            closeWrittenFileChecked(session, handle, "cleanup close $bankChar${padOffset + 1}", timeoutMs = 2000L)
+                    if (!fileClosed) {
+                        withContext(NonCancellable) {
+                            withTimeoutOrNull(2000L) {
+                                runCatching {
+                                    if (session.fileRepliesReliable) {
+                                        closeWrittenFileChecked(session, handle, "cleanup close $bankChar${padOffset + 1}", timeoutMs = 1500L)
+                                    } else {
+                                        session.writeMutex.withLock {
+                                            sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -978,10 +991,12 @@ class Sp404UsbBankExporter(context: Context) {
                 }
                 throwIfDeviceError(session.framer, "pad metadata write $bankChar${padOffset + 1}")
 
-                sendRawLocked(session, Sp404UsbProtocol.importCommit(padId))
-                val commitReply = awaitControlReply(session, timeoutMs = 3000L) { p ->
+                fun matchesCommit(p: ByteArray) =
                     p.size >= 4 && p[0] == Sp404UsbProtocol.REPLY_PAD_COMMIT && p[1] == padLo && p[2] == padHi
-                } ?: throw IllegalStateException("Timeout committing pad $bankChar${padOffset + 1}")
+                session.framer.discardControl(::matchesCommit)
+                sendRawLocked(session, Sp404UsbProtocol.importCommit(padId))
+                val commitReply = awaitControlReply(session, timeoutMs = 3000L, ::matchesCommit)
+                    ?: throw IllegalStateException("Timeout committing pad $bankChar${padOffset + 1}")
                 if (commitReply[3] != 0.toByte()) {
                     throw IllegalStateException("Commit refused (code ${commitReply[3].toInt() and 0xFF}) on $bankChar${padOffset + 1}")
                 }
@@ -1049,8 +1064,20 @@ class Sp404UsbBankExporter(context: Context) {
                 closeWrittenFileChecked(session, handle, "SD close $filePath")
                 fileClosed = true
             } finally {
-                if (!fileClosed && session.fileRepliesReliable) {
-                    runCatching { closeWrittenFileChecked(session, handle, "SD cleanup close $filePath", timeoutMs = 2000L) }
+                if (!fileClosed) {
+                    withContext(NonCancellable) {
+                        withTimeoutOrNull(2000L) {
+                            runCatching {
+                                if (session.fileRepliesReliable) {
+                                    closeWrittenFileChecked(session, handle, "SD cleanup close $filePath", timeoutMs = 1500L)
+                                } else {
+                                    session.writeMutex.withLock {
+                                        sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1068,10 +1095,11 @@ class Sp404UsbBankExporter(context: Context) {
         operation: String,
         timeoutMs: Long = 3000L
     ) {
+        fun matches(p: ByteArray) = p.isNotEmpty() && p[0] == expectedReply
+        session.framer.discardControl(::matches)
         sendRawLocked(session, frame)
-        val reply = awaitControlReply(session, timeoutMs) { p ->
-            p.isNotEmpty() && p[0] == expectedReply
-        } ?: throw IllegalStateException("Timeout waiting for $operation")
+        val reply = awaitControlReply(session, timeoutMs, ::matches)
+            ?: throw IllegalStateException("Timeout waiting for $operation")
         val status = reply.getOrNull(1)?.toInt()?.and(0xFF) ?: 0
         if (status != 0) {
             throw IllegalStateException("$operation refused (status $status)")
@@ -1080,10 +1108,12 @@ class Sp404UsbBankExporter(context: Context) {
     }
 
     private suspend fun setGlobalParamChecked(session: UsbSession, paramId: Int, value: Int) {
-        sendRawLocked(session, Sp404UsbProtocol.setGlobalParam(paramId, value))
-        val reply = awaitControlReply(session, timeoutMs = 1000L) { p ->
+        fun matches(p: ByteArray) =
             p.size >= 2 && p[0] == Sp404UsbProtocol.REPLY_SET_PARAM && p[1] == (paramId and 0xFF).toByte()
-        } ?: throw IllegalStateException("Timeout setting SP-404 parameter 0x%02X".format(paramId))
+        session.framer.discardControl(::matches)
+        sendRawLocked(session, Sp404UsbProtocol.setGlobalParam(paramId, value))
+        val reply = awaitControlReply(session, timeoutMs = 1000L, ::matches)
+            ?: throw IllegalStateException("Timeout setting SP-404 parameter 0x%02X".format(paramId))
         if (reply.size >= 3 && reply[2] != 0.toByte()) {
             throw IllegalStateException("Set parameter 0x%02X refused (status ${reply[2].toInt() and 0xFF})".format(paramId))
         }

@@ -101,7 +101,7 @@ class Sp404UsbMidiTrigger(
                 false
             }
             if (!ok) {
-                close()
+                resetPort()
                 ensureConnected()
             }
         }
@@ -183,7 +183,11 @@ class Sp404UsbMidiTrigger(
                                     }
                                 }
                             }.isSuccess
-                            if (!sent) ensureConnected()
+                            if (!sent) {
+                                startedPort = null
+                                resetPort()
+                                ensureConnected()
+                            }
                         }
                         val curBpm = clockBpm.coerceIn(40, 220)
                         val intervalNs = 60_000_000_000L / (curBpm * 24L)
@@ -295,7 +299,7 @@ class Sp404UsbMidiTrigger(
                 }
 
                 if (!ok) {
-                    close()
+                    resetPort()
                     ensureConnected()
                 }
             }
@@ -363,12 +367,7 @@ class Sp404UsbMidiTrigger(
         }
     }
 
-    fun close() {
-        stopMidiClock()
-        synchronized(activeNoteJobs) {
-            activeNoteJobs.values.forEach { it.cancel() }
-            activeNoteJobs.clear()
-        }
+    private fun resetPort() {
         val p: MidiInputPort?
         val d: MidiDevice?
         synchronized(openLock) {
@@ -383,5 +382,14 @@ class Sp404UsbMidiTrigger(
             runCatching { p?.close() }
             runCatching { d?.close() }
         }
+    }
+
+    fun close() {
+        stopMidiClock()
+        synchronized(activeNoteJobs) {
+            activeNoteJobs.values.forEach { it.cancel() }
+            activeNoteJobs.clear()
+        }
+        resetPort()
     }
 }
