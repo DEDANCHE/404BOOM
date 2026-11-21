@@ -11,20 +11,27 @@ internal object PcmStorageIo {
         for (s in pcm) buf.putShort(s)
         val tmp = File(file.parentFile, "${file.name}.tmp")
         tmp.writeBytes(buf.array())
-        if (!tmp.renameTo(file)) {
-            file.writeBytes(buf.array())
-            tmp.delete()
-        }
+        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
     fun readShortArrayLE(file: File): ShortArray? {
         if (!file.exists()) return null
         val bytes = file.readBytes()
-        if (bytes.isEmpty() || bytes.size % 2 != 0) return null
+        if (bytes.size % 2 != 0) return null
         val out = ShortArray(bytes.size / 2)
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         for (i in out.indices) out[i] = buf.short
         return out
+    }
+
+    fun stereoFile(mono: File): File = File(mono.parentFile, "${mono.nameWithoutExtension}_stereo.pcm")
+
+    fun readStereo(mono: File, frames: Int): ShortArray? {
+        val file = stereoFile(mono)
+        if (!file.exists()) return null
+        check(file.length() == frames * 4L) { "Invalid stereo length in ${file.name}" }
+        return checkNotNull(readShortArrayLE(file))
     }
 
     fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {

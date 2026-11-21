@@ -23,7 +23,8 @@ data class KitPad(
     val clubStabPatch: ClubStabPatch? = null,
     val africanPercPatch: AfricanPercPatch? = null,
     val asianPercPatch: AsianPercPatch? = null,
-    val stereoPcm: ShortArray? = null
+    val stereoPcm: ShortArray? = null,
+    val preserveRenderedAudio: Boolean = false
 ) {
     fun resolvedPcm(stereo: Boolean): Pair<ShortArray, Int> {
         if (!stereo || pcm.isEmpty()) return pcm to 1
@@ -37,6 +38,7 @@ data class KitPad(
         return padIndex == other.padIndex &&
             name == other.name &&
             muteGroup == other.muteGroup &&
+            preserveRenderedAudio == other.preserveRenderedAudio &&
             pcm.contentEquals(other.pcm) &&
             (stereoPcm?.contentEquals(other.stereoPcm) ?: (other.stereoPcm == null)) &&
             drumPatch == other.drumPatch &&
@@ -61,6 +63,7 @@ data class KitPad(
         var result = padIndex
         result = 31 * result + name.hashCode()
         result = 31 * result + muteGroup
+        result = 31 * result + preserveRenderedAudio.hashCode()
         result = 31 * result + pcm.contentHashCode()
         result = 31 * result + (stereoPcm?.contentHashCode() ?: 0)
         result = 31 * result + (drumPatch?.hashCode() ?: 0)

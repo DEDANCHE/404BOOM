@@ -603,7 +603,7 @@ class CoreDspAndProtocolTest {
         assertEquals(3, latestStatus!![1].toInt() and 0xFF)
         assertNull(framer.pollControl { it.isNotEmpty() && it[0] == Sp404UsbProtocol.REPLY_STATUS })
 
-        val fileReply = framer.pollFileReply() as? Sp404UsbProtocol.FileApiReply.Status
+        val fileReply = framer.pollFileReply()?.payload as? Sp404UsbProtocol.FileApiReply.Status
         assertNotNull(fileReply)
         assertEquals(-1, fileReply!!.result)
         assertEquals(Sp404UsbProtocol.ERRNO_EEXIST, fileReply.extra)

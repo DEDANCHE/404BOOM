@@ -16,7 +16,8 @@ internal object NativeAudio {
     external fun macroFilter(handle: Long, mode: Int, cutoffHz: Float, resonanceQ: Float): Boolean
     external fun groove(handle: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, bass: FloatArray, notes: IntArray, legato: Boolean): Boolean
     external fun clock(handle: Long): Long
-    external fun step(handle: Long): Int
+    external fun drainGrooveEvents(handle: Long, output: LongArray): Int
+    external fun grooveEventDrops(handle: Long): Long
     external fun peak(handle: Long): Float
     external fun metrics(handle: Long): LongArray
 }

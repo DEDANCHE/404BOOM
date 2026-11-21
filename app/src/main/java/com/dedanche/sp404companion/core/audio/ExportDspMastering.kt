@@ -52,18 +52,7 @@ object ExportDspMastering {
         val ceiling = 10.0.pow(ceilingDb / 20.0)
 
         val framePeaks = DoubleArray(frames)
-        var maxPeak = 0.0
-        for (c in 0 until ch) {
-            for (f in 0 until frames) {
-                val sPrev = if (f > 0) safeSample(pcm[(f - 1) * ch + c]) else 0.0
-                val s0 = safeSample(pcm[f * ch + c])
-                val s1 = if (f + 1 < frames) safeSample(pcm[(f + 1) * ch + c]) else 0.0
-                val s2 = if (f + 2 < frames) safeSample(pcm[(f + 2) * ch + c]) else 0.0
-                val p = estimateSegmentTruePeak4x(sPrev, s0, s1, s2)
-                if (p > framePeaks[f]) framePeaks[f] = p
-                if (p > maxPeak) maxPeak = p
-            }
-        }
+        val maxPeak = measurePeak(pcm, ch, framePeaks)
         if (maxPeak <= ceiling) return pcm
 
         val lookahead = (sampleRate * 0.002).roundToInt().coerceIn(8, 256) // 2 ms lookahead
@@ -103,6 +92,11 @@ object ExportDspMastering {
                 val idx = f * ch + c
                 out[idx] = (safeSample(pcm[idx]) * g).toFloat()
             }
+        }
+        val renderedPeak = measurePeak(out, ch)
+        if (renderedPeak > ceiling) {
+            val correction = (ceiling / renderedPeak) * (1.0 - 1e-7)
+            for (i in out.indices) out[i] = (out[i] * correction).toFloat()
         }
         return out
     }
@@ -163,10 +157,25 @@ object ExportDspMastering {
             val u1 = (rng ushr 8).toDouble() / 16777216.0
             rng = nextRng32(rng)
             val u2 = (rng ushr 8).toDouble() / 16777216.0
-            val tpdf = (u1 - u2) * 0.5
+            val tpdf = u1 - u2
             out[i] = kotlin.math.round(s * 8388607.0 + tpdf).toInt().coerceIn(-8388608, 8388607)
         }
         return out
+    }
+
+    private fun measurePeak(pcm: FloatArray, channels: Int, peaks: DoubleArray? = null): Double {
+        val frames = pcm.size / channels
+        var maximum = 0.0
+        for (channel in 0 until channels) {
+            fun sample(frame: Int): Double =
+                if (frame in 0 until frames) safeSample(pcm[frame * channels + channel]) else 0.0
+            for (frame in 0 until frames) {
+                val peak = estimateSegmentTruePeak4x(sample(frame - 1), sample(frame), sample(frame + 1), sample(frame + 2))
+                if (peaks != null && peak > peaks[frame]) peaks[frame] = peak
+                if (peak > maximum) maximum = peak
+            }
+        }
+        return maximum
     }
 
     private fun safeSample(v: Float): Double = if (v.isFinite()) v.toDouble() else 0.0

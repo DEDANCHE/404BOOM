@@ -301,6 +301,20 @@ object KitShaper {
             checkCancelled()
             val vel = velocities[index]
             if (pad.padIndex !in activePadIndices) return@mapIndexed pad
+            val stereo = pad.stereoPcm
+            if (stereo != null && stereo.isNotEmpty()) {
+                val rate = DrumSynth.SAMPLE_RATE
+                val frames = stereo.size / 2
+                val left = applyTailLimit(ShortArray(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate)
+                val right = applyTailLimit(ShortArray(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate)
+                val interleaved = ShortArray(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
+                val colored = MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate)
+                val velocity = vel.coerceIn(1, 127) / 127.0
+                val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
+                val shaped = AudioDecoder.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset)
+                val mono = ShortArray(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
+                return@mapIndexed pad.copy(pcm = mono, stereoPcm = shaped)
+            }
             val basePcm = if (vel == 127 && pad.pcm.isNotEmpty()) {
                 pad.pcm
             } else {
@@ -497,6 +511,10 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): Pair<FloatArray, Int> {
         if (pad.pcm.isEmpty()) return FloatArray(0) to 1
+        if (pad.preserveRenderedAudio) {
+            val (pcm, channels) = pad.resolvedPcm(exportStereo)
+            return FloatArray(pcm.size) { pcm[it] / 32768f } to channels
+        }
         val cfg = config ?: KitShapingConfig()
         val rng = Random(cfg.seed xor 0x5A17)
         var vel = 127

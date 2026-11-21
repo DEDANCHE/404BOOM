@@ -449,6 +449,28 @@ class Mixer {
     std::array<Command,256> pending{};
     size_t pendingCount=0;
     SpscQueue<Command,256> commands;
+    std::atomic<uint64_t> requestedGrooveStop{0};
+    uint64_t appliedGrooveStop=0;
+    static constexpr int releaseSlots=513; // -1 (all notes), then app tokens 0..511
+    std::array<std::atomic<uint64_t>,releaseSlots> bassRelease{}, polyRelease{};
+    std::atomic<uint64_t> releaseOrder{0};
+    uint64_t processedReleaseOrder=0;
+    uint64_t releaseFor(const std::array<std::atomic<uint64_t>,releaseSlots>& releases,int token) {
+        const auto all=releases[0].load(std::memory_order_acquire);
+        if(token<0 || token>=releaseSlots-1)return all;
+        return std::max(all,releases[token+1].load(std::memory_order_acquire));
+    }
+    void applyReleases() {
+        const auto cutoff=releaseOrder.load(std::memory_order_acquire);
+        if(cutoff==processedReleaseOrder)return;
+        for(int i=0;i<releaseSlots;i++) {
+            const auto bassOrder=bassRelease[i].load(std::memory_order_acquire);
+            const auto polyOrder=polyRelease[i].load(std::memory_order_acquire);
+            if(bassOrder>processedReleaseOrder && bassOrder<=cutoff)bass.off(i-1);
+            if(polyOrder>processedReleaseOrder && polyOrder<=cutoff)polyPool.off(i-1);
+        }
+        processedReleaseOrder=cutoff;
+    }
     GrooveBank* groove=nullptr;
     GrooveBank* nextGroove=nullptr;
     double nextStep=0;
@@ -464,8 +486,8 @@ class Mixer {
         if(c.sample)c.sample->refs.fetch_sub(1,std::memory_order_release);
         if(c.bank)c.bank->finished.store(true,std::memory_order_release);
     }
-    void start(Sample* s,int group,float gain) {
-        if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return;}
+    bool start(Sample* s,int group,float gain) {
+        if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return false;}
         if(group>0) for(auto& v:voices)if(v.sample && v.group==group && v.fade==0)v.fade=fadeLength;
         Voice* chosen=nullptr;
         for(auto& v:voices)if(!v.sample){chosen=&v;break;}
@@ -480,23 +502,29 @@ class Mixer {
             });
             Voice* tail=nullptr;for(auto& t:tails)if(!t.sample){tail=&t;break;}
             if(!tail) { // Under extreme overload, skip the new event instead of cutting a retiring waveform.
-                s->refs.fetch_sub(1,std::memory_order_release);overflow.fetch_add(1,std::memory_order_relaxed);return;
+                s->refs.fetch_sub(1,std::memory_order_release);overflow.fetch_add(1,std::memory_order_relaxed);return false;
             }
             *tail=*chosen;tail->fade=tail->fade>0?tail->fade:fadeLength;*chosen={};
         }
         *chosen={s,0,group,0,gain,frame};
+        return true;
     }
     void stopGroove() {
         if(groove)groove->finished.store(true,std::memory_order_release);
         if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);
         groove=nextGroove=nullptr;currentStep.store(-1,std::memory_order_relaxed);
+
     }
     void apply(Command& c) {
         switch(c.kind) {
             case Kind::Play:start(c.sample,c.group,c.gain);break;
-            case Kind::BassOn: bass.on(c.bass,c.note,c.gain,c.legato,c.held,c.token);break;
+            case Kind::BassOn:
+                if(c.order>releaseFor(bassRelease,c.token))bass.on(c.bass,c.note,c.gain,c.legato,c.held,c.token);
+                break;
             case Kind::BassOff:bass.off(c.token);break;
-            case Kind::PolyOn: polyPool.on(c.poly,c.note,c.gain,c.held,c.token);break;
+            case Kind::PolyOn:
+                if(c.order>releaseFor(polyRelease,c.token))polyPool.on(c.poly,c.note,c.gain,c.held,c.token);
+                break;
             case Kind::PolyOff:polyPool.off(c.token);break;
             case Kind::MacroFilter:macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);break;
             case Kind::Stop:
@@ -504,6 +532,7 @@ class Mixer {
                 bass.off();polyPool.off();break;
             case Kind::StopGroove:stopGroove();bass.off();polyPool.off();break;
             case Kind::Groove:
+                if(c.order<=appliedGrooveStop){discard(c);break;}
                 if(!groove){groove=c.bank;nextStep=static_cast<double>(frame);step=0;}
                 else {if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);nextGroove=c.bank;}
                 break;
@@ -520,9 +549,22 @@ class Mixer {
 public:
     std::atomic<uint64_t> clock{0}, overflow{0};
     std::atomic<int> currentStep{-1};
+    struct GrooveEvent {uint64_t frame=0;uint32_t step=0,mask=0,bpm=0;};
+    SpscQueue<GrooveEvent,128> grooveEvents;
+    std::atomic<uint64_t> grooveEventDrops{0};
     std::atomic<float> peak{0};
     bool enqueue(Command c) {
         c.order=++order;
+        if((c.kind==Kind::BassOff || c.kind==Kind::PolyOff) && c.token>=-1 && c.token<releaseSlots-1) {
+            auto& releases=c.kind==Kind::BassOff?bassRelease:polyRelease;
+            releases[c.token+1].store(c.order,std::memory_order_release);
+            releaseOrder.store(c.order,std::memory_order_release);
+            return true;
+        }
+        if(c.kind==Kind::StopGroove) {
+            requestedGrooveStop.store(c.order,std::memory_order_release);
+            return true;
+        }
         if(!commands.push(c)){overflow.fetch_add(1,std::memory_order_relaxed);return false;}return true;
     }
     void render(float* out,int count,int channels=1) {
@@ -533,6 +575,14 @@ public:
             while(at>0 && (pending[at-1].frame>c.frame || (pending[at-1].frame==c.frame && pending[at-1].order>c.order))){pending[at]=pending[at-1];--at;}
             pending[at]=c;
         }
+        const auto stopOrder=requestedGrooveStop.load(std::memory_order_acquire);
+        if(stopOrder!=appliedGrooveStop) {
+            appliedGrooveStop=stopOrder;
+            stopGroove();
+            bass.off();
+            polyPool.off();
+        }
+        applyReleases();
         float blockPeak=0;
         size_t pendingHead=0;
         for(int i=0;i<count;i++,frame++) {
@@ -542,15 +592,24 @@ public:
             if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
                 if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;}
                 const uint16_t mask=groove->masks[step];
+                uint16_t triggered=0;
                 // One articulation wins per choke family on a simultaneous step.
                 for(int pad=0;pad<16;pad++)if(mask&(1u<<pad)) {
                     int group=groove->groups[pad];bool superseded=false;
                     if(group>0)for(int other=pad+1;other<16;other++)if((mask&(1u<<other))&&groove->groups[other]==group)superseded=true;
                     if(superseded)continue;
-                    if(groove->isBass[pad])bass.on(groove->bass[pad],groove->notes[pad],1,groove->legato,false,pad);
-                    else if(auto* sample=groove->samples[pad]){sample->refs.fetch_add(1,std::memory_order_relaxed);start(sample,group,1);}
+                    if(groove->isBass[pad]) {
+                        bass.on(groove->bass[pad],groove->notes[pad],1,groove->legato,false,pad);
+                        triggered|=static_cast<uint16_t>(1u<<pad);
+                    } else if(auto* sample=groove->samples[pad]) {
+                        sample->refs.fetch_add(1,std::memory_order_relaxed);
+                        if(start(sample,group,1))triggered|=static_cast<uint16_t>(1u<<pad);
+                    }
                 }
                 currentStep.store(step,std::memory_order_relaxed);
+                const GrooveEvent event{frame,static_cast<uint32_t>(step),triggered,
+                    static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))};
+                if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
                 double offset=(clamp(groove->swing,50,68)-50)/100;
                 nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*4)*(1+(step%2==0?offset:-offset));step=(step+1)&15;
             }
@@ -570,7 +629,8 @@ public:
     }
     // Only after the device callback is stopped; releases reservations without freeing buffers.
     void reset() {
-        stopGroove();for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
+        stopGroove();GrooveEvent event;while(grooveEvents.pop(event)){}
+        for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
         Command c;while(commands.pop(c))discard(c);for(size_t i=0;i<pendingCount;i++)discard(pending[i]);pendingCount=0;
         bass=Live808{};polyPool=LivePolyPool{};macroFilter=MacroFilterState{};limiterGain=1;
     }
