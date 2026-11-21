@@ -1518,7 +1518,7 @@ fun AsciiGeneratorScreen(
                                     .padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
                                 if (shareCodeInput.isEmpty()) {
-                                    Text("PASTE SP404K1|... CODE", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                    Text("PASTE KIT SHARE CODE", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                 }
                                 BasicTextField(
                                     value = shareCodeInput,

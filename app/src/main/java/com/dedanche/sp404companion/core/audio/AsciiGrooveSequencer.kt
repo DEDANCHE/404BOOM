@@ -261,7 +261,7 @@ object AsciiGrooveSequencer {
         val clampedBpm = bpm.coerceIn(60, 200)
         val usPerQuarter = 60_000_000 / clampedBpm
         val swingPct = (swingOverride ?: pattern.swingPercent).coerceIn(50, 68)
-        val swingOffset = ((swingPct - 50) / 50.0 * stepTicks).toInt()
+        val swingOffset = kotlin.math.round((swingPct - 50) / 100.0 * stepTicks).toInt()
 
         data class MidiEvent(val tick: Int, val status: Int, val data1: Int, val data2: Int)
         val events = mutableListOf<MidiEvent>()
@@ -310,8 +310,8 @@ object AsciiGrooveSequencer {
             lastTick = ev.tick
         }
 
-        // End of track
-        writeVarLen(0)
+        // Preserve the trailing rests of the full 16-step bar.
+        writeVarLen((16 * stepTicks - lastTick).coerceAtLeast(0))
         trackBytes.write(byteArrayOf(0xFF.toByte(), 0x2F, 0x00))
 
         val trkData = trackBytes.toByteArray()

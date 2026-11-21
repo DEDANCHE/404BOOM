@@ -59,6 +59,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.google.code.gson:gson:2.13.1")
     implementation("com.google.oboe:oboe:1.11.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -72,5 +73,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

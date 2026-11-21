@@ -13,9 +13,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 enum class UsbMidiLiveTarget(val label: String, val bankIndex: Int?) {
@@ -68,6 +74,7 @@ class Sp404UsbMidiTrigger(
 
     @Volatile
     private var midiClockJob: Job? = null
+    private val clockSession = Mutex()
 
     @Volatile
     private var clockBpm: Int = 120
@@ -141,59 +148,63 @@ class Sp404UsbMidiTrigger(
         triggerNoteOnChannel(channel = ch, note = clampedNote, velocity = vel, noteKey = noteKey, gateMs = 140L)
     }
 
+    @Synchronized
     fun startMidiClock(bpm: Int) {
         clockBpm = bpm.coerceIn(40, 220)
         if (midiClockJob?.isActive == true) return
         if (inputPort == null) ensureConnected()
         midiClockJob = scope.launch(Dispatchers.IO) {
-            var port = inputPort
-            if (port == null) {
-                for (attempt in 0 until 12) {
-                    delay(25)
-                    port = inputPort
-                    if (port != null || !isOpening) break
+            clockSession.withLock {
+                var port = inputPort
+                if (port == null) {
+                    for (attempt in 0 until 12) {
+                        delay(25)
+                        port = inputPort
+                        if (port != null || !isOpening) break
+                    }
                 }
-            }
-            val startMsg = byteArrayOf(0xFA.toByte())
-            val clockMsg = byteArrayOf(0xF8.toByte())
-            val stopMsg = byteArrayOf(0xFC.toByte())
-            val initialPort = inputPort
-            if (initialPort != null) {
-                runCatching {
-                    synchronized(sendLock) { initialPort.send(startMsg, 0, 1) }
-                }
-            }
-            var nextTickNs = System.nanoTime()
-            try {
-                while (isActive) {
+                val startMsg = byteArrayOf(0xFA.toByte())
+                val clockMsg = byteArrayOf(0xF8.toByte())
+                val stopMsg = byteArrayOf(0xFC.toByte())
+                var startedPort: MidiInputPort? = null
+                var nextTickNs = System.nanoTime()
+                try {
+                    while (isActive) {
+                        val activePort = inputPort
+                        if (activePort != null) {
+                            val sent = runCatching {
+                                synchronized(sendLock) {
+                                    if (inputPort === activePort) {
+                                        if (startedPort !== activePort) {
+                                            activePort.send(startMsg, 0, 1)
+                                            startedPort = activePort
+                                        }
+                                        activePort.send(clockMsg, 0, 1)
+                                    }
+                                }
+                            }.isSuccess
+                            if (!sent) ensureConnected()
+                        }
+                        val curBpm = clockBpm.coerceIn(40, 220)
+                        val intervalNs = 60_000_000_000L / (curBpm * 24L)
+                        nextTickNs += intervalNs
+                        val remainingNs = nextTickNs - System.nanoTime()
+                        if (remainingNs > 1_200_000L) {
+                            delay(remainingNs / 1_000_000L)
+                        } else if (remainingNs < -intervalNs * 4L) {
+                            // Reset phase if thread stalled to prevent burst catch-up
+                            nextTickNs = System.nanoTime()
+                        } else {
+                            delay(1L)
+                        }
+                    }
+                } finally {
                     val activePort = inputPort
                     if (activePort != null) {
-                        val sent = runCatching {
+                        runCatching {
                             synchronized(sendLock) {
-                                if (inputPort === activePort) activePort.send(clockMsg, 0, 1)
+                                if (inputPort === activePort && startedPort === activePort) activePort.send(stopMsg, 0, 1)
                             }
-                        }.isSuccess
-                        if (!sent) ensureConnected()
-                    }
-                    val curBpm = clockBpm.coerceIn(40, 220)
-                    val intervalNs = 60_000_000_000L / (curBpm * 24L)
-                    nextTickNs += intervalNs
-                    val remainingNs = nextTickNs - System.nanoTime()
-                    if (remainingNs > 1_200_000L) {
-                        delay(remainingNs / 1_000_000L)
-                    } else if (remainingNs < -intervalNs * 4L) {
-                        // Reset phase if thread stalled to prevent burst catch-up
-                        nextTickNs = System.nanoTime()
-                    } else {
-                        delay(1L)
-                    }
-                }
-            } finally {
-                val activePort = inputPort
-                if (activePort != null) {
-                    runCatching {
-                        synchronized(sendLock) {
-                            if (inputPort === activePort) activePort.send(stopMsg, 0, 1)
                         }
                     }
                 }
@@ -205,6 +216,7 @@ class Sp404UsbMidiTrigger(
         clockBpm = bpm.coerceIn(40, 220)
     }
 
+    @Synchronized
     fun stopMidiClock() {
         midiClockJob?.cancel()
         midiClockJob = null
@@ -237,8 +249,10 @@ class Sp404UsbMidiTrigger(
         synchronized(activeNoteJobs) {
             prevJob = activeNoteJobs.remove(noteKey)
             prevJob?.cancel()
-            job = scope.launch(Dispatchers.IO) {
-                prevJob?.join()
+            job = scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable) { prevJob?.join() }
+                ensureActive()
+                kotlinx.coroutines.yield()
                 var port = inputPort
                 if (port == null) {
                     // Allow a brief window for async MidiManager.openDevice completion so the first hit isn't dropped

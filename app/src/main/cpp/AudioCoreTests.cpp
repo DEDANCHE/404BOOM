@@ -43,6 +43,65 @@ int main() {
         CHECK(out[6599]==0 && out[11999]==0);m.reset();CHECK(bank.finished && kick.refs==0);
     }
     {
+        Sample kick;kick.pcm.assign(4,.1f);
+        GrooveBank active,queued,restarted;
+        for(auto* bank:{&active,&queued,&restarted}){
+            bank->samples[0]=&kick;bank->masks.fill(1);bank->bpm=120;
+        }
+        Mixer m;
+        Command groove;groove.kind=Kind::Groove;groove.bank=&active;
+        CHECK(m.enqueue(groove));
+        std::vector<float> out(7000);
+        m.render(out.data(),1);
+        Command filter;filter.kind=Kind::MacroFilter;
+        for(int i=0;i<255;i++)CHECK(m.enqueue(filter));
+        groove.bank=&queued;CHECK(m.enqueue(groove));
+        Command stop;stop.kind=Kind::StopGroove;CHECK(m.enqueue(stop));
+        m.render(out.data(),7000);
+        CHECK(active.finished && m.currentStep==-1 && out[5999]==0);
+        for(int i=0;i<4;i++)m.render(out.data(),64);
+        CHECK(queued.finished && m.currentStep==-1);
+        groove.bank=&restarted;CHECK(m.enqueue(groove));
+        m.render(out.data(),64);
+        CHECK(m.currentStep==0 && out[0]>.09f);
+        m.reset();CHECK(kick.refs==0 && restarted.finished);
+    }
+    {
+        Mixer mixer;
+        Command note;note.kind=Kind::BassOn;note.note=36;note.token=17;note.held=true;
+        note.bass.p[0]=2;note.bass.p[1]=80;note.bass.p[2]=.8f;note.bass.p[3]=25;
+        note.bass.p[12]=.3f;note.bass.p[32]=-1;note.bass.p[38]=120;
+        CHECK(mixer.enqueue(note));
+        std::array<float,4800> audio{};
+        mixer.render(audio.data(),audio.size());
+        Command filter;filter.kind=Kind::MacroFilter;
+        for(int i=0;i<256;i++)CHECK(mixer.enqueue(filter));
+        Command release;release.kind=Kind::BassOff;release.token=17;
+        CHECK(mixer.enqueue(release));
+        mixer.render(audio.data(),audio.size());
+        CHECK(audio.back()==0);
+        for(int i=0;i<4;i++)mixer.render(audio.data(),audio.size());
+        CHECK(mixer.enqueue(note));mixer.render(audio.data(),audio.size());
+        CHECK(std::abs(audio.back())>.001f);
+    }
+    {
+        Mixer mixer;
+        Sample kick,hat;kick.pcm.assign(4,.1f);hat.pcm.assign(4,.1f);
+        GrooveBank bank;bank.samples[0]=&kick;bank.samples[1]=&hat;
+        bank.groups[0]=bank.groups[1]=2;bank.masks[0]=7;
+        Command command;command.kind=Kind::Groove;command.bank=&bank;
+        CHECK(mixer.enqueue(command));
+        std::vector<float> audio(6001);
+        mixer.render(audio.data(),audio.size());
+        Mixer::GrooveEvent event;
+        CHECK(mixer.grooveEvents.pop(event));
+        CHECK(event.frame==0 && event.step==0 && event.mask==2 && event.bpm==120);
+        CHECK(mixer.grooveEvents.pop(event));
+        CHECK(event.frame==6000 && event.step==1 && event.mask==0);
+        mixer.reset();
+        CHECK(!mixer.grooveEvents.pop(event));
+    }
+    {
         SpscQueue<int,256> q;std::atomic<bool> valid{true};
         std::thread producer([&]{for(int i=0;i<100000;i++)while(!q.push(i))std::this_thread::yield();});
         for(int i=0;i<100000;i++){int value;while(!q.pop(value))std::this_thread::yield();if(value!=i)valid=false;}

@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.core.audio
 
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class PadBlendConfig(
@@ -57,8 +56,8 @@ object PadBlender {
             }
             val outL = blendMonoFloat(tL, bL, config)
             val outR = blendMonoFloat(tR, bR, config)
-            val coloredL = colorAndNormalizeChannel(outL, config.colorMode)
-            val coloredR = colorAndNormalizeChannel(outR, config.colorMode)
+            val coloredL = colorAndLimitChannel(outL, config.colorMode)
+            val coloredR = colorAndLimitChannel(outR, config.colorMode)
             val stereo = ShortArray(outFrames * 2)
             monoFloat = FloatArray(outFrames)
             for (f in 0 until outFrames) {
@@ -78,7 +77,7 @@ object PadBlender {
             for (f in tMonoPcm.indices) tF[f] = tMonoPcm[f] / 32768.0f
             for (f in bMonoPcm.indices) bF[f] = bMonoPcm[f] / 32768.0f
             val blended = blendMonoFloat(tF, bF, config)
-            monoFloat = colorAndNormalizeChannel(blended, config.colorMode)
+            monoFloat = colorAndLimitChannel(blended, config.colorMode)
             stereoShorts = null
         }
 
@@ -148,28 +147,12 @@ object PadBlender {
         return out
     }
 
-    private fun colorAndNormalizeChannel(input: FloatArray, colorMode: MasterColorMode): FloatArray {
+    private fun colorAndLimitChannel(input: FloatArray, colorMode: MasterColorMode): FloatArray {
         if (input.isEmpty()) return input
         val colored = MasterColorProcessor.processFloat(input, colorMode, DrumSynth.SAMPLE_RATE)
-        var peak = 0f
-        for (s in colored) {
-            val a = if (s.isFinite()) abs(s) else 0f
-            if (a > peak) peak = a
-        }
-        if (peak <= 0.94f && peak > 1e-6f) {
-            val out = FloatArray(colored.size)
-            for (i in colored.indices) {
-                out[i] = SynthAudioCommon.softLimit(colored[i].toDouble()).toFloat()
-            }
-            out[0] = 0f
-            out[out.lastIndex] = 0f
-            return out
-        }
-        return AudioDecoder.matchHeadroomFloat(colored, targetRmsDbfs = -14.0f, postGain = 1.0).also { out ->
-            if (out.isNotEmpty()) {
-                out[0] = 0f
-                out[out.lastIndex] = 0f
-            }
+        return FloatArray(colored.size) { index ->
+            if (index == 0 || index == colored.lastIndex) 0f
+            else SynthAudioCommon.softLimit(colored[index].toDouble()).toFloat()
         }
     }
 }

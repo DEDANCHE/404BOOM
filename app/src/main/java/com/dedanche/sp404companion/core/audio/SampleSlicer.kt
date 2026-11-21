@@ -20,10 +20,26 @@ enum class ChopMode(val label: String) {
  */
 object WavFileDecoder {
 
-    fun decodeOrNull(bytes: ByteArray): DecodedAudio? {
+    internal fun completeRiff(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val limit = (header.getInt(4).toLong() and 0xFFFFFFFFL) + 8
+        if (limit !in 12L..bytes.size.toLong()) return false
+        var offset = 12L
+        while (offset + 8 <= limit) {
+            val size = header.getInt(offset.toInt() + 4).toLong() and 0xFFFFFFFFL
+            val end = offset + 8 + size
+            if (end > limit) return false
+            // Older 404BOOM WAV exports omitted the final pad byte of odd-sized audio data.
+            offset = if (end == limit) end else end + (size and 1L)
+        }
+        return offset == limit
+    }
+
+    fun decodeOrNull(bytes: ByteArray, checkCancelled: () -> Unit = {}): DecodedAudio? {
         if (bytes.size < 44) return null
         if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") return null
-        if (String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+        if (String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE" || !completeRiff(bytes)) return null
 
         var audioFormat = -1
         var channels = 0
@@ -34,12 +50,16 @@ object WavFileDecoder {
 
         var pos = 12
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        while (pos + 8 <= bytes.size) {
+        val riffEnd = (buf.getInt(4).toLong() and 0xFFFFFFFFL) + 8
+        if (riffEnd !in 12L..bytes.size.toLong()) return null
+        while (pos.toLong() + 8 <= riffEnd) {
             val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
             val chunkSizeU32 = buf.getInt(pos + 4).toLong() and 0xFFFFFFFFL
             val chunkDataStart = pos + 8
-            val available = (bytes.size - chunkDataStart).coerceAtLeast(0).toLong()
-            val safeSize = min(chunkSizeU32, available).toInt()
+            val dataEnd = chunkDataStart.toLong() + chunkSizeU32
+            val chunkEnd = if (dataEnd == riffEnd) dataEnd else dataEnd + (chunkSizeU32 and 1L)
+            if (chunkEnd > riffEnd) return null
+            val safeSize = chunkSizeU32.toInt()
 
             if (chunkId == "fmt " && safeSize >= 16) {
                 var fmt = buf.getShort(chunkDataStart).toInt() and 0xFFFF
@@ -47,8 +67,15 @@ object WavFileDecoder {
                 sampleRate = buf.getInt(chunkDataStart + 4)
                 bitsPerSample = buf.getShort(chunkDataStart + 14).toInt() and 0xFFFF
                 if (fmt == 0xFFFE && safeSize >= 40) {
-                    val subFmt = buf.getShort(chunkDataStart + 24).toInt() and 0xFFFF
-                    fmt = subFmt
+                    val extensionSize = buf.getShort(chunkDataStart + 16).toInt() and 0xFFFF
+                    if (extensionSize < 22 || extensionSize > safeSize - 18) return null
+                    val guid = bytes.copyOfRange(chunkDataStart + 24, chunkDataStart + 40)
+                    val waveGuidSuffix = byteArrayOf(0, 0, 0, 0, 0, 0, 0x10, 0, 0x80.toByte(),
+                        0, 0, 0xAA.toByte(), 0, 0x38, 0x9B.toByte(), 0x71)
+                    val subFormat = guid[0].toInt()
+                    waveGuidSuffix[0] = guid[0]
+                    if ((subFormat != 1 && subFormat != 3) || !guid.contentEquals(waveGuidSuffix)) return null
+                    fmt = subFormat
                 }
                 audioFormat = fmt
             } else if (chunkId == "data") {
@@ -57,14 +84,25 @@ object WavFileDecoder {
                 break
             }
 
-            val step = 8L + chunkSizeU32 + (chunkSizeU32 and 1L)
-            if (step <= 8L || pos + step > Int.MAX_VALUE) break
-            pos += step.toInt()
+            pos = chunkEnd.toInt()
         }
 
         if (dataOffset < 0 || dataSize <= 0 || channels !in 1..2 || sampleRate !in 8000..192000) {
             return null
         }
+
+        val bytesPerSample = when {
+            audioFormat == 1 && bitsPerSample in setOf(8, 16, 24, 32) -> bitsPerSample / 8
+            audioFormat == 3 && bitsPerSample == 32 -> 4
+            else -> return null
+        }
+        val frameBytes = bytesPerSample * channels
+        if (dataSize % frameBytes != 0) return null
+        val frames = dataSize.toLong() / frameBytes
+        val targetRate = DrumSynth.SAMPLE_RATE
+        val maxSamples = 48L * 1024 * 1024 / Short.SIZE_BYTES
+        val targetFrames = (frames * targetRate / sampleRate).coerceAtLeast(1L)
+        if (frames * channels > maxSamples || targetFrames * channels > maxSamples) return null
 
         val decodedShorts: ShortArray = when (audioFormat) {
             1 -> when (bitsPerSample) {
@@ -110,12 +148,9 @@ object WavFileDecoder {
 
         if (decodedShorts.isEmpty()) return null
 
-        val targetRate = DrumSynth.SAMPLE_RATE
-        val maxSamples = 48L * 1024 * 512 // 24M shorts (~48 MiB)
-        if (decodedShorts.size.toLong() * targetRate / sampleRate > maxSamples) return null
 
         val finalPcm = if (sampleRate != targetRate) {
-            AudioDecoder.resampleLinear(decodedShorts, channels, sampleRate, targetRate)
+            AudioDecoder.resampleLinear(decodedShorts, channels, sampleRate, targetRate, checkCancelled)
         } else {
             decodedShorts
         }
@@ -152,7 +187,7 @@ object SampleSlicer {
     ): IntArray {
         if (mono.isEmpty() || maxSlices <= 0) return intArrayOf(0)
         val hop = (sampleRate / 200).coerceAtLeast(1) // 5 ms hop (~240 samples @ 48kHz)
-        val numHops = mono.size / hop
+        val numHops = (mono.size - 1) / hop + 1
         if (numHops < 4) return intArrayOf(0)
 
         val flux = FloatArray(numHops)
@@ -189,15 +224,16 @@ object SampleSlicer {
         val peaks = ArrayList<Candidate>()
         var lastAcceptedHop = -minSpacingHops
 
-        for (h in 1 until numHops - 1) {
+        for (h in 0 until numHops) {
             val cur = flux[h]
-            if (cur <= noiseFloor || cur < flux[h - 1] || cur < flux[h + 1]) continue
+            if (cur <= noiseFloor || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
             val lo = (h - avgWindow).coerceAtLeast(0)
             val hi = (h + 2).coerceAtMost(numHops)
             var localSum = 0f
             for (k in lo until hi) localSum += flux[k]
             val localMean = localSum / (hi - lo).coerceAtLeast(1)
-            if (cur > localMean * thresholdMult && (h - lastAcceptedHop) >= minSpacingHops) {
+            val openingHit = h == 0 && cur > noiseFloor
+            if ((openingHit || cur > localMean * thresholdMult) && (h - lastAcceptedHop) >= minSpacingHops) {
                 peaks.add(Candidate(h, cur))
                 lastAcceptedHop = h
             }
@@ -244,31 +280,38 @@ object SampleSlicer {
         val totalFrames = decoded.totalFrames.coerceAtLeast(0)
         if (totalFrames <= 0 || decoded.pcmData.isEmpty()) return emptyList()
 
-        val monoFloat = FloatArray(totalFrames) { f ->
-            if (ch == 2) {
-                0.5f * ((decoded.pcmData[f * 2] + decoded.pcmData[f * 2 + 1]) / 32768.0f)
-            } else {
-                decoded.pcmData[f] / 32768.0f
-            }
+        val activity = FloatArray(totalFrames) { frame ->
+            val left = abs(decoded.pcmData[frame * ch].toInt())
+            val right = if (ch == 2) abs(decoded.pcmData[frame * ch + 1].toInt()) else left
+            maxOf(left, right) / 32768.0f
         }
-
         val maxSliceCount = maxPads.coerceIn(1, 16)
         val boundaries: List<Pair<Int, Int>> = when (mode) {
             ChopMode.SINGLE_PAD -> {
-                val trimStart = trimLeadingSilenceFrame(monoFloat)
-                val trimEnd = trimTrailingSilenceFrame(monoFloat, trimStart)
+                val trimStart = trimLeadingSilenceFrame(activity)
+                val trimEnd = trimTrailingSilenceFrame(activity, trimStart)
                 listOf(trimStart to trimEnd)
             }
             ChopMode.EQUAL_8 -> equalGridBoundaries(totalFrames, min(8, maxSliceCount))
             ChopMode.EQUAL_16 -> equalGridBoundaries(totalFrames, min(16, maxSliceCount))
             ChopMode.TRANSIENT_AUTO -> {
-                val onsets = detectTransientFrames(monoFloat, decoded.sampleRate, sensitivity, maxSliceCount)
+                val spacing = (decoded.sampleRate * 0.065).roundToInt()
+                val channelOnsets = (0 until ch).flatMap { channel ->
+                    val signal = FloatArray(totalFrames) { decoded.pcmData[it * ch + channel] / 32768.0f }
+                    if (signal.none { abs(it) > 1e-5f }) emptyList()
+                    else detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount).toList()
+                }
+                val onsets = mutableListOf<Int>()
+                for (frame in channelOnsets.sorted()) {
+                    if (onsets.size == maxSliceCount) break
+                    if (onsets.isEmpty() || frame - onsets.last() >= spacing) onsets.add(frame)
+                }
                 if (onsets.isEmpty()) {
                     equalGridBoundaries(totalFrames, min(16, maxSliceCount))
                 } else {
                     onsets.indices.map { idx ->
                         val start = onsets[idx]
-                        val end = if (idx + 1 < onsets.size) onsets[idx + 1] else trimTrailingSilenceFrame(monoFloat, start)
+                        val end = if (idx + 1 < onsets.size) onsets[idx + 1] else trimTrailingSilenceFrame(activity, start)
                         start to end.coerceAtLeast(start + 1)
                     }
                 }
@@ -296,16 +339,9 @@ object SampleSlicer {
                 slicePcm
             }
 
-            val colored = if (ch == 2) {
-                val fCount = pitched.size / 2
-                val left = ShortArray(fCount) { pitched[it * 2] }
-                val right = ShortArray(fCount) { pitched[it * 2 + 1] }
-                val cL = AudioDecoder.matchHeadroom(MasterColorProcessor.process(left, colorMode, decoded.sampleRate), -14.0f)
-                val cR = AudioDecoder.matchHeadroom(MasterColorProcessor.process(right, colorMode, decoded.sampleRate), -14.0f)
-                ShortArray(fCount * 2) { s -> if ((s and 1) == 0) cL[s shr 1] else cR[s shr 1] }
-            } else {
-                AudioDecoder.matchHeadroom(MasterColorProcessor.process(pitched, colorMode, decoded.sampleRate), -14.0f)
-            }
+            val colored = AudioDecoder.matchHeadroom(
+                MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate), -14.0f
+            )
 
             val monoOut: ShortArray
             val stereoOut: ShortArray?

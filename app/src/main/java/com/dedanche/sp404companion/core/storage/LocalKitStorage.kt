@@ -34,6 +34,7 @@ import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import com.dedanche.sp404companion.ui.viewmodel.emptyCollectorBank
 import org.json.JSONArray
 import org.json.JSONObject
+import com.dedanche.sp404companion.core.audio.GroovePreset
 import java.io.File
 import java.util.Locale
 
@@ -104,10 +105,33 @@ data class RestoredAppSnapshot(
     val africanPercPads: List<PadSlotUi>,
     val asianPercPads: List<PadSlotUi>,
     val collectorBanks: List<List<PadSlotUi>> = emptyList(),
-    val activeCollectorBankIndex: Int = 0
+    val activeCollectorBankIndex: Int = 0,
+    val resolvedDrumGenre: KitFlavor? = null,
+    val resolved808Genre: Sub808Genre? = null,
+    val resolvedFmGenre: FmDrumGenre? = null,
+    val resolvedModalGenre: ModalDrumGenre? = null,
+    val resolvedChipGenre: ChipDrumGenre? = null,
+    val resolvedAdditiveGenre: AdditiveDrumGenre? = null,
+    val resolvedChordGenre: ChordStabGenre? = null,
+    val resolvedPercGenre: HandPercGenre? = null,
+    val resolvedSfxGenre: DubSirenGenre? = null,
+    val resolvedBentGenre: CircuitBentGenre? = null,
+    val resolvedHybridGenre: HybridKitGenre? = null,
+    val resolvedMembraneGenre: MembraneDrumGenre? = null,
+    val resolvedBrassGenre: BrassHornGenre? = null,
+    val resolvedPluckGenre: SuperPluckGenre? = null,
+    val resolvedClubStabGenre: ClubStabGenre? = null,
+    val resolvedAfricanPercGenre: AfricanPercGenre? = null,
+    val resolvedAsianPercGenre: AsianPercGenre? = null,
+    val groovePreset: GroovePreset = GroovePreset.AUTO,
+    val grooveBpmOverride: Int? = null,
+    val grooveSwingOverride: Int? = null,
+    val customGrooveSteps: List<List<Int>>? = null
 )
 
-class LocalKitStorage(context: Context) {
+class LocalKitStorage internal constructor(private val filesDir: File) {
+    constructor(context: Context) : this(context.applicationContext.filesDir)
+
     data class DeferredAppPads(
         val sub808Pads: List<PadSlotUi>,
         val fmPads: List<PadSlotUi>,
@@ -129,28 +153,18 @@ class LocalKitStorage(context: Context) {
         val activeCollectorBankIndex: Int
     )
 
-    private val appContext = context.applicationContext
-    private val stateFile = File(appContext.filesDir, "sp404_ascii_state.json")
-    private val kitDir = File(appContext.filesDir, "current_kit").apply { mkdirs() }
+    private val stateFile = File(filesDir, "sp404_ascii_state.json")
+    private val kitDir = File(filesDir, "current_kit").apply { mkdirs() }
     private val ioLock = Any()
-    // Keyed by filename -> (pcm.size, 64-bit FNV-1a) so metadata-only saves skip redundant PCM disk writes.
-    private val lastSavedPcmFingerprints = HashMap<String, Pair<Int, Long>>()
-    private val lastSavedPcmRefs = HashMap<String, ShortArray>()
-
-    private fun pcmFingerprint(pcm: ShortArray): Pair<Int, Long> {
-        var hash = -3750763034362895579L // 0xcbf29ce484222325L
-        val prime = 1099511628211L
-        for (sample in pcm) {
-            val v = sample.toInt()
-            hash = (hash xor (v and 0xFF).toLong()) * prime
-            hash = (hash xor ((v ushr 8) and 0xFF).toLong()) * prime
-        }
-        return pcm.size to hash
-    }
+    private data class SavedPad(val file: File, val mono: ShortArray, val stereo: ShortArray?)
+    private val savedPads = mutableMapOf<String, SavedPad>()
+    private val versionedPcm = Regex("audio_[0-9a-f-]{36}(_stereo)?[.]pcm")
 
     fun save(state: GeneratorUiState) {
         synchronized(ioLock) {
-            runCatching {
+            val nextPads = mutableMapOf<String, SavedPad>()
+            val newFiles = mutableListOf<File>()
+            val result = runCatching {
                 val root = JSONObject().apply {
                     put("selectedDrumGenre", state.selectedDrumGenre.name)
                     put("selected808Genre", state.selected808Genre.name)
@@ -200,119 +214,121 @@ class LocalKitStorage(context: Context) {
                     put("autoRollOnGenreChange", state.autoRollOnGenreChange)
                     put("asciiTheme", state.asciiTheme.name)
                     put("hapticsEnabled", state.hapticsEnabled)
+                    put("resolvedDrumGenre", state.resolvedDrumGenre.name)
+                    put("resolved808Genre", state.resolved808Genre.name)
+                    put("resolvedFmGenre", state.resolvedFmGenre.name)
+                    put("resolvedModalGenre", state.resolvedModalGenre.name)
+                    put("resolvedChipGenre", state.resolvedChipGenre.name)
+                    put("resolvedAdditiveGenre", state.resolvedAdditiveGenre.name)
+                    put("resolvedChordGenre", state.resolvedChordGenre.name)
+                    put("resolvedPercGenre", state.resolvedPercGenre.name)
+                    put("resolvedSfxGenre", state.resolvedSfxGenre.name)
+                    put("resolvedBentGenre", state.resolvedBentGenre.name)
+                    put("resolvedHybridGenre", state.resolvedHybridGenre.name)
+                    put("resolvedMembraneGenre", state.resolvedMembraneGenre.name)
+                    put("resolvedBrassGenre", state.resolvedBrassGenre.name)
+                    put("resolvedPluckGenre", state.resolvedPluckGenre.name)
+                    put("resolvedClubStabGenre", state.resolvedClubStabGenre.name)
+                    put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
+                    put("resolvedAsianPercGenre", state.resolvedAsianPercGenre.name)
+                    put("groovePreset", state.groovePreset.name)
+                    state.grooveBpmOverride?.let { put("grooveBpmOverride", it) }
+                    state.grooveSwingOverride?.let { put("grooveSwingOverride", it) }
+                    state.customGrooveSteps?.let { steps ->
+                        put("customGrooveSteps", JSONArray(steps.map { JSONArray(it) }))
+                    }
 
-                    put("drumPads", serializePads("drum", state.drumPads))
-                    put("sub808Pads", serializePads("sub808", state.sub808Pads))
-                    put("fmPads", serializePads("fm", state.fmPads))
-                    put("modalPads", serializePads("modal", state.modalPads))
-                    put("chipPads", serializePads("chip", state.chipPads))
-                    put("additivePads", serializePads("additive", state.additivePads))
-                    put("chordPads", serializePads("chord", state.chordPads))
-                    put("percPads", serializePads("perc", state.percPads))
-                    put("sfxPads", serializePads("sfx", state.sfxPads))
-                    put("bentPads", serializePads("bent", state.bentPads))
-                    put("hybridPads", serializePads("hybrid", state.hybridPads))
-                    put("membranePads", serializePads("membrane", state.membranePads))
-                    put("brassPads", serializePads("brass", state.brassPads))
-                    put("pluckPads", serializePads("pluck", state.pluckPads))
-                    put("clubStabPads", serializePads("clubStab", state.clubStabPads))
-                    put("africanPercPads", serializePads("africanPerc", state.africanPercPads))
-                    put("asianPercPads", serializePads("asianPerc", state.asianPercPads))
+                    put("drumPads", serializePads("drum", state.drumPads, nextPads, newFiles))
+                    put("sub808Pads", serializePads("sub808", state.sub808Pads, nextPads, newFiles))
+                    put("fmPads", serializePads("fm", state.fmPads, nextPads, newFiles))
+                    put("modalPads", serializePads("modal", state.modalPads, nextPads, newFiles))
+                    put("chipPads", serializePads("chip", state.chipPads, nextPads, newFiles))
+                    put("additivePads", serializePads("additive", state.additivePads, nextPads, newFiles))
+                    put("chordPads", serializePads("chord", state.chordPads, nextPads, newFiles))
+                    put("percPads", serializePads("perc", state.percPads, nextPads, newFiles))
+                    put("sfxPads", serializePads("sfx", state.sfxPads, nextPads, newFiles))
+                    put("bentPads", serializePads("bent", state.bentPads, nextPads, newFiles))
+                    put("hybridPads", serializePads("hybrid", state.hybridPads, nextPads, newFiles))
+                    put("membranePads", serializePads("membrane", state.membranePads, nextPads, newFiles))
+                    put("brassPads", serializePads("brass", state.brassPads, nextPads, newFiles))
+                    put("pluckPads", serializePads("pluck", state.pluckPads, nextPads, newFiles))
+                    put("clubStabPads", serializePads("clubStab", state.clubStabPads, nextPads, newFiles))
+                    put("africanPercPads", serializePads("africanPerc", state.africanPercPads, nextPads, newFiles))
+                    put("asianPercPads", serializePads("asianPerc", state.asianPercPads, nextPads, newFiles))
                     put("collectorBanksCount", state.collectorBanks.size)
                     put("activeCollectorBankIndex", state.activeCollectorBankIndex)
                     val collectorArr = JSONArray()
                     state.collectorBanks.forEachIndexed { bIdx, bank ->
-                        collectorArr.put(serializeCollectorBank(bIdx, bank))
+                        collectorArr.put(serializePads("collector_$bIdx", bank, nextPads, newFiles, collector = true))
                     }
-                    cleanupOrphanCollectorPcm(state.collectorBanks.size)
                     put("collectorBanks", collectorArr)
                 }
-                val tmp = File(appContext.filesDir, "sp404_ascii_state.json.tmp")
+                val tmp = File(filesDir, "sp404_ascii_state.json.tmp")
                 tmp.writeText(root.toString(), Charsets.UTF_8)
-                if (!tmp.renameTo(stateFile)) {
-                    stateFile.writeText(root.toString(), Charsets.UTF_8)
-                    tmp.delete()
-                }
+                java.nio.file.Files.move(tmp.toPath(), stateFile.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
-        }
-    }
-
-    private fun serializeCollectorBank(bankIndex: Int, pads: List<PadSlotUi>): JSONArray {
-        val arr = JSONArray()
-        pads.forEach { slot ->
-            val pcm = slot.kitPad.pcm
-            val isEmpty = pcm.isEmpty()
-            val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, slot.index)
-            val pcmFile = File(kitDir, fileName)
-            if (isEmpty) {
-                if (pcmFile.exists()) pcmFile.delete()
-                lastSavedPcmFingerprints.remove(fileName)
-                lastSavedPcmRefs.remove(fileName)
+            if (result.isSuccess) {
+                savedPads.clear()
+                savedPads.putAll(nextPads)
+                val live = nextPads.values.flatMap { listOf(it.file, PcmStorageIo.stereoFile(it.file)) }.toSet()
+                kitDir.listFiles()?.forEach { file ->
+                    if (versionedPcm.matches(file.name) && file !in live) file.delete()
+                }
             } else {
-                val cachedRef = lastSavedPcmRefs[fileName]
-                val sameRef = cachedRef === pcm && pcmFile.exists() && pcmFile.length() == pcm.size * 2L
-                if (!sameRef) {
-                    val fp = pcmFingerprint(pcm)
-                    if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
-                        PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
-                        lastSavedPcmFingerprints[fileName] = fp
+                newFiles.forEach { it.delete() }
+            }
+        }
+    }
+
+    private fun serializePads(
+        prefix: String,
+        pads: List<PadSlotUi>,
+        nextPads: MutableMap<String, SavedPad>,
+        newFiles: MutableList<File>,
+        collector: Boolean = false
+    ): JSONArray = JSONArray().apply {
+        for (slot in pads) {
+            val pad = slot.kitPad
+            val empty = collector && pad.pcm.isEmpty()
+            val metadata = JSONObject().apply {
+                put("index", slot.index)
+                put("name", if (empty) "---" else pad.name)
+                put("muteGroup", if (empty) 0 else pad.muteGroup)
+                put("isLocked", !empty && slot.isLocked)
+                if (collector) put("empty", empty)
+            }
+            if (!empty) {
+                val key = "${prefix}_${slot.index}"
+                val cached = savedPads[key]
+                val saved = if (cached != null && cached.mono === pad.pcm && cached.stereo === pad.stereoPcm) {
+                    cached
+                } else {
+                    val mono = File(kitDir, "audio_${java.util.UUID.randomUUID()}.pcm")
+                    val stereo = pad.stereoPcm
+                    require(stereo == null || stereo.size.toLong() == pad.pcm.size * 2L)
+                    newFiles.add(mono)
+                    PcmStorageIo.writeShortArrayLE(mono, pad.pcm)
+                    if (stereo != null) {
+                        val stereoFile = PcmStorageIo.stereoFile(mono)
+                        newFiles.add(stereoFile)
+                        PcmStorageIo.writeShortArrayLE(stereoFile, stereo)
                     }
-                    lastSavedPcmRefs[fileName] = pcm
+                    SavedPad(mono, pad.pcm, stereo)
                 }
+                nextPads[key] = saved
+                metadata.put("audioFile", saved.file.name)
+                PadPatchStorage.encode(pad)?.let { metadata.put("patch", it) }
             }
-            arr.put(
-                JSONObject().apply {
-                    put("index", slot.index)
-                    put("name", if (isEmpty) "---" else slot.kitPad.name)
-                    put("muteGroup", if (isEmpty) 0 else slot.kitPad.muteGroup)
-                    put("isLocked", !isEmpty && slot.isLocked)
-                    put("empty", isEmpty)
-                }
-            )
-        }
-        return arr
-    }
-
-    private fun cleanupOrphanCollectorPcm(activeBankCount: Int) {
-        val prefix = "collector_"
-        val marker = "_pad_"
-        kitDir.listFiles { f -> f.isFile && f.name.startsWith(prefix) && f.name.endsWith(".pcm") }?.forEach { file ->
-            val name = file.name
-            val markerIdx = name.indexOf(marker, startIndex = prefix.length)
-            val bankIdx = if (markerIdx > prefix.length) name.substring(prefix.length, markerIdx).toIntOrNull() else null
-            if (bankIdx == null || bankIdx >= activeBankCount) {
-                file.delete()
-                lastSavedPcmFingerprints.remove(name)
-            }
+            put(metadata)
         }
     }
 
-    private fun serializePads(prefix: String, pads: List<PadSlotUi>): JSONArray {
-        val arr = JSONArray()
-        pads.forEach { slot ->
-            val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, slot.index)
-            val pcmFile = File(kitDir, fileName)
-            val pcm = slot.kitPad.pcm
-            val cachedRef = lastSavedPcmRefs[fileName]
-            val sameRef = cachedRef === pcm && pcmFile.exists() && pcmFile.length() == pcm.size * 2L
-            if (!sameRef) {
-                val fp = pcmFingerprint(pcm)
-                if (lastSavedPcmFingerprints[fileName] != fp || !pcmFile.exists() || pcmFile.length() != pcm.size * 2L) {
-                    PcmStorageIo.writeShortArrayLE(pcmFile, pcm)
-                    lastSavedPcmFingerprints[fileName] = fp
-                }
-                lastSavedPcmRefs[fileName] = pcm
-            }
-            arr.put(
-                JSONObject().apply {
-                    put("index", slot.index)
-                    put("name", slot.kitPad.name)
-                    put("muteGroup", slot.kitPad.muteGroup)
-                    put("isLocked", slot.isLocked)
-                }
-            )
-        }
-        return arr
+    private fun resolvePadAudio(metadata: JSONObject, legacyName: String): File {
+        val name = metadata.optString("audioFile", legacyName)
+        check(name == legacyName || (versionedPcm.matches(name) && !name.endsWith("_stereo.pcm")))
+        return File(kitDir, name)
     }
 
     fun loadStartup(): Pair<RestoredAppSnapshot, JSONObject>? = synchronized(ioLock) {
@@ -373,6 +389,27 @@ class LocalKitStorage(context: Context) {
 
             val drumPads = deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
             val snapshot = RestoredAppSnapshot(
+                resolvedDrumGenre = runCatching { KitFlavor.valueOf(json.optString("resolvedDrumGenre")) }.getOrNull(),
+                resolved808Genre = runCatching { Sub808Genre.valueOf(json.optString("resolved808Genre")) }.getOrNull(),
+                resolvedFmGenre = runCatching { FmDrumGenre.valueOf(json.optString("resolvedFmGenre")) }.getOrNull(),
+                resolvedModalGenre = runCatching { ModalDrumGenre.valueOf(json.optString("resolvedModalGenre")) }.getOrNull(),
+                resolvedChipGenre = runCatching { ChipDrumGenre.valueOf(json.optString("resolvedChipGenre")) }.getOrNull(),
+                resolvedAdditiveGenre = runCatching { AdditiveDrumGenre.valueOf(json.optString("resolvedAdditiveGenre")) }.getOrNull(),
+                resolvedChordGenre = runCatching { ChordStabGenre.valueOf(json.optString("resolvedChordGenre")) }.getOrNull(),
+                resolvedPercGenre = runCatching { HandPercGenre.valueOf(json.optString("resolvedPercGenre")) }.getOrNull(),
+                resolvedSfxGenre = runCatching { DubSirenGenre.valueOf(json.optString("resolvedSfxGenre")) }.getOrNull(),
+                resolvedBentGenre = runCatching { CircuitBentGenre.valueOf(json.optString("resolvedBentGenre")) }.getOrNull(),
+                resolvedHybridGenre = runCatching { HybridKitGenre.valueOf(json.optString("resolvedHybridGenre")) }.getOrNull(),
+                resolvedMembraneGenre = runCatching { MembraneDrumGenre.valueOf(json.optString("resolvedMembraneGenre")) }.getOrNull(),
+                resolvedBrassGenre = runCatching { BrassHornGenre.valueOf(json.optString("resolvedBrassGenre")) }.getOrNull(),
+                resolvedPluckGenre = runCatching { SuperPluckGenre.valueOf(json.optString("resolvedPluckGenre")) }.getOrNull(),
+                resolvedClubStabGenre = runCatching { ClubStabGenre.valueOf(json.optString("resolvedClubStabGenre")) }.getOrNull(),
+                resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
+                resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
+                groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
+                grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 },
+                grooveSwingOverride = json.optInt("grooveSwingOverride").takeIf { it in 50..68 },
+                customGrooveSteps = decodeGrooveSteps(json.optJSONArray("customGrooveSteps")),
                 selectedDrumGenre = drumGenre,
                 selected808Genre = sub808Genre,
                 selectedFmGenre = fmGenre,
@@ -519,16 +556,17 @@ class LocalKitStorage(context: Context) {
                 list.add(PadSlotUi(index = idx, kitPad = KitPad(idx, "---", ShortArray(0)), isLocked = false))
             } else {
                 val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, idx)
-                val pcmFile = File(kitDir, fileName)
+                val pcmFile = resolvePadAudio(obj, fileName)
                 val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: ShortArray(0)
-                if (pcm.isNotEmpty()) lastSavedPcmRefs[fileName] = pcm
                 val pad = KitPad(
                     padIndex = idx,
                     name = if (pcm.isEmpty()) "---" else obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
                     pcm = pcm,
+                    preserveRenderedAudio = true,
+                    stereoPcm = PcmStorageIo.readStereo(pcmFile, pcm.size),
                     muteGroup = if (pcm.isEmpty()) 0 else obj.optInt("muteGroup", 0)
                 )
-                list.add(PadSlotUi(index = idx, kitPad = pad, isLocked = pcm.isNotEmpty() && obj.optBoolean("isLocked", false)))
+                list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = pcm.isNotEmpty() && obj.optBoolean("isLocked", false)))
             }
         }
         return list
@@ -542,22 +580,31 @@ class LocalKitStorage(context: Context) {
             val idx = obj.optInt("index", i)
             if (idx !in 0..15) return emptyList()
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
-            val pcmFile = File(kitDir, fileName)
+            val pcmFile = resolvePadAudio(obj, fileName)
             val pcm = if (pcmFile.exists() && pcmFile.length() == 0L) {
                 ShortArray(0)
             } else {
                 PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
             }
-            lastSavedPcmRefs[fileName] = pcm
             val pad = KitPad(
                 padIndex = idx,
                 name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
                 pcm = pcm,
+                preserveRenderedAudio = true,
+                stereoPcm = PcmStorageIo.readStereo(pcmFile, pcm.size),
                 muteGroup = obj.optInt("muteGroup", if (prefix == "sub808") ChokeGroups.BASS else 0)
             )
-            list.add(PadSlotUi(index = idx, kitPad = pad, isLocked = obj.optBoolean("isLocked", false)))
+            list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }
         return list
+    }
+
+    private fun decodeGrooveSteps(array: JSONArray?): List<List<Int>>? {
+        if (array?.length() != 16) return null
+        return List(16) { step ->
+            val pads = array.optJSONArray(step) ?: return null
+            (0 until pads.length()).map { pads.optInt(it, -1) }.filter { it in 0..15 }.distinct().sorted()
+        }
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String, fallback: T): T =

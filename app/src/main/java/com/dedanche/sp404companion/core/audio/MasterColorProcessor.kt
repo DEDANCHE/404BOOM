@@ -59,6 +59,18 @@ object MasterColorProcessor {
     /**
      * Float32 counterpart to [process] preserving full IEEE-754 precision without 16-bit quantization.
      */
+    fun processInterleaved(pcm: ShortArray, channels: Int, mode: MasterColorMode, sampleRate: Int): ShortArray {
+        if (channels == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate)
+        val frames = pcm.size / channels
+        val output = ShortArray(pcm.size)
+        for (channel in 0 until channels) {
+            val input = ShortArray(frames) { pcm[it * channels + channel] }
+            val processed = process(input, mode, sampleRate)
+            for (frame in 0 until frames) output[frame * channels + channel] = processed[frame]
+        }
+        return output
+    }
+
     fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000): FloatArray {
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
         val out = FloatArray(pcm.size)

@@ -40,6 +40,6 @@ Row 2:  [VA] [PRC] [LAT] [AFR] [ASI] [HYB]
 
 ## Companion Workflow & Mastering Features
 
-* **True Float32 Export Mastering (`KitShaper.kt` / `ExportDspMastering.kt` / `FloatRenderCapture.kt`)**: Re-renders patches natively in IEEE-754 Float32 with `-1.0 dBTP` 4x-oversampled true-peak limiting and TPDF triangular dither + 1st-order psychoacoustic noise shaping for `16-bit PCM`, `24-bit PCM`, or `32-bit Float` `.WAV` export.
+* **True Float32 Export Mastering (`KitShaper.kt` / `ExportDspMastering.kt` / `FloatRenderCapture.kt`)**: Re-renders patches in Float32. The export limiter targets a −1 dB ceiling with a 4× interpolated peak estimate. Integer export applies dither, with noise shaping for 16-bit PCM. Float32 export retains floating-point precision.
 * **`[PADS]` Multi-Bank Collector, Pad Blender (`[BLD]`) & Sample Chopper (`[CHP]`)**: Collect favorite pads across engines into multi-bank custom kits, layer/crossfade any two pads with phase alignment and sub-crossover in `PadBlender.kt`, or transient-slice pads into 16 playable hits in `SampleSlicer.kt`.
 * **Native C++17 / Oboe Live Audio & SP-404MKII USB-C Integration (`app/src/main/cpp/` & `core/usb/`)**: Lock-free native Oboe audio mixer (`AudioCore.h`, `AudioEngine.cpp`), USB-C MIDI pad triggering (`Sp404UsbMidiTrigger.kt`), and direct SP-404MKII SD/Bank export (`Sp404UsbBankExporter.kt`).

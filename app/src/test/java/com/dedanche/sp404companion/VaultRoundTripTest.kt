@@ -1,0 +1,173 @@
+package com.dedanche.sp404companion
+
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.WavFileDecoder
+import com.dedanche.sp404companion.core.storage.PresetVaultStorage
+import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class VaultRoundTripTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun partialBankAndStereoSurviveRestoreAndInterruptedReplacement() {
+        val source = PresetVaultStorage(temp.newFolder("source"))
+        val stereo = shortArrayOf(12000, 0, -12000, 0)
+        val pads = (0 until 16).map { i ->
+            PadSlotUi(i, KitPad(i, "PAD$i", when (i) {
+                0 -> shortArrayOf(6000, -6000)
+                15 -> shortArrayOf()
+                else -> shortArrayOf(i.toShort())
+            }, stereoPcm = stereo.takeIf { i == 0 }))
+        }
+        val kit = requireNotNull(source.saveKit("kit", "VA", "CUSTOM", seedHex = "0404",
+            rootNote = 36, scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 100, shareCode = "", pads = pads))
+        val output = ByteArrayOutputStream()
+        source.exportVaultToZip(output)
+        val backup = output.toByteArray()
+        val dir = temp.newFolder("dest")
+        val dest = PresetVaultStorage(dir)
+        assertEquals(1, dest.importVaultFromZip(backup.inputStream()))
+        val partial = ByteArrayOutputStream()
+        ZipOutputStream(partial).use { writer ->
+            ZipInputStream(backup.inputStream()).use { reader ->
+                while (true) {
+                    val entry = reader.nextEntry ?: break
+                    if (entry.name.endsWith("/pad_08.pcm")) continue
+                    writer.putNextEntry(ZipEntry(entry.name))
+                    if (entry.name.endsWith("/pad_01.pcm")) writer.write(byteArrayOf(99, 0))
+                    else reader.copyTo(writer)
+                    writer.closeEntry()
+                }
+            }
+        }
+        assertTrue(runCatching { dest.importVaultFromZip(partial.toByteArray().inputStream()) }.isFailure)
+        val missingStereo = ByteArrayOutputStream()
+        ZipOutputStream(missingStereo).use { writer ->
+            ZipInputStream(backup.inputStream()).use { reader ->
+                while (true) {
+                    val entry = reader.nextEntry ?: break
+                    if (entry.name.endsWith("_stereo.pcm")) continue
+                    writer.putNextEntry(ZipEntry(entry.name))
+                    reader.copyTo(writer)
+                    writer.closeEntry()
+                }
+            }
+        }
+        assertTrue(runCatching { dest.importVaultFromZip(missingStereo.toByteArray().inputStream()) }.isFailure)
+        // Simulate failure precisely at publication of a complete replacement.
+        val blocked = File(dir, "vault_index.json.tmp")
+        assertTrue(blocked.mkdir())
+        assertTrue(runCatching { dest.importVaultFromZip(backup.inputStream()) }.isFailure)
+        assertTrue(blocked.delete())
+        val reopened = PresetVaultStorage(dir)
+        val restored = requireNotNull(reopened.loadKitPads(reopened.listKits().single()))
+        assertEquals(kit.id, reopened.listKits().single().id)
+        for (i in pads.indices) assertArrayEquals(pads[i].kitPad.pcm, restored[i].kitPad.pcm)
+        assertArrayEquals(stereo, restored[0].kitPad.stereoPcm)
+        assertEquals(1, reopened.importVaultFromZip(backup.inputStream()))
+        assertArrayEquals(stereo, requireNotNull(reopened.loadKitPads(kit))[0].kitPad.stereoPcm)
+    }
+
+    @Test fun sessionAndCollectorPreserveStereoAndRemoveItWhenReplacedByMono() {
+        val dir = temp.newFolder("session")
+        val storage = LocalKitStorage(dir)
+        val stereo = shortArrayOf(100, 0, -100, 0)
+        val pads = List(16) { i ->
+            PadSlotUi(i, if (i == 0) KitPad(i, "left", shortArrayOf(50, -50), stereoPcm = stereo)
+                else KitPad(i, "empty", shortArrayOf()))
+        }
+        val state = GeneratorUiState(drumPads = pads, collectorBanks = listOf(pads))
+        storage.save(state)
+        val first = requireNotNull(LocalKitStorage(dir).load())
+        assertArrayEquals(stereo, first.drumPads.first().kitPad.stereoPcm)
+        assertArrayEquals(stereo, first.collectorBanks.first().first().kitPad.stereoPcm)
+        val mono = pads.map { it.copy(kitPad = it.kitPad.copy(stereoPcm = null)) }
+        storage.save(state.copy(drumPads = mono, collectorBanks = listOf(mono)))
+        val second = requireNotNull(LocalKitStorage(dir).load())
+        assertNull(second.drumPads.first().kitPad.stereoPcm)
+        assertNull(second.collectorBanks.first().first().kitPad.stereoPcm)
+    }
+
+    @Test fun failedSessionPublicationKeepsPreviousAudioAndMetadata() {
+        val dir = temp.newFolder("interrupted")
+        val storage = LocalKitStorage(dir)
+        val stereo = shortArrayOf(10, 0, -10, 0)
+        val pads = List(16) { i ->
+            PadSlotUi(i, if (i == 0) KitPad(i, "old", shortArrayOf(5, -5), stereoPcm = stereo)
+                else KitPad(i, "empty", shortArrayOf()))
+        }
+        storage.save(GeneratorUiState(drumPads = pads, collectorBanks = listOf(pads)))
+        assertTrue(File(dir, "sp404_ascii_state.json.tmp").mkdir())
+        val edited = pads.toMutableList()
+        edited[0] = PadSlotUi(0, KitPad(0, "new", shortArrayOf(7)))
+        storage.save(GeneratorUiState(drumPads = edited, collectorBanks = emptyList()))
+        val restored = requireNotNull(LocalKitStorage(dir).load())
+        assertEquals("old", restored.drumPads[0].kitPad.name)
+        assertArrayEquals(stereo, restored.drumPads[0].kitPad.stereoPcm)
+        assertArrayEquals(stereo, restored.collectorBanks[0][0].kitPad.stereoPcm)
+    }
+
+    @Test fun failedDeletePreservesIndexedAudio() {
+        val dir = temp.newFolder("delete")
+        val vault = PresetVaultStorage(dir)
+        val kit = requireNotNull(vault.saveKit("test", "VA", "CUSTOM", seedHex = "0404", rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 100, shareCode = "",
+            pads = List(16) { PadSlotUi(it, KitPad(it, "pad", shortArrayOf(9))) }))
+        val blocker = File(dir, "vault_index.json.tmp")
+        assertTrue(blocker.mkdir())
+        assertTrue(vault.deleteKit(kit.id).isFailure)
+        val reopened = PresetVaultStorage(dir)
+        assertArrayEquals(shortArrayOf(9), requireNotNull(reopened.loadKitPads(kit))[0].kitPad.pcm)
+        assertTrue(blocker.delete())
+        assertTrue(reopened.deleteKit(kit.id).isSuccess)
+        assertTrue(PresetVaultStorage(dir).listKits().isEmpty())
+    }
+
+    @Test fun zipUsesMatchingLimitsAndRefusesOversizedExportBeforeWriting() {
+        val vault = PresetVaultStorage(temp.newFolder("large-source"))
+        fun save(frames: Int) = requireNotNull(vault.saveKit("test", "VA", "CUSTOM", seedHex = "0404",
+            rootNote = 36, scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 100, shareCode = "",
+            pads = List(16) { i ->
+                PadSlotUi(i, if (i == 0) KitPad(i, "left", ShortArray(frames), stereoPcm = ShortArray(frames * 2))
+                    else KitPad(i, "empty", shortArrayOf()))
+            }))
+        val frames = (1 shl 20) + 1
+        val kit = save(frames)
+        val output = ByteArrayOutputStream()
+        assertEquals(1, vault.exportVaultToZip(output))
+        val restored = PresetVaultStorage(temp.newFolder("large-target"))
+        assertEquals(1, restored.importVaultFromZip(output.toByteArray().inputStream()))
+        assertEquals(frames * 2, restored.loadKitPads(kit)?.first()?.kitPad?.stereoPcm?.size)
+        save((1 shl 21) + 1)
+        val rejected = ByteArrayOutputStream()
+        assertTrue(runCatching { vault.exportVaultToZip(rejected) }.isFailure)
+        assertEquals(0, rejected.size())
+        var opened = false
+        assertTrue(runCatching {
+            vault.exportVaultToZip { opened = true; rejected }
+        }.isFailure)
+        assertFalse(opened)
+    }
+
+    @Test fun eightBitWavExceedingResampledBudgetIsRejected() {
+        val size = 5 * 1024 * 1024
+        val wav = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(size + 36).put("WAVEfmt ".toByteArray()).putInt(16)
+        wav.putShort(1).putShort(1).putInt(8000).putInt(8000).putShort(1).putShort(8)
+        wav.put("data".toByteArray()).putInt(size)
+        assertNull(WavFileDecoder.decodeOrNull(wav.array()))
+    }
+}

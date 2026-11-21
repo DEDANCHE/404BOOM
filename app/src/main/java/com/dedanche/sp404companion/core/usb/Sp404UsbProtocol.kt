@@ -372,9 +372,10 @@ object Sp404UsbProtocol {
         val audioFormatCode: Short = if (isFloat) 3 else 1 // 1 = PCM, 3 = IEEE Float
         val dataSize = sampleCount * bytesPerSample
         val headerSize = if (isFloat) 58 else 44
-        val buf = ByteBuffer.allocate(headerSize + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        val padding = dataSize and 1
+        val buf = ByteBuffer.allocate(headerSize + dataSize + padding).order(ByteOrder.LITTLE_ENDIAN)
         buf.put("RIFF".toByteArray(Charsets.US_ASCII))
-        buf.putInt((headerSize - 8) + dataSize)
+        buf.putInt((headerSize - 8) + dataSize + padding)
         buf.put("WAVE".toByteArray(Charsets.US_ASCII))
         buf.put("fmt ".toByteArray(Charsets.US_ASCII))
         buf.putInt(if (isFloat) 18 else 16)
@@ -450,13 +451,22 @@ object Sp404UsbProtocol {
                 }
             }
             WavBitFormat.FLOAT_32BIT -> {
-                for (s in pcm) {
+                val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate)
+                for (s in mastered) {
                     buf.putFloat(if (s.isFinite()) s else 0.0f)
                 }
             }
         }
         return buf.array()
     }
+
+    internal fun padMetadataWriteStatusOrNull(reply: ByteArray, padLo: Byte, padHi: Byte): Int? =
+        when {
+            reply.firstOrNull() != REPLY_PAD_BLOCK -> null
+            reply.size == 2 -> reply[1].toInt() and 0xFF
+            reply.size == 4 && reply[1] == padLo && reply[2] == padHi -> reply[3].toInt() and 0xFF
+            else -> null
+        }
 
     fun patchPadBlockForImport(
         rawBlock1E: ByteArray,
@@ -519,7 +529,10 @@ object Sp404UsbProtocol {
         val bitsPerSample = hdr.getInt(16)
         if (sampleRate !in 8000..192000 || channels !in 1..2 || bitsPerSample != 16) return null
 
-        val sampleCount = (bytes.size - SMP_HEADER_LEN) / 2
+        val payloadBytes = bytes.size - SMP_HEADER_LEN
+        val declaredSize = hdr.getInt(4).toLong() and 0xFFFFFFFFL
+        if (declaredSize != bytes.size.toLong() - 8 || payloadBytes % (channels * 2) != 0) return null
+        val sampleCount = payloadBytes / 2
         if (sampleCount <= 0) return null
         val pcm = ShortArray(sampleCount)
         for (i in 0 until sampleCount) {

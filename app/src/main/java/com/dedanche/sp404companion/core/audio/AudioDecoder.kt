@@ -31,6 +31,7 @@ object AudioDecoder {
     private const val TARGET_SAMPLE_RATE = 48000
 
     suspend fun decode(context: Context, uri: Uri): Result<DecodedAudio> = withContext(Dispatchers.IO) {
+        val contextForCancellation = currentCoroutineContext()
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
 
@@ -51,7 +52,8 @@ object AudioDecoder {
                         val allBytes = ByteArray(12 + rest.size)
                         System.arraycopy(header, 0, allBytes, 0, 12)
                         System.arraycopy(rest, 0, allBytes, 12, rest.size)
-                        WavFileDecoder.decodeOrNull(allBytes)?.let { wavDecoded ->
+                        require(WavFileDecoder.completeRiff(allBytes)) { "Incomplete WAV file" }
+                        WavFileDecoder.decodeOrNull(allBytes, contextForCancellation::ensureActive)?.let { wavDecoded ->
                             return@withContext Result.success(wavDecoded)
                         }
                     }
@@ -185,7 +187,8 @@ object AudioDecoder {
             currentCoroutineContext().ensureActive()
             // Resample to 48kHz if required
             val (finalPcm, targetChannels) = if (activeSampleRate != TARGET_SAMPLE_RATE) {
-                resampleLinear(originalPcm, activeChannels, activeSampleRate, TARGET_SAMPLE_RATE) to activeChannels
+                resampleLinear(originalPcm, activeChannels, activeSampleRate, TARGET_SAMPLE_RATE,
+                    contextForCancellation::ensureActive) to activeChannels
             } else {
                 originalPcm to activeChannels
             }
@@ -224,7 +227,8 @@ object AudioDecoder {
         input: ShortArray,
         channels: Int,
         srcRate: Int,
-        dstRate: Int
+        dstRate: Int,
+        checkCancelled: () -> Unit = {}
     ): ShortArray {
         val ch = channels.coerceAtLeast(1)
         val sRate = srcRate.coerceAtLeast(1)
@@ -233,10 +237,14 @@ object AudioDecoder {
         if (srcFrames <= 0) return ShortArray(0)
         val maxDstFrames = (Int.MAX_VALUE / ch).toLong().coerceAtLeast(1L)
         val dstFrames = (srcFrames.toLong() * dRate / sRate).coerceIn(1L, maxDstFrames).toInt()
+        if (sRate > dRate) {
+            return downsampleFiltered(input, ch, srcFrames, dstFrames, sRate.toDouble() / dRate, checkCancelled)
+        }
         val output = ShortArray(dstFrames * ch)
         val ratio = sRate.toDouble() / dRate.toDouble()
 
         for (dstF in 0 until dstFrames) {
+            if (dstF % 4096 == 0) checkCancelled()
             val srcPos = dstF * ratio
             val srcF0 = srcPos.toInt().coerceIn(0, srcFrames - 1)
             val srcF1 = (srcF0 + 1).coerceAtMost(srcFrames - 1)
@@ -275,6 +283,46 @@ object AudioDecoder {
         return peaks
     }
 
+    private fun downsampleFiltered(
+        input: ShortArray, channels: Int, sourceFrames: Int, targetFrames: Int, ratio: Double,
+        checkCancelled: () -> Unit
+    ): ShortArray {
+        val cutoff = 0.94 / ratio
+        val radius = (24 * ratio).roundToInt().coerceIn(24, 256)
+        val phases = 256
+        val kernels = Array(phases) { phase ->
+            val fractional = phase.toDouble() / phases
+            val weights = DoubleArray(2 * radius + 1) { tap ->
+                val distance = tap - radius - fractional
+                if (abs(distance) >= radius) 0.0 else {
+                    val angle = Math.PI * distance
+                    val sinc = if (angle == 0.0) cutoff else kotlin.math.sin(angle * cutoff) / angle
+                    sinc * (0.5 + 0.5 * kotlin.math.cos(angle / radius))
+                }
+            }
+            val sum = weights.sum()
+            for (tap in weights.indices) weights[tap] /= sum
+            weights
+        }
+        return ShortArray(targetFrames * channels).also { output ->
+            for (frame in 0 until targetFrames) {
+                if (frame % 1024 == 0) checkCancelled()
+                val position = frame * ratio
+                val center = position.toInt()
+                val phase = ((position - center) * phases).toInt().coerceIn(0, phases - 1)
+                val weights = kernels[phase]
+                for (channel in 0 until channels) {
+                    var value = 0.0
+                    for (tap in weights.indices) {
+                        val source = (center + tap - radius).coerceIn(0, sourceFrames - 1)
+                        value += input[source * channels + channel] * weights[tap]
+                    }
+                    output[frame * channels + channel] = value.roundToInt().coerceIn(-32768, 32767).toShort()
+                }
+            }
+        }
+    }
+
     fun normalizePcm(pcm: ShortArray, checkCancelled: () -> Unit = {}): ShortArray {
         var maxAmp = 0
         for ((index, sample) in pcm.withIndex()) {
@@ -309,8 +357,7 @@ object AudioDecoder {
     }
 
     /**
-     * Pitch shifts PCM using 4-point Hermite cubic interpolation for high-fidelity resampling
-     * without high-frequency rolloff or harsh aliasing artifacts.
+     * Rate-based pitch shift with band-limited downsampling and cubic interpolation for expansion.
      */
     fun pitchShiftPcm(pcm: ShortArray, channels: Int, semitones: Float, checkCancelled: () -> Unit = {}): ShortArray {
         if (pcm.isEmpty() || !semitones.isFinite() || kotlin.math.abs(semitones) < 0.01f) return pcm
@@ -321,21 +368,7 @@ object AudioDecoder {
         if (srcFrames <= 0) return ShortArray(0)
         val maxDstFrames = minOf((Int.MAX_VALUE / ch).toLong(), (16_000_000L / ch)).coerceAtLeast(1L)
         val dstFrames = (srcFrames / ratio).roundToLong().coerceIn(1L, maxDstFrames).toInt()
-        val sourcePcm = if (ratio > 1.05) {
-            // Simple 1-pole pre-decimation low-pass filter to reduce aliasing on upward pitch shifts.
-            val alpha = (1.0 / ratio).toFloat().coerceIn(0.02f, 1.0f)
-            val filtered = ShortArray(pcm.size)
-            val lp = FloatArray(ch)
-            for (f in 0 until srcFrames) {
-                if (f % 8192 == 0) checkCancelled()
-                for (c in 0 until ch) {
-                    val idx = f * ch + c
-                    lp[c] += alpha * (pcm[idx].toFloat() - lp[c])
-                    filtered[idx] = lp[c].roundToInt().coerceIn(-32768, 32767).toShort()
-                }
-            }
-            filtered
-        } else pcm
+        if (ratio > 1.0) return downsampleFiltered(pcm, ch, srcFrames, dstFrames, ratio, checkCancelled)
         val shifted = ShortArray(dstFrames * ch)
 
         for (dstF in 0 until dstFrames) {
@@ -348,10 +381,10 @@ object AudioDecoder {
             val frac = (srcPos - f1).toFloat()
 
             for (c in 0 until ch) {
-                val y0 = sourcePcm[f0 * ch + c].toFloat()
-                val y1 = sourcePcm[f1 * ch + c].toFloat()
-                val y2 = sourcePcm[f2 * ch + c].toFloat()
-                val y3 = sourcePcm[f3 * ch + c].toFloat()
+                val y0 = pcm[f0 * ch + c].toFloat()
+                val y1 = pcm[f1 * ch + c].toFloat()
+                val y2 = pcm[f2 * ch + c].toFloat()
+                val y3 = pcm[f3 * ch + c].toFloat()
 
                 // 4-point, 3rd-order Hermite spline
                 val c0 = y1
