@@ -251,7 +251,7 @@ object ModalDrumSynth {
         private val isModalShaker = patch.voice == DrumVoice.SHAKER
         private val isModalHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL
         private val isModalCowbell = patch.voice == DrumVoice.COWBELL
-        private val qScaleFactor = sqrt((baseQ / 32.0).coerceIn(0.6, 1.35))
+        private val qScaleFactor = sqrt((baseQ / 32.0).coerceIn(0.38, 1.35))
         private val effQScale = if (isModalShaker) minOf(qScaleFactor, 0.32) else qScaleFactor
         private val tailFactor = if (isModalShaker) 2.6 else 5.4
         private val modalTail = decaySec * effQScale
@@ -939,16 +939,16 @@ object ModalDrumSynth {
             else -> ModalDrumPatch(
                 voice = DrumVoice.SNARE,
                 fundamentalHz = random.nextDouble(160.0, 240.0).toFloat(),
-                decayMs = random.nextDouble(110.0, 215.0).toFloat(),
+                decayMs = random.nextDouble(95.0, 175.0).toFloat(),
                 geometry = if (snareArche == 2) ModalGeometry.TUBE_HOLLOW else ModalGeometry.MEMBRANE_CIRCULAR,
                 exciter = ModalExciter.MALLET_IMPULSE,
-                resonanceQ = random.nextDouble(18.0, 38.0).toFloat(),
-                damping = random.nextDouble(0.34, 0.65).toFloat(),
-                malletHardness = random.nextDouble(0.48, 0.88).toFloat(),
+                resonanceQ = random.nextDouble(12.0, 24.0).toFloat(),
+                damping = random.nextDouble(0.48, 0.72).toFloat(),
+                malletHardness = random.nextDouble(0.55, 0.90).toFloat(),
                 pitchBendSemi = random.nextDouble(4.0, 10.0).toFloat(),
                 pitchBendMs = random.nextDouble(12.0, 24.0).toFloat(),
-                wireMix = random.nextDouble(0.38, 0.72).toFloat(),
-                wireDecayMs = random.nextDouble(90.0, 180.0).toFloat(),
+                wireMix = random.nextDouble(0.48, 0.78).toFloat(),
+                wireDecayMs = random.nextDouble(85.0, 165.0).toFloat(),
                 wireHpHz = random.nextDouble(1900.0, 3500.0).toFloat(),
                 strikePosition = random.nextDouble(0.14, 0.34).toFloat(),
                 shellRoomMix = random.nextDouble(0.12, 0.30).toFloat(),
@@ -1080,14 +1080,14 @@ object ModalDrumSynth {
         val conga = ModalDrumPatch(
             voice = DrumVoice.PERC,
             fundamentalHz = Sub808Synth.noteToHz(bayanMidi).toFloat(),
-            decayMs = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) random.nextDouble(280.0, 520.0).toFloat() else random.nextDouble(185.0, 370.0).toFloat(),
+            decayMs = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) random.nextDouble(280.0, 520.0).toFloat() else random.nextDouble(135.0, 240.0).toFloat(),
             geometry = when (targetGenre) {
                 ModalDrumGenre.CRYSTAL_GLASS_BOW -> ModalGeometry.BAR_MARIMBA
                 ModalDrumGenre.MINIMAL_GLITCH_PHYS -> pick(ModalGeometry.TUBE_HOLLOW, ModalGeometry.BELL_BRONZE)
                 else -> ModalGeometry.MEMBRANE_CIRCULAR
             },
             exciter = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
-            resonanceQ = random.nextDouble(20.0, 44.0).toFloat(),
+            resonanceQ = random.nextDouble(16.0, 32.0).toFloat(),
             damping = random.nextDouble(0.32, 0.60).toFloat(),
             malletHardness = random.nextDouble(0.38, 0.68).toFloat(),
             pitchBendSemi = random.nextDouble(2.5, 9.0).toFloat(),
@@ -1118,10 +1118,10 @@ object ModalDrumSynth {
         val talkingDrum = ModalDrumPatch(
             voice = DrumVoice.PERC,
             fundamentalHz = Sub808Synth.noteToHz(dayanMidi).toFloat(),
-            decayMs = random.nextDouble(210.0, 410.0).toFloat(),
+            decayMs = random.nextDouble(150.0, 260.0).toFloat(),
             geometry = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) ModalGeometry.BELL_BRONZE else ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = if (targetGenre in setOf(ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.CRYSTAL_GLASS_BOW)) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
-            resonanceQ = random.nextDouble(24.0, 52.0).toFloat(),
+            resonanceQ = random.nextDouble(18.0, 36.0).toFloat(),
             damping = random.nextDouble(0.26, 0.48).toFloat(),
             malletHardness = random.nextDouble(0.45, 0.78).toFloat(),
             pitchBendSemi = random.nextDouble(6.0, 15.0).toFloat(),

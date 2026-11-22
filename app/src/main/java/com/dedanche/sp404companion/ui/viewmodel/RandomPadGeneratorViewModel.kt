@@ -503,7 +503,7 @@ enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
     TRAP_DRILL("TRAP / DRILL (VA+808+FM+SFX)", 140),
     BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+MDL+SFX)", 92),
     AFRO_AMAPIANO("AFRO / AMAPIANO (AFR+808+MDL+LAT)", 114),
-    CLUB_RAVE("CLUB / RAVE (VA+FM+ADD+CHP)", 128),
+    CLUB_RAVE("CLUB / RAVE (VA+FM+ADD+SFX)", 128),
     DUB_SOUNDSYSTEM("DUB SOUND SYSTEM (VA+808+LAT+SFX)", 136),
     CINEMA_WORLD("WORLD / CINEMA (ASI+PRC+LAT+AFR)", 118)
 }
@@ -1098,7 +1098,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
                 7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
                 9 -> "SFX: ${current.resolvedSfxGenre.shortLabel.uppercase()} #${current.sfxSeedHex}"
-                21 -> "SFX: ${current.resolvedSfx2Genre.shortLabel.uppercase()} #${current.sfx2SeedHex}"
+                21 -> if (current.sfx2Pads.size != 16) "ROLLING SFX..." else "SFX: ${current.resolvedSfx2Genre.shortLabel.uppercase()} #${current.sfx2SeedHex}"
                 12 -> "PRC: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
                 17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
                 18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
@@ -1710,7 +1710,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { current ->
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
         }
-        if (_state.value.autoRollOnGenreChange) rollActiveKit() else persistAsync()
+        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        if (_state.value.autoRollOnGenreChange && effectiveTab != 21) rollActiveKit() else persistAsync()
     }
 
     fun cycleRootNote() {
@@ -1721,7 +1722,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = "KEY: ${Sub808Synth.noteName(nextNote)} (${current.selectedScale.shortAsciiLabel()})"
             )
         }
-        if (_state.value.autoRollOnGenreChange) rollActiveKit() else persistAsync()
+        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        if (_state.value.autoRollOnGenreChange && effectiveTab != 21) rollActiveKit() else persistAsync()
     }
 
     fun toggleActivePadLock(padIndex: Int) {
@@ -2479,7 +2481,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rollSfxKit(initial: Boolean = false) {
         sfxRollJob?.cancel()
-        sfx2RollJob?.cancel()
         sfxRollJob = viewModelScope.launch(Dispatchers.Default) {
             val current = _state.value
             val seedInt = Random.nextInt(0x1000, 0x10000)
@@ -2529,7 +2530,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 current.sfx2Pads.filter { !it.isLocked }.map { it.index }.toSet()
             }
-            val (resolvedGenre, rawGenerated) = Sfx2Synth.generateRandomSfx2Kit(current.selectedSfx2Genre, seededRandom) { ensureActive() }
+            val resolvedGenre = Sfx2Synth.resolveGenre(current.selectedSfx2Genre, Random(seedInt xor 0x404B00))
+            val (_, rawGenerated) = Sfx2Synth.generateRandomSfx2Kit(resolvedGenre, seededRandom, emptySet()) { ensureActive() }
             val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
             ensureActive()
             withContext(Dispatchers.Main.immediate) {
@@ -3458,7 +3460,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 9 -> DubSirenSynth.generateRandomSfxKit(snap.resolvedSfxGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                21 -> Sfx2Synth.generateRandomSfx2Kit(snap.resolvedSfx2Genre, rng, checkCancel).second
+                21 -> Sfx2Synth.generateRandomSfx2Kit(snap.resolvedSfx2Genre, rng, activeSet, checkCancel).second
                 12 -> MembraneDrumSynth.generateRandomMembraneKit(snap.resolvedMembraneGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 17 -> AfricanPercSynth.generateRandomAfricanPercKit(snap.resolvedAfricanPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 18 -> AsianPercSynth.generateRandomAsianPercKit(snap.resolvedAsianPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
@@ -4311,7 +4313,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     9 -> {
                         sfxRollJob?.cancel()
-        sfx2RollJob?.cancel()
                         val g = runCatching { DubSirenGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfxGenre }
                         val (canPrev, canNext) = sfxHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                         _state.update { it.copy(activeTab = 9, selectedSfxGenre = g, resolvedSfxGenre = g, sfxSeedHex = kit.seedHex, sfxPads = loadedPads, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX: ${kit.name.uppercase()}") }
@@ -4320,7 +4321,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         sfx2RollJob?.cancel()
                         val g = runCatching { Sfx2Genre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfx2Genre }
                         val (canPrev, canNext) = sfx2History.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
-                        _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = g, sfx2SeedHex = kit.seedHex, sfx2Pads = loadedPads, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX2: ${kit.name.uppercase()}") }
+                        _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = g, sfx2SeedHex = kit.seedHex, sfx2Pads = loadedPads, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX: ${kit.name.uppercase()}") }
                     }
                     12 -> {
                         membraneRollJob?.cancel()
@@ -4443,9 +4444,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                     val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                     withContext(Dispatchers.Main.immediate) {
-                        cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
-                        val (canPrev, canNext) = chipHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
-                        _state.update { it.copy(activeTab = 4, selectedChipGenre = g, resolvedChipGenre = resG, chipSeedHex = decoded.seedHex, chipPads = slots, canPrevChipKit = canPrev, canNextChipKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED CHP: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                        tweakJob?.cancel()
+                        placeSlotsIntoCollectorBank(slots, "IMPORTED CHP: ${resG.shortLabel.uppercase()} #${decoded.seedHex} -> [PADS]")
                     }
                 }
                 5 -> {
@@ -4479,20 +4479,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                     val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                     withContext(Dispatchers.Main.immediate) {
-                        cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
-                        val (canPrev, canNext) = sfxHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
-                        _state.update { it.copy(activeTab = 9, selectedSfxGenre = g, resolvedSfxGenre = resG, sfxSeedHex = decoded.seedHex, sfxPads = slots, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                        tweakJob?.cancel()
+                        placeSlotsIntoCollectorBank(slots, "IMPORTED LEGACY SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex} -> [PADS]")
                     }
                 }
                 21 -> {
                     val g = runCatching { Sfx2Genre.valueOf(decoded.genreName) }.getOrElse { Sfx2Genre.ANY }
-                    val (resG, rawPads) = Sfx2Synth.generateRandomSfx2Kit(g, seededRandom, checkCancelled = checkCancelled)
+                    val resG = Sfx2Synth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                    val (_, rawPads) = Sfx2Synth.generateRandomSfx2Kit(resG, seededRandom, emptySet(), checkCancelled)
                     val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                     val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                     withContext(Dispatchers.Main.immediate) {
                         cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
                         val (canPrev, canNext) = sfx2History.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
-                        _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = resG, sfx2SeedHex = decoded.seedHex, sfx2Pads = slots, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX2: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                        _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = resG, sfx2SeedHex = decoded.seedHex, sfx2Pads = slots, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                     }
                 }
                 12 -> {
@@ -4594,7 +4594,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
             7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
             9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
-            21 -> Triple("SFX2", current.resolvedSfx2Genre.shortLabel, current.sfx2SeedHex)
+            21 -> Triple("SFX", current.resolvedSfx2Genre.shortLabel, current.sfx2SeedHex)
             12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
             17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
             18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
@@ -4651,13 +4651,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, checkCancelled = cc) },
                 MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, checkCancelled = cc) },
                 MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, checkCancelled = cc) },
-                MixSlot('D', "SFX", "Laser FX", false) { r, rn, sc, cc -> DubSirenSynth.generateRandomSfxKit(DubSirenGenre.DANCEHALL_LASER, rn, sc, r, checkCancelled = cc) }
+                MixSlot('D', "SFX", "Street FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.DUB_STREET, r, emptySet(), cc).second }
             )
             MixtapeTemplate.BOOMBAP_LOFI -> listOf(
                 MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
                 MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
                 MixSlot('C', "MDL", "Afro Modal", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AFRO_TALKING, rn, sc, r, checkCancelled = cc) },
-                MixSlot('D', "SFX", "Space Echo", false) { r, rn, sc, cc -> DubSirenSynth.generateRandomSfxKit(DubSirenGenre.SPACE_ECHO_SFX, rn, sc, r, checkCancelled = cc) }
+                MixSlot('D', "SFX", "Warm FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.LOFI_VINYL, r, emptySet(), cc).second }
             )
             MixtapeTemplate.AFRO_AMAPIANO -> listOf(
                 MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, checkCancelled = cc) },
@@ -4669,13 +4669,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, checkCancelled = cc) },
                 MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, checkCancelled = cc) },
                 MixSlot('C', "ADD", "Warehouse ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.WAREHOUSE_CLANK, rn, sc, r, checkCancelled = cc) },
-                MixSlot('D', "CHP", "Arcade CHP", false) { r, rn, sc, cc -> ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.ARCADE_ZAP, rn, sc, r, checkCancelled = cc) }
+                MixSlot('D', "SFX", "Arcade FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.ARCADE_RETRO, r, emptySet(), cc).second }
             )
             MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
                 MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, checkCancelled = cc) },
                 MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, checkCancelled = cc) },
                 MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, checkCancelled = cc) },
-                MixSlot('D', "SFX", "Dub Siren", false) { r, rn, sc, cc -> DubSirenSynth.generateRandomSfxKit(DubSirenGenre.ROOTS_DUB_SIREN, rn, sc, r, checkCancelled = cc) }
+                MixSlot('D', "SFX", "Heavy FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.SOUND_SYSTEM, r, emptySet(), cc).second }
             )
             MixtapeTemplate.CINEMA_WORLD -> listOf(
                 MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, checkCancelled = cc) },
@@ -5529,13 +5529,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 midiTrigger.ensureConnected()
             }
         }
-        if ((masterColorMode != prevColor ||
-            tailLimitMode != prevTail ||
-            dynamicsMode != prevDynamics ||
-            clampedRoot != prevRoot ||
-            selectedScale != prevScale) &&
-            _state.value.activeTab != 20
-        ) {
+        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        val needsReroll = if (effectiveTab == 21) {
+            tailLimitMode != prevTail || dynamicsMode != prevDynamics
+        } else {
+            masterColorMode != prevColor ||
+                tailLimitMode != prevTail ||
+                dynamicsMode != prevDynamics ||
+                clampedRoot != prevRoot ||
+                selectedScale != prevScale
+        }
+        if (needsReroll && _state.value.activeTab != 20) {
             rollActiveKit()
         } else {
             persistAsync()

@@ -14,17 +14,16 @@ import kotlin.random.Random
 private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
     (if (isFinite()) this else fallback).coerceIn(min, max)
 
-enum class Sfx2Genre(val shortLabel: String) {
-    ANY("ANY"),
-    CLASSIC_FX("CLASSIC"),
-    ARCADE_RETRO("ARCADE"),
-    DUB_STREET("STREET"),
-    SOUND_SYSTEM("HEAVY"),
-    LOFI_VINYL("WARM"),
-    CINEMATIC_FX("WIDE"),
-    HORROR_DARK("DEEP"),
-    CARTOON_ARCADE("HIGH");
-    val label: String get() = shortLabel
+enum class Sfx2Genre(val shortLabel: String, val label: String) {
+    ANY("ANY", "Any Dry SFX"),
+    CLASSIC_FX("CLASSIC", "Classic Dry FX"),
+    ARCADE_RETRO("ARCADE", "Arcade / Retro"),
+    DUB_STREET("STREET", "Street Sirens"),
+    SOUND_SYSTEM("HEAVY", "Heavy Sound System"),
+    LOFI_VINYL("WARM", "Warm Dry Tone"),
+    CINEMATIC_FX("WIDE", "Wide / Long Tails"),
+    HORROR_DARK("DEEP", "Deep / Dark Pitch"),
+    CARTOON_ARCADE("HIGH", "High / Cartoon")
 }
 
 enum class Sfx2Voice(val defaultLabel: String) {
@@ -340,6 +339,7 @@ object Sfx2Synth {
     fun generateRandomSfx2Kit(
         genre: Sfx2Genre = Sfx2Genre.ANY,
         random: Random = Random.Default,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): Pair<Sfx2Genre, List<KitPad>> {
         val resolved = resolveGenre(genre, random)
@@ -348,7 +348,7 @@ object Sfx2Synth {
             checkCancelled()
             val voice = voices[idx]
             val patch = randomPatch(voice, resolved, random)
-            val pcm = render(patch, velocity = 116, checkCancelled = checkCancelled)
+            val pcm = if (idx in activePadIndices) render(patch, velocity = 127, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(idx, voice.defaultLabel, pcm, sfx2Patch = patch)
         }
         return resolved to pads
@@ -487,8 +487,8 @@ object Sfx2Synth {
             return raw + polyBlep(p, dtNorm) - polyBlep(p2, dtNorm)
         }
 
-        private fun glottalWave(phase: Double, warmth: Double): Double {
-            // LF-inspired glottal pulse derivative: smooth opening, crisp closure impulse, soft return
+        private fun glottalWave(phase: Double, hz: Double, warmth: Double): Double {
+            // LF-inspired glottal pulse derivative: smooth opening, crisp closure impulse, PolyBLEP anti-aliased component
             val p = phase / TWO_PI
             val openQuotient = 0.44 + 0.14 * warmth
             val pulse = if (p < openQuotient) {
@@ -498,7 +498,7 @@ object Sfx2Synth {
                 val r = (p - openQuotient) / (1.0 - openQuotient)
                 -0.38 * exp(-r * (4.5 - 1.5 * warmth))
             }
-            val saw = 1.0 - 2.0 * p
+            val saw = -polyBlepSaw(phase, hz)
             return pulse * (0.76 + 0.16 * warmth) + saw * (0.24 - 0.12 * warmth)
         }
 
@@ -509,12 +509,13 @@ object Sfx2Synth {
         }
 
         private fun stepLazerPew(tick: Int, t: Double, u: Double, white: Double): Double {
-            // Crisp dry Sci-Fi blaster pew: exponential pitch dive + FM metallic chirp + proper integrated sub punch
+            // Crisp dry Sci-Fi blaster pew: exponential pitch dive + FM metallic chirp + smooth sub punch
             val startHz = (baseHz * (12.5 + 4.5 * modDepth)).coerceIn(2200.0, 7600.0)
             val endHz = (baseHz * 0.34).coerceIn(60.0, 240.0)
             val instHz = endHz + (startHz - endHz) * exp(-u * (5.6 + 2.6 * modDepth))
             oscPhase = advancePhase(oscPhase, instHz)
-            modPhase = advancePhase(modPhase, instHz * (if (variantBits == 0) 2.71 else 3.14))
+            val chirpRatio = (if (variantBits == 0) 2.71 else 3.14) * (0.75 + 0.025 * modRate).coerceIn(0.75, 1.85)
+            modPhase = advancePhase(modPhase, instHz * chirpRatio)
             val subHz = 55.0 + 135.0 * exp(-t / 0.011)
             subPhase = advancePhase(subPhase, subHz)
             val fm = sin(modPhase) * (0.58 + 0.28 * bright) * exp(-u * 4.8)
@@ -523,8 +524,8 @@ object Sfx2Synth {
                 f2.setCutoff((instHz * 1.45 * fShift).coerceIn(320.0, 9500.0))
             }
             val resSweep = f2.processBandPass(core)
-            val subPunch = if (t < 0.030) sin(subPhase) * exp(-t / 0.0085) * 0.42 else 0.0
-            val zapSnap = if (t < 0.012) white * exp(-t / 0.0024) * 0.50 else 0.0
+            val subPunch = if (t < 0.080) sin(subPhase) * exp(-t / 0.0085) * 0.42 else 0.0
+            val zapSnap = if (t < 0.024) white * exp(-t / 0.0024) * 0.50 else 0.0
             val env = exp(-u * 3.1) * smoothGate(u, 0.003, 0.07)
             return (resSweep * 0.58 + core * 0.62 + subPunch + zapSnap) * env * 0.88
         }
@@ -574,7 +575,8 @@ object Sfx2Synth {
                 valveClickEnv = 1.0
             }
             valveClickEnv *= exp(-dt / 0.0045)
-            val ratio = if ((variantBits and 1) == 0) 1.335 else 1.260
+            val baseRatio = if ((variantBits and 1) == 0) 1.335 else 1.260
+            val ratio = 1.0 + (baseRatio - 1.0) * (0.65 + 0.42 * modDepth)
             val targetHz = if (stepIdx == 0) baseHz else baseHz * ratio
             slewHz += (targetHz - slewHz) * (1.0 - exp(-dt / 0.006))
             oscPhase = advancePhase(oscPhase, slewHz)
@@ -594,7 +596,7 @@ object Sfx2Synth {
                 valveClickEnv = 1.0
             }
             valveClickEnv *= exp(-dt / 0.008)
-            val targetHz = if (stepIdx == 1) baseHz * 1.498 else baseHz
+            val targetHz = if (stepIdx == 1) baseHz * (1.0 + 0.498 * (0.65 + 0.38 * modDepth)) else baseHz
             slewHz += (targetHz - slewHz) * (1.0 - exp(-dt / 0.008))
             oscPhase = advancePhase(oscPhase, slewHz)
             oscPhase2 = advancePhase(oscPhase2, slewHz * 2.005)
@@ -619,10 +621,11 @@ object Sfx2Synth {
 
         private fun stepFiretruckQ2B(t: Double, u: Double, white: Double): Double {
             // Dry Federal Q2B mechanical rotor siren: 4-harmonic rotor series + turbine air intake roar
-            val spinCurve = if (u < 0.54) {
-                (u / 0.54).pow(1.40)
+            val spinPeak = (0.54 / (modRate / 0.95).coerceIn(0.65, 1.65)).coerceIn(0.28, 0.72)
+            val spinCurve = if (u < spinPeak) {
+                (u / spinPeak).pow(1.40)
             } else {
-                val d = (u - 0.54) / 0.46
+                val d = (u - spinPeak) / (1.0 - spinPeak)
                 (1.0 - 0.54 * d * d).coerceAtLeast(0.32)
             }
             val instHz = (baseHz * (0.82 + (2.75 + 0.95 * modDepth) * spinCurve)).coerceIn(135.0, 1850.0)
@@ -630,16 +633,19 @@ object Sfx2Synth {
             oscPhase2 = advancePhase(oscPhase2, instHz * 2.0)
             oscPhase3 = advancePhase(oscPhase3, instHz * 3.008)
             modPhase = advancePhase(modPhase, instHz * 4.015)
+            subPhase = advancePhase(subPhase, instHz * 0.5)
             val vane = sin(oscPhase) * 0.52 + sin(oscPhase2) * 0.36 + sin(oscPhase3) * 0.24 + sin(modPhase) * 0.14
             noiseLp += 0.07 * (white - noiseLp)
-            val airWhoosh = noiseLp * (0.16 + 0.24 * spinCurve) * (0.65 + 0.35 * sin(oscPhase * 0.5))
+            val airWhoosh = noiseLp * (0.16 + 0.24 * spinCurve) * (0.65 + 0.35 * sin(subPhase))
             val driven = tanh((vane + airWhoosh) * (1.55 + 0.70 * spinCurve))
             return (hornBpf.processBandPass(driven) * 0.66 + hornPresenceBpf.processBandPass(driven) * 0.32 + driven * 0.42) * smoothGate(u, 0.045, 0.14) * 0.78
         }
 
         private fun stepFiretruckHorn(t: Double, u: Double, white: Double): Double {
             // Dry Grover 3-Chime Firetruck Air Horn: staggered PolyBLEP brass reeds + air hiss
-            val pitchSag = 1.0 - 0.032 * u + 0.018 * exp(-t / 0.038)
+            lfoPhase = advancePhase(lfoPhase, modRate)
+            val reedVib = 1.0 + 0.008 * modDepth * sin(lfoPhase)
+            val pitchSag = (1.0 - 0.032 * u + 0.018 * exp(-t / 0.038)) * reedVib
             val hz1 = baseHz * pitchSag
             val hz2 = baseHz * 1.255 * pitchSag
             val hz3 = baseHz * 1.498 * pitchSag
@@ -663,7 +669,7 @@ object Sfx2Synth {
             val active = cycle < 0.74
             val localU = (cycle / 0.74).coerceIn(0.0, 1.0)
             val gate = if (active) smoothGate(localU, 0.05, 0.14) else 0.0
-            val klaxonArc = 0.84 + 0.34 * sin(PI * localU.pow(0.75))
+            val klaxonArc = 0.84 + (0.20 + 0.18 * modDepth) * sin(PI * localU.pow(0.75))
             val instHz = baseHz * klaxonArc
             oscPhase = advancePhase(oscPhase, instHz)
             oscPhase2 = advancePhase(oscPhase2, instHz * 0.5)
@@ -680,7 +686,7 @@ object Sfx2Synth {
             val duty = if ((variantBits and 2) == 0) 0.44 else 0.34
             val gate = if (cycle < duty) smoothGate(cycle / duty, 0.04, 0.08) else 0.0
             oscPhase = advancePhase(oscPhase, baseHz)
-            oscPhase2 = advancePhase(oscPhase2, baseHz * 1.135)
+            oscPhase2 = advancePhase(oscPhase2, baseHz * (1.0 + 0.135 * (0.55 + 0.65 * modDepth)))
             oscPhase3 = advancePhase(oscPhase3, baseHz * 2.0)
             val sq = polyBlepPulse(oscPhase, baseHz, 0.5)
             val piezo = sin(oscPhase) * 0.62 + sin(oscPhase2) * 0.44 + sin(oscPhase3) * 0.14 + sq * 0.18
@@ -705,18 +711,18 @@ object Sfx2Synth {
             jitterState += 0.006 * (white - jitterState)
             val pitchContour = 0.88 + 0.30 * sin(PI * u.pow(0.75)) - 0.14 * u
             lfoPhase = advancePhase(lfoPhase, modRate * (0.92 + 0.16 * jitterState))
-            val vib = 1.0 + 0.022 * sin(lfoPhase) + 0.016 * jitterState
+            val vib = 1.0 + 0.022 * (0.45 + 0.75 * modDepth) * sin(lfoPhase) + 0.016 * jitterState
             val instHz = (baseHz * pitchContour * vib).coerceIn(72.0, 260.0)
             oscPhase = advancePhase(oscPhase, instHz)
             breathLp += 0.035 * (white - breathLp)
             val mouthOpen = ((u - 0.10) / 0.16).coerceIn(0.0, 1.0)
-            val src = (glottalWave(oscPhase, 0.82) * (1.0 + 0.08 * jitterState) + breathLp * (0.16 + 0.08 * mouthOpen)) *
+            val src = (glottalWave(oscPhase, instHz, 0.82) * (1.0 + 0.08 * jitterState) + breathLp * (0.16 + 0.08 * mouthOpen)) *
                 smoothGate(u, 0.09, 0.18)
             val f1Hz = 240.0 + (290.0 * sin(PI * u.pow(0.8))) * mouthOpen
             val f2Hz = 650.0 + (410.0 * sin(PI * u.pow(0.85))) * mouthOpen
             updateAnimalFormants(tick, f1Hz, f2Hz, 2100.0)
-            val vocal = runFormantBank(src, 1.48, 0.78 + 0.16 * mouthOpen, 0.28)
-            return vocal * (0.88 + 0.24 * mouthOpen)
+            val vocal = runFormantBank(src, 1.15, 0.62 + 0.14 * mouthOpen, 0.22)
+            return vocal * (0.86 + 0.22 * mouthOpen)
         }
 
         private fun stepAnimalGoat(tick: Int, t: Double, u: Double, white: Double): Double {
@@ -729,11 +735,11 @@ object Sfx2Synth {
             oscPhase = advancePhase(oscPhase, instHz)
             val bleatAmp = (0.60 + 0.40 * (0.5 + 0.5 * bleatSin)) * (1.0 + 0.10 * jitterState)
             breathLp += 0.09 * (white - breathLp)
-            val src = (glottalWave(oscPhase, 0.34) + breathLp * 0.16) * bleatAmp * smoothGate(u, 0.035, 0.14)
+            val src = (glottalWave(oscPhase, instHz, 0.34) + breathLp * 0.16) * bleatAmp * smoothGate(u, 0.035, 0.14)
             val f1Hz = 620.0 + 150.0 * sin(PI * u)
             val f2Hz = 1480.0 + 240.0 * (1.0 - u)
             updateAnimalFormants(tick, f1Hz, f2Hz, 2680.0)
-            return runFormantBank(src, 1.15, 1.10, 0.56)
+            return runFormantBank(src, 1.04, 0.98, 0.50)
         }
 
         private fun stepAnimalWolf(tick: Int, t: Double, u: Double, white: Double): Double {
@@ -745,17 +751,17 @@ object Sfx2Synth {
                 else -> 1.44 - 0.44 * ((u - 0.72) / 0.28).pow(1.2)
             }
             lfoPhase = advancePhase(lfoPhase, modRate * (0.94 + 0.12 * jitterState))
-            val vib = 1.0 + 0.028 * sin(lfoPhase) * u.coerceIn(0.0, 1.0) + 0.012 * jitterState
+            val vib = 1.0 + 0.028 * (0.45 + 0.65 * modDepth) * sin(lfoPhase) * u.coerceIn(0.0, 1.0) + 0.012 * jitterState
             val instHz = (baseHz * contour * vib).coerceIn(160.0, 920.0)
             oscPhase = advancePhase(oscPhase, instHz)
             breathLp += 0.055 * (white - breathLp)
             val breathAmt = 0.22 + 0.14 * exp(-u * 5.0)
-            val src = (sin(oscPhase) * 0.52 + glottalWave(oscPhase, 0.68) * 0.52 + breathLp * breathAmt) *
+            val src = (sin(oscPhase) * 0.52 + glottalWave(oscPhase, instHz, 0.68) * 0.52 + breathLp * breathAmt) *
                 smoothGate(u, 0.11, 0.22) * (1.0 + 0.06 * jitterState)
             val f1Hz = 350.0 + 350.0 * (contour - 0.72).coerceIn(0.0, 0.9)
             val f2Hz = 800.0 + 440.0 * (contour - 0.72).coerceIn(0.0, 0.9)
             updateAnimalFormants(tick, f1Hz, f2Hz, 2350.0)
-            return runFormantBank(src, 1.32, 0.90, 0.34)
+            return runFormantBank(src, 1.18, 0.80, 0.30)
         }
 
         private fun stepAnimalDog(tick: Int, t: Double, u: Double, white: Double): Double {
@@ -775,15 +781,15 @@ object Sfx2Synth {
                     (0.5 * (1.0 + cos(PI * ((barkWindow - 0.78) / 0.22).coerceIn(0.0, 1.0))))
                 val bEnv = atkEnv * decEnv
                 val pitchBoost = if (isSecond) 1.09 else 1.0
-                val pitchArc = (0.76 + 0.85 * exp(-barkWindow * 3.8) - 0.26 * barkWindow) * (1.0 + 0.045 * jitterState)
+                val pitchArc = (0.76 + (0.60 + 0.30 * modDepth) * exp(-barkWindow * 3.8) - 0.26 * barkWindow) * (1.0 + 0.045 * jitterState)
                 val instHz = (baseHz * pitchBoost * pitchArc).coerceIn(85.0, 440.0)
                 oscPhase = advancePhase(oscPhase, instHz)
                 oscPhase2 = advancePhase(oscPhase2, instHz * 0.5)
                 breathLp += 0.18 * (white - breathLp)
                 val plosiveHuff = white * exp(-barkWindow * 14.0) * 0.65
                 val tailBreath = breathLp * (0.48 + 0.38 * barkWindow)
-                chest = sin(oscPhase2) * exp(-barkWindow * 7.5) * 0.38 * bEnv
-                src = tanh((glottalWave(oscPhase, 0.35) * 1.12 + tailBreath + plosiveHuff) * 1.95) * bEnv
+                chest = sin(oscPhase2) * exp(-barkWindow * 7.5) * 0.32 * bEnv
+                src = tanh((glottalWave(oscPhase, instHz, 0.35) * 1.12 + tailBreath + plosiveHuff) * 1.95) * bEnv
                 val f1Hz = 500.0 + 260.0 * exp(-barkWindow * 4.0) - 140.0 * barkWindow
                 val f2Hz = 1280.0 - 440.0 * barkWindow
                 updateAnimalFormants(tick, f1Hz, f2Hz, 2350.0)
@@ -791,7 +797,7 @@ object Sfx2Synth {
                 src = 0.0
                 chest = 0.0
             }
-            return runFormantBank(src, 1.48, 1.02, 0.48) + chest
+            return runFormantBank(src, 1.16, 0.80, 0.38) + chest
         }
 
         private fun stepAnimalCat(tick: Int, t: Double, u: Double, white: Double): Double {
@@ -799,12 +805,12 @@ object Sfx2Synth {
             jitterState += 0.008 * (white - jitterState)
             val pitchArc = 0.84 + 0.60 * sin(PI * u.pow(0.76)) - 0.20 * u
             lfoPhase = advancePhase(lfoPhase, modRate * (0.94 + 0.14 * jitterState))
-            val vib = 1.0 + 0.020 * sin(lfoPhase) + 0.014 * jitterState
+            val vib = 1.0 + 0.020 * (0.45 + 0.70 * modDepth) * sin(lfoPhase) + 0.014 * jitterState
             val instHz = (baseHz * pitchArc * vib).coerceIn(250.0, 1250.0)
             oscPhase = advancePhase(oscPhase, instHz)
             breathLp += 0.09 * (white - breathLp)
             val openMouth = ((u - 0.10) / 0.12).coerceIn(0.0, 1.0)
-            val src = (glottalWave(oscPhase, 0.55) * 0.78 + sin(oscPhase) * 0.24 + breathLp * (0.12 + 0.08 * exp(-u * 6.0))) *
+            val src = (glottalWave(oscPhase, instHz, 0.55) * 0.78 + sin(oscPhase) * 0.24 + breathLp * (0.12 + 0.08 * exp(-u * 6.0))) *
                 smoothGate(u, 0.06, 0.16) * (0.76 + 0.24 * openMouth)
             val f1Hz = when {
                 u < 0.14 -> 260.0 + 80.0 * (u / 0.14)
@@ -816,7 +822,7 @@ object Sfx2Synth {
                 else -> 2300.0 - 1420.0 * ((u - 0.14) / 0.86).pow(0.85)
             }
             updateAnimalFormants(tick, f1Hz, f2Hz, 3050.0)
-            return runFormantBank(src, 1.12, 0.80 + 0.40 * openMouth, 0.44 * openMouth)
+            return runFormantBank(src, 1.04, 0.74 + 0.36 * openMouth, 0.40 * openMouth)
         }
 
         private fun stepAnimalElephant(tick: Int, t: Double, u: Double, white: Double): Double {
@@ -838,15 +844,15 @@ object Sfx2Synth {
             oscPhase3 = advancePhase(oscPhase3, instHz * 3.012)
             breathLp += 0.16 * (white - breathLp)
             val airRoar = (breathLp * 0.42 + white * 0.18 * exp(-t / 0.08)) * (0.65 + 0.45 * (1.0 - u))
-            val brassWave = glottalWave(oscPhase, 0.18) * 1.25 + sin(oscPhase2) * 0.60 + sin(oscPhase3) * 0.34
+            val brassWave = glottalWave(oscPhase, instHz, 0.18) * 1.25 + sin(oscPhase2) * 0.60 + sin(oscPhase3) * 0.34
             val flutterAmp = 0.82 + 0.18 * organicFlutter
             val reed = tanh((brassWave + airRoar) * (2.25 + 0.45 * flutterEnv)) * flutterAmp * smoothGate(u, 0.025, 0.16)
             val f1Hz = 620.0 + 260.0 * (contour - 0.72).coerceIn(0.0, 1.2)
             val f2Hz = 1320.0 + 480.0 * (contour - 0.72).coerceIn(0.0, 1.2)
             updateAnimalFormants(tick, f1Hz, f2Hz, 2600.0)
-            val horn = runFormantBank(reed, 1.26, 1.18, 0.70)
-            val directBrass = hornBpf.processBandPass(reed) * 0.38
-            return (horn + directBrass) * 0.94
+            val horn = runFormantBank(reed, 0.98, 0.92, 0.54)
+            val directBrass = hornBpf.processBandPass(reed) * 0.30
+            return (horn + directBrass) * 0.88
         }
     }
 }

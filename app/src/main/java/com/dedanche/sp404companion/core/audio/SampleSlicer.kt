@@ -277,7 +277,7 @@ object SampleSlicer {
         maxPads: Int = 16
     ): List<KitPad> {
         val ch = decoded.channels.coerceIn(1, 2)
-        val totalFrames = decoded.totalFrames.coerceAtLeast(0)
+        val totalFrames = minOf(decoded.totalFrames, decoded.pcmData.size / ch).coerceAtLeast(0)
         if (totalFrames <= 0 || decoded.pcmData.isEmpty()) return emptyList()
 
         val activity = FloatArray(totalFrames) { frame ->

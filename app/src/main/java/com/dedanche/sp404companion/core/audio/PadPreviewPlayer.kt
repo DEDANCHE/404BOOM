@@ -46,7 +46,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "404BOOM audio control").apply { isDaemon = true } }
     private val released = AtomicBoolean(false)
     private var handle = 0L
-    private var foreground = true
+    @Volatile private var foreground = true
     private var serviceRetry = 0
     private var poll = 0
     private val maxCacheBytes = 32L * 1024 * 1024

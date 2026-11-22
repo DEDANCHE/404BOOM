@@ -212,7 +212,17 @@ object HandPercSynth {
         val djembeShell = if (djembe != null) ResonantSvf((baseHz * 3.8).coerceIn(600.0, 5000.0), 2.8, renderRate) else null
         val toneSvf = ResonantSvf(p.toneHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
         val needShakerSvf = p.body == HandPercBody.SHAKER_GUIRO || p.articulation == HandPercArticulation.SCRAPE || p.articulation == HandPercArticulation.HEEL_TOE
-        val shakerBandSvf = if (needShakerSvf) ResonantSvf((baseHz * 2.2).coerceIn(1400.0, 11500.0), 1.85, renderRate) else null
+        val isAfricanShekere = config != null && p.body == HandPercBody.SHAKER_GUIRO
+        val shakerBandSvf = if (needShakerSvf) {
+            val shakerHz = if (isAfricanShekere) {
+                (4800.0 + baseHz * 2.2).coerceIn(5000.0, 9200.0)
+            } else {
+                (baseHz * 2.2).coerceIn(1400.0, 11500.0)
+            }
+            val shakerQ = if (isAfricanShekere) 1.35 else 1.85
+            ResonantSvf(shakerHz, shakerQ, renderRate)
+        } else null
+        val shekereBeadHpf = if (isAfricanShekere) ResonantSvf(5600.0, 0.82, renderRate) else null
         val cajonSnareHpf = if (p.body == HandPercBody.CAJON) ResonantSvf(2800.0, 1.3, renderRate) else null
         val frictionFormant = if (p.body == HandPercBody.CUICA) ResonantSvf((baseHz * 3.8).coerceIn(600.0, 2600.0), 2.2, renderRate) else null
         val jingleRatios = doubleArrayOf(1.0, 1.37, 1.83, 2.41)
@@ -257,12 +267,12 @@ object HandPercSynth {
         var roomLp = 0.0
         val roomLpAlpha = 1.0 - exp(-2.0 * PI * 4600.0 / renderRate)
 
-        val isAfricanShekere = config != null && p.body == HandPercBody.SHAKER_GUIRO
-        val shekereAttackStep = exp(-1.0 / (renderRate * 0.009))
+        val shekereAttackSec = (0.012 + 0.022 * p.beadDensity).coerceIn(0.012, 0.036)
+        val shekereAttackStep = exp(-1.0 / (renderRate * shekereAttackSec))
         var shekereAttackEnv = 1.0
-        val gourdThumpSamples = (0.0055 * renderRate).roundToInt().coerceAtLeast(16)
+        val gourdThumpSamples = (0.0085 * renderRate).roundToInt().coerceAtLeast(16)
 
-        val beadRate = (420.0 + p.beadDensity * 3800.0) / renderRate
+        val beadRate = (if (isAfricanShekere) (1600.0 + p.beadDensity * 6400.0) else (420.0 + p.beadDensity * 3800.0)) / renderRate
         var beadAccum = 0.0
         var beadGrainEnv = 0.0
         var beadGrainSign = 1.0
@@ -358,7 +368,7 @@ object HandPercSynth {
                 val second = if (djembe == DjembeStroke.FLAM && s2Idx >= 0 && s2Idx < pressurePulse.size) pressurePulse[s2Idx] * .65 else 0.0
                 (first + second) * pressureStrength
             } else if (isAfricanShekere && sampleIdx < gourdThumpSamples) {
-                0.5 * (1.0 - cos(2.0 * PI * sampleIdx / gourdThumpSamples)) * p.cavityMix * 0.90
+                0.5 * (1.0 - cos(2.0 * PI * sampleIdx / gourdThumpSamples)) * p.cavityMix * 0.58
             } else 0.0
             val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum + pressure
             val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
@@ -390,7 +400,11 @@ object HandPercSynth {
                     slapTransient * (if (djembeSlap) .85 else .45) +
                     shellContact * (if (djembeSlap) .12 else .035)
             } else when (p.body) {
-                HandPercBody.SHAKER_GUIRO -> slapTransient * 1.25 + membraneSum * 0.12 + if (config != null) cavSig * 0.78 else 0.0
+                HandPercBody.SHAKER_GUIRO -> if (isAfricanShekere) {
+                    slapTransient * 1.45 + membraneSum * 0.07 + cavSig * 0.44
+                } else {
+                    slapTransient * 1.25 + membraneSum * 0.12
+                }
                 HandPercBody.CAMPANA_AGOGO -> membraneSum * 0.68 + fmBell + slapTransient * 0.42
                 HandPercBody.CUICA -> cuicaFormant * 0.7 + friction * 0.3 + cavSig * 0.55 + slapTransient * 0.25
                 HandPercBody.PANDEIRO_FRAME -> membraneSum * 0.68 + cavSig * 0.35 + jingles + slapTransient * 0.4
@@ -431,9 +445,16 @@ object HandPercSynth {
                 } else 1.0
                 scrapePhase += scrapeInc
                 if (scrapePhase >= 1.0) scrapePhase -= floor(scrapePhase)
-                val airWeight = if (isAfricanShekere) 0.28 + 0.16 * p.beadDensity else 0.32
-                val grainWeight = if (isAfricanShekere) 0.86 else 0.80
-                return shakerBandSvf!!.processBandPass((hpNoise * sweepEnv * airWeight + grainLp * grainWeight) * ratchet) * (0.85 + p.slapSnap * 0.70)
+                val airWeight = if (isAfricanShekere) 0.46 + 0.24 * p.beadDensity else 0.32
+                val grainWeight = if (isAfricanShekere) 1.05 else 0.80
+                val beadRaw = (hpNoise * sweepEnv * airWeight + grainLp * grainWeight) * ratchet
+                val beadBody = shakerBandSvf!!.processBandPass(beadRaw)
+                val beadAir = shekereBeadHpf?.processHighPass(beadRaw) ?: 0.0
+                return if (isAfricanShekere) {
+                    (beadBody * 0.78 + beadAir * 0.58) * (0.85 + p.slapSnap * 0.70)
+                } else {
+                    beadBody * (0.85 + p.slapSnap * 0.70)
+                }
             }
             val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.38 else 0.0
             val toeBurst = if (toeEnv > 1e-4) shakerBandSvf!!.processBandPass(hpNoise * toeEnv) * (0.60 + p.slapSnap * 0.45) else 0.0
@@ -639,14 +660,14 @@ object HandPercSynth {
         // Pad 0: Root-Locked Bass Drum (Surdo / Tambora / Cajon Bass / Alfaia / Barril / Tumba Sub)
         val p0 = when (targetGenre) {
             HandPercGenre.SAMBA_BATUCADA, HandPercGenre.BOSSA_NOVA, HandPercGenre.BAILE_FUNK_RIO ->
-                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 360f, rootBassHz, 0.64f, 3.2f, 0.28f, toneHz = 2800f)
+                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 235f, rootBassHz, 0.64f, 3.2f, 0.28f, toneHz = 2800f)
             HandPercGenre.CUMBIA_COLOMBIA, HandPercGenre.MERENGUE_BACHATA, HandPercGenre.BOMBA_PLENA_PR ->
-                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 330f, rootBassHz, 0.60f, 3.0f, 0.38f, toneHz = 3600f)
+                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 215f, rootBassHz, 0.60f, 3.0f, 0.38f, toneHz = 3600f)
             HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON, HandPercGenre.SON_JAROCHO_MEX ->
-                makePatch(HandPercBody.CAJON, HandPercArticulation.OPEN, rootBassHz, 235f, rootBassHz * 0.95f, 0.72f, 1.8f, 0.34f, toneHz = 3200f)
+                makePatch(HandPercBody.CAJON, HandPercArticulation.OPEN, rootBassHz, 190f, rootBassHz * 0.95f, 0.72f, 1.8f, 0.34f, toneHz = 3200f)
             HandPercGenre.MARACATU_NORDESTE ->
-                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 410f, rootBassHz, 0.68f, 3.8f, 0.30f, toneHz = 2400f)
-            else -> makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, rootBassHz, 300f, rootBassHz, 0.58f, 3.0f, 0.35f, toneHz = 3900f)
+                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 265f, rootBassHz, 0.68f, 3.8f, 0.30f, toneHz = 2400f)
+            else -> makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, rootBassHz, 185f, rootBassHz, 0.58f, 3.0f, 0.35f, toneHz = 3900f)
         }
         val p0Name = when (targetGenre) {
             HandPercGenre.SAMBA_BATUCADA, HandPercGenre.BOSSA_NOVA -> "Surdo Boom"
@@ -666,7 +687,7 @@ object HandPercSynth {
                 makePatch(HandPercBody.CAJON, HandPercArticulation.MUFFLED, lowCongaHz * 0.95f, 180f, 115f, 0.54f, 1.2f, 0.42f)
             HandPercGenre.SON_JAROCHO_MEX ->
                 makePatch(HandPercBody.PANDEIRO_FRAME, HandPercArticulation.OPEN, lowCongaHz * 1.04f, 185f, 118f, 0.44f, 2.0f, 0.48f)
-            else -> makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, lowCongaHz, 280f, 105f, 0.48f, 2.2f, 0.35f)
+            else -> makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, lowCongaHz, 175f, 105f, 0.48f, 2.2f, 0.35f)
         }
         val p1Name = when (targetGenre) {
             HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON -> "Cajon Mute"
@@ -719,13 +740,13 @@ object HandPercSynth {
         val extras = when (targetGenre) {
             HandPercGenre.SALSA_CUBANA -> listOf(
                 "Clave Son" to makePatch(HandPercBody.CLAVE_WOOD, HandPercArticulation.OPEN, bellHiHz * 1.85f, 85f, 650f, 0.45f, 0f, 0.72f, toneHz = 11500f),
-                "Campana Mambo" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.OPEN, bellLoHz, 260f, 450f, 0.28f, 0.4f, 0.65f, toneHz = 10800f),
-                "Bongo Bell" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.SLAP, bellHiHz * 1.15f, 195f, 520f, 0.22f, 0.5f, 0.82f, toneHz = 12200f),
-                "Timbale Cascara" to makePatch(HandPercBody.TIMBALE, HandPercArticulation.MUFFLED, highCongaHz * 1.68f, 120f, 210f, 0.18f, 1.2f, 0.76f, toneHz = 10200f),
-                "Quinto Open" to makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, highCongaHz, 240f, 155f, 0.40f, 2.8f, 0.50f),
-                "Quinto Slap" to makePatch(HandPercBody.CONGA, HandPercArticulation.SLAP, highCongaHz * 1.12f, 165f, 152f, 0.34f, 3.4f, 0.90f, toneHz = 9200f),
-                "Bongo Martillo" to makePatch(HandPercBody.BONGO, HandPercArticulation.HEEL_TOE, midCongaHz * 1.18f, 155f, 150f, 0.32f, 2.0f, 0.56f),
-                "Timbale Abanico" to makePatch(HandPercBody.TIMBALE, HandPercArticulation.OPEN, highCongaHz * 1.48f, 265f, 195f, 0.25f, 2.2f, 0.68f, toneHz = 11200f)
+                "Campana Mambo" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.OPEN, bellLoHz, 185f, 450f, 0.28f, 0.4f, 0.65f, toneHz = 10800f),
+                "Bongo Bell" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.SLAP, bellHiHz * 1.15f, 165f, 520f, 0.22f, 0.5f, 0.82f, toneHz = 12200f),
+                "Timbale Cascara" to makePatch(HandPercBody.TIMBALE, HandPercArticulation.MUFFLED, highCongaHz * 1.68f, 115f, 210f, 0.18f, 1.2f, 0.76f, toneHz = 10200f),
+                "Quinto Open" to makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, highCongaHz, 155f, 155f, 0.40f, 2.8f, 0.50f),
+                "Quinto Slap" to makePatch(HandPercBody.CONGA, HandPercArticulation.SLAP, highCongaHz * 1.12f, 150f, 152f, 0.34f, 3.4f, 0.90f, toneHz = 9200f),
+                "Bongo Martillo" to makePatch(HandPercBody.BONGO, HandPercArticulation.HEEL_TOE, midCongaHz * 1.18f, 145f, 150f, 0.32f, 2.0f, 0.56f),
+                "Timbale Abanico" to makePatch(HandPercBody.TIMBALE, HandPercArticulation.HEEL_TOE, highCongaHz * 1.48f, 175f, 195f, 0.25f, 2.2f, 0.82f, toneHz = 11600f)
             )
             HandPercGenre.TIMBA_TIMBALES -> listOf(
                 "Clave Rumba" to makePatch(HandPercBody.CLAVE_WOOD, HandPercArticulation.SLAP, bellHiHz * 1.92f, 80f, 660f, 0.46f, 0f, 0.82f, toneHz = 12400f),
@@ -749,7 +770,7 @@ object HandPercSynth {
             )
             HandPercGenre.BAILE_FUNK_RIO -> listOf(
                 "Cuica Carioca" to makePatch(HandPercBody.CUICA, HandPercArticulation.SQUEEZE_BEND, midCongaHz * 1.32f, 240f, 230f, 0.48f, 12.0f, 0.54f, toneHz = 6200f),
-                "Atabaque Punch" to makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, lowCongaHz * 1.06f, 235f, 118f, 0.52f, 4.2f, 0.56f, toneHz = 5600f),
+                "Atabaque Punch" to makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, lowCongaHz * 1.06f, 155f, 118f, 0.52f, 4.2f, 0.56f, toneHz = 5600f),
                 "Atabaque Slap" to makePatch(HandPercBody.CONGA, HandPercArticulation.SLAP, highCongaHz * 1.12f, 140f, 152f, 0.32f, 4.5f, 0.95f, toneHz = 10400f),
                 "Agogo Baile Lo" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.SLAP, bellLoHz, 185f, 440f, 0.24f, 0.5f, 0.78f, toneHz = 11200f),
                 "Agogo Baile Hi" to makePatch(HandPercBody.CAMPANA_AGOGO, HandPercArticulation.SLAP, bellHiHz, 155f, 520f, 0.22f, 0.5f, 0.84f, toneHz = 12400f),

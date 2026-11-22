@@ -716,12 +716,23 @@ object AudioDecoder {
         val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
         if (safePostGain <= 0.0) return FloatArray(pcm.size)
         var peakAbs = 0.0
+        var hasNonFinite = false
         for (s in pcm) {
-            val a = if (s.isFinite()) kotlin.math.abs(s.toDouble()) else 0.0
+            if (!s.isFinite()) {
+                hasNonFinite = true
+                continue
+            }
+            val a = kotlin.math.abs(s.toDouble())
             if (a > peakAbs) peakAbs = a
         }
+        fun sanitized(): FloatArray =
+            if (!hasNonFinite) pcm else FloatArray(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
         if (peakAbs <= 1e-5) {
-            return if (safePostGain < 0.99999) FloatArray(pcm.size) { (pcm[it] * safePostGain).toFloat() } else pcm
+            return if (safePostGain < 0.99999) {
+                FloatArray(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
+            } else {
+                sanitized()
+            }
         }
 
         val activeThreshold = maxOf(peakAbs * 0.01, 2.0 / 32767.0)
@@ -735,9 +746,9 @@ object AudioDecoder {
                 activeCount++
             }
         }
-        if (activeCount == 0) return pcm
+        if (activeCount == 0) return sanitized()
         val currentRms = kotlin.math.sqrt(sumSq / activeCount)
-        if (currentRms <= 1e-5) return pcm
+        if (currentRms <= 1e-5) return sanitized()
 
         val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
         val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)

@@ -1,8 +1,10 @@
 package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.abs
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** Choose a musical note in the instrument's register, never clamp a note to arbitrary Hz. */
 internal fun percussionScaleHz(midi: Int, root: Int, scale: MusicalScale, minHz: Float, maxHz: Float): Float {
@@ -11,10 +13,23 @@ internal fun percussionScaleHz(midi: Int, root: Int, scale: MusicalScale, minHz:
         val hz = Sub808Synth.midiToHz(note).toFloat()
         hz in minHz..maxHz && Math.floorMod(note - root, 12) in scale.intervals
     }
-    require(candidates.isNotEmpty()) { "Instrument register contains no notes in selected scale" }
-    val note = candidates.minWith(compareBy<Int>(
-        { if (Math.floorMod(it - midi, 12) == 0) 0 else 1 },
-        { abs(it - midi) }, { it }
+    if (candidates.isNotEmpty()) {
+        val note = candidates.minWith(compareBy<Int>(
+            { if (Math.floorMod(it - midi, 12) == 0) 0 else 1 },
+            { abs(it - midi) }, { it }
+        ))
+        return Sub808Synth.midiToHz(note).toFloat()
+    }
+    // Sparse scales (e.g. Hirajoshi) can have a 4-semitone gap spanning a tight drum register;
+    // pick the nearest in-scale note to the register center instead of crashing.
+    val scaleNotes = (12..108).filter { note -> Math.floorMod(note - root, 12) in scale.intervals }
+    require(scaleNotes.isNotEmpty()) { "Selected scale contains no playable notes" }
+    val centerHz = sqrt(minHz.toDouble() * maxHz.toDouble())
+    val centerMidi = 69.0 + 12.0 * log2(centerHz / 440.0)
+    val note = scaleNotes.minWith(compareBy<Int>(
+        { abs(it - centerMidi) },
+        { abs(it - midi) },
+        { it }
     ))
     return Sub808Synth.midiToHz(note).toFloat()
 }
@@ -36,11 +51,21 @@ internal fun reservePercussionHeadroomFloat(pcm: FloatArray, ceilingDb: Double =
     require(ceilingDb.isFinite() && ceilingDb <= 0.0)
     val ceiling = 10.0.pow(ceilingDb / 20.0)
     var peak = 0.0
+    var hasNonFinite = false
     for (s in pcm) {
+        if (!s.isFinite()) {
+            hasNonFinite = true
+            continue
+        }
         val a = abs(s.toDouble())
         if (a > peak) peak = a
     }
-    if (peak <= ceiling) return pcm
+    if (peak <= ceiling) {
+        return if (!hasNonFinite) pcm else FloatArray(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+    }
     val gain = ceiling / peak
-    return FloatArray(pcm.size) { (pcm[it] * gain).toFloat() }
+    return FloatArray(pcm.size) {
+        val s = pcm[it]
+        if (s.isFinite()) (s * gain).toFloat() else 0f
+    }
 }

@@ -315,18 +315,37 @@ object MembraneDrumSynth {
             else -> VintageMode.CLEAN_16BIT
         }
 
+        val effectiveDecayMs = when (role) {
+            MembranePadRole.RIM_CLICK -> decayMs.coerceIn(70f, 130f)
+            MembranePadRole.SNARE_MEMBRANE -> decayMs.coerceIn(145f, 255f)
+            MembranePadRole.HIGH_TABLA -> if (genre == MembraneDrumGenre.AFRO_DJEMBE_MEM) {
+                decayMs.coerceIn(115f, 195f)
+            } else {
+                decayMs.coerceIn(170f, 295f)
+            }
+            else -> decayMs
+        }
+        val wireFreeGenre = genre in setOf(
+            MembraneDrumGenre.FRAME_BODHRAN,
+            MembraneDrumGenre.TABLA_DOHOL,
+            MembraneDrumGenre.TRIBAL_RITUAL
+        )
+        val effectiveWire = if (role == MembranePadRole.SNARE_MEMBRANE && !wireFreeGenre) maxOf(wire, 0.44f) else wire
+
         return MembraneDrumPatch(
             role = role,
             fundamentalHz = f0,
             strikeRadius = strikeRadius,
-            tensionBloom = bloom,
-            decayMs = decayMs,
-            shellResonance = 0.28f + rng.nextFloat() * 0.56f,
-            wireBuzz = wire,
+            tensionBloom = if (role == MembranePadRole.HIGH_TABLA) (bloom * 0.72f).coerceIn(0.15f, 0.55f) else bloom,
+            decayMs = effectiveDecayMs,
+            shellResonance = if (role == MembranePadRole.RIM_CLICK) 0.14f + rng.nextFloat() * 0.16f else 0.28f + rng.nextFloat() * 0.56f,
+            wireBuzz = effectiveWire,
             malletHardness = when {
-                role == MembranePadRole.RIM_CLICK -> 0.92f
-                genre in setOf(MembraneDrumGenre.MARCHING_CORPS, MembraneDrumGenre.MIDDLE_EAST_DARBUKA) -> 0.68f + rng.nextFloat() * 0.28f
+                role == MembranePadRole.RIM_CLICK -> 0.94f
                 genre == MembraneDrumGenre.JAZZ_BRUSH_MEM -> 0.22f + rng.nextFloat() * 0.38f
+                role == MembranePadRole.HIGH_TABLA -> 0.72f + rng.nextFloat() * 0.24f
+                role == MembranePadRole.SNARE_MEMBRANE -> 0.68f + rng.nextFloat() * 0.24f
+                genre in setOf(MembraneDrumGenre.MARCHING_CORPS, MembraneDrumGenre.MIDDLE_EAST_DARBUKA) -> 0.68f + rng.nextFloat() * 0.28f
                 else -> 0.28f + rng.nextFloat() * 0.64f
             },
             syahiHarmonic = when {
@@ -336,14 +355,14 @@ object MembraneDrumSynth {
                     0.32f + rng.nextFloat() * 0.28f
                 else -> 0f
             },
-            cutoffHz = if (role == MembranePadRole.RIM_CLICK) 9200f else if (genre == MembraneDrumGenre.DUB_NYABINGHI_MEM) 1800f + rng.nextFloat() * 3400f else 2400f + rng.nextFloat() * 6400f,
+            cutoffHz = if (role == MembranePadRole.RIM_CLICK) 9800f else if (role == MembranePadRole.HIGH_TABLA) 5800f + rng.nextFloat() * 4400f else if (genre == MembraneDrumGenre.DUB_NYABINGHI_MEM) 1800f + rng.nextFloat() * 3400f else 2400f + rng.nextFloat() * 6400f,
             resonanceQ = 0.9f + rng.nextFloat() * 1.8f,
             drive = drive,
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = rng.nextInt(1, 99999),
-            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(28.0, 66.0).toFloat() else 44f,
-            rollStrength = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(.40, .76).toFloat() else .55f,
+            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(34.0, 56.0).toFloat() else 44f,
+            rollStrength = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(.58, .88).toFloat() else .55f,
             bloomDirection = when (genre) {
                 MembraneDrumGenre.ORCHESTRAL_TOM, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> -1f
                 else -> if (arche == 1 && role == MembranePadRole.DEEP_TOM) -1f else 1f
