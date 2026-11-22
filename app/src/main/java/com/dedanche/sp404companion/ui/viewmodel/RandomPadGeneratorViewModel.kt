@@ -1080,7 +1080,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTab(tabIndex: Int) {
         refreshUsbStatus()
-        val requested = tabIndex.coerceIn(0, 20)
+        val requested = tabIndex.coerceIn(0, 21)
         val next = if (requested in VALID_ENGINE_TABS || requested == 19 || requested == 20) requested else 0
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
