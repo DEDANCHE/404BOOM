@@ -188,8 +188,11 @@ fun Sfx2Genre.suggestedBpm(): Int = when (this) {
     Sfx2Genre.CLASSIC_FX -> 110
     Sfx2Genre.ARCADE_RETRO -> 128
     Sfx2Genre.DUB_STREET -> 92
+    Sfx2Genre.SOUND_SYSTEM -> 86
     Sfx2Genre.LOFI_VINYL -> 88
     Sfx2Genre.CINEMATIC_FX -> 100
+    Sfx2Genre.HORROR_DARK -> 82
+    Sfx2Genre.CARTOON_ARCADE -> 132
     Sfx2Genre.ANY -> 110
 }
 
@@ -316,7 +319,7 @@ object KitShaper {
             val dynamic = vel.coerceIn(1, 127) / 127.0
             val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
             val targetDbfs = voiceBaseDbfs + velOffsetDb
-            val colored = MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE)
+            val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE)
             val scaled = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
             pad.copy(pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled, stereoPcm = null)
         }
@@ -534,7 +537,7 @@ object KitShaper {
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
-        val colored = MasterColorProcessor.processFloat(trimmed, cfg.masterColor, DrumSynth.SAMPLE_RATE)
+        val colored = if (pad.sfx2Patch != null) trimmed else MasterColorProcessor.processFloat(trimmed, cfg.masterColor, DrumSynth.SAMPLE_RATE)
         val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = AudioDecoder.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
         val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled) else scaled

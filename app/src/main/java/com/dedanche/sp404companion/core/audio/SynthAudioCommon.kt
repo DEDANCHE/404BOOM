@@ -839,8 +839,15 @@ object SynthAudioCommon {
      */
     private fun renderStereoCoreFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
         if (mono.isEmpty()) return FloatArray(0)
+        // [SFX] pads are strictly 100% dry (no room reflection, no Haas delay, no allpass decorrelation)
+        if (pad.sfx2Patch != null) {
+            return FloatArray(mono.size * 2) { idx ->
+                val s = mono[idx ushr 1]
+                if (s.isFinite()) s else 0f
+            }
+        }
 
-        val isFx = pad.sfxPatch != null || pad.sfx2Patch != null
+        val isFx = pad.sfxPatch != null
         val isLowAnchor = !isFx && (
             pad.sub808Patch != null ||
                 pad.padIndex in 0..1 ||
