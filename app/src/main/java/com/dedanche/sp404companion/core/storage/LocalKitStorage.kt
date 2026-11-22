@@ -7,6 +7,7 @@ import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.DubSirenGenre
+import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
@@ -41,6 +42,7 @@ data class RestoredAppSnapshot(
     val selectedAdditiveGenre: AdditiveDrumGenre,
     val selectedPercGenre: HandPercGenre,
     val selectedSfxGenre: DubSirenGenre,
+    val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
     val selectedMembraneGenre: MembraneDrumGenre,
     val selectedAfricanPercGenre: AfricanPercGenre,
     val selectedAsianPercGenre: AsianPercGenre,
@@ -54,6 +56,7 @@ data class RestoredAppSnapshot(
     val additiveSeedHex: String,
     val percSeedHex: String,
     val sfxSeedHex: String,
+    val sfx2SeedHex: String = "0524",
     val membraneSeedHex: String,
     val africanPercSeedHex: String,
     val asianPercSeedHex: String,
@@ -77,6 +80,7 @@ data class RestoredAppSnapshot(
     val additivePads: List<PadSlotUi>,
     val percPads: List<PadSlotUi>,
     val sfxPads: List<PadSlotUi>,
+    val sfx2Pads: List<PadSlotUi> = emptyList(),
     val membranePads: List<PadSlotUi>,
     val africanPercPads: List<PadSlotUi>,
     val asianPercPads: List<PadSlotUi>,
@@ -90,6 +94,7 @@ data class RestoredAppSnapshot(
     val resolvedAdditiveGenre: AdditiveDrumGenre? = null,
     val resolvedPercGenre: HandPercGenre? = null,
     val resolvedSfxGenre: DubSirenGenre? = null,
+    val resolvedSfx2Genre: Sfx2Genre? = null,
     val resolvedMembraneGenre: MembraneDrumGenre? = null,
     val resolvedAfricanPercGenre: AfricanPercGenre? = null,
     val resolvedAsianPercGenre: AsianPercGenre? = null,
@@ -110,6 +115,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val additivePads: List<PadSlotUi>,
         val percPads: List<PadSlotUi>,
         val sfxPads: List<PadSlotUi>,
+        val sfx2Pads: List<PadSlotUi> = emptyList(),
         val membranePads: List<PadSlotUi>,
         val africanPercPads: List<PadSlotUi>,
         val asianPercPads: List<PadSlotUi>,
@@ -138,6 +144,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
                     put("selectedPercGenre", state.selectedPercGenre.name)
                     put("selectedSfxGenre", state.selectedSfxGenre.name)
+                    put("selectedSfx2Genre", state.selectedSfx2Genre.name)
                     put("selectedMembraneGenre", state.selectedMembraneGenre.name)
                     put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
                     put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
@@ -151,6 +158,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("additiveSeedHex", state.additiveSeedHex)
                     put("percSeedHex", state.percSeedHex)
                     put("sfxSeedHex", state.sfxSeedHex)
+                    put("sfx2SeedHex", state.sfx2SeedHex)
                     put("membraneSeedHex", state.membraneSeedHex)
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
@@ -174,6 +182,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("resolvedAdditiveGenre", state.resolvedAdditiveGenre.name)
                     put("resolvedPercGenre", state.resolvedPercGenre.name)
                     put("resolvedSfxGenre", state.resolvedSfxGenre.name)
+                    put("resolvedSfx2Genre", state.resolvedSfx2Genre.name)
                     put("resolvedMembraneGenre", state.resolvedMembraneGenre.name)
                     put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
                     put("resolvedAsianPercGenre", state.resolvedAsianPercGenre.name)
@@ -192,6 +201,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("additivePads", serializePads("additive", state.additivePads, nextPads, newFiles))
                     put("percPads", serializePads("perc", state.percPads, nextPads, newFiles))
                     put("sfxPads", serializePads("sfx", state.sfxPads, nextPads, newFiles))
+                    put("sfx2Pads", serializePads("sfx2", state.sfx2Pads, nextPads, newFiles))
                     put("membranePads", serializePads("membrane", state.membranePads, nextPads, newFiles))
                     put("africanPercPads", serializePads("africanPerc", state.africanPercPads, nextPads, newFiles))
                     put("asianPercPads", serializePads("asianPerc", state.asianPercPads, nextPads, newFiles))
@@ -284,6 +294,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
             val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.SALSA_CUBANA)
             val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), DubSirenGenre.ROOTS_DUB_SIREN)
+            val sfx2Genre = enumOrDefault(json.optString("selectedSfx2Genre"), Sfx2Genre.CLASSIC_FX)
             val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
             val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
@@ -297,6 +308,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
             val percSeedHex = json.optString("percSeedHex", "0E04")
             val sfxSeedHex = json.optString("sfxSeedHex", "0504")
+            val sfx2SeedHex = json.optString("sfx2SeedHex", "0524")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
@@ -325,6 +337,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedAdditiveGenre = runCatching { AdditiveDrumGenre.valueOf(json.optString("resolvedAdditiveGenre")) }.getOrNull(),
                 resolvedPercGenre = runCatching { HandPercGenre.valueOf(json.optString("resolvedPercGenre")) }.getOrNull(),
                 resolvedSfxGenre = runCatching { DubSirenGenre.valueOf(json.optString("resolvedSfxGenre")) }.getOrNull(),
+                resolvedSfx2Genre = runCatching { Sfx2Genre.valueOf(json.optString("resolvedSfx2Genre")) }.getOrNull(),
                 resolvedMembraneGenre = runCatching { MembraneDrumGenre.valueOf(json.optString("resolvedMembraneGenre")) }.getOrNull(),
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
@@ -340,6 +353,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 selectedAdditiveGenre = additiveGenre,
                 selectedPercGenre = percGenre,
                 selectedSfxGenre = sfxGenre,
+                selectedSfx2Genre = sfx2Genre,
                 selectedMembraneGenre = membraneGenre,
                 selectedAfricanPercGenre = africanPercGenre,
                 selectedAsianPercGenre = asianPercGenre,
@@ -353,6 +367,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 additiveSeedHex = additiveSeedHex,
                 percSeedHex = percSeedHex,
                 sfxSeedHex = sfxSeedHex,
+                sfx2SeedHex = sfx2SeedHex,
                 membraneSeedHex = membraneSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
@@ -376,6 +391,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 additivePads = emptyList(),
                 percPads = emptyList(),
                 sfxPads = emptyList(),
+                sfx2Pads = emptyList(),
                 membranePads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
@@ -413,6 +429,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             additivePads = safePads("additive", "additivePads"),
             percPads = safePads("perc", "percPads"),
             sfxPads = safePads("sfx", "sfxPads"),
+            sfx2Pads = safePads("sfx2", "sfx2Pads"),
             membranePads = safePads("membrane", "membranePads"),
             africanPercPads = safePads("africanPerc", "africanPercPads"),
             asianPercPads = safePads("asianPerc", "asianPercPads"),
@@ -432,6 +449,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             additivePads = deferred.additivePads,
             percPads = deferred.percPads,
             sfxPads = deferred.sfxPads,
+            sfx2Pads = deferred.sfx2Pads,
             membranePads = deferred.membranePads,
             africanPercPads = deferred.africanPercPads,
             asianPercPads = deferred.asianPercPads,

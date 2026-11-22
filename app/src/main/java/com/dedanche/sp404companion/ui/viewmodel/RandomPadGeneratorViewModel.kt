@@ -309,6 +309,13 @@ fun KitPad.telemetrySummary(): String = when {
         (sfxPatch.springMix * 100f).roundToInt(),
         (sfxPatch.tapeEchoMix * 100f).roundToInt()
     )
+    sfx2Patch != null -> "%s | %dHZ | %dMS | SP %d%%".format(
+        Locale.ROOT,
+        sfx2Patch.voice.defaultLabel.take(9),
+        sfx2Patch.baseHz.roundToInt(),
+        sfx2Patch.durationMs.roundToInt(),
+        (sfx2Patch.spaceMix * 100f).roundToInt()
+    )
     membranePatch != null -> "%s | %dHZ | BLM %d%% | SHL %d%%".format(
         Locale.ROOT,
         membranePatch.role.name.take(5),
@@ -422,6 +429,14 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         drv = "%d%%".format(Locale.ROOT, (sfxPatch.drive * 100f).roundToInt()),
         pnc = "S%d%%".format(Locale.ROOT, (sfxPatch.springMix * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, sfxPatch.resonanceQ)
+    )
+    sfx2Patch != null -> TweakDisplayValues(
+        pit = formatCompactHz(sfx2Patch.baseHz),
+        dec = formatCompactMs(sfx2Patch.durationMs),
+        ton = "%d%%".format(Locale.ROOT, (sfx2Patch.brightness * 100f).roundToInt()),
+        drv = "%d%%".format(Locale.ROOT, (sfx2Patch.drive * 100f).roundToInt()),
+        pnc = "S%d%%".format(Locale.ROOT, (sfx2Patch.spaceMix * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, sfx2Patch.resonanceQ)
     )
     membranePatch != null -> TweakDisplayValues(
         pit = formatCompactHz(membranePatch.fundamentalHz),
@@ -551,6 +566,13 @@ data class GeneratorUiState(
     val sfxPads: List<PadSlotUi> = emptyList(),
     val canPrevSfxKit: Boolean = false,
     val canNextSfxKit: Boolean = false,
+    // Tab 21: SFX2 Lasers, Sirens, Alarms & Animal Vocals State
+    val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
+    val resolvedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
+    val sfx2SeedHex: String = "0524",
+    val sfx2Pads: List<PadSlotUi> = emptyList(),
+    val canPrevSfx2Kit: Boolean = false,
+    val canNextSfx2Kit: Boolean = false,
     // Tab 12: 2D Bessel Membrane & Taiko/Frame-Drum Engine State
     val selectedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
     val resolvedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
@@ -671,6 +693,7 @@ data class GeneratorUiState(
     val isAdditiveTab: Boolean get() = activeTab == 5
     val isPercTab: Boolean get() = activeTab == 7
     val isSfxTab: Boolean get() = activeTab == 9
+    val isSfx2Tab: Boolean get() = activeTab == 21
     val isMembraneTab: Boolean get() = activeTab == 12
     val isAfricanPercTab: Boolean get() = activeTab == 17
     val isAsianPercTab: Boolean get() = activeTab == 18
@@ -684,6 +707,7 @@ data class GeneratorUiState(
             5 -> resolvedAdditiveGenre.suggestedBpm()
             7 -> resolvedPercGenre.suggestedBpm()
             9 -> resolvedSfxGenre.suggestedBpm()
+            21 -> resolvedSfx2Genre.suggestedBpm()
             12 -> resolvedMembraneGenre.suggestedBpm()
             17 -> resolvedAfricanPercGenre.suggestedBpm()
             18 -> resolvedAsianPercGenre.suggestedBpm()
@@ -702,6 +726,7 @@ data class GeneratorUiState(
             5 -> additivePads
             7 -> percPads
             9 -> sfxPads
+            21 -> sfx2Pads
             12 -> membranePads
             17 -> africanPercPads
             18 -> asianPercPads
@@ -717,6 +742,7 @@ data class GeneratorUiState(
             5 -> canPrevAdditiveKit
             7 -> canPrevPercKit
             9 -> canPrevSfxKit
+            21 -> canPrevSfx2Kit
             12 -> canPrevMembraneKit
             17 -> canPrevAfricanPercKit
             18 -> canPrevAsianPercKit
@@ -732,6 +758,7 @@ data class GeneratorUiState(
             5 -> canNextAdditiveKit
             7 -> canNextPercKit
             9 -> canNextSfxKit
+            21 -> canNextSfx2Kit
             12 -> canNextMembraneKit
             17 -> canNextAfricanPercKit
             18 -> canNextAsianPercKit
@@ -790,7 +817,7 @@ private class EngineHistory<G>(private val maxEntries: Int = 3) {
 class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val MAX_HISTORY = 3
-        internal val VALID_ENGINE_TABS = setOf(0, 1, 2, 3, 4, 5, 7, 9, 12, 17, 18)
+        internal val VALID_ENGINE_TABS = setOf(0, 1, 2, 3, 5, 7, 12, 17, 18, 21)
     }
 
     private val exporter = Sp404UsbBankExporter(app)
@@ -818,6 +845,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var additiveRollJob: Job? = null
     private var percRollJob: Job? = null
     private var sfxRollJob: Job? = null
+    private var sfx2RollJob: Job? = null
     private var membraneRollJob: Job? = null
     private var africanPercRollJob: Job? = null
     private var asianPercRollJob: Job? = null
@@ -844,6 +872,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveRollJob?.cancel()
             7 -> percRollJob?.cancel()
             9 -> sfxRollJob?.cancel()
+            21 -> sfx2RollJob?.cancel()
             12 -> membraneRollJob?.cancel()
             17 -> africanPercRollJob?.cancel()
             18 -> asianPercRollJob?.cancel()
@@ -859,6 +888,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private val additiveHistory = EngineHistory<AdditiveDrumGenre>(MAX_HISTORY)
     private val percHistory = EngineHistory<HandPercGenre>(MAX_HISTORY)
     private val sfxHistory = EngineHistory<DubSirenGenre>(MAX_HISTORY)
+    private val sfx2History = EngineHistory<Sfx2Genre>(MAX_HISTORY)
     private val membraneHistory = EngineHistory<MembraneDrumGenre>(MAX_HISTORY)
     private val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     private val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
@@ -886,6 +916,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableAdditiveGenres: List<AdditiveDrumGenre> = AdditiveDrumGenre.entries.toList()
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
     val availableSfxGenres: List<DubSirenGenre> = DubSirenGenre.entries.toList()
+    val availableSfx2Genres: List<Sfx2Genre> = Sfx2Genre.entries.toList()
     val availableMembraneGenres: List<MembraneDrumGenre> = MembraneDrumGenre.entries.toList()
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
     val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
@@ -909,6 +940,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAdditive = restored.resolvedAdditiveGenre ?: (if (restored.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.CRYSTAL_GLASS else restored.selectedAdditiveGenre)
                 val resPerc = restored.resolvedPercGenre ?: (if (restored.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.SALSA_CUBANA else restored.selectedPercGenre)
                 val resSfx = restored.resolvedSfxGenre ?: (if (restored.selectedSfxGenre == DubSirenGenre.ANY) DubSirenGenre.ROOTS_DUB_SIREN else restored.selectedSfxGenre)
+                val resSfx2 = restored.resolvedSfx2Genre ?: (if (restored.selectedSfx2Genre == Sfx2Genre.ANY) Sfx2Genre.CLASSIC_FX else restored.selectedSfx2Genre)
                 val resMembrane = restored.resolvedMembraneGenre ?: (if (restored.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.TAIKO_CINEMA else restored.selectedMembraneGenre)
                 val resAfricanPerc = restored.resolvedAfricanPercGenre ?: (if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre)
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
@@ -942,6 +974,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         selectedSfxGenre = restored.selectedSfxGenre,
                         resolvedSfxGenre = resSfx,
                         sfxSeedHex = restored.sfxSeedHex,
+                        selectedSfx2Genre = restored.selectedSfx2Genre,
+                        resolvedSfx2Genre = resSfx2,
+                        sfx2SeedHex = restored.sfx2SeedHex,
                         selectedMembraneGenre = restored.selectedMembraneGenre,
                         resolvedMembraneGenre = resMembrane,
                         membraneSeedHex = restored.membraneSeedHex,
@@ -990,6 +1025,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         if (cur.additivePads.isEmpty() && def.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, def.additivePads, restored.rootNote, restored.selectedScale)
                         if (cur.percPads.isEmpty() && def.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, def.percPads, restored.rootNote, restored.selectedScale)
                         if (cur.sfxPads.isEmpty() && def.sfxPads.size == 16) sfxHistory.push(restored.sfxSeedHex, resSfx, def.sfxPads, restored.rootNote, restored.selectedScale)
+                        if (cur.sfx2Pads.isEmpty() && def.sfx2Pads.size == 16) sfx2History.push(restored.sfx2SeedHex, resSfx2, def.sfx2Pads, restored.rootNote, restored.selectedScale)
                         if (cur.membranePads.isEmpty() && def.membranePads.size == 16) membraneHistory.push(restored.membraneSeedHex, resMembrane, def.membranePads, restored.rootNote, restored.selectedScale)
                         if (cur.africanPercPads.isEmpty() && def.africanPercPads.size == 16) africanPercHistory.push(restored.africanPercSeedHex, resAfricanPerc, def.africanPercPads, restored.rootNote, restored.selectedScale)
                         if (cur.asianPercPads.isEmpty() && def.asianPercPads.size == 16) asianPercHistory.push(restored.asianPercSeedHex, resAsianPerc, def.asianPercPads, restored.rootNote, restored.selectedScale)
@@ -1010,6 +1046,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                                 additivePads = st.additivePads.ifEmpty { def.additivePads },
                                 percPads = st.percPads.ifEmpty { def.percPads },
                                 sfxPads = st.sfxPads.ifEmpty { def.sfxPads },
+                                sfx2Pads = st.sfx2Pads.ifEmpty { def.sfx2Pads },
                                 membranePads = st.membranePads.ifEmpty { def.membranePads },
                                 africanPercPads = st.africanPercPads.ifEmpty { def.africanPercPads },
                                 asianPercPads = st.asianPercPads.ifEmpty { def.asianPercPads },
@@ -1061,6 +1098,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
                 7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
                 9 -> "SFX: ${current.resolvedSfxGenre.shortLabel.uppercase()} #${current.sfxSeedHex}"
+                21 -> "SFX2: ${current.resolvedSfx2Genre.shortLabel.uppercase()} #${current.sfx2SeedHex}"
                 12 -> "PRC: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
                 17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
                 18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
@@ -1103,6 +1141,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> if (st.additivePads.size != 16) rollAdditiveKit(initial = true)
             7 -> if (st.percPads.size != 16) rollPercKit(initial = true)
             9 -> if (st.sfxPads.size != 16) rollSfxKit(initial = true)
+            21 -> if (st.sfx2Pads.size != 16) rollSfx2Kit(initial = true)
             12 -> if (st.membranePads.size != 16) rollMembraneKit(initial = true)
             17 -> if (st.africanPercPads.size != 16) rollAfricanPercKit(initial = true)
             18 -> if (st.asianPercPads.size != 16) rollAsianPercKit(initial = true)
@@ -1251,6 +1290,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveHistory.prevPads()
             7 -> percHistory.prevPads()
             9 -> sfxHistory.prevPads()
+            21 -> sfx2History.prevPads()
             12 -> membraneHistory.prevPads()
             17 -> africanPercHistory.prevPads()
             18 -> asianPercHistory.prevPads()
@@ -1272,6 +1312,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> additiveHistory.updateCurrentPads(pads)
             7 -> percHistory.updateCurrentPads(pads)
             9 -> sfxHistory.updateCurrentPads(pads)
+            21 -> sfx2History.updateCurrentPads(pads)
             12 -> membraneHistory.updateCurrentPads(pads)
             17 -> africanPercHistory.updateCurrentPads(pads)
             18 -> asianPercHistory.updateCurrentPads(pads)
@@ -1286,6 +1327,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> cur.copy(additivePads = pads, statusMessage = msg)
                 7 -> cur.copy(percPads = pads, statusMessage = msg)
                 9 -> cur.copy(sfxPads = pads, statusMessage = msg)
+                21 -> cur.copy(sfx2Pads = pads, statusMessage = msg)
                 12 -> cur.copy(membranePads = pads, statusMessage = msg)
                 17 -> cur.copy(africanPercPads = pads, statusMessage = msg)
                 18 -> cur.copy(asianPercPads = pads, statusMessage = msg)
@@ -1632,6 +1674,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.autoRollOnGenreChange) rollSfxKit() else persistAsync()
     }
 
+    fun selectSfx2Genre(genre: Sfx2Genre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.sfx2Pads else current.sfx2Pads.map { it.copy(isLocked = false) }
+            current.copy(selectedSfx2Genre = genre, sfx2Pads = updatedPads, grooveBpmOverride = null, statusMessage = "SFX2 GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollSfx2Kit() else persistAsync()
+    }
+
     fun selectMembraneGenre(genre: MembraneDrumGenre) {
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.membranePads else current.membranePads.map { it.copy(isLocked = false) }
@@ -1713,6 +1763,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     sfxHistory.updateCurrentPads(updated)
                     current.copy(sfxPads = updated, statusMessage = "SFX PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
+                21 -> {
+                    val updated = current.sfx2Pads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    sfx2History.updateCurrentPads(updated)
+                    current.copy(sfx2Pads = updated, statusMessage = "SFX2 PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
                 12 -> {
                     val updated = current.membranePads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     membraneHistory.updateCurrentPads(updated)
@@ -1760,6 +1815,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val u5 = current.additivePads.map { it.copy(isLocked = false) }
             val u7 = current.percPads.map { it.copy(isLocked = false) }
             val u9 = current.sfxPads.map { it.copy(isLocked = false) }
+            val u21 = current.sfx2Pads.map { it.copy(isLocked = false) }
             val u12 = current.membranePads.map { it.copy(isLocked = false) }
             val u17 = current.africanPercPads.map { it.copy(isLocked = false) }
             val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
@@ -1772,6 +1828,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             additiveHistory.updateCurrentPads(u5)
             percHistory.updateCurrentPads(u7)
             sfxHistory.updateCurrentPads(u9)
+            sfx2History.updateCurrentPads(u21)
             membraneHistory.updateCurrentPads(u12)
             africanPercHistory.updateCurrentPads(u17)
             asianPercHistory.updateCurrentPads(u18)
@@ -1784,6 +1841,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 additivePads = u5,
                 percPads = u7,
                 sfxPads = u9,
+                sfx2Pads = u21,
                 membranePads = u12,
                 africanPercPads = u17,
                 asianPercPads = u18,
@@ -1876,6 +1934,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads.unlockPad().also { additiveHistory.updateCurrentPads(it) }.let { current.copy(additivePads = it) }
             7 -> current.percPads.unlockPad().also { percHistory.updateCurrentPads(it) }.let { current.copy(percPads = it) }
             9 -> current.sfxPads.unlockPad().also { sfxHistory.updateCurrentPads(it) }.let { current.copy(sfxPads = it) }
+            21 -> current.sfx2Pads.unlockPad().also { sfx2History.updateCurrentPads(it) }.let { current.copy(sfx2Pads = it) }
             12 -> current.membranePads.unlockPad().also { membraneHistory.updateCurrentPads(it) }.let { current.copy(membranePads = it) }
             17 -> current.africanPercPads.unlockPad().also { africanPercHistory.updateCurrentPads(it) }.let { current.copy(africanPercPads = it) }
             18 -> current.asianPercPads.unlockPad().also { asianPercHistory.updateCurrentPads(it) }.let { current.copy(asianPercPads = it) }
@@ -2138,6 +2197,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> rollAdditiveKit(initial = false)
             7 -> rollPercKit(initial = false)
             9 -> rollSfxKit(initial = false)
+            21 -> rollSfx2Kit(initial = false)
             12 -> rollMembraneKit(initial = false)
             17 -> rollAfricanPercKit(initial = false)
             18 -> rollAsianPercKit(initial = false)
@@ -2419,6 +2479,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rollSfxKit(initial: Boolean = false) {
         sfxRollJob?.cancel()
+        sfx2RollJob?.cancel()
         sfxRollJob = viewModelScope.launch(Dispatchers.Default) {
             val current = _state.value
             val seedInt = Random.nextInt(0x1000, 0x10000)
@@ -2448,6 +2509,41 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         canPrevSfxKit = canPrev,
                         canNextSfxKit = canNext,
                         statusMessage = if (it.activeTab == 9) "SFX: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    )
+                }
+            }
+            persistAsync()
+        }
+    }
+
+    fun rollSfx2Kit(initial: Boolean = false) {
+        sfx2RollJob?.cancel()
+        sfx2RollJob = viewModelScope.launch(Dispatchers.Default) {
+            val current = _state.value
+            val seedInt = Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val seededRandom = Random(seedInt)
+
+            val unlocked = if (initial || current.sfx2Pads.isEmpty()) {
+                Sub808KitGenerator.ALL_PADS
+            } else {
+                current.sfx2Pads.filter { !it.isLocked }.map { it.index }.toSet()
+            }
+            val (resolvedGenre, rawGenerated) = Sfx2Synth.generateRandomSfx2Kit(current.selectedSfx2Genre, seededRandom) { ensureActive() }
+            val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+            ensureActive()
+            withContext(Dispatchers.Main.immediate) {
+                val livePads = _state.value.sfx2Pads
+                val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+                val (canPrev, canNext) = sfx2History.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
+                _state.update {
+                    it.copy(
+                        resolvedSfx2Genre = resolvedGenre,
+                        sfx2SeedHex = seedHex,
+                        sfx2Pads = merged,
+                        canPrevSfx2Kit = canPrev,
+                        canNextSfx2Kit = canNext,
+                        statusMessage = if (it.activeTab == 21) "SFX2: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
                     )
                 }
             }
@@ -2595,6 +2691,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             9 -> sfxHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
+            21 -> sfx2History.stepPrev()?.let { (e, prev, next) ->
+                _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "PREV SFX2: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
             12 -> membraneHistory.stepPrev()?.let { (e, prev, next) ->
                 _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
@@ -2636,6 +2735,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             9 -> sfxHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            }
+            21 -> sfx2History.stepNext()?.let { (e, prev, next) ->
+                _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "NEXT SFX2: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
             }
             12 -> membraneHistory.stepNext()?.let { (e, prev, next) ->
                 _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -2965,6 +3067,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     ).validated()
                     kp.copy(sfxPatch = p, pcm = ShortArray(0))
                 }
+                kp.sfx2Patch != null -> {
+                    val p = kp.sfx2Patch.copy(
+                        baseHz = kp.sfx2Patch.baseHz * pitchRatio,
+                        modRateHz = kp.sfx2Patch.modRateHz * (1f + toneTilt * 0.20f),
+                        durationMs = kp.sfx2Patch.durationMs * decayMult,
+                        brightness = (kp.sfx2Patch.brightness + toneTilt * 0.25f).coerceIn(0.1f, 1f),
+                        formantShift = (kp.sfx2Patch.formantShift * (1f + toneTilt * 0.12f)).coerceIn(0.65f, 1.55f),
+                        drive = (kp.sfx2Patch.drive + driveDelta).coerceIn(0f, 1f),
+                        spaceMix = (kp.sfx2Patch.spaceMix + punchDelta).coerceIn(0f, 0.75f),
+                        resonanceQ = (kp.sfx2Patch.resonanceQ + resDelta).coerceIn(0.7f, 10f)
+                    ).validated()
+                    kp.copy(sfx2Patch = p, pcm = ShortArray(0))
+                }
                 kp.membranePatch != null -> {
                     val p = kp.membranePatch.copy(
                         fundamentalHz = kp.membranePatch.fundamentalHz * pitchRatio,
@@ -3044,6 +3159,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.additivePads
                         7 -> st.percPads
                         9 -> st.sfxPads
+                        21 -> st.sfx2Pads
                         12 -> st.membranePads
                         17 -> st.africanPercPads
                         18 -> st.asianPercPads
@@ -3065,6 +3181,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                         7 -> st.copy(percPads = updatedPads, statusMessage = msg)
                         9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                        21 -> st.copy(sfx2Pads = updatedPads, statusMessage = msg)
                         12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
                         17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
                         18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
@@ -3085,6 +3202,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> additiveHistory.updateCurrentPads(list)
                         7 -> percHistory.updateCurrentPads(list)
                         9 -> sfxHistory.updateCurrentPads(list)
+                        21 -> sfx2History.updateCurrentPads(list)
                         12 -> membraneHistory.updateCurrentPads(list)
                         17 -> africanPercHistory.updateCurrentPads(list)
                         18 -> asianPercHistory.updateCurrentPads(list)
@@ -3120,6 +3238,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> st.additivePads
                 7 -> st.percPads
                 9 -> st.sfxPads
+                21 -> st.sfx2Pads
                 12 -> st.membranePads
                 17 -> st.africanPercPads
                 18 -> st.asianPercPads
@@ -3141,6 +3260,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                 7 -> st.copy(percPads = updatedPads, statusMessage = msg)
                 9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                21 -> st.copy(sfx2Pads = updatedPads, statusMessage = msg)
                 12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
                 17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
                 18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
@@ -3161,6 +3281,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> additiveHistory.updateCurrentPads(list)
                 7 -> percHistory.updateCurrentPads(list)
                 9 -> sfxHistory.updateCurrentPads(list)
+                21 -> sfx2History.updateCurrentPads(list)
                 12 -> membraneHistory.updateCurrentPads(list)
                 17 -> africanPercHistory.updateCurrentPads(list)
                 18 -> asianPercHistory.updateCurrentPads(list)
@@ -3262,6 +3383,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.additivePads
                         7 -> st.percPads
                         9 -> st.sfxPads
+                        21 -> st.sfx2Pads
                         12 -> st.membranePads
                         17 -> st.africanPercPads
                         18 -> st.asianPercPads
@@ -3283,6 +3405,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                         7 -> st.copy(percPads = updatedPads, statusMessage = msg)
                         9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                        21 -> st.copy(sfx2Pads = updatedPads, statusMessage = msg)
                         12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
                         17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
                         18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
@@ -3303,6 +3426,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> additiveHistory.updateCurrentPads(list)
                         7 -> percHistory.updateCurrentPads(list)
                         9 -> sfxHistory.updateCurrentPads(list)
+                        21 -> sfx2History.updateCurrentPads(list)
                         12 -> membraneHistory.updateCurrentPads(list)
                         17 -> africanPercHistory.updateCurrentPads(list)
                         18 -> asianPercHistory.updateCurrentPads(list)
@@ -3335,6 +3459,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 9 -> DubSirenSynth.generateRandomSfxKit(snap.resolvedSfxGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                21 -> Sfx2Synth.generateRandomSfx2Kit(snap.resolvedSfx2Genre, rng, checkCancel).second
                 12 -> MembraneDrumSynth.generateRandomMembraneKit(snap.resolvedMembraneGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 17 -> AfricanPercSynth.generateRandomAfricanPercKit(snap.resolvedAfricanPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 18 -> AsianPercSynth.generateRandomAsianPercKit(snap.resolvedAsianPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
@@ -3363,6 +3488,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.additivePads
                         7 -> st.percPads
                         9 -> st.sfxPads
+                        21 -> st.sfx2Pads
                         12 -> st.membranePads
                         17 -> st.africanPercPads
                         18 -> st.asianPercPads
@@ -3383,6 +3509,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                         7 -> st.copy(percPads = updatedPads, statusMessage = msg)
                         9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                        21 -> st.copy(sfx2Pads = updatedPads, statusMessage = msg)
                         12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
                         17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
                         18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
@@ -3398,6 +3525,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> additiveHistory.updateCurrentPads(list)
                         7 -> percHistory.updateCurrentPads(list)
                         9 -> sfxHistory.updateCurrentPads(list)
+                        21 -> sfx2History.updateCurrentPads(list)
                         12 -> membraneHistory.updateCurrentPads(list)
                         17 -> africanPercHistory.updateCurrentPads(list)
                         18 -> asianPercHistory.updateCurrentPads(list)
@@ -3694,6 +3822,21 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     ).validated()
                     kp.copy(sfxPatch = p, pcm = ShortArray(0))
                 }
+                kp.sfx2Patch != null -> {
+                    val p = kp.sfx2Patch.copy(
+                        baseHz = kp.sfx2Patch.baseHz * drift(0.86, 1.16),
+                        modRateHz = kp.sfx2Patch.modRateHz * drift(0.80, 1.25),
+                        modDepth = kp.sfx2Patch.modDepth * drift(0.85, 1.20),
+                        durationMs = kp.sfx2Patch.durationMs * drift(0.86, 1.18),
+                        formantShift = kp.sfx2Patch.formantShift * drift(0.90, 1.12),
+                        brightness = kp.sfx2Patch.brightness + delta(0.14),
+                        resonanceQ = kp.sfx2Patch.resonanceQ * drift(0.85, 1.20),
+                        spaceMix = kp.sfx2Patch.spaceMix + delta(0.12),
+                        drive = kp.sfx2Patch.drive + delta(0.10),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(sfx2Patch = p, pcm = ShortArray(0))
+                }
                 kp.membranePatch != null -> {
                     val orig = kp.membranePatch
                     val nextBloomDir = if (rng.nextFloat() < 0.22f) {
@@ -3818,6 +3961,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.additivePads
                         7 -> st.percPads
                         9 -> st.sfxPads
+                        21 -> st.sfx2Pads
                         12 -> st.membranePads
                         17 -> st.africanPercPads
                         18 -> st.asianPercPads
@@ -3839,6 +3983,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> st.copy(additivePads = updatedPads, statusMessage = msg)
                         7 -> st.copy(percPads = updatedPads, statusMessage = msg)
                         9 -> st.copy(sfxPads = updatedPads, statusMessage = msg)
+                        21 -> st.copy(sfx2Pads = updatedPads, statusMessage = msg)
                         12 -> st.copy(membranePads = updatedPads, statusMessage = msg)
                         17 -> st.copy(africanPercPads = updatedPads, statusMessage = msg)
                         18 -> st.copy(asianPercPads = updatedPads, statusMessage = msg)
@@ -3859,6 +4004,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         5 -> additiveHistory.updateCurrentPads(list)
                         7 -> percHistory.updateCurrentPads(list)
                         9 -> sfxHistory.updateCurrentPads(list)
+                        21 -> sfx2History.updateCurrentPads(list)
                         12 -> membraneHistory.updateCurrentPads(list)
                         17 -> africanPercHistory.updateCurrentPads(list)
                         18 -> asianPercHistory.updateCurrentPads(list)
@@ -3986,6 +4132,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
             7 -> Triple("LAT", current.resolvedPercGenre.name, current.percSeedHex)
             9 -> Triple("SFX", current.resolvedSfxGenre.name, current.sfxSeedHex)
+            21 -> Triple("SFX2", current.resolvedSfx2Genre.name, current.sfx2SeedHex)
             12 -> Triple("PRC", current.resolvedMembraneGenre.name, current.membraneSeedHex)
             17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
             18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
@@ -4014,6 +4161,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
             7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
             9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.resolvedSfxGenre.name)
+            21 -> Triple("SFX2", current.resolvedSfx2Genre.shortLabel, current.resolvedSfx2Genre.name)
             12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.resolvedMembraneGenre.name)
             17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
             18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
@@ -4027,6 +4175,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additiveSeedHex
             7 -> current.percSeedHex
             9 -> current.sfxSeedHex
+            21 -> current.sfx2SeedHex
             12 -> current.membraneSeedHex
             17 -> current.africanPercSeedHex
             18 -> current.asianPercSeedHex
@@ -4109,6 +4258,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 "ADD" -> 5
                 "LAT", "PER" -> 7
                 "SFX" -> 9
+                "SFX2" -> 21
                 "PRC", "DRM" -> 12
                 "AFR" -> 17
                 "ASI" -> 18
@@ -4164,9 +4314,16 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     9 -> {
                         sfxRollJob?.cancel()
+        sfx2RollJob?.cancel()
                         val g = runCatching { DubSirenGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfxGenre }
                         val (canPrev, canNext) = sfxHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                         _state.update { it.copy(activeTab = 9, selectedSfxGenre = g, resolvedSfxGenre = g, sfxSeedHex = kit.seedHex, sfxPads = loadedPads, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX: ${kit.name.uppercase()}") }
+                    }
+                    21 -> {
+                        sfx2RollJob?.cancel()
+                        val g = runCatching { Sfx2Genre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfx2Genre }
+                        val (canPrev, canNext) = sfx2History.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
+                        _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = g, sfx2SeedHex = kit.seedHex, sfx2Pads = loadedPads, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX2: ${kit.name.uppercase()}") }
                     }
                     12 -> {
                         membraneRollJob?.cancel()
@@ -4230,6 +4387,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             "ADD" -> 5
             "LAT", "PER" -> 7
             "SFX" -> 9
+            "SFX2" -> 21
             "PRC", "DRM" -> 12
             "AFR" -> 17
             "ASI" -> 18
@@ -4329,6 +4487,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         _state.update { it.copy(activeTab = 9, selectedSfxGenre = g, resolvedSfxGenre = resG, sfxSeedHex = decoded.seedHex, sfxPads = slots, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                     }
                 }
+                21 -> {
+                    val g = runCatching { Sfx2Genre.valueOf(decoded.genreName) }.getOrElse { Sfx2Genre.ANY }
+                    val (resG, rawPads) = Sfx2Synth.generateRandomSfx2Kit(g, seededRandom, checkCancelled = checkCancelled)
+                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                    withContext(Dispatchers.Main.immediate) {
+                        cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                        val (canPrev, canNext) = sfx2History.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
+                        _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = resG, sfx2SeedHex = decoded.seedHex, sfx2Pads = slots, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX2: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                    }
+                }
                 12 -> {
                     val g = runCatching { MembraneDrumGenre.valueOf(decoded.genreName) }.getOrElse { MembraneDrumGenre.ANY }
                     val resG = MembraneDrumSynth.resolveGenre(g, seededRandom)
@@ -4398,6 +4567,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> st.additiveSeedHex
             7 -> st.percSeedHex
             9 -> st.sfxSeedHex
+            21 -> st.sfx2SeedHex
             12 -> st.membraneSeedHex
             17 -> st.africanPercSeedHex
             18 -> st.asianPercSeedHex
@@ -4427,6 +4597,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
             7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
             9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
+            21 -> Triple("SFX2", current.resolvedSfx2Genre.shortLabel, current.sfx2SeedHex)
             12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
             17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
             18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
@@ -4677,6 +4848,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> st.resolvedAdditiveGenre.shortLabel
             7 -> st.resolvedPercGenre.shortLabel
             9 -> st.resolvedSfxGenre.shortLabel
+            21 -> st.resolvedSfx2Genre.shortLabel
             12 -> st.resolvedMembraneGenre.shortLabel
             17 -> st.resolvedAfricanPercGenre.shortLabel
             18 -> st.resolvedAsianPercGenre.shortLabel
@@ -4691,6 +4863,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> st.additiveSeedHex
             7 -> st.percSeedHex
             9 -> st.sfxSeedHex
+            21 -> st.sfx2SeedHex
             12 -> st.membraneSeedHex
             17 -> st.africanPercSeedHex
             18 -> st.asianPercSeedHex
@@ -4705,6 +4878,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> "SP404_ADD"
             7 -> "SP404_LAT"
             9 -> "SP404_SFX"
+            21 -> "SP404_SFX2"
             12 -> "SP404_PRC"
             17 -> "SP404_AFR"
             18 -> "SP404_ASI"
@@ -4744,6 +4918,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads
             7 -> current.percPads
             9 -> current.sfxPads
+            21 -> current.sfx2Pads
             12 -> current.membranePads
             17 -> current.africanPercPads
             18 -> current.asianPercPads
@@ -4771,6 +4946,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
             7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
             9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+            21 -> Triple("SFX2_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX2")
             12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
             17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
             18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -5041,6 +5217,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.resolvedAdditiveGenre.shortLabel
             7 -> current.resolvedPercGenre.shortLabel
             9 -> current.resolvedSfxGenre.shortLabel
+            21 -> current.resolvedSfx2Genre.shortLabel
             12 -> current.resolvedMembraneGenre.shortLabel
             17 -> current.resolvedAfricanPercGenre.shortLabel
             18 -> current.resolvedAsianPercGenre.shortLabel
@@ -5055,6 +5232,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additiveSeedHex
             7 -> current.percSeedHex
             9 -> current.sfxSeedHex
+            21 -> current.sfx2SeedHex
             12 -> current.membraneSeedHex
             17 -> current.africanPercSeedHex
             18 -> current.asianPercSeedHex
@@ -5069,6 +5247,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> "SP404_ADD"
             7 -> "SP404_LAT"
             9 -> "SP404_SFX"
+            21 -> "SP404_SFX2"
             12 -> "SP404_PRC"
             17 -> "SP404_AFR"
             18 -> "SP404_ASI"
@@ -5108,6 +5287,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads
             7 -> current.percPads
             9 -> current.sfxPads
+            21 -> current.sfx2Pads
             12 -> current.membranePads
             17 -> current.africanPercPads
             18 -> current.asianPercPads
@@ -5135,6 +5315,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
             7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
             9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+            21 -> Triple("SFX2_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX2")
             12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
             17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
             18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -5221,6 +5402,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> current.additivePads
             7 -> current.percPads
             9 -> current.sfxPads
+            21 -> current.sfx2Pads
             12 -> current.membranePads
             17 -> current.africanPercPads
             18 -> current.asianPercPads
@@ -5241,6 +5423,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
             7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")
             9 -> Triple(current.resolvedSfxGenre.suggestedBpm(), "SFX_${current.resolvedSfxGenre.shortLabel}", "SFX")
+            21 -> Triple(current.resolvedSfx2Genre.suggestedBpm(), "SFX2_${current.resolvedSfx2Genre.shortLabel}", "SFX2")
             12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "PRC_${current.resolvedMembraneGenre.shortLabel}", "PRC")
             17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
             18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")
@@ -5372,6 +5555,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         additiveRollJob?.cancel()
         percRollJob?.cancel()
         sfxRollJob?.cancel()
+        sfx2RollJob?.cancel()
         membraneRollJob?.cancel()
         africanPercRollJob?.cancel()
         asianPercRollJob?.cancel()

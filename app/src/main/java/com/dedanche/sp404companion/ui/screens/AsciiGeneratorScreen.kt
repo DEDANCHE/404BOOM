@@ -206,15 +206,14 @@ fun AsciiGeneratorScreen(
                         Triple(2, "[FM]", if (isPrism) prismColors[2] else fg),
                         Triple(3, "[MDL]", if (isPrism) prismColors[3] else accent),
                         Triple(5, "[ADD]", if (isPrism) prismColors[5] else accent),
-                        Triple(1, "[808]", accent)
+                        Triple(1, "[808]", accent),
+                        Triple(21, "[SFX]", if (isPrism) prismColors[4] else accent)
                     )
                     val eng2Tabs = listOf(
                         Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
                         Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
                         Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
-                        Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg),
-                        Triple(4, "[CHP]", if (isPrism) prismColors[4] else fg),
-                        Triple(9, "[SFX]", if (isPrism) prismColors[4] else fg)
+                        Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
                     )
                     listOf(
                         Triple(0, "[ENG1]", eng1Tabs),
@@ -547,6 +546,7 @@ fun AsciiGeneratorScreen(
                     val isAdditive = state.isAdditiveTab
                     val isPerc = state.isPercTab
                     val isSfx = state.isSfxTab
+                    val isSfx2 = state.isSfx2Tab
                     val isMembrane = state.isMembraneTab
                     val isAfricanPerc = state.isAfricanPercTab
                     val isAsianPerc = state.isAsianPercTab
@@ -565,6 +565,7 @@ fun AsciiGeneratorScreen(
                         isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                         isPerc -> state.selectedPercGenre.shortLabel.uppercase()
                         isSfx -> state.selectedSfxGenre.shortLabel.uppercase()
+                        isSfx2 -> state.selectedSfx2Genre.shortLabel.uppercase()
                         isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                         isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
@@ -579,6 +580,7 @@ fun AsciiGeneratorScreen(
                         isAdditive -> "ROLL ADD"
                         isPerc -> "ROLL LAT"
                         isSfx -> "ROLL SFX"
+                        isSfx2 -> "ROLL SFX"
                         isMembrane -> "ROLL PRC"
                         isAfricanPerc -> "ROLL AFR"
                         isAsianPerc -> "ROLL ASI"
@@ -916,6 +918,7 @@ fun AsciiGeneratorScreen(
                                     5 -> "+-- SELECT ADDITIVE STYLE --+"
                                     7 -> "+-- SELECT LATIN PERC STYLE --+"
                                     9 -> "+-- SELECT DUB SIREN / SFX --+"
+                                    21 -> "+-- SELECT SFX STYLE --+"
                                     12 -> "+-- SELECT PRC MEMBRANE --+"
                                     17 -> "+-- SELECT AFRICAN PERC --+"
                                     18 -> "+-- SELECT ASIAN PERC --+"
@@ -1020,6 +1023,18 @@ fun AsciiGeneratorScreen(
                                             .clickable { viewModel.selectSfxGenre(genre); showGenrePicker = false }.padding(8.dp)
                                     )
                                 }
+                                21 -> items(viewModel.availableSfx2Genres) { genre ->
+                                    val selected = genre == state.selectedSfx2Genre
+                                    val itemColor = if (isPrism) prismColors[5] else accent
+                                    Text(
+                                        text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                                        color = if (selected) bg else itemColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                            .clickable { viewModel.selectSfx2Genre(genre); showGenrePicker = false }.padding(8.dp)
+                                    )
+                                }
                                 12 -> items(viewModel.availableMembraneGenres) { genre ->
                                     val selected = genre == state.selectedMembraneGenre
                                     val itemColor = if (isPrism) prismColors[2] else fg
@@ -1105,6 +1120,7 @@ fun AsciiGeneratorScreen(
                                 5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                                 7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
                                 9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
+                                21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                                 12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
                                 17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                                 18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
@@ -1351,10 +1367,10 @@ fun AsciiGeneratorScreen(
                 val currentShareCode = remember(
                     state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
                     state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
-                    state.percSeedHex, state.sfxSeedHex,
+                    state.percSeedHex, state.sfxSeedHex, state.sfx2SeedHex,
                     state.resolvedDrumGenre, state.resolved808Genre,
                     state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
-                    state.resolvedPercGenre, state.resolvedSfxGenre,
+                    state.resolvedPercGenre, state.resolvedSfxGenre, state.resolvedSfx2Genre,
                     state.resolvedMembraneGenre,
                     state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre,
                     state.membraneSeedHex,

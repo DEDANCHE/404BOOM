@@ -18,6 +18,7 @@ internal object PadPatchStorage {
         pad.additivePatch?.let { data.put("additivePatch", JSONObject(gson.toJson(it))) }
         pad.percPatch?.let { data.put("percPatch", JSONObject(gson.toJson(it))) }
         pad.sfxPatch?.let { data.put("sfxPatch", JSONObject(gson.toJson(it))) }
+        pad.sfx2Patch?.let { data.put("sfx2Patch", JSONObject(gson.toJson(it))) }
         pad.membranePatch?.let { data.put("membranePatch", JSONObject(gson.toJson(it))) }
         pad.africanPercPatch?.let { data.put("africanPercPatch", JSONObject(gson.toJson(it))) }
         pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
@@ -39,6 +40,7 @@ internal object PadPatchStorage {
                 additivePatch = decode(data, "additivePatch", AdditiveDrumPatch::class.java)?.validated(),
                 percPatch = decode(data, "percPatch", HandPercPatch::class.java)?.validated(),
                 sfxPatch = decode(data, "sfxPatch", DubSirenPatch::class.java)?.validated(),
+                sfx2Patch = decode(data, "sfx2Patch", Sfx2Patch::class.java)?.validated(),
                 membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java)?.validated(),
                 africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),

@@ -85,6 +85,7 @@ class Sp404UsbBankExporter(context: Context) {
                 pad.additivePatch != null -> "ADD"
                 pad.percPatch != null -> "LAT"
                 pad.sfxPatch != null -> "SFX"
+                pad.sfx2Patch != null -> "SFX2"
                 pad.membranePatch != null -> "PRC"
                 pad.africanPercPatch != null -> "AFR"
                 pad.asianPercPatch != null -> "ASI"

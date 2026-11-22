@@ -375,6 +375,10 @@ object AsciiGrooveSequencer {
             name = "SFX DUB",
             swingPercent = if (sfxGenre == DubSirenGenre.DANCEHALL_LASER) 55 else 50
         )
+        if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
+            name = "SFX2 FX",
+            swingPercent = 50
+        )
 
         val pattern = when (activeTab) {
             0 -> when (drumGenre) {
