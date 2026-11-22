@@ -28,6 +28,10 @@ enum class AsianPercGenre(
     TIBETAN_SINGING("Tibetan Bowls & Ritual Cymbals", "Tibetan", "Deep harmonic singing bowls, tingsha bell chimes & dungchen sub"),
     INDIAN_MRIDANGAM("Carnatic Mridangam & Ghatam", "Carnatic", "Harmonic syahi membrane strokes, clay-pot ghatam thuds & kanjira bends"),
     VIETNAMESE_DAN_DA("Royal Nhac & Lithophone", "Lithophone", "Resonant stone/bamboo bars, ceremonial bronze gongs & wood clappers"),
+    KABUKI_HAYASHI("Kabuki Hayashi", "Kabuki", "Tsuzumi shoulder-drum bends, sharp hyoshigi clacks & theatrical gongs"),
+    BHANGRA_DHOL_PUNJAB("Bhangra Dhol & Tumbi", "Bhangra", "Booming Punjabi dhol dagga bass, sharp tilli cracks & chimta chimes"),
+    THAI_PIPHAT("Thai Piphat & Ranat", "Piphat", "Hardwood ranat xylophone bars, khong wong bronze gongs & ching cymbals"),
+    SHAKUHACHI_LOFI_ZEN("Lo-Fi Zen & Bamboo", "Lo-Fi Zen", "Dusty 12-bit temple woodblocks, warm singing bowls & meditative taiko"),
     ANY("Random / Any", "Any", "Randomly pick an Asian percussion style");
 
     val label: String get() = displayName
@@ -122,6 +126,69 @@ object AsianPercSynth {
         return pool[random.nextInt(pool.size)]
     }
 
+    fun randomPatch(
+        voiceType: AsianPercVoice,
+        genre: AsianPercGenre = AsianPercGenre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default
+    ): AsianPercPatch {
+        val g = resolveGenre(genre, random)
+        val subMidi = MusicalScale.subKickMidiNote(24 + Math.floorMod(rootNote, 12))
+        val seed = random.nextInt(1, 999999)
+        val spec = when (voiceType) {
+            AsianPercVoice.TAIKO_BARREL -> floatArrayOf(46f, 230f, 440f, 8.5f, 0.65f, 0.56f, 4200f)
+            AsianPercVoice.TAIKO_RIM -> floatArrayOf(420f, 920f, 92f, 0f, 0.34f, 0.90f, 9600f)
+            AsianPercVoice.JANGGU_HEAD -> floatArrayOf(75f, 410f, 245f, 5.5f, 0.42f, 0.72f, 6400f)
+            AsianPercVoice.CHAPPA_CYMBAL -> floatArrayOf(640f, 1620f, 340f, 0f, 0.20f, 0.88f, 12200f)
+            AsianPercVoice.MOKUGYO_WOOD -> floatArrayOf(260f, 780f, 145f, 0f, 0.70f, 0.72f, 5800f)
+            AsianPercVoice.HYOSHIGI_CLACK -> floatArrayOf(820f, 1640f, 92f, 0f, 0.28f, 0.94f, 10800f)
+            AsianPercVoice.OPERA_GONG -> floatArrayOf(280f, 920f, 540f, if (random.nextBoolean()) 4.8f else -4.6f, 0.38f, 0.84f, 9200f)
+            AsianPercVoice.GAMELAN_BRONZE -> floatArrayOf(92f, 1180f, 780f, 0f, 0.48f, 0.74f, 8600f)
+        }
+        val minHz = spec[0]
+        val maxHz = spec[1]
+        val baseDecay = spec[2]
+        val baseGlide = spec[3]
+        val baseBarrel = spec[4]
+        val baseBright = spec[5]
+        val baseCut = spec[6]
+        val hz = percussionScaleHz(subMidi + random.nextInt(0, 36), subMidi, scale, minHz, maxHz)
+        val ombak = when (g) {
+            AsianPercGenre.BALINESE_KECAK -> 5.8f + random.nextFloat() * 3.2f
+            AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.THAI_PIPHAT -> 2.4f + random.nextFloat() * 2.4f
+            AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> 1.2f + random.nextFloat() * 2.0f
+            else -> 2.2f + random.nextFloat() * 4.0f
+        }
+        val vintage = when {
+            g == AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> VintageMode.VINTAGE_12BIT
+            random.nextInt(6) == 0 -> VintageMode.VINTAGE_12BIT
+            else -> VintageMode.CLEAN_16BIT
+        }
+        val driveChar = when (g) {
+            AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.BHANGRA_DHOL_PUNJAB -> DriveCharacter.TUBE_ASYMMETRIC
+            AsianPercGenre.CHINESE_OPERA_PERC, AsianPercGenre.KABUKI_HAYASHI -> DriveCharacter.WAVEFOLD
+            else -> DriveCharacter.entries[random.nextInt(3)]
+        }
+        val glide = if (baseGlide == 0f) 0f else baseGlide * (0.65f + random.nextFloat() * 0.70f)
+        return AsianPercPatch(
+            voiceType = voiceType,
+            fundamentalHz = hz,
+            decayMs = baseDecay * (0.68f + random.nextFloat() * 0.68f),
+            ombakBeatHz = if (voiceType == AsianPercVoice.GAMELAN_BRONZE || voiceType == AsianPercVoice.OPERA_GONG || voiceType == AsianPercVoice.CHAPPA_CYMBAL) ombak else 0f,
+            pitchGlideSemi = glide,
+            pitchGlideMs = (24f + random.nextFloat() * 115f),
+            barrelResonance = (baseBarrel + (random.nextFloat() - 0.5f) * 0.28f).coerceIn(0.10f, 0.94f),
+            brightness = (baseBright + (random.nextFloat() - 0.5f) * 0.26f).coerceIn(0.18f, 0.98f),
+            cutoffHz = (baseCut * (if (g == AsianPercGenre.SHAKUHACHI_LOFI_ZEN) 0.72f else 1.0f) * (0.76f + random.nextFloat() * 0.46f)).coerceIn(900f, 14500f),
+            resonanceQ = 1.0f + random.nextFloat() * 1.9f,
+            drive = 0.12f + random.nextFloat() * 0.30f,
+            driveCharacter = driveChar,
+            vintageMode = vintage,
+            seed = seed
+        ).validated()
+    }
+
     fun generateRandomAsianPercKit(
         genre: AsianPercGenre = AsianPercGenre.ANY,
         rootNote: Int = 36,
@@ -153,20 +220,22 @@ object AsianPercSynth {
 
         val ombakRate = when (g) {
             AsianPercGenre.BALINESE_KECAK -> 6.8f
-            AsianPercGenre.JAVANESE_GAMELAN -> 3.2f
-            AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING -> 2.1f
+            AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.THAI_PIPHAT -> 3.2f
+            AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> 2.1f
             AsianPercGenre.VIETNAMESE_DAN_DA -> 1.4f
+            AsianPercGenre.KABUKI_HAYASHI -> 4.6f
             else -> 4.1f
         }
         val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (g) {
-            AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.KOREAN_SAMULNORI -> DriveCharacter.TUBE_ASYMMETRIC
-            AsianPercGenre.CHINESE_OPERA_PERC -> DriveCharacter.WAVEFOLD
-            else -> DriveCharacter.TAPE_WARMTH
+            AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.BHANGRA_DHOL_PUNJAB -> DriveCharacter.TUBE_ASYMMETRIC
+            AsianPercGenre.CHINESE_OPERA_PERC, AsianPercGenre.KABUKI_HAYASHI -> DriveCharacter.WAVEFOLD
+            else -> if (random.nextInt(4) == 0) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.TAPE_WARMTH
         }
         val driveBase = when (g) {
-            AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.OKINAWA_EISA -> 0.28f
-            AsianPercGenre.INDIAN_MRIDANGAM -> 0.24f
+            AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.BHANGRA_DHOL_PUNJAB -> 0.28f
+            AsianPercGenre.INDIAN_MRIDANGAM, AsianPercGenre.KABUKI_HAYASHI -> 0.24f
+            AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> 0.26f
             else -> 0.18f
         }
         fun nextSeed() = random.nextInt(1, 999999)
@@ -177,11 +246,15 @@ object AsianPercSynth {
         val isBalinese = g == AsianPercGenre.BALINESE_KECAK
         val isOpera = g == AsianPercGenre.CHINESE_OPERA_PERC
         val isSamul = g == AsianPercGenre.KOREAN_SAMULNORI
-        val isZen = g == AsianPercGenre.ZEN_TEMPLE
+        val isZen = g == AsianPercGenre.ZEN_TEMPLE || g == AsianPercGenre.SHAKUHACHI_LOFI_ZEN
         val isOkinawa = g == AsianPercGenre.OKINAWA_EISA
         val isTibetan = g == AsianPercGenre.TIBETAN_SINGING
         val isCarnatic = g == AsianPercGenre.INDIAN_MRIDANGAM
         val isVietnam = g == AsianPercGenre.VIETNAMESE_DAN_DA
+        val isKabuki = g == AsianPercGenre.KABUKI_HAYASHI
+        val isBhangra = g == AsianPercGenre.BHANGRA_DHOL_PUNJAB
+        val isPiphat = g == AsianPercGenre.THAI_PIPHAT
+        val isLofiZen = g == AsianPercGenre.SHAKUHACHI_LOFI_ZEN
 
         val pad0Name = when (g) {
             AsianPercGenre.JAVANESE_GAMELAN -> "Kendang Ageng"
@@ -189,10 +262,14 @@ object AsianPercSynth {
             AsianPercGenre.CHINESE_OPERA_PERC -> "Dagu Bass"
             AsianPercGenre.KOREAN_SAMULNORI -> "Buk Barrel"
             AsianPercGenre.ZEN_TEMPLE -> "Temple Taiko"
+            AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> "LoFi Odaiko"
             AsianPercGenre.OKINAWA_EISA -> "Ufudaiko Sub"
             AsianPercGenre.TIBETAN_SINGING -> "Nga Ritual Sub"
             AsianPercGenre.INDIAN_MRIDANGAM -> "Thoppi Bass"
             AsianPercGenre.VIETNAMESE_DAN_DA -> "Trong Chau"
+            AsianPercGenre.KABUKI_HAYASHI -> "O-Daiko Stage"
+            AsianPercGenre.BHANGRA_DHOL_PUNJAB -> "Dhol Dagga"
+            AsianPercGenre.THAI_PIPHAT -> "Taphon Bass"
             else -> "Odaiko Boom"
         }
         val pad1Name = when (g) {
@@ -201,10 +278,14 @@ object AsianPercSynth {
             AsianPercGenre.CHINESE_OPERA_PERC -> "Bangu Snap"
             AsianPercGenre.KOREAN_SAMULNORI -> "Buk Rim"
             AsianPercGenre.ZEN_TEMPLE -> "Mokugyo Lo"
+            AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> "Bamboo Thump"
             AsianPercGenre.OKINAWA_EISA -> "Paranku Open"
             AsianPercGenre.TIBETAN_SINGING -> "Damaru Thump"
             AsianPercGenre.INDIAN_MRIDANGAM -> "Ghatam Pot"
             AsianPercGenre.VIETNAMESE_DAN_DA -> "Trong Com"
+            AsianPercGenre.KABUKI_HAYASHI -> "Otsuzumi Lo"
+            AsianPercGenre.BHANGRA_DHOL_PUNJAB -> "Dhol Tilli"
+            AsianPercGenre.THAI_PIPHAT -> "Klong That"
             else -> "Nagado Don"
         }
         val pad2Name = when {
@@ -212,6 +293,9 @@ object AsianPercSynth {
             isSamul -> "Sogo Drum"
             isOkinawa -> "Paranku Tight"
             isCarnatic -> "Valanthalai"
+            isKabuki -> "Kotsuzumi Pon"
+            isBhangra -> "Dholak Slap"
+            isPiphat -> "Taphon Tight"
             else -> "Shime-Daiko"
         }
         val pad3Name = when {
@@ -219,6 +303,8 @@ object AsianPercSynth {
             isOpera -> "Bangu Edge"
             isCarnatic -> "Ghatam Rim"
             isSamul -> "Buk Fuchi Rim"
+            isBhangra -> "Dhol Rim"
+            isKabuki -> "Tsuke Clack"
             else -> "Taiko Ka Rim"
         }
         val pad4Name = when {
@@ -226,6 +312,9 @@ object AsianPercSynth {
             isGamelan || isBalinese -> "Kendang Ketip"
             isTibetan -> "Damaru Lo"
             isVietnam -> "Trong Bong Lo"
+            isKabuki -> "Kotsuzumi Po"
+            isBhangra -> "Dholak Bass"
+            isPiphat -> "Taphon Mid"
             else -> "Janggu Kung"
         }
         val pad5Name = when {
@@ -233,6 +322,9 @@ object AsianPercSynth {
             isGamelan || isBalinese -> "Kendang Tak"
             isTibetan -> "Damaru Hi"
             isVietnam -> "Trong Bong Hi"
+            isKabuki -> "Kotsuzumi Ta"
+            isBhangra -> "Dholak Snap"
+            isPiphat -> "Taphon Snap"
             else -> "Janggu Chae"
         }
         val pad6Name = when {
@@ -240,6 +332,8 @@ object AsianPercSynth {
             isOpera -> "Naobo Cls"
             isTibetan -> "Tingsha Mute"
             isCarnatic -> "Manjira Cls"
+            isBhangra -> "Chimta Cls"
+            isPiphat -> "Ching Chap"
             else -> "Chappa Closed"
         }
         val pad7Name = when {
@@ -247,19 +341,26 @@ object AsianPercSynth {
             isOpera -> "Naobo Crash"
             isTibetan -> "Tingsha Ring"
             isCarnatic -> "Manjira Open"
+            isBhangra -> "Chimta Shk"
+            isPiphat -> "Ching Ring"
             else -> "Chappa Open"
         }
         val pad8Name = when {
+            isLofiZen -> "Dust Mokugyo"
             isZen -> "Mokugyo Mid"
             isOpera -> "Ban Clapper"
             isVietnam -> "Song Lang"
             isCarnatic -> "Morsing Plk"
+            isPiphat -> "Ranat Ek Lo"
+            isKabuki -> "Hyoshigi Lo"
             else -> "Mokugyo"
         }
         val pad9Name = when {
             isZen -> "Mokugyo Hi"
             isOkinawa -> "Sanba Clack"
             isVietnam -> "Sinh Tien"
+            isPiphat -> "Ranat Ek Hi"
+            isBhangra -> "Kato Clack"
             else -> "Hyoshigi"
         }
         val pad10Name = when {
@@ -267,64 +368,76 @@ object AsianPercSynth {
             isBalinese -> "Kempli Gong"
             isCarnatic -> "Kanjira Up"
             isOkinawa -> "Surigane Up"
+            isKabuki -> "Atarigane"
+            isBhangra -> "Tumbi Bend"
+            isPiphat -> "Khong Wong Lo"
             else -> "Xiaoluo Up"
         }
         val pad11Name = when {
             isSamul -> "Jing Gong"
             isCarnatic -> "Kanjira Down"
             isTibetan -> "Rolmo Cymbal"
+            isKabuki -> "Dora Gong"
+            isPiphat -> "Khong Wong Hi"
             else -> "Daluo Down"
         }
         val pad12Name = when {
             isBalinese -> "Reyong Lo"
             isZen || isTibetan -> "Rin Bowl Lo"
             isVietnam -> "Dan Da Stone1"
+            isPiphat -> "Ranat Thum Lo"
             else -> "Bonang Lo"
         }
         val pad13Name = when {
             isBalinese -> "Gangsa Hi"
             isZen || isTibetan -> "Rin Bowl Hi"
             isVietnam -> "Dan Da Stone2"
+            isPiphat -> "Ranat Thum Hi"
             else -> "Bonang Hi"
         }
         val pad14Name = when {
             isBalinese -> "Kajar"
             isZen || isTibetan -> "Keisu Bowl"
             isVietnam -> "T'rung Bamboo"
+            isPiphat -> "Mong Gong"
             else -> "Kenong"
         }
         val pad15Name = when {
             isGamelan || isBalinese -> "Gong Ageng"
             isZen || isTibetan -> "Temple Gong"
             isVietnam -> "Cong Chieng"
+            isPiphat -> "Khong Chai"
             else -> "Gong Ageng"
         }
 
         val pad1Voice = when {
             isZen -> AsianPercVoice.MOKUGYO_WOOD
             isSamul -> AsianPercVoice.TAIKO_RIM
-            isVietnam -> AsianPercVoice.JANGGU_HEAD
+            isVietnam || isKabuki || isBhangra -> AsianPercVoice.JANGGU_HEAD
             else -> AsianPercVoice.TAIKO_BARREL
         }
         val pad1Hz = when {
             isSamul -> tuned(percussionScaleHz(bonangLoMidi, subMidi, scale, 440f, 820f))
             isOpera -> tuned(percussionScaleHz(shimeMidi, subMidi, scale, 220f, 440f))
+            isBhangra -> tuned(percussionScaleHz(shimeMidi, subMidi, scale, 185f, 360f))
+            isKabuki -> tuned(percussionScaleHz(nagadoMidi, subMidi, scale, 110f, 240f))
             isCarnatic -> tuned(percussionScaleHz(nagadoMidi, subMidi, scale, 85f, 185f))
             isVietnam -> tuned(percussionScaleHz(nagadoMidi, subMidi, scale, 95f, 210f))
             else -> tuned(percussionScaleHz(nagadoMidi, subMidi, scale, 72f, 225f))
         }
+        val lofiCutScale = if (isLofiZen) 0.68f else 1.0f
 
         val specs = listOf(
             // Pads 0..3: Taiko & Barrel Drums
             Triple(pad0Name, ChokeGroups.BASS, AsianPercPatch(
                 voiceType = AsianPercVoice.TAIKO_BARREL,
                 fundamentalHz = tuned(odaikoHz),
-                decayMs = vary(if (isZen || isTibetan) 740f else 620f, 0.14f),
-                pitchGlideSemi = vary(if (isCarnatic) 12f else 10f, 0.14f),
-                pitchGlideMs = vary(58f, 0.16f),
-                barrelResonance = vary(if (isCarnatic) 0.80f else 0.72f, 0.10f),
-                brightness = vary(0.45f, 0.14f),
-                cutoffHz = vary(2400f, 0.14f),
+                decayMs = vary(if (isZen || isTibetan) 740f else if (isBhangra) 540f else 620f, 0.14f),
+                pitchGlideSemi = vary(if (isCarnatic || isBhangra) 13.5f else if (isKabuki) 11.5f else 10f, 0.14f),
+                pitchGlideMs = vary(if (isBhangra) 48f else 58f, 0.16f),
+                barrelResonance = vary(if (isCarnatic || isBhangra) 0.82f else 0.72f, 0.10f),
+                brightness = vary(if (isBhangra) 0.62f else 0.45f, 0.14f),
+                cutoffHz = vary(2400f * lofiCutScale, 0.14f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -336,31 +449,35 @@ object AsianPercSynth {
                 decayMs = vary(when {
                     isSamul -> 95f
                     isOpera -> 115f
+                    isBhangra -> 175f
+                    isKabuki -> 240f
                     isOkinawa || isVietnam -> 285f
                     isCarnatic -> 340f
                     else -> 360f
                 }, 0.14f),
                 pitchGlideSemi = when {
                     isZen || isSamul -> 0f
+                    isKabuki -> vary(-7.0f, 0.16f)
+                    isBhangra -> vary(8.5f, 0.16f)
                     isVietnam -> vary(4.5f, 0.16f)
                     isCarnatic -> vary(5.5f, 0.16f)
                     else -> vary(7.5f, 0.16f)
                 },
-                pitchGlideMs = vary(if (isCarnatic) 55f else if (isOpera) 20f else 38f, 0.16f),
+                pitchGlideMs = vary(if (isCarnatic || isKabuki) 58f else if (isOpera || isBhangra) 22f else 38f, 0.16f),
                 barrelResonance = vary(when {
                     isCarnatic -> 0.86f
                     isZen -> 0.76f
-                    isOpera -> 0.34f
+                    isOpera || isBhangra -> 0.36f
                     isSamul -> 0.42f
                     else -> 0.56f
                 }, 0.10f),
-                brightness = vary(if (isSamul || isOpera) 0.88f else if (isCarnatic) 0.50f else 0.62f, 0.10f),
+                brightness = vary(if (isSamul || isOpera || isBhangra) 0.88f else if (isCarnatic) 0.50f else 0.62f, 0.10f),
                 cutoffHz = vary(when {
                     isSamul -> 9200f
-                    isOpera -> 7600f
+                    isOpera || isBhangra -> 7800f
                     isCarnatic -> 2650f
                     else -> 3800f
-                }, 0.12f),
+                } * lofiCutScale, 0.12f),
                 resonanceQ = vary(if (isCarnatic || isZen) 2.5f else if (isSamul) 2.1f else 1.5f, 0.14f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
@@ -724,6 +841,12 @@ object AsianPercSynth {
                     val base = 0.55 + 0.45 * abs(sin(PI * contact * (m + 1)))
                     if (m == 2 || m == 4) base * 0.42 else base
                 }
+                AsianPercVoice.JANGGU_HEAD -> {
+                    // Harmonic syahi overtone emphasis on modes 1 & 2 (2x, 3x) for Mridangam / Janggu clarity
+                    val contact = 0.18 + p.brightness * 0.30
+                    val base = 0.55 + 0.45 * abs(sin(PI * contact * (m + 1)))
+                    if ((m == 1 || m == 2) && p.brightness > 0.45f) base * (1.0 + 0.28 * p.brightness) else base
+                }
                 else -> {
                     val contact = 0.18 + p.brightness * 0.30
                     0.55 + 0.45 * abs(sin(PI * contact * (m + 1)))
@@ -781,10 +904,34 @@ object AsianPercSynth {
         private var bounceImpactEnv = 0.0
 
         private val atkSec = if (p.voiceType == AsianPercVoice.GAMELAN_BRONZE && p.brightness < 0.68f && p.fundamentalHz < 450f) {
-            0.0020 + 0.0035 * ((0.68 - p.brightness) / 0.63).coerceIn(0.0, 1.0)
+            val softFeel = ((0.68 - p.brightness) / 0.63).coerceIn(0.0, 1.0)
+            if (p.brightness < 0.45f) 0.0080 + 0.0080 * softFeel else 0.0020 + 0.0035 * softFeel
         } else 0.0014
         private val atkSamples = (renderRate * atkSec).roundToInt().coerceAtLeast(16)
         private val attack = DoubleArray(atkSamples) { 0.5 * (1.0 - cos(PI * it / atkSamples)) }
+
+        // Odaiko / Nagado back-head sympathetic coupling (delayed 3.5 ms across keyaki barrel) & deep gong sub-hum
+        private val useTaikoBackHead = p.voiceType == AsianPercVoice.TAIKO_BARREL
+        private val backHeadDelaySamples = (0.0035 * renderRate).roundToInt()
+        private var backHeadPhase = 0.0
+        private var backHeadEnv = if (useTaikoBackHead) 1.0 else 0.0
+        private val backHeadStep = exp(-1.0 / (renderRate * (decayTau * 0.82).coerceAtLeast(0.025)))
+        private var gongSubPhase = 0.0
+
+        // 3-tap damped temple / festival hall early-reflection halo
+        private val hallTap1 = (0.0084 * renderRate).roundToInt().coerceAtLeast(16)
+        private val hallTap2 = (0.0157 * renderRate).roundToInt().coerceAtLeast(hallTap1 + 8)
+        private val hallTap3 = (0.0263 * renderRate).roundToInt().coerceAtLeast(hallTap2 + 8)
+        private val hallMix = when (p.voiceType) {
+            AsianPercVoice.GAMELAN_BRONZE, AsianPercVoice.OPERA_GONG -> 0.16 + 0.12 * p.barrelResonance
+            AsianPercVoice.TAIKO_BARREL -> 0.12 + 0.14 * p.barrelResonance
+            AsianPercVoice.HYOSHIGI_CLACK, AsianPercVoice.MOKUGYO_WOOD -> 0.05
+            else -> 0.10 + 0.08 * p.barrelResonance
+        }
+        private val hallBuf = DoubleArray(hallTap3 + 8)
+        private var hallIdx = 0
+        private var hallLp = 0.0
+        private val hallLpAlpha = 1.0 - exp(-2.0 * PI * 4600.0 * invRenderRate)
 
         private val snapHz = when (p.voiceType) {
             AsianPercVoice.TAIKO_BARREL -> (p.fundamentalHz * 3.8).coerceIn(380.0, 2400.0)
@@ -892,8 +1039,20 @@ object AsianPercSynth {
                 pitchRatio = pitchTarget + (pitchRatio - pitchTarget) * glideStep
 
                 val modalSum = stepModal(n, pitchMult)
+                val backHead = if (useTaikoBackHead && n >= backHeadDelaySamples && backHeadEnv > 1e-6) {
+                    backHeadPhase += (p.fundamentalHz * 0.972 * pitchMult) * invRenderRate
+                    if (backHeadPhase >= 1.0) backHeadPhase -= floor(backHeadPhase)
+                    val bh = SynthAudioCommon.fastSinNorm(backHeadPhase) * 0.16 * backHeadEnv
+                    backHeadEnv *= backHeadStep
+                    bh
+                } else 0.0
+                val gongSub = if (gongBloomAmount > 0.0 && modeEnvs[0] > 1e-6) {
+                    gongSubPhase += (p.fundamentalHz * 0.5 * pitchMult) * invRenderRate
+                    if (gongSubPhase >= 1.0) gongSubPhase -= floor(gongSubPhase)
+                    SynthAudioCommon.fastSinNorm(gongSubPhase) * 0.14 * gongBloomAmount * bloomEnv * modeEnvs[0]
+                } else 0.0
                 val barrel = if (barrelSvf != null) {
-                    barrelSvf.processBandPass(modalSum) * p.barrelResonance * 1.1
+                    barrelSvf.processBandPass(modalSum + backHead) * p.barrelResonance * 1.1
                 } else 0.0
 
                 val effImpact = impactEnv + bounceImpactEnv
@@ -903,7 +1062,10 @@ object AsianPercSynth {
                     stickLp += stickLpAlpha * (white - stickLp)
                     snapPhase += snapStep
                     if (snapPhase >= 1.0) snapPhase -= 1.0
-                    (stickLp * 0.16 + SynthAudioCommon.fastSinNorm(snapPhase) * 0.22) * effImpact * p.brightness * stickGain * atk
+                    val bachiThump = if (useTaikoBackHead) {
+                        SynthAudioCommon.fastSinNorm(snapPhase * 0.32) * 0.18 * effImpact
+                    } else 0.0
+                    ((stickLp * 0.16 + SynthAudioCommon.fastSinNorm(snapPhase) * 0.22) * effImpact * p.brightness * stickGain + bachiThump) * atk
                 } else 0.0
                 impactEnv *= impactStep
                 bounceImpactEnv *= impactStep
@@ -913,11 +1075,20 @@ object AsianPercSynth {
                 } else 0.0
                 splashEnv *= splashStep
 
-                val raw = if (chappaHpf != null) {
+                val dryRaw = if (chappaHpf != null) {
                     (chappaHpf.processHighPass(modalSum * 0.85) + barrel * 0.25 + metallicSplash * 1.15) * atk + stickSnap * 1.15
                 } else {
-                    (modalSum + barrel + metallicSplash) * atk + stickSnap
+                    (modalSum + backHead + gongSub + barrel + metallicSplash) * atk + stickSnap
                 }
+                val hLen = hallBuf.size
+                var ht1 = hallIdx - hallTap1; if (ht1 < 0) ht1 += hLen
+                var ht2 = hallIdx - hallTap2; if (ht2 < 0) ht2 += hLen
+                var ht3 = hallIdx - hallTap3; if (ht3 < 0) ht3 += hLen
+                val hallSum = hallBuf[ht1] * 0.50 - hallBuf[ht2] * 0.34 + hallBuf[ht3] * 0.22
+                hallLp += hallLpAlpha * (hallSum - hallLp)
+                hallBuf[hallIdx] = dryRaw
+                if (++hallIdx == hLen) hallIdx = 0
+                val raw = dryRaw + hallLp * hallMix
 
                 val filtered = mainSvf.process(raw * 0.52)
                 val frame = n ushr oversampleShift

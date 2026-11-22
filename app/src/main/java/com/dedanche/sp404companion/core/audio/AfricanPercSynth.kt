@@ -20,6 +20,10 @@ enum class AfricanPercGenre(
     AFRO_HOUSE_TRIBAL("Afro-House & Tribal Tech", "Afro House", "Tight club djembe/conga rollers, crisp shakers & warm log bass"),
     SHONA_MBIRA_ZIM("Zimbabwe Shona Mbira", "Shona Mbira", "Interlocking hosho gourd shakers, deep ngoma & buzzing dezze mbira"),
     SENEGAL_SABAR("Senegalese Sabar & Tama", "Sabar", "High-tension sabar stick cracks, rapid tama pitch bends & bass gorong"),
+    GHANA_KPATSA_EWE("Ghana Ewe & Kpanlogo", "Kpanlogo", "Tight Ewe atsimevu/kagan drums, interlocking gankogui bells & axatse rattles"),
+    NIGERIA_FUJI_BATA("Nigeria Fuji & Bata", "Fuji Bata", "Hyper-expressive talking-drum bends, sharp bata slap & sekere groove"),
+    SOUTH_AFRICA_GQOM("South Africa Gqom & Kwaito", "Gqom", "Dark sub-heavy broken log-drums, hypnotic tom thuds & gritty warehouse snaps"),
+    DESERT_TUAREG_TINDE("Tuareg Tinde & Sahara", "Tuareg", "Deep mortar tinde thumps, dry desert claps, hypnotic calabash & sand shakers"),
     ANY("Random / Any", "Any", "Randomly pick an African percussion style");
 
     val label: String get() = displayName
@@ -95,6 +99,75 @@ object AfricanPercSynth {
         return pool[random.nextInt(pool.size)]
     }
 
+    fun randomPatch(
+        voiceType: AfricanPercVoice,
+        genre: AfricanPercGenre = AfricanPercGenre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default
+    ): AfricanPercPatch {
+        val g = resolveGenre(genre, random)
+        val subMidi = MusicalScale.subKickMidiNote(rootNote)
+        val seed = random.nextInt(1, 999999)
+        val spec = when (voiceType) {
+            AfricanPercVoice.DUNUN_BASS -> floatArrayOf(46f, 165f, 380f, 10.5f, 0.62f, 3100f)
+            AfricanPercVoice.LOG_DRUM -> floatArrayOf(44f, 185f, 410f, 12.0f, 0.48f, 2500f)
+            AfricanPercVoice.DJEMBE_BASS -> floatArrayOf(56f, 128f, 310f, 9.0f, 0.66f, 3200f)
+            AfricanPercVoice.DJEMBE_OPEN -> floatArrayOf(155f, 320f, 240f, 5.5f, 0.44f, 5600f)
+            AfricanPercVoice.DJEMBE_SLAP -> floatArrayOf(240f, 480f, 145f, 7.5f, 0.24f, 9200f)
+            AfricanPercVoice.DJEMBE_FLAM -> floatArrayOf(215f, 440f, 185f, 6.5f, 0.30f, 8400f)
+            AfricanPercVoice.DJEMBE_MUTE -> floatArrayOf(140f, 290f, 115f, 3.0f, 0.38f, 4200f)
+            AfricanPercVoice.TAMA_TALKING -> floatArrayOf(150f, 390f, 290f, 8.5f, 0.34f, 6800f)
+            AfricanPercVoice.GANKOGUI_BELL -> floatArrayOf(420f, 1580f, 270f, 0.8f, 0.22f, 11200f)
+            AfricanPercVoice.SHEKERE_RATTLE -> floatArrayOf(920f, 1780f, 195f, 0f, 0.18f, 11800f)
+            AfricanPercVoice.BALAFON_BAR -> floatArrayOf(220f, 760f, 340f, 0.5f, 0.46f, 7400f)
+            AfricanPercVoice.MBIRA_TINE -> floatArrayOf(320f, 1180f, 460f, 0.4f, 0.30f, 8600f)
+            AfricanPercVoice.KEBERO_RIM -> floatArrayOf(480f, 980f, 88f, 0.8f, 0.16f, 9200f)
+            AfricanPercVoice.KEBERO_SKIN -> floatArrayOf(64f, 260f, 285f, 6.5f, 0.54f, 4600f)
+        }
+        val minHz = spec[0]
+        val maxHz = spec[1]
+        val baseDecay = spec[2]
+        val baseBend = spec[3]
+        val baseCavMix = spec[4]
+        val baseCut = spec[5]
+        val hz = percussionScaleHz(subMidi + random.nextInt(0, 36), subMidi, scale, minHz, maxHz)
+        val vintage = when {
+            g == AfricanPercGenre.SOUTH_AFRICA_GQOM || g == AfricanPercGenre.DESERT_TUAREG_TINDE ->
+                if (random.nextBoolean()) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
+            random.nextInt(7) == 0 -> VintageMode.VINTAGE_12BIT
+            else -> VintageMode.CLEAN_16BIT
+        }
+        val driveChar = when (g) {
+            AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL, AfricanPercGenre.SOUTH_AFRICA_GQOM -> DriveCharacter.TUBE_ASYMMETRIC
+            AfricanPercGenre.SENEGAL_SABAR, AfricanPercGenre.GNAGA_MOROCCAN, AfricanPercGenre.NIGERIA_FUJI_BATA -> DriveCharacter.WAVEFOLD
+            else -> DriveCharacter.entries[random.nextInt(3)]
+        }
+        val bendUp = voiceType == AfricanPercVoice.TAMA_TALKING && (g == AfricanPercGenre.NIGERIA_FUJI_BATA || random.nextBoolean())
+        return AfricanPercPatch(
+            voiceType = voiceType,
+            fundamentalHz = hz,
+            decayMs = baseDecay * (0.68f + random.nextFloat() * 0.64f),
+            pitchBendSemi = if (baseBend == 0f) 0f else baseBend * (0.62f + random.nextFloat() * 0.72f),
+            pitchBendMs = 22f + random.nextFloat() * 78f,
+            pitchBendUp = bendUp,
+            cavityHz = (hz * (0.65f + random.nextFloat() * 0.45f)).coerceIn(48f, 720f),
+            cavityMix = (baseCavMix + (random.nextFloat() - 0.5f) * 0.24f).coerceIn(0.08f, 0.85f),
+            buzzAmount = if (g == AfricanPercGenre.GNAGA_MOROCCAN || g == AfricanPercGenre.SHONA_MBIRA_ZIM) {
+                0.26f + random.nextFloat() * 0.34f
+            } else {
+                0.08f + random.nextFloat() * 0.26f
+            },
+            rattleDensity = 0.28f + random.nextFloat() * 0.62f,
+            cutoffHz = (baseCut * (0.76f + random.nextFloat() * 0.48f)).coerceIn(900f, 14800f),
+            resonanceQ = 0.9f + random.nextFloat() * 1.8f,
+            drive = 0.14f + random.nextFloat() * 0.32f,
+            driveCharacter = driveChar,
+            vintageMode = vintage,
+            seed = seed
+        ).validated()
+    }
+
     fun generateRandomAfricanPercKit(
         genre: AfricanPercGenre = AfricanPercGenre.ANY,
         rootNote: Int = 36,
@@ -125,20 +198,24 @@ object AfricanPercSynth {
 
         val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (g) {
-            AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL -> DriveCharacter.TUBE_ASYMMETRIC
-            AfricanPercGenre.SENEGAL_SABAR, AfricanPercGenre.GNAGA_MOROCCAN -> DriveCharacter.WAVEFOLD
-            else -> DriveCharacter.TAPE_WARMTH
+            AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL, AfricanPercGenre.SOUTH_AFRICA_GQOM -> DriveCharacter.TUBE_ASYMMETRIC
+            AfricanPercGenre.SENEGAL_SABAR, AfricanPercGenre.GNAGA_MOROCCAN, AfricanPercGenre.NIGERIA_FUJI_BATA -> DriveCharacter.WAVEFOLD
+            else -> if (random.nextInt(4) == 0) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.TAPE_WARMTH
         }
         val driveBase = when (g) {
-            AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFROBEAT_LAGOS, AfricanPercGenre.AFRO_HOUSE_TRIBAL -> 0.28f
-            AfricanPercGenre.NYABINGHI_ROOTS, AfricanPercGenre.SENEGAL_SABAR, AfricanPercGenre.GNAGA_MOROCCAN -> 0.32f
+            AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFROBEAT_LAGOS, AfricanPercGenre.AFRO_HOUSE_TRIBAL, AfricanPercGenre.GHANA_KPATSA_EWE -> 0.28f
+            AfricanPercGenre.NYABINGHI_ROOTS, AfricanPercGenre.SENEGAL_SABAR, AfricanPercGenre.GNAGA_MOROCCAN, AfricanPercGenre.SOUTH_AFRICA_GQOM, AfricanPercGenre.NIGERIA_FUJI_BATA -> 0.34f
+            AfricanPercGenre.DESERT_TUAREG_TINDE -> 0.24f
             else -> 0.20f
         }
         fun nextSeed() = random.nextInt(1, 999999)
         fun vary(base: Float, pct: Float) = base * (1f + (random.nextFloat() * 2f - 1f) * pct)
 
-        val isAmapiano = g == AfricanPercGenre.AMAPIANO_LOG || g == AfricanPercGenre.AFRO_HOUSE_TRIBAL
-        val isAfrobeat = g == AfricanPercGenre.AFROBEAT_LAGOS
+        val isAmapiano = g == AfricanPercGenre.AMAPIANO_LOG || g == AfricanPercGenre.AFRO_HOUSE_TRIBAL || g == AfricanPercGenre.SOUTH_AFRICA_GQOM
+        val isGqom = g == AfricanPercGenre.SOUTH_AFRICA_GQOM
+        val isAfrobeat = g == AfricanPercGenre.AFROBEAT_LAGOS || g == AfricanPercGenre.GHANA_KPATSA_EWE
+        val isFuji = g == AfricanPercGenre.NIGERIA_FUJI_BATA
+        val isTuareg = g == AfricanPercGenre.DESERT_TUAREG_TINDE
         val isEthio = g == AfricanPercGenre.ETHIO_GROOVE
         val isSoukous = g == AfricanPercGenre.CONGOLESE_SOUKOUS
         val isNyabinghi = g == AfricanPercGenre.NYABINGHI_ROOTS
@@ -149,7 +226,11 @@ object AfricanPercSynth {
         val bassLabel0 = when (g) {
             AfricanPercGenre.AMAPIANO_LOG -> "Log Drum Lo"
             AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Tribal Log Sub"
+            AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Sub Log"
             AfricanPercGenre.AFROBEAT_LAGOS -> "Ashiko Bass"
+            AfricanPercGenre.GHANA_KPATSA_EWE -> "Atsimevu Bass"
+            AfricanPercGenre.NIGERIA_FUJI_BATA -> "Iya Ilu Bass"
+            AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Mortar"
             AfricanPercGenre.ETHIO_GROOVE -> "Kebero Bass"
             AfricanPercGenre.CONGOLESE_SOUKOUS -> "Lokole Bass"
             AfricanPercGenre.NYABINGHI_ROOTS -> "Nyabinghi Bass"
@@ -161,7 +242,11 @@ object AfricanPercSynth {
         val bassLabel1 = when (g) {
             AfricanPercGenre.AMAPIANO_LOG -> "Log Drum Hi"
             AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Afro Kick Log"
+            AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Tom Lo"
             AfricanPercGenre.AFROBEAT_LAGOS -> "Conga Lo"
+            AfricanPercGenre.GHANA_KPATSA_EWE -> "Kpanlogo Lo"
+            AfricanPercGenre.NIGERIA_FUJI_BATA -> "Bata Omele"
+            AfricanPercGenre.DESERT_TUAREG_TINDE -> "Calabash Sub"
             AfricanPercGenre.ETHIO_GROOVE -> "Kebero Mid"
             AfricanPercGenre.CONGOLESE_SOUKOUS -> "Lokole Hi"
             AfricanPercGenre.NYABINGHI_ROOTS -> "Fundeh Lo"
@@ -173,7 +258,11 @@ object AfricanPercSynth {
         val bassLabel2 = when (g) {
             AfricanPercGenre.AMAPIANO_LOG -> "Log Thump"
             AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Tom Roller"
+            AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Knock"
             AfricanPercGenre.AFROBEAT_LAGOS -> "Conga Hi"
+            AfricanPercGenre.GHANA_KPATSA_EWE -> "Kagan Tight"
+            AfricanPercGenre.NIGERIA_FUJI_BATA -> "Bata Mid"
+            AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Rim"
             AfricanPercGenre.ETHIO_GROOVE -> "Kebero Rim"
             AfricanPercGenre.CONGOLESE_SOUKOUS -> "Tam-Tam Mid"
             AfricanPercGenre.NYABINGHI_ROOTS -> "Repeater Lo"
@@ -185,7 +274,11 @@ object AfricanPercSynth {
         val midLabel4 = when (g) {
             AfricanPercGenre.AMAPIANO_LOG -> "Afro Wood"
             AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Club Conga"
+            AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Perc"
             AfricanPercGenre.AFROBEAT_LAGOS -> "Ashiko Tone"
+            AfricanPercGenre.GHANA_KPATSA_EWE -> "Kpanlogo Open"
+            AfricanPercGenre.NIGERIA_FUJI_BATA -> "Bata Open"
+            AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Open"
             AfricanPercGenre.ETHIO_GROOVE -> "Kebero Open"
             AfricanPercGenre.CONGOLESE_SOUKOUS -> "Ngoma Tone"
             AfricanPercGenre.NYABINGHI_ROOTS -> "Repeater Open"
@@ -197,7 +290,11 @@ object AfricanPercSynth {
         val slapLabel5 = when (g) {
             AfricanPercGenre.AMAPIANO_LOG -> "Amapiano Rim"
             AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Tribal Slap"
+            AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Snap"
             AfricanPercGenre.AFROBEAT_LAGOS -> "Conga Slap"
+            AfricanPercGenre.GHANA_KPATSA_EWE -> "Kpanlogo Slap"
+            AfricanPercGenre.NIGERIA_FUJI_BATA -> "Bata Crack"
+            AfricanPercGenre.DESERT_TUAREG_TINDE -> "Sahara Clap"
             AfricanPercGenre.ETHIO_GROOVE -> "Kebero Slap"
             AfricanPercGenre.CONGOLESE_SOUKOUS -> "Ngoma Slap"
             AfricanPercGenre.NYABINGHI_ROOTS -> "Repeater Slap"
@@ -207,17 +304,21 @@ object AfricanPercSynth {
             else -> "Djembe Slap"
         }
         val bellLoLabel = when {
+            isFuji -> "Agogo Fuji Lo"
             isAfrobeat -> "Agogo Lo"
             isSoukous -> "Toke Bell Lo"
             isGnawa -> "Qraqeb Open"
             isShona -> "Ngororombe Lo"
+            isTuareg -> "Desert Clack"
             else -> "Gankogui Lo"
         }
         val bellHiLabel = when {
+            isFuji -> "Agogo Fuji Hi"
             isAfrobeat -> "Agogo Hi"
             isSoukous -> "Toke Bell Hi"
             isGnawa -> "Qraqeb Shut"
             isShona -> "Ngororombe Hi"
+            isGqom -> "Gqom Metal"
             else -> "Gankogui Hi"
         }
         val melodicLabel14 = when {
@@ -225,6 +326,7 @@ object AfricanPercSynth {
             isAmapiano -> "Marimba Log"
             isGnawa -> "Gnawa Balafon"
             isShona -> "Dezze Low"
+            isTuareg -> "Sahara Pluck"
             else -> "Balafon Buzz"
         }
         val melodicLabel15 = when {
@@ -232,6 +334,7 @@ object AfricanPercSynth {
             isEthio -> "Ethio Mbira"
             isShona -> "Nhare Mbira"
             isSabar -> "Sabar Mbira"
+            isFuji -> "Sakara Tone"
             else -> "Mbira Tine"
         }
 
@@ -244,13 +347,13 @@ object AfricanPercSynth {
                     else -> AfricanPercVoice.DUNUN_BASS
                 },
                 fundamentalHz = vary(bassHz, if (isAmapiano) 0.004f else if (isSoukous) 0.012f else 0.025f),
-                decayMs = vary(if (isAmapiano) 510f else if (isSoukous) 285f else if (isNyabinghi || isGnawa) 490f else 420f, 0.14f),
-                pitchBendSemi = vary(if (isAmapiano) 13.5f else if (isSabar) 12.5f else if (isSoukous) 7.5f else 11f, 0.14f),
-                pitchBendMs = vary(if (isAmapiano) 62f else if (isSoukous) 34f else 48f, 0.15f),
+                decayMs = vary(if (isGqom) 580f else if (isAmapiano) 510f else if (isSoukous) 285f else if (isNyabinghi || isGnawa || isTuareg) 490f else 420f, 0.14f),
+                pitchBendSemi = vary(if (isGqom) 15.0f else if (isAmapiano) 13.5f else if (isSabar || isFuji) 12.5f else if (isSoukous) 7.5f else 11f, 0.14f),
+                pitchBendMs = vary(if (isGqom) 72f else if (isAmapiano) 62f else if (isSoukous) 34f else 48f, 0.15f),
                 cavityHz = vary((bassHz * 1.12f).coerceIn(48f, 120f), 0.08f),
-                cavityMix = vary(if (isAmapiano) 0.48f else if (isSoukous) 0.52f else 0.62f, 0.12f),
+                cavityMix = vary(if (isTuareg) 0.72f else if (isAmapiano) 0.48f else if (isSoukous) 0.52f else 0.62f, 0.12f),
                 buzzAmount = if (isGnawa) vary(0.28f, 0.2f) else 0.12f,
-                cutoffHz = vary(if (isAmapiano) 2100f else if (isSoukous) 3400f else 2800f, 0.15f),
+                cutoffHz = vary(if (isGqom) 1750f else if (isAmapiano) 2100f else if (isTuareg) 2250f else if (isSoukous) 3400f else 2800f, 0.15f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -293,8 +396,8 @@ object AfricanPercSynth {
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isAmapiano) "Log Drum 4th" else if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", if (isAmapiano) ChokeGroups.BASS else ChokeGroups.HATS, AfricanPercPatch(
-                voiceType = if (isAmapiano) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DJEMBE_BASS,
+            Triple(if (isAmapiano && !isGqom) "Log Drum 4th" else if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", if (isAmapiano && !isGqom) ChokeGroups.BASS else ChokeGroups.HATS, AfricanPercPatch(
+                voiceType = if (isAmapiano && !isGqom) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DJEMBE_BASS,
                 fundamentalHz = vary(percussionScaleHz(scale.quantizeSemitoneOffset(subMidi, 5), subMidi, scale, 56f, 128f), if (isAmapiano) 0.006f else 0.025f),
                 decayMs = vary(if (isAmapiano) 340f else 310f, 0.14f),
                 pitchBendSemi = vary(if (isAmapiano) 10.5f else 9f, 0.15f),
@@ -369,31 +472,31 @@ object AfricanPercSynth {
                 seed = nextSeed()
             )),
             // Pads 8..11: Talking Drum & Forged Iron Bells
-            Triple(if (isSabar) "Tama Glide Up" else "Tama Lo-Hi", 0, AfricanPercPatch(
+            Triple(if (isFuji) "Gangan Up" else if (isSabar) "Tama Glide Up" else "Tama Lo-Hi", 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.TAMA_TALKING,
                 fundamentalHz = vary(percussionScaleHz(thirdMidi - 2, subMidi, scale, 135f, 245f), 0.04f),
-                decayMs = vary(290f, 0.14f),
-                pitchBendSemi = vary(if (isSoukous || isSabar) 11.5f else 9.5f, 0.15f),
-                pitchBendMs = vary(110f, 0.18f),
+                decayMs = vary(if (isFuji) 325f else 290f, 0.14f),
+                pitchBendSemi = vary(if (isFuji) 13.5f else if (isSoukous || isSabar) 11.5f else 9.5f, 0.15f),
+                pitchBendMs = vary(if (isFuji) 125f else 110f, 0.18f),
                 pitchBendUp = true,
                 cavityHz = vary(148f, 0.10f),
                 cavityMix = vary(0.32f, 0.14f),
-                cutoffHz = vary(5200f, 0.12f),
+                cutoffHz = vary(if (isFuji) 6200f else 5200f, 0.12f),
                 drive = vary(driveBase * 0.85f, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isSabar) "Tama Glide Dn" else "Tama Hi-Lo", 0, AfricanPercPatch(
+            Triple(if (isFuji) "Gangan Down" else if (isSabar) "Tama Glide Dn" else "Tama Hi-Lo", 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.TAMA_TALKING,
                 fundamentalHz = vary(percussionScaleHz(thirdMidi, subMidi, scale, 145f, 260f), 0.04f),
-                decayMs = vary(260f, 0.14f),
-                pitchBendSemi = vary(if (isSabar) 10.5f else 8.5f, 0.15f),
-                pitchBendMs = vary(95f, 0.18f),
+                decayMs = vary(if (isFuji) 285f else 260f, 0.14f),
+                pitchBendSemi = vary(if (isFuji) 12.5f else if (isSabar) 10.5f else 8.5f, 0.15f),
+                pitchBendMs = vary(if (isFuji) 110f else 95f, 0.18f),
                 pitchBendUp = false,
                 cavityHz = vary(165f, 0.10f),
                 cavityMix = vary(0.30f, 0.14f),
-                cutoffHz = vary(5600f, 0.12f),
+                cutoffHz = vary(if (isFuji) 6400f else 5600f, 0.12f),
                 drive = vary(driveBase * 0.85f, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -661,33 +764,53 @@ object AfricanPercSynth {
                 config = config
             )
 
-            AfricanPercVoice.GANKOGUI_BELL -> ModalDrumSynth.renderAfrican(
-                ModalDrumPatch(
-                    voice = DrumVoice.COWBELL,
-                    fundamentalHz = p.fundamentalHz,
-                    decayMs = p.decayMs,
-                    geometry = ModalGeometry.BELL_BRONZE,
-                    exciter = ModalExciter.MALLET_IMPULSE,
-                    resonanceQ = 48f,
-                    damping = 0.35f,
-                    malletHardness = 0.86f,
-                    stiffness = 0.025f,
-                    wireMix = (p.buzzAmount * 0.22f).coerceIn(0f, 1f),
-                    wireDecayMs = (p.decayMs * 0.28f).coerceIn(18f, 95f),
-                    wireHpHz = 3600f,
-                    shellRoomMix = (p.cavityMix * 0.20f).coerceIn(0f, 0.5f),
-                    toneHz = p.cutoffHz,
-                    drive = p.drive,
-                    driveCharacter = p.driveCharacter,
-                    level = p.level,
-                    vintageMode = p.vintageMode,
-                    seed = p.seed,
-                    strikePosition = 0.30f
-                ),
-                velocity = velocity,
-                checkCancelled = checked,
-                config = config
-            )
+            AfricanPercVoice.GANKOGUI_BELL -> {
+                val bellQ = (42f + (p.fundamentalHz / 1600f) * 24f - p.buzzAmount * 12f).coerceIn(28f, 68f)
+                val mainPcm = ModalDrumSynth.renderAfrican(
+                    ModalDrumPatch(
+                        voice = DrumVoice.COWBELL,
+                        fundamentalHz = p.fundamentalHz,
+                        decayMs = p.decayMs,
+                        geometry = ModalGeometry.BELL_BRONZE,
+                        exciter = ModalExciter.MALLET_IMPULSE,
+                        resonanceQ = bellQ,
+                        damping = (0.28f + p.buzzAmount * 0.22f).coerceIn(0.18f, 0.58f),
+                        malletHardness = (0.78f + p.buzzAmount * 0.16f).coerceIn(0.68f, 0.96f),
+                        stiffness = (0.018f + p.buzzAmount * 0.024f).coerceIn(0.012f, 0.055f),
+                        wireMix = (p.buzzAmount * 0.30f).coerceIn(0f, 1f),
+                        wireDecayMs = (p.decayMs * 0.30f).coerceIn(18f, 110f),
+                        wireHpHz = 3600f,
+                        shellRoomMix = (p.cavityMix * 0.22f).coerceIn(0f, 0.5f),
+                        toneHz = p.cutoffHz,
+                        drive = p.drive,
+                        driveCharacter = p.driveCharacter,
+                        level = p.level,
+                        vintageMode = p.vintageMode,
+                        seed = p.seed,
+                        strikePosition = (0.24f + (1f - p.buzzAmount) * 0.12f).coerceIn(0.16f, 0.40f)
+                    ),
+                    velocity = velocity,
+                    checkCancelled = checked,
+                    config = config
+                )
+                // Moroccan Gnawa Qraqeb iron double-clack when buzzAmount is high
+                if (p.buzzAmount >= 0.34f && mainPcm.size > 800) {
+                    val clackOffset = ((0.011 + (p.seed and 7) * 0.00045) * SR).toInt().coerceIn(480, 720)
+                    val out = ShortArray(mainPcm.size + clackOffset)
+                    for (i in mainPcm.indices) {
+                        val a = mainPcm[i].toDouble()
+                        val b = if (i >= clackOffset) mainPcm[i - clackOffset].toDouble() * 0.32 else 0.0
+                        val summed = FastDspMath.fastTanh((a + b) / 26000.0) * 26000.0
+                        out[i] = summed.toInt().coerceIn(-32767, 32767).toShort()
+                    }
+                    for (i in mainPcm.size until out.size) {
+                        out[i] = (mainPcm[i - clackOffset].toInt() * 0.32).toInt().coerceIn(-32767, 32767).toShort()
+                    }
+                    out[0] = 0
+                    out[out.lastIndex] = 0
+                    out
+                } else mainPcm
+            }
 
             AfricanPercVoice.BALAFON_BAR -> ModalDrumSynth.renderAfrican(
                 ModalDrumPatch(
@@ -696,20 +819,21 @@ object AfricanPercSynth {
                     decayMs = p.decayMs,
                     geometry = ModalGeometry.BAR_MARIMBA,
                     exciter = ModalExciter.MALLET_IMPULSE,
-                    resonanceQ = 44f,
-                    damping = 0.46f,
-                    malletHardness = 0.62f,
-                    wireMix = (p.buzzAmount * 0.35f).coerceIn(0f, 1f),
+                    resonanceQ = (36f + (p.fundamentalHz / 1200f) * 20f).coerceIn(28f, 62f),
+                    damping = (0.38f + (1f - p.cavityMix) * 0.22f).coerceIn(0.28f, 0.65f),
+                    malletHardness = (0.48f + p.buzzAmount * 0.26f).coerceIn(0.42f, 0.82f),
+                    stiffness = (0.010f + p.buzzAmount * 0.018f).coerceIn(0.008f, 0.036f),
+                    wireMix = (p.buzzAmount * 0.42f).coerceIn(0f, 1f),
                     wireDecayMs = (p.decayMs * 0.45f).coerceIn(30f, 180f),
-                    wireHpHz = 1200f,
-                    shellRoomMix = (p.cavityMix * 0.42f).coerceIn(0f, 0.5f),
+                    wireHpHz = 1250f,
+                    shellRoomMix = (p.cavityMix * 0.44f).coerceIn(0f, 0.5f),
                     toneHz = p.cutoffHz,
                     drive = p.drive,
                     driveCharacter = p.driveCharacter,
                     level = p.level,
                     vintageMode = p.vintageMode,
                     seed = p.seed,
-                    strikePosition = 0.28f
+                    strikePosition = (0.22f + (p.seed and 15) * 0.010f).coerceIn(0.20f, 0.38f)
                 ),
                 velocity = velocity,
                 checkCancelled = checked,
@@ -723,23 +847,23 @@ object AfricanPercSynth {
                     decayMs = p.decayMs,
                     geometry = ModalGeometry.PLATE_METAL,
                     exciter = ModalExciter.PLUCK_WAVEGUIDE,
-                    resonanceQ = 58f,
-                    damping = 0.28f,
-                    malletHardness = 0.70f,
-                    waveguideMix = 0.30f,
-                    waveguideFeedback = 0.96f,
-                    waveguideDamp = 0.32f,
+                    resonanceQ = (56f + (p.fundamentalHz / 1400f) * 14f).coerceIn(54f, 70f),
+                    damping = (0.18f + (1f - p.buzzAmount) * 0.05f).coerceIn(0.16f, 0.24f),
+                    malletHardness = (0.56f + p.buzzAmount * 0.12f).coerceIn(0.54f, 0.70f),
+                    waveguideMix = (0.34f + p.buzzAmount * 0.06f).coerceIn(0.32f, 0.42f),
+                    waveguideFeedback = 0.968f,
+                    waveguideDamp = (0.22f + (1f - p.buzzAmount) * 0.05f).coerceIn(0.20f, 0.28f),
                     wireMix = (p.buzzAmount * 0.30f).coerceIn(0f, 1f),
-                    wireDecayMs = (p.decayMs * 0.35f).coerceIn(25f, 140f),
-                    wireHpHz = 1800f,
-                    shellRoomMix = (p.cavityMix * 0.35f).coerceIn(0f, 0.5f),
+                    wireDecayMs = (p.decayMs * 0.38f).coerceIn(28f, 160f),
+                    wireHpHz = 1900f,
+                    shellRoomMix = (p.cavityMix * 0.36f).coerceIn(0f, 0.5f),
                     toneHz = p.cutoffHz,
                     drive = p.drive,
                     driveCharacter = p.driveCharacter,
                     level = p.level,
                     vintageMode = p.vintageMode,
                     seed = p.seed,
-                    strikePosition = 0.25f
+                    strikePosition = (0.20f + (p.seed and 7) * 0.014f).coerceIn(0.18f, 0.34f)
                 ),
                 velocity = velocity,
                 checkCancelled = checked,

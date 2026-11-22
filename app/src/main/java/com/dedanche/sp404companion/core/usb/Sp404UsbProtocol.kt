@@ -176,8 +176,13 @@ object Sp404UsbProtocol {
 
     fun encodeSeptet(value: Int, topFlags: Int = 0): ByteArray {
         val v = value.toLong() and 0xFFFFFFFFL
+        val topByte = if (value < 0 && topFlags == 0) {
+            ((value.toLong() shr 28) and 0x7FL).toInt()
+        } else {
+            ((v shr 28) and 0x0FL).toInt() or (topFlags and 0x70)
+        }
         return byteArrayOf(
-            (((v shr 28) and 0x0FL).toInt() or (topFlags and 0x70)).toByte(),
+            topByte.toByte(),
             ((v shr 21) and 0x7FL).toByte(),
             ((v shr 14) and 0x7FL).toByte(),
             ((v shr 7) and 0x7FL).toByte(),

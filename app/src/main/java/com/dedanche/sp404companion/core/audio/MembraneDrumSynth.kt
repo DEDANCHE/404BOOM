@@ -12,13 +12,17 @@ enum class MembraneDrumGenre(
     val tagline: String = ""
 ) {
     ANY("Any Membrane Style (Wildcard)", "Any PRC", "Picks a fresh 16-pad Bessel membrane drum bank each roll"),
-    TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
+    AFRO_DJEMBE_MEM("Afro Djembe & Ashiko", "Afro Mem", "Goblet skin slaps, deep bass thumps, edge tones & fast rolls"),
+    BRAZIL_BATUCADA("Brazilian Batucada & Surdo", "Batucada", "Booming surdo 1/2/3, repinique rim shots & caixa wire rattle"),
+    DUB_NYABINGHI_MEM("Dub & Nyabinghi Skins", "Dub Skins", "Deep reverby fundeh booms, muted hand rolls & warm tape skins"),
     FRAME_BODHRAN("Frame Drum & Bodhran", "Frame Drm", "Hand-struck radial membrane modes, tipper slaps & wooden rims"),
+    INDUSTRIAL_MEM("Industrial Tension & Wire", "Ind Mem", "Overdriven tensioned skins, rattling snare-wires & heavy shell clang"),
+    JAZZ_BRUSH_MEM("Jazz Calfskin & Toms", "Jazz Mem", "Warm loose calfskin toms, airy wire brushes & woody maple rims"),
+    MARCHING_CORPS("Marching Drumline & Quads", "Drumline", "High-tension Kevlar snares, multi-tenor quads & tonal bass drums"),
+    MIDDLE_EAST_DARBUKA("Darbuka, Bendir & Riq", "Darbuka", "Crisp doum/tek goblet snaps, bendir frame buzz & metallic edge clicks"),
     ORCHESTRAL_TOM("Concert Toms & Timpani", "Timpani", "Tuned kettle resonators, pitch-bloom strikes & malleted rolls"),
     TABLA_DOHOL("Tabla, Dohol & Bass Drum", "Dohol", "High-tension center-weighted syahi modes & deep double-head thumps"),
-    INDUSTRIAL_MEM("Industrial Tension & Wire", "Ind Mem", "Overdriven tensioned skins, rattling snare-wires & heavy shell clang"),
-    MARCHING_CORPS("Marching Drumline & Quads", "Drumline", "High-tension Kevlar snares, multi-tenor quads & tonal bass drums"),
-    BRAZIL_BATUCADA("Brazilian Batucada & Surdo", "Batucada", "Booming surdo 1/2/3, repinique rim shots & caixa wire rattle"),
+    TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
     TRIBAL_RITUAL("Cavernous Ritual War Drums", "War Drums", "Huge hide skin booms, ensemble flam strikes & bone/rim clicks")
 }
 
@@ -108,6 +112,21 @@ object MembraneDrumSynth {
         if (genre != MembraneDrumGenre.ANY) return genre
         val pool = MembraneDrumGenre.entries.filter { it != MembraneDrumGenre.ANY }
         return pool[random.nextInt(pool.size)]
+    }
+
+    /** Generates a single genre- and role-aware [MembraneDrumPatch] with multi-archetype variation. */
+    fun randomPatch(
+        role: MembranePadRole,
+        genre: MembraneDrumGenre = MembraneDrumGenre.ANY,
+        rootNote: Int = 36,
+        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
+        random: Random = Random.Default
+    ): MembraneDrumPatch {
+        val g = resolveGenre(genre, random)
+        val musicalRoot = 24 + Math.floorMod(rootNote, 12)
+        val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
+        val midi = scalePool[random.nextInt(scalePool.size)]
+        return buildPatch(g, role, midi, random.nextInt(16), musicalRoot, scale, random).validated()
     }
 
     fun generateRandomMembraneKit(
@@ -256,14 +275,44 @@ object MembraneDrumSynth {
                 0.06f,
                 0.32f + rng.nextFloat() * 0.26f
             )
+            MembraneDrumGenre.AFRO_DJEMBE_MEM -> listOf(
+                if (role == MembranePadRole.TAIKO_BOOM) 420f + rng.nextFloat() * 240f else 190f + rng.nextFloat() * 190f,
+                0.44f + rng.nextFloat() * 0.34f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.28f else 0.04f,
+                0.20f + rng.nextFloat() * 0.20f
+            )
+            MembraneDrumGenre.DUB_NYABINGHI_MEM -> listOf(
+                if (role == MembranePadRole.TAIKO_BOOM) 640f + rng.nextFloat() * 340f else 310f + rng.nextFloat() * 240f,
+                0.32f + rng.nextFloat() * 0.28f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.40f else 0.06f,
+                0.24f + rng.nextFloat() * 0.22f
+            )
+            MembraneDrumGenre.JAZZ_BRUSH_MEM -> listOf(
+                if (role == MembranePadRole.TAIKO_BOOM) 320f + rng.nextFloat() * 180f else 220f + rng.nextFloat() * 180f,
+                0.22f + rng.nextFloat() * 0.22f,
+                if (role == MembranePadRole.SNARE_MEMBRANE || role == MembranePadRole.MID_FRAME) 0.45f + rng.nextFloat() * 0.22f else 0.05f,
+                0.12f + rng.nextFloat() * 0.14f
+            )
+            MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> listOf(
+                if (role == MembranePadRole.RIM_CLICK || role == MembranePadRole.HIGH_TABLA) 130f + rng.nextFloat() * 120f else 260f + rng.nextFloat() * 220f,
+                0.48f + rng.nextFloat() * 0.32f,
+                if (role == MembranePadRole.MID_FRAME || role == MembranePadRole.SNARE_MEMBRANE) 0.36f + rng.nextFloat() * 0.24f else 0.04f,
+                0.18f + rng.nextFloat() * 0.18f
+            )
             MembraneDrumGenre.ANY -> listOf(380f, 0.35f, 0.10f, 0.22f)
         }
 
+        val arche = rng.nextInt(3)
         val driveChar = when (genre) {
             MembraneDrumGenre.INDUSTRIAL_MEM -> DriveCharacter.WAVEFOLD
-            MembraneDrumGenre.TAIKO_CINEMA, MembraneDrumGenre.TRIBAL_RITUAL -> DriveCharacter.TUBE_ASYMMETRIC
+            MembraneDrumGenre.TAIKO_CINEMA, MembraneDrumGenre.TRIBAL_RITUAL, MembraneDrumGenre.AFRO_DJEMBE_MEM -> DriveCharacter.TUBE_ASYMMETRIC
             MembraneDrumGenre.MARCHING_CORPS -> DriveCharacter.WAVEFOLD
-            else -> DriveCharacter.TAPE_WARMTH
+            else -> if (arche == 2) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.TAPE_WARMTH
+        }
+        val vintage = when (genre) {
+            MembraneDrumGenre.DUB_NYABINGHI_MEM -> if (rng.nextBoolean()) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
+            MembraneDrumGenre.JAZZ_BRUSH_MEM -> if (rng.nextInt(3) == 0) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
+            else -> VintageMode.CLEAN_16BIT
         }
 
         return MembraneDrumPatch(
@@ -272,31 +321,32 @@ object MembraneDrumSynth {
             strikeRadius = strikeRadius,
             tensionBloom = bloom,
             decayMs = decayMs,
-            shellResonance = 0.32f + rng.nextFloat() * 0.48f,
+            shellResonance = 0.28f + rng.nextFloat() * 0.56f,
             wireBuzz = wire,
             malletHardness = when {
                 role == MembranePadRole.RIM_CLICK -> 0.92f
-                genre == MembraneDrumGenre.MARCHING_CORPS -> 0.72f + rng.nextFloat() * 0.24f
-                else -> 0.32f + rng.nextFloat() * 0.58f
+                genre in setOf(MembraneDrumGenre.MARCHING_CORPS, MembraneDrumGenre.MIDDLE_EAST_DARBUKA) -> 0.68f + rng.nextFloat() * 0.28f
+                genre == MembraneDrumGenre.JAZZ_BRUSH_MEM -> 0.22f + rng.nextFloat() * 0.38f
+                else -> 0.28f + rng.nextFloat() * 0.64f
             },
             syahiHarmonic = when {
                 role == MembranePadRole.HIGH_TABLA && genre !in setOf(MembraneDrumGenre.BRAZIL_BATUCADA, MembraneDrumGenre.MARCHING_CORPS) ->
-                    0.68f + rng.nextFloat() * 0.24f
-                genre == MembraneDrumGenre.TABLA_DOHOL && role in setOf(MembranePadRole.MID_FRAME, MembranePadRole.DEEP_TOM) ->
-                    0.35f + rng.nextFloat() * 0.25f
+                    0.64f + rng.nextFloat() * 0.28f
+                genre in setOf(MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.MIDDLE_EAST_DARBUKA) && role in setOf(MembranePadRole.MID_FRAME, MembranePadRole.DEEP_TOM) ->
+                    0.32f + rng.nextFloat() * 0.28f
                 else -> 0f
             },
-            cutoffHz = if (role == MembranePadRole.RIM_CLICK) 9200f else 2600f + rng.nextFloat() * 5800f,
-            resonanceQ = 1.0f + rng.nextFloat() * 1.5f,
+            cutoffHz = if (role == MembranePadRole.RIM_CLICK) 9200f else if (genre == MembraneDrumGenre.DUB_NYABINGHI_MEM) 1800f + rng.nextFloat() * 3400f else 2400f + rng.nextFloat() * 6400f,
+            resonanceQ = 0.9f + rng.nextFloat() * 1.8f,
             drive = drive,
             driveCharacter = driveChar,
-            vintageMode = VintageMode.CLEAN_16BIT,
+            vintageMode = vintage,
             seed = rng.nextInt(1, 99999),
-            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(32.0, 62.0).toFloat() else 44f,
-            rollStrength = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(.42, .72).toFloat() else .55f,
+            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(28.0, 66.0).toFloat() else 44f,
+            rollStrength = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(.40, .76).toFloat() else .55f,
             bloomDirection = when (genre) {
-                MembraneDrumGenre.ORCHESTRAL_TOM, MembraneDrumGenre.TABLA_DOHOL -> -1f
-                else -> 1f
+                MembraneDrumGenre.ORCHESTRAL_TOM, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> -1f
+                else -> if (arche == 1 && role == MembranePadRole.DEEP_TOM) -1f else 1f
             }
         )
     }
@@ -311,6 +361,10 @@ object MembraneDrumSynth {
                 MembraneDrumGenre.TABLA_DOHOL -> "Dohol $note"
                 MembraneDrumGenre.FRAME_BODHRAN -> "Bodhran $note"
                 MembraneDrumGenre.ORCHESTRAL_TOM -> "TimpLo $note"
+                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "Dunun $note"
+                MembraneDrumGenre.DUB_NYABINGHI_MEM -> "Fundeh $note"
+                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "JazzBd $note"
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "Doum $note"
                 else -> "Odaiko $note"
             }
             MembranePadRole.DEEP_TOM -> when (genre) {
@@ -319,18 +373,28 @@ object MembraneDrumSynth {
                 MembraneDrumGenre.ORCHESTRAL_TOM -> "Timpani $note"
                 MembraneDrumGenre.TABLA_DOHOL -> "Bayan $note"
                 MembraneDrumGenre.TAIKO_CINEMA -> "Nagado $note"
+                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "Ashiko $note"
+                MembraneDrumGenre.DUB_NYABINGHI_MEM -> "DubTom $note"
+                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "FloorTom $note"
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "Bendir $note"
                 else -> "MemTom $note"
             }
             MembranePadRole.MID_FRAME -> when (genre) {
                 MembraneDrumGenre.FRAME_BODHRAN -> "Frame $note"
                 MembraneDrumGenre.TAIKO_CINEMA -> "Hira $note"
                 MembraneDrumGenre.BRAZIL_BATUCADA -> "Timbal $note"
+                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "Djembe $note"
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "RiqFrame $note"
+                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "RackTom $note"
                 else -> "Frame $note"
             }
             MembranePadRole.SNARE_MEMBRANE -> when (genre) {
                 MembraneDrumGenre.MARCHING_CORPS -> "KevlarSn $note"
                 MembraneDrumGenre.BRAZIL_BATUCADA -> "Caixa $note"
                 MembraneDrumGenre.INDUSTRIAL_MEM -> "WireMem $note"
+                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "BrushSn $note"
+                MembraneDrumGenre.DUB_NYABINGHI_MEM -> "DubSnr $note"
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "BendirBz $note"
                 else -> "SnrMem $note"
             }
             MembranePadRole.HIGH_TABLA -> when (genre) {
@@ -338,17 +402,23 @@ object MembraneDrumSynth {
                 MembraneDrumGenre.MARCHING_CORPS -> "Spock $note"
                 MembraneDrumGenre.TAIKO_CINEMA -> "Shime $note"
                 MembraneDrumGenre.FRAME_BODHRAN -> "Tipper $note"
+                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "DjmSlap $note"
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "TekSnap $note"
                 else -> "Dayan $note"
             }
             MembranePadRole.RIM_CLICK -> when (genre) {
                 MembraneDrumGenre.TAIKO_CINEMA -> "KaRim $note"
                 MembraneDrumGenre.TRIBAL_RITUAL -> "BoneRim $note"
                 MembraneDrumGenre.FRAME_BODHRAN -> "OakRim $note"
+                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "MapleRim $note"
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "RiqClick $note"
                 else -> "MemRim ${idx + 1}"
             }
             MembranePadRole.MALLET_ROLL -> when (genre) {
                 MembraneDrumGenre.ORCHESTRAL_TOM -> "TimpRoll $note"
                 MembraneDrumGenre.MARCHING_CORPS -> "FlamRoll $note"
+                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "BrushRll $note"
+                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "DjmRoll $note"
                 else -> "Mallet $note"
             }
         }

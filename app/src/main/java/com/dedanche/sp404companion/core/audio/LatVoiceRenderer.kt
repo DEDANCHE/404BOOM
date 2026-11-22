@@ -183,11 +183,20 @@ internal object LatVoiceRenderer {
         val shakerBandSvf = if (isShaker || isScrape || isHeelToe) {
             ResonantSvf((baseHz * 2.1).coerceIn(1400.0, 11200.0), 1.95, renderRate)
         } else null
+        val guiroGourdBpf = if (isScrape) ResonantSvf(960.0, 2.6, renderRate) else null
         val shakerAirHpf = if (isShaker || isScrape) {
             ResonantSvf((baseHz * 3.4).coerceIn(3600.0, 12800.0), 0.90, renderRate)
         } else null
+        val pandeiroAirHpf = if (isPandeiro) ResonantSvf(9000.0, 0.95, renderRate) else null
+        val timbaleShellBpf = if (isTimbale && !isCascara) ResonantSvf((baseHz * 6.4).coerceIn(2200.0, 3900.0), 3.4, renderRate) else null
         val cajonSnareHpf = if (isCajon && isSlap) ResonantSvf(2600.0, 1.25, renderRate) else null
         val cajonSnareBpf = if (isCajon && isSlap) ResonantSvf(4200.0, 1.45, renderRate) else null
+        val isOpenHandDrum = (p.body == HandPercBody.CONGA || p.body == HandPercBody.BONGO) && p.articulation == HandPercArticulation.OPEN
+        val palmThudHz = (baseHz * 1.18).coerceIn(170.0, 340.0)
+        val skinDroopSemi = if (isOpenHandDrum) (0.35 + 0.25 * dynamic) else 0.0
+        val skinDroopStep = exp(-dt / 0.024)
+        var skinDroopEnv = if (isOpenHandDrum) 1.0 else 0.0
+        val platinelaBaseHz = 1650.0 + (p.beadDensity * 380.0) + ((p.seed and 15) * 8.0)
 
         // Brazilian Cuica dual sweeping vocal-tract formants (F1 chest + F2 nasal "oo->ee") + clean release
         val cuicaF1 = if (isCuica) ResonantSvf((baseHz * 2.4).coerceIn(440.0, 1100.0), 2.8, renderRate) else null
@@ -349,6 +358,7 @@ internal object LatVoiceRenderer {
                     bordoneraEnv *= bordoneraStep
                     heelEnv *= heelStep
                     toeEnv *= toeStep
+                    if (skinDroopEnv > 1e-5) skinDroopEnv *= skinDroopStep
                 }
             }
             val result = tail.finish(pcm, frames)
@@ -382,11 +392,11 @@ internal object LatVoiceRenderer {
         private fun stepSample(sampleIdx: Int, os: Int, t: Double): Double {
             val strokeProgress = t * invDecaySec
             val whoop = if (strokeProgress < 1.0) SynthAudioCommon.fastSinNorm(0.5 * strokeProgress).coerceAtLeast(0.0) else 0.0
-            val pitchSemi = if (p.articulation == HandPercArticulation.SQUEEZE_BEND) {
+            val pitchSemi = (if (p.articulation == HandPercArticulation.SQUEEZE_BEND) {
                 p.squeezeSemi * velSqueezeMult * (if (isCuica) 0.22 * squeezeEnv + 0.78 * whoop else whoop)
             } else {
                 p.squeezeSemi * velSqueezeMult * squeezeEnv
-            }
+            }) + skinDroopSemi * skinDroopEnv
             val pitchMult = LatPitchRatio.at(pitchSemi)
 
             if (os == 0) updateControlRate(pitchMult, whoop)
@@ -570,21 +580,28 @@ internal object LatVoiceRenderer {
             beadGrainEnv *= beadGrainStep
             ridgeImpulseEnv *= ridgeImpulseStep
             val bodyBand = shakerBandSvf!!.processBandPass(grainLp + toothClick)
+            val gourdBand = if (guiroGourdBpf != null) guiroGourdBpf.processBandPass(grainLp + toothClick) * 0.42 else 0.0
             val airBand = shakerAirHpf!!.processHighPass(grainLp)
-            return (bodyBand * 0.85 + airBand * 0.52) * (0.95 + p.slapSnap * 0.72)
+            return (bodyBand * 0.85 + gourdBand + airBand * 0.52) * (0.95 + p.slapSnap * 0.72)
         }
 
         private fun stepStrikeTransients(t: Double, white: Double, hpNoise: Double): Double {
             val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.16 else 0.0
             val toeBurst = if (toeEnv > 1e-4) shakerBandSvf!!.processBandPass(hpNoise * toeEnv) * (0.68 + p.slapSnap * 0.48) else 0.0
             val slapScale = if (isMuffled && !isCascara) 0.32 else 1.0
+            val palmThud = if (isOpenHandDrum && t < 0.005) {
+                latHertzianPulse(t, 0.005) * SynthAudioCommon.fastSinRad(TWO_PI * palmThudHz * t) * 0.22 * dynamic
+            } else 0.0
 
-            // Pitch-tracked 2-mode steel-hoop timbale rimshot / cascara stick-on-brass click
-            val timbaleMetallic = if (isTimbale && (isSlap || isCascara) && slapEnv > 1e-4) {
+            // Pitch-tracked 2-mode steel-hoop timbale rimshot / cascara stick-on-brass click + brass shell ping
+            val timbaleMetallic = if (isTimbale && (isSlap || isCascara || p.articulation == HandPercArticulation.OPEN) && slapEnv > 1e-4) {
                 timbalePingPhase1 = wrapNorm(timbalePingPhase1 + timbalePingInc1)
                 timbalePingPhase2 = wrapNorm(timbalePingPhase2 + timbalePingInc2)
-                (SynthAudioCommon.fastSinNorm(timbalePingPhase1) * 0.65 +
-                    SynthAudioCommon.fastSinNorm(timbalePingPhase2) * 0.42) * slapEnv * (if (isCascara) 0.36 else 0.42)
+                val hoop = (SynthAudioCommon.fastSinNorm(timbalePingPhase1) * 0.65 +
+                    SynthAudioCommon.fastSinNorm(timbalePingPhase2) * 0.42) * slapEnv *
+                    (if (isCascara) 0.36 else if (isSlap) 0.42 else 0.16)
+                val brassShell = timbaleShellBpf?.processBandPass(hoop + hpNoise * slapEnv * 0.25) ?: 0.0
+                hoop + brassShell * 0.26
             } else 0.0
 
             // Dry rosewood Clave / folded-steel Campana Hertzian stick impact
@@ -608,7 +625,7 @@ internal object LatVoiceRenderer {
             } else {
                 rawSlap * 0.68
             }
-            return slapCrack + heelBurst + toeBurst + timbaleMetallic + hardImpact + cajonWires
+            return slapCrack + palmThud + heelBurst + toeBurst + timbaleMetallic + hardImpact + cajonWires
         }
 
         private fun stepPandeiroJingles(sampleIdx: Int, hpNoise: Double): Double {
@@ -622,12 +639,14 @@ internal object LatVoiceRenderer {
             var ring = 0.0
             for (j in jinglePhases.indices) {
                 if (jingleEnvs[j] < 1e-8 && sampleIdx > toeDelaySamples + toeRampSamples) continue
-                val ph = jinglePhases[j] + 1850.0 * PLATINELA_RATIOS[j] * dt
+                val jingleHz = if (j == 0) 1850.0 else platinelaBaseHz * PLATINELA_RATIOS[j]
+                val ph = jinglePhases[j] + jingleHz * dt
                 jinglePhases[j] = if (ph >= 1.0) ph - 1.0 else ph
                 ring += SynthAudioCommon.fastSinNorm(jinglePhases[j]) * jingleEnvs[j] / (1.0 + j * 0.42)
                 jingleEnvs[j] *= jingleSteps[j]
             }
-            return (ring * 0.14 + hpNoise * slapEnv * 0.11) * (0.45 + p.beadDensity)
+            val brassAir = pandeiroAirHpf?.processHighPass(hpNoise * jingleEnvs[0]) ?: 0.0
+            return (ring * 0.14 + hpNoise * slapEnv * 0.11 + brassAir * 0.12 * dynamic) * (0.45 + p.beadDensity)
         }
     }
 }

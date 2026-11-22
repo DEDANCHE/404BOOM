@@ -218,11 +218,19 @@ object ChipDrumSynth {
         val isClap = patch.voice == DrumVoice.CLAP
         val isHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL
         val isOpenHat = patch.voice == DrumVoice.OPEN_HAT
+        val isShaker = patch.voice == DrumVoice.SHAKER
+        val shakerPeakSec = (decaySec * 0.28).coerceAtLeast(0.010)
         val snareBodyStep = exp(-dt / (decaySec * 0.34).coerceIn(0.018, 0.048))
         val openHatFastStep = exp(-dt / 0.022)
-        val chipHatHpf = if (isHatOrCymbal) {
-            ResonantSvf(if (patch.voice == DrumVoice.CYMBAL) 2400.0 else 3600.0, 0.80, renderRate)
+        val chipHatHpf = if (isHatOrCymbal || isShaker) {
+            val hpfHz = when {
+                isShaker -> 3000.0
+                patch.voice == DrumVoice.CYMBAL -> 2400.0
+                else -> 3600.0
+            }
+            ResonantSvf(hpfHz, 0.80, renderRate)
         } else null
+        val chipShakerAirHpf = if (isShaker) ResonantSvf(7400.0, 0.95, renderRate) else null
         val chipSnareLfsrHpf = if (isSnare) ResonantSvf(1800.0, 0.75, renderRate) else null
         val chipSnareBodyBpf = if (isSnare) ResonantSvf((baseHz * 6.5).coerceIn(1100.0, 2600.0), 1.35, renderRate) else null
         val chipClapBpf = if (isClap) ResonantSvf(1350.0, 1.65, renderRate) else null
@@ -455,7 +463,15 @@ object ChipDrumSynth {
                     tri * triEnv
                 }
                 ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> {
-                    val envEff = if (isOpenHat) (openHatFastEnv * 0.28 + activeEnv * 0.72) else activeEnv
+                    val envEff = when {
+                        isShaker -> {
+                            val x = t / shakerPeakSec
+                            val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
+                            (swell.coerceIn(0.0, 1.0) * (0.55 + 0.45 * activeEnv)).coerceIn(0.0, 1.0)
+                        }
+                        isOpenHat -> openHatFastEnv * 0.28 + activeEnv * 0.72
+                        else -> activeEnv
+                    }
                     ((lfsrOut * envEff * dacLevels).roundToInt() / dacLevels)
                 }
                 ChipWaveform.HYBRID_TRI_LFSR -> {
@@ -503,7 +519,14 @@ object ChipDrumSynth {
             }
 
             val voiceFiltered = when {
-                chipHatHpf != null -> chipHatHpf.processHighPass(dacShaped) * 1.22
+                chipHatHpf != null -> {
+                    val hp = chipHatHpf.processHighPass(dacShaped)
+                    if (chipShakerAirHpf != null) {
+                        (hp * 0.92 + chipShakerAirHpf.processHighPass(hp) * 0.36) * 1.24
+                    } else {
+                        hp * 1.22
+                    }
+                }
                 chipCowbellHpf != null -> {
                     val hp = chipCowbellHpf.processHighPass(dacShaped)
                     val bp = chipCowbellBpf?.processBandPass(hp) ?: hp

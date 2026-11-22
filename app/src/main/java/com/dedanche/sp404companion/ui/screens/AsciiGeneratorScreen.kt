@@ -201,33 +201,33 @@ fun AsciiGeneratorScreen(
             ScreenSection {
                 // === TOP TAB HEADER: 2-ROW CATEGORY SWITCHER + PINNED [OPT] ===
                 val categories = remember(isPrism, fg, accent, prismColors) {
-                    val drumCategoryTabs = listOf(
+                    val eng1Tabs = listOf(
                         Triple(0, "[VA]", fg),
-                        Triple(1, "[808]", accent),
-                        Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
-                        Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
-                        Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
-                        Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
-                    )
-                    val synthCategoryTabs = listOf(
                         Triple(2, "[FM]", if (isPrism) prismColors[2] else fg),
                         Triple(3, "[MDL]", if (isPrism) prismColors[3] else accent),
                         Triple(5, "[ADD]", if (isPrism) prismColors[5] else accent),
+                        Triple(1, "[808]", accent)
+                    )
+                    val eng2Tabs = listOf(
+                        Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
+                        Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
+                        Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
+                        Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg),
                         Triple(4, "[CHP]", if (isPrism) prismColors[4] else fg),
                         Triple(9, "[SFX]", if (isPrism) prismColors[4] else fg)
                     )
                     listOf(
-                        Triple(0, "[ENG1]", drumCategoryTabs),
-                        Triple(1, "[ENG2]", synthCategoryTabs)
+                        Triple(0, "[ENG1]", eng1Tabs),
+                        Triple(1, "[ENG2]", eng2Tabs)
                     )
                 }
-                val drumCategoryTabs = categories[0].third
+                val eng1Tabs = categories[0].third
                 var selectedCategory by remember { mutableStateOf(0) }
                 LaunchedEffect(state.activeTab) {
                     val owner = categories.firstOrNull { (_, _, tabs) -> tabs.any { it.first == state.activeTab } }
                     if (owner != null) selectedCategory = owner.first
                 }
-                val visibleEngineTabs = categories.firstOrNull { it.first == selectedCategory }?.third ?: drumCategoryTabs
+                val visibleEngineTabs = categories.firstOrNull { it.first == selectedCategory }?.third ?: eng1Tabs
 
                 Column(
                     modifier = Modifier

@@ -73,6 +73,7 @@ internal object MembraneVoiceRenderer {
         }
         val shell = ResonantSvf((p.fundamentalHz * shellRatio).coerceIn(45.0, 4500.0), 2.8, renderRate)
         val wire = ResonantSvf(1600.0 + p.malletHardness * 1500.0, 1.4, renderRate)
+        val wireBedBpf = if (p.wireBuzz > 0f) ResonantSvf(2800.0, 1.35, renderRate) else null
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode,
             AntiAliasFilter.BUTTERWORTH_IIR, RATE, oversample = 2, subProtect = p.fundamentalHz < 120f)
         val attackFrames = (renderRate * (.0012 + (1.0 - p.malletHardness) * .006)).roundToInt()
@@ -84,6 +85,8 @@ internal object MembraneVoiceRenderer {
         val clickStep = exp(-1.0 / (renderRate * (.0018 + (1.0 - p.malletHardness) * .0045)))
         var wireEnv = 1.0
         val wireStep = exp(-1.0 / (renderRate * wireTau))
+        var wireLagEnv = 1.0
+        val wireLagStep = exp(-1.0 / (renderRate * 0.0014))
         var rimEnv = 1.0
         val rimStep = exp(-1.0 / (renderRate * .006))
         var clickPhase = 0.0
@@ -92,20 +95,41 @@ internal object MembraneVoiceRenderer {
         val rimInc = p.fundamentalHz * 2.7 / renderRate
         var clickLp = 0.0
         val clickAlpha = 1.0 - exp(-2.0 * PI * (1200.0 + 5000.0 * p.malletHardness) * (.65 + .35 * vel) / renderRate)
-        val rollA = (p.rollSpacingMs * .001 * renderRate).roundToInt()
-        val rollB = (lastRoll * renderRate).roundToInt()
+        // Coupled resonant bottom head doublet on two-headed drums
+        val useBottomHead = p.role in setOf(MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.SNARE_MEMBRANE)
+        var bottomPhase = rng.nextUnitDouble()
+        var bottomEnv = if (useBottomHead) 1.0 else 0.0
+        val bottomStep = exp(-1.0 / (renderRate * (decay * 0.85).coerceAtLeast(0.015)))
+        // Damped 3-tap studio room early-reflection halo
+        val roomTap1 = (0.0068 * renderRate).roundToInt().coerceAtLeast(16)
+        val roomTap2 = (0.0124 * renderRate).roundToInt().coerceAtLeast(roomTap1 + 8)
+        val roomTap3 = (0.0202 * renderRate).roundToInt().coerceAtLeast(roomTap2 + 8)
+        val roomMix = if (rim) 0.06 else (0.08 + 0.14 * p.shellResonance).coerceAtMost(0.24)
+        val roomBuf = DoubleArray(roomTap3 + 8)
+        var roomIdx = 0
+        var roomLp = 0.0
+        val roomLpAlpha = 1.0 - exp(-2.0 * PI * 5200.0 / renderRate)
+        // Humanized roll timing micro-jitter (±1.5 ms) & L/R stick brightness contrast
+        val jitterA = ((rng.nextUnitDouble() * 2.0 - 1.0) * 0.0015 * renderRate).roundToInt()
+        val jitterB = ((rng.nextUnitDouble() * 2.0 - 1.0) * 0.0015 * renderRate).roundToInt()
+        val rollA = ((p.rollSpacingMs * .001 * renderRate).roundToInt() + jitterA).coerceAtLeast(64)
+        val rollB = ((lastRoll * renderRate).roundToInt() + jitterB).coerceAtLeast(rollA + 64)
         val rollRamp = (.002 * renderRate).roundToInt()
         val lastRollSample = if (p.role == MembranePadRole.MALLET_ROLL) rollB + rollRamp else -1
 
         for (n in 0 until out.size * 2) {
             if ((n and 1023) == 0) checked()
+            var stickTilt = 1.0
             if (p.role == MembranePadRole.MALLET_ROLL) {
-                val force = (if (n in rollA until rollA + rollRamp) p.rollStrength.toDouble() else 0.0) +
-                    (if (n in rollB until rollB + rollRamp) p.rollStrength * .76 else 0.0)
+                val inA = n in rollA until rollA + rollRamp
+                val inB = n in rollB until rollB + rollRamp
+                val force = (if (inA) p.rollStrength.toDouble() else 0.0) +
+                    (if (inB) p.rollStrength * .76 else 0.0)
+                if (inB) stickTilt = 1.12
                 if (force > 0.0) {
                     val increment = force / rollRamp
                     for (i in env.indices) env[i] = (env[i] + increment / (1.0 + i * .15)).coerceAtMost(1.7)
-                    clickEnv = (clickEnv + increment * .70).coerceAtMost(1.4)
+                    clickEnv = (clickEnv + increment * .70 * stickTilt).coerceAtMost(1.4)
                     wireEnv = (wireEnv + increment * .50).coerceAtMost(1.4)
                     bloomEnv = (bloomEnv + increment * .20).coerceAtMost(1.4)
                 }
@@ -124,6 +148,12 @@ internal object MembraneVoiceRenderer {
                 }
                 env[i] *= steps[i]
             }
+            if (useBottomHead && bottomEnv > 1e-7) {
+                bottomPhase += (p.fundamentalHz * 0.972 * pitch) / renderRate
+                if (bottomPhase >= 1.0) bottomPhase -= floor(bottomPhase)
+                body += SynthAudioCommon.fastSinNorm(bottomPhase) * 0.16 * bottomEnv
+                bottomEnv *= bottomStep
+            }
             val impact = if (clickEnv > 1e-8 || n <= lastRollSample) {
                 clickLp += clickAlpha * (rng.nextSignedDouble() - clickLp)
                 clickPhase += clickInc * pitch
@@ -140,11 +170,27 @@ internal object MembraneVoiceRenderer {
             } else 0.0
             val shellBody = shell.processBandPass(body) * p.shellResonance * .85 * (if (rim) .20 else 1.0)
             val wires = if (p.wireBuzz > 0f && (wireEnv > 1e-8 || n <= lastRollSample)) {
-                wire.processHighPass(wireRng.nextSignedDouble() * wireEnv) * p.wireBuzz * (.25 + .75 * abs(body).coerceIn(0.0, 1.0))
+                val wWhite = wireRng.nextSignedDouble()
+                val rawWire = wWhite * wireEnv
+                val rise = 1.0 - wireLagEnv
+                val chatter = if (wireEnv < 0.24) 1.0 + 0.30 * ((0.24 - wireEnv) / 0.24) * maxOf(0.0, wWhite) else 1.0
+                val hpW = wire.processHighPass(rawWire)
+                val midW = wireBedBpf?.processBandPass(rawWire) ?: 0.0
+                (hpW * 0.68 + midW * 0.45) * p.wireBuzz * (0.35 + 0.65 * rise) * (.25 + .75 * abs(body).coerceIn(0.0, 1.0)) * chatter
             } else 0.0
             wireEnv *= wireStep
+            wireLagEnv *= wireLagStep
             val onset = if (n < attack.size) attack[n] else 1.0
-            val source = (body + shellBody + impact + woodenContact + wires) * onset
+            val drySource = (body + shellBody + impact + woodenContact + wires) * onset
+            val rLen = roomBuf.size
+            var t1 = roomIdx - roomTap1; if (t1 < 0) t1 += rLen
+            var t2 = roomIdx - roomTap2; if (t2 < 0) t2 += rLen
+            var t3 = roomIdx - roomTap3; if (t3 < 0) t3 += rLen
+            val erSum = roomBuf[t1] * 0.52 - roomBuf[t2] * 0.34 + roomBuf[t3] * 0.20
+            roomLp += roomLpAlpha * (erSum - roomLp)
+            roomBuf[roomIdx] = drySource
+            if (++roomIdx == rLen) roomIdx = 0
+            val source = drySource + roomLp * roomMix
             val frame = n / 2
             if (post.step(n, tone.process(source) * .68, tail.fade(frame) * p.level * vel)) {
                 out[frame] = (post.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()

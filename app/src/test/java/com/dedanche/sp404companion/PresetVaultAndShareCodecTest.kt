@@ -168,7 +168,8 @@ class PresetVaultAndShareCodecTest {
         )
 
         val wav24 = Sp404UsbProtocol.floatPcmToWav(monoFloat, WavBitFormat.PCM_24BIT, 48000, monoCh)
-        assertEquals(44 + monoFloat.size * 3, wav24.size)
+        val wav24Pad = (monoFloat.size * 3) and 1
+        assertEquals(44 + monoFloat.size * 3 + wav24Pad, wav24.size)
         var nonZeroLsbCount = 0
         for (i in monoFloat.indices) {
             if (wav24[44 + i * 3] != 0.toByte()) nonZeroLsbCount++

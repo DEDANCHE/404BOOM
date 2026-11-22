@@ -3431,19 +3431,30 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
             val mutatedPad: KitPad = when {
                 kp.drumPatch != null -> {
-                    val p = kp.drumPatch.copy(
-                        pitchHz = kp.drumPatch.pitchHz * drift(0.93, 1.07),
-                        decayMs = kp.drumPatch.decayMs * drift(0.86, 1.16),
-                        noiseDecayMs = if (kp.drumPatch.noiseDecayMs > 0f) kp.drumPatch.noiseDecayMs * drift(0.86, 1.16) else 0f,
-                        sweep = kp.drumPatch.sweep + delta(0.09),
-                        toneHz = kp.drumPatch.toneHz * drift(0.86, 1.16),
-                        resonance = kp.drumPatch.resonance * drift(0.90, 1.12),
-                        filterEnvSemi = kp.drumPatch.filterEnvSemi + rng.nextDouble(-4.0, 4.0).toFloat(),
-                        bridgeMix = kp.drumPatch.bridgeMix + delta(0.10),
-                        drive = kp.drumPatch.drive + delta(0.08),
-                        transientPunch = kp.drumPatch.transientPunch + delta(0.10),
-                        snareSnappy = kp.drumPatch.snareSnappy + delta(0.10),
-                        clapSpreadMs = kp.drumPatch.clapSpreadMs * drift(0.90, 1.12),
+                    val orig = kp.drumPatch
+                    val validArts = orig.voice.articulations()
+                    val nextArt = if (validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextDriveChar = if (rng.nextInt(4) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter
+                    val nextClick = if (orig.voice == DrumVoice.KICK && rng.nextInt(4) == 0) Sub808Click.entries[rng.nextInt(Sub808Click.entries.size)] else orig.clickType
+                    val p = orig.copy(
+                        pitchHz = orig.pitchHz * drift(0.92, 1.08),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        noiseDecayMs = if (orig.noiseDecayMs > 0f) orig.noiseDecayMs * drift(0.84, 1.18) else 0f,
+                        sweep = orig.sweep + delta(0.11),
+                        toneHz = orig.toneHz * drift(0.84, 1.18),
+                        resonance = orig.resonance * drift(0.86, 1.16),
+                        filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-5.0, 5.0).toFloat(),
+                        bridgeMix = orig.bridgeMix + delta(0.12),
+                        noiseColorQ = (orig.noiseColorQ + delta(0.45)).coerceIn(0f, 6f),
+                        drive = orig.drive + delta(0.10),
+                        driveCharacter = nextDriveChar,
+                        clickType = nextClick,
+                        clickLevel = if (nextClick != Sub808Click.NONE) (orig.clickLevel + delta(0.16)).coerceIn(0f, 1f) else orig.clickLevel,
+                        transientPunch = orig.transientPunch + delta(0.12),
+                        snareSnappy = orig.snareSnappy + delta(0.12),
+                        clapSpreadMs = orig.clapSpreadMs * drift(0.88, 1.14),
+                        bellRatio = orig.bellRatio * drift(0.95, 1.06),
+                        articulation = nextArt,
                         seed = newSeed
                     ).validated()
                     kp.copy(drumPatch = p, pcm = ShortArray(0))
@@ -3470,50 +3481,83 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(sub808Patch = p, pcm = ShortArray(0))
                 }
                 kp.fmPatch != null -> {
-                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.fmPatch.carrierHz / 440.0)).roundToInt()
-                    val namedNote = kp.name == "FMKick " + Sub808Synth.noteName(nominalMidi)
-                    val p = kp.fmPatch.copy(
-                        carrierHz = if (namedNote) kp.fmPatch.carrierHz else kp.fmPatch.carrierHz * drift(0.94, 1.06),
-                        decayMs = kp.fmPatch.decayMs * drift(0.86, 1.16),
-                        mod1Index = kp.fmPatch.mod1Index * drift(0.84, 1.18),
-                        mod1DecayMs = kp.fmPatch.mod1DecayMs * drift(0.86, 1.16),
-                        mod2Index = kp.fmPatch.mod2Index * drift(0.84, 1.18),
-                        mod2DecayMs = kp.fmPatch.mod2DecayMs * drift(0.86, 1.16),
-                        op4Index = if (kp.fmPatch.op4Index > 0f) kp.fmPatch.op4Index * drift(0.85, 1.18) else 0f,
-                        feedback = kp.fmPatch.feedback + delta(0.09),
-                        pitchSweepSemi = if (kp.fmPatch.pitchSweepSemi != 0f ||
-                            kp.fmPatch.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.SNARE, DrumVoice.PERC)
+                    val orig = kp.fmPatch
+                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.carrierHz / 440.0)).roundToInt()
+                    val namedNote = listOf("FMKick ", "FMLog ").any { kp.name == it + Sub808Synth.noteName(nominalMidi) }
+                    val validArts = orig.voice.articulations()
+                    val nextArt = if (validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextWf = if (rng.nextInt(4) == 0) FmOperatorWaveform.entries[rng.nextInt(FmOperatorWaveform.entries.size)] else orig.operatorWaveform
+                    val nextAlg = if (orig.voice != DrumVoice.KICK && rng.nextInt(5) == 0) FmAlgorithm.entries[rng.nextInt(FmAlgorithm.entries.size)] else orig.algorithm
+                    val nextMod1Ratio = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
+                        orig.mod1Ratio * drift(0.82, 1.24)
+                    } else orig.mod1Ratio
+                    val nextMod2Ratio = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
+                        orig.mod2Ratio * drift(0.84, 1.22)
+                    } else orig.mod2Ratio
+                    val p = orig.copy(
+                        carrierHz = if (namedNote) orig.carrierHz else orig.carrierHz * drift(0.94, 1.06),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        algorithm = nextAlg,
+                        operatorWaveform = nextWf,
+                        mod1Ratio = nextMod1Ratio,
+                        mod1Index = orig.mod1Index * drift(0.80, 1.24),
+                        mod1DecayMs = orig.mod1DecayMs * drift(0.84, 1.18),
+                        mod2Ratio = nextMod2Ratio,
+                        mod2Index = orig.mod2Index * drift(0.80, 1.24),
+                        mod2DecayMs = orig.mod2DecayMs * drift(0.84, 1.18),
+                        op4Index = if (orig.op4Index > 0f) orig.op4Index * drift(0.82, 1.22) else 0f,
+                        feedback = orig.feedback + delta(0.12),
+                        pitchSweepSemi = if (orig.pitchSweepSemi != 0f ||
+                            orig.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.SNARE, DrumVoice.PERC)
                         ) {
-                            val drifted = kp.fmPatch.pitchSweepSemi + rng.nextDouble(-3.5, 3.5).toFloat()
-                            if (kp.fmPatch.pitchSweepSemi >= 0f) drifted.coerceAtLeast(0f) else drifted
+                            val drifted = orig.pitchSweepSemi + rng.nextDouble(-4.0, 4.0).toFloat()
+                            if (orig.pitchSweepSemi >= 0f) drifted.coerceAtLeast(0f) else drifted
                         } else {
                             0f
                         },
-                        toneHz = kp.fmPatch.toneHz * drift(0.86, 1.16),
-                        drive = kp.fmPatch.drive + delta(0.08),
-                        opDetuneCents = (kp.fmPatch.opDetuneCents + rng.nextDouble(-2.5, 4.0).toFloat()).coerceIn(0f, 35f),
-                        transientIndexBoost = (kp.fmPatch.transientIndexBoost + delta(0.16)).coerceIn(0f, 1f),
+                        toneHz = orig.toneHz * drift(0.84, 1.18),
+                        resonance = orig.resonance * drift(0.90, 1.16),
+                        filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-4.5, 4.5).toFloat(),
+                        drive = orig.drive + delta(0.10),
+                        driveCharacter = if (rng.nextInt(5) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter,
+                        opDetuneCents = (orig.opDetuneCents + rng.nextDouble(-3.0, 5.0).toFloat()).coerceIn(0f, 35f),
+                        transientIndexBoost = (orig.transientIndexBoost + delta(0.18)).coerceIn(0f, 1f),
+                        articulation = nextArt,
                         seed = newSeed
                     ).validated()
                     kp.copy(fmPatch = p, pcm = ShortArray(0))
                 }
                 kp.modalPatch != null -> {
-                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.modalPatch.fundamentalHz / 440.0)).roundToInt()
-                    val namedNote = listOf("MdlKick ", "Taiko ").any {
+                    val orig = kp.modalPatch
+                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.fundamentalHz / 440.0)).roundToInt()
+                    val namedNote = listOf("MdlKick ", "Taiko ", "Bodhran ", "JazzBd ").any {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
-                    val p = kp.modalPatch.copy(
-                        fundamentalHz = if (namedNote) kp.modalPatch.fundamentalHz else kp.modalPatch.fundamentalHz * drift(0.94, 1.06),
-                        decayMs = kp.modalPatch.decayMs * drift(0.86, 1.16),
-                        resonanceQ = kp.modalPatch.resonanceQ * drift(0.88, 1.14),
-                        malletHardness = kp.modalPatch.malletHardness + delta(0.10),
-                        damping = kp.modalPatch.damping + delta(0.08),
-                        strikePosition = kp.modalPatch.strikePosition + delta(0.06),
-                        pitchBendSemi = kp.modalPatch.pitchBendSemi + rng.nextDouble(-2.5, 2.5).toFloat(),
-                        waveguideMix = if (kp.modalPatch.waveguideMix > 0f) kp.modalPatch.waveguideMix + delta(0.08) else 0f,
-                        shellRoomMix = kp.modalPatch.shellRoomMix + delta(0.06),
-                        toneHz = kp.modalPatch.toneHz * drift(0.86, 1.16),
-                        drive = kp.modalPatch.drive + delta(0.08),
+                    val validArts = orig.voice.articulations()
+                    val nextArt = if (validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextGeo = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) ModalGeometry.entries[rng.nextInt(ModalGeometry.entries.size)] else orig.geometry
+                    val nextExciter = if (orig.voice != DrumVoice.KICK && rng.nextInt(5) == 0) ModalExciter.entries[rng.nextInt(ModalExciter.entries.size)] else orig.exciter
+                    val p = orig.copy(
+                        fundamentalHz = if (namedNote) orig.fundamentalHz else orig.fundamentalHz * drift(0.94, 1.06),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        geometry = nextGeo,
+                        exciter = nextExciter,
+                        resonanceQ = orig.resonanceQ * drift(0.84, 1.18),
+                        malletHardness = orig.malletHardness + delta(0.14),
+                        damping = orig.damping + delta(0.12),
+                        strikePosition = orig.strikePosition + delta(0.09),
+                        stiffness = (orig.stiffness + delta(0.015)).coerceIn(0f, 0.15f),
+                        pitchBendSemi = orig.pitchBendSemi + rng.nextDouble(-3.0, 3.0).toFloat(),
+                        waveguideMix = when {
+                            orig.waveguideMix > 0f -> orig.waveguideMix + delta(0.12)
+                            nextExciter == ModalExciter.PLUCK_WAVEGUIDE -> rng.nextDouble(0.24, 0.44).toFloat()
+                            else -> 0f
+                        },
+                        shellRoomMix = orig.shellRoomMix + delta(0.08),
+                        toneHz = orig.toneHz * drift(0.84, 1.18),
+                        drive = orig.drive + delta(0.10),
+                        driveCharacter = if (rng.nextInt(5) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter,
+                        articulation = nextArt,
                         seed = newSeed
                     ).validated()
                     kp.copy(modalPatch = p, pcm = ShortArray(0))
@@ -3549,36 +3593,47 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         isTunedVoice -> orig.fundamentalHz * drift(0.985, 1.015)
                         else -> orig.fundamentalHz * drift(0.94, 1.06)
                     }
+                    val nextMode = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
+                        AdditiveSpectralMode.entries[rng.nextInt(AdditiveSpectralMode.entries.size)]
+                    } else orig.spectralMode
+                    val validArts = orig.voice.articulations()
+                    val nextArt = if (validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
                     val nextStretch = when {
                         orig.voice == DrumVoice.KICK && kotlin.math.abs(orig.harmonicStretch) < 0.01f -> 0f
-                        kotlin.math.abs(orig.harmonicStretch) < 0.08f -> (orig.harmonicStretch + delta(0.025)).coerceAtLeast(0f)
-                        else -> orig.harmonicStretch + delta(0.09)
+                        kotlin.math.abs(orig.harmonicStretch) < 0.08f -> (orig.harmonicStretch + delta(0.03)).coerceAtLeast(0f)
+                        else -> orig.harmonicStretch + delta(0.11)
                     }
-                    val formantActive = orig.formantDepth > 0.02f || orig.spectralMode == AdditiveSpectralMode.FORMANT_RESONANT
-                    val combActive = orig.combDepth > 0.02f || orig.spectralMode == AdditiveSpectralMode.COMB_PHASER
+                    val formantActive = orig.formantDepth > 0.02f || nextMode == AdditiveSpectralMode.FORMANT_RESONANT
+                    val combActive = orig.combDepth > 0.02f || nextMode == AdditiveSpectralMode.COMB_PHASER
                     val p = orig.copy(
                         fundamentalHz = nextHz,
-                        decayMs = orig.decayMs * drift(0.86, 1.16),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        spectralMode = nextMode,
+                        partialCount = (orig.partialCount + rng.nextInt(-3, 4)).coerceIn(4, 24),
                         harmonicStretch = nextStretch,
-                        oddEvenBalance = orig.oddEvenBalance + delta(0.18),
-                        spectralTilt = orig.spectralTilt + delta(0.10),
-                        highPartialDecayExp = orig.highPartialDecayExp * drift(0.85, 1.18),
-                        formantCenter = if (formantActive) orig.formantCenter + rng.nextDouble(-1.2, 1.2).toFloat() else orig.formantCenter,
-                        formantDepth = if (formantActive) orig.formantDepth + delta(0.16) else orig.formantDepth,
-                        formantSweep = if (kotlin.math.abs(orig.formantSweep) > 0.05f || orig.spectralMode == AdditiveSpectralMode.FORMANT_RESONANT) {
-                            orig.formantSweep + rng.nextDouble(-1.5, 1.5).toFloat()
+                        oddEvenBalance = orig.oddEvenBalance + delta(0.22),
+                        spectralTilt = orig.spectralTilt + delta(0.12),
+                        highPartialDecayExp = orig.highPartialDecayExp * drift(0.82, 1.20),
+                        formantCenter = if (formantActive) orig.formantCenter + rng.nextDouble(-1.4, 1.4).toFloat() else orig.formantCenter,
+                        formantDepth = if (formantActive) orig.formantDepth + delta(0.18) else orig.formantDepth,
+                        formantSweep = if (kotlin.math.abs(orig.formantSweep) > 0.05f || nextMode == AdditiveSpectralMode.FORMANT_RESONANT) {
+                            orig.formantSweep + rng.nextDouble(-1.8, 1.8).toFloat()
                         } else 0f,
-                        combDepth = if (combActive) orig.combDepth + delta(0.12) else orig.combDepth,
-                        spectralShiftHz = if (kotlin.math.abs(orig.spectralShiftHz) > 1f) orig.spectralShiftHz + rng.nextDouble(-18.0, 18.0).toFloat() else 0f,
-                        toneHz = orig.toneHz * drift(0.86, 1.16),
-                        drive = orig.drive + delta(0.08),
+                        combRate = if (combActive) (orig.combRate + rng.nextDouble(-0.8, 0.9).toFloat()).coerceIn(0f, 8f) else orig.combRate,
+                        combDepth = if (combActive) orig.combDepth + delta(0.14) else orig.combDepth,
+                        spectralShiftHz = if (kotlin.math.abs(orig.spectralShiftHz) > 1f) orig.spectralShiftHz + rng.nextDouble(-22.0, 22.0).toFloat() else 0f,
+                        toneHz = orig.toneHz * drift(0.84, 1.18),
+                        resonance = orig.resonance * drift(0.88, 1.16),
+                        drive = orig.drive + delta(0.10),
+                        driveCharacter = if (rng.nextInt(5) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter,
                         partialBloomMs = if (orig.partialBloomMs > 1f || orig.voice == DrumVoice.CYMBAL) {
-                            (orig.partialBloomMs + rng.nextDouble(-10.0, 14.0).toFloat()).coerceIn(0f, 180f)
+                            (orig.partialBloomMs + rng.nextDouble(-12.0, 16.0).toFloat()).coerceIn(0f, 180f)
                         } else 0f,
-                        phaseCoupling = if (orig.phaseCoupling > 0.01f || orig.spectralMode == AdditiveSpectralMode.METALLIC_INHARMONIC) {
-                            (orig.phaseCoupling + delta(0.14)).coerceIn(0f, 1f)
+                        phaseCoupling = if (orig.phaseCoupling > 0.01f || nextMode == AdditiveSpectralMode.METALLIC_INHARMONIC) {
+                            (orig.phaseCoupling + delta(0.16)).coerceIn(0f, 1f)
                         } else 0f,
-                        malletHardness = (orig.malletHardness + delta(0.16)).coerceIn(0f, 1f),
+                        malletHardness = (orig.malletHardness + delta(0.18)).coerceIn(0f, 1f),
+                        articulation = nextArt,
                         seed = newSeed
                     ).validated()
                     kp.copy(additivePatch = p, pcm = ShortArray(0))
@@ -3592,19 +3647,32 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         HandPercBody.CUICA, HandPercBody.PANDEIRO_FRAME, HandPercBody.TIMBALE, HandPercBody.CAJON
                     )
                     val pitchDrift = if (isRigidTuned) drift(0.97, 1.03) else drift(0.93, 1.07)
+                    val nextArt = if (rng.nextFloat() < 0.24f) {
+                        val artPool = when (kp.percPatch.body) {
+                            HandPercBody.CUICA -> listOf(HandPercArticulation.SQUEEZE_BEND, HandPercArticulation.OPEN)
+                            HandPercBody.SHAKER_GUIRO -> listOf(HandPercArticulation.OPEN, HandPercArticulation.MUFFLED, HandPercArticulation.SCRAPE)
+                            HandPercBody.CLAVE_WOOD, HandPercBody.CAMPANA_AGOGO -> listOf(HandPercArticulation.OPEN, HandPercArticulation.SLAP, HandPercArticulation.MUFFLED)
+                            else -> listOf(HandPercArticulation.OPEN, HandPercArticulation.SLAP, HandPercArticulation.MUFFLED, HandPercArticulation.HEEL_TOE)
+                        }
+                        artPool[rng.nextInt(artPool.size)]
+                    } else kp.percPatch.articulation
+                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else kp.percPatch.driveCharacter
                     val p = kp.percPatch.copy(
+                        articulation = nextArt,
                         carrierHz = kp.percPatch.carrierHz * pitchDrift,
                         decayMs = kp.percPatch.decayMs * drift(0.84, 1.18),
                         cavityHz = kp.percPatch.cavityHz * pitchDrift,
-                        cavityMix = kp.percPatch.cavityMix + delta(0.12),
+                        cavityMix = kp.percPatch.cavityMix + delta(0.14),
                         squeezeSemi = if (kp.percPatch.squeezeSemi != 0f && isSkinBend) {
-                            val drifted = kp.percPatch.squeezeSemi + rng.nextDouble(-1.8, 1.8).toFloat()
+                            val drifted = kp.percPatch.squeezeSemi + rng.nextDouble(-2.0, 2.0).toFloat()
                             if (kp.percPatch.squeezeSemi > 0f) drifted.coerceAtLeast(0.2f) else drifted
                         } else kp.percPatch.squeezeSemi,
-                        slapSnap = kp.percPatch.slapSnap + delta(0.15),
-                        beadDensity = kp.percPatch.beadDensity + delta(0.14),
-                        toneHz = kp.percPatch.toneHz * drift(0.85, 1.18),
-                        drive = kp.percPatch.drive + delta(0.08),
+                        slapSnap = kp.percPatch.slapSnap + delta(0.18),
+                        beadDensity = kp.percPatch.beadDensity + delta(0.16),
+                        toneHz = kp.percPatch.toneHz * drift(0.84, 1.20),
+                        resonanceQ = kp.percPatch.resonanceQ + delta(0.45),
+                        drive = kp.percPatch.drive + delta(0.10),
+                        driveCharacter = nextDriveChar,
                         seed = newSeed
                     ).validated()
                     kp.copy(percPatch = p, pcm = ShortArray(0))
@@ -3627,39 +3695,60 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     kp.copy(sfxPatch = p, pcm = ShortArray(0))
                 }
                 kp.membranePatch != null -> {
-                    val p = kp.membranePatch.copy(
-                        fundamentalHz = kp.membranePatch.fundamentalHz * drift(0.92, 1.09),
-                        strikeRadius = kp.membranePatch.strikeRadius + delta(0.14),
-                        tensionBloom = kp.membranePatch.tensionBloom + delta(0.14),
-                        decayMs = kp.membranePatch.decayMs * drift(0.85, 1.18),
-                        cutoffHz = kp.membranePatch.cutoffHz * drift(0.85, 1.18),
-                        drive = kp.membranePatch.drive + delta(0.10),
-                        malletHardness = kp.membranePatch.malletHardness + delta(0.12),
+                    val orig = kp.membranePatch
+                    val nextBloomDir = if (rng.nextFloat() < 0.22f) {
+                        val dirs = listOf(-1f, 1f)
+                        dirs[rng.nextInt(dirs.size)]
+                    } else orig.bloomDirection
+                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else orig.driveCharacter
+                    val p = orig.copy(
+                        fundamentalHz = orig.fundamentalHz * drift(0.92, 1.09),
+                        strikeRadius = orig.strikeRadius + delta(0.16),
+                        tensionBloom = orig.tensionBloom + delta(0.16),
+                        bloomDirection = nextBloomDir,
+                        syahiHarmonic = orig.syahiHarmonic + delta(0.15),
+                        shellResonance = orig.shellResonance + delta(0.14),
+                        wireBuzz = if (orig.wireBuzz > 0.02f) orig.wireBuzz + delta(0.14) else orig.wireBuzz,
+                        decayMs = orig.decayMs * drift(0.84, 1.20),
+                        cutoffHz = orig.cutoffHz * drift(0.84, 1.20),
+                        resonanceQ = orig.resonanceQ + delta(0.45),
+                        drive = orig.drive + delta(0.10),
+                        driveCharacter = nextDriveChar,
+                        malletHardness = orig.malletHardness + delta(0.14),
                         seed = newSeed
                     ).validated()
                     kp.copy(membranePatch = p, pcm = ShortArray(0))
                 }
                 kp.africanPercPatch != null -> {
-                    val isPitchedAfr = kp.africanPercPatch.voiceType in setOf(
+                    val orig = kp.africanPercPatch
+                    val isPitchedAfr = orig.voiceType in setOf(
                         AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.MBIRA_TINE,
                         AfricanPercVoice.GANKOGUI_BELL, AfricanPercVoice.LOG_DRUM
                     )
                     val pitchDrift = if (isPitchedAfr) drift(0.985, 1.015) else drift(0.94, 1.06)
-                    val p = kp.africanPercPatch.copy(
-                        fundamentalHz = kp.africanPercPatch.fundamentalHz * pitchDrift,
-                        cavityHz = kp.africanPercPatch.cavityHz * pitchDrift,
-                        decayMs = kp.africanPercPatch.decayMs * drift(0.84, 1.18),
-                        pitchBendSemi = if (kp.africanPercPatch.pitchBendSemi != 0f) {
-                            val d = kp.africanPercPatch.pitchBendSemi * drift(0.85, 1.15)
-                            if (kp.africanPercPatch.pitchBendSemi > 0f) d.coerceAtLeast(0.2f) else d
+                    val nextBendUp = if (orig.voiceType == AfricanPercVoice.TAMA_TALKING && rng.nextFloat() < 0.28f) {
+                        !orig.pitchBendUp
+                    } else orig.pitchBendUp
+                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else orig.driveCharacter
+                    val p = orig.copy(
+                        fundamentalHz = orig.fundamentalHz * pitchDrift,
+                        cavityHz = orig.cavityHz * pitchDrift,
+                        cavityMix = orig.cavityMix + delta(0.14),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        pitchBendSemi = if (orig.pitchBendSemi != 0f) {
+                            val d = orig.pitchBendSemi * drift(0.82, 1.18)
+                            if (orig.pitchBendSemi > 0f) d.coerceAtLeast(0.2f) else d
                         } else 0f,
-                        rattleDensity = if (kp.africanPercPatch.voiceType in setOf(AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.DJEMBE_FLAM)) {
-                            kp.africanPercPatch.rattleDensity + delta(0.14)
-                        } else kp.africanPercPatch.rattleDensity,
-                        cutoffHz = kp.africanPercPatch.cutoffHz * drift(0.84, 1.20),
-                        drive = kp.africanPercPatch.drive + delta(0.10),
-                        buzzAmount = kp.africanPercPatch.buzzAmount + delta(0.14),
-                        resonanceQ = kp.africanPercPatch.resonanceQ + delta(0.5),
+                        pitchBendMs = orig.pitchBendMs * drift(0.82, 1.20),
+                        pitchBendUp = nextBendUp,
+                        rattleDensity = if (orig.voiceType in setOf(AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.DJEMBE_FLAM)) {
+                            orig.rattleDensity + delta(0.16)
+                        } else orig.rattleDensity,
+                        cutoffHz = orig.cutoffHz * drift(0.84, 1.20),
+                        drive = orig.drive + delta(0.10),
+                        driveCharacter = nextDriveChar,
+                        buzzAmount = orig.buzzAmount + delta(0.16),
+                        resonanceQ = orig.resonanceQ + delta(0.5),
                         seed = newSeed
                     ).validated()
                     kp.copy(africanPercPatch = p, pcm = ShortArray(0))
@@ -3674,18 +3763,23 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     val pitchDrift = if (isTunedRigid) drift(0.985, 1.015) else drift(0.94, 1.06)
                     val nextGlide = if (kotlin.math.abs(orig.pitchGlideSemi) > 0.05f) {
-                        val d = orig.pitchGlideSemi + delta(1.4)
-                        if (orig.pitchGlideSemi > 0f) d.coerceAtLeast(0.2f) else d.coerceAtMost(-0.2f)
+                        val d = orig.pitchGlideSemi + delta(1.6)
+                        if (orig.voiceType == AsianPercVoice.OPERA_GONG && rng.nextFloat() < 0.25f) {
+                            -orig.pitchGlideSemi
+                        } else if (orig.pitchGlideSemi > 0f) d.coerceAtLeast(0.2f) else d.coerceAtMost(-0.2f)
                     } else 0f
+                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else orig.driveCharacter
                     val p = orig.copy(
                         fundamentalHz = orig.fundamentalHz * pitchDrift,
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         cutoffHz = orig.cutoffHz * drift(0.84, 1.20),
                         drive = orig.drive + delta(0.10),
-                        ombakBeatHz = if (orig.supportsOmbak) (orig.ombakBeatHz + delta(1.6)).coerceIn(0f, 16f) else orig.ombakBeatHz,
-                        brightness = orig.brightness + delta(0.12),
-                        barrelResonance = if (orig.barrelResonance > 0.02f) orig.barrelResonance + delta(0.10) else orig.barrelResonance,
+                        driveCharacter = nextDriveChar,
+                        ombakBeatHz = if (orig.supportsOmbak) (orig.ombakBeatHz + delta(1.8)).coerceIn(0f, 16f) else orig.ombakBeatHz,
+                        brightness = orig.brightness + delta(0.14),
+                        barrelResonance = if (orig.barrelResonance > 0.02f) orig.barrelResonance + delta(0.14) else orig.barrelResonance,
                         pitchGlideSemi = nextGlide,
+                        pitchGlideMs = orig.pitchGlideMs * drift(0.82, 1.22),
                         resonanceQ = orig.resonanceQ + delta(0.5),
                         seed = newSeed
                     ).validated()

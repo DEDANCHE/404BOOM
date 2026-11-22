@@ -46,7 +46,10 @@ internal class VoiceRefinement(
         val bright = brightLp
         var signal = input
         if (voice == DrumVoice.SHAKER) {
-            if (rng.nextUnitDouble() < collisionProbability) collision += rng.nextDouble(.3, 1.0)
+            val grainGate = exp(-t / (decay * 0.65).coerceAtLeast(0.018))
+            if (grainGate > 1e-4 && rng.nextUnitDouble() < collisionProbability * (0.25 + 0.75 * grainGate)) {
+                collision += rng.nextDouble(.3, 1.0) * grainGate
+            }
             collision = (collision * collisionStep).coerceAtMost(2.0)
             signal *= .72 + .38 * collision
         }
@@ -79,7 +82,9 @@ internal class VoiceRefinement(
                 val peak = if (articulation == VoiceArticulation.FORWARD) .16 else .48
                 val u = t / (decay * peak).coerceAtLeast(.006)
                 val stroke = if (u > 0.0) u.pow(0.85) * exp(0.85 * (1.0 - u)) else 0.0
-                (signal * .82 + bright * collision.coerceAtMost(1.0) * .16) * (0.35 + 0.65 * stroke)
+                val tailGate = exp(-t / (decay * 0.55).coerceAtLeast(0.015))
+                val strokeEnv = 0.35 * tailGate + 0.65 * stroke
+                (signal * .82 + bright * collision.coerceAtMost(1.0) * .16 * tailGate) * strokeEnv
             }
         }
     }

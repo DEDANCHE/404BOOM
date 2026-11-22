@@ -70,13 +70,23 @@ internal class BridgedTResonator(private val sampleRate: Int) {
     }
 
     fun process(excitation: Double): Double {
-        // Sample-rate-invariant continuous-time diode peak compression (strictly passive, <= 1.0)
+        // Sample-rate-invariant continuous-time diode peak compression + TR-808 amplitude-dependent pitch bloom
         val energy = x * x + y * y
         val nlDamp = 1.0 / (1.0 + diodeSat * energy * nlRateScale)
         val rEff = radius * nlDamp
         val u = x + excitation
-        val nx = rEff * (cosW * u - sinW * y)
-        val ny = rEff * (sinW * u + cosW * y)
+        val effSin: Double
+        val effCos: Double
+        if (diodeSat > 0.05 && energy > 0.02) {
+            val droop = 1.0 - (0.018 * diodeSat * energy / (1.0 + energy)).coerceAtMost(0.025)
+            effSin = (sinW * droop).coerceIn(-0.999999, 0.999999)
+            effCos = if (cosW >= 0.0) sqrt((1.0 - effSin * effSin).coerceAtLeast(0.0)) else -sqrt((1.0 - effSin * effSin).coerceAtLeast(0.0))
+        } else {
+            effSin = sinW
+            effCos = cosW
+        }
+        val nx = rEff * (effCos * u - effSin * y)
+        val ny = rEff * (effSin * u + effCos * y)
         x = nx
         y = ny
         // Soft antiparallel silicon-diode output shaping + zero-DC quadrature 2nd-harmonic warmth

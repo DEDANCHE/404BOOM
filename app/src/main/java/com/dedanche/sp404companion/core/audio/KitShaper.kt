@@ -41,6 +41,14 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.MIAMI_BASS -> 128
     KitFlavor.SYNTHWAVE_80S -> 108
     KitFlavor.WEST_COAST -> 95
+    KitFlavor.DISCO_BOOGIE -> 118
+    KitFlavor.DRILL_UK_SLIDE -> 142
+    KitFlavor.DUBSTEP_BROSTEP -> 140
+    KitFlavor.GABBER_HARD -> 165
+    KitFlavor.INDUSTRIAL_EBM -> 132
+    KitFlavor.MINIMAL_MICRO -> 125
+    KitFlavor.SYNTH_FUNK_LINN -> 114
+    KitFlavor.TECH_HOUSE_GROOVE -> 126
     KitFlavor.RANDOM -> 115
 }
 
@@ -84,6 +92,11 @@ fun FmDrumGenre.suggestedBpm(): Int = when (this) {
     FmDrumGenre.LIQUID_DNB -> 174
     FmDrumGenre.PC98_ARCADE_FM -> 132
     FmDrumGenre.DANCEHALL_90S -> 96
+    FmDrumGenre.AFRO_LOG_FM -> 113
+    FmDrumGenre.SY77_GARAGE -> 134
+    FmDrumGenre.GABBER_DIST_FM -> 168
+    FmDrumGenre.LOFI_TX81Z -> 86
+    FmDrumGenre.TRANCE_PSY_FM -> 142
     FmDrumGenre.ANY -> 126
 }
 
@@ -100,6 +113,11 @@ fun ModalDrumGenre.suggestedBpm(): Int = when (this) {
     ModalDrumGenre.GAMELAN_BRONZE -> 96
     ModalDrumGenre.JAPANESE_TAIKO -> 124
     ModalDrumGenre.INDUSTRIAL_PIPE -> 136
+    ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> 112
+    ModalDrumGenre.CELTIC_BODHRAN -> 106
+    ModalDrumGenre.CRYSTAL_GLASS_BOW -> 92
+    ModalDrumGenre.LATIN_TIMBALES -> 120
+    ModalDrumGenre.MINIMAL_GLITCH_PHYS -> 127
     ModalDrumGenre.ANY -> 112
 }
 
@@ -130,6 +148,11 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.AMBIENT_SHIMMER -> 88
     AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 122
     AdditiveDrumGenre.DANCEHALL_90S -> 96
+    AdditiveDrumGenre.KOTO_PLUCK_SPEC -> 108
+    AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> 98
+    AdditiveDrumGenre.SUB_PHONK_COWBELL -> 132
+    AdditiveDrumGenre.CHURCH_CARILLON -> 114
+    AdditiveDrumGenre.PLASMA_FM_HYBRID -> 144
     AdditiveDrumGenre.ANY -> 128
 }
 
@@ -144,6 +167,10 @@ fun HandPercGenre.suggestedBpm(): Int = when (this) {
     HandPercGenre.BAILE_FUNK_RIO -> 130
     HandPercGenre.TIMBA_TIMBALES -> 116
     HandPercGenre.MARACATU_NORDESTE -> 104
+    HandPercGenre.BOMBA_PLENA_PR -> 112
+    HandPercGenre.FLAMENCO_CAJON -> 120
+    HandPercGenre.LATIN_JAZZ_70S -> 114
+    HandPercGenre.SON_JAROCHO_MEX -> 122
     HandPercGenre.ANY -> 116
 }
 
@@ -166,6 +193,10 @@ fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
     MembraneDrumGenre.MARCHING_CORPS -> 124
     MembraneDrumGenre.BRAZIL_BATUCADA -> 130
     MembraneDrumGenre.TRIBAL_RITUAL -> 98
+    MembraneDrumGenre.AFRO_DJEMBE_MEM -> 118
+    MembraneDrumGenre.DUB_NYABINGHI_MEM -> 84
+    MembraneDrumGenre.JAZZ_BRUSH_MEM -> 108
+    MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> 116
     MembraneDrumGenre.ANY -> 112
 }
 
@@ -180,6 +211,10 @@ fun AfricanPercGenre.suggestedBpm(): Int = when (this) {
     AfricanPercGenre.AFRO_HOUSE_TRIBAL -> 123
     AfricanPercGenre.SHONA_MBIRA_ZIM -> 116
     AfricanPercGenre.SENEGAL_SABAR -> 134
+    AfricanPercGenre.GHANA_KPATSA_EWE -> 120
+    AfricanPercGenre.NIGERIA_FUJI_BATA -> 126
+    AfricanPercGenre.SOUTH_AFRICA_GQOM -> 125
+    AfricanPercGenre.DESERT_TUAREG_TINDE -> 102
     AfricanPercGenre.ANY -> 116
 }
 
@@ -194,6 +229,10 @@ fun AsianPercGenre.suggestedBpm(): Int = when (this) {
     AsianPercGenre.TIBETAN_SINGING -> 68
     AsianPercGenre.INDIAN_MRIDANGAM -> 106
     AsianPercGenre.VIETNAMESE_DAN_DA -> 94
+    AsianPercGenre.KABUKI_HAYASHI -> 116
+    AsianPercGenre.BHANGRA_DHOL_PUNJAB -> 134
+    AsianPercGenre.THAI_PIPHAT -> 104
+    AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> 80
     AsianPercGenre.ANY -> 118
 }
 
@@ -262,14 +301,53 @@ object KitShaper {
                 }
             }
             val trimmed = applyTailLimit(basePcm, tailLimit.maxSeconds, DrumSynth.SAMPLE_RATE)
+            val polished = applyVoiceSpectralPolish(trimmed, pad, DrumSynth.SAMPLE_RATE)
             val voiceBaseDbfs = voiceHeadroomDbfs(pad)
             val dynamic = vel.coerceIn(1, 127) / 127.0
             val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
             val targetDbfs = voiceBaseDbfs + velOffsetDb
-            val colored = MasterColorProcessor.process(trimmed, masterColor, DrumSynth.SAMPLE_RATE)
+            val colored = MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE)
             val scaled = AudioDecoder.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
             pad.copy(pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled, stereoPcm = null)
         }
+    }
+
+    private fun applyVoiceSpectralPolish(pcm: ShortArray, pad: KitPad, sampleRate: Int): ShortArray {
+        if (pcm.size < 64 || pad.sub808Patch != null) return pcm
+        val voice = pad.drumPatch?.voice
+            ?: pad.fmPatch?.voice
+            ?: pad.modalPatch?.voice
+            ?: pad.additivePatch?.voice
+            ?: return pcm
+        val hpHz: Double
+        val airGain: Double
+        when (voice) {
+            DrumVoice.SNARE, DrumVoice.CLAP, DrumVoice.RIMSHOT -> {
+                hpHz = 95.0
+                airGain = 0.09
+            }
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL -> {
+                hpHz = 260.0
+                airGain = 0.14
+            }
+            else -> return pcm
+        }
+        val hpAlpha = 1.0 - kotlin.math.exp(-2.0 * kotlin.math.PI * hpHz / sampleRate)
+        val airAlpha = 1.0 - kotlin.math.exp(-2.0 * kotlin.math.PI * 10000.0 / sampleRate)
+        var hpLp = 0.0
+        var airLp = 0.0
+        val out = ShortArray(pcm.size)
+        for (i in pcm.indices) {
+            val x = pcm[i].toDouble() / 32767.0
+            hpLp += hpAlpha * (x - hpLp)
+            val cleaned = x - hpLp
+            airLp += airAlpha * (cleaned - airLp)
+            val polished = cleaned + (cleaned - airLp) * airGain
+            out[i] = (polished * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        out[0] = 0
+        out[out.lastIndex] = 0
+        return out
     }
 
     private fun voiceHeadroomDbfs(pad: KitPad): Float {

@@ -29,7 +29,7 @@ internal object PcmStorageIo {
                 Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         } catch (t: Throwable) {
-            tmp.delete()
+            if (tmp.isFile) tmp.delete()
             throw t
         }
     }

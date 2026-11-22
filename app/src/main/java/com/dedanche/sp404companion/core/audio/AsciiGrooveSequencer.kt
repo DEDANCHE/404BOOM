@@ -378,8 +378,9 @@ object AsciiGrooveSequencer {
 
         val pattern = when (activeTab) {
             0 -> when (drumGenre) {
-                KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
-                KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS -> FOUR_FLOOR_GROOVE
+                KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST, KitFlavor.SYNTH_FUNK_LINN -> BOOM_BAP_GROOVE
+                KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
+                KitFlavor.DISCO_BOOGIE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM, KitFlavor.MINIMAL_MICRO -> FOUR_FLOOR_GROOVE
                 KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> UKG_2STEP_GROOVE
                 KitFlavor.DNB_JUNGLE, KitFlavor.FOOTWORK_JUKE, KitFlavor.BREAKCORE_IDM -> DNB_BREAK_GROOVE
                 KitFlavor.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
@@ -388,15 +389,18 @@ object AsciiGrooveSequencer {
             }
             2 -> when (fmGenre) {
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
-                FmDrumGenre.AMBIENT_BELL -> BOOM_BAP_GROOVE
+                FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z -> BOOM_BAP_GROOVE
                 FmDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
-                FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM -> FOUR_FLOOR_GROOVE
+                FmDrumGenre.AFRO_LOG_FM -> AFRO_DEMBOW_GROOVE
+                FmDrumGenre.SY77_GARAGE -> UKG_2STEP_GROOVE
+                FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO,
+                FmDrumGenre.PC98_ARCADE_FM, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.TRANCE_PSY_FM -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (modalGenre) {
-                ModalDrumGenre.NEO_SOUL_WOOD -> BOOM_BAP_GROOVE
+                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW -> BOOM_BAP_GROOVE
                 ModalDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
-                ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.JAPANESE_TAIKO -> FOUR_FLOOR_GROOVE
+                ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.MINIMAL_GLITCH_PHYS -> FOUR_FLOOR_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             4 -> when (chipGenre) {
@@ -406,31 +410,36 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             5 -> when (additiveGenre) {
-                AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.SYNTH_ORGAN_BASS -> FOUR_FLOOR_GROOVE
+                AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.WAREHOUSE_CLANK,
+                AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.PLASMA_FM_HYBRID, AdditiveDrumGenre.CHURCH_CARILLON -> FOUR_FLOOR_GROOVE
                 AdditiveDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
-                AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.HOLLOW_CHIME -> BOOM_BAP_GROOVE
+                AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.KOTO_PLUCK_SPEC,
+                AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> BOOM_BAP_GROOVE
                 AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> DNB_BREAK_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             7 -> when (percGenre) {
-                HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MERENGUE_BACHATA -> FOUR_FLOOR_GROOVE
-                HandPercGenre.BOSSA_NOVA, HandPercGenre.AFRO_PERUVIAN -> BOOM_BAP_GROOVE
+                HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MERENGUE_BACHATA, HandPercGenre.SON_JAROCHO_MEX -> FOUR_FLOOR_GROOVE
+                HandPercGenre.BOSSA_NOVA, HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON, HandPercGenre.LATIN_JAZZ_70S -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             12 -> when (membraneGenre) {
                 MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS -> FOUR_FLOOR_GROOVE
-                MembraneDrumGenre.FRAME_BODHRAN, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.BRAZIL_BATUCADA -> AFRO_DEMBOW_GROOVE
+                MembraneDrumGenre.FRAME_BODHRAN, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.BRAZIL_BATUCADA,
+                MembraneDrumGenre.AFRO_DJEMBE_MEM, MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> AFRO_DEMBOW_GROOVE
+                MembraneDrumGenre.DUB_NYABINGHI_MEM -> DANCEHALL_90S_GROOVE
                 else -> BOOM_BAP_GROOVE
             }
             17 -> when (africanPercGenre) {
                 AfricanPercGenre.NYABINGHI_ROOTS -> DANCEHALL_90S_GROOVE
-                AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL -> AFRO_DEMBOW_GROOVE.copy(name = "AMAPIANO", swingPercent = 56)
-                AfricanPercGenre.GNAGA_MOROCCAN -> BOOM_BAP_GROOVE
+                AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL, AfricanPercGenre.SOUTH_AFRICA_GQOM -> AFRO_DEMBOW_GROOVE.copy(name = "AMAPIANO", swingPercent = 56)
+                AfricanPercGenre.GNAGA_MOROCCAN, AfricanPercGenre.DESERT_TUAREG_TINDE -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             18 -> when (asianPercGenre) {
-                AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.OKINAWA_EISA -> FOUR_FLOOR_GROOVE
-                AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.VIETNAMESE_DAN_DA -> BOOM_BAP_GROOVE
+                AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.BHANGRA_DHOL_PUNJAB -> FOUR_FLOOR_GROOVE
+                AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.VIETNAMESE_DAN_DA,
+                AsianPercGenre.THAI_PIPHAT, AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             20 -> TRAP_DRILL_GROOVE.copy(name = "PADS KIT")
