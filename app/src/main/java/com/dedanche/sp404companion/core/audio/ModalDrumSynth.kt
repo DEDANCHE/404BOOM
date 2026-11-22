@@ -189,7 +189,12 @@ object ModalDrumSynth {
     internal fun renderAfrican(patch: ModalDrumPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig): ShortArray =
         renderConfigured(patch, velocity, checkCancelled, config)
 
-    private fun renderConfigured(patch: ModalDrumPatch, velocity: Int, checkCancelled: () -> Unit, config: AfricanRenderConfig?): ShortArray {
+    private fun renderConfigured(
+        patch: ModalDrumPatch,
+        velocity: Int,
+        checkCancelled: () -> Unit,
+        config: AfricanRenderConfig?
+    ): ShortArray {
         val checked = modalCancellation(checkCancelled)
         checked()
         val level = patch.level.bounded(0.85f, 0f, 1f)
@@ -197,121 +202,125 @@ object ModalDrumSynth {
             checked()
             return ShortArray(SAMPLE_RATE / 10)
         }
-        val modeCount = config?.modeCount?.coerceIn(1, MODE_COUNT) ?: MODE_COUNT
-        val random = FastAudioRng(patch.seed.toLong() xor 0xA54FF53A5F1D36F1UL.toLong())
-        val baseHz = patch.fundamentalHz.bounded(160f, 32f, 8000f).toDouble()
-        val decaySec = patch.decayMs.bounded(220f, 25f, 1600f) / 1000.0
-        val baseQ = patch.resonanceQ.bounded(28f, 3f, 140f).toDouble()
-        val damping = patch.damping.bounded(0.45f, 0f, 1f).toDouble()
-        val hardness = patch.malletHardness.bounded(0.55f, 0f, 1f).toDouble()
-        val tensionDroop = if (config == null && patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR && !patch.pitchBendUp) (2.5 * (velocity.coerceIn(1, 127) / 127.0)) else 0.0
-        val bendSemi = config?.bendSemi?.toDouble() ?: (patch.pitchBendSemi.bounded(0f, -18f, 24f).toDouble() + tensionDroop).coerceIn(-18.0, 26.0)
-        val bendSec = patch.pitchBendMs.bounded(45f, 4f, 400f) / 1000.0
-        val wireMix = patch.wireMix.bounded(0f, 0f, 1f).toDouble()
-        val wireDecaySec = patch.wireDecayMs.bounded(110f, 10f, 800f) / 1000.0
-        val wireHpHz = patch.wireHpHz.bounded(2400f, 400f, 14000f).toDouble()
-        val wgMix = patch.waveguideMix.bounded(0f, 0f, 1f).toDouble()
-        val wgFb = patch.waveguideFeedback.bounded(0.965f, 0.75f, 0.997f).toDouble()
-        val dynamic = velocity.coerceIn(1, 127) / 127.0
-        val velGain = 0.28 + 0.72 * dynamic.pow(1.3)
-        // Harder velocity increases upper modal excitation brightness and shortens mallet contact time
-        val effHardness = (hardness * (0.55 + 0.45 * dynamic)).coerceIn(0.05, 1.0)
-        val rawWgDamp = patch.waveguideDamp.bounded(0.35f, 0.02f, 0.92f).toDouble()
-        val wgDamp = (rawWgDamp * (1.28 - 0.56 * effHardness)).coerceIn(0.02, 0.92)
-        val stiffness = patch.stiffness.bounded(0.015f, 0f, 0.15f).toDouble()
-        val shellRoomMix = patch.shellRoomMix.bounded(0.14f, 0f, 0.5f).toDouble()
+        return ModalConfiguredSession(patch, velocity, level, checked, config).execute()
+    }
 
-        val cutoff = (config?.cutoffHz ?: patch.toneHz.bounded(11000f, 500f, 18000f)) * (0.75 + 0.25 * dynamic)
-        val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
-        val attackSeconds = (patch.attackMs.bounded(0.5f, 0.1f, 30f) / 1000.0) *
-            (1.0 + (1.0 - dynamic) * 1.4)
+    private class ModalConfiguredSession(
+        private val patch: ModalDrumPatch,
+        velocity: Int,
+        private val level: Float,
+        private val checked: () -> Unit,
+        private val config: AfricanRenderConfig?
+    ) {
+        private val modeCount = config?.modeCount?.coerceIn(1, MODE_COUNT) ?: MODE_COUNT
+        private val random = FastAudioRng(patch.seed.toLong() xor 0xA54FF53A5F1D36F1UL.toLong())
+        private val baseHz = patch.fundamentalHz.bounded(160f, 32f, 8000f).toDouble()
+        private val decaySec = patch.decayMs.bounded(220f, 25f, 1600f) / 1000.0
+        private val baseQ = patch.resonanceQ.bounded(28f, 3f, 140f).toDouble()
+        private val damping = patch.damping.bounded(0.45f, 0f, 1f).toDouble()
+        private val hardness = patch.malletHardness.bounded(0.55f, 0f, 1f).toDouble()
+        private val dynamic = velocity.coerceIn(1, 127) / 127.0
+        private val velGain = 0.28 + 0.72 * dynamic.pow(1.3)
+        private val effHardness = (hardness * (0.55 + 0.45 * dynamic)).coerceIn(0.05, 1.0)
+        private val tensionDroop = if (config == null && patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR && !patch.pitchBendUp) {
+            2.5 * dynamic
+        } else 0.0
+        private val bendSemi = config?.bendSemi?.toDouble()
+            ?: (patch.pitchBendSemi.bounded(0f, -18f, 24f).toDouble() + tensionDroop).coerceIn(-18.0, 26.0)
+        private val bendSec = patch.pitchBendMs.bounded(45f, 4f, 400f) / 1000.0
+        private val wireMix = patch.wireMix.bounded(0f, 0f, 1f).toDouble()
+        private val wireDecaySec = patch.wireDecayMs.bounded(110f, 10f, 800f) / 1000.0
+        private val wireHpHz = patch.wireHpHz.bounded(2400f, 400f, 14000f).toDouble()
+        private val wgMix = patch.waveguideMix.bounded(0f, 0f, 1f).toDouble()
+        private val wgFb = patch.waveguideFeedback.bounded(0.965f, 0.75f, 0.997f).toDouble()
+        private val rawWgDamp = patch.waveguideDamp.bounded(0.35f, 0.02f, 0.92f).toDouble()
+        private val wgDamp = (rawWgDamp * (1.28 - 0.56 * effHardness)).coerceIn(0.02, 0.92)
+        private val stiffness = patch.stiffness.bounded(0.015f, 0f, 0.15f).toDouble()
+        private val shellRoomMix = patch.shellRoomMix.bounded(0.14f, 0f, 0.5f).toDouble()
 
-        val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
-        val oversampleShift = if (oversample == 4) 2 else 1
-        val renderRate = SAMPLE_RATE * oversample
-        val africanPitch = config?.let { AfricanPitchEnvelope(it, renderRate) }
-        val africanTone = config?.let { ResonantSvf(cutoff.toDouble(), it.resonanceQ.toDouble(), renderRate) }
-        val africanCavity = config?.let { ResonantSvf(it.cavityHz.toDouble(), 2.4, renderRate) }
-        val isModalShaker = patch.voice == DrumVoice.SHAKER
-        val qScaleFactor = sqrt((baseQ / 32.0).coerceIn(0.6, 1.35))
-        val effQScale = if (isModalShaker) minOf(qScaleFactor, 0.32) else qScaleFactor
-        val tailFactor = if (isModalShaker) 2.6 else 5.4
-        val modalTail = decaySec * effQScale
-        val waveguideTail = if (wgMix > 0.0) -ln(1000.0) / ln(wgFb) / baseHz else 0.0
-        val length = ((maxOf(modalTail * tailFactor, wireDecaySec * tailFactor, waveguideTail) + 0.05) * SAMPLE_RATE)
+        private val cutoff = (config?.cutoffHz ?: patch.toneHz.bounded(11000f, 500f, 18000f)) * (0.75 + 0.25 * dynamic)
+        private val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
+        private val attackSeconds = (patch.attackMs.bounded(0.5f, 0.1f, 30f) / 1000.0) * (1.0 + (1.0 - dynamic) * 1.4)
+
+        private val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
+        private val oversampleShift = if (oversample == 4) 2 else 1
+        private val renderRate = SAMPLE_RATE * oversample
+        private val africanPitch = config?.let { AfricanPitchEnvelope(it, renderRate) }
+        private val africanTone = config?.let { ResonantSvf(cutoff.toDouble(), it.resonanceQ.toDouble(), renderRate) }
+        private val africanCavity = config?.let { ResonantSvf(it.cavityHz.toDouble(), 2.4, renderRate) }
+        private val isModalShaker = patch.voice == DrumVoice.SHAKER
+        private val isModalHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL
+        private val isModalCowbell = patch.voice == DrumVoice.COWBELL
+        private val qScaleFactor = sqrt((baseQ / 32.0).coerceIn(0.6, 1.35))
+        private val effQScale = if (isModalShaker) minOf(qScaleFactor, 0.32) else qScaleFactor
+        private val tailFactor = if (isModalShaker) 2.6 else 5.4
+        private val modalTail = decaySec * effQScale
+        private val waveguideTail = if (wgMix > 0.0) -ln(1000.0) / ln(wgFb) / baseHz else 0.0
+        private val length = ((maxOf(modalTail * tailFactor, wireDecaySec * tailFactor, waveguideTail) + 0.05) * SAMPLE_RATE)
             .toInt()
             .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 10)
-        val pcm = ShortArray(length)
+        private val pcm = ShortArray(length)
 
-        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
-        val dt = 1.0 / renderRate
-        val controlDt = dt * oversample
-        val isSustainedExciter = patch.exciter == ModalExciter.BOW_FRICTION
-        val resonatorNormMode = when (patch.exciter) {
+        private val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
+        private val dt = 1.0 / renderRate
+        private val controlDt = dt * oversample
+        private val isSustainedExciter = patch.exciter == ModalExciter.BOW_FRICTION
+        private val resonatorNormMode = when (patch.exciter) {
             ModalExciter.BOW_FRICTION -> ModalNormMode.BOWED
             ModalExciter.BRUSH_BURST -> ModalNormMode.NOISE_BURST
             ModalExciter.MALLET_IMPULSE, ModalExciter.PLUCK_WAVEGUIDE -> ModalNormMode.IMPULSE
         }
-        val strikePos = patch.strikePosition.bounded(0.28f, 0.05f, 0.50f).toDouble()
-
-        // Mallet strike pulse duration: soft felt = 4.2ms, hard wood/metal = 0.65ms, capped under 0.35 start cycle
-        val startInstHz = if (!(config?.bendUp ?: patch.pitchBendUp) && bendSemi != 0.0) {
+        private val strikePos = patch.strikePosition.bounded(0.28f, 0.05f, 0.50f).toDouble()
+        private val startInstHz = if (!(config?.bendUp ?: patch.pitchBendUp) && bendSemi != 0.0) {
             (baseHz * 2.0.pow(bendSemi / 12.0)).coerceIn(24.0, 14000.0)
         } else baseHz
-        val maxSafePulseSec = (0.35 / startInstHz.coerceAtLeast(32.0)).coerceAtLeast(0.00045)
-        val pulseDurSec = minOf(0.0042 - effHardness * 0.00355, maxSafePulseSec).coerceIn(0.00045, 0.006)
-        val burstDecaySec = when (patch.exciter) {
+        private val maxSafePulseSec = (0.35 / startInstHz.coerceAtLeast(32.0)).coerceAtLeast(0.00045)
+        private val pulseDurSec = minOf(0.0042 - effHardness * 0.00355, maxSafePulseSec).coerceIn(0.00045, 0.006)
+        private val burstDecaySec = when (patch.exciter) {
             ModalExciter.BRUSH_BURST -> (decaySec * 0.35).coerceIn(0.015, 0.14)
             ModalExciter.PLUCK_WAVEGUIDE -> 0.0035
             ModalExciter.BOW_FRICTION -> (decaySec * 0.55).coerceIn(0.04, 0.45)
             ModalExciter.MALLET_IMPULSE -> 0.0014
         }
-        val burstStep = exp(-dt / burstDecaySec)
-        var burstEnv = 1.0
-        val stickDecayStep = exp(-dt / (pulseDurSec * 0.8 + 0.0006))
-        var stickNoiseEnv = 1.0
-        val shakerPeakSec = (decaySec * 0.28).coerceAtLeast(0.010)
+        private val burstStep = exp(-dt / burstDecaySec)
+        private var burstEnv = 1.0
+        private val stickDecayStep = exp(-dt / (pulseDurSec * 0.8 + 0.0006))
+        private var stickNoiseEnv = 1.0
+        private val shakerPeakSec = (decaySec * 0.28).coerceAtLeast(0.010)
 
-        // Velocity-scaled acoustic sub-body thump + fast 2.8 ms beater contact knock on KICK / TOM
-        val useAcousticBody = config == null &&
+        private val useAcousticBody = config == null &&
             (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) &&
             (patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR || patch.geometry == ModalGeometry.TUBE_HOLLOW)
-        var bodyPhase = 0.0
-        var bodyEnv = if (useAcousticBody) 1.0 else 0.0
-        val bodyDecayStep = exp(-dt / (decaySec * (if (patch.voice == DrumVoice.KICK) 0.58 else 0.42)).coerceIn(0.025, 0.35))
-        val beaterDurSec = 0.0028
-        val beaterHz = if (patch.voice == DrumVoice.KICK) (950.0 + 1650.0 * effHardness) else (1200.0 + 1800.0 * effHardness)
+        private var bodyPhase = 0.0
+        private var bodyEnv = if (useAcousticBody) 1.0 else 0.0
+        private val bodyDecayStep = exp(-dt / (decaySec * (if (patch.voice == DrumVoice.KICK) 0.58 else 0.42)).coerceIn(0.025, 0.35))
+        private val beaterDurSec = 0.0028
+        private val beaterHz = if (patch.voice == DrumVoice.KICK) (950.0 + 1650.0 * effHardness) else (1200.0 + 1800.0 * effHardness)
 
-        // Coupled batter/resonant head doublet on MEMBRANE_CIRCULAR TOM & SNARE
-        val useResHeadDoublet = config == null &&
+        private val useResHeadDoublet = config == null &&
             patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR &&
             (patch.voice == DrumVoice.TOM || patch.voice == DrumVoice.SNARE)
-        var resHeadPhase = 0.0
-        var resHeadEnv = if (useResHeadDoublet) 1.0 else 0.0
-        val resHeadStep = exp(-dt / (decaySec * 0.65).coerceIn(0.030, 0.40))
+        private var resHeadPhase = 0.0
+        private var resHeadEnv = if (useResHeadDoublet) 1.0 else 0.0
+        private val resHeadStep = exp(-dt / (decaySec * 0.65).coerceIn(0.030, 0.40))
 
-        // 12-Mode Parallel Bessel/Bar/Plate Resonator Bank with physical Q_m and spatial strike weighting
-        val ratios = patch.geometry.ratios
-        val isModalHatOrCymbal = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CYMBAL
-        val isModalCowbell = patch.voice == DrumVoice.COWBELL
-        val modalHatHpf = if (isModalHatOrCymbal) {
-            val hpfHz = if (patch.voice == DrumVoice.CYMBAL) 2600.0 else 3800.0
-            ResonantSvf(hpfHz, 0.85, renderRate)
+        private val modalHatHpf = if (isModalHatOrCymbal) {
+            ResonantSvf(if (patch.voice == DrumVoice.CYMBAL) 2600.0 else 3800.0, 0.85, renderRate)
         } else null
-        val modalShakerHpf = if (isModalShaker) ResonantSvf(2800.0, 0.85, renderRate) else null
-        val modalCowbellHpf = if (isModalCowbell) {
+        private val modalShakerHpf = if (isModalShaker) ResonantSvf(2800.0, 0.85, renderRate) else null
+        private val modalCowbellHpf = if (isModalCowbell) {
             ResonantSvf((baseHz * 0.78).coerceIn(300.0, 560.0), 0.75, renderRate)
         } else null
-        val modeTaus = DoubleArray(modeCount) { m ->
-            // Physical thermoelastic quadratic high-frequency damping (gentler on metallic hats/cymbals so >3.8 kHz modes shimmer)
+
+        private val modeTaus = DoubleArray(modeCount) { m ->
             val quadCoeff = if (modalHatHpf != null || patch.voice == DrumVoice.CYMBAL) 0.010 else (0.045 + 0.14 * damping)
             (decaySec / (1.0 + m * (0.38 + 1.55 * damping) + m * m * quadCoeff)).coerceAtLeast(0.004)
         }
-        val modeStretch = DoubleArray(modeCount) { m ->
-            val r = if (isModalCowbell && m == 1) 1.4815 else ratios[m]
+        private val modeStretch = DoubleArray(modeCount) { m ->
+            val r = if (isModalCowbell && m == 1) 1.4815 else patch.geometry.ratios[m]
             r * sqrt(1.0 + stiffness * m * m)
         }
-        val geomQBoosts = DoubleArray(modeCount) { m ->
+        private val geomQBoosts = DoubleArray(modeCount) { m ->
             when (patch.geometry) {
                 ModalGeometry.BELL_BRONZE -> 1.15 + m * 0.16
                 ModalGeometry.PLATE_METAL -> 1.0 + m * 0.14
@@ -320,23 +329,118 @@ object ModalDrumSynth {
                 ModalGeometry.MEMBRANE_CIRCULAR -> 1.0 / (1.0 + m * 0.10 * damping)
             }
         }
-        // AFR strikes have no sustained excitation. Keep every attack partial; stop only after
-        // a conservative 18 decay constants plus the exciter tail, below the PCM16 noise floor.
-        val modeStopTicks = if (config?.pruneSilentModes == true && !isSustainedExciter) IntArray(modeCount) { m ->
+        private val modeStopTicks = if (config?.pruneSilentModes == true && !isSustainedExciter) IntArray(modeCount) { m ->
             ((0.08 + 18.0 * modeTaus[m] * effQScale * geomQBoosts[m]) * renderRate).toInt().coerceAtMost(length * oversample)
         } else null
-        val resonators = Array(modeCount) { m ->
+        private val resonators = Array(modeCount) { m ->
             val modeFreq = (startInstHz * modeStretch[m]).coerceIn(24.0, 18500.0)
             val qCap = if (isModalShaker) 18.0 else 4000.0
             val qM = (PI * modeFreq * modeTaus[m] * effQScale * geomQBoosts[m]).coerceIn(1.5, qCap)
             ModalResonator(modeFreq, qM, renderRate, normMode = resonatorNormMode)
         }
+        private val modeBaseGains = DoubleArray(modeCount)
+        private val modeGains = DoubleArray(modeCount) { m -> buildInitialModeGain(m) }
+        private var modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
 
-        val modeBaseGains = DoubleArray(modeCount)
-        val modeGains = DoubleArray(modeCount) { m ->
+        private val wgBuffer = if (wgMix > 0.0) DoubleArray(WG_BUFFER_SIZE) else null
+        private var wgWriteIdx = 0
+        private var wgLpState = 0.0
+        private var cachedWgHz = -1.0
+        private var cachedWgIntDelay = 2
+        private var cachedWgFrac = 0.0
+        private var wgDcPrevIn = 0.0
+        private var wgDcPrevOut = 0.0
+        private val wgDcCoeff = exp(-2.0 * PI * 8.0 / renderRate)
+
+        private val wireHpAlpha = 1.0 - exp(-2.0 * PI * wireHpHz / renderRate)
+        private val wireLpAlpha = 1.0 - exp(-2.0 * PI * (if (isModalHatOrCymbal) 13500.0 else 10500.0) / renderRate)
+        private var wireLowNoise = 0.0
+        private var wireHpLp = 0.0
+        private val wireStep = exp(-dt / wireDecaySec.coerceAtLeast(1e-4))
+        private var wireEnv = 1.0
+        private var resBuzzEnv = 0.0
+        private val resBuzzAtk = 1.0 - exp(-dt / 0.0004)
+        private val resBuzzRel = 1.0 - exp(-dt / 0.014)
+        private val wireBpf = if (wireMix > 0.0) {
+            ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.35, renderRate)
+        } else null
+
+        private val bendControlStep = exp(-controlDt / bendSec.coerceAtLeast(1e-4))
+        private var bendEnv = 1.0
+        private val bendLn2Scale = (bendSemi / 12.0) * ln(2.0)
+
+        private val fdnScale = oversample / 2
+        private val fdnRoomScale = when {
+            patch.voice == DrumVoice.RIMSHOT || patch.geometry == ModalGeometry.BAR_MARIMBA -> 0.65
+            patch.geometry == ModalGeometry.BELL_BRONZE || baseHz < 90.0 -> 1.25
+            else -> 1.0
+        }
+        private val fdnLen0 = (137 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(32)
+        private val fdnLen1 = (211 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(fdnLen0 + 16)
+        private val fdnLen2 = (307 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(fdnLen1 + 24)
+        private val fdnLen3 = (439 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(fdnLen2 + 32)
+        private val fdnBuf0 = DoubleArray(fdnLen0)
+        private val fdnBuf1 = DoubleArray(fdnLen1)
+        private val fdnBuf2 = DoubleArray(fdnLen2)
+        private val fdnBuf3 = DoubleArray(fdnLen3)
+        private var fdnIdx0 = 0
+        private var fdnIdx1 = 0
+        private var fdnIdx2 = 0
+        private var fdnIdx3 = 0
+        private var fdnLp0 = 0.0
+        private var fdnLp1 = 0.0
+        private var fdnLp2 = 0.0
+        private var fdnLp3 = 0.0
+        private val fdnDamp = poleAtRenderRate(0.38 * 0.38, oversample)
+        private val fdnFb = 0.34
+
+        private val shellCavitySvf = if (config == null &&
+            (patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR || patch.geometry == ModalGeometry.TUBE_HOLLOW) &&
+            (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || patch.voice == DrumVoice.PERC || patch.voice == DrumVoice.SNARE)
+        ) {
+            ResonantSvf((baseHz * 1.48).coerceIn(80.0, 1400.0), 2.1, renderRate)
+        } else null
+        private val useNonlinearModeCoupling = !isModalShaker &&
+            (patch.geometry == ModalGeometry.BELL_BRONZE || patch.geometry == ModalGeometry.PLATE_METAL)
+
+        private val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / renderRate)
+        private var filtered = 0.0
+
+        private val postChain = PostChainProcessor(
+            drive = drive,
+            driveCharacter = patch.driveCharacter,
+            vintageMode = patch.vintageMode,
+            filterType = patch.filter,
+            sampleRate = SAMPLE_RATE,
+            oversample = oversample,
+            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0) || (config != null && config.fundamentalHz < 120f),
+            subCutoffHz = 95.0,
+            dcCutoffHz = 4.0,
+            applyVintageQuantize = true
+        )
+
+        private val releaseSamples = (length * 0.20).coerceIn(SAMPLE_RATE * 0.040, SAMPLE_RATE * 0.200)
+        private var instHz = startInstHz
+        private var lastUpdatedHz = startInstHz
+        private var lastModalOut = 0.0
+
+        private val isClap = patch.voice == DrumVoice.CLAP
+        private val clapBurstStart = DoubleArray(4) { b ->
+            if (isClap && b > 0) (b * 0.011 + random.nextDouble(-0.0015, 0.0015)).coerceAtLeast(0.0) else b * 0.011
+        }
+        private val clapBurstEnv = DoubleArray(4)
+        private val clapBurstStarted = BooleanArray(4)
+        private val clapBurstStep = exp(-dt / 0.0045)
+        private val pitchControlStride = oversample * if (config != null) 8 else 1
+        private val pitchStrideMask = pitchControlStride - 1
+        private val outputGain = config?.outputGain ?: 1.0
+        private val invOutputGain = 1.0 / outputGain.coerceAtLeast(1e-6)
+        private val isMirlitonBody = patch.geometry == ModalGeometry.BAR_MARIMBA || patch.geometry == ModalGeometry.PLATE_METAL
+        private val headroomScale = 0.72 / (1.0 + maxOf(0.0, patch.transientPunch.toDouble()) * 0.45)
+
+        private fun buildInitialModeGain(m: Int): Double {
             val modeFreq = startInstHz * modeStretch[m]
             val nominalFreq = baseHz * modeStretch[m]
-            // Smooth Nyquist roll-off prevents high ratios (e.g. BAR_MARIMBA upper modes) from aliasing
             val nyquistGuard = ((18500.0 - modeFreq) / 2500.0).coerceIn(0.0, 1.0)
             val tilt = (0.35 + 0.65 * effHardness).pow(m * 0.55)
             val geomWeight = when (patch.geometry) {
@@ -368,208 +472,127 @@ object ModalDrumSynth {
             val spatialWeight = abs(sin((m + 1) * PI * strikePos)).coerceAtLeast(0.12)
             val weight = tilt * geomWeight * spatialWeight * lowFreqComp * voiceModeScale
             modeBaseGains[m] = weight
-            weight * nyquistGuard
+            return weight * nyquistGuard
         }
-        var modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
 
-        // Karplus-Strong fractional-delay waveguide with continuous bounded interpolation and loop DC guard
-        val wgBuffer = if (wgMix > 0.0) DoubleArray(WG_BUFFER_SIZE) else null
-        var wgWriteIdx = 0
-        var wgLpState = 0.0
-        var cachedWgHz = -1.0
-        var cachedWgIntDelay = 2
-        var cachedWgFrac = 0.0
-        var wgDcPrevIn = 0.0
-        var wgDcPrevOut = 0.0
-        val wgDcCoeff = exp(-2.0 * PI * 8.0 / renderRate)
-
-        // Sympathetic snare wire / African dezze-mirliton buzzer layer
-        val wireHpAlpha = 1.0 - exp(-2.0 * PI * wireHpHz / renderRate)
-        val wireLpAlpha = 1.0 - exp(-2.0 * PI * (if (isModalHatOrCymbal) 13500.0 else 10500.0) / renderRate)
-        var wireLowNoise = 0.0
-        var wireHpLp = 0.0
-        val wireStep = exp(-dt / wireDecaySec.coerceAtLeast(1e-4))
-        var wireEnv = 1.0
-        var resBuzzEnv = 0.0
-        val resBuzzAtk = 1.0 - exp(-dt / 0.0004)
-        val resBuzzRel = 1.0 - exp(-dt / 0.014)
-        val wireBpf = if (wireMix > 0.0) {
-            ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.35, renderRate)
-        } else null
-
-        // Control-rate (48 kHz) pitch-bend envelope
-        val bendControlStep = exp(-controlDt / bendSec.coerceAtLeast(1e-4))
-        var bendEnv = 1.0
-        val bendLn2Scale = (bendSemi / 12.0) * ln(2.0)
-
-        // 4-Channel Hadamard Feedback Delay Network (FDN) acoustic cavity resonator scaled by geometry & size
-        val fdnScale = oversample / 2
-        val fdnRoomScale = when {
-            patch.voice == DrumVoice.RIMSHOT || patch.geometry == ModalGeometry.BAR_MARIMBA -> 0.65
-            patch.geometry == ModalGeometry.BELL_BRONZE || baseHz < 90.0 -> 1.25
-            else -> 1.0
+        fun execute(): ShortArray {
+            val totalTicks = length * oversample
+            for (i in 0 until totalTicks) {
+                if ((i and 1023) == 0) checked()
+                val t = i * dt
+                updatePitch(i)
+                val white = random.nextSignedDouble()
+                val exciterSig = stepExciter(t, white)
+                val modalOut = stepModalBank(i, t, exciterSig)
+                val totalResonator = stepWaveguide(exciterSig, modalOut)
+                val withWires = stepWires(t, white, totalResonator)
+                val receiverOutput = stepShellAndTone(withWires)
+                writeOutputTick(i, t, receiverOutput)
+            }
+            checked()
+            pcm[0] = 0
+            pcm[pcm.lastIndex] = 0
+            return SynthAudioCommon.trimRenderedTail(pcm)
         }
-        val fdnLen0 = (137 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(32)
-        val fdnLen1 = (211 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(fdnLen0 + 16)
-        val fdnLen2 = (307 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(fdnLen1 + 24)
-        val fdnLen3 = (439 * fdnScale * fdnRoomScale).roundToInt().coerceAtLeast(fdnLen2 + 32)
-        val fdnBuf0 = DoubleArray(fdnLen0)
-        val fdnBuf1 = DoubleArray(fdnLen1)
-        val fdnBuf2 = DoubleArray(fdnLen2)
-        val fdnBuf3 = DoubleArray(fdnLen3)
-        var fdnIdx0 = 0
-        var fdnIdx1 = 0
-        var fdnIdx2 = 0
-        var fdnIdx3 = 0
-        var fdnLp0 = 0.0
-        var fdnLp1 = 0.0
-        var fdnLp2 = 0.0
-        var fdnLp3 = 0.0
-        val fdnDamp = poleAtRenderRate(0.38 * 0.38, oversample)
-        val fdnFb = 0.34
 
-        // Helmholtz shell air-cavity resonator for circular membranes and hollow log/tube shells
-        val shellCavitySvf = if (config == null &&
-            (patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR || patch.geometry == ModalGeometry.TUBE_HOLLOW) &&
-            (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || patch.voice == DrumVoice.PERC || patch.voice == DrumVoice.SNARE)
-        ) {
-            ResonantSvf((baseHz * 1.48).coerceIn(80.0, 1400.0), 2.1, renderRate)
-        } else null
-        val useNonlinearModeCoupling = !isModalShaker &&
-            (patch.geometry == ModalGeometry.BELL_BRONZE || patch.geometry == ModalGeometry.PLATE_METAL)
-
-        val lpAlpha = 1.0 - exp(-2.0 * PI * cutoff / renderRate)
-        var filtered = 0.0
-
-        val postChain = PostChainProcessor(
-            drive = drive,
-            driveCharacter = patch.driveCharacter,
-            vintageMode = patch.vintageMode,
-            filterType = patch.filter,
-            sampleRate = SAMPLE_RATE,
-            oversample = oversample,
-            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0) || (config != null && config.fundamentalHz < 120f),
-            subCutoffHz = 95.0,
-            dcCutoffHz = 4.0,
-            applyVintageQuantize = true
-        )
-
-        val releaseSamples = (length * 0.20).coerceIn(SAMPLE_RATE * 0.040, SAMPLE_RATE * 0.200)
-        var instHz = startInstHz
-        var lastUpdatedHz = startInstHz
-        var lastModalOut = 0.0
-
-        // Clap multi-burst jitter if ModalExciter.BRUSH_BURST is used on a clap voice
-        val isClap = patch.voice == DrumVoice.CLAP
-        val clapBurstStart = DoubleArray(4) { b ->
-            if (isClap && b > 0) (b * 0.011 + random.nextDouble(-0.0015, 0.0015)).coerceAtLeast(0.0) else b * 0.011
-        }
-        val clapBurstEnv = DoubleArray(4)
-        val clapBurstStarted = BooleanArray(4)
-        val clapBurstStep = exp(-dt / 0.0045)
-        val pitchControlStride = oversample * if (config != null) 8 else 1
-        val pitchStrideMask = pitchControlStride - 1
-        val outputGain = config?.outputGain ?: 1.0
-        val invOutputGain = 1.0 / outputGain.coerceAtLeast(1e-6)
-        val isMirlitonBody = patch.geometry == ModalGeometry.BAR_MARIMBA || patch.geometry == ModalGeometry.PLATE_METAL
-
-        for (i in 0 until length * oversample) {
-            if ((i and 1023) == 0) checked()
-            val t = i * dt
-
-            if (africanPitch != null) instHz = (baseHz * africanPitch.nextRatio()).coerceIn(24.0, 14000.0)
-            if ((i and pitchStrideMask) == 0 && bendSemi != 0.0) {
-                if (config == null) {
-                    val mult = if (patch.pitchBendUp) {
-                        val squeeze = (1.0 - bendEnv) * bendEnv * 4.0
-                        exp(bendLn2Scale * squeeze)
-                    } else exp(bendLn2Scale * bendEnv)
-                    bendEnv *= bendControlStep
-                    instHz = (baseHz * mult).coerceIn(24.0, 14000.0)
-                }
-                val stepThresh = (instHz * 0.002).coerceIn(0.05, 0.35)
-                if (abs(instHz - lastUpdatedHz) > stepThresh) {
-                    val rampSamples = if (i == 0) 0 else pitchControlStride
-                    for (m in 0 until modeCount) {
-                        val rawMf = instHz * modeStretch[m]
-                        val mf = rawMf.coerceIn(24.0, 18500.0)
-                        modeGains[m] = modeBaseGains[m] * ((18500.0 - rawMf) / 2500.0).coerceIn(0.0, 1.0)
-                        val qCap = if (isModalShaker) 18.0 else 4000.0
-                        val qM = (PI * mf * modeTaus[m] * effQScale * geomQBoosts[m]).coerceIn(1.5, qCap)
-                        if (modeStopTicks == null || i < modeStopTicks[m]) resonators[m].setFrequencyAndQ(mf, qM, rampSamples)
-                    }
-                    modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
-                    lastUpdatedHz = instHz
+        private fun updatePitch(i: Int) {
+            if (africanPitch != null) {
+                instHz = (baseHz * africanPitch.nextRatio()).coerceIn(24.0, 14000.0)
+            }
+            if ((i and pitchStrideMask) != 0 || bendSemi == 0.0) return
+            if (config == null) {
+                val mult = if (patch.pitchBendUp) {
+                    val squeeze = (1.0 - bendEnv) * bendEnv * 4.0
+                    exp(bendLn2Scale * squeeze)
+                } else exp(bendLn2Scale * bendEnv)
+                bendEnv *= bendControlStep
+                instHz = (baseHz * mult).coerceIn(24.0, 14000.0)
+            }
+            val stepThresh = (instHz * 0.002).coerceIn(0.05, 0.35)
+            if (abs(instHz - lastUpdatedHz) <= stepThresh) return
+            val rampSamples = if (i == 0) 0 else pitchControlStride
+            val qCap = if (isModalShaker) 18.0 else 4000.0
+            for (m in 0 until modeCount) {
+                val rawMf = instHz * modeStretch[m]
+                val mf = rawMf.coerceIn(24.0, 18500.0)
+                modeGains[m] = modeBaseGains[m] * ((18500.0 - rawMf) / 2500.0).coerceIn(0.0, 1.0)
+                val qM = (PI * mf * modeTaus[m] * effQScale * geomQBoosts[m]).coerceIn(1.5, qCap)
+                if (modeStopTicks == null || i < modeStopTicks[m]) {
+                    resonators[m].setFrequencyAndQ(mf, qM, rampSamples)
                 }
             }
+            modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
+            lastUpdatedHz = instHz
+        }
 
-            // 1. Zero-Mean Exciter Signal
-            val white = random.nextSignedDouble()
-            val exciterSig = when (patch.exciter) {
-                ModalExciter.MALLET_IMPULSE -> {
-                    // Hertzian contact law pulse (sin^1.5) + soft-mallet micro-rebound
-                    val pulse = if (t < pulseDurSec) {
-                        val s = sin(PI * (t / pulseDurSec)).coerceAtLeast(0.0)
-                        s * sqrt(s)
-                    } else if (t < pulseDurSec * 2.15 && patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR) {
-                        val u = (t - pulseDurSec) / (pulseDurSec * 1.15)
-                        sin(PI * u).coerceAtLeast(0.0) * 0.14 * (1.0 - effHardness * 0.7)
-                    } else 0.0
-                    val stickAmt = if (patch.voice == DrumVoice.KICK) 0.015 else 0.03 + 0.09 * effHardness
-                    val stickNoise = white * stickNoiseEnv * stickAmt
-                    burstEnv *= burstStep
-                    stickNoiseEnv *= stickDecayStep
-                    pulse * 1.38 + stickNoise
-                }
-                ModalExciter.BRUSH_BURST -> {
-                    val env = if (isClap) {
-                        var bursts = 0.0
-                        for (b in 0..3) {
-                            if (t >= clapBurstStart[b]) {
-                                if (!clapBurstStarted[b]) { clapBurstStarted[b] = true; clapBurstEnv[b] = 1.0 }
-                                bursts += clapBurstEnv[b] * 0.72
-                                clapBurstEnv[b] *= clapBurstStep
+        private fun stepExciter(t: Double, white: Double): Double = when (patch.exciter) {
+            ModalExciter.MALLET_IMPULSE -> {
+                val pulse = if (t < pulseDurSec) {
+                    val s = sin(PI * (t / pulseDurSec)).coerceAtLeast(0.0)
+                    s * sqrt(s)
+                } else if (t < pulseDurSec * 2.15 && patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR) {
+                    val u = (t - pulseDurSec) / (pulseDurSec * 1.15)
+                    sin(PI * u).coerceAtLeast(0.0) * 0.14 * (1.0 - effHardness * 0.7)
+                } else 0.0
+                val stickAmt = if (patch.voice == DrumVoice.KICK) 0.015 else 0.03 + 0.09 * effHardness
+                val stickNoise = white * stickNoiseEnv * stickAmt
+                burstEnv *= burstStep
+                stickNoiseEnv *= stickDecayStep
+                pulse * 1.38 + stickNoise
+            }
+            ModalExciter.BRUSH_BURST -> {
+                val env = if (isClap) {
+                    var bursts = 0.0
+                    for (b in 0..3) {
+                        if (t >= clapBurstStart[b]) {
+                            if (!clapBurstStarted[b]) {
+                                clapBurstStarted[b] = true
+                                clapBurstEnv[b] = 1.0
                             }
+                            bursts += clapBurstEnv[b] * 0.72
+                            clapBurstEnv[b] *= clapBurstStep
                         }
-                        minOf(bursts + if (t >= clapBurstStart[3]) 0.45 * burstEnv else 0.0, 1.15)
-                    } else if (isModalShaker) {
-                        val x = t / shakerPeakSec
-                        val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
-                        val beadMod = 0.68 + 0.62 * abs(white)
-                        (swell * beadMod).coerceIn(0.0, 1.25)
-                    } else {
-                        burstEnv
                     }
-                    val activeBurst = if (env > 1e-5) env else 0.0
-                    burstEnv *= burstStep
-                    white * activeBurst * (if (patch.voice == DrumVoice.SNARE || modalHatHpf != null) 1.25 else 0.75)
+                    minOf(bursts + if (t >= clapBurstStart[3]) 0.45 * burstEnv else 0.0, 1.15)
+                } else if (isModalShaker) {
+                    val x = t / shakerPeakSec
+                    val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
+                    val beadMod = 0.68 + 0.62 * abs(white)
+                    (swell * beadMod).coerceIn(0.0, 1.25)
+                } else {
+                    burstEnv
                 }
-                ModalExciter.PLUCK_WAVEGUIDE -> {
-                    val pluckDur = pulseDurSec * 1.4
-                    val pluckBurst = if (t < pluckDur) {
-                        val phaseNorm = t / pluckDur
-                        val win = 0.5 * (1.0 - cos(TWO_PI * phaseNorm))
-                        // Zero-mean bipolar pluck excitation prevents DC drift in feedback loop
-                        val bipolarPulse = sin(TWO_PI * phaseNorm)
-                        (white * 0.65 + bipolarPulse * 0.45) * win
-                    } else 0.0
-                    burstEnv *= burstStep
-                    pluckBurst * 1.35
-                }
-                ModalExciter.BOW_FRICTION -> {
-                    val effectiveBurst = if (burstEnv > 1e-5) burstEnv else 0.0
-                    val bowVel = (0.35 + 0.55 * effHardness) * effectiveBurst
-                    val relVel = bowVel - lastModalOut * 0.85
-                    val bowNoise = 0.045 * white * effectiveBurst
-                    val slipStick = tanh(relVel * 3.2) * (0.28 * effectiveBurst + bowNoise)
-                    burstEnv *= burstStep
-                    slipStick
-                }
+                val activeBurst = if (env > 1e-5) env else 0.0
+                burstEnv *= burstStep
+                white * activeBurst * (if (patch.voice == DrumVoice.SNARE || modalHatHpf != null) 1.25 else 0.75)
             }
+            ModalExciter.PLUCK_WAVEGUIDE -> {
+                val pluckDur = pulseDurSec * 1.4
+                val pluckBurst = if (t < pluckDur) {
+                    val phaseNorm = t / pluckDur
+                    val win = 0.5 * (1.0 - cos(TWO_PI * phaseNorm))
+                    val bipolarPulse = sin(TWO_PI * phaseNorm)
+                    (white * 0.65 + bipolarPulse * 0.45) * win
+                } else 0.0
+                burstEnv *= burstStep
+                pluckBurst * 1.35
+            }
+            ModalExciter.BOW_FRICTION -> {
+                val effectiveBurst = if (burstEnv > 1e-5) burstEnv else 0.0
+                val bowVel = (0.35 + 0.55 * effHardness) * effectiveBurst
+                val relVel = bowVel - lastModalOut * 0.85
+                val bowNoise = 0.045 * white * effectiveBurst
+                val slipStick = tanh(relVel * 3.2) * (0.28 * effectiveBurst + bowNoise)
+                burstEnv *= burstStep
+                slipStick
+            }
+        }
 
-            // 2. Parallel 12-Mode Resonator Bank + Nonlinear Bronze Coupling + Acoustic Sub-Body / Beater / Resonant Head Doublet
+        private fun stepModalBank(i: Int, t: Double, exciterSig: Double): Double {
             var modalSum = 0.0
-            val nlCouple = if (useNonlinearModeCoupling) (lastModalOut * lastModalOut * 0.045 * dynamic).coerceAtMost(0.12) else 0.0
+            val nlCouple = if (useNonlinearModeCoupling) {
+                (lastModalOut * lastModalOut * 0.045 * dynamic).coerceAtMost(0.12)
+            } else 0.0
             for (m in 0 until modeCount) {
                 val gain = modeGains[m]
                 if (gain > 0.0 && (modeStopTicks == null || i < modeStopTicks[m])) {
@@ -597,80 +620,75 @@ object ModalDrumSynth {
                 resHeadEnv *= resHeadStep
             }
             lastModalOut = modalOut
+            return modalOut
+        }
 
-            // 3. Frequency-compensated Karplus-Strong waveguide with continuous fractional reads
-            val totalResonator = if (wgBuffer != null) {
-                if (abs(instHz - cachedWgHz) > .001) {
-                    val omega = TWO_PI * instHz / renderRate
-                    val lpPhaseDelay = if (omega > 1e-6) atan2(wgDamp * sin(omega), 1.0 - wgDamp * cos(omega)) / omega else wgDamp / (1.0 - wgDamp)
-                    val rawDelay = (renderRate / instHz - lpPhaseDelay).coerceIn(2.0, (WG_BUFFER_SIZE - 8).toDouble())
-                    cachedWgIntDelay = rawDelay.toInt()
-                    cachedWgFrac = rawDelay - cachedWgIntDelay
-                    cachedWgHz = instHz
-                }
-                val intDelay = cachedWgIntDelay
-                val frac = cachedWgFrac
-                val tap0 = wgBuffer[(wgWriteIdx - intDelay) and WG_BUFFER_MASK]
-                val tap1 = wgBuffer[(wgWriteIdx - intDelay - 1) and WG_BUFFER_MASK]
-                val delayed = tap0 + (tap1 - tap0) * frac
-                // Convex fractional reads stay bounded and continuous through integer-delay crossings.
-                wgLpState += (1.0 - wgDamp) * (delayed - wgLpState)
-                val apOut = wgLpState
-
-                val rawLoopIn = exciterSig * 0.65 + apOut * wgFb
-                val loopDc = rawLoopIn - wgDcPrevIn + wgDcCoeff * wgDcPrevOut
-                wgDcPrevIn = rawLoopIn
-                wgDcPrevOut = loopDc
-                wgBuffer[wgWriteIdx] = loopDc.coerceIn(-2.0, 2.0)
-                wgWriteIdx = (wgWriteIdx + 1) and WG_BUFFER_MASK
-
-                modalOut * (1.0 - wgMix * 0.55) + apOut * wgMix * 1.15
-            } else {
-                modalOut
+        private fun stepWaveguide(exciterSig: Double, modalOut: Double): Double {
+            val buf = wgBuffer ?: return modalOut
+            if (abs(instHz - cachedWgHz) > .001) {
+                val omega = TWO_PI * instHz / renderRate
+                val lpPhaseDelay = if (omega > 1e-6) {
+                    atan2(wgDamp * sin(omega), 1.0 - wgDamp * cos(omega)) / omega
+                } else wgDamp / (1.0 - wgDamp)
+                val rawDelay = (renderRate / instHz - lpPhaseDelay).coerceIn(2.0, (WG_BUFFER_SIZE - 8).toDouble())
+                cachedWgIntDelay = rawDelay.toInt()
+                cachedWgFrac = rawDelay - cachedWgIntDelay
+                cachedWgHz = instHz
             }
+            val tap0 = buf[(wgWriteIdx - cachedWgIntDelay) and WG_BUFFER_MASK]
+            val tap1 = buf[(wgWriteIdx - cachedWgIntDelay - 1) and WG_BUFFER_MASK]
+            val delayed = tap0 + (tap1 - tap0) * cachedWgFrac
+            wgLpState += (1.0 - wgDamp) * (delayed - wgLpState)
+            val apOut = wgLpState
+            val rawLoopIn = exciterSig * 0.65 + apOut * wgFb
+            val loopDc = rawLoopIn - wgDcPrevIn + wgDcCoeff * wgDcPrevOut
+            wgDcPrevIn = rawLoopIn
+            wgDcPrevOut = loopDc
+            buf[wgWriteIdx] = loopDc.coerceIn(-2.0, 2.0)
+            wgWriteIdx = (wgWriteIdx + 1) and WG_BUFFER_MASK
+            return modalOut * (1.0 - wgMix * 0.55) + apOut * wgMix * 1.15
+        }
 
-            // 4. Sympathetic Snare Wire / African Dezze-Mirliton Buzz Layer + Hat/Shaker/Cowbell High-Pass Shaping
+        private fun stepWires(t: Double, white: Double, totalResonator: Double): Double {
             val shapedResonator = when {
                 modalHatHpf != null -> modalHatHpf.processHighPass(totalResonator) * 1.45
                 modalShakerHpf != null -> modalShakerHpf.processHighPass(totalResonator) * 1.38
                 modalCowbellHpf != null -> modalCowbellHpf.processHighPass(totalResonator) * 1.12
                 else -> totalResonator
             }
-            val withWires = if (wireMix > 0.0) {
-                wireLowNoise += wireHpAlpha * (white - wireLowNoise)
-                val hpWire = white - wireLowNoise
-                wireHpLp += wireLpAlpha * (hpWire - wireHpLp)
-                val rattle = (wireBpf?.processBandPass(wireHpLp) ?: wireHpLp) * 0.92 + wireHpLp * 0.08
-                val activeWireEnv = if (isModalShaker) {
-                    val x = t / shakerPeakSec
-                    val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
-                    swell.coerceIn(0.0, 1.0)
-                } else if (wireEnv > 1e-5) wireEnv else 0.0
-                wireEnv *= wireStep
-                val absRes = abs(shapedResonator)
-                resBuzzEnv += (if (absRes > resBuzzEnv) resBuzzAtk else resBuzzRel) * (absRes - resBuzzEnv)
-                if (config != null) {
-                    val mirlitonHarm = if (isMirlitonBody) {
-                        val normRes = shapedResonator * outputGain
-                        val reedDrive = 1.0 + wireMix * 3.2
-                        (FastDspMath.fastTanh(normRes * reedDrive) - normRes) * invOutputGain * 0.35
-                    } else 0.0
-                    val sympBuzz = rattle * (resBuzzEnv * 1.90 + absRes * 1.20) * activeWireEnv * wireMix * 2.6
-                    shapedResonator * (1.0 - wireMix * 0.16) + mirlitonHarm + sympBuzz
-                } else {
-                    val sympMod = if (patch.voice == DrumVoice.SNARE) {
-                        val chatter = if (activeWireEnv < 0.24) {
-                            1.0 + 0.32 * ((0.24 - activeWireEnv) / 0.24) * maxOf(0.0, white)
-                        } else 1.0
-                        (0.68 + 0.95 * resBuzzEnv + 0.22 * tanh(shapedResonator * 2.2)) * chatter
-                    } else 1.0
-                    shapedResonator * (1.0 - wireMix * 0.30) + rattle * sympMod * wireMix * activeWireEnv * 0.92
-                }
+            if (wireMix <= 0.0) return shapedResonator
+            wireLowNoise += wireHpAlpha * (white - wireLowNoise)
+            val hpWire = white - wireLowNoise
+            wireHpLp += wireLpAlpha * (hpWire - wireHpLp)
+            val rattle = (wireBpf?.processBandPass(wireHpLp) ?: wireHpLp) * 0.92 + wireHpLp * 0.08
+            val activeWireEnv = if (isModalShaker) {
+                val x = t / shakerPeakSec
+                val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
+                swell.coerceIn(0.0, 1.0)
+            } else if (wireEnv > 1e-5) wireEnv else 0.0
+            wireEnv *= wireStep
+            val absRes = abs(shapedResonator)
+            resBuzzEnv += (if (absRes > resBuzzEnv) resBuzzAtk else resBuzzRel) * (absRes - resBuzzEnv)
+            return if (config != null) {
+                val mirlitonHarm = if (isMirlitonBody) {
+                    val normRes = shapedResonator * outputGain
+                    val reedDrive = 1.0 + wireMix * 3.2
+                    (FastDspMath.fastTanh(normRes * reedDrive) - normRes) * invOutputGain * 0.35
+                } else 0.0
+                val sympBuzz = rattle * (resBuzzEnv * 1.90 + absRes * 1.20) * activeWireEnv * wireMix * 2.6
+                shapedResonator * (1.0 - wireMix * 0.16) + mirlitonHarm + sympBuzz
             } else {
-                shapedResonator
+                val sympMod = if (patch.voice == DrumVoice.SNARE) {
+                    val chatter = if (activeWireEnv < 0.24) {
+                        1.0 + 0.32 * ((0.24 - activeWireEnv) / 0.24) * maxOf(0.0, white)
+                    } else 1.0
+                    (0.68 + 0.95 * resBuzzEnv + 0.22 * tanh(shapedResonator * 2.2)) * chatter
+                } else 1.0
+                shapedResonator * (1.0 - wireMix * 0.30) + rattle * sympMod * wireMix * activeWireEnv * 0.92
             }
+        }
 
-            // 5. 4-Channel Hadamard FDN Acoustic Shell Cavity + Tone Low-Pass
+        private fun stepShellAndTone(withWires: Double): Double {
             val shellOut = if (shellRoomMix > 0.0) {
                 fdnLp0 += (1.0 - fdnDamp) * (fdnBuf0[fdnIdx0] - fdnLp0)
                 fdnLp1 += (1.0 - fdnDamp) * (fdnBuf1[fdnIdx1] - fdnLp1)
@@ -697,30 +715,26 @@ object ModalDrumSynth {
             } else if (shellCavitySvf != null) {
                 shellCavitySvf.processBandPass(shellOut) * 0.16
             } else 0.0
-            val receiverOutput = if (africanTone != null) {
+            return if (africanTone != null) {
                 africanTone.process(shellOut + cavity)
             } else {
                 filtered += lpAlpha * ((shellOut + cavity) - filtered)
                 filtered
             }
+        }
 
+        private fun writeOutputTick(i: Int, t: Double, receiverOutput: Double) {
             val frame = i ushr oversampleShift
             val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
             val releaseNorm = ((length - 1 - frame) / releaseSamples).coerceIn(0.0, 1.0)
             val release = 0.5 * (1.0 - cos(PI * releaseNorm))
             val punch = SynthAudioCommon.transientMultiplier(t, patch.transientPunch, 0.015, 0f)
-            val headroomScale = 0.72 / (1.0 + maxOf(0.0, patch.transientPunch.toDouble()) * 0.45)
-            val refinedOut = voiceRefinement.process(receiverOutput, t, instHz.toDouble()) * headroomScale
+            val refinedOut = voiceRefinement.process(receiverOutput, t, instHz) * headroomScale
             if (postChain.step(i, refinedOut, attack * release * level * velGain * punch * outputGain)) {
                 val limited = postChain.outputSample
                 pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
-
-        checked()
-        pcm[0] = 0
-        pcm[pcm.lastIndex] = 0
-        return SynthAudioCommon.trimRenderedTail(pcm)
     }
 
     /**
