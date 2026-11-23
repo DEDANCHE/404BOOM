@@ -1,0 +1,445 @@
+package com.dedanche.sp404companion.ui.screens
+
+import android.hardware.usb.UsbDevice
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.storage.PresetVaultFilter
+import com.dedanche.sp404companion.core.usb.*
+import com.dedanche.sp404companion.ui.viewmodel.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+internal fun AsciiPadBlenderModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel,
+    onDismiss: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val pads = state.currentCollectorBank
+    val firstFilled = pads.indexOfFirst { !it.isEmptyCollectorSlot() }.coerceAtLeast(0)
+    val secondFilled = pads.indexOfFirst { it.index != firstFilled && !it.isEmptyCollectorSlot() }
+        .let { if (it >= 0) it else firstFilled }
+    val firstEmpty = pads.indexOfFirst { it.isEmptyCollectorSlot() }.let { if (it >= 0) it else state.selectedPadIndex.coerceIn(0, 15) }
+    var slotA by remember(state.activeCollectorBankIndex) { mutableIntStateOf(firstFilled) }
+    var slotB by remember(state.activeCollectorBankIndex) { mutableIntStateOf(secondFilled) }
+    var targetSlot by remember(state.activeCollectorBankIndex) { mutableIntStateOf(firstEmpty) }
+    var crossoverHz by remember { mutableFloatStateOf(240f) }
+    var gainA by remember { mutableFloatStateOf(1.0f) }
+    var gainB by remember { mutableFloatStateOf(1.0f) }
+    var invertB by remember { mutableStateOf(false) }
+    var blendColor by remember { mutableStateOf(MasterColorMode.CLEAN) }
+    var blendName by remember { mutableStateOf("") }
+
+    val padA = pads.getOrNull(slotA)?.kitPad
+    val padB = pads.getOrNull(slotB)?.kitPad
+    val canBlend = padA != null && padB != null && padA.pcm.isNotEmpty() && padB.pcm.isNotEmpty()
+    val blendConfig = PadBlendConfig(
+        transientGain = gainA,
+        bodyGain = gainB,
+        crossoverHz = crossoverHz,
+        phaseInvertBody = invertB,
+        colorMode = blendColor
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.97f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "+-- [PADS] TRANSIENT + BODY BLENDER --+",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { onDismiss() }
+                )
+            }
+
+            OptionRow(
+                label = "A (TRANSIENT/TOP)",
+                value = "[P%02d: %s]".format(Locale.ROOT, slotA + 1, padA?.name?.uppercase() ?: "EMPTY"),
+                fg = fg,
+                valueColor = accent,
+                dim = dim
+            ) {
+                slotA = (slotA + 1) % 16
+            }
+            OptionRow(
+                label = "B (BODY/SUB)",
+                value = "[P%02d: %s]".format(Locale.ROOT, slotB + 1, padB?.name?.uppercase() ?: "EMPTY"),
+                fg = fg,
+                valueColor = accent,
+                dim = dim
+            ) {
+                slotB = (slotB + 1) % 16
+            }
+            OptionRow(
+                label = "TARGET OUTPUT PAD",
+                value = "[P%02d]".format(Locale.ROOT, targetSlot + 1),
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                targetSlot = (targetSlot + 1) % 16
+            }
+            OptionRow(
+                label = "LR4 CROSSOVER",
+                value = if (crossoverHz <= 30f) "[FULL LAYER]" else "[${crossoverHz.roundToInt()} HZ]",
+                fg = fg,
+                valueColor = accent,
+                dim = dim
+            ) {
+                val opts = listOf(0f, 120f, 240f, 450f, 900f)
+                crossoverHz = opts[(opts.indexOf(crossoverHz) + 1) % opts.size]
+            }
+            OptionRow(
+                label = "GAIN A / B",
+                value = "[A:${String.format(Locale.ROOT, "%.1f", gainA)} / B:${String.format(Locale.ROOT, "%.1f", gainB)}]",
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                val combos = listOf(1.0f to 1.0f, 1.3f to 0.9f, 0.8f to 1.3f, 0.6f to 1.0f, 1.0f to 0.6f)
+                val curIdx = combos.indexOfFirst { it.first == gainA && it.second == gainB }
+                val next = combos[(curIdx + 1) % combos.size]
+                gainA = next.first
+                gainB = next.second
+            }
+            OptionRow(
+                label = "PHASE INVERT B",
+                value = if (invertB) "[180 DEG]" else "[0 DEG]",
+                fg = fg,
+                valueColor = if (invertB) accent else fg,
+                dim = dim
+            ) {
+                invertB = !invertB
+            }
+            OptionRow(
+                label = "BLEND COLOR",
+                value = "[${blendColor.label}]",
+                fg = fg,
+                valueColor = accent,
+                dim = dim
+            ) {
+                val list = MasterColorMode.entries
+                blendColor = list[(list.indexOf(blendColor) + 1) % list.size]
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, dim)
+                    .padding(horizontal = 8.dp, vertical = 7.dp)
+            ) {
+                if (blendName.isEmpty()) {
+                    Text("CUSTOM PAD NAME (OPTIONAL)...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+                BasicTextField(
+                    value = blendName,
+                    onValueChange = { blendName = it.take(18) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                    cursorBrush = SolidColor(accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "[ AUDITION ]",
+                    color = if (canBlend) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, if (canBlend) fg else dim)
+                        .clickable(enabled = canBlend) {
+                            if (padA != null && padB != null) {
+                                viewModel.previewBlendedPad(padA, padB, blendConfig)
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Text(
+                    text = "[ COMMIT -> P%02d ]".format(Locale.ROOT, targetSlot + 1),
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (canBlend) accent else dim)
+                        .clickable(enabled = canBlend) {
+                            if (padA != null && padB != null) {
+                                viewModel.commitBlendedPad(padA, padB, targetSlot, blendConfig, blendName)
+                                onDismiss()
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AsciiSampleChopModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel
+) {
+    val importedAudio = state.importedSampleAudio ?: return
+    val haptics = LocalHapticFeedback.current
+    var chopMode by remember(importedAudio) { mutableStateOf(ChopMode.TRANSIENT_AUTO) }
+    var sensitivity by remember(importedAudio) { mutableFloatStateOf(0.45f) }
+    var pitchSemis by remember(importedAudio) { mutableFloatStateOf(0f) }
+    var chopColor by remember(importedAudio) { mutableStateOf(state.masterColorMode) }
+    var chokeGroup by remember(importedAudio) { mutableIntStateOf(1) }
+    var applyEstBpm by remember(importedAudio) { mutableStateOf(state.importedEstimatedBpm != null) }
+
+    val waveAscii = remember(importedAudio) {
+        val chars = " .:-=+*#%"
+        val pts = importedAudio.peaks
+        val step = maxOf(1, pts.size / 34)
+        buildString {
+            var i = 0
+            while (i < pts.size && length < 34) {
+                val idx = (pts[i] * (chars.length - 1)).roundToInt().coerceIn(0, chars.lastIndex)
+                append(chars[idx])
+                i += step
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.97f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "+-- SAMPLE IMPORT & CHOPPER --+",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { viewModel.dismissSampleChopModal() }
+                )
+            }
+
+            Text(
+                text = "${state.importedSampleName.uppercase()} | ${importedAudio.durationMs}ms | ${importedAudio.channels}CH 48K" +
+                    (state.importedEstimatedBpm?.let { " | ~${it.roundToInt()} BPM" } ?: ""),
+                color = fg,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp
+            )
+            Text(
+                text = "[$waveAscii]",
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+
+            OptionRow(
+                label = "SLICE MODE",
+                value = "[${chopMode.label}]",
+                fg = fg,
+                valueColor = accent,
+                dim = dim
+            ) {
+                val list = ChopMode.entries
+                chopMode = list[(list.indexOf(chopMode) + 1) % list.size]
+            }
+            if (chopMode == ChopMode.TRANSIENT_AUTO) {
+                OptionRow(
+                    label = "TRANSIENT SENS",
+                    value = "[${(sensitivity * 100).roundToInt()}%]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    val opts = listOf(0.25f, 0.45f, 0.65f, 0.85f)
+                    sensitivity = opts[(opts.indexOf(sensitivity) + 1) % opts.size]
+                }
+            }
+            OptionRow(
+                label = "RESAMPLE PITCH",
+                value = "[${if (pitchSemis >= 0f) "+" else ""}${pitchSemis.roundToInt()} ST]",
+                fg = fg,
+                valueColor = accent,
+                dim = dim
+            ) {
+                val opts = listOf(-12f, -7f, -5f, -2f, 0f, 2f, 5f, 7f, 12f)
+                pitchSemis = opts[(opts.indexOf(pitchSemis) + 1) % opts.size]
+            }
+            OptionRow(
+                label = "COLOR FX",
+                value = "[${chopColor.label}]",
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                val list = MasterColorMode.entries
+                chopColor = list[(list.indexOf(chopColor) + 1) % list.size]
+            }
+            OptionRow(
+                label = "CHOKE MUTE GRP",
+                value = if (chokeGroup > 0) "[MG $chokeGroup]" else "[OFF]",
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                chokeGroup = if (chokeGroup >= 2) 0 else chokeGroup + 1
+            }
+            val estBpm = state.importedEstimatedBpm
+            if (estBpm != null) {
+                OptionRow(
+                    label = "APPLY EST TEMPO",
+                    value = if (applyEstBpm) "[YES (~${estBpm.roundToInt()})]" else "[NO]",
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    applyEstBpm = !applyEstBpm
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "[ CANCEL ]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable { viewModel.dismissSampleChopModal() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+                Text(
+                    text = "[ CHOP -> COLLECTOR ]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(accent)
+                        .clickable {
+                            viewModel.commitChoppedSampleToCollector(
+                                mode = chopMode,
+                                sensitivity = sensitivity,
+                                pitchSemitones = pitchSemis,
+                                colorMode = chopColor,
+                                chokeGroup = chokeGroup,
+                                applyEstimatedBpm = applyEstBpm
+                            )
+                        }
+                        .padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+    }
+}

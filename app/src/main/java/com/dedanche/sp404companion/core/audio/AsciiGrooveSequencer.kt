@@ -419,6 +419,7 @@ object AsciiGrooveSequencer {
         if (activeTab == DrumHitBank.COWBELL_AGOGO.tab) return COWBELL_AGOGO_GROOVE
         if (activeTab == DrumHitBank.HI_HAT.tab) return HI_HAT_GROOVE
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
+        if (activeTab == MalletBarSynth.TAB) return SUB808_MELODIC_GROOVE.copy(name = "MALLET MELODY")
         if (activeTab == 9) return CHORD_CHOP_GROOVE.copy(
             name = "SFX DUB",
             swingPercent = if (sfxGenre == DubSirenGenre.DANCEHALL_LASER) 55 else 50

@@ -1,0 +1,379 @@
+package com.dedanche.sp404companion.ui.screens
+
+import android.hardware.usb.UsbDevice
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.storage.PresetVaultFilter
+import com.dedanche.sp404companion.core.usb.*
+import com.dedanche.sp404companion.ui.viewmodel.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+internal fun AsciiPadTweakBar(
+    state: GeneratorUiState,
+    isLandscape: Boolean,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
+    onRerollPad: () -> Unit,
+    onMutatePad: () -> Unit,
+    onToggleMuteGroup: () -> Unit,
+    onCycleAddMode: () -> Unit = {},
+    onCycleAddFormant: () -> Unit = {},
+    onCycleAddOddEven: () -> Unit = {},
+    onCycleMalletInstrument: () -> Unit = {},
+    onCycleMalletBuzz: () -> Unit = {},
+    onCycleMalletArticulation: () -> Unit = {}
+) {
+    val idx = state.selectedPadIndex.coerceIn(0, 15)
+    val slot = state.activePads.getOrNull(idx)
+    val kitPad = slot?.kitPad
+    val hasPad = kitPad != null && !slot.isEmptyCollectorSlot()
+    val padName = if (hasPad) kitPad?.name?.uppercase() ?: "---" else "EMPTY"
+    val telemetry = if (hasPad) kitPad?.telemetrySummary() ?: "---" else "EMPTY SLOT"
+    val tweakVals = if (hasPad) {
+        kitPad?.tweakDisplayValues() ?: TweakDisplayValues("---", "---", "---", "---", "---", "---")
+    } else {
+        TweakDisplayValues("---", "---", "---", "---", "---", "---")
+    }
+    val isChoke = hasPad && (kitPad?.muteGroup ?: 0) > 0
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, accent)
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = telemetry,
+                    color = if (hasPad) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val canEdit = hasPad && !state.isExporting
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
+                    color = if (!canEdit) dim.copy(alpha = 0.45f) else if (isChoke) bg else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, if (!canEdit) dim.copy(alpha = 0.45f) else if (isChoke) accent else dim)
+                        .background(if (isChoke) accent else Color.Transparent)
+                        .clickable(enabled = canEdit, onClick = onToggleMuteGroup)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[MUTATE]",
+                    color = if (canEdit) fg else dim.copy(alpha = 0.45f),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, if (canEdit) dim else dim.copy(alpha = 0.45f))
+                        .clickable(enabled = canEdit, onClick = onMutatePad)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                if (!state.isPadsTab) {
+                    val rerollRed = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
+                    Text(
+                        text = "[REROLL]",
+                        color = if (canEdit) rerollRed else dim.copy(alpha = 0.45f),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .border(1.dp, if (canEdit) rerollRed else dim.copy(alpha = 0.45f))
+                            .clickable(enabled = canEdit, onClick = onRerollPad)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        val canTweak = hasPad && !state.isExporting
+        val addPatch = kitPad?.additivePatch
+        if (addPatch != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[SPEC: ${addPatch.spectralMode.label.uppercase()}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .clickable(enabled = canTweak, onClick = onCycleAddMode)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[FRM: ${(addPatch.formantDepth * 100f).roundToInt()}%]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = canTweak, onClick = onCycleAddFormant)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                val oddTag = when {
+                    addPatch.oddEvenBalance < -0.3f -> "ODD"
+                    addPatch.oddEvenBalance > 0.3f -> "EVEN"
+                    else -> "BAL"
+                }
+                Text(
+                    text = "[HARM: $oddTag]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = canTweak, onClick = onCycleAddOddEven)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        val malletPatch = kitPad?.malletPatch
+        if (malletPatch != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[INST: ${malletPatch.instrument.label.uppercase()}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .clickable(enabled = canTweak, onClick = onCycleMalletInstrument)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = canTweak, onClick = onCycleMalletBuzz)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[ART: ${malletPatch.articulation.shortLabel}]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = canTweak, onClick = onCycleMalletArticulation)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        val drvLabel = if (state.isSfx2Tab) "MOD" else "DRV"
+        val pncLabel = when {
+            state.isSfx2Tab -> "DPT"
+            state.isMalletTab -> "HRD"
+            else -> "PNC"
+        }
+        if (isLandscape) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
+                TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
+                TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                TweakStepGroup(drvLabel, tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
+                TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TweakStepGroup("PIT", tweakVals.pit, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(1f, 1f, 1f, 0f, 0f, 0f) })
+                    TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
+                    TweakStepGroup("TON", tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TweakStepGroup(drvLabel, tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -0.12f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0.12f, 0f, 0f) })
+                    TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                    TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TweakStepGroup(
+    label: String,
+    value: String,
+    fg: Color,
+    dim: Color,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    val controlColor = if (enabled) fg else dim.copy(alpha = 0.4f)
+    val valueColor = if (enabled) accent else dim.copy(alpha = 0.4f)
+    Row(
+        modifier = modifier
+            .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            color = dim,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "[-]",
+                color = controlColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clickable(enabled = enabled, onClick = onMinus).padding(horizontal = 1.dp)
+            )
+            Text(
+                value,
+                color = valueColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                "[+]",
+                color = controlColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clickable(enabled = enabled, onClick = onPlus).padding(horizontal = 1.dp)
+            )
+        }
+    }
+}
+

@@ -11,8 +11,6 @@ import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 
-private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
-    (if (isFinite()) this else fallback).coerceIn(min, max)
 
 enum class Sfx2Genre(val shortLabel: String, val label: String) {
     ANY("ANY", "Any Dry SFX"),

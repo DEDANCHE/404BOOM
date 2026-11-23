@@ -94,8 +94,6 @@ internal class BridgedTResonator(private val sampleRate: Int) {
         val shaped = if (diodeSat > 1e-4) tanh(ny * k) / tanh(k) else ny
         return shaped + 0.065 * (nx * nx - ny * ny)
     }
-
-    fun phaseAngle(): Double = atan2(y, x)
 }
 
 /**

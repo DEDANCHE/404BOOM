@@ -1,0 +1,765 @@
+package com.dedanche.sp404companion.ui.screens
+
+import android.hardware.usb.UsbDevice
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.storage.PresetVaultFilter
+import com.dedanche.sp404companion.core.usb.*
+import com.dedanche.sp404companion.ui.viewmodel.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+internal fun AsciiVaultModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel,
+    onLaunchActiveKitPack: () -> Unit,
+    onLaunchVaultBackup: () -> Unit,
+    onLaunchVaultRestore: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var kitNameInput by remember { mutableStateOf("") }
+    var kitTagsInput by remember { mutableStateOf("") }
+    var shareCodeInput by remember { mutableStateOf("") }
+    val filteredKits = remember(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly) {
+        PresetVaultFilter.filterKits(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly)
+    }
+    val currentShareCode = remember(
+        state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
+        state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
+        state.percSeedHex, state.sfxSeedHex, state.sfx2SeedHex,
+        state.cuicaSeedHex, state.clavesGuiroSeedHex, state.bassDrumSeedHex,
+        state.snareDrumSeedHex, state.cowbellAgogoSeedHex, state.hiHatSeedHex,
+        state.resolvedDrumGenre, state.resolved808Genre,
+        state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
+        state.resolvedPercGenre, state.resolvedSfxGenre, state.resolvedSfx2Genre,
+        state.resolvedMembraneGenre,
+        state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre, state.resolvedMalletGenre,
+        state.membraneSeedHex,
+        state.africanPercSeedHex, state.asianPercSeedHex, state.malletSeedHex,
+        state.activeBpm,
+        state.rootNote, state.selectedScale, state.activePads, state.kitTuning,
+        state.dynamicsMode, state.tailLimitMode, state.masterColorMode
+    ) { viewModel.buildActiveKitShareCode(state) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.97f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "+-- USER KIT VAULT & SHARE --+",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { onDismiss() }
+                )
+            }
+
+            // Save current 16-pad kit into persistent local vault
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, dim)
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                ) {
+                    if (kitNameInput.isEmpty()) {
+                        Text("KIT NAME...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
+                    BasicTextField(
+                        value = kitNameInput,
+                        onValueChange = { kitNameInput = it.take(26) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .border(1.dp, dim)
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                ) {
+                    if (kitTagsInput.isEmpty()) {
+                        Text("#TAGS...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
+                    BasicTextField(
+                        value = kitTagsInput,
+                        onValueChange = { kitTagsInput = it.take(36) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    text = "[ SAVE ]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(fg)
+                        .clickable {
+                            viewModel.saveActiveKitToVault(kitNameInput, kitTagsInput)
+                            kitNameInput = ""
+                            kitTagsInput = ""
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
+
+            // Compact Patch Share String (Copy / Paste & Import)
+            val canSharePack = currentShareCode.isEmpty() && state.activePads.size == 16 && state.isEngineTab
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, dim)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when {
+                        currentShareCode.length > 72 -> currentShareCode.take(72) + "…"
+                        currentShareCode.isNotEmpty() -> currentShareCode
+                        canSharePack -> "SHARE THIS KIT WITH A PACK"
+                        else -> "NO SHARE CODE"
+                    },
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (canSharePack) "[PACK]" else "[COPY]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .background(accent)
+                        .clickable(enabled = canSharePack || currentShareCode.isNotEmpty()) {
+                            if (canSharePack) onLaunchActiveKitPack()
+                            else clipboard.setText(AnnotatedString(currentShareCode))
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, dim)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    if (shareCodeInput.isEmpty()) {
+                        Text("PASTE KIT SHARE CODE", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    }
+                    BasicTextField(
+                        value = shareCodeInput,
+                        onValueChange = { shareCodeInput = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    text = "[PASTE]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .border(1.dp, fg)
+                        .clickable {
+                            clipboard.getText()?.text?.let { shareCodeInput = it }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                )
+                Text(
+                    text = "[LOAD]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(accent)
+                        .clickable {
+                            if (viewModel.importKitShareCode(shareCodeInput)) {
+                                onDismiss()
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+
+            // Search & Favorites Filter Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, dim)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    if (state.vaultSearchQuery.isEmpty()) {
+                        Text("SEARCH NAME / ENGINE / #TAG...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    }
+                    BasicTextField(
+                        value = state.vaultSearchQuery,
+                        onValueChange = { q -> viewModel.setVaultFilter(query = q) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (state.vaultSearchQuery.isNotEmpty()) {
+                    Text(
+                        text = "[CLR]",
+                        color = dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable { viewModel.setVaultFilter(query = "") }
+                            .padding(horizontal = 5.dp, vertical = 5.dp)
+                    )
+                }
+                Text(
+                    text = if (state.vaultFavoritesOnly) "[* FAVS]" else "[  FAVS]",
+                    color = if (state.vaultFavoritesOnly) bg else accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(if (state.vaultFavoritesOnly) accent else bg)
+                        .border(1.dp, accent)
+                        .clickable { viewModel.setVaultFilter(favoritesOnly = !state.vaultFavoritesOnly) }
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SAVED KITS (${filteredKits.size}/${state.savedKits.size}):",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (state.canPrevActive) {
+                        Text(
+                            text = "[MORPH PREV]",
+                            color = accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .border(1.dp, accent)
+                                .clickable {
+                                    viewModel.morphWithPrevHistory()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = "[BAK ZIP]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable { onLaunchVaultBackup() }
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[RST ZIP]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable { onLaunchVaultRestore() }
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (filteredKits.isEmpty()) {
+                    item {
+                        Text(
+                            text = if (state.savedKits.isEmpty()) "(NO SAVED KITS YET — TAP [SAVE] ABOVE)" else "(NO MATCHING KITS)",
+                            color = dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                } else {
+                    items(filteredKits, key = { it.id }) { kit ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, if (kit.isFavorite) accent else dim)
+                                .padding(6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        viewModel.loadKitFromVault(kit)
+                                        onDismiss()
+                                    }
+                            ) {
+                                Text(
+                                    text = "${if (kit.isFavorite) "*" else " "}[${kit.engineTag}] ${kit.name.uppercase()}",
+                                    color = fg,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${kit.genreShort.uppercase()} | ${Sub808Synth.noteName(kit.rootNote)} | ${kit.suggestedBpm} BPM",
+                                    color = accent,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp
+                                )
+                                if (kit.tags.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        kit.tags.forEach { tag ->
+                                            Text(
+                                                text = "#$tag",
+                                                color = dim,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 9.sp,
+                                                modifier = Modifier.clickable {
+                                                    viewModel.setVaultFilter(query = tag)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (kit.isFavorite) "[*]" else "[.]",
+                                    color = if (kit.isFavorite) bg else accent,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(if (kit.isFavorite) accent else bg)
+                                        .border(1.dp, accent)
+                                        .clickable { viewModel.toggleVaultFavorite(kit.id) }
+                                        .padding(horizontal = 5.dp, vertical = 4.dp)
+                                )
+                                if (KitShareCodec.isPortableCode(kit.engineTag, kit.shareCode)) {
+                                    Text(
+                                        text = "[CODE]",
+                                        color = accent,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier
+                                            .border(1.dp, accent)
+                                            .clickable {
+                                                clipboard.setText(AnnotatedString(kit.shareCode))
+                                            }
+                                            .padding(horizontal = 5.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "[MRPH]",
+                                    color = accent,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .border(1.dp, accent)
+                                        .clickable {
+                                            viewModel.morphWithVaultKit(kit)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 5.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "[LOAD]",
+                                    color = bg,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(fg)
+                                        .clickable {
+                                            viewModel.loadKitFromVault(kit)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "[DEL]",
+                                    color = accent,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .border(1.dp, dim)
+                                        .clickable { viewModel.deleteKitFromVault(kit.id) }
+                                        .padding(horizontal = 5.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AsciiBatchQueueModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    prismColors: List<Color>,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel,
+    onRequestBatchUsbPermission: (UsbDevice) -> Unit,
+    onLaunchBatchZipExport: () -> Unit,
+    onLaunchBatchUnzippedExport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val allBanks = SP404_BANKS
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.97f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "+-- MULTI-BANK BATCH QUEUE (PRJ %02d) --+".format(Locale.ROOT, state.targetProject),
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { onDismiss() }
+                )
+            }
+
+            Text(
+                text = "ASSIGN ACTIVE KIT TO TARGET BANKS:",
+                color = dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp
+            )
+
+            var selectedTemplate by remember { mutableStateOf(MixtapeTemplate.TRAP_DRILL) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[${selectedTemplate.label}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, accent)
+                        .clickable {
+                            val list = MixtapeTemplate.entries
+                            selectedTemplate = list[(list.indexOf(selectedTemplate) + 1) % list.size]
+                        }
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                )
+                Text(
+                    text = "[+4B MIXTAPE]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(accent)
+                        .clickable(enabled = !state.isExporting) {
+                            viewModel.autoBuildMixtapeBatch(selectedTemplate)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                )
+                Text(
+                    text = "[+*FAVS]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, fg)
+                        .clickable(enabled = !state.isExporting) {
+                            viewModel.packFavoriteVaultKitsToBatch()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                )
+            }
+
+            allBanks.chunked(5).forEach { rowBanks ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rowBanks.forEach { bank ->
+                        val queued = state.batchQueue.containsKey(bank)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (queued) accent else bg)
+                                .border(1.dp, if (queued) accent else fg)
+                                .clickable {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.queueActiveKitToBank(bank)
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (queued) "[*$bank]" else "[+$bank]",
+                                color = if (queued) bg else fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (state.batchQueue.isEmpty()) {
+                    item {
+                        Text(
+                            text = "(QUEUE EMPTY — TAP [+A]..[+J] TO STAGE ACTIVE KIT)",
+                            color = dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                } else {
+                    items(state.batchQueue.values.toList(), key = { it.bankChar }) { entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, dim)
+                                .padding(6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel.uppercase()} #${entry.seedHex} (${entry.suggestedBpm} BPM)",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "[REM]",
+                                color = accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .padding(start = 6.dp)
+                                    .border(1.dp, dim)
+                                    .clickable { viewModel.removeBankFromQueue(entry.bankChar) }
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "[ CLEAR ]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable { viewModel.clearBatchQueue() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                Text(
+                    text = if (state.exportAsZip) "[ BATCH ZIP ]" else "[ BATCH DIR ]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, fg)
+                        .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting && state.exportWavFormats.isNotEmpty()) {
+                            onDismiss()
+                            if (state.exportAsZip) {
+                                onLaunchBatchZipExport()
+                            } else {
+                                onLaunchBatchUnzippedExport()
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Text(
+                    text = "[ FLASH USB (${state.batchQueue.size}) ]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (state.batchQueue.isNotEmpty() &&
+                            state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP) accent else dim)
+                        .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting &&
+                            state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP) {
+                            onDismiss()
+                            viewModel.exportBatchQueueToSp404(
+                                onNeedUsbPermission = { device ->
+                                    onRequestBatchUsbPermission(device)
+                                }
+                            )
+                        }
+                        .padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+    }
+}

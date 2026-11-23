@@ -1,0 +1,1059 @@
+package com.dedanche.sp404companion.ui.viewmodel
+
+import android.app.Application
+import android.hardware.usb.UsbDevice
+import android.net.Uri
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import com.dedanche.sp404companion.core.storage.PadPatchStorage
+import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
+import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.core.usb.WavBitFormat
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
+import java.io.File
+import java.io.OutputStream
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+/** Multi-bank batch queue, auto-mixtape builder, and USB/ZIP/SAF export pipelines extracted from [RandomPadGeneratorViewModel]. */
+internal fun RandomPadGeneratorViewModel.resolveExportTab(current: GeneratorUiState): Int =
+    if (current.activeTab == 20) 20 else (current.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab)
+
+internal fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState, tab: Int): KitShapingConfig? {
+    if (tab == 20) return null
+    val seedHex = when (tab) {
+        1 -> st.sub808SeedHex
+        2 -> st.fmSeedHex
+        3 -> st.modalSeedHex
+        4 -> st.chipSeedHex
+        5 -> st.additiveSeedHex
+        7 -> st.percSeedHex
+        9 -> st.sfxSeedHex
+        21 -> st.sfx2SeedHex
+        CuicaBank.TAB -> st.cuicaSeedHex
+        ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
+        DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
+        DrumHitBank.SNARE_DRUM.tab -> st.snareDrumSeedHex
+        DrumHitBank.COWBELL_AGOGO.tab -> st.cowbellAgogoSeedHex
+        DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
+        12 -> st.membraneSeedHex
+        17 -> st.africanPercSeedHex
+        18 -> st.asianPercSeedHex
+        MalletBarSynth.TAB -> st.malletSeedHex
+        else -> st.drumSeedHex
+    }
+    return KitShapingConfig(
+        dynamics = st.dynamicsMode,
+        tailLimit = st.tailLimitMode,
+        seed = seedHex.toIntOrNull(16) ?: 404,
+        masterColor = st.masterColorMode
+    )
+}
+
+internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char) {
+    val current = _state.value
+    val tab = current.activeTab
+    if (!isPadGridTab(tab) || current.activePads.size != 16) return
+    if (current.activePads.any { it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "LOAD THE PADS ON DISK BEFORE QUEUING THIS BANK") }
+        return
+    }
+    if (tab == 20 && current.activePads.none { !it.isEmptyCollectorSlot() }) {
+        _state.update { it.copy(statusMessage = "[PADS] BANK ${current.activeCollectorBankIndex + 1} IS EMPTY") }
+        return
+    }
+    val (tag, genreLabel, seed) = when (tab) {
+        1 -> Triple("808", current.resolved808Genre.shortLabel, current.sub808SeedHex)
+        2 -> Triple("FM", current.resolvedFmGenre.shortLabel, current.fmSeedHex)
+        3 -> Triple("MDL", current.resolvedModalGenre.shortLabel, current.modalSeedHex)
+        4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.chipSeedHex)
+        5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
+        7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
+        9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
+        21 -> Triple("SFX", current.resolvedSfx2Genre.shortLabel, current.sfx2SeedHex)
+        CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, current.cuicaSeedHex)
+        ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, current.clavesGuiroSeedHex)
+        DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.BASS_DRUM.label, current.bassDrumSeedHex)
+        DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.SNARE_DRUM.label, current.snareDrumSeedHex)
+        DrumHitBank.COWBELL_AGOGO.tab -> Triple("CB", DrumHitBank.COWBELL_AGOGO.label, current.cowbellAgogoSeedHex)
+        DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.HI_HAT.label, current.hiHatSeedHex)
+        12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
+        17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
+        18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
+        MalletBarSynth.TAB -> Triple("MLT", current.resolvedMalletGenre.shortLabel, current.malletSeedHex)
+        20 -> Triple(
+            "PAD",
+            "BANK ${current.activeCollectorBankIndex + 1}",
+            "%02dP".format(Locale.ROOT, current.activePads.count { !it.isEmptyCollectorSlot() })
+        )
+        else -> Triple("VA", current.resolvedDrumGenre.shortLabel, current.drumSeedHex)
+    }
+    val entry = BatchBankEntry(
+        bankChar = bankChar,
+        engineTag = tag,
+        genreLabel = genreLabel,
+        seedHex = seed,
+        suggestedBpm = current.activeBpm,
+        is808Kit = (tab == 1),
+        pads = current.activePads.map {
+            it.kitPad.copy(pcm = it.kitPad.pcm.copyOf(), stereoPcm = it.kitPad.stereoPcm?.copyOf())
+        },
+        sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
+        shapingConfig = buildShapingConfig(current, tab),
+        groovePattern = resolveActiveGroovePattern(current)
+    )
+    _state.update {
+        if (it.isExporting) return@update it
+        val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
+        it.copy(
+            batchQueue = nextQueue,
+            batchExportId = java.util.UUID.randomUUID().toString(),
+            statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
+        )
+    }
+    persistAsync()
+}
+
+internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: MixtapeTemplate) {
+    val current = _state.value
+    if (mixtapeBuildJob?.isActive == true || current.isExporting) return
+    val bpm = current.grooveBpmOverride ?: template.defaultBpm
+    val rootNote = current.rootNote
+    val scale = current.selectedScale
+    val dyn = current.dynamicsMode
+    val tail = current.tailLimitMode
+    val color = current.masterColorMode
+
+    data class MixSlot(
+        val bank: Char,
+        val tag: String,
+        val genreLabel: String,
+        val is808: Boolean,
+        val render: (kotlin.random.Random, Int, MusicalScale, () -> Unit) -> List<KitPad>
+    )
+
+    val slots: List<MixSlot> = when (template) {
+        MixtapeTemplate.TRAP_DRILL -> listOf(
+            MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, checkCancelled = cc) },
+            MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, checkCancelled = cc) },
+            MixSlot('D', "SFX", "Street FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.DUB_STREET, r, emptySet(), cc).second }
+        )
+        MixtapeTemplate.BOOMBAP_LOFI -> listOf(
+            MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
+            MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "MDL", "Afro Modal", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AFRO_TALKING, rn, sc, r, checkCancelled = cc) },
+            MixSlot('D', "SFX", "Warm FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.LOFI_VINYL, r, emptySet(), cc).second }
+        )
+        MixtapeTemplate.AFRO_AMAPIANO -> listOf(
+            MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, checkCancelled = cc) },
+            MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r, checkCancelled = cc) },
+            MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, checkCancelled = cc) }
+        )
+        MixtapeTemplate.CLUB_RAVE -> listOf(
+            MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, checkCancelled = cc) },
+            MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "ADD", "Warehouse ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.WAREHOUSE_CLANK, rn, sc, r, checkCancelled = cc) },
+            MixSlot('D', "SFX", "Arcade FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.ARCADE_RETRO, r, emptySet(), cc).second }
+        )
+        MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
+            MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, checkCancelled = cc) },
+            MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, checkCancelled = cc) },
+            MixSlot('D', "SFX", "Heavy FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.SOUND_SYSTEM, r, emptySet(), cc).second }
+        )
+        MixtapeTemplate.CINEMA_WORLD -> listOf(
+            MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, checkCancelled = cc) },
+            MixSlot('B', "PRC", "Frame Mem", false) { r, rn, sc, cc -> MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, checkCancelled = cc) },
+            MixSlot('D', "AFR", "West African", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, rn, sc, r, checkCancelled = cc) }
+        )
+    }
+
+    mixtapeBuildJob = viewModelScope.launch(Dispatchers.Default) {
+        _state.update {
+            it.copy(
+                statusMessage = "MIXING ${slots.size} BANKS AT $bpm BPM..."
+            )
+        }
+        val builtEntries = mutableMapOf<Char, BatchBankEntry>()
+        slots.forEachIndexed { idx, slot ->
+            ensureActive()
+            val seedInt = kotlin.random.Random.nextInt(0x1000, 0x10000)
+            val seedHex = "%04X".format(Locale.ROOT, seedInt)
+            val rng = kotlin.random.Random(seedInt)
+            val rawPads = slot.render(rng, rootNote, scale) { ensureActive() }
+            val shaped = KitShaper.shapeKit(rawPads, dyn, tail, seedInt, color) { ensureActive() }
+            val cfg = KitShapingConfig(dyn, tail, seedInt, color)
+            builtEntries[slot.bank] = BatchBankEntry(
+                bankChar = slot.bank,
+                engineTag = slot.tag,
+                genreLabel = slot.genreLabel,
+                seedHex = seedHex,
+                suggestedBpm = bpm,
+                is808Kit = slot.is808,
+                pads = shaped,
+                shapingConfig = cfg,
+                groovePattern = resolveActiveGroovePattern(current)
+            )
+            _state.update {
+                it.copy(
+                    statusMessage = "BUILT BANK ${slot.bank} (${idx + 1}/${slots.size}): ${slot.tag} ${slot.genreLabel.uppercase()}"
+                )
+            }
+        }
+        _state.update { st ->
+            if (st.isExporting) return@update st
+            val nextQueue = (st.batchQueue + builtEntries).toSortedMap()
+            st.copy(
+                batchQueue = nextQueue,
+                batchExportId = java.util.UUID.randomUUID().toString(),
+                statusMessage = "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
+            )
+        }
+        persistAsync()
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
+    val current = _state.value
+    if (mixtapeBuildJob?.isActive == true || current.isExporting) return
+    val favorites = current.savedKits.filter { it.isFavorite }.take(10)
+    if (favorites.isEmpty()) {
+        _state.update { it.copy(statusMessage = "NO FAVORITE KITS STARRED IN VAULT YET") }
+        return
+    }
+    mixtapeBuildJob = viewModelScope.launch(Dispatchers.IO) {
+        val loaded = mutableMapOf<Char, BatchBankEntry>()
+        favorites.forEachIndexed { idx, kit ->
+            val pads = vaultStorage.loadKitPads(kit) ?: return@forEachIndexed
+            val bankChar = 'A' + idx
+            loaded[bankChar] = BatchBankEntry(
+                bankChar = bankChar,
+                engineTag = kit.engineTag,
+                genreLabel = kit.genreShort,
+                seedHex = kit.seedHex,
+                suggestedBpm = kit.suggestedBpm,
+                is808Kit = kit.engineTag.equals("808", ignoreCase = true),
+                pads = pads.map { it.kitPad },
+                groovePattern = resolveActiveGroovePattern(current)
+            )
+        }
+        _state.update { st ->
+            if (st.isExporting) return@update st
+            val nextQueue = (st.batchQueue + loaded).toSortedMap()
+            st.copy(
+                batchQueue = nextQueue,
+                batchExportId = java.util.UUID.randomUUID().toString(),
+                statusMessage = "PACKED ${loaded.size} STARRED VAULT KITS INTO BATCH QUEUE"
+            )
+        }
+        persistAsync()
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.removeBankFromQueueImpl(bankChar: Char) {
+    _state.update {
+        if (it.isExporting) return@update it
+        val nextQueue = (it.batchQueue - bankChar).toSortedMap()
+        it.copy(
+            batchQueue = nextQueue,
+            batchExportId = java.util.UUID.randomUUID().toString(),
+            statusMessage = "REMOVED BANK $bankChar FROM QUEUE (${nextQueue.size} LEFT)"
+        )
+    }
+    persistAsync()
+}
+
+internal fun RandomPadGeneratorViewModel.clearBatchQueueImpl() {
+    viewModelScope.launch {
+        startupRestoreJob?.join()
+        deferredRestoreJob?.join()
+        if (_state.value.isExporting) return@launch
+        _state.update { it.copy(
+            batchQueue = emptyMap(),
+            batchExportId = java.util.UUID.randomUUID().toString(),
+            statusMessage = "BATCH QUEUE CLEARED"
+        ) }
+        withContext(Dispatchers.IO) { storage.discardUnreadableBatch() }
+        persistAsync()
+    }
+}
+
+
+// === EXPORT CHECKBOX OPTIONS (USB 404 BANKS, 16B / 24B / 32F WAV, ZIP OR NOT) ===
+
+internal fun RandomPadGeneratorViewModel.toggleExportUsb404BanksImpl() {
+    _state.update { cur ->
+        if (cur.isExporting) return@update cur
+        val next = !cur.exportUsb404Banks
+        // Ensure at least one export target remains checked
+        if (!next && cur.exportWavFormats.isEmpty()) {
+            cur.copy(exportUsb404Banks = false, exportWavFormats = setOf(WavBitFormat.PCM_16BIT))
+        } else {
+            cur.copy(exportUsb404Banks = next)
+        }
+    }
+    persistAsync()
+}
+
+internal fun RandomPadGeneratorViewModel.toggleExportWavFormatImpl(format: WavBitFormat) {
+    _state.update { cur ->
+        if (cur.isExporting) return@update cur
+        val updated = if (format in cur.exportWavFormats) {
+            cur.exportWavFormats - format
+        } else {
+            cur.exportWavFormats + format
+        }
+        if (updated.isEmpty() && cur.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) {
+            cur.copy(exportWavFormats = setOf(WavBitFormat.PCM_16BIT))
+        } else if (updated.isEmpty() && !cur.exportUsb404Banks) {
+            cur.copy(exportUsb404Banks = true, exportWavFormats = emptySet())
+        } else {
+            cur.copy(exportWavFormats = updated)
+        }
+    }
+    persistAsync()
+}
+
+internal fun RandomPadGeneratorViewModel.toggleExportAsZipImpl() {
+    _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportAsZip = !cur.exportAsZip) }
+    persistAsync()
+}
+
+internal fun RandomPadGeneratorViewModel.toggleExportStereoImpl() {
+    _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportStereo = !cur.exportStereo) }
+    persistAsync()
+}
+
+internal fun RandomPadGeneratorViewModel.requestKitExportImpl(
+    bank: Char,
+    exportUsb: Boolean,
+    exportFile: Boolean,
+    onNeedUsbPermission: (UsbDevice) -> Unit
+) {
+    if (_state.value.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null) return
+    val state = _state.value
+    val tab = resolveExportTab(state)
+    val current = state.copy(activeTab = tab)
+    val collectorIndex = if (tab == 20) current.activeCollectorBankIndex else -1
+    val pads = current.activePads
+    if (pads.any { it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "LOAD THE PADS ON DISK BEFORE EXPORTING THIS BANK") }
+        return
+    }
+    if (pads.size != 16 || pads.none { it.kitPad.pcm.isNotEmpty() }) {
+        _state.update { it.copy(statusMessage = "ERR: KIT HAS NO AUDIO TO EXPORT") }
+        return
+    }
+    val kit = PendingKitFileExport(current, bank, tab, collectorIndex, pads)
+    if (!exportUsb || current.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) {
+        if (exportFile) launchKitFilePicker(kit)
+        return
+    }
+    val request = PendingKitUsbExport(kit, exportFile)
+    val device = exporter.findSp404Device()
+    when {
+        device == null -> finishKitUsbExport(request, "SP-404MKII NOT FOUND")
+        exporter.hasPermission(device) -> exportKitToSp404(request, device)
+        else -> {
+            pendingKitUsbExport = request
+            try {
+                onNeedUsbPermission(device)
+            } catch (failure: RuntimeException) {
+                pendingKitUsbExport = null
+                finishKitUsbExport(request, failure.message ?: "PERMISSION REQUEST FAILED")
+            }
+        }
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.finishKitUsbPermissionImpl(bank: Char, device: UsbDevice?) {
+    val request = pendingKitUsbExport?.takeIf { it.kit.bank == bank }
+    if (request == null) {
+        showExpiredFileExport()
+        return
+    }
+    pendingKitUsbExport = null
+    when {
+        device == null -> finishKitUsbExport(request, "PERMISSION DENIED OR DEVICE DISCONNECTED")
+        !exporter.hasPermission(device) -> finishKitUsbExport(request, "PERMISSION UNAVAILABLE")
+        else -> exportKitToSp404(request, device)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.finishKitUsbExport(request: PendingKitUsbExport, failure: String?) {
+    if (failure != null) _state.update { it.copy(statusMessage = "ERR: USB $failure") }
+    val kit = request.kit.copy(usbExported = failure == null, usbFailure = failure)
+    if (request.exportFile) {
+        launchKitFilePicker(kit)
+    } else if (kit.usbExported) {
+        cleanKitAfterExport(kit)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.launchKitFilePicker(kit: PendingKitFileExport) {
+    pendingKitFileExport = kit
+    kitFilePickerRequests.trySend(kit.state.exportAsZip)
+}
+
+internal fun RandomPadGeneratorViewModel.cleanKitAfterExport(kit: PendingKitFileExport) {
+    if (kit.collectorIndex >= 0) {
+        cleanExportedCollectorBanks(listOf(kit.collectorIndex to kit.pads.map { it.kitPad }))
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.cancelKitFileExport(kit: PendingKitFileExport, label: String) {
+    _state.update { it.copy(statusMessage = "$label CANCELLED" + (if (kit.usbExported) " AFTER USB" else kit.usbNote)) }
+}
+
+internal fun RandomPadGeneratorViewModel.buildKitFolderName(
+    bankChar: Char,
+    tab: Int,
+    st: GeneratorUiState,
+    collectorBankIdx: Int = st.activeCollectorBankIndex
+): String {
+    val collectorBank = st.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
+    val rawGenre = when (tab) {
+        1 -> st.resolved808Genre.shortLabel
+        2 -> st.resolvedFmGenre.shortLabel
+        3 -> st.resolvedModalGenre.shortLabel
+        4 -> st.resolvedChipGenre.shortLabel
+        5 -> st.resolvedAdditiveGenre.shortLabel
+        7 -> st.resolvedPercGenre.shortLabel
+        9 -> st.resolvedSfxGenre.shortLabel
+        21 -> st.resolvedSfx2Genre.shortLabel
+        CuicaBank.TAB -> CuicaBank.LABEL
+        ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
+        DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
+        DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.label
+        DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.COWBELL_AGOGO.label
+        DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
+        12 -> st.resolvedMembraneGenre.shortLabel
+        17 -> st.resolvedAfricanPercGenre.shortLabel
+        18 -> st.resolvedAsianPercGenre.shortLabel
+        MalletBarSynth.TAB -> st.resolvedMalletGenre.shortLabel
+        20 -> "BANK${collectorBankIdx + 1}"
+        else -> st.resolvedDrumGenre.shortLabel
+    }
+    val seedHex = when (tab) {
+        1 -> st.sub808SeedHex
+        2 -> st.fmSeedHex
+        3 -> st.modalSeedHex
+        4 -> st.chipSeedHex
+        5 -> st.additiveSeedHex
+        7 -> st.percSeedHex
+        9 -> st.sfxSeedHex
+        21 -> st.sfx2SeedHex
+        CuicaBank.TAB -> st.cuicaSeedHex
+        ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
+        DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
+        DrumHitBank.SNARE_DRUM.tab -> st.snareDrumSeedHex
+        DrumHitBank.COWBELL_AGOGO.tab -> st.cowbellAgogoSeedHex
+        DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
+        12 -> st.membraneSeedHex
+        17 -> st.africanPercSeedHex
+        18 -> st.asianPercSeedHex
+        MalletBarSynth.TAB -> st.malletSeedHex
+        20 -> "%02dP".format(Locale.ROOT, collectorBank.count { !it.isEmptyCollectorSlot() })
+        else -> st.drumSeedHex
+    }
+    val prefix = when (tab) {
+        1 -> "SP404_808"
+        2 -> "SP404_FM"
+        3 -> "SP404_MDL"
+        4 -> "SP404_CHIP"
+        5 -> "SP404_ADD"
+        7 -> "SP404_LAT"
+        9 -> "SP404_SFX"
+        21 -> "SP404_SFX"
+        CuicaBank.TAB -> "SP404_CUI"
+        ClavesGuiroBank.TAB -> "SP404_CLG"
+        DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
+        DrumHitBank.SNARE_DRUM.tab -> "SP404_SN"
+        DrumHitBank.COWBELL_AGOGO.tab -> "SP404_CB"
+        DrumHitBank.HI_HAT.tab -> "SP404_HH"
+        12 -> "SP404_PRC"
+        17 -> "SP404_AFR"
+        18 -> "SP404_ASI"
+        MalletBarSynth.TAB -> "SP404_MLT"
+        20 -> "SP404_PADS"
+        else -> "SP404_VA"
+    }
+    val cleanGenre = rawGenre.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
+    return "${prefix}_BANK_${bankChar}_${cleanGenre}_$seedHex"
+}
+
+internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: Uri?) {
+    val request = consumeKitFileExport(treeUri) ?: return
+    if (treeUri == null) {
+        cancelKitFileExport(request, "FOLDER EXPORT")
+        return
+    }
+    val (current, bank, tab, collectorBankIdx, pads) = request
+    if (_state.value.isExporting) return
+    val formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+    val (genreLabel, baseBpm, kindTag) = when (tab) {
+        1 -> Triple("808_${current.resolved808Genre.shortLabel}", current.resolved808Genre.suggestedBpm(), "808")
+        2 -> Triple("FM_${current.resolvedFmGenre.shortLabel}", current.resolvedFmGenre.suggestedBpm(), "FM")
+        3 -> Triple("MDL_${current.resolvedModalGenre.shortLabel}", current.resolvedModalGenre.suggestedBpm(), "MDL")
+        4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
+        5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
+        7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
+        9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+        21 -> Triple("SFX_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX")
+        CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
+        ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
+        DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
+        DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.SNARE_DRUM.label, DrumHitBank.BPM, "SN")
+        DrumHitBank.COWBELL_AGOGO.tab -> Triple(DrumHitBank.COWBELL_AGOGO.label, DrumHitBank.BPM, "CB")
+        DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
+        12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
+        17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
+        18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
+        MalletBarSynth.TAB -> Triple("MLT_${current.resolvedMalletGenre.shortLabel}", current.resolvedMalletGenre.suggestedBpm(), "MLT")
+        20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
+        else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
+    }
+    val bpm = current.grooveBpmOverride ?: baseBpm
+    val folderName = buildKitFolderName(bank, tab, current, collectorBankIdx.coerceAtLeast(0))
+
+    var started = false
+    _state.update { st ->
+        started = false
+        if (st.isExporting) st else {
+            started = true
+            st.copy(isExporting = true, statusMessage = "WRITING WAV FOLDER $bank...")
+        }
+    }
+    if (!started) return
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val res = runCatchingCancellable {
+            exporter.exportUnzippedToTreeUri(
+                treeUri = treeUri,
+                folderName = folderName,
+                bankChar = bank,
+                genreTag = genreLabel,
+                suggestedBpm = bpm,
+                pads = pads.map { it.kitPad },
+                formats = formats,
+                engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
+                exportStereo = current.exportStereo,
+                shapingConfig = buildShapingConfig(current, tab),
+                groovePattern = resolveActiveGroovePattern(current),
+                swingOverride = current.grooveSwingOverride
+            )
+        }
+        val fmtTags = formats.joinToString("+") { it.shortTag }
+        _state.update {
+            it.copy(
+                isExporting = false,
+                statusMessage = res.fold(
+                    onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) -> BANK $bank" + request.usbNote },
+                    onFailure = { err -> "ERR: ${err.message ?: "FOLDER WRITE FAIL"}" }
+                )
+            )
+        }
+        if (res.isSuccess && request.usbFailure == null) cleanKitAfterExport(request)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.writeBatchUnzippedToTreeUriImpl(treeUri: Uri?) {
+    val current = consumeBatchFileExport(treeUri) ?: return
+    val snapshots = batchCollectorSnapshots(current.batchQueue.values)
+    if (treeUri == null) {
+        _state.update { it.copy(statusMessage = "BATCH FOLDER CANCELLED") }
+        return
+    }
+    if (_state.value.isExporting) return
+    val entries = current.batchQueue.values.toList()
+    if (entries.isEmpty()) return
+    val formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+
+    var started = false
+    _state.update { st ->
+        started = false
+        if (st.isExporting) st else {
+            started = true
+            st.copy(isExporting = true, statusMessage = "WRITING ${entries.size}-BANK WAV FOLDERS...")
+        }
+    }
+    if (!started) return
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val res = runCatchingCancellable {
+            persistBatchForExport(current)
+            exporter.exportBatchUnzippedToTreeUri(
+                treeUri = treeUri,
+                projectNum1Based = current.targetProject,
+                entries = entries,
+                formats = formats,
+                exportStereo = current.exportStereo,
+                groovePattern = resolveActiveGroovePattern(current),
+                swingOverride = current.grooveSwingOverride,
+                batchExportId = current.batchExportId
+            )
+        }
+        val fmtTags = formats.joinToString("+") { it.shortTag }
+        _state.update {
+            it.copy(
+                isExporting = false,
+                statusMessage = res.fold(
+                    onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) FOR ${entries.size} BANKS" },
+                    onFailure = { err -> "ERR: ${err.message ?: "BATCH FOLDER FAIL"}" }
+                )
+            )
+        }
+        if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.discardUnusedZip(uri: Uri?) {
+    if (uri != null) viewModelScope.launch(Dispatchers.IO) { exporter.discardUnusedZip(uri) }
+}
+
+internal suspend fun RandomPadGeneratorViewModel.persistBatchForExport(request: GeneratorUiState) {
+    startupRestoreJob?.join()
+    deferredRestoreJob?.join()
+    withContext(Dispatchers.IO) {
+        persistenceLock.withLock {
+            val live = _state.value
+            check(live.batchExportId == request.batchExportId && live.batchQueue == request.batchQueue) {
+                "The batch changed. Restart the export."
+            }
+            check(!storage.hasUnreadableBatchBanks(live.batchQueue.keys)) {
+                "Batch has unreadable banks. Recover or replace them before exporting."
+            }
+            check(saveExportSource(live, request)) { "Cannot save the batch for recovery" }
+        }
+    }
+}
+
+internal suspend fun RandomPadGeneratorViewModel.persistKitForUsb(kit: PendingKitFileExport) {
+    startupRestoreJob?.join()
+    deferredRestoreJob?.join()
+    withContext(Dispatchers.IO) {
+        persistenceLock.withLock {
+            val live = _state.value
+            val source = if (kit.collectorIndex >= 0) {
+                live.collectorBanks.getOrNull(kit.collectorIndex)
+            } else {
+                live.copy(activeTab = kit.tab).activePads
+            }
+            check(source == kit.pads) { "The source kit changed. Restart the export." }
+            check(saveExportSource(live, kit.state)) { "Cannot save the source kit for USB recovery" }
+        }
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.saveExportSource(live: GeneratorUiState, request: GeneratorUiState): Boolean {
+    val saved = storage.save(live.copy(
+        targetProject = request.targetProject,
+        exportStereo = request.exportStereo,
+        exportWavFormats = request.exportWavFormats,
+        exportAsZip = request.exportAsZip,
+        exportTarget = request.exportTarget,
+        busFxMode = request.busFxMode
+    ))
+    _sessionSaveFailed.value = !saved
+    _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
+    if (!saved) persistAsync()
+    return saved
+}
+
+internal fun RandomPadGeneratorViewModel.recordVerifiedSdFolder(bank: Char, path: String) {
+    _state.update { it.copy(verifiedSdFolders = it.verifiedSdFolders + (bank to path)) }
+}
+
+internal fun RandomPadGeneratorViewModel.prepareBatchFolderExportImpl() {
+    pendingBatchFileExport = _state.value
+}
+
+internal fun RandomPadGeneratorViewModel.consumeBatchFileExport(uri: Uri?): GeneratorUiState? {
+    val request = pendingBatchFileExport
+    pendingBatchFileExport = null
+    if (request == null && uri != null) showExpiredFileExport()
+    return request
+}
+
+internal fun RandomPadGeneratorViewModel.consumeKitFileExport(uri: Uri?): PendingKitFileExport? {
+    val request = pendingKitFileExport
+    pendingKitFileExport = null
+    if (request == null && uri != null) showExpiredFileExport()
+    return request
+}
+
+internal fun RandomPadGeneratorViewModel.showExpiredFileExport() {
+    viewModelScope.launch {
+        startupRestoreJob?.join()
+        _state.update { it.copy(statusMessage = "ERR: EXPORT REQUEST EXPIRED. START THE EXPORT AGAIN.") }
+    }
+}
+
+
+internal fun RandomPadGeneratorViewModel.prepareBatchZipFilenameImpl(): String {
+    val current = _state.value
+    pendingBatchFileExport = current
+    val banksTag = current.batchQueue.keys.joinToString("")
+    return "SP404_PRJ%02d_BATCH_%s.zip".format(Locale.ROOT, current.targetProject, banksTag.ifEmpty { "SESSION" })
+}
+
+internal fun RandomPadGeneratorViewModel.writeBatchZipToUriImpl(uri: Uri?) {
+    val current = consumeBatchFileExport(uri) ?: run {
+        discardUnusedZip(uri)
+        return
+    }
+    val snapshots = batchCollectorSnapshots(current.batchQueue.values)
+    if (uri == null) {
+        _state.update { it.copy(statusMessage = "BATCH EXPORT CANCELLED") }
+        return
+    }
+    val entries = current.batchQueue.values.toList()
+    if (_state.value.isExporting || entries.isEmpty()) {
+        discardUnusedZip(uri)
+        return
+    }
+    var started = false
+    _state.update { st ->
+        started = false
+        if (st.isExporting) st else {
+            started = true
+            st.copy(isExporting = true, statusMessage = "WRITING ${entries.size}-BANK ZIP...")
+        }
+    }
+    if (!started) {
+        discardUnusedZip(uri)
+        return
+    }
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val res = runCatchingCancellable {
+            try {
+                persistBatchForExport(current)
+            } catch (failure: Exception) {
+                exporter.discardUnusedZip(uri)
+                throw failure
+            }
+            publishLocalZip(uri) { stream ->
+                exporter.exportBatchLocalZip(
+                    outputStream = stream,
+                    projectNum1Based = current.targetProject,
+                    entries = entries,
+                    formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
+                    exportStereo = current.exportStereo,
+                    groovePattern = resolveActiveGroovePattern(current),
+                    swingOverride = current.grooveSwingOverride
+                )
+            }
+        }
+        _state.update {
+            it.copy(
+                isExporting = false,
+                statusMessage = res.fold(
+                    onSuccess = { "OK: SAVED ${entries.size}-BANK ZIP (${entries.joinToString("") { e -> e.bankChar.toString() }})" },
+                    onFailure = { err -> "ERR: ${err.message ?: "BATCH ZIP FAIL"}" }
+                )
+            )
+        }
+        if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) {
+    val mode = _state.value.exportTarget
+    if (mode == UsbExportTarget.LOCAL_SD_ZIP) return
+    val device = authorizedDevice ?: exporter.findSp404Device()
+    if (device == null) {
+        _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
+        return
+    }
+    if (!exporter.hasPermission(device)) {
+        onNeedUsbPermission(device)
+        return
+    }
+    var started = false
+    var currentSnap: GeneratorUiState? = null
+    _state.update { st ->
+        if (st.isExporting || st.batchQueue.isEmpty()) st
+        else {
+            started = true
+            currentSnap = st
+            st.copy(isExporting = true, statusMessage = "BATCH CONNECTING USB...", verifiedSdFolders = emptyMap())
+        }
+    }
+    val current = currentSnap ?: return
+    if (!started) return
+    val entries = current.batchQueue.values.toList()
+    val snapshots = batchCollectorSnapshots(entries)
+
+    viewModelScope.launch {
+        val result = runCatchingCancellable {
+            persistBatchForExport(current)
+            exporter.exportBatchBanks(
+                device = device,
+                projectNum1Based = current.targetProject,
+                entries = entries,
+                mode = mode,
+                busFxMode = current.busFxMode,
+                exportStereo = current.exportStereo,
+                batchExportId = current.batchExportId,
+                onSdBankVerified = ::recordVerifiedSdFolder
+            ) { cur, total, msg ->
+                _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+            }.getOrThrow()
+        }
+        _state.update {
+            it.copy(
+                isExporting = false,
+                statusMessage = result.fold(
+                    onSuccess = { "OK: ${entries.size} BANKS (${entries.joinToString("") { e -> e.bankChar.toString() }}) EXPORTED" },
+                    onFailure = { err -> "ERR: ${err.message ?: "BATCH USB FAIL"}" }
+                )
+            )
+        }
+        if (result.isSuccess) cleanExportedCollectorBanks(snapshots)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
+    val (current, bankChar, tab, collectorBankIdx, collectorBank) = pendingKitFileExport ?: return null
+    val rawGenre = when (tab) {
+        1 -> current.resolved808Genre.shortLabel
+        2 -> current.resolvedFmGenre.shortLabel
+        3 -> current.resolvedModalGenre.shortLabel
+        4 -> current.resolvedChipGenre.shortLabel
+        5 -> current.resolvedAdditiveGenre.shortLabel
+        7 -> current.resolvedPercGenre.shortLabel
+        9 -> current.resolvedSfxGenre.shortLabel
+        21 -> current.resolvedSfx2Genre.shortLabel
+        CuicaBank.TAB -> CuicaBank.LABEL
+        ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
+        DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
+        DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.label
+        DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.COWBELL_AGOGO.label
+        DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
+        12 -> current.resolvedMembraneGenre.shortLabel
+        17 -> current.resolvedAfricanPercGenre.shortLabel
+        18 -> current.resolvedAsianPercGenre.shortLabel
+        MalletBarSynth.TAB -> current.resolvedMalletGenre.shortLabel
+        20 -> "BANK${collectorBankIdx + 1}"
+        else -> current.resolvedDrumGenre.shortLabel
+    }
+    val seedHex = when (tab) {
+        1 -> current.sub808SeedHex
+        2 -> current.fmSeedHex
+        3 -> current.modalSeedHex
+        4 -> current.chipSeedHex
+        5 -> current.additiveSeedHex
+        7 -> current.percSeedHex
+        9 -> current.sfxSeedHex
+        21 -> current.sfx2SeedHex
+        CuicaBank.TAB -> current.cuicaSeedHex
+        ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
+        DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
+        DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
+        DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoSeedHex
+        DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
+        12 -> current.membraneSeedHex
+        17 -> current.africanPercSeedHex
+        18 -> current.asianPercSeedHex
+        MalletBarSynth.TAB -> current.malletSeedHex
+        20 -> "%02dP".format(Locale.ROOT, collectorBank.count { !it.isEmptyCollectorSlot() })
+        else -> current.drumSeedHex
+    }
+    val prefix = when (tab) {
+        1 -> "SP404_808"
+        2 -> "SP404_FM"
+        3 -> "SP404_MDL"
+        4 -> "SP404_CHIP"
+        5 -> "SP404_ADD"
+        7 -> "SP404_LAT"
+        9 -> "SP404_SFX"
+        21 -> "SP404_SFX"
+        CuicaBank.TAB -> "SP404_CUI"
+        ClavesGuiroBank.TAB -> "SP404_CLG"
+        DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
+        DrumHitBank.SNARE_DRUM.tab -> "SP404_SN"
+        DrumHitBank.COWBELL_AGOGO.tab -> "SP404_CB"
+        DrumHitBank.HI_HAT.tab -> "SP404_HH"
+        12 -> "SP404_PRC"
+        17 -> "SP404_AFR"
+        18 -> "SP404_ASI"
+        MalletBarSynth.TAB -> "SP404_MLT"
+        20 -> "SP404_PADS"
+        else -> "SP404_VA"
+    }
+    val cleanGenre = rawGenre.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
+    return "${prefix}_BANK_${bankChar}_${cleanGenre}_$seedHex.zip"
+}
+
+internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
+    val request = consumeKitFileExport(uri) ?: run {
+        discardUnusedZip(uri)
+        return
+    }
+    if (uri == null) {
+        cancelKitFileExport(request, "ZIP EXPORT")
+        return
+    }
+    val (current, bank, tab, collectorBankIdx, pads) = request
+    if (_state.value.isExporting) {
+        discardUnusedZip(uri)
+        return
+    }
+
+    val (genreLabel, baseBpm, kindTag) = when (tab) {
+        1 -> Triple("808_${current.resolved808Genre.shortLabel}", current.resolved808Genre.suggestedBpm(), "808")
+        2 -> Triple("FM_${current.resolvedFmGenre.shortLabel}", current.resolvedFmGenre.suggestedBpm(), "FM")
+        3 -> Triple("MDL_${current.resolvedModalGenre.shortLabel}", current.resolvedModalGenre.suggestedBpm(), "MDL")
+        4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
+        5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
+        7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
+        9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+        21 -> Triple("SFX_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX")
+        CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
+        ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
+        DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
+        DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.SNARE_DRUM.label, DrumHitBank.BPM, "SN")
+        DrumHitBank.COWBELL_AGOGO.tab -> Triple(DrumHitBank.COWBELL_AGOGO.label, DrumHitBank.BPM, "CB")
+        DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
+        12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
+        17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
+        18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
+        MalletBarSynth.TAB -> Triple("MLT_${current.resolvedMalletGenre.shortLabel}", current.resolvedMalletGenre.suggestedBpm(), "MLT")
+        20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
+        else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
+    }
+    val bpm = current.grooveBpmOverride ?: baseBpm
+
+    var started = false
+    _state.update { st ->
+        started = false
+        if (st.isExporting) st else {
+            started = true
+            st.copy(isExporting = true, statusMessage = "WRITING ZIP BANK $bank...")
+        }
+    }
+    if (!started) {
+        discardUnusedZip(uri)
+        return
+    }
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val res = runCatchingCancellable {
+            publishLocalZip(uri) { stream ->
+                exporter.exportLocalZip(
+                    outputStream = stream,
+                    bankChar = bank,
+                    genreTag = genreLabel,
+                    suggestedBpm = bpm,
+                    pads = pads.map { it.kitPad },
+                    formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
+                    engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
+                    exportStereo = current.exportStereo,
+                    shapingConfig = buildShapingConfig(current, tab),
+                    groovePattern = resolveActiveGroovePattern(current),
+                    swingOverride = current.grooveSwingOverride
+                )
+            }
+        }
+        _state.update {
+            it.copy(
+                isExporting = false,
+                statusMessage = res.fold(
+                    onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote },
+                    onFailure = { err -> "ERR: ${err.message ?: "ZIP FAIL"}" }
+                )
+            )
+        }
+        if (res.isSuccess && request.usbFailure == null) cleanKitAfterExport(request)
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, device: UsbDevice) {
+    val (current, bankChar, tab, collectorBankIdx, pads) = request.kit
+    val (baseBpm, genreTag, kindTag) = when (tab) {
+        1 -> Triple(current.resolved808Genre.suggestedBpm(), "808_${current.resolved808Genre.shortLabel}", "808")
+        2 -> Triple(current.resolvedFmGenre.suggestedBpm(), "FM_${current.resolvedFmGenre.shortLabel}", "FM")
+        3 -> Triple(current.resolvedModalGenre.suggestedBpm(), "MDL_${current.resolvedModalGenre.shortLabel}", "MDL")
+        4 -> Triple(current.resolvedChipGenre.suggestedBpm(), "CHIP_${current.resolvedChipGenre.shortLabel}", "CHIP")
+        5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
+        7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")
+        9 -> Triple(current.resolvedSfxGenre.suggestedBpm(), "SFX_${current.resolvedSfxGenre.shortLabel}", "SFX")
+        21 -> Triple(current.resolvedSfx2Genre.suggestedBpm(), "SFX_${current.resolvedSfx2Genre.shortLabel}", "SFX")
+        CuicaBank.TAB -> Triple(CuicaBank.BPM, "CUICA", "CUI")
+        ClavesGuiroBank.TAB -> Triple(ClavesGuiroBank.BPM, "CLAVES_GUIRO", "CLG")
+        DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.BASS_DRUM.label, "BD")
+        DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.SNARE_DRUM.label, "SN")
+        DrumHitBank.COWBELL_AGOGO.tab -> Triple(DrumHitBank.BPM, DrumHitBank.COWBELL_AGOGO.label, "CB")
+        DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HI_HAT.label, "HH")
+        12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "PRC_${current.resolvedMembraneGenre.shortLabel}", "PRC")
+        17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
+        18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")
+        MalletBarSynth.TAB -> Triple(current.resolvedMalletGenre.suggestedBpm(), "MLT_${current.resolvedMalletGenre.shortLabel}", "MLT")
+        20 -> Triple(current.activeBpm, "PADS_BANK${collectorBankIdx + 1}", "PADS")
+        else -> Triple(current.resolvedDrumGenre.suggestedBpm(), "VA_${current.resolvedDrumGenre.shortLabel}", "VA")
+    }
+    val bpm = current.grooveBpmOverride ?: baseBpm
+
+    var started = false
+    _state.update { st ->
+        started = false
+        if (st.isExporting) st
+        else {
+            started = true
+            st.copy(isExporting = true, statusMessage = "CONNECTING USB...", verifiedSdFolders = emptyMap())
+        }
+    }
+    if (!started) return
+    viewModelScope.launch {
+        val result = runCatchingCancellable {
+            persistKitForUsb(request.kit)
+            exporter.exportBank(
+                device = device,
+                projectNum1Based = current.targetProject,
+                targetBank = bankChar,
+                pads = pads.map { it.kitPad },
+                mode = current.exportTarget,
+                busFxMode = current.busFxMode,
+                is808Kit = (tab == 1),
+                suggestedBpm = bpm,
+                genreTag = genreTag,
+                exportStereo = current.exportStereo,
+                onSdBankVerified = ::recordVerifiedSdFolder
+            ) { cur, total, msg ->
+                _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+            }.getOrThrow()
+        }
+
+        _state.update {
+            it.copy(
+                isExporting = false,
+                statusMessage = result.fold(
+                    onSuccess = { "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
+                    onFailure = { err -> "ERR: ${err.message ?: "USB FAIL"}" }
+                )
+            )
+        }
+        finishKitUsbExport(request, result.exceptionOrNull()?.let { it.message ?: "TRANSFER FAILED" })
+    }
+}
+

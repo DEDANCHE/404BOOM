@@ -43,6 +43,8 @@ import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+private typealias UsbSession = Sp404UsbTransport.UsbSession
+
 enum class UsbExportTarget(val label: String) {
     DIRECT_BANK("DIRECT BANK SMP"),
     SD_IMPORT_DIR("USB SD /IMPORT"),
@@ -52,7 +54,6 @@ enum class UsbExportTarget(val label: String) {
 class Sp404UsbBankExporter(context: Context) {
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
-    private val usbSessionLock = Mutex()
     private data class FlashTarget(val device: String, val project: Int, val bank: Char)
     private data class FlashReceipt(
         val pads: List<KitPad>, val routing: BusFxRoutingMode, val bass: Boolean, val stereo: Boolean,
@@ -89,7 +90,7 @@ class Sp404UsbBankExporter(context: Context) {
         val fingerprint = flashFingerprint(pads, routing, bass, stereo)
         val receipt = FlashReceipt(pads, routing, bass, stereo, fingerprint)
         val currentKey = flashReceiptKey(attached)
-        val currentRecord = exportPrefs.getString(currentKey, null)?.let { JSONObject(it) }
+        val currentRecord = exportPrefs.getString(currentKey, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         val hasSerial = attached.device.startsWith("serial:")
         val directMatch = currentRecord?.let { record ->
             if (hasSerial) true else {
@@ -372,16 +373,25 @@ class Sp404UsbBankExporter(context: Context) {
     private val exportPrefs by lazy {
         appContext.getSharedPreferences("sp404_export_prefs", Context.MODE_PRIVATE)
     }
+    private val localZipExporter by lazy {
+        Sp404LocalZipExporter(appContext, exportPrefs, ::reserveExportSequenceStart)
+    }
+    private val safFolderExporter by lazy {
+        Sp404SafFolderExporter(appContext, exportPrefs, ::reserveExportSequenceStart, localZipExporter, ::sdFingerprint)
+    }
+    private val transport by lazy {
+        Sp404UsbTransport(usbManager, exportPrefs, ::cleanFlashOwnerFiles)
+    }
 
     companion object {
-        private const val FLASH_OWNER_CLEANUP_PREFIX = "flash_owner_cleanup_v1_"
-        private const val ZIP_JOURNAL_PREFIX = "zip_publication_v1_"
-        private const val ZIP_WARNING_COUNT_KEY = "zip_unverified_count_v1"
-        private const val ZIP_STAGE_PREFIX = "404boom_export_"
-        private val zipPublicationLock = Mutex()
-        private val activeZipDestinations = mutableSetOf<String>()
-        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        private val zipRecoveryDispatcher = Dispatchers.IO.limitedParallelism(4)
+        private const val FLASH_OWNER_CLEANUP_PREFIX = Sp404UsbTransport.FLASH_OWNER_CLEANUP_PREFIX
+        private val CLEAN_ENGINE_REGEX = Regex("[^A-Z0-9]+")
+        private val SAFE_VOICE_REGEX = Regex("[^a-z0-9_.-]+")
+        private val MULTI_UNDERSCORE_REGEX = Regex("_+")
+
+        internal fun sha256Key(value: String): String =
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(Locale.ROOT, it) }
 
         internal fun resolvePadEngineTag(pad: KitPad, fallbackTag: String): String {
             if (fallbackTag != "PADS") return fallbackTag
@@ -398,6 +408,7 @@ class Sp404UsbBankExporter(context: Context) {
                 pad.membranePatch != null -> "PRC"
                 pad.africanPercPatch != null -> "AFR"
                 pad.asianPercPatch != null -> "ASI"
+                pad.malletPatch != null -> "MLT"
                 else -> "PADS"
             }
         }
@@ -410,13 +421,13 @@ class Sp404UsbBankExporter(context: Context) {
         ): String {
             val cleanEngine = resolvePadEngineTag(pad, fallbackTag = engineTag)
                 .uppercase(Locale.ROOT)
-                .replace(Regex("[^A-Z0-9]+"), "")
+                .replace(CLEAN_ENGINE_REGEX, "")
                 .take(24)
                 .ifEmpty { "KIT" }
             val safeVoice = pad.name.lowercase(Locale.ROOT)
                 .replace("#", "_sharp")
-                .replace(Regex("[^a-z0-9_.-]+"), "_")
-                .replace(Regex("_+"), "_")
+                .replace(SAFE_VOICE_REGEX, "_")
+                .replace(MULTI_UNDERSCORE_REGEX, "_")
                 .trim('_')
                 .take(150)
                 .ifBlank { "pad" }
@@ -435,121 +446,120 @@ class Sp404UsbBankExporter(context: Context) {
         }
     }
 
-    private class UsbSession(
-        val conn: UsbDeviceConnection,
-        val epOut: UsbEndpoint,
-        val epIn: UsbEndpoint,
-        val framer: SerialStreamFramer,
-        val writeMutex: Mutex = Mutex(),
-        var fileRepliesReliable: Boolean = true,
-        var fileReplyPending: Boolean = false
-    )
 
-    fun findSp404Device(): UsbDevice? =
-        usbManager?.deviceList?.values?.firstOrNull { device ->
-            device.vendorId == Sp404UsbProtocol.VENDOR_ID &&
-                device.productId == Sp404UsbProtocol.PRODUCT_ID &&
-                (0 until device.interfaceCount).any { idx ->
-                    device.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_CDC_DATA
-                }
-        }
-
-    fun hasPermission(device: UsbDevice): Boolean = usbManager?.hasPermission(device) == true
+    fun findSp404Device(): UsbDevice? = transport.findSp404Device()
+    fun hasPermission(device: UsbDevice): Boolean = transport.hasPermission(device)
 
     private suspend fun withSp404Session(
         device: UsbDevice,
         recoverFlashCleanup: Boolean = false,
         block: suspend (session: UsbSession) -> Unit
-    ): Result<Unit> = usbSessionLock.withLock {
-        withContext(Dispatchers.IO) {
-            if (recoverFlashCleanup) {
-                val pending = exportPrefs.all.filterKeys { it.startsWith(FLASH_OWNER_CLEANUP_PREFIX) }
-                if (pending.isNotEmpty()) {
-                    // A timed-out file reply belongs to this connection. Reopen before exporting.
-                    withTimeoutOrNull(7_000L) {
-                        runUsbSession(device) { session -> cleanFlashOwnerFiles(session, pending) }
-                    }
-                }
-            }
-            runUsbSession(device, block)
-        }
-    }
+    ): Result<Unit> = transport.withSp404Session(device, recoverFlashCleanup, block)
 
-    private suspend fun runUsbSession(device: UsbDevice, block: suspend (UsbSession) -> Unit): Result<Unit> {
-        val controlIf = (0 until device.interfaceCount)
-            .map { device.getInterface(it) }
-            .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_COMM }
-            ?: return Result.failure(IllegalStateException("USB CDC control interface not found"))
+    private suspend fun unlinkRemoteFile(session: UsbSession, path: String) = transport.unlinkRemoteFile(session, path)
+    private suspend fun renameRemotePath(session: UsbSession, from: String, to: String) = transport.renameRemotePath(session, from, to)
+    private suspend fun remotePathCommand(session: UsbSession, operation: String, allowMissing: Boolean = false, frame: () -> ByteArray) =
+        transport.remotePathCommand(session, operation, allowMissing, frame)
+    private suspend fun sendShortCommandChecked(session: UsbSession, frame: ByteArray, expectedReply: Byte, operation: String, timeoutMs: Long = 3000L) =
+        transport.sendShortCommandChecked(session, frame, expectedReply, operation, timeoutMs)
+    private suspend fun setGlobalParamChecked(session: UsbSession, paramId: Int, value: Int) =
+        transport.setGlobalParamChecked(session, paramId, value)
+    private suspend fun ensureDirAllowExists(session: UsbSession, remotePath: String, allowExisting: Boolean = true) =
+        transport.ensureDirAllowExists(session, remotePath, allowExisting)
+    private suspend fun openFileWrite(session: UsbSession, remotePath: String, label: String): Int =
+        transport.openFileWrite(session, remotePath, label)
+    private suspend fun openRemoteFile(session: UsbSession, remotePath: String, label: String, write: Boolean): Int =
+        transport.openRemoteFile(session, remotePath, label, write)
+    private suspend fun seekFileChecked(session: UsbSession, handle: Int, offset: Int, label: String) =
+        transport.seekFileChecked(session, handle, offset, label)
+    private suspend fun writeBatchedChecked(session: UsbSession, handle: Int, data: ByteArray, label: String) =
+        transport.writeBatchedChecked(session, handle, data, label)
+    private suspend fun closeWrittenFileChecked(session: UsbSession, handle: Int, label: String, timeoutMs: Long = Sp404UsbProtocol.CLOSE_AFTER_WRITE_TIMEOUT_MS) =
+        transport.closeWrittenFileChecked(session, handle, label, timeoutMs)
+    private suspend fun remoteFileMatches(session: UsbSession, path: String, vararg segments: ByteArray): Boolean =
+        transport.remoteFileMatches(session, path, *segments)
+    private suspend fun closeRemoteFileHandle(session: UsbSession, handle: Int, path: String) =
+        transport.closeRemoteFileHandle(session, handle, path)
+    private suspend fun readRemoteChunk(session: UsbSession, path: String, handle: Int, count: Int, onData: (Int, ByteArray) -> Unit): Boolean =
+        transport.readRemoteChunk(session, path, handle, count, onData)
+    private suspend fun statFileSize(session: UsbSession, remotePath: String): Long? =
+        transport.statFileSize(session, remotePath)
+    private fun throwIfDeviceError(framer: SerialStreamFramer, operation: String) =
+        transport.throwIfDeviceError(framer, operation)
+    private suspend fun sendRawLocked(session: UsbSession, data: ByteArray) = transport.sendRawLocked(session, data)
+    private fun sendRaw(conn: UsbDeviceConnection, epOut: UsbEndpoint, data: ByteArray) = transport.sendRaw(conn, epOut, data)
+    private suspend fun awaitControlReply(session: UsbSession, timeoutMs: Long, predicate: (ByteArray) -> Boolean): ByteArray? =
+        transport.awaitControlReply(session, timeoutMs, predicate)
 
-        val dataInterface = (0 until device.interfaceCount)
-            .map { device.getInterface(it) }
-            .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_CDC_DATA }
-            ?: return Result.failure(IllegalStateException("USB CDC data interface not found"))
+    val unverifiedZipCount get() = localZipExporter.unverifiedZipCount
+    suspend fun dismissUnverifiedZipWarning(): Boolean = localZipExporter.dismissUnverifiedZipWarning()
+    suspend fun recoverLocalZipExports() = localZipExporter.recoverLocalZipExports()
+    suspend fun <T> publishLocalZip(destination: Uri, render: (OutputStream) -> T): T =
+        localZipExporter.publishLocalZip(destination, render)
+    suspend fun discardUnusedZip(destination: Uri): Boolean = localZipExporter.discardUnusedZip(destination)
 
-        var epOut: UsbEndpoint? = null
-        var epIn: UsbEndpoint? = null
-        for (i in 0 until dataInterface.endpointCount) {
-            val ep = dataInterface.getEndpoint(i)
-            if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) {
-                if (ep.direction == UsbConstants.USB_DIR_OUT) epOut = ep
-                if (ep.direction == UsbConstants.USB_DIR_IN) epIn = ep
-            }
-        }
-        if (epOut == null || epIn == null) {
-            return Result.failure(IllegalStateException("USB Bulk endpoints missing"))
-        }
+    fun exportBatchLocalZip(
+        outputStream: OutputStream,
+        projectNum1Based: Int,
+        entries: List<BatchBankEntry>,
+        formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
+        exportStereo: Boolean = false,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
+    ) = localZipExporter.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, groovePattern, swingOverride)
 
-        val conn = usbManager?.openDevice(device)
-            ?: return Result.failure(IllegalStateException("Failed to open USB device"))
+    fun exportLocalZip(
+        outputStream: OutputStream,
+        bankChar: Char,
+        genreTag: String,
+        suggestedBpm: Int,
+        pads: List<KitPad>,
+        formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
+        engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
+        exportStereo: Boolean = false,
+        shapingConfig: KitShapingConfig? = null,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null
+    ) = localZipExporter.exportLocalZip(
+        outputStream, bankChar, genreTag, suggestedBpm, pads, formats,
+        engineTag, exportStereo, shapingConfig, groovePattern, swingOverride
+    )
 
-        val session = UsbSession(conn, epOut, epIn, SerialStreamFramer())
-        var controlClaimed = false
-        var dataClaimed = false
+    suspend fun exportUnzippedToTreeUri(
+        treeUri: Uri,
+        folderName: String,
+        bankChar: Char,
+        genreTag: String,
+        suggestedBpm: Int,
+        pads: List<KitPad>,
+        formats: Set<WavBitFormat>,
+        engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
+        exportStereo: Boolean = false,
+        shapingConfig: KitShapingConfig? = null,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null,
+        batchToken: String? = null,
+        beforePublish: ((String, Int, Map<String, Long>, Map<String, String>) -> Unit)? = null
+    ): Int = safFolderExporter.exportUnzippedToTreeUri(
+        treeUri, folderName, bankChar, genreTag, suggestedBpm, pads, formats,
+        engineTag, exportStereo, shapingConfig, groovePattern, swingOverride, batchToken, beforePublish
+    )
 
-        return try {
-            controlClaimed = conn.claimInterface(controlIf, true)
-            if (!controlClaimed) {
-                throw IllegalStateException("Failed to claim USB CDC control interface")
-            }
-            dataClaimed = conn.claimInterface(dataInterface, true)
-            if (!dataClaimed) {
-                throw IllegalStateException("Failed to claim USB CDC data interface")
-            }
+    suspend fun exportBatchUnzippedToTreeUri(
+        treeUri: Uri,
+        projectNum1Based: Int,
+        entries: List<BatchBankEntry>,
+        formats: Set<WavBitFormat>,
+        exportStereo: Boolean = false,
+        groovePattern: GroovePattern? = null,
+        swingOverride: Int? = null,
+        batchExportId: String? = null
+    ): Int = safFolderExporter.exportBatchUnzippedToTreeUri(
+        treeUri, projectNum1Based, entries, formats, exportStereo, groovePattern, swingOverride, batchExportId
+    )
 
-            // 921600 8N1 (validated against SparkyMK2 firmware v5.52 captures)
-            val lineCoding = byteArrayOf(0x00, 0x10, 0x0E, 0x00, 0x00, 0x00, 0x08)
-            val lcRes = conn.controlTransfer(0x21, 0x20, 0, controlIf.id, lineCoding, lineCoding.size, 500)
-            if (lcRes < 0) {
-                throw IllegalStateException("CDC SET_LINE_CODING failed ($lcRes)")
-            }
-            val clsRes = conn.controlTransfer(0x21, 0x22, 0x03, controlIf.id, null, 0, 500) // DTR + RTS
-            if (clsRes < 0) {
-                throw IllegalStateException("CDC SET_CONTROL_LINE_STATE failed ($clsRes)")
-            }
-            delay(350)
-
-            drainEndpoint(session)
-
-            // Verify link with STATUS_KEEPALIVE (FE 66 00 -> 7E ...) instead of blind INIT_PACKET
-            sendRawLocked(session, Sp404UsbProtocol.STATUS_KEEPALIVE)
-            awaitControlReply(session, timeoutMs = 2000L) { p ->
-                p.isNotEmpty() && p[0] == Sp404UsbProtocol.REPLY_STATUS
-            } ?: throw IllegalStateException("SP-404MKII did not answer CDC status poll")
-
-            // Keep status polling outside the operation, as in SparkyMK2's exclusive session.
-            block(session)
-            runCatching { sendRawLocked(session, Sp404UsbProtocol.stopCommand()) }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            if (dataClaimed) runCatching { conn.releaseInterface(dataInterface) }
-            if (controlClaimed) runCatching { conn.releaseInterface(controlIf) }
-            runCatching { conn.close() }
-        }
-    }
+    suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): PulledSmpBank =
+        safFolderExporter.pullProjectSmpBankFromTreeUri(treeUri, bankChar, maxPcmBytes)
 
     suspend fun exportBank(
         device: UsbDevice,
@@ -652,6 +662,7 @@ class Sp404UsbBankExporter(context: Context) {
                 for ((bank, fingerprint) in sdFingerprints.toSortedMap()) append("|$bank:$fingerprint")
                 batchExportId?.let { append("|$it") }
             })
+            val sdReceiptKeys = mutableListOf<String>()
             entries.forEachIndexed { batchIdx, entry ->
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val baseStep = batchIdx * 16
@@ -663,6 +674,7 @@ class Sp404UsbBankExporter(context: Context) {
                     ) { cur, _, text ->
                         onProgress(baseStep + cur, totalPads, "[${batchIdx + 1}/${entries.size}] $text")
                     }
+                    sdReceiptKeys.add(published.receiptKey)
                     onSdBankVerified(entry.bankChar, published.path)
                 } else {
                     val (target, receipt) = receipts.getValue(entry.bankChar)
@@ -683,681 +695,7 @@ class Sp404UsbBankExporter(context: Context) {
                     }
                 }
             }
-        }
-    }
-
-    private fun encodePadWav(
-        pad: KitPad,
-        padsInKit: List<KitPad>,
-        fmt: WavBitFormat,
-        exportStereo: Boolean,
-        shapingConfig: KitShapingConfig?,
-        floatCache: MutableMap<Int, Pair<FloatArray, Int>>,
-        cacheKey: Int
-    ): ByteArray {
-        if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
-            val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-            return Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
-        }
-        val (floatPcm, channels) = floatCache.getOrPut(cacheKey) {
-            KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
-        }
-        return Sp404UsbProtocol.floatPcmToWav(floatPcm, fmt, DrumSynth.SAMPLE_RATE, channels)
-    }
-
-    private fun buildKitReadme(
-        bankChar: Char,
-        genreTag: String,
-        suggestedBpm: Int,
-        pads: List<KitPad>,
-        activeFormats: List<WavBitFormat>,
-        exportStereo: Boolean,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
-    ): String = buildString {
-        appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
-        appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
-        appendLine("=================================================================")
-        pads.forEachIndexed { idx, pad ->
-            val choke = if (pad.pcm.isNotEmpty() && pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
-            val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
-            appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
-        }
-        if (groovePattern != null) {
-            appendLine()
-            append(AsciiGrooveSequencer.buildGrooveSummaryText(groovePattern, suggestedBpm, swingOverride))
-        }
-        appendLine()
-        appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/ and batch import to Bank $bankChar (SHIFT + PAD 14).")
-    }
-
-    private val _unverifiedZipCount = MutableStateFlow(0)
-    val unverifiedZipCount = _unverifiedZipCount.asStateFlow()
-
-    suspend fun dismissUnverifiedZipWarning(): Boolean = zipPublicationLock.withLock {
-        val cleared = exportPrefs.edit().remove(ZIP_WARNING_COUNT_KEY).commit()
-        if (cleared) _unverifiedZipCount.value = 0
-        cleared
-    }
-
-    private val zipPermissions =
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-
-    suspend fun recoverLocalZipExports() {
-        val pending = zipPublicationLock.withLock {
-            _unverifiedZipCount.value = exportPrefs.getInt(ZIP_WARNING_COUNT_KEY, 0)
-            if (activeZipDestinations.isEmpty()) {
-                appContext.cacheDir.listFiles { file ->
-                    file.isFile && file.name.startsWith(ZIP_STAGE_PREFIX) && file.extension == "zip"
-                }?.forEach { it.delete() }
-            }
-            exportPrefs.all.filterKeys { it.startsWith(ZIP_JOURNAL_PREFIX) }
-        }
-        supervisorScope {
-            for ((key, value) in pending) {
-                if (value is String) launch { recoverZipPublication(key, value) }
-            }
-        }
-    }
-
-    private suspend fun recoverZipPublication(key: String, value: String) {
-        val reserved = zipPublicationLock.withLock {
-            exportPrefs.getString(key, null) == value && activeZipDestinations.add(key)
-        }
-        if (!reserved) return
-        try {
-            val record = JSONObject(value)
-            val uri = Uri.parse(record.getString("uri"))
-            val actual = withContext(zipRecoveryDispatcher) {
-                appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)
-            } ?: return
-            zipPublicationLock.withLock {
-                if (exportPrefs.getString(key, null) != value) return
-                clearZipPublication(key, unverified = actual != record.getString("hash"))
-            }
-            releaseZipPermissions(uri, record.getInt("newPermissions"))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // An unavailable provider leaves the receipt for a later recovery.
-        } finally {
-            releaseZipDestination(key)
-        }
-    }
-
-    private suspend fun releaseZipDestination(key: String) {
-        withContext(NonCancellable) {
-            zipPublicationLock.withLock { activeZipDestinations.remove(key) }
-        }
-    }
-
-    private fun clearZipPublication(key: String, unverified: Boolean = false) {
-        val edit = exportPrefs.edit().remove(key)
-        val warningCount = if (unverified) {
-            (exportPrefs.getInt(ZIP_WARNING_COUNT_KEY, 0).toLong() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        } else null
-        warningCount?.let { edit.putInt(ZIP_WARNING_COUNT_KEY, it) }
-        check(edit.commit()) { "Cannot clear the ZIP publication record" }
-        warningCount?.let { _unverifiedZipCount.value = it }
-    }
-
-    private fun releaseZipPermissions(uri: Uri, permissions: Int) {
-        if (permissions != 0) {
-            runCatching { appContext.contentResolver.releasePersistableUriPermission(uri, permissions) }
-        }
-    }
-
-    suspend fun <T> publishLocalZip(destination: Uri, render: (OutputStream) -> T): T {
-        val resolver = appContext.contentResolver
-        val key = ZIP_JOURNAL_PREFIX + sha256Key(destination.toString())
-        zipPublicationLock.withLock {
-            check(!exportPrefs.contains(key)) { "The previous ZIP publication could not be recovered" }
-            check(activeZipDestinations.add(key)) { "This ZIP destination is already in use" }
-        }
-        var temporary: java.io.File? = null
-        var newPermissions = 0
-        var journaled = false
-        try {
-            check(resolver.openInputStream(destination)?.use { it.read() == -1 } == true) {
-                "Choose a new ZIP file. An existing file will not be replaced."
-            }
-            val prior = resolver.persistedUriPermissions.firstOrNull { it.uri == destination }
-            val priorPermissions =
-                (if (prior?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
-                (if (prior?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
-            try {
-                resolver.takePersistableUriPermission(destination, zipPermissions)
-            } catch (failure: SecurityException) {
-                throw IllegalStateException("Choose a folder that supports recoverable ZIP exports", failure)
-            }
-            newPermissions = zipPermissions and priorPermissions.inv()
-            val publicationId = java.util.UUID.randomUUID().toString()
-            suspend fun saveZipPublication(hash: String) = zipPublicationLock.withLock {
-                val record = JSONObject().put("uri", destination.toString())
-                    .put("hash", hash).put("newPermissions", newPermissions).put("id", publicationId)
-                check(exportPrefs.edit().putString(key, record.toString()).commit()) {
-                    "Cannot save the ZIP publication record"
-                }
-            }
-            saveZipPublication("")
-            journaled = true
-
-            val stagedFile = java.io.File.createTempFile(ZIP_STAGE_PREFIX, ".zip", appContext.cacheDir)
-            temporary = stagedFile
-            val result = stagedFile.outputStream().buffered().use(render)
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val stagedHash = stagedFile.inputStream().use(::sha256Stream)
-            check(resolver.openInputStream(destination)?.use { it.read() == -1 } == true) {
-                "The destination ZIP changed during export"
-            }
-            saveZipPublication(stagedHash)
-
-            val output = resolver.openOutputStream(destination, "wt")
-                ?: throw IllegalStateException("Cannot open destination URI")
-            output.use { out ->
-                stagedFile.inputStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        kotlin.coroutines.coroutineContext.ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        out.write(buffer, 0, count)
-                    }
-                }
-            }
-            check(resolver.openInputStream(destination)?.use(::sha256Stream) == stagedHash) {
-                "The destination ZIP did not match the staged archive"
-            }
-            zipPublicationLock.withLock { clearZipPublication(key) }
-            releaseZipPermissions(destination, newPermissions)
-            return result
-        } catch (failure: Exception) {
-            val resolved = if (journaled) false else {
-                releaseZipPermissions(destination, newPermissions)
-                discardEmptyZipDocument(destination)
-            }
-            if (!resolved && failure !is CancellationException) {
-                throw IllegalStateException("${failure.message ?: "ZIP export failed"}. Check the destination ZIP.", failure)
-            }
-            throw failure
-        } finally {
-            try {
-                temporary?.delete()
-            } finally {
-                releaseZipDestination(key)
-            }
-        }
-    }
-
-    suspend fun discardUnusedZip(destination: Uri): Boolean {
-        val key = ZIP_JOURNAL_PREFIX + sha256Key(destination.toString())
-        val reserved = zipPublicationLock.withLock {
-            !exportPrefs.contains(key) && activeZipDestinations.add(key)
-        }
-        if (!reserved) return false
-        return try {
-            discardEmptyZipDocument(destination)
-        } finally {
-            releaseZipDestination(key)
-        }
-    }
-
-    private fun discardEmptyZipDocument(destination: Uri): Boolean = runCatching {
-        val resolver = appContext.contentResolver
-        val empty = resolver.openInputStream(destination)?.use { it.read() == -1 }
-        empty == false || (empty == true && DocumentsContract.deleteDocument(resolver, destination))
-    }.getOrDefault(false)
-
-    private fun sha256Stream(input: java.io.InputStream): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-        }
-        return Base64.encodeToString(digest.digest(), Base64.NO_WRAP)
-    }
-
-    fun exportBatchLocalZip(
-        outputStream: OutputStream,
-        projectNum1Based: Int,
-        entries: List<BatchBankEntry>,
-        formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        exportStereo: Boolean = false,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
-    ) {
-        val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
-        val multiFmt = activeFormats.size > 1
-        val totalFiles = entries.sumOf { entry -> entry.pads.count { it.pcm.isNotEmpty() } } * activeFormats.size
-        var seq = reserveExportSequenceStart(totalFiles)
-        ZipOutputStream(outputStream).use { zip ->
-            val masterManifest = StringBuilder()
-            masterManifest.appendLine("SP-404MKII COMPANION — MULTI-BANK BATCH SESSION (PROJECT %02d)".format(Locale.ROOT, projectNum1Based))
-            masterManifest.appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
-            masterManifest.appendLine("========================================================================")
-
-            entries.forEach { entry ->
-                val cleanGenre = entry.genreLabel.replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "KIT" }
-                val baseFolder = "BANK_${entry.bankChar}_${entry.engineTag}_${cleanGenre}_${entry.seedHex}"
-                masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
-                val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
-
-                for (fmt in activeFormats) {
-                    val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
-                    entry.pads.forEachIndexed { idx, pad ->
-                        if (pad.pcm.isEmpty()) return@forEachIndexed
-                        val fileName = formatExportWavName(entry.engineTag, pad, idx, seq++)
-                        val wavName = "$folder/$fileName"
-                        zip.putNextEntry(ZipEntry(wavName))
-                        zip.write(
-                            encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig, floatCache, idx)
-                        )
-                        zip.closeEntry()
-                    }
-                }
-
-                val bankGroove = entry.groovePattern ?: groovePattern
-                if (bankGroove != null) {
-                    zip.putNextEntry(ZipEntry("$baseFolder/GROOVE_PATTERN.mid"))
-                    zip.write(AsciiGrooveSequencer.exportPatternToMidi(bankGroove, entry.suggestedBpm, swingOverride.takeIf { entry.groovePattern == null }))
-                    zip.closeEntry()
-                }
-            }
-
-            masterManifest.appendLine()
-            masterManifest.appendLine("Copy 16-bit 48kHz BANK_X_* folders to SD card /IMPORT/ and batch-import per bank (SHIFT + PAD 14).")
-            zip.putNextEntry(ZipEntry("BATCH_MANIFEST.txt"))
-            zip.write(masterManifest.toString().toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
-    }
-
-    fun exportLocalZip(
-        outputStream: OutputStream,
-        bankChar: Char,
-        genreTag: String,
-        suggestedBpm: Int,
-        pads: List<KitPad>,
-        formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
-        exportStereo: Boolean = false,
-        shapingConfig: KitShapingConfig? = null,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
-    ) {
-        val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
-        val multiFmt = activeFormats.size > 1
-        val totalFiles = pads.count { it.pcm.isNotEmpty() } * activeFormats.size
-        var seq = reserveExportSequenceStart(totalFiles)
-        val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
-        ZipOutputStream(outputStream).use { zip ->
-            for (fmt in activeFormats) {
-                val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
-                pads.forEachIndexed { idx, pad ->
-                    if (pad.pcm.isEmpty()) return@forEachIndexed
-                    val fileName = formatExportWavName(engineTag, pad, idx, seq++)
-                    val wavName = "$prefixDir$fileName"
-                    zip.putNextEntry(ZipEntry(wavName))
-                    zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig, floatCache, idx))
-                    zip.closeEntry()
-                }
-            }
-
-            val readme = buildKitReadme(
-                bankChar = bankChar,
-                genreTag = genreTag,
-                suggestedBpm = suggestedBpm,
-                pads = pads,
-                activeFormats = activeFormats,
-                exportStereo = exportStereo,
-                groovePattern = groovePattern,
-                swingOverride = swingOverride
-            )
-            zip.putNextEntry(ZipEntry("README.txt"))
-            zip.write(readme.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-
-            if (groovePattern != null) {
-                zip.putNextEntry(ZipEntry("GROOVE_PATTERN.mid"))
-                zip.write(AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride))
-                zip.closeEntry()
-            }
-        }
-    }
-
-    suspend fun exportUnzippedToTreeUri(
-        treeUri: Uri,
-        folderName: String,
-        bankChar: Char,
-        genreTag: String,
-        suggestedBpm: Int,
-        pads: List<KitPad>,
-        formats: Set<WavBitFormat>,
-        engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
-        exportStereo: Boolean = false,
-        shapingConfig: KitShapingConfig? = null,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null,
-        batchToken: String? = null,
-        beforePublish: ((String, Int, Map<String, Long>, Map<String, String>) -> Unit)? = null
-    ): Int {
-        val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
-        val multiFmt = activeFormats.size > 1
-        var seq = reserveExportSequenceStart(pads.count { it.pcm.isNotEmpty() } * activeFormats.size)
-        val resolver = appContext.contentResolver
-        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
-
-        val safeFolderName = folderName.replace(Regex("[/\\\\:*?\"<>|\\x00-\\x1F]"), "_").trim().ifBlank { "404BOOM_KIT" }
-        val stagingName = localStageName(batchToken ?: java.util.UUID.randomUUID().toString())
-        val kitFolderUri = DocumentsContract.createDocument(
-            resolver,
-            rootDocUri,
-            DocumentsContract.Document.MIME_TYPE_DIR,
-            stagingName
-        ) ?: throw IllegalStateException("Cannot create an export staging folder")
-
-        var publicationStarted = false
-        try {
-            val flagsColumn = DocumentsContract.Document.COLUMN_FLAGS
-            resolver.query(kitFolderUri, arrayOf(flagsColumn), null, null, null)?.use { cursor ->
-                val column = cursor.getColumnIndex(flagsColumn)
-                if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) {
-                    check((cursor.getInt(column) and DocumentsContract.Document.FLAG_SUPPORTS_RENAME) != 0) {
-                        "This folder provider cannot publish a completed kit. Choose another folder or export ZIP."
-                    }
-                }
-            }
-
-            val writtenSizes = linkedMapOf<String, Long>()
-            val writtenHashes = linkedMapOf<String, String>()
-            fun writeFile(parent: Uri, mime: String, name: String, content: ByteArray, relativeName: String = name) {
-                val file = DocumentsContract.createDocument(resolver, parent, mime, name)
-                    ?: throw IllegalStateException("Cannot create $name")
-                val output = resolver.openOutputStream(file)
-                    ?: throw IllegalStateException("Cannot open $name for writing")
-                output.use { it.write(content) }
-                val sizeColumn = DocumentsContract.Document.COLUMN_SIZE
-                val nameColumn = DocumentsContract.Document.COLUMN_DISPLAY_NAME
-                var actualName = name
-                resolver.query(file, arrayOf(sizeColumn, nameColumn), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val column = cursor.getColumnIndex(sizeColumn)
-                        if (column >= 0 && !cursor.isNull(column)) {
-                            check(cursor.getLong(column) == content.size.toLong()) { "Incomplete write for $name" }
-                        }
-                        val display = cursor.getColumnIndex(nameColumn)
-                        if (display >= 0) actualName = cursor.getString(display) ?: name
-                    }
-                }
-                val directory = relativeName.substringBeforeLast('/', "")
-                val path = if (directory.isEmpty()) actualName else "$directory/$actualName"
-                check(writtenSizes.put(path, content.size.toLong()) == null) { "Duplicate export file $path" }
-                writtenHashes[path] = content.inputStream().use(::sha256Stream)
-            }
-
-            var writtenFiles = 0
-            val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
-            for (fmt in activeFormats) {
-                val targetDirUri = if (multiFmt) {
-                    DocumentsContract.createDocument(
-                        resolver,
-                        kitFolderUri,
-                        DocumentsContract.Document.MIME_TYPE_DIR,
-                        fmt.folderName
-                    ) ?: throw IllegalStateException("Cannot create format folder ${fmt.folderName}")
-                } else {
-                    kitFolderUri
-                }
-
-                pads.forEachIndexed { idx, pad ->
-                    kotlin.coroutines.coroutineContext.ensureActive()
-                    if (pad.pcm.isEmpty()) return@forEachIndexed
-                    val fileName = formatExportWavName(engineTag, pad, idx, seq++)
-                    val wav = encodePadWav(pad, pads, fmt, exportStereo, shapingConfig, floatCache, idx)
-                    val relativeName = if (multiFmt) "${fmt.folderName}/$fileName" else fileName
-                    writeFile(targetDirUri, "audio/wav", fileName, wav, relativeName)
-                    writtenFiles++
-                }
-            }
-
-            val readme = buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo,
-                groovePattern, swingOverride)
-            writeFile(kitFolderUri, "text/plain", "README.txt", readme.toByteArray(Charsets.UTF_8))
-            if (groovePattern != null) {
-                writeFile(kitFolderUri, "audio/midi", "GROOVE_PATTERN.mid",
-                    AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride))
-            }
-            if (batchToken != null) {
-                writeFile(kitFolderUri, "text/plain", localReceiptMarker(batchToken), byteArrayOf(1))
-            }
-            val existingNames = localDocuments(treeUri, rootDocId).mapTo(mutableSetOf()) { it.name.lowercase(Locale.ROOT) }
-            var finalName = safeFolderName
-            var suffix = 2
-            while (finalName.lowercase(Locale.ROOT) in existingNames) {
-                finalName = "$safeFolderName (${suffix++})"
-            }
-
-            kotlin.coroutines.coroutineContext.ensureActive()
-            beforePublish?.invoke(finalName, writtenFiles, writtenSizes, writtenHashes)
-            publicationStarted = true
-            val published = try {
-                DocumentsContract.renameDocument(resolver, kitFolderUri, finalName)
-            } catch (failure: UnsupportedOperationException) {
-                publicationStarted = false
-                throw IllegalStateException("This folder provider cannot publish the kit", failure)
-            } catch (failure: Exception) {
-                // A provider may have applied the rename before losing its reply.
-                throw IllegalStateException("Cannot confirm folder publication for $finalName", failure)
-            }
-            if (published == null) {
-                publicationStarted = false
-                throw IllegalStateException("Cannot publish folder $finalName")
-            }
-            if (batchToken == null) {
-                val publishedId = DocumentsContract.getDocumentId(published)
-                val documents = localDocuments(treeUri, publishedId).associateBy { it.name }
-                verifyPublishedLocalBank(treeUri, finalName, documents, writtenSizes, writtenHashes)
-            }
-            return writtenFiles
-        } finally {
-            if (!publicationStarted) runCatching { DocumentsContract.deleteDocument(resolver, kitFolderUri) }
-        }
-    }
-
-    suspend fun exportBatchUnzippedToTreeUri(
-        treeUri: Uri,
-        projectNum1Based: Int,
-        entries: List<BatchBankEntry>,
-        formats: Set<WavBitFormat>,
-        exportStereo: Boolean = false,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null,
-        batchExportId: String? = null
-    ): Int {
-        val resolver = appContext.contentResolver
-        val root = DocumentsContract.getTreeDocumentId(treeUri)
-        val operation = sha256Key(buildString {
-            fun field(value: Any?) {
-                val encoded = value?.toString().orEmpty()
-                append(encoded.length).append(':').append(encoded)
-            }
-            field(treeUri)
-            field(projectNum1Based)
-            field(formats.map { it.name }.sorted())
-            field(exportStereo)
-            for (entry in entries.sortedBy { it.bankChar }) {
-                field(sdFingerprint(entry.bankChar, entry.genreLabel, entry.pads, exportStereo))
-                field(entry.engineTag)
-                field(entry.seedHex)
-                field(entry.suggestedBpm)
-                field(entry.shapingConfig)
-                field(entry.groovePattern ?: groovePattern)
-                field(swingOverride.takeIf { entry.groovePattern == null })
-                for (pad in entry.pads) {
-                    field(pad.name)
-                    field(pad.muteGroup)
-                    field(pad.preserveRenderedAudio)
-                    field(PadPatchStorage.encode(pad))
-                }
-            }
-            batchExportId?.let { field(it) }
-        })
-        var total = 0
-        val completed = mutableListOf<Char>()
-        for (entry in entries) {
-            val receiptKey = "local_batch_v1_${operation}_${entry.bankChar}"
-            try {
-                val saved = exportPrefs.getString(receiptKey, null)?.let(::parseLocalBankReceipt)
-                if (saved != null) {
-                    if (publishedLocalBankMarker(treeUri, root, saved) != null) {
-                        completed.add(entry.bankChar)
-                        total += saved.wavCount
-                        continue
-                    }
-                    localDocuments(treeUri, root).firstOrNull { it.name == localStageName(saved.token) }?.let { stage ->
-                        check(stage.isDirectory && DocumentsContract.deleteDocument(resolver, stage.uri(treeUri))) {
-                            "Cannot remove the incomplete staging folder"
-                        }
-                    }
-                }
-                val cleanGenre = entry.genreLabel.replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "KIT" }
-                val folder = "PRJ%02d_BANK_${entry.bankChar}_${entry.engineTag}_${cleanGenre}_${entry.seedHex}"
-                    .format(Locale.ROOT, projectNum1Based)
-                val token = java.util.UUID.randomUUID().toString()
-                var receipt = LocalBankReceipt(token)
-                saveLocalBankReceipt(receiptKey, receipt)
-                total += exportUnzippedToTreeUri(
-                    treeUri = treeUri,
-                    folderName = folder,
-                    bankChar = entry.bankChar,
-                    genreTag = "${entry.engineTag}_${entry.genreLabel}",
-                    suggestedBpm = entry.suggestedBpm,
-                    pads = entry.pads,
-                    formats = formats,
-                    engineTag = entry.engineTag,
-                    exportStereo = exportStereo,
-                    shapingConfig = entry.shapingConfig,
-                    groovePattern = entry.groovePattern ?: groovePattern,
-                    swingOverride = swingOverride.takeIf { entry.groovePattern == null },
-                    batchToken = token,
-                    beforePublish = { name, count, sizes, hashes ->
-                        receipt = LocalBankReceipt(token, name, count, sizes, hashes)
-                        saveLocalBankReceipt(receiptKey, receipt)
-                    }
-                )
-                check(publishedLocalBankMarker(treeUri, root, receipt) != null) { "Cannot confirm the published folder" }
-                completed.add(entry.bankChar)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                val savedBanks = completed.joinToString(", ").ifEmpty { "none" }
-                throw IllegalStateException("Bank ${entry.bankChar}: ${failure.message}. Published banks: $savedBanks.", failure)
-            }
-        }
-        return total
-    }
-
-    private data class LocalDocument(val id: String, val name: String, val isDirectory: Boolean, val size: Long?) {
-        fun uri(tree: Uri): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-    }
-
-    private data class LocalBankReceipt(
-        val token: String,
-        val finalName: String? = null,
-        val wavCount: Int = 0,
-        val sizes: Map<String, Long> = emptyMap(),
-        val hashes: Map<String, String> = emptyMap()
-    )
-
-    private fun localStageName(token: String) = ".404boom_$token.part"
-    private fun localReceiptMarker(token: String) = ".404boom_${token}_receipt.txt"
-
-    private fun localDocuments(tree: Uri, parent: String): List<LocalDocument> {
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
-        val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE)
-        val cursor = appContext.contentResolver.query(uri, projection, null, null, null)
-            ?: throw IllegalStateException("Cannot list the selected export directory")
-        return cursor.use {
-            val id = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val name = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val mime = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            val size = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-            buildList {
-                while (it.moveToNext()) {
-                    add(LocalDocument(it.getString(id), it.getString(name),
-                        it.getString(mime) == DocumentsContract.Document.MIME_TYPE_DIR,
-                        if (size < 0 || it.isNull(size)) null else it.getLong(size)))
-                }
-            }
-        }
-    }
-
-    private fun saveLocalBankReceipt(key: String, receipt: LocalBankReceipt) {
-        val sizes = JSONObject()
-        for ((path, size) in receipt.sizes) sizes.put(path, size)
-        val record = JSONObject().put("token", receipt.token).put("name", receipt.finalName)
-            .put("count", receipt.wavCount).put("sizes", sizes).put("hashes", JSONObject(receipt.hashes))
-        check(exportPrefs.edit().putString(key, record.toString()).commit()) { "Cannot save the folder export receipt" }
-    }
-
-    private fun parseLocalBankReceipt(raw: String): LocalBankReceipt {
-        val record = JSONObject(raw)
-        val token = record.getString("token")
-        require(java.util.UUID.fromString(token).toString() == token)
-        val sizes = record.getJSONObject("sizes")
-        val hashes = record.optJSONObject("hashes")
-        return LocalBankReceipt(token, record.optString("name").ifEmpty { null }, record.getInt("count"),
-            sizes.keys().asSequence().associateWith { sizes.getLong(it) },
-            hashes?.let { json -> json.keys().asSequence().associateWith { json.getString(it) } }.orEmpty())
-    }
-
-    private suspend fun publishedLocalBankMarker(tree: Uri, root: String, receipt: LocalBankReceipt): Uri? {
-        val expected = receipt.finalName ?: return null
-        val folders = localDocuments(tree, root).filter { it.name == expected || it.name.startsWith("$expected (") }
-        for (folder in folders.filter { it.isDirectory }) {
-            val documents = localDocuments(tree, folder.id).associateBy { it.name }
-            val marker = documents[localReceiptMarker(receipt.token)] ?: continue
-            verifyPublishedLocalBank(tree, folder.name, documents, receipt.sizes, receipt.hashes)
-            return marker.uri(tree)
-        }
-        check(folders.none { it.name == expected }) { "Cannot verify existing export folder $expected" }
-        return null
-    }
-
-    private suspend fun verifyPublishedLocalBank(
-        tree: Uri,
-        folderName: String,
-        documents: Map<String, LocalDocument>,
-        sizes: Map<String, Long>,
-        hashes: Map<String, String>
-    ) {
-        check(hashes.isNotEmpty() && hashes.keys == sizes.keys) {
-            "Cannot verify the contents of export $folderName. Keep the source and choose a fresh destination."
-        }
-        val subdirectories = mutableMapOf<String, Map<String, LocalDocument>>()
-        for ((relative, size) in sizes) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val parent = relative.substringBefore('/', "")
-            val name = relative.substringAfterLast('/')
-            val siblings = if (parent.isEmpty()) documents else subdirectories.getOrPut(parent) {
-                val directory = checkNotNull(documents[parent]?.takeIf { it.isDirectory }) {
-                    "Published folder changed: $folderName"
-                }
-                localDocuments(tree, directory.id).associateBy { it.name }
-            }
-            val file = siblings[name]
-            check(file != null && !file.isDirectory && (file.size == null || file.size == size)) {
-                "Published file changed: $folderName/$relative"
-            }
-            val actualHash = appContext.contentResolver.openInputStream(file.uri(tree))?.use(::sha256Stream)
-            check(actualHash == hashes.getValue(relative)) {
-                "Published file contents changed: $folderName/$relative"
-            }
+            if (sdReceiptKeys.isNotEmpty()) clearSdReceipts(sdReceiptKeys)
         }
     }
 
@@ -1381,6 +719,7 @@ class Sp404UsbBankExporter(context: Context) {
                 val padId = (bankIdx shl 4) or padOffset
                 val padLo = (padId and 0xFF).toByte()
                 val padHi = ((padId shr 8) and 0xFF).toByte()
+                session.framer.discardControl { p -> p.size >= 3 && p[0] == Sp404UsbProtocol.REPLY_PAD_BLOCK && p[1] == padLo && p[2] == padHi }
                 sendRawLocked(session, Sp404UsbProtocol.padBlockRequest(padId))
                 val rawBlock = awaitControlReply(session, timeoutMs = 3000L) { p ->
                     p.size >= Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
@@ -1394,101 +733,6 @@ class Sp404UsbBankExporter(context: Context) {
     }
 
     data class PulledSmpBank(val pads: List<KitPad>, val rejectedPadNumbers: List<Int>)
-
-    /**
-     * Pulls an SP-404MKII SD card bank (`BANK1-01.SMP..BANK1-16.SMP` inside `/EXPORT/PROJECT_XX/SMPL`
-     * or a selected folder) via Storage Access Framework and decodes `RFWV` audio into 16 [KitPad]s.
-     */
-    suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): PulledSmpBank {
-        require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
-        val bankNum = (bankChar - 'A') + 1
-        val resolver = appContext.contentResolver
-        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-        val foundFiles = HashMap<Int, Uri>(16)
-        var bankDirectory: String? = null
-        val padRegex = Regex("^BANK${bankNum}-(\\d{2})\\.SMP$", RegexOption.IGNORE_CASE)
-
-        fun scanDir(dirDocId: String, depth: Int) {
-            if (depth > 2) return
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
-            resolver.query(
-                childrenUri,
-                arrayOf(
-                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE
-                ),
-                null, null, null
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                while (cursor.moveToNext()) {
-                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
-                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else continue
-                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
-                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (depth == 0 || name.equals("SMPL", ignoreCase = true)) {
-                            scanDir(docId, depth + 1)
-                        }
-                    } else {
-                        val match = padRegex.matchEntire(name)
-                        if (match != null) {
-                            val pad1 = match.groupValues[1].toIntOrNull()
-                            if (pad1 != null && pad1 in 1..16) {
-                                check(bankDirectory == null || bankDirectory == dirDocId) {
-                                    "Bank found in multiple folders. Select one project's SMPL folder."
-                                }
-                                bankDirectory = dirDocId
-                                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                                check(foundFiles.putIfAbsent(pad1 - 1, uri) == null) { "Duplicate sample for $bankChar$pad1" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        scanDir(rootDocId, 0)
-
-        val rejectedPads = mutableListOf<Int>()
-        var remainingPcmBytes = maxPcmBytes
-        val pads = (0 until 16).map { padIdx ->
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val fileUri = foundFiles[padIdx]
-            val bytes = fileUri?.let { uri ->
-                try {
-                    resolver.openInputStream(uri)?.use { stream ->
-                        PcmStorageIo.readBoundedBytes(stream, 16 * 1024 * 1024)
-                    }
-                } catch (_: java.io.IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
-            }
-            val parsed = bytes?.let { Sp404UsbProtocol.parseRfwvSmp(it, remainingPcmBytes) }
-            if (parsed == null) {
-                if (fileUri != null) rejectedPads.add(padIdx + 1)
-                KitPad(padIndex = padIdx, name = "---", pcm = ShortArray(0))
-            } else {
-                val stereoPcm = parsed.pcm.takeIf { parsed.channels == 2 }
-                val monoPcm = stereoPcm?.let { interleaved ->
-                    ShortArray(interleaved.size / 2) { frame ->
-                        ((interleaved[frame * 2].toInt() + interleaved[frame * 2 + 1].toInt()) / 2).toShort()
-                    }
-                } ?: parsed.pcm
-                remainingPcmBytes -= (monoPcm.size + (stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
-                KitPad(
-                    padIndex = padIdx,
-                    name = "SP_${bankChar}%02d".format(Locale.ROOT, padIdx + 1),
-                    pcm = monoPcm,
-                    stereoPcm = stereoPcm
-                )
-            }
-        }
-        return PulledSmpBank(pads, rejectedPads)
-    }
 
     private suspend fun ensureProjectSelected(session: UsbSession, targetProj0: Int) {
         session.framer.clearQueues()
@@ -2109,361 +1353,6 @@ class Sp404UsbBankExporter(context: Context) {
         remotePathCommand(session, "rmdir ${stage.path}", allowMissing = true) {
             Sp404UsbProtocol.fileRmdir(stage.path)
         }
-    }
-
-    private suspend fun unlinkRemoteFile(session: UsbSession, path: String) =
-        remotePathCommand(session, "unlink $path", allowMissing = true) { Sp404UsbProtocol.fileUnlink(path) }
-
-    private suspend fun renameRemotePath(session: UsbSession, from: String, to: String) =
-        remotePathCommand(session, "rename $from to $to") { Sp404UsbProtocol.fileRename(from, to) }
-
-    private suspend fun remotePathCommand(
-        session: UsbSession, operation: String, allowMissing: Boolean = false,
-        frame: () -> ByteArray
-    ) {
-        session.framer.clearFileReplies()
-        sendRawLocked(session, frame())
-        val reply = awaitFileStatusChecked(session, operation, timeoutMs = 5000L)
-        check(reply.result >= 0 || (allowMissing && reply.result == -1 && reply.extra == Sp404UsbProtocol.ERRNO_ENOENT)) {
-            "$operation failed: ${Sp404UsbProtocol.errnoMessage(reply.extra)}"
-        }
-    }
-
-    private suspend fun sendShortCommandChecked(
-        session: UsbSession,
-        frame: ByteArray,
-        expectedReply: Byte,
-        operation: String,
-        timeoutMs: Long = 3000L
-    ) {
-        fun matches(p: ByteArray) = p.isNotEmpty() && p[0] == expectedReply
-        session.framer.discardControl(::matches)
-        sendRawLocked(session, frame)
-        val reply = awaitControlReply(session, timeoutMs, ::matches)
-            ?: throw IllegalStateException("Timeout waiting for $operation")
-        val status = reply.getOrNull(1)?.toInt()?.and(0xFF) ?: 0
-        if (status != 0) {
-            throw IllegalStateException("$operation refused (status $status)")
-        }
-        throwIfDeviceError(session.framer, operation)
-    }
-
-    private suspend fun setGlobalParamChecked(session: UsbSession, paramId: Int, value: Int) {
-        val frame = Sp404UsbProtocol.setGlobalParam(paramId, value)
-        val expectedEcho = frame.copyOfRange(16, frame.size)
-        fun matches(p: ByteArray) = p.contentEquals(expectedEcho)
-        session.framer.discardControl(::matches)
-        sendRawLocked(session, frame)
-        awaitControlReply(session, timeoutMs = 3000L, ::matches)
-            ?: throw IllegalStateException("Timeout setting SP-404 parameter 0x%02X".format(paramId))
-        throwIfDeviceError(session.framer, "set parameter 0x%02X".format(paramId))
-    }
-
-    private suspend fun ensureDirAllowExists(session: UsbSession, remotePath: String, allowExisting: Boolean = true) {
-        session.framer.clearFileReplies()
-        sendRawLocked(session, Sp404UsbProtocol.fileMkdir(remotePath))
-        val reply = awaitFileStatusChecked(session, "mkdir $remotePath", timeoutMs = 3000L)
-        if (reply.result >= 0 || (allowExisting && reply.result == -1 && reply.extra == Sp404UsbProtocol.ERRNO_EEXIST)) {
-            return
-        }
-        throw IllegalStateException("mkdir $remotePath failed: ${Sp404UsbProtocol.errnoMessage(reply.extra)}")
-    }
-
-    private suspend fun openFileWrite(session: UsbSession, remotePath: String, label: String): Int =
-        openRemoteFile(session, remotePath, label, write = true)
-
-    private suspend fun openRemoteFile(session: UsbSession, remotePath: String, label: String, write: Boolean): Int {
-        session.framer.clearFileReplies()
-        val frame = if (write) Sp404UsbProtocol.fileOpenWrite(remotePath)
-        else Sp404UsbProtocol.fileOpenRead(remotePath)
-        sendRawLocked(session, frame)
-        val reply = awaitFileStatusChecked(session, "open $label", timeoutMs = 5000L)
-        // Handles are opaque signed values. Only -1 signals an open failure.
-        if (reply.result == Sp404UsbProtocol.FILE_ERROR_RESULT) {
-            throw IllegalStateException(
-                "Cannot open $label (${Sp404UsbProtocol.errnoMessage(reply.extra)}; check SD card / bank protect)"
-            )
-        }
-        return reply.result
-    }
-
-    private suspend fun seekFileChecked(session: UsbSession, handle: Int, offset: Int, label: String) {
-        session.framer.clearFileReplies()
-        sendRawLocked(session, Sp404UsbProtocol.fileSeek(handle, offset))
-        val reply = awaitFileStatusChecked(session, "seek $offset on $label", timeoutMs = 5000L)
-        if (reply.result != offset) {
-            throw IllegalStateException(
-                "Seek failed on $label (got ${reply.result}, expected $offset; ${Sp404UsbProtocol.errnoMessage(reply.extra)})"
-            )
-        }
-    }
-
-    private suspend fun writeBatchedChecked(session: UsbSession, handle: Int, data: ByteArray, label: String) {
-        var offset = 0
-        while (offset < data.size) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            session.framer.clearFileReplies()
-            var batchChunks = 0
-            var expectedBatchBytes = 0
-            while (offset < data.size && batchChunks < Sp404UsbProtocol.WRITE_BATCH) {
-                kotlin.coroutines.coroutineContext.ensureActive()
-                val end = minOf(offset + Sp404UsbProtocol.CHUNK_SIZE, data.size)
-                val chunk = data.copyOfRange(offset, end)
-                batchChunks++
-                expectedBatchBytes += chunk.size
-                val isLast = (end == data.size) || (batchChunks >= Sp404UsbProtocol.WRITE_BATCH)
-                sendRawLocked(session, Sp404UsbProtocol.fileWrite(handle, chunk, isLast))
-                if (!isLast) {
-                    delay(4)
-                }
-                offset = end
-            }
-            val reply = awaitFileStatusChecked(session, label, timeoutMs = 5000L)
-            if (reply.result != expectedBatchBytes) {
-                val detail = if (reply.result < 0) {
-                    Sp404UsbProtocol.errnoMessage(reply.extra)
-                } else {
-                    "accepted ${reply.result} of $expectedBatchBytes bytes"
-                }
-                throw IllegalStateException("$label failed ($detail)")
-            }
-        }
-    }
-
-    private suspend fun closeWrittenFileChecked(
-        session: UsbSession,
-        handle: Int,
-        label: String,
-        timeoutMs: Long = Sp404UsbProtocol.CLOSE_AFTER_WRITE_TIMEOUT_MS
-    ) {
-        session.framer.clearFileReplies()
-        sendRawLocked(session, Sp404UsbProtocol.fileClose(handle))
-        val reply = awaitFileStatusChecked(session, label, timeoutMs = timeoutMs)
-        if (reply.result < 0) {
-            throw IllegalStateException("$label failed (${Sp404UsbProtocol.errnoMessage(reply.extra)})")
-        }
-    }
-
-    private suspend fun remoteFileMatches(
-        session: UsbSession, path: String, vararg segments: ByteArray
-    ): Boolean {
-        val handle = openRemoteFile(session, path, path, write = false)
-        return try {
-            for (expected in segments) {
-                var offset = 0
-                while (offset < expected.size) {
-                    val count = minOf(Sp404UsbProtocol.CHUNK_SIZE, expected.size - offset)
-                    var matches = true
-                    val complete = readRemoteChunk(session, path, handle, count) { read, data ->
-                        if (matches && data.indices.any { data[it] != expected[offset + read + it] }) matches = false
-                    }
-                    if (!complete || !matches) return false
-                    offset += count
-                }
-            }
-            true
-        } finally {
-            closeRemoteFileHandle(session, handle, path)
-        }
-    }
-
-    private suspend fun closeRemoteFileHandle(session: UsbSession, handle: Int, path: String) {
-        withContext(NonCancellable) {
-            if (session.fileRepliesReliable && !session.fileReplyPending) {
-                closeWrittenFileChecked(session, handle, "close file handle for $path", timeoutMs = 5000L)
-            } else {
-                runCatching {
-                    session.writeMutex.withLock {
-                        sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(handle))
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun readRemoteChunk(
-        session: UsbSession, path: String, handle: Int, count: Int,
-        onData: (Int, ByteArray) -> Unit
-    ): Boolean {
-        var read = 0
-        try {
-            session.framer.clearFileReplies()
-            sendRawLocked(session, Sp404UsbProtocol.fileRead(handle, count))
-            while (true) {
-                when (val reply = readFileReply(session, "read $path", timeoutMs = 5000L)) {
-                    is Sp404UsbProtocol.FileApiReply.Data -> {
-                        check(reply.handle == handle && reply.data.size <= count - read &&
-                            (reply.isLast || reply.data.isNotEmpty())) { "Unexpected data while reading $path" }
-                        onData(read, reply.data)
-                        read += reply.data.size
-                        if (reply.isLast) return read == count
-                    }
-                    is Sp404UsbProtocol.FileApiReply.Status -> {
-                        check(reply.result >= 0) { "Read failed for $path: ${Sp404UsbProtocol.errnoMessage(reply.extra)}" }
-                        return read == count
-                    }
-                }
-            }
-        } catch (failure: Exception) {
-            session.fileRepliesReliable = false
-            throw failure
-        } finally {
-            session.fileReplyPending = false
-        }
-    }
-
-    private suspend fun statFileSize(session: UsbSession, remotePath: String): Long? {
-        session.framer.clearFileReplies()
-        sendRawLocked(session, Sp404UsbProtocol.fileStat(remotePath))
-        return when (val reply = awaitFileReply(session, "stat $remotePath", timeoutMs = 5000L)) {
-            is Sp404UsbProtocol.FileApiReply.Data -> Sp404UsbProtocol.parseStatSizeOrNull(reply.data)
-                ?: throw IllegalStateException("Malformed stat reply for $remotePath")
-            is Sp404UsbProtocol.FileApiReply.Status -> {
-                if (reply.result == -1 && reply.extra == Sp404UsbProtocol.ERRNO_ENOENT) {
-                    null
-                } else {
-                    throw IllegalStateException("stat $remotePath failed (${Sp404UsbProtocol.errnoMessage(reply.extra)})")
-                }
-            }
-        }
-    }
-
-    private fun throwIfDeviceError(framer: SerialStreamFramer, operation: String) {
-        val code = framer.pollDeviceError() ?: return
-        throw IllegalStateException("$operation: ${Sp404UsbProtocol.deviceErrorMessage(code)} (error $code)")
-    }
-
-    private suspend fun sendRawLocked(session: UsbSession, data: ByteArray) {
-        kotlin.coroutines.coroutineContext.ensureActive()
-        val isFile = data.size >= 16 && data[0] == Sp404UsbProtocol.KIND_LONG && data[3] == Sp404UsbProtocol.CH_FILE
-        if (isFile) check(session.fileRepliesReliable) { "Reopen the USB session before sending another file command" }
-        try {
-            session.writeMutex.withLock {
-                sendRaw(session.conn, session.epOut, data)
-            }
-        } catch (failure: Exception) {
-            if (isFile) session.fileRepliesReliable = false
-            throw failure
-        }
-        if (isFile) session.fileReplyPending = true
-    }
-
-    private fun sendRaw(conn: UsbDeviceConnection, epOut: UsbEndpoint, data: ByteArray) {
-        var offset = 0
-        while (offset < data.size) {
-            val len = minOf(16384, data.size - offset)
-            val slice = if (offset == 0 && len == data.size) data else data.copyOfRange(offset, offset + len)
-            val sent = conn.bulkTransfer(epOut, slice, slice.size, 2500)
-            if (sent <= 0) throw IllegalStateException("USB bulk write failed ($sent)")
-            offset += sent
-        }
-    }
-
-    private suspend fun drainEndpoint(session: UsbSession) {
-        val buf = ByteArray(4096)
-        val deadline = android.os.SystemClock.elapsedRealtime() + 500
-        for (read in 0 until 64) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            if (android.os.SystemClock.elapsedRealtime() >= deadline) break
-            val n = session.conn.bulkTransfer(session.epIn, buf, buf.size, 20)
-            if (n <= 0) {
-                session.framer.clearQueues()
-                return
-            }
-        }
-        throw IllegalStateException("USB input did not become idle during connection")
-    }
-
-    private suspend fun awaitFileStatusChecked(
-        session: UsbSession,
-        operation: String,
-        timeoutMs: Long
-    ): Sp404UsbProtocol.FileApiReply.Status {
-        return when (val reply = awaitFileReply(session, operation, timeoutMs)) {
-            is Sp404UsbProtocol.FileApiReply.Status -> reply
-            is Sp404UsbProtocol.FileApiReply.Data -> {
-                session.fileRepliesReliable = false
-                throw IllegalStateException("Unexpected data packet instead of status for $operation")
-            }
-        }
-    }
-
-    private suspend fun awaitFileReply(
-        session: UsbSession,
-        operation: String,
-        timeoutMs: Long
-    ): Sp404UsbProtocol.FileApiReply = try {
-        readFileReply(session, operation, timeoutMs)
-    } catch (failure: Exception) {
-        session.fileRepliesReliable = false
-        throw failure
-    } finally {
-        session.fileReplyPending = false
-    }
-
-    private suspend fun readFileReply(
-        session: UsbSession, operation: String, timeoutMs: Long
-    ): Sp404UsbProtocol.FileApiReply {
-        fun pollFileReply(): Sp404UsbProtocol.FileApiReply? {
-            throwIfDeviceError(session.framer, operation)
-            // File commands are serialized. The header tag is not a transaction identifier.
-            return session.framer.pollFileReply()
-        }
-        pollFileReply()?.let { return it }
-        val readBuf = ByteArray(4096)
-        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
-        var consecutiveFastErrors = 0
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val t0 = android.os.SystemClock.elapsedRealtime()
-            val n = session.conn.bulkTransfer(session.epIn, readBuf, readBuf.size, 100)
-            if (n > 0) {
-                consecutiveFastErrors = 0
-                session.framer.push(readBuf, n)
-                pollFileReply()?.let { return it }
-            } else if (n < 0 && (android.os.SystemClock.elapsedRealtime() - t0) < 5L) {
-                consecutiveFastErrors++
-                if (consecutiveFastErrors >= 8) {
-                    session.fileRepliesReliable = false
-                    throw IllegalStateException("USB disconnected during $operation")
-                }
-            } else {
-                consecutiveFastErrors = 0
-            }
-        }
-        session.fileRepliesReliable = false
-        throw IllegalStateException("Timeout waiting for $operation. Reopen USB before retrying.")
-    }
-
-    private suspend fun awaitControlReply(
-        session: UsbSession,
-        timeoutMs: Long,
-        predicate: (ByteArray) -> Boolean
-    ): ByteArray? {
-        throwIfDeviceError(session.framer, "device control")
-        session.framer.pollControl(predicate)?.let { return it }
-        val readBuf = ByteArray(4096)
-        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
-        var consecutiveFastErrors = 0
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val t0 = android.os.SystemClock.elapsedRealtime()
-            val n = session.conn.bulkTransfer(session.epIn, readBuf, readBuf.size, 100)
-            if (n > 0) {
-                consecutiveFastErrors = 0
-                session.framer.push(readBuf, n)
-                throwIfDeviceError(session.framer, "device control")
-                session.framer.pollControl(predicate)?.let { return it }
-            } else if (n < 0 && (android.os.SystemClock.elapsedRealtime() - t0) < 5L) {
-                consecutiveFastErrors++
-                if (consecutiveFastErrors >= 8) {
-                    throw IllegalStateException("USB disconnected while waiting for control reply")
-                }
-            } else {
-                consecutiveFastErrors = 0
-            }
-        }
-        return null
     }
 
     internal class SerialStreamFramer {

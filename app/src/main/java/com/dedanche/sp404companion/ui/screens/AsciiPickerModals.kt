@@ -1,0 +1,604 @@
+package com.dedanche.sp404companion.ui.screens
+
+import android.hardware.usb.UsbDevice
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.storage.PresetVaultFilter
+import com.dedanche.sp404companion.core.usb.*
+import com.dedanche.sp404companion.ui.viewmodel.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+internal fun AsciiScalePickerModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.96f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "+-- SELECT MUSICAL SCALE --+",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { onDismiss() }
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            MusicalScale.entries.forEach { scale ->
+                val selected = scale == state.selectedScale
+                Text(
+                    text = "${if (selected) "(*)" else "( )"} ${scale.label.uppercase()}",
+                    color = if (selected) bg else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (selected) fg else bg)
+                        .border(1.dp, dim)
+                        .clickable {
+                            viewModel.selectScale(scale)
+                            onDismiss()
+                        }
+                        .padding(10.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AsciiGenrePickerModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    prismColors: List<Color>,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel,
+    onDismiss: () -> Unit
+) {
+    val isPrism = prismColors.isNotEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.96f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = when (state.activeTab) {
+                        1 -> "+-- SELECT 808 BASS GENRE --+"
+                        2 -> "+-- SELECT FM DRUM GENRE --+"
+                        3 -> "+-- SELECT MODAL STYLE --+"
+                        4 -> "+-- SELECT CHIPTUNE STYLE --+"
+                        5 -> "+-- SELECT ADDITIVE STYLE --+"
+                        7 -> "+-- SELECT LATIN PERC STYLE --+"
+                        9 -> "+-- SELECT DUB SIREN / SFX --+"
+                        21 -> "+-- SELECT SFX STYLE --+"
+                        12 -> "+-- SELECT PRC MEMBRANE --+"
+                        17 -> "+-- SELECT AFRICAN PERC --+"
+                        18 -> "+-- SELECT ASIAN PERC --+"
+                        MalletBarSynth.TAB -> "+-- SELECT MALLET STYLE --+"
+                        else -> "+-- SELECT VA DRUM GENRE --+"
+                    },
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { onDismiss() }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                when (state.activeTab) {
+                    1 -> items(viewModel.available808Genres) { genre ->
+                        val selected = genre == state.selected808Genre
+                        val itemColor = if (isPrism) fg else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.select808Genre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    2 -> items(viewModel.availableFmGenres) { genre ->
+                        val selected = genre == state.selectedFmGenre
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectFmGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    3 -> items(viewModel.availableModalGenres) { genre ->
+                        val selected = genre == state.selectedModalGenre
+                        val itemColor = if (isPrism) fg else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectModalGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    4 -> items(viewModel.availableChipGenres) { genre ->
+                        val selected = genre == state.selectedChipGenre
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectChipGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    5 -> items(viewModel.availableAdditiveGenres) { genre ->
+                        val selected = genre == state.selectedAdditiveGenre
+                        val itemColor = if (isPrism) fg else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectAdditiveGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    7 -> items(viewModel.availablePercGenres) { genre ->
+                        val selected = genre == state.selectedPercGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(1) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectPercGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    9 -> items(viewModel.availableSfxGenres) { genre ->
+                        val selected = genre == state.selectedSfxGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(4) else fg
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectSfxGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    21 -> items(viewModel.availableSfx2Genres) { genre ->
+                        val selected = genre == state.selectedSfx2Genre
+                        val itemColor = if (isPrism) prismColors.prismAt(4) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectSfx2Genre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    12 -> items(viewModel.availableMembraneGenres) { genre ->
+                        val selected = genre == state.selectedMembraneGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(2) else fg
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectMembraneGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    17 -> items(viewModel.availableAfricanPercGenres) { genre ->
+                        val selected = genre == state.selectedAfricanPercGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(1) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectAfricanPercGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    18 -> items(viewModel.availableAsianPercGenres) { genre ->
+                        val selected = genre == state.selectedAsianPercGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(2) else fg
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectAsianPercGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    MalletBarSynth.TAB -> items(viewModel.availableMalletGenres) { genre ->
+                        val selected = genre == state.selectedMalletGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(3) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectMalletGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    else -> items(viewModel.availableDrumGenres) { genre ->
+                        val selected = genre == state.selectedDrumGenre
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectDrumGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AsciiExportBankModal(
+    state: GeneratorUiState,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    prismColors: List<Color>,
+    headerBorderBrush: Brush,
+    viewModel: RandomPadGeneratorViewModel,
+    onRequestUsbPermission: (UsbDevice, Char) -> Unit,
+    onOpenBatchModal: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val isPrism = prismColors.isNotEmpty()
+    val localSd = state.exportTarget == UsbExportTarget.LOCAL_SD_ZIP
+    val hasWavSelection = state.exportWavFormats.isNotEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg.copy(alpha = 0.97f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .border(BorderStroke(2.dp, headerBorderBrush))
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = when (state.activeTab) {
+                    1 -> "+-- EXPORT 16 808s TO BANK --+"
+                    2 -> "+-- EXPORT 16 FM PADS TO BANK --+"
+                    3 -> "+-- EXPORT 16 MODAL PADS TO BANK --+"
+                    4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
+                    5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
+                    7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
+                    9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
+                    21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
+                    CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
+                    ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
+                    DrumHitBank.BASS_DRUM.tab -> "+-- EXPORT 16 KICK PADS TO BANK --+"
+                    DrumHitBank.SNARE_DRUM.tab -> "+-- EXPORT 16 SNARE PADS TO BANK --+"
+                    DrumHitBank.COWBELL_AGOGO.tab -> "+-- EXPORT 16 COWBELL / AGOGO PADS TO BANK --+"
+                    DrumHitBank.HI_HAT.tab -> "+-- EXPORT 16 HI-HAT PADS TO BANK --+"
+                    12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
+                    17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
+                    18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
+                    MalletBarSynth.TAB -> "+-- EXPORT 16 MALLET PADS TO BANK --+"
+                    20 -> "+-- EXPORT [PADS] BANK ${state.activeCollectorBankIndex + 1} --+"
+                    else -> "+-- EXPORT 16 VA PADS TO BANK --+"
+                },
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Multi-select Checkboxes: USB 404 Banks + 16-bit / 24-bit / 32-bit float + ZIP or Not
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, dim)
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (!localSd) {
+                    AsciiExportCheckboxRow(
+                        checked = state.exportUsb404Banks,
+                        label = if (state.exportTarget == UsbExportTarget.SD_IMPORT_DIR) "USB TO SP-404 SD /IMPORT"
+                            else "USB 404 BANKS (PRJ %02d)".format(Locale.ROOT, state.targetProject),
+                        tag = if (state.usbConnected) "[404 OK]" else "[USB]",
+                        fg = fg,
+                        bg = bg,
+                        accent = accent,
+                        dim = dim
+                    ) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleExportUsb404Banks()
+                    }
+                }
+
+                WavBitFormat.entries.forEach { fmt ->
+                    val isChecked = fmt in state.exportWavFormats
+                    AsciiExportCheckboxRow(
+                        checked = isChecked,
+                        label = fmt.label,
+                        tag = "[WAV]",
+                        fg = fg,
+                        bg = bg,
+                        accent = accent,
+                        dim = dim
+                    ) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleExportWavFormat(fmt)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                AsciiExportCheckboxRow(
+                    checked = state.exportAsZip,
+                    label = if (state.exportAsZip) "ZIP ARCHIVE (.ZIP)" else "NO ZIP (RAW WAV FOLDER)",
+                    tag = if (state.exportAsZip) "[ZIP]" else "[DIR]",
+                    fg = accent,
+                    bg = bg,
+                    accent = accent,
+                    dim = dim,
+                    enabled = hasWavSelection
+                ) {
+                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    viewModel.toggleExportAsZip()
+                }
+
+                AsciiExportCheckboxRow(
+                    checked = state.exportStereo,
+                    label = if (state.exportStereo) "STEREO (ALL ENGINES)" else "MONO (48KHZ)",
+                    tag = if (state.exportStereo) "[STR]" else "[MNO]",
+                    fg = accent,
+                    bg = bg,
+                    accent = accent,
+                    dim = dim
+                ) {
+                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    viewModel.toggleExportStereo()
+                }
+            }
+
+            if (hasWavSelection && !state.exportAsZip) {
+                Text(
+                    text = "ON THE SD CARD, OPEN OR CREATE IMPORT, THEN TAP USE THIS FOLDER.",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                )
+            }
+
+            Text(
+                text = "SELECT TARGET BANK (A..J):",
+                color = dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            val triggerBankExport: (Char) -> Unit = { bank ->
+                onDismiss()
+                val doUsb = !localSd && state.exportUsb404Banks
+                val doWav = hasWavSelection
+                viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav) { device ->
+                    onRequestUsbPermission(device, bank)
+                }
+            }
+
+            val banks = SP404_BANKS
+            banks.chunked(5).forEachIndexed { rIdx, rowBanks ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowBanks.forEachIndexed { cIdx, bank ->
+                        val bIdx = rIdx * 5 + cIdx
+                        val bankColor = if (isPrism) prismColors[bIdx % prismColors.size] else fg
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .border(1.dp, bankColor)
+                                .clickable {
+                                    triggerBankExport(bank)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "[$bank]",
+                                color = bankColor,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "QUEUE FOR MULTI-BANK BATCH:",
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            banks.chunked(5).forEach { rowBanks ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowBanks.forEach { bank ->
+                        val queued = state.batchQueue.containsKey(bank)
+                        Text(
+                            text = if (queued) "[*$bank]" else "[+$bank]",
+                            color = if (queued) bg else accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(if (queued) accent else bg)
+                                .border(1.dp, accent)
+                                .clickable {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.queueActiveKitToBank(bank)
+                                }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            val canExportNow = (!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()
+            Text(
+                text = "[ EXPORT NOW ]",
+                color = if (canExportNow) bg else dim,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .background(if (canExportNow) accent else bg)
+                    .then(if (canExportNow) Modifier else Modifier.border(1.dp, dim))
+                    .clickable(enabled = canExportNow) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val targetBank = if (state.activeTab == 20) {
+                            ('A' + state.activeCollectorBankIndex.coerceIn(0, 9))
+                        } else {
+                            'A'
+                        }
+                        triggerBankExport(targetBank)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.batchQueue.isNotEmpty()) {
+                    Text(
+                        text = "[ OPEN QUEUE (${state.batchQueue.size}) ]",
+                        color = bg,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(accent)
+                            .clickable {
+                                onDismiss()
+                                onOpenBatchModal()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+                Text(
+                    text = "[ CANCEL ]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}

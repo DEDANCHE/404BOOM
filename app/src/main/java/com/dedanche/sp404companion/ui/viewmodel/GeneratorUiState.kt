@@ -1,0 +1,458 @@
+package com.dedanche.sp404companion.ui.viewmodel
+
+import android.content.pm.ActivityInfo
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
+import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.core.usb.WavBitFormat
+
+enum class AsciiTheme(
+    val label: String,
+    val fgHex: Long,
+    val bgHex: Long,
+    val dimHex: Long,
+    val accentHex: Long = fgHex,
+    val padPaletteHex: List<Long> = emptyList()
+) {
+    SP404_MKII(
+        label = "SP-404 MKII",
+        fgHex = 0xFFFF7A00,
+        bgHex = 0xFF141619,
+        dimHex = 0xFFB86B28,
+        accentHex = 0xFF00E5FF
+    ),
+    BW(
+        label = "B&W MONO",
+        fgHex = 0xFFFFFFFF,
+        bgHex = 0xFF000000,
+        dimHex = 0xFF9E9E9E,
+        accentHex = 0xFFFFFFFF
+    ),
+    PRISM(
+        label = "PRISM",
+        fgHex = 0xFFF5F5FA,
+        bgHex = 0xFF09090E,
+        dimHex = 0xFF9A9AB8,
+        accentHex = 0xFFFF4081,
+        padPaletteHex = listOf(
+            0xFFFF4560,
+            0xFFFF9100,
+            0xFFFFD600,
+            0xFF00E676,
+            0xFF4D94FF,
+            0xFFE040FB
+        )
+    ),
+    BLUE(
+        label = "CYBER BLUE",
+        fgHex = 0xFF38C6FF,
+        bgHex = 0xFF030A14,
+        dimHex = 0xFF4F93C2,
+        accentHex = 0xFF80D8FF
+    ),
+    GREEN(
+        label = "PHOSPHOR GREEN",
+        fgHex = 0xFF33FF66,
+        bgHex = 0xFF040A06,
+        dimHex = 0xFF3BB35C,
+        accentHex = 0xFF69F0AE
+    ),
+    AMBER(
+        label = "AMBER CRT",
+        fgHex = 0xFFFFB000,
+        bgHex = 0xFF0A0804,
+        dimHex = 0xFFB88628,
+        accentHex = 0xFFFFCA28
+    ),
+    PINK(
+        label = "NEON PINK",
+        fgHex = 0xFFFF66B2,
+        bgHex = 0xFF10040B,
+        dimHex = 0xFFC05C8E,
+        accentHex = 0xFFFF9CE3
+    ),
+    PURPLE(
+        label = "ULTRAVIOLET",
+        fgHex = 0xFFB87CFF,
+        bgHex = 0xFF090412,
+        dimHex = 0xFF8C66C4,
+        accentHex = 0xFFD9B8FF
+    ),
+    BROWN(
+        label = "ESPRESSO",
+        fgHex = 0xFFD99B66,
+        bgHex = 0xFF120B07,
+        dimHex = 0xFF9E6E47,
+        accentHex = 0xFFFFC18A
+    )
+}
+
+enum class ScreenOrientationMode(val label: String, val activityOrientation: Int) {
+    AUTO("AUTO ROTATE", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
+    PORTRAIT("PORTRAIT", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
+    LANDSCAPE("LANDSCAPE", ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+}
+
+data class PadSlotUi(
+    val index: Int,
+    val kitPad: KitPad,
+    val isLocked: Boolean = false,
+    val collectorRecovery: String? = null,
+    val collectorMemoryDeferred: Boolean = false
+)
+
+data class CollectorDropTarget(
+    val bankIndex: Int,
+    val slotIndex: Int,
+    val filledInBank: Int,
+    val bankCount: Int
+)
+
+fun emptyCollectorBank(): List<PadSlotUi> =
+    (0 until 16).map { idx -> PadSlotUi(idx, KitPad(padIndex = idx, name = "---", pcm = ShortArray(0)), isLocked = false) }
+
+fun PadSlotUi.isEmptyCollectorSlot(): Boolean = kitPad.pcm.isEmpty()
+
+internal fun PadSlotUi.isFreeCollectorSlot(): Boolean = isEmptyCollectorSlot() && collectorRecovery == null
+
+enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
+    TRAP_DRILL("TRAP / DRILL (VA+808+FM+SFX)", 140),
+    BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+MDL+SFX)", 92),
+    AFRO_AMAPIANO("AFRO / AMAPIANO (AFR+808+MDL+LAT)", 114),
+    CLUB_RAVE("CLUB / RAVE (VA+FM+ADD+SFX)", 128),
+    DUB_SOUNDSYSTEM("DUB SOUND SYSTEM (VA+808+LAT+SFX)", 136),
+    CINEMA_WORLD("WORLD / CINEMA (ASI+PRC+LAT+AFR)", 118)
+}
+
+data class GeneratorUiState(
+    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 7=LAT, 9=SFX, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
+    // Tab 0: Virtual Analog Drum Synth State
+    val selectedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
+    val resolvedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
+    val drumSeedHex: String = "0404",
+    val drumPads: List<PadSlotUi> = emptyList(),
+    val canPrevDrumKit: Boolean = false,
+    val canNextDrumKit: Boolean = false,
+    // Tab 1: 808 Sub Bass State
+    val selected808Genre: Sub808Genre = Sub808Genre.TRAP_DRILL,
+    val resolved808Genre: Sub808Genre = Sub808Genre.TRAP_DRILL,
+    val sub808SeedHex: String = "0808",
+    val sub808Pads: List<PadSlotUi> = emptyList(),
+    val canPrev808Kit: Boolean = false,
+    val canNext808Kit: Boolean = false,
+    // Tab 2: FM Drum Synth State
+    val selectedFmGenre: FmDrumGenre = FmDrumGenre.DIGITONE_CLUB,
+    val resolvedFmGenre: FmDrumGenre = FmDrumGenre.DIGITONE_CLUB,
+    val fmSeedHex: String = "0F04",
+    val fmPads: List<PadSlotUi> = emptyList(),
+    val canPrevFmKit: Boolean = false,
+    val canNextFmKit: Boolean = false,
+    // Tab 3: Physical Modeling Modal Engine State
+    val selectedModalGenre: ModalDrumGenre = ModalDrumGenre.AMAPIANO_LOG,
+    val resolvedModalGenre: ModalDrumGenre = ModalDrumGenre.AMAPIANO_LOG,
+    val modalSeedHex: String = "0D04",
+    val modalPads: List<PadSlotUi> = emptyList(),
+    val canPrevModalKit: Boolean = false,
+    val canNextModalKit: Boolean = false,
+    // Tab 4: 8-Bit Chiptune / PSG & LFSR Engine State
+    val selectedChipGenre: ChipDrumGenre = ChipDrumGenre.GAMEBOY_DMG,
+    val resolvedChipGenre: ChipDrumGenre = ChipDrumGenre.GAMEBOY_DMG,
+    val chipSeedHex: String = "0C04",
+    val chipPads: List<PadSlotUi> = emptyList(),
+    val canPrevChipKit: Boolean = false,
+    val canNextChipKit: Boolean = false,
+    // Tab 5: Spectral Additive Engine State
+    val selectedAdditiveGenre: AdditiveDrumGenre = AdditiveDrumGenre.CRYSTAL_GLASS,
+    val resolvedAdditiveGenre: AdditiveDrumGenre = AdditiveDrumGenre.CRYSTAL_GLASS,
+    val additiveSeedHex: String = "0A04",
+    val additivePads: List<PadSlotUi> = emptyList(),
+    val canPrevAdditiveKit: Boolean = false,
+    val canNextAdditiveKit: Boolean = false,
+    // Tab 7: Afro-Latin & Hand-Percussion Specialist Engine State
+    val selectedPercGenre: HandPercGenre = HandPercGenre.SALSA_CUBANA,
+    val resolvedPercGenre: HandPercGenre = HandPercGenre.SALSA_CUBANA,
+    val percSeedHex: String = "0B3C",
+    val percPads: List<PadSlotUi> = emptyList(),
+    val canPrevPercKit: Boolean = false,
+    val canNextPercKit: Boolean = false,
+    // Tab 9: Dub Siren, Spring-Reverb & Sound-System FX State
+    val selectedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
+    val resolvedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
+    val sfxSeedHex: String = "1979",
+    val sfxPads: List<PadSlotUi> = emptyList(),
+    val canPrevSfxKit: Boolean = false,
+    val canNextSfxKit: Boolean = false,
+    // Tab 21: SFX2 Lasers, Sirens, Alarms & Animal Vocals State
+    val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
+    val resolvedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
+    val sfx2SeedHex: String = "0524",
+    val cuicaSeedHex: String = "C01C",
+    val clavesGuiroSeedHex: String = "C10C",
+    val bassDrumSeedHex: String = "B402",
+    val snareDrumSeedHex: String = "5A12",
+    val cowbellAgogoSeedHex: String = "C8A0",
+    val hiHatSeedHex: String = "A817",
+    val sfx2Pads: List<PadSlotUi> = emptyList(),
+    val cuicaPads: List<PadSlotUi> = emptyList(),
+    val clavesGuiroPads: List<PadSlotUi> = emptyList(),
+    val bassDrumPads: List<PadSlotUi> = emptyList(),
+    val snareDrumPads: List<PadSlotUi> = emptyList(),
+    val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
+    val hiHatPads: List<PadSlotUi> = emptyList(),
+    val canPrevSfx2Kit: Boolean = false,
+    val canPrevCuicaKit: Boolean = false,
+    val canPrevClavesGuiroKit: Boolean = false,
+    val canPrevBassDrumKit: Boolean = false,
+    val canPrevSnareDrumKit: Boolean = false,
+    val canPrevCowbellAgogoKit: Boolean = false,
+    val canPrevHiHatKit: Boolean = false,
+    val canNextSfx2Kit: Boolean = false,
+    val canNextCuicaKit: Boolean = false,
+    val canNextClavesGuiroKit: Boolean = false,
+    val canNextBassDrumKit: Boolean = false,
+    val canNextSnareDrumKit: Boolean = false,
+    val canNextCowbellAgogoKit: Boolean = false,
+    val canNextHiHatKit: Boolean = false,
+    // Tab 12: 2D Bessel Membrane & Taiko/Frame-Drum Engine State
+    val selectedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
+    val resolvedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
+    val membraneSeedHex: String = "0D12",
+    val membranePads: List<PadSlotUi> = emptyList(),
+    val canPrevMembraneKit: Boolean = false,
+    val canNextMembraneKit: Boolean = false,
+    // Tab 17: African Percussion & Poly-Rhythmic Ensemble State
+    val selectedAfricanPercGenre: AfricanPercGenre = AfricanPercGenre.WEST_AFRICAN_MANDE,
+    val resolvedAfricanPercGenre: AfricanPercGenre = AfricanPercGenre.WEST_AFRICAN_MANDE,
+    val africanPercSeedHex: String = "0A17",
+    val africanPercPads: List<PadSlotUi> = emptyList(),
+    val canPrevAfricanPercKit: Boolean = false,
+    val canNextAfricanPercKit: Boolean = false,
+    // Tab 18: Asian Percussion, Gamelan & Taiko Ensemble State
+    val selectedAsianPercGenre: AsianPercGenre = AsianPercGenre.TAIKO_MATSURI,
+    val resolvedAsianPercGenre: AsianPercGenre = AsianPercGenre.TAIKO_MATSURI,
+    val asianPercSeedHex: String = "0A18",
+    val asianPercPads: List<PadSlotUi> = emptyList(),
+    val canPrevAsianPercKit: Boolean = false,
+    val canNextAsianPercKit: Boolean = false,
+    // Tab 28: Physical-Modeling Mallet Synth (Marimba, Xylophone, Balafon)
+    val selectedMalletGenre: MalletGenre = MalletGenre.CONCERT_MARIMBA,
+    val resolvedMalletGenre: MalletGenre = MalletGenre.CONCERT_MARIMBA,
+    val malletSeedHex: String = "0B47",
+    val malletPads: List<PadSlotUi> = emptyList(),
+    val canPrevMalletKit: Boolean = false,
+    val canNextMalletKit: Boolean = false,
+    // 16-Step ASCII Groove Auditioner & Pattern Grid State
+    val isGroovePlaying: Boolean = false,
+    val currentGrooveStep: Int = -1,
+    val grooveBpmOverride: Int? = null,
+    val groovePreset: GroovePreset = GroovePreset.AUTO,
+    val grooveSwingOverride: Int? = null,
+    val customGrooveSteps: List<List<Int>>? = null,
+    val showGrooveGrid: Boolean = false,
+    val selectedPadIndex: Int = 0,
+    val showPadTweak: Boolean = true,
+    // Shared Runtime & Options
+    val selectedScale: MusicalScale = MusicalScale.NATURAL_MINOR,
+    val rootNote: Int = 36, // C2 (36..47)
+    val kitTuning: Map<Int, KitTuning> = emptyMap(),
+    val activePadIndices: Set<Int> = emptySet(),
+    val usbConnected: Boolean = false,
+    val powerDrainWarning: Boolean = false,
+    val isExporting: Boolean = false,
+    val statusMessage: String = "READY",
+    val exportTarget: UsbExportTarget = UsbExportTarget.DIRECT_BANK,
+    val exportUsb404Banks: Boolean = true,
+    val exportWavFormats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
+    val exportAsZip: Boolean = true,
+    val exportStereo: Boolean = true,
+    val busFxMode: BusFxRoutingMode = BusFxRoutingMode.AUTO_MIX,
+    val midiLiveTarget: UsbMidiLiveTarget = UsbMidiLiveTarget.OFF,
+    val tailLimitMode: TailLimitMode = TailLimitMode.FULL,
+    val dynamicsMode: KitDynamicsMode = KitDynamicsMode.HARD_127,
+    val masterColorMode: MasterColorMode = MasterColorMode.CLEAN,
+    val orientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
+    val targetProject: Int = 1, // 1..16
+    val keepLocksOnGenreChange: Boolean = true,
+    val autoRollOnGenreChange: Boolean = true,
+    val asciiTheme: AsciiTheme = AsciiTheme.PRISM,
+    val hapticsEnabled: Boolean = true,
+    val previewAudioRouting: PreviewAudioRouting = PreviewAudioRouting.PHONE_LOCAL,
+    val liveMacroFilter: LiveMacroFilterPreset = LiveMacroFilterPreset.OFF,
+    // Custom User Kit Vault & Share Code State
+    val savedKits: List<SavedUserKit> = emptyList(),
+    val vaultSearchQuery: String = "",
+    val vaultFavoritesOnly: Boolean = false,
+    // Hardware SP-404MKII Companion Live MIDI & Inspector State
+    val midiClockSyncEnabled: Boolean = false,
+    val hardwareBus1FxOn: Boolean = true,
+    val hardwareBus2FxOn: Boolean = true,
+    val hardwareBankVolume: Int = 100,
+    val hardwareInspectBank: Char = 'A',
+    val hardwareInspectResults: List<Sp404UsbProtocol.ParsedPadBlockMetadata> = emptyList(),
+    // Sample Import & Auto-Chop State
+    val showSampleChopModal: Boolean = false,
+    val importedSampleName: String = "",
+    val importedSampleAudio: DecodedAudio? = null,
+    val importedEstimatedBpm: Float? = null,
+    // Multi-Bank Batch Queue State (Bank 'A'..'J' -> BatchBankEntry)
+    val batchQueue: Map<Char, BatchBankEntry> = emptyMap(),
+    val batchExportId: String? = null,
+    // Tab 20: Custom [PADS] Collector Banks (multi-bank 16 empty pads)
+    val verifiedSdFolders: Map<Char, String> = emptyMap(),
+    val collectorBanks: List<List<PadSlotUi>> = listOf(emptyCollectorBank()),
+    val activeCollectorBankIndex: Int = 0
+) {
+    val isPadsTab: Boolean get() = activeTab == 20
+    val currentCollectorBank: List<PadSlotUi>
+        get() = collectorBanks.getOrElse(activeCollectorBankIndex) { collectorBanks.firstOrNull() ?: emptyCollectorBank() }
+
+    /**
+     * Resolves the exact [bankIndex], [slotIndex], filled count, and total bank count matching
+     * [RandomPadGeneratorViewModel.dropPadToCollector]'s placement strategy.
+     */
+    fun nextCollectorTarget(): CollectorDropTarget {
+        val banks = collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }
+        val curBankIdx = activeCollectorBankIndex.coerceIn(0, banks.lastIndex)
+        val preferredIdx = if (banks[curBankIdx].any { it.isFreeCollectorSlot() }) {
+            curBankIdx
+        } else {
+            banks.indexOfFirst { bank -> bank.any { it.isFreeCollectorSlot() } }
+        }
+        return if (preferredIdx >= 0) {
+            val bank = banks[preferredIdx]
+            val slotIdx = bank.indexOfFirst { it.isFreeCollectorSlot() }.coerceAtLeast(0)
+            CollectorDropTarget(
+                bankIndex = preferredIdx,
+                slotIndex = slotIdx,
+                filledInBank = bank.count { !it.isEmptyCollectorSlot() },
+                bankCount = banks.size
+            )
+        } else {
+            CollectorDropTarget(
+                bankIndex = banks.size,
+                slotIndex = 0,
+                filledInBank = 0,
+                bankCount = banks.size
+            )
+        }
+    }
+    val is808Tab: Boolean get() = activeTab == 1
+    val isFmTab: Boolean get() = activeTab == 2
+    val isModalTab: Boolean get() = activeTab == 3
+    val isChipTab: Boolean get() = activeTab == 4
+    val isAdditiveTab: Boolean get() = activeTab == 5
+    val isPercTab: Boolean get() = activeTab == 7
+    val isSfxTab: Boolean get() = activeTab == 9
+    val isSfx2Tab: Boolean get() = activeTab == 21
+    val isCuicaTab: Boolean get() = activeTab == CuicaBank.TAB
+    val isClavesGuiroTab: Boolean get() = activeTab == ClavesGuiroBank.TAB
+    val isBassDrumTab: Boolean get() = activeTab == DrumHitBank.BASS_DRUM.tab
+    val isSnareDrumTab: Boolean get() = activeTab == DrumHitBank.SNARE_DRUM.tab
+    val isCowbellAgogoTab: Boolean get() = activeTab == DrumHitBank.COWBELL_AGOGO.tab
+    val isHiHatTab: Boolean get() = activeTab == DrumHitBank.HI_HAT.tab
+    val isMembraneTab: Boolean get() = activeTab == 12
+    val isAfricanPercTab: Boolean get() = activeTab == 17
+    val isAsianPercTab: Boolean get() = activeTab == 18
+    val isMalletTab: Boolean get() = activeTab == MalletBarSynth.TAB
+
+    val activeBpm: Int
+        get() = grooveBpmOverride ?: when (activeTab) {
+            1 -> resolved808Genre.suggestedBpm()
+            2 -> resolvedFmGenre.suggestedBpm()
+            3 -> resolvedModalGenre.suggestedBpm()
+            4 -> resolvedChipGenre.suggestedBpm()
+            5 -> resolvedAdditiveGenre.suggestedBpm()
+            7 -> resolvedPercGenre.suggestedBpm()
+            9 -> resolvedSfxGenre.suggestedBpm()
+            21 -> resolvedSfx2Genre.suggestedBpm()
+            CuicaBank.TAB -> CuicaBank.BPM
+            ClavesGuiroBank.TAB -> ClavesGuiroBank.BPM
+            DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BPM
+            DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.BPM
+            DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.BPM
+            DrumHitBank.HI_HAT.tab -> DrumHitBank.BPM
+            12 -> resolvedMembraneGenre.suggestedBpm()
+            17 -> resolvedAfricanPercGenre.suggestedBpm()
+            18 -> resolvedAsianPercGenre.suggestedBpm()
+            MalletBarSynth.TAB -> resolvedMalletGenre.suggestedBpm()
+            20 -> 120
+            else -> resolvedDrumGenre.suggestedBpm()
+        }
+
+    val isEngineTab: Boolean get() = activeTab in RandomPadGeneratorViewModel.VALID_ENGINE_TABS
+
+    val activePads: List<PadSlotUi>
+        get() = when (activeTab) {
+            1 -> sub808Pads
+            2 -> fmPads
+            3 -> modalPads
+            4 -> chipPads
+            5 -> additivePads
+            7 -> percPads
+            9 -> sfxPads
+            21 -> sfx2Pads
+            CuicaBank.TAB -> cuicaPads
+            ClavesGuiroBank.TAB -> clavesGuiroPads
+            DrumHitBank.BASS_DRUM.tab -> bassDrumPads
+            DrumHitBank.SNARE_DRUM.tab -> snareDrumPads
+            DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoPads
+            DrumHitBank.HI_HAT.tab -> hiHatPads
+            12 -> membranePads
+            17 -> africanPercPads
+            18 -> asianPercPads
+            MalletBarSynth.TAB -> malletPads
+            20 -> currentCollectorBank
+            else -> drumPads
+        }
+    val canPrevActive: Boolean
+        get() = when (activeTab) {
+            1 -> canPrev808Kit
+            2 -> canPrevFmKit
+            3 -> canPrevModalKit
+            4 -> canPrevChipKit
+            5 -> canPrevAdditiveKit
+            7 -> canPrevPercKit
+            9 -> canPrevSfxKit
+            21 -> canPrevSfx2Kit
+            CuicaBank.TAB -> canPrevCuicaKit
+            ClavesGuiroBank.TAB -> canPrevClavesGuiroKit
+            DrumHitBank.BASS_DRUM.tab -> canPrevBassDrumKit
+            DrumHitBank.SNARE_DRUM.tab -> canPrevSnareDrumKit
+            DrumHitBank.COWBELL_AGOGO.tab -> canPrevCowbellAgogoKit
+            DrumHitBank.HI_HAT.tab -> canPrevHiHatKit
+            12 -> canPrevMembraneKit
+            17 -> canPrevAfricanPercKit
+            18 -> canPrevAsianPercKit
+            MalletBarSynth.TAB -> canPrevMalletKit
+            20 -> false
+            else -> canPrevDrumKit
+        }
+    val canNextActive: Boolean
+        get() = when (activeTab) {
+            1 -> canNext808Kit
+            2 -> canNextFmKit
+            3 -> canNextModalKit
+            4 -> canNextChipKit
+            5 -> canNextAdditiveKit
+            7 -> canNextPercKit
+            9 -> canNextSfxKit
+            21 -> canNextSfx2Kit
+            CuicaBank.TAB -> canNextCuicaKit
+            ClavesGuiroBank.TAB -> canNextClavesGuiroKit
+            DrumHitBank.BASS_DRUM.tab -> canNextBassDrumKit
+            DrumHitBank.SNARE_DRUM.tab -> canNextSnareDrumKit
+            DrumHitBank.COWBELL_AGOGO.tab -> canNextCowbellAgogoKit
+            DrumHitBank.HI_HAT.tab -> canNextHiHatKit
+            12 -> canNextMembraneKit
+            17 -> canNextAfricanPercKit
+            18 -> canNextAsianPercKit
+            MalletBarSynth.TAB -> canNextMalletKit
+            20 -> false
+            else -> canNextDrumKit
+        }
+}
+

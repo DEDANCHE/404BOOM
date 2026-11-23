@@ -19,6 +19,7 @@ data class KitPad(
     val membranePatch: MembraneDrumPatch? = null,
     val africanPercPatch: AfricanPercPatch? = null,
     val asianPercPatch: AsianPercPatch? = null,
+    val malletPatch: MalletBarPatch? = null,
     val stereoPcm: ShortArray? = null,
     val preserveRenderedAudio: Boolean = false,
     val renderRecipe: PadRenderRecipe? = null
@@ -50,7 +51,8 @@ data class KitPad(
             sfx2Patch == other.sfx2Patch &&
             membranePatch == other.membranePatch &&
             africanPercPatch == other.africanPercPatch &&
-            asianPercPatch == other.asianPercPatch
+            asianPercPatch == other.asianPercPatch &&
+            malletPatch == other.malletPatch
     }
 
     override fun hashCode(): Int {
@@ -73,6 +75,7 @@ data class KitPad(
         result = 31 * result + (membranePatch?.hashCode() ?: 0)
         result = 31 * result + (africanPercPatch?.hashCode() ?: 0)
         result = 31 * result + (asianPercPatch?.hashCode() ?: 0)
+        result = 31 * result + (malletPatch?.hashCode() ?: 0)
         return result
     }
 }

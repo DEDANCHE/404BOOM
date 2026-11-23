@@ -976,3 +976,6 @@ object SynthAudioCommon {
         return if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(out) else out
     }
 }
+
+internal fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
+    (if (isFinite()) this else fallback).coerceIn(min, max)

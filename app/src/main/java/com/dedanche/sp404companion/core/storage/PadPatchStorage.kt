@@ -22,6 +22,7 @@ internal object PadPatchStorage {
         pad.membranePatch?.let { data.put("membranePatch", JSONObject(gson.toJson(it))) }
         pad.africanPercPatch?.let { data.put("africanPercPatch", JSONObject(gson.toJson(it))) }
         pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
+        pad.malletPatch?.let { data.put("malletPatch", JSONObject(gson.toJson(it))) }
         if (data.length() == 0) return null
         val wrapper = JSONObject().put("version", 1).put("data", data)
         pad.renderRecipe?.let {
@@ -50,6 +51,7 @@ internal object PadPatchStorage {
                 membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java)?.validated(),
                 africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
+                malletPatch = decode(data, "malletPatch", MalletBarPatch::class.java)?.validated(),
                 renderRecipe = wrapper.optJSONObject("render")?.let(::decodeRecipe),
             )
         }.getOrDefault(pad)

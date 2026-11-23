@@ -6,9 +6,13 @@ import com.dedanche.sp404companion.core.audio.AfricanPercGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
+import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
+import com.dedanche.sp404companion.core.audio.CuicaBank
 import com.dedanche.sp404companion.core.audio.DubSirenGenre
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.Sfx2Genre
+import com.dedanche.sp404companion.core.audio.MalletBarSynth
+import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.GroovePattern
@@ -32,103 +36,11 @@ import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import com.dedanche.sp404companion.ui.viewmodel.emptyCollectorBank
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 import com.dedanche.sp404companion.core.audio.GroovePreset
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
-import java.util.Base64
 import java.util.Locale
-
-data class RestoredAppSnapshot(
-    val selectedDrumGenre: KitFlavor,
-    val selected808Genre: Sub808Genre,
-    val selectedFmGenre: FmDrumGenre,
-    val selectedModalGenre: ModalDrumGenre,
-    val selectedChipGenre: ChipDrumGenre,
-    val selectedAdditiveGenre: AdditiveDrumGenre,
-    val selectedPercGenre: HandPercGenre,
-    val selectedSfxGenre: DubSirenGenre,
-    val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
-    val selectedMembraneGenre: MembraneDrumGenre,
-    val selectedAfricanPercGenre: AfricanPercGenre,
-    val selectedAsianPercGenre: AsianPercGenre,
-    val selectedScale: MusicalScale,
-    val rootNote: Int,
-    val kitTuning: Map<Int, KitTuning> = emptyMap(),
-    val drumSeedHex: String,
-    val sub808SeedHex: String,
-    val fmSeedHex: String,
-    val modalSeedHex: String,
-    val chipSeedHex: String,
-    val additiveSeedHex: String,
-    val percSeedHex: String,
-    val sfxSeedHex: String,
-    val sfx2SeedHex: String = "0524",
-    val cuicaSeedHex: String = "C01C",
-    val clavesGuiroSeedHex: String = "C10C",
-    val bassDrumSeedHex: String = "B402",
-    val snareDrumSeedHex: String = "5A12",
-    val cowbellAgogoSeedHex: String = "C8A0",
-    val hiHatSeedHex: String = "A817",
-    val membraneSeedHex: String,
-    val africanPercSeedHex: String,
-    val asianPercSeedHex: String,
-    val exportTarget: UsbExportTarget,
-    val busFxMode: BusFxRoutingMode,
-    val midiLiveTarget: UsbMidiLiveTarget,
-    val tailLimitMode: TailLimitMode,
-    val dynamicsMode: KitDynamicsMode,
-    val masterColorMode: MasterColorMode,
-    val orientationMode: ScreenOrientationMode,
-    val targetProject: Int,
-    val keepLocksOnGenreChange: Boolean,
-    val autoRollOnGenreChange: Boolean,
-    val asciiTheme: AsciiTheme,
-    val hapticsEnabled: Boolean,
-    val drumPads: List<PadSlotUi>,
-    val sub808Pads: List<PadSlotUi>,
-    val fmPads: List<PadSlotUi>,
-    val modalPads: List<PadSlotUi>,
-    val chipPads: List<PadSlotUi>,
-    val additivePads: List<PadSlotUi>,
-    val percPads: List<PadSlotUi>,
-    val sfxPads: List<PadSlotUi>,
-    val sfx2Pads: List<PadSlotUi> = emptyList(),
-    val cuicaPads: List<PadSlotUi> = emptyList(),
-    val clavesGuiroPads: List<PadSlotUi> = emptyList(),
-    val bassDrumPads: List<PadSlotUi> = emptyList(),
-    val snareDrumPads: List<PadSlotUi> = emptyList(),
-    val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
-    val hiHatPads: List<PadSlotUi> = emptyList(),
-    val membranePads: List<PadSlotUi>,
-    val africanPercPads: List<PadSlotUi>,
-    val asianPercPads: List<PadSlotUi>,
-    val collectorBanks: List<List<PadSlotUi>> = emptyList(),
-    val activeCollectorBankIndex: Int = 0,
-    val batchQueue: Map<Char, BatchBankEntry> = emptyMap(),
-    val batchExportId: String? = null,
-    val exportAsZip: Boolean = true,
-    val exportStereo: Boolean = false,
-    val exportWavFormats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-    val resolvedDrumGenre: KitFlavor? = null,
-    val resolved808Genre: Sub808Genre? = null,
-    val resolvedFmGenre: FmDrumGenre? = null,
-    val resolvedModalGenre: ModalDrumGenre? = null,
-    val resolvedChipGenre: ChipDrumGenre? = null,
-    val resolvedAdditiveGenre: AdditiveDrumGenre? = null,
-    val resolvedPercGenre: HandPercGenre? = null,
-    val resolvedSfxGenre: DubSirenGenre? = null,
-    val resolvedSfx2Genre: Sfx2Genre? = null,
-    val resolvedMembraneGenre: MembraneDrumGenre? = null,
-    val resolvedAfricanPercGenre: AfricanPercGenre? = null,
-    val resolvedAsianPercGenre: AsianPercGenre? = null,
-    val groovePreset: GroovePreset = GroovePreset.AUTO,
-    val grooveBpmOverride: Int? = null,
-    val grooveSwingOverride: Int? = null,
-    val customGrooveSteps: List<List<Int>>? = null
-)
 
 class LocalKitStorage internal constructor(private val filesDir: File) {
     companion object {
@@ -157,6 +69,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val membranePads: List<PadSlotUi>,
         val africanPercPads: List<PadSlotUi>,
         val asianPercPads: List<PadSlotUi>,
+        val malletPads: List<PadSlotUi> = emptyList(),
         val collectorBanks: List<List<PadSlotUi>>,
         val activeCollectorBankIndex: Int,
         val batchQueue: Map<Char, BatchBankEntry>,
@@ -166,6 +79,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
 
     private val stateFile = File(filesDir, "sp404_ascii_state.json")
     private val kitDir = File(filesDir, "current_kit").apply { mkdirs() }
+    private val recoveryJournal = LocalKitRecoveryJournal(filesDir, stateFile, kitDir)
     private val ioLock = Any()
     private data class SavedPad(val file: File, val mono: ShortArray, val stereo: ShortArray?)
     private val savedPads = mutableMapOf<String, SavedPad>()
@@ -180,107 +94,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
 
     fun discardUnreadableBatch() = synchronized(ioLock) { unreadableBatch.clear() }
 
-    private val versionedPcm = Regex("audio_[0-9a-f-]{36}(_stereo)?[.]pcm")
-
-    private val recoveryArchiveName = Regex("sp404_ascii_recovery_[A-Za-z0-9_-]{43}[.]json")
-
-    private fun recoveryArchives(): Array<File>? =
-        filesDir.listFiles { file -> file.isFile && recoveryArchiveName.matches(file.name) }
+    private val versionedPcm get() = recoveryJournal.versionedPcm
 
     fun hasSessionRecoveryArchive(): Boolean = synchronized(ioLock) {
-        recoveryArchives()?.isNotEmpty() == true
+        recoveryJournal.hasRecoveryArchive()
     }
-
-    private fun loadPreviousManifestForSave(): JSONObject {
-        val contents = if (stateFile.exists()) stateFile.readBytes() else null
-        val manifest = try {
-            contents?.let { JSONObject(it.toString(Charsets.UTF_8)) } ?: JSONObject()
-        } catch (_: JSONException) {
-            null
-        }
-        val references = manifest?.let(::readManifestAudioReferences)
-        val archived = archivedAudioFiles()
-        val diskAudio = checkNotNull(kitDir.listFiles()) { "Cannot list session audio for recovery" }
-            .filter { it.isFile && versionedPcm.matches(it.name) }
-            .map { it.name }
-        val recoveryAudio = if (references == null) {
-            diskAudio
-        } else if (archived != null) {
-            diskAudio.filter { it !in references && it !in archived }
-        } else {
-            // An unreadable recovery archive already prevents PCM cleanup.
-            emptyList()
-        }
-        if (references == null || recoveryAudio.isNotEmpty()) {
-            archiveSessionManifest(contents ?: ByteArray(0), recoveryAudio.sorted())
-        }
-        return manifest ?: JSONObject()
-    }
-
-    private fun readManifestAudioReferences(manifest: JSONObject): Set<String>? = runCatching {
-        buildSet {
-            fun collectPads(pads: JSONArray, allowEmpty: Boolean = false) {
-                if (allowEmpty && pads.length() == 0) return
-                check(pads.length() == 16)
-                val indices = mutableSetOf<Int>()
-                for (index in 0 until pads.length()) {
-                    val record = pads.getJSONObject(index)
-                    val padIndex = record.optInt("index", index)
-                    check(padIndex in 0..15 && indices.add(padIndex))
-                    if (record.has("audioFile")) {
-                        check(!record.optBoolean("empty", false))
-                        val name = record.get("audioFile") as? String
-                            ?: throw IllegalStateException("Invalid session audio reference")
-                        check(versionedPcm.matches(name) && !name.endsWith("_stereo.pcm"))
-                        add(name)
-                        add(name.removeSuffix(".pcm") + "_stereo.pcm")
-                    }
-                }
-            }
-            for (key in manifest.keys()) {
-                if (key == "pads" || key.endsWith("Pads")) collectPads(manifest.getJSONArray(key), allowEmpty = true)
-            }
-            if (manifest.has("collectorBanks")) {
-                val banks = manifest.getJSONArray("collectorBanks")
-                for (index in 0 until banks.length()) collectPads(banks.getJSONArray(index))
-            }
-            if (manifest.has("batchQueue")) {
-                val queue = manifest.getJSONArray("batchQueue")
-                val banks = mutableSetOf<Char>()
-                for (index in 0 until queue.length()) {
-                    val bank = queue.getJSONObject(index)
-                    val letter = bank.getString("bank").singleOrNull()
-                    check(letter != null && letter in 'A'..'J' && banks.add(letter))
-                    collectPads(bank.getJSONArray("pads"))
-                }
-            }
-        }
-    }.getOrNull()
-
-    private fun archiveSessionManifest(contents: ByteArray, audio: List<String>) {
-        val archive = JSONObject()
-            .put("manifestBase64", Base64.getEncoder().encodeToString(contents))
-            .put("audioFiles", JSONArray(audio))
-            .toString()
-        val digest = MessageDigest.getInstance("SHA-256").digest(archive.toByteArray(Charsets.UTF_8))
-        val id = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-        val archiveFile = File(filesDir, "sp404_ascii_recovery_$id.json")
-        PcmStorageIo.writeAtomicText(archiveFile, archive)
-        PcmStorageIo.syncDirectory(filesDir)
-    }
-
-    private fun archivedAudioFiles(): Set<String>? = runCatching {
-        buildSet {
-            for (archive in checkNotNull(recoveryArchives())) {
-                val entries = JSONObject(archive.readText(Charsets.UTF_8)).getJSONArray("audioFiles")
-                for (index in 0 until entries.length()) {
-                    val name = entries.getString(index)
-                    check(versionedPcm.matches(name))
-                    add(name)
-                }
-            }
-        }
-    }.getOrNull()
 
     fun save(state: GeneratorUiState): Boolean {
         return synchronized(ioLock) {
@@ -288,7 +106,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val newFiles = mutableListOf<File>()
             var manifestReplaced = false
             val result = runCatching {
-                val previous = loadPreviousManifestForSave()
+                val previous = recoveryJournal.loadPreviousManifestForSave()
                 val retainedAudio = mutableSetOf<String>()
                 fun retainAudio(record: JSONObject?) {
                     val file = record?.optString("audioFile").orEmpty()
@@ -321,6 +139,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("selectedMembraneGenre", state.selectedMembraneGenre.name)
                     put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
                     put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
+                    put("selectedMalletGenre", state.selectedMalletGenre.name)
                     put("selectedScale", state.selectedScale.name)
                     put("rootNote", state.rootNote)
                     put("kitTuning", JSONObject().apply {
@@ -346,6 +165,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("membraneSeedHex", state.membraneSeedHex)
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
+                    put("malletSeedHex", state.malletSeedHex)
                     put("exportTarget", state.exportTarget.name)
                     put("exportAsZip", state.exportAsZip)
                     put("exportStereo", state.exportStereo)
@@ -373,6 +193,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("resolvedMembraneGenre", state.resolvedMembraneGenre.name)
                     put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
                     put("resolvedAsianPercGenre", state.resolvedAsianPercGenre.name)
+                    put("resolvedMalletGenre", state.resolvedMalletGenre.name)
                     put("groovePreset", state.groovePreset.name)
                     state.grooveBpmOverride?.let { put("grooveBpmOverride", it) }
                     state.grooveSwingOverride?.let { put("grooveSwingOverride", it) }
@@ -398,7 +219,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("membranePads", bankPads("membranePads", "membrane", state.membranePads))
                     put("africanPercPads", bankPads("africanPercPads", "africanPerc", state.africanPercPads))
                     put("asianPercPads", bankPads("asianPercPads", "asianPerc", state.asianPercPads))
-                    put("collectorBanksCount", state.collectorBanks.size)
+                    put("malletPads", bankPads("malletPads", "mallet", state.malletPads))
                     put("activeCollectorBankIndex", state.activeCollectorBankIndex)
                     val collectorArr = JSONArray()
                     state.collectorBanks.forEachIndexed { bIdx, bank ->
@@ -440,7 +261,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 savedPads.putAll(nextPads)
                 unreadableBatch.keys.removeAll(state.batchQueue.keys)
                 val retained = result.getOrThrow()
-                val archived = archivedAudioFiles()
+                val archived = recoveryJournal.archivedAudioFiles()
                 val live = nextPads.values.flatMap { listOf(it.file, PcmStorageIo.stereoFile(it.file)) }.toSet()
                 kitDir.listFiles()?.forEach { file ->
                     if ((archived != null && versionedPcm.matches(file.name) && file !in live &&
@@ -572,6 +393,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
             val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
+            val malletGenre = enumOrDefault(json.optString("selectedMalletGenre"), MalletGenre.CONCERT_MARIMBA)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
             val drumSeedHex = json.optString("drumSeedHex").ifEmpty { json.optString("currentSeedHex", "0404") }
@@ -592,6 +414,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
+            val malletSeedHex = json.optString("malletSeedHex", "0B47")
             val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
             val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.AUTO_MIX)
             val midiLiveTarget = enumOrDefault(json.optString("midiLiveTarget"), UsbMidiLiveTarget.OFF)
@@ -620,6 +443,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedMembraneGenre = runCatching { MembraneDrumGenre.valueOf(json.optString("resolvedMembraneGenre")) }.getOrNull(),
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
+                resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
                 groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
                 grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 },
                 grooveSwingOverride = json.optInt("grooveSwingOverride").takeIf { it in 50..68 },
@@ -636,6 +460,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 selectedMembraneGenre = membraneGenre,
                 selectedAfricanPercGenre = africanPercGenre,
                 selectedAsianPercGenre = asianPercGenre,
+                selectedMalletGenre = malletGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
                 kitTuning = readKitTuning(json.optJSONObject("kitTuning")),
@@ -657,13 +482,14 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 membraneSeedHex = membraneSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
+                malletSeedHex = malletSeedHex,
                 exportTarget = exportTarget,
                 exportAsZip = json.optBoolean("exportAsZip", exportTarget != UsbExportTarget.LOCAL_SD_ZIP),
                 exportStereo = json.optBoolean("exportStereo", false),
                 exportWavFormats = json.optJSONArray("exportWavFormats")?.let { formats ->
                     WavBitFormat.entries.filter { format ->
                         (0 until formats.length()).any { formats.optString(it) == format.name }
-                    }.toSet()
+                    }.toSet().ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
                 } ?: setOf(WavBitFormat.PCM_16BIT),
                 busFxMode = busFxMode,
                 midiLiveTarget = midiLiveTarget,
@@ -694,6 +520,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 membranePads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
+                malletPads = emptyList(),
                 collectorBanks = listOf(emptyCollectorBank()),
                 activeCollectorBankIndex = 0
             )
@@ -749,6 +576,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             membranePads = safePads(12, "membrane", "membranePads"),
             africanPercPads = safePads(17, "africanPerc", "africanPercPads"),
             asianPercPads = safePads(18, "asianPerc", "asianPercPads"),
+            malletPads = safePads(MalletBarSynth.TAB, "mallet", "malletPads"),
             collectorBanks = restoredCollectorBanks,
             activeCollectorBankIndex = activeCollectorBankIdx,
             batchQueue = batchQueue,
@@ -778,6 +606,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             membranePads = deferred.membranePads,
             africanPercPads = deferred.africanPercPads,
             asianPercPads = deferred.asianPercPads,
+            malletPads = deferred.malletPads,
             collectorBanks = deferred.collectorBanks,
             activeCollectorBankIndex = deferred.activeCollectorBankIndex,
             batchQueue = deferred.batchQueue,

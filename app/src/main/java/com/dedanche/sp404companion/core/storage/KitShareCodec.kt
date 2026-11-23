@@ -1,0 +1,179 @@
+package com.dedanche.sp404companion.core.storage
+
+import com.dedanche.sp404companion.core.audio.KitDynamicsMode
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.MasterColorMode
+import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.Sub808Synth
+import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
+data class SharedPadSnapshot(val slot: PadSlotUi, val pcmChecksum: Int)
+
+data class DecodedKitShareCode(
+    val engineTag: String,
+    val genreName: String,
+    val rootNote: Int,
+    val scale: MusicalScale,
+    val bpm: Int,
+    val seedHex: String,
+    val lockMask: Int,
+    val shaping: KitShapingConfig? = null,
+    val padSnapshot: List<SharedPadSnapshot>? = null
+)
+
+object KitShareCodec {
+    private const val LEGACY_PREFIX = "SP404K1"
+    private const val PREFIX = "SP404K2"
+    private const val SNAPSHOT_PREFIX = "SP404K3"
+    private const val MAX_CODE_CHARS = 90_000
+    private const val MAX_SNAPSHOT_BYTES = 256 * 1024
+    private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
+    private val VALID_ENGINE_TAGS = setOf(
+        "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX", "SFX2",
+        "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT"
+    )
+    private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH")
+
+    internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
+
+    internal fun isPortableCode(engineTag: String, code: String): Boolean =
+        code.isNotBlank() && (!supportsSnapshot(engineTag.uppercase(Locale.ROOT)) || code.startsWith("$SNAPSHOT_PREFIX|"))
+
+    internal fun encodeSnapshot(
+        engineTag: String,
+        genreEnumName: String,
+        rootNote: Int,
+        scale: MusicalScale,
+        bpm: Int,
+        seedHex: String,
+        pads: List<PadSlotUi>,
+        shaping: KitShapingConfig
+    ): String {
+        if (engineTag !in snapshotEngines || pads.map { it.index } != (0..15).toList()) return ""
+        val snapshot = JSONArray()
+        for (slot in pads) {
+            val pad = slot.kitPad
+            if (pad.renderRecipe == null || pad.pcm.isEmpty() || pad.stereoPcm != null) return ""
+            if (pad.name.isBlank() || pad.name.length > 128 || pad.muteGroup !in 0..16) return ""
+            val patch = PadPatchStorage.encode(pad) ?: return ""
+            snapshot.put(
+                JSONObject()
+                    .put("name", pad.name)
+                    .put("mute", pad.muteGroup)
+                    .put("patch", patch)
+                    .put("pcmChecksum", pad.pcm.contentHashCode())
+            )
+        }
+        val bytes = snapshot.toString().toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_SNAPSHOT_BYTES) return ""
+        val compressed = ByteArrayOutputStream()
+        GZIPOutputStream(compressed).use { it.write(bytes) }
+        val payload = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed.toByteArray())
+        val header = encode(engineTag, genreEnumName, rootNote, scale, bpm, seedHex, pads, shaping)
+        val code = SNAPSHOT_PREFIX + header.removePrefix(PREFIX) + "|" + payload
+        return code.takeIf { it.length <= MAX_CODE_CHARS }.orEmpty()
+    }
+
+    fun encode(
+        engineTag: String,
+        genreEnumName: String,
+        rootNote: Int,
+        scale: MusicalScale,
+        bpm: Int,
+        seedHex: String,
+        pads: List<PadSlotUi>,
+        shaping: KitShapingConfig = KitShapingConfig()
+    ): String {
+        var lockMask = 0
+        pads.forEach { slot ->
+            if (slot.isLocked && slot.index in 0..15) {
+                lockMask = lockMask or (1 shl slot.index)
+            }
+        }
+        val cleanEngine = engineTag.replace("|", "").replace("\r", "").replace("\n", "").trim()
+        val cleanGenre = genreEnumName.replace("|", "").replace("\r", "").replace("\n", "").trim()
+        val cleanSeed = seedHex.replace("|", "").replace("\r", "").replace("\n", "").trim()
+        val keyName = Sub808Synth.noteName(rootNote)
+        val maskHex = "%04X".format(Locale.ROOT, lockMask)
+        return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|$bpm|$cleanSeed|$maskHex|${shaping.dynamics.name}|${shaping.tailLimit.name}|${shaping.masterColor.name}"
+    }
+
+    fun decode(raw: String): DecodedKitShareCode? {
+        if (raw.length > MAX_CODE_CHARS) return null
+        val clean = raw.trim()
+        val parts = clean.split("|").map { it.trim() }
+        if (parts.size < 7 || parts[0] !in VALID_PREFIXES) return null
+        if (parts[0] == LEGACY_PREFIX && parts.size !in 7..8) return null
+        val exact = parts[0] == SNAPSHOT_PREFIX
+        val engineTag = parts[1].uppercase(Locale.ROOT)
+        if (engineTag !in VALID_ENGINE_TAGS) return null
+        if (exact && engineTag !in snapshotEngines) return null
+        val genreName = parts[2]
+        val rootNote = parseKeyName(parts[3]) ?: 36
+        val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
+        val bpm = parts[5].toIntOrNull()?.coerceIn(40, 200) ?: 120
+        val rawSeed = parts[6].uppercase(Locale.ROOT).removePrefix("0X").filter { it in '0'..'9' || it in 'A'..'F' }
+        val seedHex = if (rawSeed.isEmpty()) "0404" else rawSeed.take(4).padStart(4, '0')
+        val parsedLockMask = parts.getOrNull(7)?.toIntOrNull(16)
+        if (parsedLockMask != null && parsedLockMask < 0) return null
+        val lockMask = (parsedLockMask ?: 0) and 0xFFFF
+        val shaping = if (parts[0] != LEGACY_PREFIX) {
+            if (parts.size != (if (exact) 12 else 11)) return null
+            runCatching {
+                KitShapingConfig(
+                    dynamics = KitDynamicsMode.valueOf(parts[8]),
+                    tailLimit = TailLimitMode.valueOf(parts[9]),
+                    seed = seedHex.toInt(16),
+                    masterColor = MasterColorMode.valueOf(parts[10])
+                )
+            }.getOrNull() ?: return null
+        } else null
+        val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask) ?: return null) else null
+        return DecodedKitShareCode(
+            engineTag = engineTag,
+            genreName = genreName,
+            rootNote = rootNote,
+            scale = scale,
+            bpm = bpm,
+            seedHex = seedHex,
+            lockMask = lockMask,
+            shaping = shaping,
+            padSnapshot = padSnapshot
+        )
+    }
+
+    private fun decodeSnapshot(payload: String, lockMask: Int): List<SharedPadSnapshot>? = runCatching {
+        val compressed = Base64.getUrlDecoder().decode(payload)
+        val data = GZIPInputStream(compressed.inputStream()).use {
+            PcmStorageIo.readBoundedBytes(it, MAX_SNAPSHOT_BYTES)
+        } ?: return null
+        val pads = JSONArray(data.toString(Charsets.UTF_8))
+        if (pads.length() != 16) return null
+        List(16) { index ->
+            val entry = pads.getJSONObject(index)
+            val name = entry.getString("name")
+            val mute = entry.getInt("mute")
+            if (name.isBlank() || name.length > 128 || mute !in 0..16) return null
+            val pad = PadPatchStorage.restoreSnapshot(KitPad(index, name, ShortArray(0), muteGroup = mute), entry.getString("patch"))
+                ?: return null
+            val slot = PadSlotUi(index, pad, isLocked = lockMask and (1 shl index) != 0)
+            SharedPadSnapshot(slot, entry.getInt("pcmChecksum"))
+        }
+    }.getOrNull()
+
+    private fun parseKeyName(token: String): Int? {
+        for (note in 24..84) {
+            if (Sub808Synth.noteName(note).equals(token, ignoreCase = true)) return note
+        }
+        return null
+    }
+}

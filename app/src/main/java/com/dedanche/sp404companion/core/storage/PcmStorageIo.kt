@@ -37,7 +37,15 @@ internal object PcmStorageIo {
     }
 
     fun syncDirectory(directory: File) {
-        FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        try {
+            FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        } catch (e: java.nio.file.AccessDeniedException) {
+            // Windows NTFS rejects FileChannel.open(READ) on directories in JVM host unit tests;
+            // Android/Linux POSIX filesystems still execute force(true) without falling back.
+            if (!System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) {
+                throw e
+            }
+        }
     }
 
     fun writeAtomicText(file: File, text: String) {

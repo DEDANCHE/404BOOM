@@ -13,8 +13,6 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 import kotlin.random.Random
 
-private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
-    (if (isFinite()) this else fallback).coerceIn(min, max)
 
 enum class DubSirenGenre(val shortLabel: String) {
     ANY("ANY"),
