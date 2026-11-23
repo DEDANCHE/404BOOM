@@ -42,7 +42,6 @@ object Sp404UsbProtocol {
     const val BANK_TEMPO_BASE = 0x21
 
     const val CLOSE_AFTER_WRITE_TIMEOUT_MS = 20_000L
-    const val KEEPALIVE_INTERVAL_MS = 500L
 
     const val PARAM_SELECTED_BANK = 0x00
     const val PARAM_SELECTED_PAD = 0x01
@@ -80,6 +79,7 @@ object Sp404UsbProtocol {
     const val SYSEX_CMD_STATUS: Byte = 0x7A
     const val SYSEX_CMD_NOTIFY: Byte = 0x7C
 
+    const val FILE_ERROR_RESULT = -1
     const val ERRNO_ENOENT = 2
     const val ERRNO_EEXIST = 17
     const val ERRNO_EINVAL = 22
@@ -278,7 +278,7 @@ object Sp404UsbProtocol {
         return sizeU32.toLong() and 0xFFFFFFFFL
     }
 
-    fun fileApiFrame(txId: Int, op: Int, firstArg: ByteArray, secondArg: ByteArray, tail: ByteArray): ByteArray {
+    private fun fileApiFrame(op: Int, firstArg: ByteArray, secondArg: ByteArray, tail: ByteArray): ByteArray {
         require(firstArg.size == 5 && secondArg.size == 5) { "File API septet arguments must be 5 bytes each" }
         val sysexLen = 3 + 2 + 5 + 5 + tail.size + 1
         val buf = ByteBuffer.allocate(16 + sysexLen).order(ByteOrder.LITTLE_ENDIAN)
@@ -286,8 +286,9 @@ object Sp404UsbProtocol {
         buf.put(ADDR_HOST)
         buf.put(ADDR_DEVICE)
         buf.put(CH_FILE)
-        buf.putInt(0x0000019E)
-        buf.putInt(txId)
+        // Reserved value and tag fields are unused by the device.
+        buf.putInt(0)
+        buf.putInt(0)
         buf.putInt(sysexLen)
         buf.put(byteArrayOf(0xF0.toByte(), 0x41, 0x7A, 0x03, op.toByte()))
         buf.put(firstArg)
@@ -304,68 +305,71 @@ object Sp404UsbProtocol {
         return (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
     }
 
-    private fun fileOpen(txId: Int, remotePath: String, write: Boolean): ByteArray {
+    private fun fileOpen(remotePath: String, write: Boolean): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
         val flags = if (write) 0x602 else 0
-        return fileApiFrame(txId, FILE_OP_OPEN, encodeSeptet(flags), encodeSeptet(pathBytes.size), pathBytes)
+        return fileApiFrame(FILE_OP_OPEN, encodeSeptet(flags), encodeSeptet(pathBytes.size), pathBytes)
     }
 
-    fun fileOpenWrite(txId: Int, remotePath: String): ByteArray =
-        fileOpen(txId, remotePath, write = true)
+    fun fileOpenWrite(remotePath: String): ByteArray =
+        fileOpen(remotePath, write = true)
 
-    fun fileOpenRead(txId: Int, remotePath: String): ByteArray =
-        fileOpen(txId, remotePath, write = false)
+    fun fileOpenRead(remotePath: String): ByteArray =
+        fileOpen(remotePath, write = false)
 
-    fun fileRead(txId: Int, handle: Int, count: Int): ByteArray {
+    fun fileRead(handle: Int, count: Int): ByteArray {
         require(count in 1..CHUNK_SIZE)
-        return fileApiFrame(txId, FILE_OP_READ, encodeSeptet(handle), encodeSeptet(count), byteArrayOf(0))
+        return fileApiFrame(FILE_OP_READ, encodeSeptet(handle), encodeSeptet(count), byteArrayOf(0))
     }
 
-    fun fileSeek(txId: Int, handle: Int, offset: Int): ByteArray =
-        fileApiFrame(txId, FILE_OP_SEEK, encodeSeptet(handle), encodeSeptet(offset), byteArrayOf(0x00))
+    fun fileSeek(handle: Int, offset: Int): ByteArray =
+        fileApiFrame(FILE_OP_SEEK, encodeSeptet(handle), encodeSeptet(offset), byteArrayOf(0x00))
 
-    fun fileWrite(txId: Int, handle: Int, chunk: ByteArray, isLastInBatch: Boolean): ByteArray =
+    fun fileWrite(handle: Int, chunk: ByteArray, isLastInBatch: Boolean): ByteArray =
         fileApiFrame(
-            txId, FILE_OP_WRITE,
+            FILE_OP_WRITE,
             encodeSeptet(handle),
             encodeSeptet(chunk.size, if (isLastInBatch) 0x40 else 0x00),
             chunk
         )
 
-    fun fileClose(txId: Int, handle: Int): ByteArray =
-        fileApiFrame(txId, FILE_OP_CLOSE, encodeSeptet(handle), encodeSeptet(0), byteArrayOf(0x00))
+    fun fileClose(handle: Int): ByteArray =
+        fileApiFrame(FILE_OP_CLOSE, encodeSeptet(handle), encodeSeptet(0), byteArrayOf(0x00))
 
-    fun fileUnlink(txId: Int, remotePath: String): ByteArray {
+    fun fileUnlink(remotePath: String): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
-        return fileApiFrame(txId, FILE_OP_UNLINK, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
+        return fileApiFrame(FILE_OP_UNLINK, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
-    fun fileRmdir(txId: Int, remotePath: String): ByteArray {
+    fun fileRmdir(remotePath: String): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
-        return fileApiFrame(txId, FILE_OP_RMDIR, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
+        return fileApiFrame(FILE_OP_RMDIR, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
-    fun fileRename(txId: Int, from: String, to: String): ByteArray {
+    fun fileRename(from: String, to: String): ByteArray {
         val source = encodeRemotePathBytes(from)
         val target = encodeRemotePathBytes(to)
         require(source.size <= 200 && target.size <= 200)
         val paths = ByteArray(400)
         source.copyInto(paths)
         target.copyInto(paths, destinationOffset = 200)
-        return fileApiFrame(txId, FILE_OP_RENAME, encodeSeptet(0), encodeSeptet(paths.size), paths)
+        return fileApiFrame(FILE_OP_RENAME, encodeSeptet(0), encodeSeptet(paths.size), paths)
     }
 
-    fun fileMkdir(txId: Int, remotePath: String): ByteArray {
+    fun fileMkdir(remotePath: String): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
-        return fileApiFrame(txId, FILE_OP_MKDIR, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
+        return fileApiFrame(FILE_OP_MKDIR, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
-    fun fileStat(txId: Int, remotePath: String): ByteArray {
+    fun fileStat(remotePath: String): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
-        return fileApiFrame(txId, FILE_OP_STAT, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
+        return fileApiFrame(FILE_OP_STAT, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
     }
 
     fun buildRfwvHeader(pcmBytesCount: Int, channels: Int = 1, sampleRate: Int = 48000): ByteArray {
+        require(sampleRate == 48000 && channels in 1..2)
+        require(pcmBytesCount >= 0 && pcmBytesCount <= Int.MAX_VALUE - SMP_HEADER_LEN &&
+            pcmBytesCount % (channels * 2) == 0)
         val header = ByteArray(SMP_HEADER_LEN)
         val buf = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
         buf.put(byteArrayOf('R'.code.toByte(), 'F'.code.toByte(), 'W'.code.toByte(), 'V'.code.toByte()))
@@ -577,7 +581,9 @@ object Sp404UsbProtocol {
         val sampleRate = hdr.getInt(8)
         val channels = hdr.getInt(12)
         val bitsPerSample = hdr.getInt(16)
-        if (sampleRate !in 8000..192000 || channels !in 1..2 || bitsPerSample != 16) return null
+        if (sampleRate != 48000 || channels !in 1..2 || bitsPerSample != 16) return null
+        val digest = MessageDigest.getInstance("MD5").digest(bytes.copyOfRange(4, 20))
+        if (!MessageDigest.isEqual(digest, bytes.copyOfRange(32, 48))) return null
 
         val payloadBytes = bytes.size - SMP_HEADER_LEN
         val declaredSize = hdr.getInt(4).toLong() and 0xFFFFFFFFL

@@ -11,9 +11,11 @@ import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
+import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.KitTuning
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
@@ -24,6 +26,7 @@ import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
@@ -101,6 +104,10 @@ data class RestoredAppSnapshot(
     val asianPercPads: List<PadSlotUi>,
     val collectorBanks: List<List<PadSlotUi>> = emptyList(),
     val activeCollectorBankIndex: Int = 0,
+    val batchQueue: Map<Char, BatchBankEntry> = emptyMap(),
+    val exportAsZip: Boolean = true,
+    val exportStereo: Boolean = false,
+    val exportWavFormats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
     val resolvedDrumGenre: KitFlavor? = null,
     val resolved808Genre: Sub808Genre? = null,
     val resolvedFmGenre: FmDrumGenre? = null,
@@ -141,7 +148,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val africanPercPads: List<PadSlotUi>,
         val asianPercPads: List<PadSlotUi>,
         val collectorBanks: List<List<PadSlotUi>>,
-        val activeCollectorBankIndex: Int
+        val activeCollectorBankIndex: Int,
+        val batchQueue: Map<Char, BatchBankEntry>,
+        val unreadableBatchCount: Int
     )
 
     private val stateFile = File(filesDir, "sp404_ascii_state.json")
@@ -149,29 +158,35 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     private val ioLock = Any()
     private data class SavedPad(val file: File, val mono: ShortArray, val stereo: ShortArray?)
     private val savedPads = mutableMapOf<String, SavedPad>()
+    private val unreadableBatch = mutableMapOf<Char, JSONObject>()
     @Volatile private var unreadableBanks = emptySet<Int>()
 
     fun isBankAwaitingRecovery(tab: Int): Boolean = tab in unreadableBanks
 
+    fun discardUnreadableBatch() = synchronized(ioLock) { unreadableBatch.clear() }
+
     private val versionedPcm = Regex("audio_[0-9a-f-]{36}(_stereo)?[.]pcm")
 
-    fun save(state: GeneratorUiState) {
-        synchronized(ioLock) {
+    fun save(state: GeneratorUiState): Boolean {
+        return synchronized(ioLock) {
             val nextPads = mutableMapOf<String, SavedPad>()
             val newFiles = mutableListOf<File>()
             val result = runCatching {
                 val previous = if (stateFile.exists()) JSONObject(stateFile.readText(Charsets.UTF_8)) else JSONObject()
                 val retainedAudio = mutableSetOf<String>()
+                fun retainAudio(record: JSONObject?) {
+                    val file = record?.optString("audioFile").orEmpty()
+                    if (versionedPcm.matches(file) && !file.endsWith("_stereo.pcm")) {
+                        retainedAudio.add(file)
+                        retainedAudio.add(file.removeSuffix(".pcm") + "_stereo.pcm")
+                    }
+                }
                 fun bankPads(key: String, prefix: String, pads: List<PadSlotUi>): JSONArray {
                     val existing = previous.optJSONArray(key)
                         ?: if (key == "drumPads") previous.optJSONArray("pads") else null
                     if (pads.isEmpty() && existing != null) {
                         for (index in 0 until existing.length()) {
-                            val file = existing.optJSONObject(index)?.optString("audioFile").orEmpty()
-                            if (versionedPcm.matches(file) && !file.endsWith("_stereo.pcm")) {
-                                retainedAudio.add(file)
-                                retainedAudio.add(file.removeSuffix(".pcm") + "_stereo.pcm")
-                            }
+                            retainAudio(existing.optJSONObject(index))
                         }
                         return existing
                     }
@@ -216,6 +231,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
                     put("exportTarget", state.exportTarget.name)
+                    put("exportAsZip", state.exportAsZip)
+                    put("exportStereo", state.exportStereo)
+                    put("exportWavFormats", JSONArray(state.exportWavFormats.map { it.name }))
                     put("busFxMode", state.busFxMode.name)
                     put("midiLiveTarget", state.midiLiveTarget.name)
                     put("tailLimitMode", state.tailLimitMode.name)
@@ -268,9 +286,31 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("activeCollectorBankIndex", state.activeCollectorBankIndex)
                     val collectorArr = JSONArray()
                     state.collectorBanks.forEachIndexed { bIdx, bank ->
-                        collectorArr.put(serializePads("collector_$bIdx", bank, nextPads, newFiles, collector = true))
+                        val serialized = serializePads("collector_$bIdx", bank, nextPads, newFiles, collector = true)
+                        bank.forEachIndexed { index, slot ->
+                            slot.collectorRecovery?.let { raw ->
+                                val record = JSONObject(raw)
+                                retainAudio(record)
+                                serialized.put(index, record)
+                            }
+                        }
+                        collectorArr.put(serialized)
                     }
                     put("collectorBanks", collectorArr)
+                    val queue = JSONArray()
+                    val unreadable = unreadableBatch.filterKeys { it !in state.batchQueue }
+                    for (record in unreadable.values) {
+                        record.optJSONArray("pads")?.let { pads ->
+                            for (i in 0 until pads.length()) retainAudio(pads.optJSONObject(i))
+                        }
+                        queue.put(record)
+                    }
+                    for ((bank, entry) in state.batchQueue.toSortedMap()) {
+                        val pads = serializePads("batch_$bank", entry.pads.map { PadSlotUi(it.padIndex, it) },
+                            nextPads, newFiles, batch = true)
+                        queue.put(serializeBatchBank(entry, pads))
+                    }
+                    put("batchQueue", queue)
                 }
                 PcmStorageIo.writeAtomicText(stateFile, root.toString())
                 retainedAudio
@@ -278,6 +318,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             if (result.isSuccess) {
                 savedPads.clear()
                 savedPads.putAll(nextPads)
+                unreadableBatch.keys.removeAll(state.batchQueue.keys)
                 val retained = result.getOrThrow()
                 val live = nextPads.values.flatMap { listOf(it.file, PcmStorageIo.stereoFile(it.file)) }.toSet()
                 kitDir.listFiles()?.forEach { file ->
@@ -289,6 +330,52 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             } else {
                 newFiles.forEach { it.delete() }
             }
+            result.isSuccess
+        }
+    }
+
+    private fun serializeBatchBank(entry: BatchBankEntry, pads: JSONArray): JSONObject = JSONObject().apply {
+        put("bank", entry.bankChar.toString())
+        put("engine", entry.engineTag)
+        put("genre", entry.genreLabel)
+        put("seed", entry.seedHex)
+        put("bpm", entry.suggestedBpm)
+        put("is808", entry.is808Kit)
+        entry.sourceCollectorBankIndex?.let { put("collector", it) }
+        entry.shapingConfig?.let { config ->
+            put("shape", JSONObject().put("dynamics", config.dynamics.name).put("tail", config.tailLimit.name)
+                .put("seed", config.seed).put("color", config.masterColor.name))
+        }
+        entry.groovePattern?.let { pattern ->
+            put("groove", JSONObject().put("name", pattern.name).put("swing", pattern.swingPercent)
+                .put("steps", JSONArray(pattern.steps.map { JSONArray(it) })))
+        }
+        put("pads", pads)
+    }
+
+    private fun deserializeBatchQueue(array: JSONArray?): Map<Char, BatchBankEntry> = buildMap {
+        unreadableBatch.clear()
+        if (array == null) return@buildMap
+        for (i in 0 until array.length()) {
+            val record = array.optJSONObject(i) ?: continue
+            val bank = record.optString("bank").singleOrNull()?.takeIf { it in 'A'..'J' } ?: continue
+            val restored = runCatching {
+                val slots = deserializePads("batch_$bank", record.optJSONArray("pads"))
+                check(slots.size == 16 && slots.map { it.index } == (0..15).toList())
+                val config = record.optJSONObject("shape")?.let {
+                    KitShapingConfig(KitDynamicsMode.valueOf(it.getString("dynamics")),
+                        TailLimitMode.valueOf(it.getString("tail")), it.getInt("seed"),
+                        MasterColorMode.valueOf(it.getString("color")))
+                }
+                val groove = record.optJSONObject("groove")?.let {
+                    GroovePattern(it.getString("name"), it.getInt("swing"),
+                        checkNotNull(decodeGrooveSteps(it.optJSONArray("steps"), preserveOrder = true)))
+                }
+                BatchBankEntry(bank, record.getString("engine"), record.getString("genre"), record.getString("seed"),
+                    record.getInt("bpm"), record.getBoolean("is808"), slots.map { it.kitPad },
+                    record.optInt("collector", -1).takeIf { it >= 0 }, config, groove)
+            }.getOrNull()
+            if (restored == null) unreadableBatch[bank] = record else put(bank, restored)
         }
     }
 
@@ -297,7 +384,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         pads: List<PadSlotUi>,
         nextPads: MutableMap<String, SavedPad>,
         newFiles: MutableList<File>,
-        collector: Boolean = false
+        collector: Boolean = false,
+        batch: Boolean = false
     ): JSONArray = JSONArray().apply {
         for (slot in pads) {
             val pad = slot.kitPad
@@ -329,6 +417,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 }
                 nextPads[key] = saved
                 metadata.put("audioFile", saved.file.name)
+                if (collector || batch) metadata.put("stereo", saved.stereo != null)
+                if (batch) metadata.put("preserveRenderedAudio", pad.preserveRenderedAudio)
                 PadPatchStorage.encode(pad)?.let { metadata.put("patch", it) }
             }
             put(metadata)
@@ -446,6 +536,13 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
                 exportTarget = exportTarget,
+                exportAsZip = json.optBoolean("exportAsZip", exportTarget != UsbExportTarget.LOCAL_SD_ZIP),
+                exportStereo = json.optBoolean("exportStereo", false),
+                exportWavFormats = json.optJSONArray("exportWavFormats")?.let { formats ->
+                    WavBitFormat.entries.filter { format ->
+                        (0 until formats.length()).any { formats.optString(it) == format.name }
+                    }.toSet()
+                } ?: setOf(WavBitFormat.PCM_16BIT),
                 busFxMode = busFxMode,
                 midiLiveTarget = midiLiveTarget,
                 tailLimitMode = tailLimitMode,
@@ -494,9 +591,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val restoredCollectorBanks = if (collectorArr != null && collectorArr.length() > 0) {
             val out = mutableListOf<List<PadSlotUi>>()
             for (bIdx in 0 until collectorArr.length()) {
-                val bank = runCatching { deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx)) }
-                    .getOrDefault(emptyList())
-                if (bank.size == 16) out.add(bank)
+                out.add(deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx)))
             }
             out.ifEmpty { listOf(emptyCollectorBank()) }
         } else {
@@ -508,6 +603,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         fun safePads(tab: Int, prefix: String, key: String): List<PadSlotUi> =
             restoreBank(tab, prefix, json.optJSONArray(key))
 
+        val batchQueue = deserializeBatchQueue(json.optJSONArray("batchQueue"))
         DeferredAppPads(
             sub808Pads = safePads(1, "sub808", "sub808Pads"),
             fmPads = safePads(2, "fm", "fmPads"),
@@ -527,7 +623,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             africanPercPads = safePads(17, "africanPerc", "africanPercPads"),
             asianPercPads = safePads(18, "asianPerc", "asianPercPads"),
             collectorBanks = restoredCollectorBanks,
-            activeCollectorBankIndex = activeCollectorBankIdx
+            activeCollectorBankIndex = activeCollectorBankIdx,
+            batchQueue = batchQueue,
+            unreadableBatchCount = unreadableBatch.size
         )
     }
 
@@ -553,40 +651,41 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             africanPercPads = deferred.africanPercPads,
             asianPercPads = deferred.asianPercPads,
             collectorBanks = deferred.collectorBanks,
-            activeCollectorBankIndex = deferred.activeCollectorBankIndex
+            activeCollectorBankIndex = deferred.activeCollectorBankIndex,
+            batchQueue = deferred.batchQueue
         )
     }
 
     private fun deserializeCollectorBank(bankIndex: Int, arr: JSONArray?): List<PadSlotUi> {
-        if (arr == null || arr.length() != 16) return emptyList()
-        val list = ArrayList<PadSlotUi>(16)
-        for (i in 0 until 16) {
-            val obj = arr.optJSONObject(i) ?: return emptyList()
-            val idx = obj.optInt("index", i)
-            if (idx !in 0..15) return emptyList()
-            val isEmpty = obj.optBoolean("empty", false)
-            if (isEmpty) {
-                list.add(PadSlotUi(index = idx, kitPad = KitPad(idx, "---", ShortArray(0)), isLocked = false))
-            } else {
-                val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, idx)
-                val pcmFile = resolvePadAudio(obj, fileName)
-                val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: ShortArray(0)
+        return emptyCollectorBank().mapIndexed { index, empty ->
+            val record = arr?.optJSONObject(index) ?: return@mapIndexed empty
+            if (record.optBoolean("empty", false)) return@mapIndexed empty
+            val restored = runCatching {
+                val storedIndex = record.optInt("index", index)
+                require(storedIndex in 0..15)
+                val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, storedIndex)
+                val pcmFile = resolvePadAudio(record, fileName)
+                val pcm = checkNotNull(PcmStorageIo.readShortArrayLE(pcmFile))
+                check(pcm.isNotEmpty())
                 val stereo = PcmStorageIo.readStereo(pcmFile, pcm.size)
+                check(!record.optBoolean("stereo", false) || stereo != null)
                 val pad = KitPad(
-                    padIndex = idx,
-                    name = if (pcm.isEmpty()) "---" else obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
+                    padIndex = index,
+                    name = record.optString("name", "PAD %02d".format(Locale.ROOT, index + 1)),
                     pcm = pcm,
                     preserveRenderedAudio = true,
                     stereoPcm = stereo,
-                    muteGroup = if (pcm.isEmpty()) 0 else obj.optInt("muteGroup", 0)
+                    muteGroup = record.optInt("muteGroup", 0)
                 )
-                if (pcm.isNotEmpty() && versionedPcm.matches(pcmFile.name)) {
-                    savedPads["collector_${bankIndex}_${idx}"] = SavedPad(pcmFile, pcm, stereo)
+                if (versionedPcm.matches(pcmFile.name)) {
+                    savedPads["collector_${bankIndex}_$index"] = SavedPad(pcmFile, pcm, stereo)
                 }
-                list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = pcm.isNotEmpty() && obj.optBoolean("isLocked", false)))
+                PadSlotUi(index, PadPatchStorage.restore(pad, record.optString("patch")), record.optBoolean("isLocked", false))
+            }
+            restored.getOrElse {
+                empty.copy(kitPad = empty.kitPad.copy(name = "UNREADABLE"), collectorRecovery = record.toString())
             }
         }
-        return list
     }
 
     private fun deserializePads(prefix: String, arr: JSONArray?): List<PadSlotUi> {
@@ -604,11 +703,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 PcmStorageIo.readShortArrayLE(pcmFile) ?: return emptyList()
             }
             val stereo = PcmStorageIo.readStereo(pcmFile, pcm.size)
+            check(!obj.optBoolean("stereo", false) || stereo != null)
             val pad = KitPad(
                 padIndex = idx,
                 name = obj.optString("name", "PAD %02d".format(Locale.ROOT, idx + 1)),
                 pcm = pcm,
-                preserveRenderedAudio = true,
+                preserveRenderedAudio = obj.optBoolean("preserveRenderedAudio", true),
                 stereoPcm = stereo,
                 muteGroup = obj.optInt("muteGroup", if (prefix == "sub808") ChokeGroups.BASS else 0)
             )
@@ -630,11 +730,15 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         }
     }
 
-    private fun decodeGrooveSteps(array: JSONArray?): List<List<Int>>? {
+    private fun decodeGrooveSteps(array: JSONArray?, preserveOrder: Boolean = false): List<List<Int>>? {
         if (array?.length() != 16) return null
         return List(16) { step ->
             val pads = array.optJSONArray(step) ?: return null
-            (0 until pads.length()).map { pads.optInt(it, -1) }.filter { it in 0..15 }.distinct().sorted()
+            val indices = (0 until pads.length()).map { pads.optInt(it, -1) }
+            if (preserveOrder) {
+                if (indices.any { it !in 0..15 }) return null
+                indices
+            } else indices.filter { it in 0..15 }.distinct().sorted()
         }
     }
 

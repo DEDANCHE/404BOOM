@@ -525,8 +525,14 @@ class CoreDspAndProtocolTest {
         assertEquals(123456L, Sp404UsbProtocol.parseStatSizeOrNull(parsedData.data))
 
         // 3. fileStat frame uses FILE_OP_STAT (0x12)
-        val statFrame = Sp404UsbProtocol.fileStat(42, "/IMPORT/test.wav")
+        val statFrame = Sp404UsbProtocol.fileStat("/IMPORT/test.wav")
         assertEquals(Sp404UsbProtocol.FILE_OP_STAT.toByte(), statFrame[16 + 4])
+        assertArrayEquals(ByteArray(8), statFrame.copyOfRange(4, 12))
+
+        val opaqueHandle = 0x8043CDE8.toInt()
+        val readFrame = Sp404UsbProtocol.fileRead(opaqueHandle, 512)
+        assertArrayEquals(byteArrayOf(0x78, 0x02, 0x0F, 0x1B, 0x68), readFrame.copyOfRange(21, 26))
+        assertEquals(opaqueHandle, Sp404UsbProtocol.decodeSeptetOrNull(readFrame, 21))
 
         // 4. Device error decoding (32 code:i32)
         val memFullPayload = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
@@ -568,6 +574,7 @@ class CoreDspAndProtocolTest {
         )
         val statusOld = devShortFrame(Sp404UsbProtocol.CH_CONTROL, 0x7E, 0x01, 0x00, 0x00, 0x00, 0x00)
         val statusNew = devShortFrame(Sp404UsbProtocol.CH_CONTROL, 0x7E, 0x03, 0x00, 0x00, 0x00, 0x00)
+            .apply { this[2] = 0x00 }
         val errFrame = devShortFrame(
             Sp404UsbProtocol.CH_CONTROL,
             0x32,
@@ -575,6 +582,7 @@ class CoreDspAndProtocolTest {
         ) // -92 = bank protected
         val shortFileNotify = devShortFrame(Sp404UsbProtocol.CH_FILE, 0x00, 0x01) // ignored
         val fileStatusFrame = devLongFrame(Sp404UsbProtocol.CH_FILE, statusSysex)
+            .apply { this[8] = 42 }
 
         val stream = bogusLong + statusOld + shortFileNotify + statusNew + errFrame + fileStatusFrame
         // Push in arbitrary odd slices to exercise split-frame reassembly
@@ -595,7 +603,7 @@ class CoreDspAndProtocolTest {
         assertEquals(3, latestStatus!![1].toInt() and 0xFF)
         assertNull(framer.pollControl { it.isNotEmpty() && it[0] == Sp404UsbProtocol.REPLY_STATUS })
 
-        val fileReply = framer.pollFileReply()?.payload as? Sp404UsbProtocol.FileApiReply.Status
+        val fileReply = framer.pollFileReply() as? Sp404UsbProtocol.FileApiReply.Status
         assertNotNull(fileReply)
         assertEquals(-1, fileReply!!.result)
         assertEquals(Sp404UsbProtocol.ERRNO_EEXIST, fileReply.extra)

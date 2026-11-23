@@ -11,6 +11,9 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,9 +25,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -33,27 +38,35 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_USB_PERMISSION = "com.dedanche.sp404companion.USB_PERMISSION"
         private const val KEY_PENDING_EXPORT_BANK = "pending_export_bank"
         private const val KEY_PENDING_BATCH_EXPORT = "pending_batch_export"
-        private const val KEY_PENDING_FOLLOWUP_BANK = "pending_followup_bank"
-        private const val KEY_PENDING_FOLLOWUP_BATCH = "pending_followup_batch"
         private const val KEY_PENDING_SCAN_BANK = "pending_scan_bank"
+
+        private fun removableExportStart(context: Context): Uri? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+            val volume = context.getSystemService(StorageManager::class.java)?.storageVolumes
+                ?.firstOrNull { it.isRemovable && it.state == Environment.MEDIA_MOUNTED }
+                ?: return null
+            return IntentCompat.getParcelableExtra(
+                volume.createOpenDocumentTreeIntent(),
+                DocumentsContract.EXTRA_INITIAL_URI,
+                Uri::class.java
+            )
+        }
     }
 
     private val viewModel: RandomPadGeneratorViewModel by viewModels()
     private var usbManager: UsbManager? = null
     private var pendingExportBank: Char? = null
     private var pendingBatchExport: Boolean = false
-    private var pendingFollowUpFileExportBank: Char? = null
-    private var pendingFollowUpBatchFileExport: Boolean = false
     private var pendingScanBank: Char? = null
 
     private val createZipLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
+        ExportZipContract()
     ) { uri ->
         viewModel.writeLocalZipToUri(uri)
     }
 
     private val createBatchZipLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
+        ExportZipContract()
     ) { uri ->
         viewModel.writeBatchZipToUri(uri)
     }
@@ -61,29 +74,20 @@ class MainActivity : ComponentActivity() {
     private val openUnzippedDirLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        if (treeUri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(
-                    treeUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-        }
         viewModel.writeUnzippedKitToTreeUri(treeUri)
     }
 
     private val openBatchUnzippedDirLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        if (treeUri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(
-                    treeUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-        }
         viewModel.writeBatchUnzippedToTreeUri(treeUri)
+    }
+
+    private class ExportZipContract : ActivityResultContracts.CreateDocument("application/zip") {
+        override fun createIntent(context: Context, input: String): Intent =
+            super.createIntent(context, input).apply {
+                removableExportStart(context)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+            }
     }
 
     private val createMidiLauncher = registerForActivityResult(
@@ -163,47 +167,11 @@ class MainActivity : ComponentActivity() {
                     pendingScanBank = null
                     if (granted && scanBank != null) {
                         viewModel.scanHardwareBank(scanBank) { viewModel.notifyUsbPermissionDenied() }
+                    } else if (bank != null) {
+                        viewModel.finishKitUsbPermission(bank, granted)
                     } else if (granted && isBatch) {
-                        val launchFollowUp = pendingFollowUpBatchFileExport
-                        pendingFollowUpBatchFileExport = false
-                        viewModel.exportBatchQueueToSp404(
-                            onNeedUsbPermission = { viewModel.notifyUsbPermissionDenied() },
-                            deferCollectorCleanup = launchFollowUp,
-                            onCompleted = {
-                                if (launchFollowUp) {
-                                    runOnUiThread {
-                                        if (viewModel.state.value.exportAsZip) {
-                                            createBatchZipLauncher.launch(viewModel.prepareBatchZipFilename())
-                                        } else {
-                                            openBatchUnzippedDirLauncher.launch(null)
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    } else if (granted && bank != null) {
-                        val followUpBank = pendingFollowUpFileExportBank.takeIf { it == bank }
-                        pendingFollowUpFileExportBank = null
-                        viewModel.exportActiveKitToSp404Bank(
-                            bankChar = bank,
-                            onNeedUsbPermission = { viewModel.notifyUsbPermissionDenied() },
-                            deferCollectorCleanup = followUpBank != null,
-                            onCompleted = {
-                                if (followUpBank != null) {
-                                    runOnUiThread {
-                                        if (viewModel.state.value.exportAsZip) {
-                                            createZipLauncher.launch(viewModel.prepareLocalZipFilename(followUpBank))
-                                        } else {
-                                            viewModel.prepareUnzippedExport(followUpBank)
-                                            openUnzippedDirLauncher.launch(null)
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    } else if (!granted && (isBatch || bank != null || scanBank != null)) {
-                        pendingFollowUpFileExportBank = null
-                        pendingFollowUpBatchFileExport = false
+                        viewModel.exportBatchQueueToSp404 { viewModel.notifyUsbPermissionDenied() }
+                    } else if (!granted && (isBatch || scanBank != null)) {
                         viewModel.notifyUsbPermissionDenied()
                     }
                 }
@@ -216,8 +184,6 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) {
             pendingExportBank = savedInstanceState.getString(KEY_PENDING_EXPORT_BANK)?.firstOrNull()
             pendingBatchExport = savedInstanceState.getBoolean(KEY_PENDING_BATCH_EXPORT, false)
-            pendingFollowUpFileExportBank = savedInstanceState.getString(KEY_PENDING_FOLLOWUP_BANK)?.firstOrNull()
-            pendingFollowUpBatchFileExport = savedInstanceState.getBoolean(KEY_PENDING_FOLLOWUP_BATCH, false)
             pendingScanBank = savedInstanceState.getString(KEY_PENDING_SCAN_BANK)?.firstOrNull()
         }
         volumeControlStream = AudioManager.STREAM_MUSIC
@@ -245,6 +211,16 @@ class MainActivity : ComponentActivity() {
                 requestedOrientation = orientationMode.activityOrientation
             }
 
+            LaunchedEffect(viewModel) {
+                viewModel.kitFilePicker.collect { asZip ->
+                    if (asZip) {
+                        viewModel.preparedLocalZipFilename()?.let { createZipLauncher.launch(it) }
+                    } else {
+                        openUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
+                    }
+                }
+            }
+
             AsciiGeneratorScreen(
                 viewModel = viewModel,
                 onRequestUsbPermission = { device, bank ->
@@ -253,26 +229,13 @@ class MainActivity : ComponentActivity() {
                 onRequestBatchUsbPermission = { device ->
                     requestUsbPermission(device, bankToRetry = null, isBatch = true)
                 },
-                onLaunchLocalZipExport = { bank ->
-                    val filename = viewModel.prepareLocalZipFilename(bank)
-                    createZipLauncher.launch(filename)
-                },
-                onLaunchLocalUnzippedExport = { bank ->
-                    viewModel.prepareUnzippedExport(bank)
-                    openUnzippedDirLauncher.launch(null)
-                },
-                onScheduleFollowUpFileExport = { bank ->
-                    pendingFollowUpFileExportBank = bank
-                },
                 onLaunchBatchZipExport = {
                     val filename = viewModel.prepareBatchZipFilename()
                     createBatchZipLauncher.launch(filename)
                 },
                 onLaunchBatchUnzippedExport = {
-                    openBatchUnzippedDirLauncher.launch(null)
-                },
-                onScheduleFollowUpBatchFileExport = {
-                    pendingFollowUpBatchFileExport = true
+                    viewModel.prepareBatchFolderExport()
+                    openBatchUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
                 },
                 onLaunchMidiExport = {
                     createMidiLauncher.launch(viewModel.preparePatternMidiFilename())
@@ -303,8 +266,6 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_PENDING_EXPORT_BANK, pendingExportBank?.toString())
         outState.putBoolean(KEY_PENDING_BATCH_EXPORT, pendingBatchExport)
-        outState.putString(KEY_PENDING_FOLLOWUP_BANK, pendingFollowUpFileExportBank?.toString())
-        outState.putBoolean(KEY_PENDING_FOLLOWUP_BATCH, pendingFollowUpBatchFileExport)
         outState.putString(KEY_PENDING_SCAN_BANK, pendingScanBank?.toString())
     }
 
@@ -324,17 +285,7 @@ class MainActivity : ComponentActivity() {
     private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false, scanBank: Char? = null) {
         if (device.vendorId != Sp404UsbProtocol.VENDOR_ID || device.productId != Sp404UsbProtocol.PRODUCT_ID) return
         val mgr = usbManager ?: return
-        if (viewModel.state.value.isExporting) {
-            pendingFollowUpFileExportBank = null
-            pendingFollowUpBatchFileExport = false
-            return
-        }
-        if (bankToRetry == null || pendingFollowUpFileExportBank != bankToRetry) {
-            pendingFollowUpFileExportBank = null
-        }
-        if (!isBatch) {
-            pendingFollowUpBatchFileExport = false
-        }
+        check(!viewModel.state.value.isExporting) { "AN EXPORT IS ALREADY RUNNING" }
         pendingExportBank = bankToRetry
         pendingBatchExport = isBatch
         pendingScanBank = scanBank
