@@ -74,6 +74,27 @@ internal object FloatRenderCapture {
         return out
     }
 
+    fun applyDelayedClack(clackOffset: Int, gain: Double = 0.32, tanhScale: Double = 26000.0 / 32768.0) {
+        if (activeCount.get() == 0) return
+        val buf = threadBuffer.get() ?: return
+        val mainLen = buf.size
+        if (mainLen <= 0 || clackOffset <= 0) return
+        val src = buf.data
+        val out = FloatArray(mainLen + clackOffset)
+        for (i in 0 until mainLen) {
+            val a = src[i].toDouble()
+            val b = if (i >= clackOffset) src[i - clackOffset].toDouble() * gain else 0.0
+            out[i] = (FastDspMath.fastTanh((a + b) / tanhScale) * tanhScale).toFloat()
+        }
+        for (i in mainLen until out.size) {
+            out[i] = (src[i - clackOffset] * gain).toFloat()
+        }
+        out[0] = 0f
+        out[out.lastIndex] = 0f
+        buf.data = out
+        buf.size = out.size
+    }
+
     fun capture(renderShort: () -> ShortArray): FloatArray {
         val prev = threadBuffer.get()
         val buf = FloatBuffer()

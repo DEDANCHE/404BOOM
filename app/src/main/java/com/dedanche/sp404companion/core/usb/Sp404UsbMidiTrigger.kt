@@ -91,6 +91,8 @@ class Sp404UsbMidiTrigger(
 
     @Volatile
     private var ccGeneration = 0L
+    @Volatile
+    private var closed = false
     private val ccQueue = Channel<QueuedCc>(Channel.UNLIMITED)
 
     init {
@@ -100,8 +102,9 @@ class Sp404UsbMidiTrigger(
     }
 
     private suspend fun sendQueuedCc(message: QueuedCc) {
+        if (closed) return
         val (connected, opening) = synchronized(openLock) {
-            if (message.generation != ccGeneration) return
+            if (closed || message.generation != ccGeneration) return
             if (inputPort == null) ensureConnected()
             inputPort to portOpening
         }
@@ -147,6 +150,7 @@ class Sp404UsbMidiTrigger(
     }
 
     fun sendCc(channel0Based: Int, ccNumber: Int, value: Int) {
+        if (closed) return
         val ch = channel0Based.coerceIn(0, 15)
         val cc = ccNumber.coerceIn(0, 127)
         val v = value.coerceIn(0, 127)
@@ -189,6 +193,7 @@ class Sp404UsbMidiTrigger(
 
     @Synchronized
     fun startMidiClock(bpm: Int) {
+        if (closed) return
         clockBpm = bpm.coerceIn(40, 220)
         if (midiClockJob?.isActive == true) return
         if (inputPort == null) ensureConnected()
@@ -282,6 +287,7 @@ class Sp404UsbMidiTrigger(
         noteKey: Int,
         gateMs: Long
     ) {
+        if (closed) return
         if (inputPort == null) {
             ensureConnected()
         }
@@ -347,9 +353,10 @@ class Sp404UsbMidiTrigger(
     }
 
     fun ensureConnected() {
+        if (closed) return
         val mgr = midiManager ?: return
         synchronized(openLock) {
-            if (inputPort != null || isOpening) return
+            if (closed || inputPort != null || isOpening) return
 
             val devices: Collection<MidiDeviceInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // Only request byte-stream MIDI 1.0 transports to match 3-byte NoteOn/NoteOff packets
@@ -379,7 +386,7 @@ class Sp404UsbMidiTrigger(
                 mgr.openDevice(
                     sp404Info,
                     { device ->
-                        val activeRequest = synchronized(openLock) { requestGen == openGeneration }
+                        val activeRequest = synchronized(openLock) { !closed && requestGen == openGeneration }
                         val port = if (activeRequest && device != null) {
                             runCatching {
                                 val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
@@ -389,7 +396,7 @@ class Sp404UsbMidiTrigger(
                             }.getOrNull()
                         } else null
                         val published = synchronized(openLock) {
-                            if (requestGen != openGeneration) false else {
+                            if (closed || requestGen != openGeneration) false else {
                                 if (device != null && port != null) {
                                     openDevice = device
                                     inputPort = port
@@ -450,11 +457,13 @@ class Sp404UsbMidiTrigger(
 
     @Synchronized
     fun close() {
+        closed = true
         stopMidiClock()
         synchronized(activeNoteJobs) {
             activeNoteJobs.values.forEach { it.cancel() }
             activeNoteJobs.clear()
         }
         resetPort()
+        ccQueue.close()
     }
 }

@@ -792,6 +792,8 @@ internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(authorizedD
     var started = false
     var currentSnap: GeneratorUiState? = null
     _state.update { st ->
+        started = false
+        currentSnap = null
         if (st.isExporting || st.batchQueue.isEmpty()) st
         else {
             started = true

@@ -181,7 +181,7 @@ internal class Sp404LocalZipExporter(
         }
         var temporary: java.io.File? = null
         var newPermissions = 0
-        var journaled = false
+        var wroteDestination = false
         try {
             check(resolver.openInputStream(destination)?.use { it.read() == -1 } == true) {
                 "Choose a new ZIP file. An existing file will not be replaced."
@@ -205,7 +205,6 @@ internal class Sp404LocalZipExporter(
                 }
             }
             saveZipPublication("")
-            journaled = true
 
             val stagedFile = java.io.File.createTempFile(ZIP_STAGE_PREFIX, ".zip", appContext.cacheDir)
             temporary = stagedFile
@@ -219,6 +218,7 @@ internal class Sp404LocalZipExporter(
 
             val output = resolver.openOutputStream(destination, "wt")
                 ?: throw IllegalStateException("Cannot open destination URI")
+            wroteDestination = true
             output.use { out ->
                 stagedFile.inputStream().use { input ->
                     val buffer = ByteArray(64 * 1024)
@@ -237,7 +237,10 @@ internal class Sp404LocalZipExporter(
             releaseZipPermissions(destination, newPermissions)
             return result
         } catch (failure: Exception) {
-            val resolved = if (journaled) false else {
+            val resolved = if (wroteDestination) false else {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    zipPublicationLock.withLock { clearZipPublication(key) }
+                }
                 releaseZipPermissions(destination, newPermissions)
                 discardEmptyZipDocument(destination)
             }
@@ -305,7 +308,9 @@ internal class Sp404LocalZipExporter(
 
             entries.forEach { entry ->
                 val cleanGenre = entry.genreLabel.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "KIT" }
-                val baseFolder = "BANK_${entry.bankChar}_${entry.engineTag}_${cleanGenre}_${entry.seedHex}"
+                val cleanEngine = entry.engineTag.replace(SAFE_GENRE_REGEX, "").take(8).ifEmpty { "KIT" }
+                val cleanSeed = entry.seedHex.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "0000" }
+                val baseFolder = "BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
                 val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
 

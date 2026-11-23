@@ -167,8 +167,10 @@ object MasterColorProcessor {
         left: FloatArray,
         right: FloatArray,
         mode: MasterColorMode,
-        sampleRate: Int = 48000
+        sampleRate: Int = 48000,
+        checkCancelled: () -> Unit = {}
     ): Pair<FloatArray, FloatArray> {
+        checkCancelled()
         val frames = minOf(left.size, right.size)
         if (mode == MasterColorMode.CLEAN || frames == 0) {
             val l = if (left.size == frames) left else left.copyOf(frames)
@@ -178,7 +180,7 @@ object MasterColorProcessor {
         if (mode != MasterColorMode.SP303_VINYL && mode != MasterColorMode.GLUE_LIMITER) {
             val lIn = if (left.size == frames) left else left.copyOf(frames)
             val rIn = if (right.size == frames) right else right.copyOf(frames)
-            return processFloat(lIn, mode, sampleRate) to processFloat(rIn, mode, sampleRate)
+            return processFloat(lIn, mode, sampleRate, checkCancelled) to processFloat(rIn, mode, sampleRate, checkCancelled)
         }
         val outL = FloatArray(frames)
         val outR = FloatArray(frames)
@@ -252,13 +254,15 @@ object MasterColorProcessor {
         return outL to outR
     }
 
-    fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000): FloatArray {
+    fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000, checkCancelled: () -> Unit = {}): FloatArray {
+        checkCancelled()
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
         val out = FloatArray(pcm.size)
         processCore(
             size = pcm.size,
             mode = mode,
             sampleRate = sampleRate,
+            checkCancelled = checkCancelled,
             readSample = { idx -> val v = pcm[idx].toDouble(); if (v.isFinite()) v else 0.0 },
             writeSample = { idx, v -> out[idx] = if (v.isFinite()) v.toFloat() else 0f },
             applyFade = {

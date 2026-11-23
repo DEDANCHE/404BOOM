@@ -292,7 +292,7 @@ internal fun AsciiOptionsTab(
                     modifier = Modifier
                         .weight(1f)
                         .border(1.dp, accent)
-                        .clickable {
+                        .clickable(enabled = !state.isExporting) {
                             onLaunchSmpBankPull()
                         }
                         .padding(vertical = 6.dp),

@@ -808,6 +808,7 @@ object AfricanPercSynth {
                     }
                     out[0] = 0
                     out[out.lastIndex] = 0
+                    FloatRenderCapture.applyDelayedClack(clackOffset)
                     out
                 } else mainPcm
             }

@@ -268,5 +268,6 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             cacheBytes = 0L
         }
         worker.shutdown()
+        runCatching { worker.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS) }
     }
 }

@@ -82,7 +82,7 @@ data class MalletBarPatch(
 ) {
     fun validated(): MalletBarPatch = copy(
         fundamentalHz = fundamentalHz.bounded(261.63f, 55f, 3520f),
-        decayMs = decayMs.bounded(210f, 24f, 1800f),
+        decayMs = decayMs.bounded(420f, 24f, 1800f),
         malletHardness = malletHardness.bounded(0.32f, 0.05f, 1f),
         strikePosition = strikePosition.bounded(0.36f, 0.08f, 0.50f),
         resonatorMix = resonatorMix.bounded(0.52f, 0f, 1f),

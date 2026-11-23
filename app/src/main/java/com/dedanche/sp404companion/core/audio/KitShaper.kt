@@ -294,8 +294,8 @@ object KitShaper {
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
-            val left = applyTailLimit(ShortArray(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate)
-            val right = applyTailLimit(ShortArray(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate)
+            val left = applyVoiceSpectralPolish(applyTailLimit(ShortArray(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
+            val right = applyVoiceSpectralPolish(applyTailLimit(ShortArray(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
             val interleaved = ShortArray(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
             val colored = if (pad.sfx2Patch != null) interleaved else MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate)
             val velocity = vel.coerceIn(1, 127) / 127.0
@@ -303,7 +303,7 @@ object KitShaper {
             val rawShaped = AudioDecoder.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
             val shaped = if (pad.isWorldPercussion()) reservePercussionHeadroom(rawShaped) else rawShaped
             val mono = ShortArray(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
-            return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = null)
+            return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = recipe.takeIf { procedural })
         }
         val useCachedPcm = vel == 127 && pad.pcm.isNotEmpty() &&
             (masterColor == MasterColorMode.CLEAN || padGain >= 0.999f || !procedural)
@@ -344,7 +344,7 @@ object KitShaper {
         return pad.copy(
             pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled,
             stereoPcm = null,
-            renderRecipe = recipe.takeIf { procedural && !useCachedPcm }
+            renderRecipe = recipe.takeIf { procedural }
         )
     }
 
@@ -579,13 +579,13 @@ object KitShaper {
         }
 
         val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, DrumSynth.SAMPLE_RATE)
-        val polished = if (recipe == null) trimmed else applyVoiceSpectralPolishFloat(trimmed, pad, DrumSynth.SAMPLE_RATE)
+        val polished = applyVoiceSpectralPolishFloat(trimmed, pad, DrumSynth.SAMPLE_RATE)
         val voiceBaseDbfs = voiceHeadroomDbfs(pad)
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
         val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.processFloat(
-            polished, recipe?.masterColor ?: cfg.masterColor, DrumSynth.SAMPLE_RATE
+            polished, recipe?.masterColor ?: cfg.masterColor, DrumSynth.SAMPLE_RATE, checkCancelled
         )
         val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = AudioDecoder.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))

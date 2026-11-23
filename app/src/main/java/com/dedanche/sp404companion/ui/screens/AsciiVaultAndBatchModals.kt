@@ -709,12 +709,12 @@ internal fun AsciiBatchQueueModal(
             ) {
                 Text(
                     text = "[ CLEAR ]",
-                    color = fg,
+                    color = if (state.isExporting) dim else fg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     modifier = Modifier
                         .border(1.dp, dim)
-                        .clickable { viewModel.clearBatchQueue() }
+                        .clickable(enabled = !state.isExporting) { viewModel.clearBatchQueue() }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
                 Text(

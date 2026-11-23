@@ -101,7 +101,7 @@ object Sfx2Synth {
     }
 
     fun render(patch: Sfx2Patch, velocity: Int = 115, checkCancelled: () -> Unit = {}): ShortArray {
-        val checked = { checkCancelled() }
+        val checked = fxCancellation(checkCancelled)
         checked()
         val p = patch.validated()
         if (velocity <= 0 || p.level <= 0f) return ShortArray(SAMPLE_RATE / 10)

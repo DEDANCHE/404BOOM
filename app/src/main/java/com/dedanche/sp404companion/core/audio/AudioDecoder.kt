@@ -196,9 +196,11 @@ object AudioDecoder {
 
             val originalPcm = ShortArray(totalDecodedShorts.toInt())
             var destPos = 0
-            for (chunk in shortChunks) {
+            for (i in shortChunks.indices) {
+                val chunk = shortChunks[i]
                 System.arraycopy(chunk, 0, originalPcm, destPos, chunk.size)
                 destPos += chunk.size
+                shortChunks[i] = ShortArray(0)
             }
             shortChunks.clear()
 

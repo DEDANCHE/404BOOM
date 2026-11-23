@@ -1571,7 +1571,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        val needsReroll = if (effectiveTab == 21) {
+        val needsReroll = if (effectiveTab == 21 || effectiveTab == CuicaBank.TAB || effectiveTab == ClavesGuiroBank.TAB) {
             tailLimitMode != prevTail || dynamicsMode != prevDynamics
         } else {
             masterColorMode != prevColor ||

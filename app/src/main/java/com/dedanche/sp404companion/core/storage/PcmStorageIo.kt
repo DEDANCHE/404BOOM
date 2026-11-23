@@ -13,7 +13,7 @@ import java.nio.file.StandardOpenOption
 
 internal object PcmStorageIo {
     fun writeAtomicBytes(file: File, bytes: ByteArray) {
-        val tmp = File(file.parentFile, "${file.name}.tmp")
+        val tmp = File.createTempFile("${file.name}.", ".tmp", file.parentFile)
         try {
             FileOutputStream(tmp).use { fos ->
                 fos.write(bytes)

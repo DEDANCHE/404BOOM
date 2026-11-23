@@ -526,7 +526,7 @@ class PostChainProcessor(
     private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, oversample)
     private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, oversample)
 
-    private val aaIirCutoff = (sampleRate * 0.43).coerceIn(16000.0, 20500.0)
+    private val aaIirCutoff = (sampleRate * 0.43).coerceIn(minOf(16000.0, sampleRate * 0.36), 20500.0)
     private val aa0 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .509795579) else null
     private val aa1 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .601344887) else null
     private val aa2 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .899976223) else null

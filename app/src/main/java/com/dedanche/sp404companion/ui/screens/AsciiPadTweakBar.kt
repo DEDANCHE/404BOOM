@@ -263,10 +263,12 @@ internal fun AsciiPadTweakBar(
                 )
             }
         }
-        val drvLabel = if (state.isSfx2Tab) "MOD" else "DRV"
+        val isSfx2Pad = kitPad?.sfx2Patch != null || (kitPad == null && state.isSfx2Tab)
+        val isMalletPad = kitPad?.malletPatch != null || (kitPad == null && state.isMalletTab)
+        val drvLabel = if (isSfx2Pad) "MOD" else "DRV"
         val pncLabel = when {
-            state.isSfx2Tab -> "DPT"
-            state.isMalletTab -> "HRD"
+            isSfx2Pad -> "DPT"
+            isMalletPad -> "HRD"
             else -> "PNC"
         }
         if (isLandscape) {

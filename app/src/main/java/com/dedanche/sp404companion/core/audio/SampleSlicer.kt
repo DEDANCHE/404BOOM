@@ -286,17 +286,11 @@ object SampleSlicer {
         if (totalFrames <= 0 || decoded.pcmData.isEmpty()) return emptyList()
 
         checkCancelled()
-        val activity = FloatArray(totalFrames) { frame ->
-            if (frame % 4096 == 0) checkCancelled()
-            val left = abs(decoded.pcmData[frame * ch].toInt())
-            val right = if (ch == 2) abs(decoded.pcmData[frame * ch + 1].toInt()) else left
-            maxOf(left, right) / 32768.0f
-        }
         val maxSliceCount = maxPads.coerceIn(1, 16)
         val boundaries: List<Pair<Int, Int>> = when (mode) {
             ChopMode.SINGLE_PAD -> {
-                val trimStart = trimLeadingSilenceFrame(activity, checkCancelled)
-                val trimEnd = trimTrailingSilenceFrame(activity, trimStart, checkCancelled)
+                val trimStart = trimLeadingSilenceFrame(decoded.pcmData, ch, totalFrames, checkCancelled)
+                val trimEnd = trimTrailingSilenceFrame(decoded.pcmData, ch, totalFrames, trimStart, checkCancelled)
                 listOf(trimStart to trimEnd)
             }
             ChopMode.EQUAL_8 -> equalGridBoundaries(totalFrames, min(8, maxSliceCount))
@@ -320,7 +314,8 @@ object SampleSlicer {
                     var peak = 0f
                     val end = min(totalFrames - 1, frame + 64)
                     for (k in frame..end) {
-                        if (activity[k] > peak) peak = activity[k]
+                        val amp = frameAmplitude(decoded.pcmData, ch, k)
+                        if (amp > peak) peak = amp
                     }
                     frame to peak
                 }.sortedByDescending { it.second }
@@ -334,7 +329,7 @@ object SampleSlicer {
                 } else {
                     onsets.indices.map { idx ->
                         val start = onsets[idx]
-                        val end = if (idx + 1 < onsets.size) onsets[idx + 1] else trimTrailingSilenceFrame(activity, start, checkCancelled)
+                        val end = if (idx + 1 < onsets.size) onsets[idx + 1] else trimTrailingSilenceFrame(decoded.pcmData, ch, totalFrames, start, checkCancelled)
                         start to end.coerceAtLeast(start + 1)
                     }
                 }
@@ -422,20 +417,26 @@ object SampleSlicer {
         return bestFrame
     }
 
-    private fun trimLeadingSilenceFrame(mono: FloatArray, checkCancelled: () -> Unit): Int {
-        for (i in mono.indices) {
+    private fun frameAmplitude(pcm: ShortArray, channels: Int, frame: Int): Float {
+        val left = abs(pcm[frame * channels].toInt())
+        val right = if (channels == 2) abs(pcm[frame * channels + 1].toInt()) else left
+        return maxOf(left, right) / 32768.0f
+    }
+
+    private fun trimLeadingSilenceFrame(pcm: ShortArray, channels: Int, totalFrames: Int, checkCancelled: () -> Unit): Int {
+        for (i in 0 until totalFrames) {
             if (i % 4096 == 0) checkCancelled()
-            if (abs(mono[i]) > 0.004f) return (i - 48).coerceAtLeast(0)
+            if (frameAmplitude(pcm, channels, i) > 0.004f) return (i - 48).coerceAtLeast(0)
         }
         return 0
     }
 
-    private fun trimTrailingSilenceFrame(mono: FloatArray, minFrame: Int, checkCancelled: () -> Unit): Int {
-        for (i in mono.lastIndex downTo minFrame) {
+    private fun trimTrailingSilenceFrame(pcm: ShortArray, channels: Int, totalFrames: Int, minFrame: Int, checkCancelled: () -> Unit): Int {
+        for (i in (totalFrames - 1) downTo minFrame) {
             if (i % 4096 == 0) checkCancelled()
-            if (abs(mono[i]) > 0.002f) return (i + 240).coerceAtMost(mono.size)
+            if (frameAmplitude(pcm, channels, i) > 0.002f) return (i + 240).coerceAtMost(totalFrames)
         }
-        return mono.size
+        return totalFrames
     }
 
     private fun applyMicroFades(pcm: ShortArray, channels: Int, fadeInFrames: Int, fadeOutFrames: Int) {

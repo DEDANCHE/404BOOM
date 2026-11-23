@@ -54,29 +54,37 @@ internal object ClavesGuiroBank {
         random: Random,
         activePadIndices: Set<Int>,
         checkCancelled: () -> Unit = {}
-    ): List<KitPad> = strokes.mapIndexed { index, stroke ->
-        checkCancelled()
-        val isClave = index < CLAVE_COUNT
-        val patch = HandPercPatch(
-            body = if (isClave) HandPercBody.CLAVE_WOOD else HandPercBody.SHAKER_GUIRO,
-            articulation = stroke.articulation,
-            carrierHz = stroke.pitchHz * random.nextDouble(0.97, 1.03).toFloat(),
-            decayMs = stroke.durationMs * random.nextDouble(0.92, 1.08).toFloat(),
-            cavityHz = stroke.pitchHz * 0.43f,
-            cavityMix = if (isClave) 0.38f else 0.18f,
-            squeezeSemi = 0f,
-            slapSnap = stroke.attack,
-            beadDensity = stroke.ridgeDensity,
-            toneHz = stroke.toneHz,
-            drive = 0.12f,
-            level = 0.62f + stroke.attack * 0.32f,
-            seed = random.nextInt()
-        ).validated()
-        val pcm = if (index in activePadIndices) {
-            HandPercSynth.render(patch, checkCancelled = checkCancelled)
-        } else {
-            ShortArray(0)
+    ): List<KitPad> {
+        val checked = percussionCancellation(checkCancelled)
+        val templatePads = strokes.mapIndexed { index, stroke ->
+            checked()
+            val isClave = index < CLAVE_COUNT
+            val patch = HandPercPatch(
+                body = if (isClave) HandPercBody.CLAVE_WOOD else HandPercBody.SHAKER_GUIRO,
+                articulation = stroke.articulation,
+                carrierHz = stroke.pitchHz * random.nextDouble(0.97, 1.03).toFloat(),
+                decayMs = stroke.durationMs * random.nextDouble(0.92, 1.08).toFloat(),
+                cavityHz = stroke.pitchHz * 0.43f,
+                cavityMix = if (isClave) 0.38f else 0.18f,
+                squeezeSemi = 0f,
+                slapSnap = stroke.attack,
+                beadDensity = stroke.ridgeDensity,
+                toneHz = stroke.toneHz,
+                drive = 0.12f,
+                level = 0.62f + stroke.attack * 0.32f,
+                seed = random.nextInt()
+            ).validated()
+            KitPad(index, stroke.name, ShortArray(0), percPatch = patch)
         }
-        KitPad(index, stroke.name, pcm, percPatch = patch)
+        val renderPad: (Int, KitPad) -> KitPad = { index, pad ->
+            checked()
+            if (index in activePadIndices) {
+                pad.copy(pcm = HandPercSynth.render(pad.percPatch!!, checkCancelled = checked))
+            } else {
+                pad
+            }
+        }
+        val activeCount = templatePads.count { it.padIndex in activePadIndices }
+        return if (activeCount >= 4) AudioRenderWorkers.mapIndexed(templatePads, renderPad) else templatePads.mapIndexed(renderPad)
     }
 }
