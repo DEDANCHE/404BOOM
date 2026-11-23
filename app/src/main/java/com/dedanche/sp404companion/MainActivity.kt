@@ -98,6 +98,12 @@ class MainActivity : ComponentActivity() {
         viewModel.writeVaultBackupToUri(uri)
     }
 
+    private val activeKitPackLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        viewModel.writeActiveKitPackToUri(uri)
+    }
+
     private val restoreVaultLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -270,6 +276,9 @@ class MainActivity : ComponentActivity() {
                 },
                 onLaunchMidiExport = {
                     createMidiLauncher.launch(viewModel.preparePatternMidiFilename())
+                },
+                onLaunchActiveKitPack = {
+                    viewModel.prepareActiveKitPack()?.let { activeKitPackLauncher.launch(it) }
                 },
                 onLaunchVaultBackup = {
                     backupVaultLauncher.launch("SP404MK2_USER_VAULT_BACKUP.zip")

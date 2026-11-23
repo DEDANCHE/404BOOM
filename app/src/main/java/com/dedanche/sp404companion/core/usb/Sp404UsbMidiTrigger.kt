@@ -69,6 +69,9 @@ class Sp404UsbMidiTrigger(
 
     private val openLock = Any()
     private val sendLock = Any()
+    private val soundingNotes = mutableSetOf<Int>()
+    private val stopMessage = byteArrayOf(0xFC.toByte())
+    private var clockStarted = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeNoteJobs = ConcurrentHashMap<Int, Job>()
 
@@ -100,10 +103,7 @@ class Sp404UsbMidiTrigger(
             } catch (_: Exception) {
                 false
             }
-            if (!ok) {
-                resetPort()
-                ensureConnected()
-            }
+            if (!ok) resetPort(activePort, reconnect = true)
         }
     }
 
@@ -165,7 +165,6 @@ class Sp404UsbMidiTrigger(
                 }
                 val startMsg = byteArrayOf(0xFA.toByte())
                 val clockMsg = byteArrayOf(0xF8.toByte())
-                val stopMsg = byteArrayOf(0xFC.toByte())
                 var startedPort: MidiInputPort? = null
                 var nextTickNs = System.nanoTime()
                 try {
@@ -176,6 +175,7 @@ class Sp404UsbMidiTrigger(
                                 synchronized(sendLock) {
                                     if (inputPort === activePort) {
                                         if (startedPort !== activePort) {
+                                            clockStarted = true
                                             activePort.send(startMsg, 0, 1)
                                             startedPort = activePort
                                         }
@@ -185,8 +185,7 @@ class Sp404UsbMidiTrigger(
                             }.isSuccess
                             if (!sent) {
                                 startedPort = null
-                                resetPort()
-                                ensureConnected()
+                                resetPort(activePort, reconnect = true)
                             }
                         }
                         val curBpm = clockBpm.coerceIn(40, 220)
@@ -207,7 +206,10 @@ class Sp404UsbMidiTrigger(
                     if (activePort != null) {
                         runCatching {
                             synchronized(sendLock) {
-                                if (inputPort === activePort && startedPort === activePort) activePort.send(stopMsg, 0, 1)
+                                if (inputPort === activePort && startedPort === activePort && clockStarted) {
+                                    activePort.send(stopMessage, 0, stopMessage.size)
+                                    clockStarted = false
+                                }
                             }
                         }
                     }
@@ -246,7 +248,6 @@ class Sp404UsbMidiTrigger(
         }
 
         val noteOn = byteArrayOf((0x90 or channel).toByte(), note.toByte(), velocity.toByte())
-        val noteOff = byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0x00)
 
         val prevJob: Job?
         val job: Job
@@ -272,13 +273,14 @@ class Sp404UsbMidiTrigger(
                 val ok = try {
                     synchronized(sendLock) {
                         if (inputPort !== activePort) return@synchronized
+                        soundingNotes.add(noteKey)
                         activePort.send(noteOn, 0, noteOn.size)
                         noteOnSent = true
                     }
                     delay(gateMs)
                     synchronized(sendLock) {
                         if (inputPort === activePort) {
-                            activePort.send(noteOff, 0, noteOff.size)
+                            sendNoteOff(activePort, noteKey)
                         }
                     }
                     true
@@ -288,7 +290,7 @@ class Sp404UsbMidiTrigger(
                         runCatching {
                             synchronized(sendLock) {
                                 if (inputPort === activePort) {
-                                    activePort.send(noteOff, 0, noteOff.size)
+                                    sendNoteOff(activePort, noteKey)
                                 }
                             }
                         }
@@ -298,10 +300,7 @@ class Sp404UsbMidiTrigger(
                     false
                 }
 
-                if (!ok) {
-                    resetPort()
-                    ensureConnected()
-                }
+                if (!ok) resetPort(activePort, reconnect = true)
             }
             activeNoteJobs[noteKey] = job
             job.invokeOnCompletion { activeNoteJobs.remove(noteKey, job) }
@@ -340,12 +339,12 @@ class Sp404UsbMidiTrigger(
                     sp404Info,
                     { device ->
                         synchronized(openLock) {
-                            isOpening = false
-                            if (device == null) return@synchronized
                             if (requestGen != openGeneration) {
-                                runCatching { device.close() }
+                                runCatching { device?.close() }
                                 return@synchronized
                             }
+                            isOpening = false
+                            if (device == null) return@synchronized
                             var port: MidiInputPort? = null
                             val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
                             for (pIdx in 0 until inputCount) {
@@ -368,23 +367,37 @@ class Sp404UsbMidiTrigger(
         }
     }
 
-    private fun resetPort() {
-        val p: MidiInputPort?
-        val d: MidiDevice?
+    // Caller holds sendLock.
+    private fun sendNoteOff(port: MidiInputPort, noteKey: Int) {
+        if (noteKey !in soundingNotes) return
+        val message = byteArrayOf((0x80 or (noteKey shr 8)).toByte(), (noteKey and 0x7F).toByte(), 0)
+        port.send(message, 0, message.size)
+        soundingNotes.remove(noteKey)
+    }
+
+    private fun resetPort(expectedPort: MidiInputPort? = null, reconnect: Boolean = false) {
         synchronized(openLock) {
+            if (expectedPort != null && inputPort !== expectedPort) return
             openGeneration++
-            p = inputPort
-            d = openDevice
-            inputPort = null
-            openDevice = null
-            isOpening = false
-        }
-        synchronized(sendLock) {
-            runCatching { p?.close() }
-            runCatching { d?.close() }
+            synchronized(sendLock) {
+                val port = inputPort
+                if (port != null) {
+                    if (clockStarted) runCatching { port.send(stopMessage, 0, stopMessage.size) }
+                    for (noteKey in soundingNotes.toList()) runCatching { sendNoteOff(port, noteKey) }
+                }
+                clockStarted = false
+                soundingNotes.clear()
+                inputPort = null
+                runCatching { port?.close() }
+                runCatching { openDevice?.close() }
+                openDevice = null
+                isOpening = false
+            }
+            if (reconnect) ensureConnected()
         }
     }
 
+    @Synchronized
     fun close() {
         stopMidiClock()
         synchronized(activeNoteJobs) {

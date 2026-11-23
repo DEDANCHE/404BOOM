@@ -22,7 +22,13 @@ internal object PadPatchStorage {
         pad.membranePatch?.let { data.put("membranePatch", JSONObject(gson.toJson(it))) }
         pad.africanPercPatch?.let { data.put("africanPercPatch", JSONObject(gson.toJson(it))) }
         pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
-        return if (data.length() == 0) null else JSONObject().put("version", 1).put("data", data).toString()
+        if (data.length() == 0) return null
+        val wrapper = JSONObject().put("version", 1).put("data", data)
+        pad.renderRecipe?.let {
+            wrapper.put("render", JSONObject().put("velocity", it.velocity)
+                .put("tail", it.tailLimit.name).put("color", it.masterColor.name))
+        }
+        return wrapper.toString()
     }
 
     fun restore(pad: KitPad, encoded: String?): KitPad {
@@ -44,9 +50,24 @@ internal object PadPatchStorage {
                 membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java)?.validated(),
                 africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
+                renderRecipe = wrapper.optJSONObject("render")?.let(::decodeRecipe),
             )
         }.getOrDefault(pad)
     }
+
+    fun restoreSnapshot(pad: KitPad, encoded: String): KitPad? = runCatching {
+        val format = JSONObject(encoded)
+        if (format.getJSONObject("data").length() != 1) return null
+        val restored = restore(pad, encoded)
+        restored.takeIf { it.renderRecipe != null && KitShaper.hasPatch(it) }
+    }.getOrNull()
+
+    private fun decodeRecipe(data: JSONObject): PadRenderRecipe? = runCatching {
+        val velocity = data.getInt("velocity")
+        if (velocity !in 1..127) return null
+        PadRenderRecipe(velocity, TailLimitMode.valueOf(data.getString("tail")),
+            MasterColorMode.valueOf(data.getString("color")))
+    }.getOrNull()
 
     private fun <T : Any> decode(data: JSONObject, key: String, type: Class<T>): T? {
         val json = data.optJSONObject(key) ?: return null

@@ -25,6 +25,48 @@ data class GroovePattern(
 
 object AsciiGrooveSequencer {
 
+    private val BASS_DRUM_GROOVE = GroovePattern(
+        name = DrumHitBank.BASS_DRUM.label,
+        steps = List(16) { step -> if (step % 4 == 0) listOf(0) else emptyList() }
+    )
+
+    private val SNARE_DRUM_GROOVE = GroovePattern(
+        name = DrumHitBank.SNARE_DRUM.label,
+        steps = List(16) { step -> if (step == 4 || step == 12) listOf(0) else emptyList() }
+    )
+
+    private val COWBELL_AGOGO_GROOVE = GroovePattern(
+        name = DrumHitBank.COWBELL_AGOGO.label,
+        steps = listOf(
+            listOf(0), emptyList(), emptyList(), listOf(8),
+            listOf(0), emptyList(), listOf(9), emptyList(),
+            listOf(0), emptyList(), listOf(8), emptyList(),
+            listOf(0), emptyList(), listOf(9), emptyList()
+        )
+    )
+
+    private val HI_HAT_GROOVE = GroovePattern(
+        name = DrumHitBank.HI_HAT.label,
+        steps = List(16) { step ->
+            when {
+                step % 8 == 6 -> listOf(6)
+                step % 8 == 0 -> listOf(11)
+                step % 2 == 0 -> listOf(0)
+                else -> emptyList()
+            }
+        }
+    )
+
+    private val CLAVES_GUIRO_GROOVE = GroovePattern(
+        name = ClavesGuiroBank.LABEL,
+        steps = listOf(
+            listOf(2, 9), emptyList(), emptyList(), listOf(2, 8),
+            listOf(9), emptyList(), listOf(2), listOf(8),
+            listOf(9), emptyList(), listOf(2), listOf(8),
+            listOf(2, 9), emptyList(), emptyList(), listOf(8)
+        )
+    )
+
     // Standard 16-pad drum/engine layout:
     // 0: Sub/Kick1, 1: Slide/Kick2, 2: Kick/Snare, 3: Clap/Snare,
     // 4: Closed Hat, 5: Pedal Hat, 6: Open Hat, 7: Rimshot,
@@ -370,6 +412,12 @@ object AsciiGrooveSequencer {
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
         asianPercGenre: AsianPercGenre = AsianPercGenre.ANY
     ): GroovePattern {
+        if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
+        if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
+        if (activeTab == DrumHitBank.BASS_DRUM.tab) return BASS_DRUM_GROOVE
+        if (activeTab == DrumHitBank.SNARE_DRUM.tab) return SNARE_DRUM_GROOVE
+        if (activeTab == DrumHitBank.COWBELL_AGOGO.tab) return COWBELL_AGOGO_GROOVE
+        if (activeTab == DrumHitBank.HI_HAT.tab) return HI_HAT_GROOVE
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
         if (activeTab == 9) return CHORD_CHOP_GROOVE.copy(
             name = "SFX DUB",

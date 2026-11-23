@@ -3,6 +3,7 @@ package com.dedanche.sp404companion.core.usb
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Base64
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -34,6 +35,9 @@ import kotlinx.coroutines.withContext
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,19 +58,117 @@ class Sp404UsbBankExporter(context: Context) {
     private data class FlashTarget(val device: String, val project: Int, val bank: Char)
     private data class FlashReceipt(
         val pads: List<KitPad>, val routing: BusFxRoutingMode, val bass: Boolean, val stereo: Boolean,
+        val fingerprint: String,
+        val attempts: MutableMap<Int, FlashPadAttempt> = mutableMapOf(),
         val confirmed: MutableSet<Int> = mutableSetOf()
     )
-    private val pendingFlash = linkedMapOf<FlashTarget, FlashReceipt>()
 
-    private fun flashReceipt(
-        device: UsbDevice, project: Int, bank: Char, pads: List<KitPad>,
+    private data class FlashPadAttempt(
+        val originalBlock: ByteArray,
+        val stagingPath: String,
+        var publishStarted: Boolean = false,
+        var metadataStarted: Boolean = false
+    )
+
+    private fun usbIdentity(device: UsbDevice): String =
+        runCatching { device.serialNumber }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?.let { "serial:$it" } ?: device.deviceName
+    private data class SdStage(val path: String, val files: MutableList<String> = mutableListOf())
+
+    private suspend fun flashReceipt(
+        session: UsbSession, device: UsbDevice, project: Int, bank: Char, pads: List<KitPad>,
         routing: BusFxRoutingMode, bass: Boolean, stereo: Boolean
     ): Pair<FlashTarget, FlashReceipt> {
-        val target = FlashTarget(device.deviceName, project, bank)
-        val saved = pendingFlash[target]
-        val receipt = if (saved != null && saved.pads == pads && saved.routing == routing &&
-            saved.bass == bass && saved.stereo == stereo) saved else FlashReceipt(pads, routing, bass, stereo)
+        val target = FlashTarget(usbIdentity(device), project, bank)
+        val fingerprint = flashFingerprint(pads, routing, bass, stereo)
+        val receipt = FlashReceipt(pads, routing, bass, stereo, fingerprint)
+        val saved = exportPrefs.getString(flashReceiptKey(target), null)?.let { JSONObject(it) }
+        if (saved != null) {
+            val attempts = saved.getJSONArray("pads")
+            for (index in 0 until attempts.length()) {
+                val record = attempts.getJSONObject(index)
+                val offset = record.getInt("offset")
+                val block = Base64.decode(record.getString("block"), Base64.NO_WRAP)
+                val token = record.getString("token")
+                check(offset in pads.indices && block.size == Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
+                    token.length == 36 && java.util.UUID.fromString(token).toString() == token)
+                check(offset !in receipt.attempts)
+                receipt.attempts[offset] = FlashPadAttempt(
+                    originalBlock = block,
+                    stagingPath = flashStagingPath(flashSamplePath(project, bank, offset), token),
+                    publishStarted = record.getBoolean("publish"),
+                    metadataStarted = record.getBoolean("metadata")
+                )
+                if (record.getBoolean("confirmed")) receipt.confirmed.add(offset)
+            }
+            val sameKit = saved.getString("fingerprint") == fingerprint
+            if (!sameKit || receipt.confirmed.isNotEmpty()) {
+                // Allow a fresh export once the user has cleared the affected slots on the sampler.
+                val samplesStillPresent = receipt.attempts.keys.any {
+                    statFileSize(session, flashSamplePath(project, bank, it)) != null
+                }
+                check(sameKit || !samplesStillPresent) {
+                    "Bank $bank has an interrupted export. Resume it with the original kit and routing."
+                }
+                if (!samplesStillPresent) {
+                    for (attempt in receipt.attempts.values) unlinkRemoteFile(session, attempt.stagingPath)
+                    clearFlashReceipts(listOf(target))
+                    receipt.attempts.clear()
+                    receipt.confirmed.clear()
+                }
+            }
+        }
         return target to receipt
+    }
+
+    private fun flashReceiptKey(target: FlashTarget) =
+        "flash_receipt_v1_${target.device}_${target.project}_${target.bank}"
+
+    private fun flashStagingPath(samplePath: String, token: String) =
+        samplePath.removeSuffix(".SMP") + "_$token.PART"
+
+    private fun flashFingerprint(pads: List<KitPad>, routing: BusFxRoutingMode, bass: Boolean, stereo: Boolean): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val fields = ByteBuffer.allocate(12)
+        digest.update(routing.name.toByteArray(Charsets.US_ASCII))
+        digest.update(if (bass) 1.toByte() else 0.toByte())
+        digest.update(if (stereo) 1.toByte() else 0.toByte())
+        for (pad in pads) {
+            digest.update(if (pad.pcm.isEmpty()) 0.toByte() else 1.toByte())
+            if (pad.pcm.isEmpty()) continue
+            val name = pad.name.filter { it.code in 0x20..0x7E }.take(23).toByteArray(Charsets.US_ASCII)
+            val (pcm, channels) = pad.resolvedPcm(stereo)
+            fields.clear()
+            fields.putInt(name.size).putInt(channels).putInt(pcm.size)
+            digest.update(fields.array())
+            digest.update(pad.muteGroup.coerceIn(0, 10).toByte())
+            digest.update(name)
+            digest.update(Sp404UsbProtocol.pcmToBigEndianBytes(pcm))
+        }
+        return Base64.encodeToString(digest.digest(), Base64.NO_WRAP)
+    }
+
+    private fun saveFlashReceipt(target: FlashTarget, receipt: FlashReceipt) {
+        val attempts = JSONArray()
+        for ((offset, pad) in receipt.attempts) {
+            attempts.put(JSONObject()
+                .put("offset", offset)
+                .put("block", Base64.encodeToString(pad.originalBlock, Base64.NO_WRAP))
+                .put("token", pad.stagingPath.substringAfterLast('_').removeSuffix(".PART"))
+                .put("publish", pad.publishStarted)
+                .put("metadata", pad.metadataStarted)
+                .put("confirmed", offset in receipt.confirmed))
+        }
+        val record = JSONObject().put("fingerprint", receipt.fingerprint).put("pads", attempts)
+        check(exportPrefs.edit().putString(flashReceiptKey(target), record.toString()).commit()) {
+            "Cannot save the USB export receipt"
+        }
+    }
+
+    private fun clearFlashReceipts(targets: List<FlashTarget>) {
+        val edit = exportPrefs.edit()
+        for (target in targets) edit.remove(flashReceiptKey(target))
+        check(edit.commit()) { "Export completed, but the USB export receipt could not be cleared" }
     }
     private val exportSeqLock = Any()
     private val exportPrefs by lazy {
@@ -276,9 +378,9 @@ class Sp404UsbBankExporter(context: Context) {
 
         return withSp404Session(device) { session ->
             if (mode == UsbExportTarget.SD_IMPORT_DIR) {
-                exportToUsbSdImport(session, targetBank, genreTag, pads, exportStereo, onProgress)
+                exportToUsbSdImport(session, usbIdentity(device), targetBank, genreTag, pads, exportStereo, onProgress)
             } else {
-                val (target, receipt) = flashReceipt(device, projectNum1Based, targetBank, pads, busFxMode, is808Kit, exportStereo)
+                val (target, receipt) = flashReceipt(session, device, projectNum1Based, targetBank, pads, busFxMode, is808Kit, exportStereo)
                 exportDirectToFlashBank(
                     target = target,
                     receipt = receipt,
@@ -292,7 +394,7 @@ class Sp404UsbBankExporter(context: Context) {
                     exportStereo = exportStereo,
                     onProgress = onProgress
                 )
-                pendingFlash.remove(target)
+                clearFlashReceipts(listOf(target))
             }
         }
     }
@@ -318,7 +420,7 @@ class Sp404UsbBankExporter(context: Context) {
         return withSp404Session(device) { session ->
             val receipts = if (mode == UsbExportTarget.DIRECT_BANK) {
                 entries.associate { entry ->
-                    entry.bankChar to flashReceipt(device, projectNum1Based, entry.bankChar, entry.pads,
+                    entry.bankChar to flashReceipt(session, device, projectNum1Based, entry.bankChar, entry.pads,
                         busFxMode, entry.is808Kit, exportStereo)
                 }
             } else emptyMap()
@@ -341,7 +443,7 @@ class Sp404UsbBankExporter(context: Context) {
                 val baseStep = batchIdx * 16
                 if (mode == UsbExportTarget.SD_IMPORT_DIR) {
                     exportToUsbSdImport(
-                        session, entry.bankChar,
+                        session, usbIdentity(device), entry.bankChar,
                         "${entry.engineTag}_${entry.genreLabel}", entry.pads, exportStereo
                     ) { cur, _, text ->
                         onProgress(baseStep + cur, totalPads, "[${batchIdx + 1}/${entries.size}] $text")
@@ -365,7 +467,7 @@ class Sp404UsbBankExporter(context: Context) {
                     }
                 }
             }
-            receipts.values.forEach { (target, _) -> pendingFlash.remove(target) }
+            if (receipts.isNotEmpty()) clearFlashReceipts(receipts.values.map { it.first })
         }
     }
 
@@ -378,7 +480,7 @@ class Sp404UsbBankExporter(context: Context) {
         floatCache: MutableMap<Int, Pair<FloatArray, Int>>,
         cacheKey: Int
     ): ByteArray {
-        if (fmt == WavBitFormat.PCM_16BIT && (pad.preserveRenderedAudio || !KitShaper.hasPatch(pad))) {
+        if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
             val (pcmData, channels) = pad.resolvedPcm(exportStereo)
             return Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
         }
@@ -839,11 +941,8 @@ class Sp404UsbBankExporter(context: Context) {
             val id = (bank - 'A') * 16 + offset
             check(plannedPads.add(id)) { "Duplicate flash target $bank${offset + 1}" }
             val path = flashSamplePath(projectNum, bank, offset)
-            if (offset in receipt.confirmed) {
-                checkConfirmedFlashPad(session, bank, offset, path, pad, receipt.stereo)
-            } else {
-                checkEmptyFlashPad(session, bank, offset, path)
-            }
+            val block = readFlashPad(session, bank, offset)
+            checkFlashPadTarget(session, bank, offset, path, block, receipt)
         }
     }
 
@@ -858,29 +957,44 @@ class Sp404UsbBankExporter(context: Context) {
             ?: throw IllegalStateException("Timeout reading pad $label")
     }
 
-    private suspend fun checkConfirmedFlashPad(
-        session: UsbSession, bank: Char, offset: Int, path: String, pad: KitPad, stereo: Boolean
-    ) {
-        val block = readFlashPad(session, bank, offset)
-        val metadata = checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(block))
-        val expectedSize = Sp404UsbProtocol.SMP_HEADER_LEN + pad.resolvedPcm(stereo).first.size * 2L
-        check(!metadata.isEmpty && metadata.fileSize.toLong() == expectedSize && statFileSize(session, path) == expectedSize) {
-            "Previously committed pad $bank${offset + 1} changed. Inspect the bank before resuming."
-        }
-    }
-
-    private suspend fun checkEmptyFlashPad(
-        session: UsbSession, bank: Char, offset: Int, samplePath: String
-    ): ByteArray {
+    /** Returns true when this attempt has already published its SMP. */
+    private suspend fun checkFlashPadTarget(
+        session: UsbSession, bank: Char, offset: Int, path: String, block: ByteArray, receipt: FlashReceipt
+    ): Boolean {
         val label = "$bank${offset + 1}"
-        val block = readFlashPad(session, bank, offset)
         val metadata = checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(block)) { "Invalid pad $label" }
-        check(metadata.fileSize >= 0 && metadata.isEmpty &&
-            statFileSize(session, samplePath) == null &&
-            statFileSize(session, samplePath.removeSuffix(".SMP") + ".TMP") == null) {
+        val attempt = receipt.attempts[offset]
+        val size = statFileSize(session, path)
+        val confirmed = offset in receipt.confirmed
+        val unchanged = attempt == null ||
+            attempt.originalBlock.contentEquals(block.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN))
+        check(statFileSize(session, path.removeSuffix(".SMP") + ".TMP") == null) {
+            "Pad $label has an unfinished file. Inspect the bank before resuming."
+        }
+        if (size == null) {
+            check(!confirmed && unchanged && metadata.fileSize >= 0 && metadata.isEmpty) {
+                "Pad $label changed. Inspect the bank before resuming."
+            }
+            return false
+        }
+        check(attempt != null && attempt.publishStarted) {
             "Pad $label is occupied or has unfinished files. Choose an empty pad or export to SD."
         }
-        return block
+        val pad = receipt.pads[offset]
+        val (pcm, channels) = pad.resolvedPcm(receipt.stereo)
+        val pcmBytes = Sp404UsbProtocol.pcmToBigEndianBytes(pcm)
+        val header = Sp404UsbProtocol.buildRfwvHeader(pcmBytes.size, channels = channels)
+        val expectedSize = header.size + pcmBytes.size
+        val expectedName = pad.name.filter { it.code in 0x20..0x7E }.take(23).trim()
+        val expectedBus = receipt.routing.resolveForPad(offset, is808Kit = receipt.bass).coerceIn(0, 2)
+        val expectedMetadata = attempt.metadataStarted && metadata.fileSize == expectedSize &&
+            metadata.name == expectedName && metadata.muteGroup == pad.muteGroup.coerceIn(0, 10) &&
+            metadata.busFxAssign == expectedBus
+        check((expectedMetadata || (!confirmed && unchanged && metadata.fileSize >= 0 && metadata.isEmpty)) &&
+            size == expectedSize.toLong() && remoteFileMatches(session, path, header, pcmBytes)) {
+            "Pad $label audio or metadata changed. Inspect the bank before resuming."
+        }
+        return true
     }
 
     private suspend fun exportDirectToFlashBank(
@@ -920,77 +1034,95 @@ class Sp404UsbBankExporter(context: Context) {
             val totalFileSize = rfwvHeader.size + pcmBE.size
 
             val samplePath = flashSamplePath(projectNum, bankChar, padOffset)
-            val rawBlock1E = checkEmptyFlashPad(session, bankChar, padOffset, samplePath)
+            val liveBlock = readFlashPad(session, bankChar, padOffset)
+            val alreadyPublished = checkFlashPadTarget(session, bankChar, padOffset, samplePath, liveBlock, receipt)
+            val attempt = receipt.attempts.getOrPut(padOffset) {
+                val token = java.util.UUID.randomUUID().toString()
+                FlashPadAttempt(liveBlock.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN), flashStagingPath(samplePath, token))
+            }
+            saveFlashReceipt(target, receipt)
 
             try {
                 sendRawLocked(session, Sp404UsbProtocol.importBegin())
                 delay(20)
-                sendShortCommandChecked(
-                    session = session,
-                    frame = Sp404UsbProtocol.importReleaseSlot(padId),
-                    expectedReply = Sp404UsbProtocol.REPLY_PAD_SLOT,
-                    operation = "release slot $bankChar${padOffset + 1}"
-                )
-                sendShortCommandChecked(
-                    session = session,
-                    frame = Sp404UsbProtocol.stopCommand(),
-                    expectedReply = Sp404UsbProtocol.REPLY_STOP,
-                    operation = "stop before write $bankChar${padOffset + 1}"
-                )
+                if (!alreadyPublished) {
+                    sendShortCommandChecked(
+                        session = session,
+                        frame = Sp404UsbProtocol.importReleaseSlot(padId),
+                        expectedReply = Sp404UsbProtocol.REPLY_PAD_SLOT,
+                        operation = "release slot $bankChar${padOffset + 1}"
+                    )
+                    sendShortCommandChecked(
+                        session = session,
+                        frame = Sp404UsbProtocol.stopCommand(),
+                        expectedReply = Sp404UsbProtocol.REPLY_STOP,
+                        operation = "stop before write $bankChar${padOffset + 1}"
+                    )
 
-                val handle = openFileWrite(session, samplePath, "pad $bankChar${padOffset + 1}")
-                var fileClosed = false
-                try {
-                    seekFileChecked(session, handle, Sp404UsbProtocol.SMP_HEADER_LEN, "$bankChar${padOffset + 1}")
-                    writeBatchedChecked(session, handle, pcmBE, "flash PCM $bankChar${padOffset + 1}")
-                    seekFileChecked(session, handle, 0, "$bankChar${padOffset + 1}")
-                    writeBatchedChecked(session, handle, rfwvHeader, "flash RFWV header $bankChar${padOffset + 1}")
+                    val handle = openFileWrite(session, attempt.stagingPath, "pad $bankChar${padOffset + 1}")
+                    var fileClosed = false
+                    try {
+                        seekFileChecked(session, handle, Sp404UsbProtocol.SMP_HEADER_LEN, "$bankChar${padOffset + 1}")
+                        writeBatchedChecked(session, handle, pcmBE, "flash PCM $bankChar${padOffset + 1}")
+                        seekFileChecked(session, handle, 0, "$bankChar${padOffset + 1}")
+                        writeBatchedChecked(session, handle, rfwvHeader, "flash RFWV header $bankChar${padOffset + 1}")
 
-                    closeWrittenFileChecked(session, handle, "flash close $bankChar${padOffset + 1}")
-                    fileClosed = true
-                } finally {
-                    if (!fileClosed) {
-                        withContext(NonCancellable) {
-                            withTimeoutOrNull(2000L) {
-                                runCatching {
-                                    if (session.fileRepliesReliable) {
-                                        closeWrittenFileChecked(session, handle, "cleanup close $bankChar${padOffset + 1}", timeoutMs = 1500L)
-                                    } else {
-                                        session.writeMutex.withLock {
-                                            sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                        closeWrittenFileChecked(session, handle, "flash close $bankChar${padOffset + 1}")
+                        fileClosed = true
+                    } finally {
+                        if (!fileClosed) {
+                            withContext(NonCancellable) {
+                                withTimeoutOrNull(2000L) {
+                                    runCatching {
+                                        if (session.fileRepliesReliable && session.fileTransactions.isEmpty()) {
+                                            closeWrittenFileChecked(session, handle, "cleanup close $bankChar${padOffset + 1}", timeoutMs = 1500L)
+                                        } else {
+                                            session.writeMutex.withLock {
+                                                sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+
+                    val statSize = statFileSize(session, attempt.stagingPath)
+                    if (statSize == null || statSize != totalFileSize.toLong()) {
+                        throw IllegalStateException(
+                            "Flash size mismatch on $bankChar${padOffset + 1} (got $statSize, expected $totalFileSize)"
+                        )
+                    }
+
+                    check(statFileSize(session, samplePath) == null) {
+                        "Pad $bankChar${padOffset + 1} was filled during export"
+                    }
+                    attempt.publishStarted = true
+                    saveFlashReceipt(target, receipt)
+                    renameRemotePath(session, attempt.stagingPath, samplePath)
                 }
 
-                // Post-close stat size check (per SparkyMK2 control.rs)
-                val statSize = statFileSize(session, samplePath)
-                if (statSize == null || statSize != totalFileSize.toLong()) {
-                    throw IllegalStateException(
-                        "Flash size mismatch on $bankChar${padOffset + 1} (got $statSize, expected $totalFileSize)"
+                if (!alreadyPublished || checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(liveBlock)).isEmpty) {
+                    val patchedBlockFrame = Sp404UsbProtocol.patchPadBlockForImport(
+                        rawBlock1E = attempt.originalBlock,
+                        fileSize = totalFileSize,
+                        padName = kitPad.name,
+                        muteGroup = kitPad.muteGroup,
+                        busFxAssign = busFxMode.resolveForPad(padOffset, is808Kit = is808Kit)
                     )
+                    fun matchesWriteReply(p: ByteArray) =
+                        Sp404UsbProtocol.padMetadataWriteStatusOrNull(p, padLo, padHi) != null
+                    session.framer.discardControl(::matchesWriteReply)
+                    attempt.metadataStarted = true
+                    saveFlashReceipt(target, receipt)
+                    sendRawLocked(session, patchedBlockFrame)
+                    val padWriteReply = awaitControlReply(session, 3000L, ::matchesWriteReply) ?: throw IllegalStateException("Timeout writing pad $bankChar${padOffset + 1} metadata")
+                    val writeStatus = checkNotNull(Sp404UsbProtocol.padMetadataWriteStatusOrNull(padWriteReply, padLo, padHi))
+                    if (writeStatus != 0) {
+                        throw IllegalStateException("Pad metadata write refused (status $writeStatus) on $bankChar${padOffset + 1}")
+                    }
+                    throwIfDeviceError(session.framer, "pad metadata write $bankChar${padOffset + 1}")
                 }
-
-                val patchedBlockFrame = Sp404UsbProtocol.patchPadBlockForImport(
-                    rawBlock1E = rawBlock1E,
-                    fileSize = totalFileSize,
-                    padName = kitPad.name,
-                    muteGroup = kitPad.muteGroup,
-                    busFxAssign = busFxMode.resolveForPad(padOffset, is808Kit = is808Kit)
-                )
-                fun matchesWriteReply(p: ByteArray) =
-                    Sp404UsbProtocol.padMetadataWriteStatusOrNull(p, padLo, padHi) != null
-                session.framer.discardControl(::matchesWriteReply)
-                sendRawLocked(session, patchedBlockFrame)
-                val padWriteReply = awaitControlReply(session, 3000L, ::matchesWriteReply) ?: throw IllegalStateException("Timeout writing pad $bankChar${padOffset + 1} metadata")
-                val writeStatus = checkNotNull(Sp404UsbProtocol.padMetadataWriteStatusOrNull(padWriteReply, padLo, padHi))
-                if (writeStatus != 0) {
-                    throw IllegalStateException("Pad metadata write refused (status $writeStatus) on $bankChar${padOffset + 1}")
-                }
-                throwIfDeviceError(session.framer, "pad metadata write $bankChar${padOffset + 1}")
 
                 fun matchesCommit(p: ByteArray) =
                     p.size >= 4 && p[0] == Sp404UsbProtocol.REPLY_PAD_COMMIT && p[1] == padLo && p[2] == padHi
@@ -1003,8 +1135,7 @@ class Sp404UsbBankExporter(context: Context) {
                 }
                 throwIfDeviceError(session.framer, "commit $bankChar${padOffset + 1}")
                 receipt.confirmed.add(padOffset)
-                pendingFlash[target] = receipt
-                if (pendingFlash.size > 10) pendingFlash.remove(pendingFlash.keys.first())
+                saveFlashReceipt(target, receipt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1036,6 +1167,7 @@ class Sp404UsbBankExporter(context: Context) {
 
     private suspend fun exportToUsbSdImport(
         session: UsbSession,
+        deviceIdentity: String,
         bankChar: Char,
         genreTag: String,
         pads: List<KitPad>,
@@ -1043,49 +1175,124 @@ class Sp404UsbBankExporter(context: Context) {
         onProgress: (Int, Int, String) -> Unit
     ) {
         val cleanGenre = genreTag.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
-        val suffix = java.util.UUID.randomUUID().toString().take(8)
-        val dirPath = "/IMPORT/KIT_${bankChar}_${cleanGenre}_$suffix"
+        val stageKey = "sd_stage_v1_$deviceIdentity"
+        exportPrefs.getString(stageKey, null)?.let { saved ->
+            val record = JSONObject(saved)
+            val oldPath = record.getString("path")
+            val files = record.getJSONArray("files")
+            check(Regex("/404BOOM_STAGE_[0-9a-f]{32}").matches(oldPath))
+            val old = SdStage(oldPath)
+            for (index in 0 until files.length()) {
+                val name = files.getString(index)
+                check(Regex("[0-9]{2}_[a-zA-Z0-9_-]{1,16}\\.wav").matches(name))
+                old.files.add("$oldPath/$name")
+            }
+            removeSdStage(session, old)
+            saveSdStage(stageKey, null)
+        }
+        val token = java.util.UUID.randomUUID().toString().replace("-", "")
+        val dirPath = "/IMPORT/KIT_${bankChar}_${cleanGenre}_$token"
+        val stage = SdStage("/404BOOM_STAGE_$token")
         ensureDirAllowExists(session, "/IMPORT")
-        ensureDirAllowExists(session, dirPath, allowExisting = false)
+        check(statFileSize(session, stage.path) == null) { "SD staging path is already in use" }
+        saveSdStage(stageKey, stage)
+        var published = false
+        try {
+            ensureDirAllowExists(session, stage.path, allowExisting = false)
+            for (i in 0 until 16) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                val pad = pads[i]
+                if (pad.pcm.isEmpty()) continue
+                onProgress(i + 1, 16, "SD/IMPORT ${i + 1}/16 ${pad.name}")
+                val (pcmData, channels) = pad.resolvedPcm(exportStereo)
+                val wavBytes = Sp404UsbProtocol.pcmToStandardWav(pcmData, channels = channels)
+                val safeName = pad.name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(16).ifBlank { "pad" }
+                val filePath = "${stage.path}/%02d_%s.wav".format(Locale.ROOT, i + 1, safeName)
+                stage.files.add(filePath)
+                saveSdStage(stageKey, stage)
 
-        for (i in 0 until 16) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val pad = pads[i]
-            if (pad.pcm.isEmpty()) continue
-            onProgress(i + 1, 16, "SD/IMPORT ${i + 1}/16 ${pad.name}")
-            val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-            val wavBytes = Sp404UsbProtocol.pcmToStandardWav(pcmData, channels = channels)
-            val safeName = pad.name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(16).ifBlank { "pad" }
-            val filePath = "$dirPath/%02d_%s.wav".format(Locale.ROOT, i + 1, safeName)
-
-            val handle = openFileWrite(session, filePath, filePath)
-            var fileClosed = false
-            try {
-                writeBatchedChecked(session, handle, wavBytes, "SD write $filePath")
-                closeWrittenFileChecked(session, handle, "SD close $filePath")
-                fileClosed = true
-            } finally {
-                if (!fileClosed) {
-                    withContext(NonCancellable) {
-                        withTimeoutOrNull(2000L) {
-                            runCatching {
-                                if (session.fileRepliesReliable) {
-                                    closeWrittenFileChecked(session, handle, "SD cleanup close $filePath", timeoutMs = 1500L)
-                                } else {
-                                    session.writeMutex.withLock {
-                                        sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                val handle = openFileWrite(session, filePath, filePath)
+                var fileClosed = false
+                try {
+                    writeBatchedChecked(session, handle, wavBytes, "SD write $filePath")
+                    closeWrittenFileChecked(session, handle, "SD close $filePath")
+                    fileClosed = true
+                } finally {
+                    if (!fileClosed) {
+                        withContext(NonCancellable) {
+                            withTimeoutOrNull(2000L) {
+                                runCatching {
+                                    if (session.fileRepliesReliable && session.fileTransactions.isEmpty()) {
+                                        closeWrittenFileChecked(session, handle, "SD cleanup close $filePath", timeoutMs = 1500L)
+                                    } else {
+                                        session.writeMutex.withLock {
+                                            sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            val statSize = statFileSize(session, filePath)
-            if (statSize == null || statSize != wavBytes.size.toLong()) {
-                throw IllegalStateException("SD size mismatch on $filePath (got $statSize, expected ${wavBytes.size})")
+                val statSize = statFileSize(session, filePath)
+                if (statSize == null || statSize != wavBytes.size.toLong()) {
+                    throw IllegalStateException("SD size mismatch on $filePath (got $statSize, expected ${wavBytes.size})")
+                }
             }
+            check(statFileSize(session, dirPath) == null) { "SD import directory is already in use" }
+            renameRemotePath(session, stage.path, dirPath)
+            published = true
+            saveSdStage(stageKey, null)
+        } finally {
+            if (!published && session.fileRepliesReliable && session.fileTransactions.isEmpty()) {
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(5000L) {
+                        runCatching {
+                            removeSdStage(session, stage)
+                            saveSdStage(stageKey, null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun saveSdStage(key: String, stage: SdStage?) {
+        val edit = exportPrefs.edit()
+        if (stage == null) {
+            edit.remove(key)
+        } else {
+            val record = JSONObject().put("path", stage.path)
+                .put("files", JSONArray(stage.files.map { it.substringAfterLast('/') }))
+            edit.putString(key, record.toString())
+        }
+        check(edit.commit()) { "Cannot save the SD export receipt" }
+    }
+
+    private suspend fun removeSdStage(session: UsbSession, stage: SdStage) {
+        if (statFileSize(session, stage.path) == null) return
+        for (file in stage.files) unlinkRemoteFile(session, file)
+        remotePathCommand(session, "rmdir ${stage.path}", allowMissing = true) {
+            Sp404UsbProtocol.fileRmdir(it, stage.path)
+        }
+    }
+
+    private suspend fun unlinkRemoteFile(session: UsbSession, path: String) =
+        remotePathCommand(session, "unlink $path", allowMissing = true) { Sp404UsbProtocol.fileUnlink(it, path) }
+
+    private suspend fun renameRemotePath(session: UsbSession, from: String, to: String) =
+        remotePathCommand(session, "rename $from to $to") { Sp404UsbProtocol.fileRename(it, from, to) }
+
+    private suspend fun remotePathCommand(
+        session: UsbSession, operation: String, allowMissing: Boolean = false,
+        frame: (Int) -> ByteArray
+    ) {
+        session.framer.clearFileReplies()
+        sendRawLocked(session, frame(txCounter.getAndIncrement()))
+        val reply = awaitFileStatusChecked(session, operation, timeoutMs = 5000L)
+        check(reply.result >= 0 || (allowMissing && reply.result == -1 && reply.extra == Sp404UsbProtocol.ERRNO_ENOENT)) {
+            "$operation failed: ${Sp404UsbProtocol.errnoMessage(reply.extra)}"
         }
     }
 
@@ -1130,9 +1337,15 @@ class Sp404UsbBankExporter(context: Context) {
         throw IllegalStateException("mkdir $remotePath failed: ${Sp404UsbProtocol.errnoMessage(reply.extra)}")
     }
 
-    private suspend fun openFileWrite(session: UsbSession, remotePath: String, label: String): Int {
+    private suspend fun openFileWrite(session: UsbSession, remotePath: String, label: String): Int =
+        openRemoteFile(session, remotePath, label, write = true)
+
+    private suspend fun openRemoteFile(session: UsbSession, remotePath: String, label: String, write: Boolean): Int {
         session.framer.clearFileReplies()
-        sendRawLocked(session, Sp404UsbProtocol.fileOpenWrite(txCounter.getAndIncrement(), remotePath))
+        val txId = txCounter.getAndIncrement()
+        val frame = if (write) Sp404UsbProtocol.fileOpenWrite(txId, remotePath)
+        else Sp404UsbProtocol.fileOpenRead(txId, remotePath)
+        sendRawLocked(session, frame)
         val reply = awaitFileStatusChecked(session, "open $label", timeoutMs = 5000L)
         if (reply.result < 0) {
             throw IllegalStateException(
@@ -1196,6 +1409,68 @@ class Sp404UsbBankExporter(context: Context) {
         val reply = awaitFileStatusChecked(session, label, timeoutMs = timeoutMs)
         if (reply.result < 0) {
             throw IllegalStateException("$label failed (${Sp404UsbProtocol.errnoMessage(reply.extra)})")
+        }
+    }
+
+    private suspend fun remoteFileMatches(
+        session: UsbSession, path: String, vararg segments: ByteArray
+    ): Boolean {
+        val handle = openRemoteFile(session, path, path, write = false)
+        return try {
+            for (expected in segments) {
+                var offset = 0
+                while (offset < expected.size) {
+                    val count = minOf(Sp404UsbProtocol.CHUNK_SIZE, expected.size - offset)
+                    session.framer.clearFileReplies()
+                    sendRawLocked(session, Sp404UsbProtocol.fileRead(txCounter.getAndIncrement(), handle, count))
+                    if (!readAndCompareChunk(session, path, handle, expected, offset, count)) return false
+                    offset += count
+                }
+            }
+            true
+        } finally {
+            withContext(NonCancellable) {
+                if (session.fileRepliesReliable) {
+                    closeWrittenFileChecked(session, handle, "close read handle for $path", timeoutMs = 5000L)
+                } else {
+                    runCatching {
+                        session.writeMutex.withLock {
+                            sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(txCounter.getAndIncrement(), handle))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun readAndCompareChunk(
+        session: UsbSession, path: String, handle: Int, expected: ByteArray, offset: Int, count: Int
+    ): Boolean {
+        var read = 0
+        var matches = true
+        try {
+            while (true) {
+                when (val reply = readFileReply(session, "read $path", timeoutMs = 5000L)) {
+                    is Sp404UsbProtocol.FileApiReply.Data -> {
+                        check(reply.handle == handle && reply.data.size <= count - read &&
+                            (reply.isLast || reply.data.isNotEmpty())) { "Unexpected data while reading $path" }
+                        if (matches && reply.data.indices.any { reply.data[it] != expected[offset + read + it] }) {
+                            matches = false
+                        }
+                        read += reply.data.size
+                        if (reply.isLast) return matches && read == count
+                    }
+                    is Sp404UsbProtocol.FileApiReply.Status -> {
+                        check(reply.result >= 0) { "Read failed for $path: ${Sp404UsbProtocol.errnoMessage(reply.extra)}" }
+                        return matches && read == count
+                    }
+                }
+            }
+        } catch (failure: Exception) {
+            session.fileRepliesReliable = false
+            throw failure
+        } finally {
+            session.fileTransactions.clear()
         }
     }
 
