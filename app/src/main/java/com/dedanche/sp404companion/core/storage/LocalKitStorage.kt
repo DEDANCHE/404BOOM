@@ -131,6 +131,12 @@ data class RestoredAppSnapshot(
 )
 
 class LocalKitStorage internal constructor(private val filesDir: File) {
+    companion object {
+        internal const val COLLECTOR_PCM_LIMIT_BYTES = 48 * 1024 * 1024L
+
+        internal fun collectorPadPcmBytes(pad: KitPad): Long =
+            (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
+    }
     constructor(context: Context) : this(context.applicationContext.filesDir)
 
     data class DeferredAppPads(
@@ -533,7 +539,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 }
                 nextPads[key] = saved
                 metadata.put("audioFile", saved.file.name)
-                if (collector || batch) metadata.put("stereo", saved.stereo != null)
+                metadata.put("stereo", saved.stereo != null)
                 if (batch) metadata.put("preserveRenderedAudio", pad.preserveRenderedAudio)
                 PadPatchStorage.encode(pad)?.let { metadata.put("patch", it) }
             }
@@ -704,17 +710,22 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
 
     fun loadDeferred(json: JSONObject): DeferredAppPads = synchronized(ioLock) {
         val collectorArr = json.optJSONArray("collectorBanks")
+        val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
+            .coerceIn(0, ((collectorArr?.length() ?: 1) - 1).coerceAtLeast(0))
         val restoredCollectorBanks = if (collectorArr != null && collectorArr.length() > 0) {
-            val out = mutableListOf<List<PadSlotUi>>()
-            for (bIdx in 0 until collectorArr.length()) {
-                out.add(deserializeCollectorBank(bIdx, collectorArr.optJSONArray(bIdx)))
+            val indices = listOf(activeCollectorBankIdx) + (0 until collectorArr.length()).filter { it != activeCollectorBankIdx }
+            var remaining = COLLECTOR_PCM_LIMIT_BYTES
+            val restored = indices.associateWith { bankIndex ->
+                restoreCollectorSlots(bankIndex, emptyCollectorBank(), remaining) { slot ->
+                    collectorArr.optJSONArray(bankIndex)?.optJSONObject(slot.index)
+                }.also { bank ->
+                    remaining -= bank.sumOf { collectorPadPcmBytes(it.kitPad) }
+                }
             }
-            out.ifEmpty { listOf(emptyCollectorBank()) }
+            List(collectorArr.length()) { restored.getValue(it) }
         } else {
             listOf(emptyCollectorBank())
         }
-        val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
-            .coerceIn(0, (restoredCollectorBanks.size - 1).coerceAtLeast(0))
 
         fun safePads(tab: Int, prefix: String, key: String): List<PadSlotUi> =
             restoreBank(tab, prefix, json.optJSONArray(key))
@@ -774,15 +785,44 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         )
     }
 
-    private fun deserializeCollectorBank(bankIndex: Int, arr: JSONArray?): List<PadSlotUi> {
-        return emptyCollectorBank().mapIndexed { index, empty ->
-            val record = arr?.optJSONObject(index) ?: return@mapIndexed empty
-            if (record.optBoolean("empty", false)) return@mapIndexed empty
+    internal fun reloadDeferredCollectorPads(
+        bankIndex: Int, bank: List<PadSlotUi>, available: Long
+    ): List<PadSlotUi> = synchronized(ioLock) {
+        restoreCollectorSlots(bankIndex, bank, available, cache = false) { slot ->
+            if (slot.collectorMemoryDeferred) slot.collectorRecovery?.let(::JSONObject) else null
+        }
+    }
+
+    private fun restoreCollectorSlots(
+        bankIndex: Int, slots: List<PadSlotUi>, available: Long, cache: Boolean = true,
+        recordFor: (PadSlotUi) -> JSONObject?
+    ): List<PadSlotUi> {
+        var remaining = available
+        return slots.mapIndexed { index, slot ->
+            val record = recordFor(slot) ?: return@mapIndexed slot
+            if (record.optBoolean("empty", false)) return@mapIndexed slot
             val restored = runCatching {
                 val storedIndex = record.optInt("index", index)
                 require(storedIndex in 0..15)
                 val fileName = "collector_%d_pad_%02d.pcm".format(Locale.ROOT, bankIndex, storedIndex)
                 val pcmFile = resolvePadAudio(record, fileName)
+                val stereoFile = PcmStorageIo.stereoFile(pcmFile)
+                val pcmBytes = pcmFile.length()
+                check(pcmFile.isFile && pcmBytes > 0 && pcmBytes % 2L == 0L)
+                val stereoBytes = if (stereoFile.exists()) {
+                    check(stereoFile.isFile && stereoFile.length() == pcmBytes * 2)
+                    stereoFile.length()
+                } else {
+                    check(!record.optBoolean("stereo", false))
+                    0L
+                }
+                if (pcmBytes > remaining || stereoBytes > remaining - pcmBytes) {
+                    return@runCatching slot.copy(
+                        kitPad = slot.kitPad.copy(name = "ON DISK"),
+                        collectorRecovery = record.toString(),
+                        collectorMemoryDeferred = true
+                    )
+                }
                 val pcm = checkNotNull(PcmStorageIo.readShortArrayLE(pcmFile))
                 check(pcm.isNotEmpty())
                 val stereo = PcmStorageIo.readStereo(pcmFile, pcm.size)
@@ -795,13 +835,18 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     stereoPcm = stereo,
                     muteGroup = record.optInt("muteGroup", 0)
                 )
-                if (versionedPcm.matches(pcmFile.name)) {
+                if (cache && versionedPcm.matches(pcmFile.name)) {
                     savedPads["collector_${bankIndex}_$index"] = SavedPad(pcmFile, pcm, stereo)
                 }
+                remaining -= collectorPadPcmBytes(pad)
                 PadSlotUi(index, PadPatchStorage.restore(pad, record.optString("patch")), record.optBoolean("isLocked", false))
             }
             restored.getOrElse {
-                empty.copy(kitPad = empty.kitPad.copy(name = "UNREADABLE"), collectorRecovery = record.toString())
+                slot.copy(
+                    kitPad = slot.kitPad.copy(name = "UNREADABLE"),
+                    collectorRecovery = record.toString(),
+                    collectorMemoryDeferred = false
+                )
             }
         }
     }
