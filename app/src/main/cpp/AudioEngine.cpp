@@ -154,12 +154,27 @@ public:
         }
     }
     bool groove(std::unique_ptr<GrooveBank> bank) {
-        Command c;c.kind=Kind::Groove;c.bank=bank.get();
-        if(!mixer.enqueue(c)) {
-            for(auto* sample:bank->samples)if(sample)sample->refs.fetch_sub(1,std::memory_order_release);
+        try {
+            // Grow the owner list while the caller's bank is still available for rollback.
+            banks.emplace_back();
+        } catch (const std::bad_alloc&) {
+            for (auto* sample : bank->samples) {
+                if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
+            }
             return false;
         }
-        banks.push_back(std::move(bank));return true;
+        banks.back() = std::move(bank);
+
+        Command command;
+        command.kind = Kind::Groove;
+        command.bank = banks.back().get();
+        if (mixer.enqueue(command)) return true;
+
+        for (auto* sample : banks.back()->samples) {
+            if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
+        }
+        banks.pop_back();
+        return false;
     }
     int bufferFrames() const{return stream?stream->getBufferSizeInFrames():0;}
     int xruns() const {if(!stream)return 0;auto r=stream->getXRunCount();return r? r.value():0;}

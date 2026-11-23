@@ -100,6 +100,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -481,7 +482,8 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
 data class PadSlotUi(
     val index: Int,
     val kitPad: KitPad,
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    val collectorRecovery: String? = null
 )
 
 data class CollectorDropTarget(
@@ -495,6 +497,8 @@ fun emptyCollectorBank(): List<PadSlotUi> =
     (0 until 16).map { idx -> PadSlotUi(idx, KitPad(padIndex = idx, name = "---", pcm = ShortArray(0)), isLocked = false) }
 
 fun PadSlotUi.isEmptyCollectorSlot(): Boolean = kitPad.pcm.isEmpty()
+
+private fun PadSlotUi.isFreeCollectorSlot(): Boolean = isEmptyCollectorSlot() && collectorRecovery == null
 
 private data class KitHistoryEntry<G>(
     val seedHex: String,
@@ -693,14 +697,14 @@ data class GeneratorUiState(
     fun nextCollectorTarget(): CollectorDropTarget {
         val banks = collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }
         val curBankIdx = activeCollectorBankIndex.coerceIn(0, banks.lastIndex)
-        val preferredIdx = if (banks[curBankIdx].any { it.isEmptyCollectorSlot() }) {
+        val preferredIdx = if (banks[curBankIdx].any { it.isFreeCollectorSlot() }) {
             curBankIdx
         } else {
-            banks.indexOfFirst { bank -> bank.any { it.isEmptyCollectorSlot() } }
+            banks.indexOfFirst { bank -> bank.any { it.isFreeCollectorSlot() } }
         }
         return if (preferredIdx >= 0) {
             val bank = banks[preferredIdx]
-            val slotIdx = bank.indexOfFirst { it.isEmptyCollectorSlot() }.coerceAtLeast(0)
+            val slotIdx = bank.indexOfFirst { it.isFreeCollectorSlot() }.coerceAtLeast(0)
             CollectorDropTarget(
                 bankIndex = preferredIdx,
                 slotIndex = slotIdx,
@@ -971,15 +975,24 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     private val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
 
-    private var pendingLocalZipBank: Char = 'A'
-    private var pendingLocalZipTab: Int = 0
-    private var pendingCollectorBankIdx: Int = 0
-    @Volatile private var pendingCollectorBankSlots: List<PadSlotUi>? = null
-    private val pendingCollectorUsbBanks = java.util.concurrent.atomic.AtomicReference<List<Pair<Int, List<KitPad>>>>(emptyList())
-    private val pendingCollectorUsbExported: Boolean get() = pendingCollectorUsbBanks.get().isNotEmpty()
+    private data class PendingKitFileExport(
+        val state: GeneratorUiState,
+        val bank: Char,
+        val tab: Int,
+        val collectorIndex: Int,
+        val pads: List<PadSlotUi>,
+        val usbExported: Boolean = false,
+        val usbFailure: String? = null
+    ) {
+        val usbNote: String get() = usbFailure?.let { " | USB: $it" }.orEmpty()
+    }
 
-    private fun takePendingCollectorUsbBanks(): List<Pair<Int, List<KitPad>>> =
-        pendingCollectorUsbBanks.getAndSet(emptyList())
+    private data class PendingKitUsbExport(val kit: PendingKitFileExport, val exportFile: Boolean)
+    private var pendingKitUsbExport: PendingKitUsbExport? = null
+    private var pendingKitFileExport: PendingKitFileExport? = null
+    private var pendingBatchFileExport: GeneratorUiState? = null
+    private val kitFilePickerRequests = Channel<Boolean>(Channel.CONFLATED)
+    val kitFilePicker = kitFilePickerRequests.receiveAsFlow()
 
     private fun isPadGridTab(tab: Int): Boolean = tab in VALID_ENGINE_TABS || tab == 20
 
@@ -1088,6 +1101,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         rootNote = restored.rootNote,
                         kitTuning = restored.kitTuning,
                         exportTarget = restored.exportTarget,
+                        exportAsZip = restored.exportAsZip,
+                        exportStereo = restored.exportStereo,
+                        exportWavFormats = restored.exportWavFormats,
                         busFxMode = restored.busFxMode,
                         midiLiveTarget = restored.midiLiveTarget,
                         tailLimitMode = restored.tailLimitMode,
@@ -1147,13 +1163,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         if (cur.africanPercPads.isEmpty() && def.africanPercPads.size == 16) africanPercHistory.push(restored.africanPercSeedHex, resAfricanPerc, def.africanPercPads, restored.rootNote, restored.selectedScale)
                         if (cur.asianPercPads.isEmpty() && def.asianPercPads.size == 16) asianPercHistory.push(restored.asianPercSeedHex, resAsianPerc, def.asianPercPads, restored.rootNote, restored.selectedScale)
                         _state.update { st ->
-                            val mergedCollectorBanks = if (st.collectorBanks.size == 1 && st.collectorBanks[0].all { s -> s.isEmptyCollectorSlot() }) {
-                                def.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }
-                            } else st.collectorBanks
-                            val mergedCollectorIdx = if (mergedCollectorBanks === st.collectorBanks) {
-                                st.activeCollectorBankIndex.coerceIn(0, (mergedCollectorBanks.size - 1).coerceAtLeast(0))
-                            } else {
-                                def.activeCollectorBankIndex.coerceIn(0, (mergedCollectorBanks.size - 1).coerceAtLeast(0))
+                            val restoredBanks = def.collectorBanks
+                            val hasLocalEdits = st.collectorBanks.any { bank -> bank.any { !it.isFreeCollectorSlot() } }
+                            val hasStoredPads = restoredBanks.any { bank -> bank.any { !it.isFreeCollectorSlot() } }
+                            val addedBeforeLocal = if (hasLocalEdits && hasStoredPads) restoredBanks.size else 0
+                            val mergedCollectorBanks = when {
+                                !hasLocalEdits -> restoredBanks
+                                addedBeforeLocal > 0 -> restoredBanks + st.collectorBanks
+                                else -> st.collectorBanks
+                            }
+                            val mergedCollectorIdx = (if (hasLocalEdits) st.activeCollectorBankIndex + addedBeforeLocal
+                                else def.activeCollectorBankIndex).coerceIn(0, mergedCollectorBanks.lastIndex)
+                            val localQueue = if (addedBeforeLocal == 0) st.batchQueue else st.batchQueue.mapValues { (_, entry) ->
+                                entry.copy(sourceCollectorBankIndex = entry.sourceCollectorBankIndex?.plus(addedBeforeLocal))
                             }
                             st.copy(
                                 sub808Pads = st.sub808Pads.ifEmpty { def.sub808Pads },
@@ -1174,7 +1196,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                                 africanPercPads = st.africanPercPads.ifEmpty { def.africanPercPads },
                                 asianPercPads = st.asianPercPads.ifEmpty { def.asianPercPads },
                                 collectorBanks = mergedCollectorBanks,
-                                activeCollectorBankIndex = mergedCollectorIdx
+                                activeCollectorBankIndex = mergedCollectorIdx,
+                                batchQueue = (def.batchQueue + localQueue).toSortedMap(),
+                                statusMessage = if (def.unreadableBatchCount > 0) {
+                                    "ERR: ${def.unreadableBatchCount} QUEUED BANKS UNREADABLE. FILES RETAINED."
+                                } else st.statusMessage
                             )
                         }
                     }
@@ -1227,7 +1253,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 20 -> {
                     val b = current.activeCollectorBankIndex + 1
                     val filled = current.currentCollectorBank.count { !it.isEmptyCollectorSlot() }
-                    "PADS: BANK $b/${current.collectorBanks.size} ($filled/16)"
+                    if (current.currentCollectorBank.any { it.collectorRecovery != null }) {
+                        "ERR: [PADS] BANK $b HAS UNREADABLE AUDIO. FILES RETAINED."
+                    } else "PADS: BANK $b/${current.collectorBanks.size} ($filled/16)"
                 }
                 else -> current.statusMessage
             }
@@ -2089,10 +2117,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val curBankIdx = current.activeCollectorBankIndex.coerceIn(0, banks.lastIndex)
 
             // Prefer the active bank if it still has an empty slot, otherwise find the first bank with space or append a new bank.
-            var targetBankIdx = if (banks[curBankIdx].any { it.isEmptyCollectorSlot() }) {
+            var targetBankIdx = if (banks[curBankIdx].any { it.isFreeCollectorSlot() }) {
                 curBankIdx
             } else {
-                banks.indexOfFirst { bank -> bank.any { it.isEmptyCollectorSlot() } }
+                banks.indexOfFirst { bank -> bank.any { it.isFreeCollectorSlot() } }
             }
             if (targetBankIdx < 0) {
                 banks.add(emptyCollectorBank())
@@ -2100,7 +2128,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             val targetBank = banks[targetBankIdx].toMutableList()
-            val targetPadIdx = targetBank.indexOfFirst { it.isEmptyCollectorSlot() }
+            val targetPadIdx = targetBank.indexOfFirst { it.isFreeCollectorSlot() }
             if (targetPadIdx < 0) return@update current
 
             val copiedPad = src.kitPad.copy(
@@ -2116,7 +2144,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
             val filledCount = targetBank.count { !it.isEmptyCollectorSlot() }
             var createdNewBank = false
-            if (filledCount == 16 && banks.none { bank -> bank.any { it.isEmptyCollectorSlot() } }) {
+            if (filledCount == 16 && banks.none { bank -> bank.any { it.isFreeCollectorSlot() } }) {
                 banks.add(emptyCollectorBank())
                 createdNewBank = true
             }
@@ -2171,7 +2199,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             current.copy(
                 collectorBanks = banks,
                 activeCollectorBankIndex = clamped,
-                statusMessage = "[PADS] BANK ${clamped + 1}/${banks.size} ($filled/16 PADS)"
+                statusMessage = if (banks[clamped].any { it.collectorRecovery != null }) {
+                    "ERR: [PADS] BANK ${clamped + 1} HAS UNREADABLE AUDIO. FILES RETAINED."
+                } else "[PADS] BANK ${clamped + 1}/${banks.size} ($filled/16 PADS)"
             )
         }
         persistAsync()
@@ -2201,7 +2231,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         tweakJob?.cancel()
         _state.update { current ->
             val eligible = if (exported == null) bankIndices else exported.mapNotNull { (index, pads) ->
-                index.takeIf { current.collectorBanks.getOrNull(index)?.map { it.kitPad } == pads }
+                val bank = current.collectorBanks.getOrNull(index)
+                index.takeIf { bank != null && bank.none { it.collectorRecovery != null } && bank.map { it.kitPad } == pads }
             }.toSet()
             if (eligible.isEmpty()) {
                 return@update if (statusOverride == null) current else current.copy(statusMessage = statusOverride)
@@ -2210,7 +2241,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 if (idx in eligible) emptyCollectorBank() else bank
             }.toMutableList()
 
-            while (updatedBanks.size > 1 && updatedBanks.last().all { it.isEmptyCollectorSlot() }) {
+            while (updatedBanks.size > 1 && updatedBanks.last().all { it.isFreeCollectorSlot() }) {
                 updatedBanks.removeAt(updatedBanks.lastIndex)
             }
 
@@ -2249,10 +2280,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { current ->
             val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
             val safeActiveIdx = current.activeCollectorBankIndex.coerceIn(0, banks.lastIndex)
-            val targetIdx = if (banks[safeActiveIdx].all { it.isEmptyCollectorSlot() }) {
+            val targetIdx = if (banks[safeActiveIdx].all { it.isFreeCollectorSlot() }) {
                 safeActiveIdx
             } else {
-                val emptyIdx = banks.indexOfFirst { b -> b.all { it.isEmptyCollectorSlot() } }
+                val emptyIdx = banks.indexOfFirst { b -> b.all { it.isFreeCollectorSlot() } }
                 if (emptyIdx >= 0) emptyIdx else {
                     banks.add(emptyCollectorBank())
                     banks.lastIndex
@@ -5094,7 +5125,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private fun acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
         CuicaBank.TAB -> slots.all { it.kitPad.percPatch?.body == HandPercBody.CUICA }
         ClavesGuiroBank.TAB -> slots.all { ClavesGuiroBank.acceptsPatch(it.index, it.kitPad.percPatch) }
-        else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.accepts(it.kitPad) } } ?: true
+        else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.acceptsAt(it.index, it.kitPad) } } ?: true
     }
 
     fun importKitShareCode(rawCode: String): Boolean {
@@ -5522,12 +5553,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             groovePattern = resolveActiveGroovePattern(current)
         )
         _state.update {
+            if (it.isExporting) return@update it
             val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
             it.copy(
                 batchQueue = nextQueue,
                 statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
             )
         }
+        persistAsync()
     }
 
     fun autoBuildMixtapeBatch(template: MixtapeTemplate) {
@@ -5610,7 +5643,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     suggestedBpm = bpm,
                     is808Kit = slot.is808,
                     pads = shaped,
-                    shapingConfig = cfg
+                    shapingConfig = cfg,
+                    groovePattern = resolveActiveGroovePattern(current)
                 )
                 _state.update {
                     it.copy(
@@ -5619,12 +5653,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             _state.update { st ->
+                if (st.isExporting) return@update st
                 val nextQueue = (st.batchQueue + builtEntries).toSortedMap()
                 st.copy(
                     batchQueue = nextQueue,
                     statusMessage = "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
                 )
             }
+            persistAsync()
         }
     }
 
@@ -5648,31 +5684,43 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     seedHex = kit.seedHex,
                     suggestedBpm = kit.suggestedBpm,
                     is808Kit = kit.engineTag.equals("808", ignoreCase = true),
-                    pads = pads.map { it.kitPad }
+                    pads = pads.map { it.kitPad },
+                    groovePattern = resolveActiveGroovePattern(current)
                 )
             }
             _state.update { st ->
+                if (st.isExporting) return@update st
                 val nextQueue = (st.batchQueue + loaded).toSortedMap()
                 st.copy(
                     batchQueue = nextQueue,
                     statusMessage = "PACKED ${loaded.size} STARRED VAULT KITS INTO BATCH QUEUE"
                 )
             }
+            persistAsync()
         }
     }
 
     fun removeBankFromQueue(bankChar: Char) {
         _state.update {
+            if (it.isExporting) return@update it
             val nextQueue = (it.batchQueue - bankChar).toSortedMap()
             it.copy(
                 batchQueue = nextQueue,
                 statusMessage = "REMOVED BANK $bankChar FROM QUEUE (${nextQueue.size} LEFT)"
             )
         }
+        persistAsync()
     }
 
     fun clearBatchQueue() {
-        _state.update { it.copy(batchQueue = emptyMap(), statusMessage = "BATCH QUEUE CLEARED") }
+        viewModelScope.launch {
+            startupRestoreJob?.join()
+            deferredRestoreJob?.join()
+            if (_state.value.isExporting) return@launch
+            _state.update { it.copy(batchQueue = emptyMap(), statusMessage = "BATCH QUEUE CLEARED") }
+            withContext(Dispatchers.IO) { storage.discardUnreadableBatch() }
+            persistAsync()
+        }
     }
 
 
@@ -5680,6 +5728,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleExportUsb404Banks() {
         _state.update { cur ->
+            if (cur.isExporting) return@update cur
             val next = !cur.exportUsb404Banks
             // Ensure at least one export target remains checked
             if (!next && cur.exportWavFormats.isEmpty()) {
@@ -5692,44 +5741,111 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleExportWavFormat(format: WavBitFormat) {
         _state.update { cur ->
+            if (cur.isExporting) return@update cur
             val updated = if (format in cur.exportWavFormats) {
                 cur.exportWavFormats - format
             } else {
                 cur.exportWavFormats + format
             }
-            if (updated.isEmpty() && !cur.exportUsb404Banks) {
+            if (updated.isEmpty() && cur.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) {
+                cur.copy(exportWavFormats = setOf(WavBitFormat.PCM_16BIT))
+            } else if (updated.isEmpty() && !cur.exportUsb404Banks) {
                 cur.copy(exportUsb404Banks = true, exportWavFormats = emptySet())
             } else {
                 cur.copy(exportWavFormats = updated)
             }
         }
+        persistAsync()
     }
 
     fun toggleExportAsZip() {
-        _state.update { cur -> cur.copy(exportAsZip = !cur.exportAsZip) }
+        _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportAsZip = !cur.exportAsZip) }
+        persistAsync()
     }
 
     fun toggleExportStereo() {
-        _state.update { cur -> cur.copy(exportStereo = !cur.exportStereo) }
+        _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportStereo = !cur.exportStereo) }
+        persistAsync()
     }
 
-    fun prepareUnzippedExport(bankChar: Char) {
-        val current = _state.value
-        val usbPending = pendingCollectorUsbBanks.get().firstOrNull()
-        val tab = if (usbPending != null) 20 else resolveExportTab(current)
-        pendingLocalZipBank = bankChar
-        pendingLocalZipTab = tab
-        if (tab == 20) {
-            if (usbPending != null) {
-                pendingCollectorBankIdx = usbPending.first
-                pendingCollectorBankSlots = usbPending.second.mapIndexed { i, kp -> PadSlotUi(i, kp) }
-            } else {
-                pendingCollectorBankIdx = current.activeCollectorBankIndex
-                pendingCollectorBankSlots = current.collectorBanks.getOrNull(pendingCollectorBankIdx)
-            }
-        } else {
-            pendingCollectorBankSlots = null
+    fun requestKitExport(
+        bank: Char,
+        exportUsb: Boolean,
+        exportFile: Boolean,
+        onNeedUsbPermission: (UsbDevice) -> Unit
+    ) {
+        if (_state.value.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null) return
+        val state = _state.value
+        val tab = resolveExportTab(state)
+        val current = state.copy(activeTab = tab)
+        val collectorIndex = if (tab == 20) current.activeCollectorBankIndex else -1
+        val pads = current.activePads
+        if (pads.size != 16 || pads.none { it.kitPad.pcm.isNotEmpty() }) {
+            _state.update { it.copy(statusMessage = "ERR: KIT HAS NO AUDIO TO EXPORT") }
+            return
         }
+        val kit = PendingKitFileExport(current, bank, tab, collectorIndex, pads)
+        if (!exportUsb || current.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) {
+            if (exportFile) launchKitFilePicker(kit)
+            return
+        }
+        val request = PendingKitUsbExport(kit, exportFile)
+        val device = exporter.findSp404Device()
+        when {
+            device == null -> finishKitUsbExport(request, "SP-404MKII NOT FOUND")
+            exporter.hasPermission(device) -> exportKitToSp404(request, device)
+            else -> {
+                pendingKitUsbExport = request
+                try {
+                    onNeedUsbPermission(device)
+                } catch (failure: RuntimeException) {
+                    pendingKitUsbExport = null
+                    finishKitUsbExport(request, failure.message ?: "PERMISSION REQUEST FAILED")
+                }
+            }
+        }
+    }
+
+    fun finishKitUsbPermission(bank: Char, granted: Boolean) {
+        val request = pendingKitUsbExport?.takeIf { it.kit.bank == bank }
+        if (request == null) {
+            showExpiredFileExport()
+            return
+        }
+        pendingKitUsbExport = null
+        val device = if (granted) exporter.findSp404Device() else null
+        when {
+            !granted -> finishKitUsbExport(request, "PERMISSION DENIED")
+            device == null -> finishKitUsbExport(request, "SP-404MKII NOT FOUND")
+            !exporter.hasPermission(device) -> finishKitUsbExport(request, "PERMISSION UNAVAILABLE")
+            else -> exportKitToSp404(request, device)
+        }
+    }
+
+    private fun finishKitUsbExport(request: PendingKitUsbExport, failure: String?) {
+        if (failure != null) _state.update { it.copy(statusMessage = "ERR: USB $failure") }
+        val kit = request.kit.copy(usbExported = failure == null, usbFailure = failure)
+        if (request.exportFile) {
+            launchKitFilePicker(kit)
+        } else if (kit.usbExported) {
+            cleanKitAfterExport(kit)
+        }
+    }
+
+    private fun launchKitFilePicker(kit: PendingKitFileExport) {
+        pendingKitFileExport = kit
+        kitFilePickerRequests.trySend(kit.state.exportAsZip)
+    }
+
+    private fun cleanKitAfterExport(kit: PendingKitFileExport) {
+        if (kit.collectorIndex >= 0) {
+            cleanExportedCollectorBanks(listOf(kit.collectorIndex to kit.pads.map { it.kitPad }))
+        }
+    }
+
+    private fun cancelKitFileExport(kit: PendingKitFileExport, label: String) {
+        if (kit.usbExported) cleanKitAfterExport(kit)
+        _state.update { it.copy(statusMessage = "$label CANCELLED" + (if (kit.usbExported) " AFTER USB" else kit.usbNote)) }
     }
 
     private fun buildKitFolderName(
@@ -5807,59 +5923,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun writeUnzippedKitToTreeUri(treeUri: Uri?) {
+        val request = consumeKitFileExport(treeUri) ?: return
         if (treeUri == null) {
-            val exported = takePendingCollectorUsbBanks()
-            pendingCollectorBankIdx = -1
-            pendingCollectorBankSlots = null
-            if (exported.isNotEmpty()) {
-                cleanExportedCollectorBanks(exported, "FOLDER EXPORT CANCELLED AFTER USB")
-            } else {
-                _state.update { it.copy(statusMessage = "FOLDER EXPORT CANCELLED") }
-            }
+            cancelKitFileExport(request, "FOLDER EXPORT")
             return
         }
-        val current = _state.value
-        if (current.isExporting) return
-        val bank = pendingLocalZipBank
-        val tab = pendingLocalZipTab
-        val collectorBankIdx = if (tab == 20) {
-            pendingCollectorBankIdx.coerceIn(0, (current.collectorBanks.size - 1).coerceAtLeast(0))
-        } else {
-            -1
-        }
-        val pads = when (tab) {
-            1 -> current.sub808Pads
-            2 -> current.fmPads
-            3 -> current.modalPads
-            4 -> current.chipPads
-            5 -> current.additivePads
-            7 -> current.percPads
-            9 -> current.sfxPads
-            21 -> current.sfx2Pads
-            CuicaBank.TAB -> current.cuicaPads
-            ClavesGuiroBank.TAB -> current.clavesGuiroPads
-            DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads
-            DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads
-            DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoPads
-            DrumHitBank.HI_HAT.tab -> current.hiHatPads
-            12 -> current.membranePads
-            17 -> current.africanPercPads
-            18 -> current.asianPercPads
-            20 -> pendingCollectorBankSlots ?: current.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
-            else -> current.drumPads
-        }
-        pendingCollectorBankSlots = null
-        if (pads.size != 16) {
-            takePendingCollectorUsbBanks()
-            pendingCollectorBankIdx = -1
-            return
-        }
-        if (tab == 20 && pads.none { !it.isEmptyCollectorSlot() }) {
-            takePendingCollectorUsbBanks()
-            pendingCollectorBankIdx = -1
-            _state.update { it.copy(statusMessage = "[PADS] BANK ${collectorBankIdx + 1} IS EMPTY") }
-            return
-        }
+        val (current, bank, tab, collectorBankIdx, pads) = request
+        if (_state.value.isExporting) return
         val formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
         val (genreLabel, baseBpm, kindTag) = when (tab) {
             1 -> Triple("808_${current.resolved808Genre.shortLabel}", current.resolved808Genre.suggestedBpm(), "808")
@@ -5916,42 +5986,25 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     isExporting = false,
                     statusMessage = res.fold(
-                        onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) -> $folderName" },
+                        onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) -> BANK $bank" + request.usbNote },
                         onFailure = { err -> "ERR: ${err.message ?: "FOLDER WRITE FAIL"}" }
                     )
                 )
             }
-            if (tab == 20 && collectorBankIdx >= 0) {
-                val exported = (if (res.isSuccess) listOf(collectorBankIdx to pads.map { it.kitPad }) else emptyList()) +
-                    takePendingCollectorUsbBanks()
-                pendingCollectorBankIdx = -1
-                cleanExportedCollectorBanks(exported)
-            } else {
-                val exported = takePendingCollectorUsbBanks()
-                pendingCollectorBankIdx = -1
-                if (exported.isNotEmpty()) cleanExportedCollectorBanks(exported)
-            }
+            if (res.isSuccess || request.usbExported) cleanKitAfterExport(request)
         }
     }
 
     fun writeBatchUnzippedToTreeUri(treeUri: Uri?) {
-        val current = _state.value
+        val current = consumeBatchFileExport(treeUri) ?: return
         val snapshots = batchCollectorSnapshots(current.batchQueue.values)
         if (treeUri == null) {
-            val exported = takePendingCollectorUsbBanks()
-            if (exported.isNotEmpty()) {
-                cleanExportedCollectorBanks(exported, "BATCH FOLDER CANCELLED AFTER USB")
-            } else {
-                _state.update { it.copy(statusMessage = "BATCH FOLDER CANCELLED") }
-            }
+            _state.update { it.copy(statusMessage = "BATCH FOLDER CANCELLED") }
             return
         }
-        if (current.isExporting) return
+        if (_state.value.isExporting) return
         val entries = current.batchQueue.values.toList()
-        if (entries.isEmpty()) {
-            takePendingCollectorUsbBanks()
-            return
-        }
+        if (entries.isEmpty()) return
         val formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
 
         var started = false
@@ -5965,6 +6018,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val res = runCatchingCancellable {
+                persistBatchForExport(current)
                 exporter.exportBatchUnzippedToTreeUri(
                     treeUri = treeUri,
                     projectNum1Based = current.targetProject,
@@ -5985,37 +6039,79 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
             }
-            val exported = (if (res.isSuccess) snapshots else emptyList()) +
-                takePendingCollectorUsbBanks()
-            cleanExportedCollectorBanks(exported)
+            if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
         }
     }
 
+    private fun discardUnusedZip(uri: Uri?) {
+        if (uri != null) viewModelScope.launch(Dispatchers.IO) { exporter.discardFailedZip(uri) }
+    }
+
+    private suspend fun persistBatchForExport(request: GeneratorUiState) {
+        startupRestoreJob?.join()
+        deferredRestoreJob?.join()
+        withContext(Dispatchers.IO) {
+            val live = _state.value
+            check(live.batchQueue == request.batchQueue) { "The batch changed. Restart the export." }
+            check(storage.save(live.copy(
+                targetProject = request.targetProject,
+                exportStereo = request.exportStereo,
+                exportWavFormats = request.exportWavFormats,
+                exportAsZip = request.exportAsZip,
+                exportTarget = request.exportTarget,
+                busFxMode = request.busFxMode
+            ))) { "Cannot save the batch for recovery" }
+        }
+    }
+
+    fun prepareBatchFolderExport() {
+        pendingBatchFileExport = _state.value
+    }
+
+    private fun consumeBatchFileExport(uri: Uri?): GeneratorUiState? {
+        val request = pendingBatchFileExport
+        pendingBatchFileExport = null
+        if (request == null && uri != null) showExpiredFileExport()
+        return request
+    }
+
+    private fun consumeKitFileExport(uri: Uri?): PendingKitFileExport? {
+        val request = pendingKitFileExport
+        pendingKitFileExport = null
+        if (request == null && uri != null) showExpiredFileExport()
+        return request
+    }
+
+    private fun showExpiredFileExport() {
+        viewModelScope.launch {
+            startupRestoreJob?.join()
+            _state.update { it.copy(statusMessage = "ERR: EXPORT REQUEST EXPIRED. START THE EXPORT AGAIN.") }
+        }
+    }
+
+
     fun prepareBatchZipFilename(): String {
         val current = _state.value
+        pendingBatchFileExport = current
         val banksTag = current.batchQueue.keys.joinToString("")
         return "SP404_PRJ%02d_BATCH_%s.zip".format(Locale.ROOT, current.targetProject, banksTag.ifEmpty { "SESSION" })
     }
 
     fun writeBatchZipToUri(uri: Uri?) {
-        val current = _state.value
+        val current = consumeBatchFileExport(uri) ?: run {
+            discardUnusedZip(uri)
+            return
+        }
         val snapshots = batchCollectorSnapshots(current.batchQueue.values)
         if (uri == null) {
-            val exported = takePendingCollectorUsbBanks()
-            if (exported.isNotEmpty()) {
-                cleanExportedCollectorBanks(exported, "BATCH EXPORT CANCELLED AFTER USB")
-            } else {
-                _state.update { it.copy(statusMessage = "BATCH EXPORT CANCELLED") }
-            }
+            _state.update { it.copy(statusMessage = "BATCH EXPORT CANCELLED") }
             return
         }
-        if (current.isExporting) return
         val entries = current.batchQueue.values.toList()
-        if (entries.isEmpty()) {
-            takePendingCollectorUsbBanks()
+        if (_state.value.isExporting || entries.isEmpty()) {
+            discardUnusedZip(uri)
             return
         }
-
         var started = false
         _state.update { st ->
             if (st.isExporting) st else {
@@ -6027,9 +6123,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val res = runCatchingCancellable {
-                val out = getApplication<Application>().contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Cannot open destination URI")
-                out.use { stream ->
+                exporter.publishLocalZip(uri) { stream ->
                     exporter.exportBatchLocalZip(
                         outputStream = stream,
                         projectNum1Based = current.targetProject,
@@ -6050,17 +6144,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
             }
-            val exported = (if (res.isSuccess) snapshots else emptyList()) +
-                takePendingCollectorUsbBanks()
-            cleanExportedCollectorBanks(exported)
+            if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
         }
     }
 
-    fun exportBatchQueueToSp404(
-        onNeedUsbPermission: (UsbDevice) -> Unit,
-        deferCollectorCleanup: Boolean = false,
-        onCompleted: () -> Unit = {}
-    ) {
+    fun exportBatchQueueToSp404(onNeedUsbPermission: (UsbDevice) -> Unit) {
+        val mode = _state.value.exportTarget
+        if (mode == UsbExportTarget.LOCAL_SD_ZIP) return
         val device = exporter.findSp404Device()
         if (device == null) {
             _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
@@ -6086,15 +6176,18 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val snapshots = batchCollectorSnapshots(entries)
 
         viewModelScope.launch {
-            val result = exporter.exportBatchBanks(
-                device = device,
-                projectNum1Based = current.targetProject,
-                entries = entries,
-                mode = if (current.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) UsbExportTarget.DIRECT_BANK else current.exportTarget,
-                busFxMode = current.busFxMode,
-                exportStereo = current.exportStereo
-            ) { cur, total, msg ->
-                _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+            val result = runCatchingCancellable {
+                persistBatchForExport(current)
+                exporter.exportBatchBanks(
+                    device = device,
+                    projectNum1Based = current.targetProject,
+                    entries = entries,
+                    mode = mode,
+                    busFxMode = current.busFxMode,
+                    exportStereo = current.exportStereo
+                ) { cur, total, msg ->
+                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+                }.getOrThrow()
             }
             _state.update {
                 it.copy(
@@ -6105,39 +6198,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
             }
-            if (result.isSuccess) {
-                if (snapshots.isNotEmpty()) {
-                    if (deferCollectorCleanup) {
-                        pendingCollectorUsbBanks.set(snapshots)
-                    } else {
-                        takePendingCollectorUsbBanks()
-                        cleanExportedCollectorBanks(snapshots)
-                    }
-                }
-                onCompleted()
-            }
+            if (result.isSuccess) cleanExportedCollectorBanks(snapshots)
         }
     }
 
-    fun prepareLocalZipFilename(bankChar: Char): String {
-        val current = _state.value
-        val usbPending = pendingCollectorUsbBanks.get().firstOrNull()
-        val tab = if (usbPending != null) 20 else resolveExportTab(current)
-        pendingLocalZipBank = bankChar
-        pendingLocalZipTab = tab
-        if (tab == 20) {
-            if (usbPending != null) {
-                pendingCollectorBankIdx = usbPending.first
-                pendingCollectorBankSlots = usbPending.second.mapIndexed { i, kp -> PadSlotUi(i, kp) }
-            } else {
-                pendingCollectorBankIdx = current.activeCollectorBankIndex
-                pendingCollectorBankSlots = current.collectorBanks.getOrNull(pendingCollectorBankIdx)
-            }
-        } else {
-            pendingCollectorBankSlots = null
-        }
-        val collectorBankIdx = if (tab == 20) pendingCollectorBankIdx else 0
-        val collectorBank = if (tab == 20) (pendingCollectorBankSlots ?: emptyList()) else (current.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList())
+    fun preparedLocalZipFilename(): String? {
+        val (current, bankChar, tab, collectorBankIdx, collectorBank) = pendingKitFileExport ?: return null
         val rawGenre = when (tab) {
             1 -> current.resolved808Genre.shortLabel
             2 -> current.resolvedFmGenre.shortLabel
@@ -6206,57 +6272,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun writeLocalZipToUri(uri: Uri?) {
+        val request = consumeKitFileExport(uri) ?: run {
+            discardUnusedZip(uri)
+            return
+        }
         if (uri == null) {
-            val exported = takePendingCollectorUsbBanks()
-            pendingCollectorBankIdx = -1
-            pendingCollectorBankSlots = null
-            if (exported.isNotEmpty()) {
-                cleanExportedCollectorBanks(exported, "ZIP EXPORT CANCELLED AFTER USB")
-            } else {
-                _state.update { it.copy(statusMessage = "EXPORT CANCELLED") }
-            }
+            cancelKitFileExport(request, "ZIP EXPORT")
             return
         }
-        val current = _state.value
-        if (current.isExporting) return
-        val bank = pendingLocalZipBank
-        val tab = pendingLocalZipTab
-        val collectorBankIdx = if (tab == 20) {
-            pendingCollectorBankIdx.coerceIn(0, (current.collectorBanks.size - 1).coerceAtLeast(0))
-        } else {
-            -1
-        }
-        val pads = when (tab) {
-            1 -> current.sub808Pads
-            2 -> current.fmPads
-            3 -> current.modalPads
-            4 -> current.chipPads
-            5 -> current.additivePads
-            7 -> current.percPads
-            9 -> current.sfxPads
-            21 -> current.sfx2Pads
-            CuicaBank.TAB -> current.cuicaPads
-            ClavesGuiroBank.TAB -> current.clavesGuiroPads
-            DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads
-            DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads
-            DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoPads
-            DrumHitBank.HI_HAT.tab -> current.hiHatPads
-            12 -> current.membranePads
-            17 -> current.africanPercPads
-            18 -> current.asianPercPads
-            20 -> pendingCollectorBankSlots ?: current.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
-            else -> current.drumPads
-        }
-        pendingCollectorBankSlots = null
-        if (pads.size != 16) {
-            takePendingCollectorUsbBanks()
-            pendingCollectorBankIdx = -1
-            return
-        }
-        if (tab == 20 && pads.none { !it.isEmptyCollectorSlot() }) {
-            takePendingCollectorUsbBanks()
-            pendingCollectorBankIdx = -1
-            _state.update { it.copy(statusMessage = "[PADS] BANK ${collectorBankIdx + 1} IS EMPTY") }
+        val (current, bank, tab, collectorBankIdx, pads) = request
+        if (_state.value.isExporting) {
+            discardUnusedZip(uri)
             return
         }
 
@@ -6294,9 +6320,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val res = runCatchingCancellable {
-                val out = getApplication<Application>().contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Cannot open destination URI")
-                out.use { stream ->
+                exporter.publishLocalZip(uri) { stream ->
                     exporter.exportLocalZip(
                         outputStream = stream,
                         bankChar = bank,
@@ -6316,70 +6340,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     isExporting = false,
                     statusMessage = res.fold(
-                        onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" },
+                        onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote },
                         onFailure = { err -> "ERR: ${err.message ?: "ZIP FAIL"}" }
                     )
                 )
             }
-            if (tab == 20 && collectorBankIdx >= 0) {
-                val exported = (if (res.isSuccess) listOf(collectorBankIdx to pads.map { it.kitPad }) else emptyList()) +
-                    takePendingCollectorUsbBanks()
-                pendingCollectorBankIdx = -1
-                cleanExportedCollectorBanks(exported)
-            } else {
-                val exported = takePendingCollectorUsbBanks()
-                pendingCollectorBankIdx = -1
-                if (exported.isNotEmpty()) cleanExportedCollectorBanks(exported)
-            }
+            if (res.isSuccess || request.usbExported) cleanKitAfterExport(request)
         }
     }
 
-    fun exportActiveKitToSp404Bank(
-        bankChar: Char,
-        onNeedUsbPermission: (UsbDevice) -> Unit,
-        deferCollectorCleanup: Boolean = false,
-        onCompleted: () -> Unit = {}
-    ) {
-        val device = exporter.findSp404Device()
-        if (device == null) {
-            _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
-            return
-        }
-        if (!exporter.hasPermission(device)) {
-            onNeedUsbPermission(device)
-            return
-        }
-
-        val current = _state.value
-        val tab = resolveExportTab(current)
-        val collectorBankIdx = if (tab == 20) current.activeCollectorBankIndex else -1
-        val pads = when (tab) {
-            1 -> current.sub808Pads
-            2 -> current.fmPads
-            3 -> current.modalPads
-            4 -> current.chipPads
-            5 -> current.additivePads
-            7 -> current.percPads
-            9 -> current.sfxPads
-            21 -> current.sfx2Pads
-            CuicaBank.TAB -> current.cuicaPads
-            ClavesGuiroBank.TAB -> current.clavesGuiroPads
-            DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads
-            DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads
-            DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoPads
-            DrumHitBank.HI_HAT.tab -> current.hiHatPads
-            12 -> current.membranePads
-            17 -> current.africanPercPads
-            18 -> current.asianPercPads
-            20 -> current.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
-            else -> current.drumPads
-        }
-        if (current.isExporting || pads.size != 16) return
-        if (tab == 20 && pads.none { !it.isEmptyCollectorSlot() }) {
-            _state.update { it.copy(statusMessage = "[PADS] BANK ${collectorBankIdx + 1} IS EMPTY") }
-            return
-        }
-
+    private fun exportKitToSp404(request: PendingKitUsbExport, device: UsbDevice) {
+        val (current, bankChar, tab, collectorBankIdx, pads) = request.kit
         val (baseBpm, genreTag, kindTag) = when (tab) {
             1 -> Triple(current.resolved808Genre.suggestedBpm(), "808_${current.resolved808Genre.shortLabel}", "808")
             2 -> Triple(current.resolvedFmGenre.suggestedBpm(), "FM_${current.resolvedFmGenre.shortLabel}", "FM")
@@ -6413,19 +6384,21 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!started) return
         viewModelScope.launch {
-            val result = exporter.exportBank(
-                device = device,
-                projectNum1Based = current.targetProject,
-                targetBank = bankChar,
-                pads = pads.map { it.kitPad },
-                mode = if (current.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) UsbExportTarget.DIRECT_BANK else current.exportTarget,
-                busFxMode = current.busFxMode,
-                is808Kit = (tab == 1),
-                suggestedBpm = bpm,
-                genreTag = genreTag,
-                exportStereo = current.exportStereo
-            ) { cur, total, msg ->
-                _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+            val result = runCatchingCancellable {
+                exporter.exportBank(
+                    device = device,
+                    projectNum1Based = current.targetProject,
+                    targetBank = bankChar,
+                    pads = pads.map { it.kitPad },
+                    mode = current.exportTarget,
+                    busFxMode = current.busFxMode,
+                    is808Kit = (tab == 1),
+                    suggestedBpm = bpm,
+                    genreTag = genreTag,
+                    exportStereo = current.exportStereo
+                ) { cur, total, msg ->
+                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+                }.getOrThrow()
             }
 
             _state.update {
@@ -6437,19 +6410,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
             }
-            if (result.isSuccess) {
-                if (tab == 20 && collectorBankIdx >= 0) {
-                    if (deferCollectorCleanup) {
-                        pendingCollectorBankIdx = collectorBankIdx
-                        pendingCollectorUsbBanks.set(listOf(collectorBankIdx to pads.map { it.kitPad }))
-                    } else {
-                        pendingCollectorBankIdx = -1
-                        takePendingCollectorUsbBanks()
-                        cleanExportedCollectorBanks(listOf(collectorBankIdx to pads.map { it.kitPad }))
-                    }
-                }
-                onCompleted()
-            }
+            finishKitUsbExport(request, result.exceptionOrNull()?.let { it.message ?: "TRANSFER FAILED" })
         }
     }
 
@@ -6479,15 +6440,21 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val clampedRoot = rootNote.coerceIn(36, 47)
 
         _state.update {
+            val nextExportTarget = if (it.isExporting) it.exportTarget else exportTarget
+            val enteringLocalSd = nextExportTarget == UsbExportTarget.LOCAL_SD_ZIP && it.exportTarget != nextExportTarget
             it.copy(
-                exportTarget = exportTarget,
-                busFxMode = busFxMode,
+                exportTarget = nextExportTarget,
+                exportAsZip = if (enteringLocalSd) false else it.exportAsZip,
+                exportWavFormats = if (enteringLocalSd) {
+                    it.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+                } else it.exportWavFormats,
+                busFxMode = if (it.isExporting) it.busFxMode else busFxMode,
                 midiLiveTarget = midiLiveTarget,
                 tailLimitMode = tailLimitMode,
                 dynamicsMode = dynamicsMode,
                 masterColorMode = masterColorMode,
                 orientationMode = orientationMode,
-                targetProject = targetProject.coerceIn(1, 16),
+                targetProject = if (it.isExporting) it.targetProject else targetProject.coerceIn(1, 16),
                 rootNote = clampedRoot,
                 selectedScale = selectedScale,
                 keepLocksOnGenreChange = keepLocks,

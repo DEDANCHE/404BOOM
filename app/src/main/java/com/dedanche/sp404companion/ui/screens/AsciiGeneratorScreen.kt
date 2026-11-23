@@ -91,12 +91,8 @@ fun AsciiGeneratorScreen(
     viewModel: RandomPadGeneratorViewModel,
     onRequestUsbPermission: (UsbDevice, Char) -> Unit,
     onRequestBatchUsbPermission: (UsbDevice) -> Unit = {},
-    onLaunchLocalZipExport: (Char) -> Unit,
-    onLaunchLocalUnzippedExport: (Char) -> Unit = {},
-    onScheduleFollowUpFileExport: (Char) -> Unit = {},
     onLaunchBatchZipExport: () -> Unit = {},
     onLaunchBatchUnzippedExport: () -> Unit = {},
-    onScheduleFollowUpBatchFileExport: () -> Unit = {},
     onLaunchMidiExport: () -> Unit = {},
     onLaunchVaultBackup: () -> Unit = {},
     onLaunchActiveKitPack: () -> Unit = {},
@@ -217,8 +213,6 @@ fun AsciiGeneratorScreen(
                     val eng2Tabs = listOf(
                         Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
                         Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
-                        Triple(CuicaBank.TAB, "[CUI]", if (isPrism) prismColors[3] else accent),
-                        Triple(ClavesGuiroBank.TAB, "[CLG]", if (isPrism) prismColors[3] else accent),
                         Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
                         Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
                     )
@@ -229,7 +223,9 @@ fun AsciiGeneratorScreen(
                             Triple(DrumHitBank.BASS_DRUM.tab, "[BD]", if (isPrism) prismColors[2] else fg),
                             Triple(DrumHitBank.SNARE_DRUM.tab, "[SN]", if (isPrism) prismColors[3] else accent),
                             Triple(DrumHitBank.COWBELL_AGOGO.tab, "[CB]", if (isPrism) prismColors[1] else accent),
-                            Triple(DrumHitBank.HI_HAT.tab, "[HH]", if (isPrism) prismColors[5] else fg)
+                            Triple(DrumHitBank.HI_HAT.tab, "[HH]", if (isPrism) prismColors[5] else fg),
+                            Triple(CuicaBank.TAB, "[CUI]", if (isPrism) prismColors[3] else accent),
+                            Triple(ClavesGuiroBank.TAB, "[CLG]", if (isPrism) prismColors[3] else accent)
                         ))
                     )
                 }
@@ -1124,6 +1120,7 @@ fun AsciiGeneratorScreen(
         ScreenSection {
             // === EXPORT OPTIONS & BANK PICKER MODAL (USB 404 BANKS / 16B / 24B / 32F / ZIP) ===
             if (showBankPicker) {
+                val localSd = state.exportTarget == UsbExportTarget.LOCAL_SD_ZIP
                 val hasWavSelection = state.exportWavFormats.isNotEmpty()
                 Box(
                     modifier = Modifier
@@ -1176,17 +1173,20 @@ fun AsciiGeneratorScreen(
                                 .padding(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            AsciiExportCheckboxRow(
-                                checked = state.exportUsb404Banks,
-                                label = "USB 404 BANKS (PRJ %02d)".format(Locale.ROOT, state.targetProject),
-                                tag = if (state.usbConnected) "[404 OK]" else "[USB]",
-                                fg = fg,
-                                bg = bg,
-                                accent = accent,
-                                dim = dim
-                            ) {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleExportUsb404Banks()
+                            if (!localSd) {
+                                AsciiExportCheckboxRow(
+                                    checked = state.exportUsb404Banks,
+                                    label = if (state.exportTarget == UsbExportTarget.SD_IMPORT_DIR) "USB TO SP-404 SD /IMPORT"
+                                        else "USB 404 BANKS (PRJ %02d)".format(Locale.ROOT, state.targetProject),
+                                    tag = if (state.usbConnected) "[404 OK]" else "[USB]",
+                                    fg = fg,
+                                    bg = bg,
+                                    accent = accent,
+                                    dim = dim
+                                ) {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleExportUsb404Banks()
+                                }
                             }
 
                             WavBitFormat.entries.forEach { fmt ->
@@ -1235,6 +1235,15 @@ fun AsciiGeneratorScreen(
                             }
                         }
 
+                        if (hasWavSelection && !state.exportAsZip) {
+                            Text(
+                                text = "ON THE SD CARD, OPEN OR CREATE IMPORT, THEN TAP USE THIS FOLDER.",
+                                color = dim,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp
+                            )
+                        }
+
                         Text(
                             text = "SELECT TARGET BANK (A..J):",
                             color = dim,
@@ -1245,36 +1254,10 @@ fun AsciiGeneratorScreen(
 
                         val triggerBankExport: (Char) -> Unit = { bank ->
                             showBankPicker = false
-                            val doUsb = state.exportUsb404Banks
-                            val doWav = state.exportWavFormats.isNotEmpty()
-                            val useZip = state.exportAsZip
-
-                            if (doUsb) {
-                                viewModel.exportActiveKitToSp404Bank(
-                                    bankChar = bank,
-                                    onNeedUsbPermission = { device ->
-                                        if (doWav) {
-                                            onScheduleFollowUpFileExport(bank)
-                                        }
-                                        onRequestUsbPermission(device, bank)
-                                    },
-                                    deferCollectorCleanup = doWav,
-                                    onCompleted = {
-                                        if (doWav) {
-                                            if (useZip) {
-                                                onLaunchLocalZipExport(bank)
-                                            } else {
-                                                onLaunchLocalUnzippedExport(bank)
-                                            }
-                                        }
-                                    }
-                                )
-                            } else if (doWav) {
-                                if (useZip) {
-                                    onLaunchLocalZipExport(bank)
-                                } else {
-                                    onLaunchLocalUnzippedExport(bank)
-                                }
+                            val doUsb = !localSd && state.exportUsb404Banks
+                            val doWav = hasWavSelection
+                            viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav) { device ->
+                                onRequestUsbPermission(device, bank)
                             }
                         }
 
@@ -2059,8 +2042,10 @@ fun AsciiGeneratorScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .background(if (state.batchQueue.isNotEmpty()) accent else dim)
-                                    .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting) {
+                                    .background(if (state.batchQueue.isNotEmpty() &&
+                                        state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP) accent else dim)
+                                    .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting &&
+                                        state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP) {
                                         showBatchModal = false
                                         viewModel.exportBatchQueueToSp404(
                                             onNeedUsbPermission = { device ->

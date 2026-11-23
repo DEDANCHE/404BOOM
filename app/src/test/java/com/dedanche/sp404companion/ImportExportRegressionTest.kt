@@ -107,6 +107,8 @@ class ImportExportRegressionTest {
         assertNull(Sp404UsbProtocol.parseRfwvSmp(header + ByteArray(6)))
         assertNull(Sp404UsbProtocol.parseRfwvSmp(header + ByteArray(4)))
         assertNotNull(Sp404UsbProtocol.parseRfwvSmp(header + ByteArray(8)))
+        val badDigest = header.copyOf().apply { this[32] = (this[32].toInt() xor 1).toByte() }
+        assertNull(Sp404UsbProtocol.parseRfwvSmp(badDigest + ByteArray(8)))
         assertTrue(PadSlotUi(0, KitPad(0, "EMPTY", shortArrayOf())).isEmptyCollectorSlot())
     }
 

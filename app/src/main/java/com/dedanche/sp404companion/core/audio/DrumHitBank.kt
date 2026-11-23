@@ -12,6 +12,9 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         const val BPM = 120
         const val GENRE = "ANY"
         const val MIN_SNARE_WIRE = 0.20f
+        private const val COWBELL_SLOTS = 8
+        private const val CLOSED_HAT_SLOTS = 6
+        private const val OPEN_HAT_SLOTS = 5
         fun forTab(tab: Int): DrumHitBank? = entries.firstOrNull { it.tab == tab }
     }
 
@@ -32,6 +35,22 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         }
     }
 
+    fun acceptsAt(index: Int, pad: KitPad): Boolean {
+        if (index !in 0..15) return false
+        return when (this) {
+            COWBELL_AGOGO -> pad.bellGroup() == (if (index < COWBELL_SLOTS) Group.COWBELL else Group.AGOGO)
+            HI_HAT -> {
+                val group = when {
+                    index < CLOSED_HAT_SLOTS -> Group.CLOSED_HAT
+                    index < CLOSED_HAT_SLOTS + OPEN_HAT_SLOTS -> Group.OPEN_HAT
+                    else -> Group.PEDAL_HAT
+                }
+                pad.hatGroup() == group
+            }
+            else -> accepts(pad)
+        }
+    }
+
     fun generate(
         rootNote: Int,
         scale: MusicalScale,
@@ -40,8 +59,12 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
     ): List<KitPad> {
         val groups = when (this) {
             BASS_DRUM, SNARE_DRUM -> listOf(Group.DEFAULT to 16)
-            COWBELL_AGOGO -> listOf(Group.COWBELL to 8, Group.AGOGO to 8)
-            HI_HAT -> listOf(Group.CLOSED_HAT to 6, Group.OPEN_HAT to 5, Group.PEDAL_HAT to 5)
+            COWBELL_AGOGO -> listOf(Group.COWBELL to COWBELL_SLOTS, Group.AGOGO to (16 - COWBELL_SLOTS))
+            HI_HAT -> listOf(
+                Group.CLOSED_HAT to CLOSED_HAT_SLOTS,
+                Group.OPEN_HAT to OPEN_HAT_SLOTS,
+                Group.PEDAL_HAT to (16 - CLOSED_HAT_SLOTS - OPEN_HAT_SLOTS)
+            )
         }
         return groups.flatMap { (group, size) ->
             generateGroup(group, size, rootNote, scale, random, checkCancelled)
