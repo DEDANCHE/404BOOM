@@ -170,12 +170,17 @@ object Sp404UsbProtocol {
         return setGlobalParam(BANK_TEMPO_BASE + bankIdx.coerceIn(0, 9), clampedBpm100)
     }
 
-    fun isBankProtectedIn7D(payload7D: ByteArray, bankIdx: Int): Boolean {
-        if (bankIdx !in 0..9 || payload7D.size < PROJECT_SETTINGS_LEN) return false
+    private fun bankSettingsWordIn7D(payload7D: ByteArray, bankIdx: Int): Int? {
+        if (bankIdx !in 0..9 || payload7D.size < PROJECT_SETTINGS_LEN) return null
         val wordOffset = 3 + (12 + bankIdx) * 4
-        val word = ByteBuffer.wrap(payload7D, wordOffset, 4).order(ByteOrder.LITTLE_ENDIAN).int
-        return (word and 1) != 0
+        return ByteBuffer.wrap(payload7D, wordOffset, 4).order(ByteOrder.LITTLE_ENDIAN).int
     }
+
+    fun isBankProtectedIn7D(payload7D: ByteArray, bankIdx: Int): Boolean =
+        ((bankSettingsWordIn7D(payload7D, bankIdx) ?: 0) and 1) != 0
+
+    fun bankTempoHundredthsIn7D(payload7D: ByteArray, bankIdx: Int): Int? =
+        bankSettingsWordIn7D(payload7D, bankIdx)?.let { (it ushr 1) and 0xFFFF }
 
     fun encodeSeptet(value: Int, topFlags: Int = 0): ByteArray {
         val v = value.toLong() and 0xFFFFFFFFL
@@ -568,7 +573,7 @@ object Sp404UsbProtocol {
         )
     }
 
-    fun parseRfwvSmp(bytes: ByteArray): ParsedRfwvSample? {
+    fun parseRfwvSmp(bytes: ByteArray, maxRetainedPcmBytes: Int = Int.MAX_VALUE): ParsedRfwvSample? {
         if (bytes.size <= SMP_HEADER_LEN) return null
         if (bytes[0] != 'R'.code.toByte() ||
             bytes[1] != 'F'.code.toByte() ||
@@ -588,6 +593,9 @@ object Sp404UsbProtocol {
         val payloadBytes = bytes.size - SMP_HEADER_LEN
         val declaredSize = hdr.getInt(4).toLong() and 0xFFFFFFFFL
         if (declaredSize != bytes.size.toLong() - 8 || payloadBytes % (channels * 2) != 0) return null
+        // Stereo pads retain both the interleaved source and a mono copy.
+        val retainedBytes = payloadBytes.toLong() + if (channels == 2) payloadBytes / 2L else 0L
+        require(retainedBytes <= maxRetainedPcmBytes) { "SD PULL bank exceeds its decoded audio limit" }
         val sampleCount = payloadBytes / 2
         if (sampleCount <= 0) return null
         val pcm = ShortArray(sampleCount)

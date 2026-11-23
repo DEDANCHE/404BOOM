@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -514,8 +515,28 @@ fun AsciiGeneratorScreen(
                         }
                     }
                 }
+            }
 
-
+            if (state.verifiedSdFolders.isNotEmpty()) {
+                ScreenSection {
+                    var showFolders by remember { mutableStateOf(true) }
+                    Text(
+                        text = if (showFolders) "[−] VERIFIED SD FOLDERS" else "[+] VERIFIED SD FOLDERS",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable { showFolders = !showFolders }
+                    )
+                    if (showFolders) {
+                        SelectionContainer {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 88.dp).verticalScroll(rememberScrollState())) {
+                                state.verifiedSdFolders.toSortedMap().forEach { (bank, path) ->
+                                    Text("$bank  $path", color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             ScreenSection {
@@ -3155,7 +3176,11 @@ private fun AsciiPadMatrix(
                                 )
                             }
                             Text(
-                                text = if (isEmptySlot) "[EMPTY]" else slot?.kitPad?.name?.uppercase() ?: "---",
+                                text = when {
+                                    slot?.collectorMemoryDeferred == true -> "[ON DISK]"
+                                    isEmptySlot -> "[EMPTY]"
+                                    else -> slot?.kitPad?.name?.uppercase() ?: "---"
+                                },
                                 color = cellNameFg,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = if (compactPad) 9.sp else 11.sp,

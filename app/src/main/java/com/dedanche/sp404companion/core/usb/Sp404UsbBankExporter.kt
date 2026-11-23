@@ -11,7 +11,6 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbManager
 import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
-import com.dedanche.sp404companion.core.audio.AudioDecoder
 import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
@@ -80,6 +79,7 @@ class Sp404UsbBankExporter(context: Context) {
         val destination: String? = null,
         val receiptKey: String? = null
     )
+    private data class PublishedSdBank(val receiptKey: String, val path: String)
 
     private suspend fun flashReceipt(
         session: UsbSession, device: UsbDevice, project: Int, bank: Char, pads: List<KitPad>,
@@ -562,6 +562,7 @@ class Sp404UsbBankExporter(context: Context) {
         suggestedBpm: Int,
         genreTag: String,
         exportStereo: Boolean = false,
+        onSdBankVerified: (Char, String) -> Unit = { _, _ -> },
         onProgress: (currentPad: Int, totalPads: Int, statusText: String) -> Unit
     ): Result<Unit> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
@@ -573,11 +574,12 @@ class Sp404UsbBankExporter(context: Context) {
         return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
             if (mode == UsbExportTarget.SD_IMPORT_DIR) {
                 val fingerprint = sdFingerprint(targetBank, sdGenre(genreTag), pads, exportStereo)
-                val receipt = exportToUsbSdImport(
+                val published = exportToUsbSdImport(
                     session, sdCardIdentity(session), "single", fingerprint,
                     targetBank, genreTag, pads, exportStereo, onProgress
                 )
-                clearSdReceipts(listOf(receipt))
+                clearSdReceipts(listOf(published.receiptKey))
+                onSdBankVerified(targetBank, published.path)
             } else {
                 val (target, receipt) = flashReceipt(session, device, projectNum1Based, targetBank, pads, busFxMode, is808Kit, exportStereo)
                 exportDirectToFlashBank(
@@ -605,6 +607,7 @@ class Sp404UsbBankExporter(context: Context) {
         busFxMode: BusFxRoutingMode,
         exportStereo: Boolean = false,
         batchExportId: String? = null,
+        onSdBankVerified: (Char, String) -> Unit = { _, _ -> },
         onProgress: (currentStep: Int, totalSteps: Int, statusText: String) -> Unit
     ): Result<Unit> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
@@ -653,13 +656,14 @@ class Sp404UsbBankExporter(context: Context) {
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val baseStep = batchIdx * 16
                 if (mode == UsbExportTarget.SD_IMPORT_DIR) {
-                    exportToUsbSdImport(
+                    val published = exportToUsbSdImport(
                         session, checkNotNull(sdCard), sdScope,
                         sdFingerprints.getValue(entry.bankChar), entry.bankChar,
                         "${entry.engineTag}_${entry.genreLabel}", entry.pads, exportStereo
                     ) { cur, _, text ->
                         onProgress(baseStep + cur, totalPads, "[${batchIdx + 1}/${entries.size}] $text")
                     }
+                    onSdBankVerified(entry.bankChar, published.path)
                 } else {
                     val (target, receipt) = receipts.getValue(entry.bankChar)
                     exportDirectToFlashBank(
@@ -1088,12 +1092,10 @@ class Sp404UsbBankExporter(context: Context) {
                         if (display >= 0) actualName = cursor.getString(display) ?: name
                     }
                 }
-                if (batchToken != null) {
-                    val directory = relativeName.substringBeforeLast('/', "")
-                    val path = if (directory.isEmpty()) actualName else "$directory/$actualName"
-                    writtenSizes[path] = content.size.toLong()
-                    writtenHashes[path] = content.inputStream().use(::sha256Stream)
-                }
+                val directory = relativeName.substringBeforeLast('/', "")
+                val path = if (directory.isEmpty()) actualName else "$directory/$actualName"
+                check(writtenSizes.put(path, content.size.toLong()) == null) { "Duplicate export file $path" }
+                writtenHashes[path] = content.inputStream().use(::sha256Stream)
             }
 
             var writtenFiles = 0
@@ -1153,6 +1155,11 @@ class Sp404UsbBankExporter(context: Context) {
             if (published == null) {
                 publicationStarted = false
                 throw IllegalStateException("Cannot publish folder $finalName")
+            }
+            if (batchToken == null) {
+                val publishedId = DocumentsContract.getDocumentId(published)
+                val documents = localDocuments(treeUri, publishedId).associateBy { it.name }
+                verifyPublishedLocalBank(treeUri, finalName, documents, writtenSizes, writtenHashes)
             }
             return writtenFiles
         } finally {
@@ -1309,38 +1316,49 @@ class Sp404UsbBankExporter(context: Context) {
             hashes?.let { json -> json.keys().asSequence().associateWith { json.getString(it) } }.orEmpty())
     }
 
-    private fun publishedLocalBankMarker(tree: Uri, root: String, receipt: LocalBankReceipt): Uri? {
+    private suspend fun publishedLocalBankMarker(tree: Uri, root: String, receipt: LocalBankReceipt): Uri? {
         val expected = receipt.finalName ?: return null
         val folders = localDocuments(tree, root).filter { it.name == expected || it.name.startsWith("$expected (") }
         for (folder in folders.filter { it.isDirectory }) {
             val documents = localDocuments(tree, folder.id).associateBy { it.name }
             val marker = documents[localReceiptMarker(receipt.token)] ?: continue
-            check(receipt.hashes.isNotEmpty() && receipt.hashes.keys == receipt.sizes.keys) {
-                "Cannot verify the contents of earlier export ${folder.name}. Keep the source and choose a fresh destination."
-            }
-            val subdirectories = mutableMapOf<String, Map<String, LocalDocument>>()
-            for ((relative, size) in receipt.sizes) {
-                val parent = relative.substringBefore('/', "")
-                val name = relative.substringAfterLast('/')
-                val siblings = if (parent.isEmpty()) documents else subdirectories.getOrPut(parent) {
-                    val directory = checkNotNull(documents[parent]?.takeIf { it.isDirectory }) {
-                        "Published folder changed: ${folder.name}"
-                    }
-                    localDocuments(tree, directory.id).associateBy { it.name }
-                }
-                val file = siblings[name]
-                check(file != null && !file.isDirectory && (file.size == null || file.size == size)) {
-                    "Published file changed: ${folder.name}/$relative"
-                }
-                val actualHash = appContext.contentResolver.openInputStream(file.uri(tree))?.use(::sha256Stream)
-                check(actualHash == receipt.hashes.getValue(relative)) {
-                    "Published file contents changed: ${folder.name}/$relative"
-                }
-            }
+            verifyPublishedLocalBank(tree, folder.name, documents, receipt.sizes, receipt.hashes)
             return marker.uri(tree)
         }
         check(folders.none { it.name == expected }) { "Cannot verify existing export folder $expected" }
         return null
+    }
+
+    private suspend fun verifyPublishedLocalBank(
+        tree: Uri,
+        folderName: String,
+        documents: Map<String, LocalDocument>,
+        sizes: Map<String, Long>,
+        hashes: Map<String, String>
+    ) {
+        check(hashes.isNotEmpty() && hashes.keys == sizes.keys) {
+            "Cannot verify the contents of export $folderName. Keep the source and choose a fresh destination."
+        }
+        val subdirectories = mutableMapOf<String, Map<String, LocalDocument>>()
+        for ((relative, size) in sizes) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val parent = relative.substringBefore('/', "")
+            val name = relative.substringAfterLast('/')
+            val siblings = if (parent.isEmpty()) documents else subdirectories.getOrPut(parent) {
+                val directory = checkNotNull(documents[parent]?.takeIf { it.isDirectory }) {
+                    "Published folder changed: $folderName"
+                }
+                localDocuments(tree, directory.id).associateBy { it.name }
+            }
+            val file = siblings[name]
+            check(file != null && !file.isDirectory && (file.size == null || file.size == size)) {
+                "Published file changed: $folderName/$relative"
+            }
+            val actualHash = appContext.contentResolver.openInputStream(file.uri(tree))?.use(::sha256Stream)
+            check(actualHash == hashes.getValue(relative)) {
+                "Published file contents changed: $folderName/$relative"
+            }
+        }
     }
 
     /**
@@ -1375,11 +1393,13 @@ class Sp404UsbBankExporter(context: Context) {
         return res.map { results }
     }
 
+    data class PulledSmpBank(val pads: List<KitPad>, val rejectedPadNumbers: List<Int>)
+
     /**
      * Pulls an SP-404MKII SD card bank (`BANK1-01.SMP..BANK1-16.SMP` inside `/EXPORT/PROJECT_XX/SMPL`
      * or a selected folder) via Storage Access Framework and decodes `RFWV` audio into 16 [KitPad]s.
      */
-    fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char): List<KitPad> {
+    suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): PulledSmpBank {
         require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
         val bankNum = (bankChar - 'A') + 1
         val resolver = appContext.contentResolver
@@ -1431,31 +1451,34 @@ class Sp404UsbBankExporter(context: Context) {
 
         scanDir(rootDocId, 0)
 
-        return (0 until 16).map { padIdx ->
+        val rejectedPads = mutableListOf<Int>()
+        var remainingPcmBytes = maxPcmBytes
+        val pads = (0 until 16).map { padIdx ->
+            kotlin.coroutines.coroutineContext.ensureActive()
             val fileUri = foundFiles[padIdx]
-            val parsed = fileUri?.let { uri ->
-                resolver.openInputStream(uri)?.use { stream ->
-                    PcmStorageIo.readBoundedBytes(stream, 16 * 1024 * 1024)
-                }?.let { Sp404UsbProtocol.parseRfwvSmp(it) }
+            val bytes = fileUri?.let { uri ->
+                try {
+                    resolver.openInputStream(uri)?.use { stream ->
+                        PcmStorageIo.readBoundedBytes(stream, 16 * 1024 * 1024)
+                    }
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                }
             }
+            val parsed = bytes?.let { Sp404UsbProtocol.parseRfwvSmp(it, remainingPcmBytes) }
             if (parsed == null) {
+                if (fileUri != null) rejectedPads.add(padIdx + 1)
                 KitPad(padIndex = padIdx, name = "---", pcm = ShortArray(0))
             } else {
-                val resampled = if (parsed.sampleRate != DrumSynth.SAMPLE_RATE) {
-                    AudioDecoder.resampleLinear(parsed.pcm, parsed.channels, parsed.sampleRate, DrumSynth.SAMPLE_RATE)
-                } else {
-                    parsed.pcm
-                }
-                val monoPcm: ShortArray
-                val stereoPcm: ShortArray?
-                if (parsed.channels == 2) {
-                    val frames = resampled.size / 2
-                    monoPcm = ShortArray(frames) { f -> ((resampled[f * 2].toInt() + resampled[f * 2 + 1].toInt()) / 2).toShort() }
-                    stereoPcm = resampled
-                } else {
-                    monoPcm = resampled
-                    stereoPcm = null
-                }
+                val stereoPcm = parsed.pcm.takeIf { parsed.channels == 2 }
+                val monoPcm = stereoPcm?.let { interleaved ->
+                    ShortArray(interleaved.size / 2) { frame ->
+                        ((interleaved[frame * 2].toInt() + interleaved[frame * 2 + 1].toInt()) / 2).toShort()
+                    }
+                } ?: parsed.pcm
+                remainingPcmBytes -= (monoPcm.size + (stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
                 KitPad(
                     padIndex = padIdx,
                     name = "SP_${bankChar}%02d".format(Locale.ROOT, padIdx + 1),
@@ -1464,6 +1487,7 @@ class Sp404UsbBankExporter(context: Context) {
                 )
             }
         }
+        return PulledSmpBank(pads, rejectedPads)
     }
 
     private suspend fun ensureProjectSelected(session: UsbSession, targetProj0: Int) {
@@ -1505,23 +1529,31 @@ class Sp404UsbBankExporter(context: Context) {
         banksToCheck: List<Char>
     ) {
         ensureProjectSelected(session, targetProj0)
-
-        // Pre-check Bank Protect flag via FD -> 7D project settings
-        fun matchesSettings(p: ByteArray) =
-            p.size >= Sp404UsbProtocol.PROJECT_SETTINGS_LEN &&
-                p[0] == Sp404UsbProtocol.REPLY_PROJECT_SETTINGS &&
-                (p[1].toInt() and 0xFF) == targetProj0
-        session.framer.discardControl(::matchesSettings)
-        sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))
-        val settings7D = awaitControlReply(session, timeoutMs = 3000L, ::matchesSettings)
-            ?: throw IllegalStateException("Timeout reading SP-404MKII project settings")
-
+        val settings7D = readProjectSettings(session, targetProj0)
         val protectedBanks = banksToCheck.filter { bank ->
             Sp404UsbProtocol.isBankProtectedIn7D(settings7D, bank - 'A')
         }
         if (protectedBanks.isNotEmpty()) {
             throw IllegalStateException("BANK ${protectedBanks.joinToString(",")} PROTECTED ON SP-404")
         }
+    }
+
+    private suspend fun readProjectSettings(session: UsbSession, targetProj0: Int): ByteArray {
+        fun matchesSettings(p: ByteArray) =
+            p.size >= Sp404UsbProtocol.PROJECT_SETTINGS_LEN &&
+                p[0] == Sp404UsbProtocol.REPLY_PROJECT_SETTINGS &&
+                (p[1].toInt() and 0xFF) == targetProj0
+        session.framer.discardControl(::matchesSettings)
+        sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))
+        return awaitControlReply(session, timeoutMs = 3000L, ::matchesSettings)
+            ?: throw IllegalStateException("Timeout reading SP-404MKII project settings")
+    }
+
+    private suspend fun readFlashBankTempo(session: UsbSession, project: Int, bank: Int): Int {
+        requireActiveFlashProject(session, project)
+        val settings = readProjectSettings(session, project)
+        requireActiveFlashProject(session, project)
+        return checkNotNull(Sp404UsbProtocol.bankTempoHundredthsIn7D(settings, bank))
     }
 
     private suspend fun queryCurrentProject(session: UsbSession): Int {
@@ -1634,8 +1666,12 @@ class Sp404UsbBankExporter(context: Context) {
         }
 
         val tempo = suggestedBpm.coerceIn(40, 200)
+        val tempoHundredths = tempo * 100
         // Preflight above (or at batch start) has already verified each confirmed pad on the device.
-        if (receipt.completedBpm == tempo && pads.indices.all { pads[it].pcm.isEmpty() || it in receipt.confirmed }) {
+        if (receipt.completedBpm == tempo &&
+            pads.indices.all { pads[it].pcm.isEmpty() || it in receipt.confirmed } &&
+            readFlashBankTempo(session, targetProj0, bankIdx) == tempoHundredths
+        ) {
             onProgress(16, 16, "BANK $bankChar ALREADY VERIFIED")
             return
         }
@@ -1793,13 +1829,15 @@ class Sp404UsbBankExporter(context: Context) {
         val tempoParamId = Sp404UsbProtocol.BANK_TEMPO_BASE + bankIdx
         try {
             requireActiveFlashProject(session, targetProj0)
-            setGlobalParamChecked(session, tempoParamId, tempo * 100)
+            setGlobalParamChecked(session, tempoParamId, tempoHundredths)
             requireActiveFlashProject(session, targetProj0)
             setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_BANK, bankIdx)
             requireActiveFlashProject(session, targetProj0)
             setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_PAD, 0)
             if (committedPads.isNotEmpty()) awaitControlReply(session, timeoutMs = 250L) { false }
-            requireActiveFlashProject(session, targetProj0)
+            check(readFlashBankTempo(session, targetProj0, bankIdx) == tempoHundredths) {
+                "SP-404 did not retain the requested bank tempo"
+            }
             receipt.confirmed.addAll(committedPads)
             receipt.completedBpm = tempo
             saveFlashReceipt(target, receipt)
@@ -1822,7 +1860,7 @@ class Sp404UsbBankExporter(context: Context) {
         pads: List<KitPad>,
         exportStereo: Boolean = false,
         onProgress: (Int, Int, String) -> Unit
-    ): String {
+    ): PublishedSdBank {
         val cleanGenre = sdGenre(genreTag)
         check(readSdCardIdentity(session) == card) { "SD card changed during export" }
         val stageKey = "sd_stage_v3_$card"
@@ -1872,24 +1910,16 @@ class Sp404UsbBankExporter(context: Context) {
         for (key in listOf(receiptKey) + legacyReceipts) {
             val previous = exportPrefs.getString(key, null) ?: continue
             require(isSdExportDirectory(previous))
-            if (statFileSize(session, previous) != null) {
-                for ((index, pad) in pads.withIndex()) {
-                    if (pad.pcm.isEmpty()) continue
-                    val (pcm, channels) = pad.resolvedPcm(exportStereo)
-                    val wav = Sp404UsbProtocol.pcmToStandardWav(pcm, channels = channels)
-                    val path = "$previous/${sdWavName(index, pad)}"
-                    check(statFileSize(session, path) == wav.size.toLong() && remoteFileMatches(session, path, wav)) {
-                        "SD export changed at $path. Check the existing export on the card."
-                    }
-                }
-                check(readSdCardIdentity(session) == card) { "SD card changed during verification" }
+            if (statFileSize(session, previous) != null &&
+                publishedSdBankMismatch(session, card, previous, pads, exportStereo) == null
+            ) {
                 if (key != receiptKey) {
                     check(exportPrefs.edit().putString(receiptKey, previous).remove(key).commit()) {
                         "Cannot migrate the SD export receipt"
                     }
                 }
                 onProgress(16, 16, "SD/IMPORT BANK $bankChar ALREADY SAVED")
-                return receiptKey
+                return PublishedSdBank(receiptKey, previous)
             }
             clearSdReceipts(listOf(key))
         }
@@ -1947,9 +1977,11 @@ class Sp404UsbBankExporter(context: Context) {
             saveSdStage(stageKey, stage.copy(destination = dirPath, receiptKey = receiptKey))
             publicationStarted = true
             renameRemotePath(session, stage.path, dirPath)
+            val mismatch = publishedSdBankMismatch(session, card, dirPath, pads, exportStereo)
+            check(mismatch == null) { "SD export verification failed at $mismatch. Retry to write a new folder." }
             saveSdReceipt(receiptKey, dirPath)
             saveSdStage(stageKey, null)
-            return receiptKey
+            return PublishedSdBank(receiptKey, dirPath)
         } finally {
             if (!publicationStarted && session.fileRepliesReliable && !session.fileReplyPending) {
                 withContext(NonCancellable) {
@@ -1962,6 +1994,28 @@ class Sp404UsbBankExporter(context: Context) {
                 }
             }
         }
+    }
+
+    private suspend fun publishedSdBankMismatch(
+        session: UsbSession,
+        card: String,
+        directory: String,
+        pads: List<KitPad>,
+        stereo: Boolean
+    ): String? {
+        check(readSdCardIdentity(session) == card) { "SD card changed before verification" }
+        for ((index, pad) in pads.withIndex()) {
+            if (pad.pcm.isEmpty()) continue
+            val (pcm, channels) = pad.resolvedPcm(stereo)
+            val wav = Sp404UsbProtocol.pcmToStandardWav(pcm, channels = channels)
+            val path = "$directory/${sdWavName(index, pad)}"
+            if (statFileSize(session, path) != wav.size.toLong() || !remoteFileMatches(session, path, wav)) {
+                check(readSdCardIdentity(session) == card) { "SD card changed during verification" }
+                return path
+            }
+        }
+        check(readSdCardIdentity(session) == card) { "SD card changed during verification" }
+        return null
     }
 
     private val sdCardIdPath = "/404BOOM_CARD.ID"
