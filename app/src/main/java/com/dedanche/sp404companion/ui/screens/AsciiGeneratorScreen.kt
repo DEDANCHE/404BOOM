@@ -46,6 +46,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.audio.ChopMode
+import com.dedanche.sp404companion.core.audio.CuicaBank
+import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
+import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -95,6 +99,7 @@ fun AsciiGeneratorScreen(
     onScheduleFollowUpBatchFileExport: () -> Unit = {},
     onLaunchMidiExport: () -> Unit = {},
     onLaunchVaultBackup: () -> Unit = {},
+    onLaunchActiveKitPack: () -> Unit = {},
     onLaunchVaultRestore: () -> Unit = {},
     onLaunchAudioImport: () -> Unit = {},
     onLaunchSmpBankPull: () -> Unit = {},
@@ -212,12 +217,20 @@ fun AsciiGeneratorScreen(
                     val eng2Tabs = listOf(
                         Triple(12, "[PRC]", if (isPrism) prismColors[2] else fg),
                         Triple(7, "[LAT]", if (isPrism) prismColors[1] else accent),
+                        Triple(CuicaBank.TAB, "[CUI]", if (isPrism) prismColors[3] else accent),
+                        Triple(ClavesGuiroBank.TAB, "[CLG]", if (isPrism) prismColors[3] else accent),
                         Triple(17, "[AFR]", if (isPrism) prismColors[1] else accent),
                         Triple(18, "[ASI]", if (isPrism) prismColors[2] else fg)
                     )
                     listOf(
                         Triple(0, "[ENG1]", eng1Tabs),
-                        Triple(1, "[ENG2]", eng2Tabs)
+                        Triple(1, "[ENG2]", eng2Tabs),
+                        Triple(2, "[ENG3]", listOf(
+                            Triple(DrumHitBank.BASS_DRUM.tab, "[BD]", if (isPrism) prismColors[2] else fg),
+                            Triple(DrumHitBank.SNARE_DRUM.tab, "[SN]", if (isPrism) prismColors[3] else accent),
+                            Triple(DrumHitBank.COWBELL_AGOGO.tab, "[CB]", if (isPrism) prismColors[1] else accent),
+                            Triple(DrumHitBank.HI_HAT.tab, "[HH]", if (isPrism) prismColors[5] else fg)
+                        ))
                     )
                 }
                 val eng1Tabs = categories[0].third
@@ -545,6 +558,9 @@ fun AsciiGeneratorScreen(
                     val isChip = state.isChipTab
                     val isAdditive = state.isAdditiveTab
                     val isPerc = state.isPercTab
+                    val isCuica = state.isCuicaTab
+                    val isClavesGuiro = state.isClavesGuiroTab
+                    val drumHitBank = DrumHitBank.forTab(state.activeTab)
                     val isSfx = state.isSfxTab
                     val isSfx2 = state.isSfx2Tab
                     val isMembrane = state.isMembraneTab
@@ -564,6 +580,9 @@ fun AsciiGeneratorScreen(
                         isChip -> state.selectedChipGenre.shortLabel.uppercase()
                         isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                         isPerc -> state.selectedPercGenre.shortLabel.uppercase()
+                        isCuica -> CuicaBank.LABEL
+                        isClavesGuiro -> ClavesGuiroBank.LABEL
+                        drumHitBank != null -> "[${DrumHitBank.GENRE}]"
                         isSfx -> state.selectedSfxGenre.shortLabel.uppercase()
                         isSfx2 -> state.selectedSfx2Genre.shortLabel.uppercase()
                         isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
@@ -579,6 +598,9 @@ fun AsciiGeneratorScreen(
                         isChip -> "ROLL CHP"
                         isAdditive -> "ROLL ADD"
                         isPerc -> "ROLL LAT"
+                        isCuica -> "ROLL CUI"
+                        isClavesGuiro -> "ROLL CLG"
+                        drumHitBank != null -> "ROLL ${drumHitBank.tag}"
                         isSfx -> "ROLL SFX"
                         isSfx2 -> "ROLL SFX"
                         isMembrane -> "ROLL PRC"
@@ -663,12 +685,16 @@ fun AsciiGeneratorScreen(
                                 }
 
                                 AsciiActionButton(
-                                    title = if (isPads) "BANK" else "GENRE",
+                                    title = when {
+                                        isPads -> "BANK"
+                                        isCuica || isClavesGuiro -> "KIT"
+                                        else -> "GENRE"
+                                    },
                                     subtitle = activeGenreLabel,
                                     fg = btn1Color,
                                     bg = bg,
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    enabled = !state.isExporting
+                                    enabled = !state.isExporting && !isCuica && !isClavesGuiro && drumHitBank == null
                                 ) {
                                     if (isPads) {
                                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -771,12 +797,16 @@ fun AsciiGeneratorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 AsciiActionButton(
-                                    title = if (isPads) "BANK" else "GENRE",
+                                    title = when {
+                                        isPads -> "BANK"
+                                        isCuica || isClavesGuiro -> "KIT"
+                                        else -> "GENRE"
+                                    },
                                     subtitle = activeGenreLabel,
                                     fg = btn1Color,
                                     bg = bg,
                                     modifier = Modifier.weight(1f),
-                                    enabled = !state.isExporting
+                                    enabled = !state.isExporting && !isCuica && !isClavesGuiro && drumHitBank == null
                                 ) {
                                     if (isPads) {
                                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -895,7 +925,7 @@ fun AsciiGeneratorScreen(
 
         ScreenSection {
             // === GENRE PICKER MODAL ===
-            if (showGenrePicker) {
+            if (showGenrePicker && !state.isCuicaTab && !state.isClavesGuiroTab && DrumHitBank.forTab(state.activeTab) == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1121,6 +1151,12 @@ fun AsciiGeneratorScreen(
                                 7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
                                 9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                                 21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
+                                CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
+                                ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
+                                DrumHitBank.BASS_DRUM.tab -> "+-- EXPORT 16 KICK PADS TO BANK --+"
+                                DrumHitBank.SNARE_DRUM.tab -> "+-- EXPORT 16 SNARE PADS TO BANK --+"
+                                DrumHitBank.COWBELL_AGOGO.tab -> "+-- EXPORT 16 COWBELL / AGOGO PADS TO BANK --+"
+                                DrumHitBank.HI_HAT.tab -> "+-- EXPORT 16 HI-HAT PADS TO BANK --+"
                                 12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
                                 17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                                 18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
@@ -1368,6 +1404,8 @@ fun AsciiGeneratorScreen(
                     state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
                     state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
                     state.percSeedHex, state.sfxSeedHex, state.sfx2SeedHex,
+                    state.cuicaSeedHex, state.clavesGuiroSeedHex, state.bassDrumSeedHex,
+                    state.snareDrumSeedHex, state.cowbellAgogoSeedHex, state.hiHatSeedHex,
                     state.resolvedDrumGenre, state.resolved808Genre,
                     state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
                     state.resolvedPercGenre, state.resolvedSfxGenre, state.resolvedSfx2Genre,
@@ -1376,9 +1414,9 @@ fun AsciiGeneratorScreen(
                     state.membraneSeedHex,
                     state.africanPercSeedHex, state.asianPercSeedHex,
                     state.activeBpm,
-                    state.rootNote, state.selectedScale, state.activePads,
+                    state.rootNote, state.selectedScale, state.activePads, state.kitTuning,
                     state.dynamicsMode, state.tailLimitMode, state.masterColorMode
-                ) { viewModel.buildActiveKitShareCode() }
+                ) { viewModel.buildActiveKitShareCode(state) }
 
                 Box(
                     modifier = Modifier
@@ -1470,6 +1508,7 @@ fun AsciiGeneratorScreen(
                         }
 
                         // Compact Patch Share String (Copy / Paste & Import)
+                        val canSharePack = currentShareCode.isEmpty() && state.activePads.size == 16 && state.isEngineTab
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1479,7 +1518,12 @@ fun AsciiGeneratorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = currentShareCode,
+                                text = when {
+                                    currentShareCode.length > 72 -> currentShareCode.take(72) + "…"
+                                    currentShareCode.isNotEmpty() -> currentShareCode
+                                    canSharePack -> "SHARE THIS KIT WITH A PACK"
+                                    else -> "NO SHARE CODE"
+                                },
                                 color = accent,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.sp,
@@ -1488,7 +1532,7 @@ fun AsciiGeneratorScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "[COPY]",
+                                text = if (canSharePack) "[PACK]" else "[COPY]",
                                 color = bg,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
@@ -1496,8 +1540,9 @@ fun AsciiGeneratorScreen(
                                 modifier = Modifier
                                     .padding(start = 6.dp)
                                     .background(accent)
-                                    .clickable {
-                                        clipboard.setText(AnnotatedString(currentShareCode))
+                                    .clickable(enabled = canSharePack || currentShareCode.isNotEmpty()) {
+                                        if (canSharePack) onLaunchActiveKitPack()
+                                        else clipboard.setText(AnnotatedString(currentShareCode))
                                     }
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
@@ -1737,7 +1782,7 @@ fun AsciiGeneratorScreen(
                                                     .clickable { viewModel.toggleVaultFavorite(kit.id) }
                                                     .padding(horizontal = 5.dp, vertical = 4.dp)
                                             )
-                                            if (kit.shareCode.isNotEmpty()) {
+                                            if (KitShareCodec.isPortableCode(kit.engineTag, kit.shareCode)) {
                                                 Text(
                                                     text = "[CODE]",
                                                     color = accent,

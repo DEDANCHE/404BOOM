@@ -67,11 +67,14 @@ object Sp404UsbProtocol {
 
     const val FILE_OP_OPEN = 0x00
     const val FILE_OP_CLOSE = 0x03
+    const val FILE_OP_READ = 0x04
     const val FILE_OP_WRITE = 0x06
     const val FILE_OP_SEEK = 0x07
     const val FILE_OP_MKDIR = 0x09
     const val FILE_OP_UNLINK = 0x0A
+    const val FILE_OP_RMDIR = 0x0B
     const val FILE_OP_STAT = 0x12
+    const val FILE_OP_RENAME = 0x17
 
     const val SYSEX_CMD_DATA: Byte = 0x02
     const val SYSEX_CMD_STATUS: Byte = 0x7A
@@ -301,9 +304,21 @@ object Sp404UsbProtocol {
         return (remotePath + "\u0000").toByteArray(Charsets.US_ASCII)
     }
 
-    fun fileOpenWrite(txId: Int, remotePath: String): ByteArray {
+    private fun fileOpen(txId: Int, remotePath: String, write: Boolean): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
-        return fileApiFrame(txId, FILE_OP_OPEN, encodeSeptet(0x602), encodeSeptet(pathBytes.size), pathBytes)
+        val flags = if (write) 0x602 else 0
+        return fileApiFrame(txId, FILE_OP_OPEN, encodeSeptet(flags), encodeSeptet(pathBytes.size), pathBytes)
+    }
+
+    fun fileOpenWrite(txId: Int, remotePath: String): ByteArray =
+        fileOpen(txId, remotePath, write = true)
+
+    fun fileOpenRead(txId: Int, remotePath: String): ByteArray =
+        fileOpen(txId, remotePath, write = false)
+
+    fun fileRead(txId: Int, handle: Int, count: Int): ByteArray {
+        require(count in 1..CHUNK_SIZE)
+        return fileApiFrame(txId, FILE_OP_READ, encodeSeptet(handle), encodeSeptet(count), byteArrayOf(0))
     }
 
     fun fileSeek(txId: Int, handle: Int, offset: Int): ByteArray =
@@ -323,6 +338,21 @@ object Sp404UsbProtocol {
     fun fileUnlink(txId: Int, remotePath: String): ByteArray {
         val pathBytes = encodeRemotePathBytes(remotePath)
         return fileApiFrame(txId, FILE_OP_UNLINK, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
+    }
+
+    fun fileRmdir(txId: Int, remotePath: String): ByteArray {
+        val pathBytes = encodeRemotePathBytes(remotePath)
+        return fileApiFrame(txId, FILE_OP_RMDIR, encodeSeptet(0), encodeSeptet(pathBytes.size), pathBytes)
+    }
+
+    fun fileRename(txId: Int, from: String, to: String): ByteArray {
+        val source = encodeRemotePathBytes(from)
+        val target = encodeRemotePathBytes(to)
+        require(source.size <= 200 && target.size <= 200)
+        val paths = ByteArray(400)
+        source.copyInto(paths)
+        target.copyInto(paths, destinationOffset = 200)
+        return fileApiFrame(txId, FILE_OP_RENAME, encodeSeptet(0), encodeSeptet(paths.size), paths)
     }
 
     fun fileMkdir(txId: Int, remotePath: String): ByteArray {

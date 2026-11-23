@@ -7,12 +7,14 @@ import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.DubSirenGenre
+import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitTuning
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
@@ -48,6 +50,7 @@ data class RestoredAppSnapshot(
     val selectedAsianPercGenre: AsianPercGenre,
     val selectedScale: MusicalScale,
     val rootNote: Int,
+    val kitTuning: Map<Int, KitTuning> = emptyMap(),
     val drumSeedHex: String,
     val sub808SeedHex: String,
     val fmSeedHex: String,
@@ -57,6 +60,12 @@ data class RestoredAppSnapshot(
     val percSeedHex: String,
     val sfxSeedHex: String,
     val sfx2SeedHex: String = "0524",
+    val cuicaSeedHex: String = "C01C",
+    val clavesGuiroSeedHex: String = "C10C",
+    val bassDrumSeedHex: String = "B402",
+    val snareDrumSeedHex: String = "5A12",
+    val cowbellAgogoSeedHex: String = "C8A0",
+    val hiHatSeedHex: String = "A817",
     val membraneSeedHex: String,
     val africanPercSeedHex: String,
     val asianPercSeedHex: String,
@@ -81,6 +90,12 @@ data class RestoredAppSnapshot(
     val percPads: List<PadSlotUi>,
     val sfxPads: List<PadSlotUi>,
     val sfx2Pads: List<PadSlotUi> = emptyList(),
+    val cuicaPads: List<PadSlotUi> = emptyList(),
+    val clavesGuiroPads: List<PadSlotUi> = emptyList(),
+    val bassDrumPads: List<PadSlotUi> = emptyList(),
+    val snareDrumPads: List<PadSlotUi> = emptyList(),
+    val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
+    val hiHatPads: List<PadSlotUi> = emptyList(),
     val membranePads: List<PadSlotUi>,
     val africanPercPads: List<PadSlotUi>,
     val asianPercPads: List<PadSlotUi>,
@@ -116,6 +131,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val percPads: List<PadSlotUi>,
         val sfxPads: List<PadSlotUi>,
         val sfx2Pads: List<PadSlotUi> = emptyList(),
+        val cuicaPads: List<PadSlotUi> = emptyList(),
+        val clavesGuiroPads: List<PadSlotUi> = emptyList(),
+        val bassDrumPads: List<PadSlotUi> = emptyList(),
+        val snareDrumPads: List<PadSlotUi> = emptyList(),
+        val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
+        val hiHatPads: List<PadSlotUi> = emptyList(),
         val membranePads: List<PadSlotUi>,
         val africanPercPads: List<PadSlotUi>,
         val asianPercPads: List<PadSlotUi>,
@@ -128,6 +149,10 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     private val ioLock = Any()
     private data class SavedPad(val file: File, val mono: ShortArray, val stereo: ShortArray?)
     private val savedPads = mutableMapOf<String, SavedPad>()
+    @Volatile private var unreadableBanks = emptySet<Int>()
+
+    fun isBankAwaitingRecovery(tab: Int): Boolean = tab in unreadableBanks
+
     private val versionedPcm = Regex("audio_[0-9a-f-]{36}(_stereo)?[.]pcm")
 
     fun save(state: GeneratorUiState) {
@@ -135,6 +160,23 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val nextPads = mutableMapOf<String, SavedPad>()
             val newFiles = mutableListOf<File>()
             val result = runCatching {
+                val previous = if (stateFile.exists()) JSONObject(stateFile.readText(Charsets.UTF_8)) else JSONObject()
+                val retainedAudio = mutableSetOf<String>()
+                fun bankPads(key: String, prefix: String, pads: List<PadSlotUi>): JSONArray {
+                    val existing = previous.optJSONArray(key)
+                        ?: if (key == "drumPads") previous.optJSONArray("pads") else null
+                    if (pads.isEmpty() && existing != null) {
+                        for (index in 0 until existing.length()) {
+                            val file = existing.optJSONObject(index)?.optString("audioFile").orEmpty()
+                            if (versionedPcm.matches(file) && !file.endsWith("_stereo.pcm")) {
+                                retainedAudio.add(file)
+                                retainedAudio.add(file.removeSuffix(".pcm") + "_stereo.pcm")
+                            }
+                        }
+                        return existing
+                    }
+                    return serializePads(prefix, pads, nextPads, newFiles)
+                }
                 val root = JSONObject().apply {
                     put("selectedDrumGenre", state.selectedDrumGenre.name)
                     put("selected808Genre", state.selected808Genre.name)
@@ -150,6 +192,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
                     put("selectedScale", state.selectedScale.name)
                     put("rootNote", state.rootNote)
+                    put("kitTuning", JSONObject().apply {
+                        for ((tab, tuning) in state.kitTuning) {
+                            put(tab.toString(), JSONObject().put("root", tuning.rootNote).put("scale", tuning.scale.name))
+                        }
+                    })
                     put("drumSeedHex", state.drumSeedHex)
                     put("sub808SeedHex", state.sub808SeedHex)
                     put("fmSeedHex", state.fmSeedHex)
@@ -159,6 +206,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("percSeedHex", state.percSeedHex)
                     put("sfxSeedHex", state.sfxSeedHex)
                     put("sfx2SeedHex", state.sfx2SeedHex)
+                    put("cuicaSeedHex", state.cuicaSeedHex)
+                    put("clavesGuiroSeedHex", state.clavesGuiroSeedHex)
+                    put("bassDrumSeedHex", state.bassDrumSeedHex)
+                    put("snareDrumSeedHex", state.snareDrumSeedHex)
+                    put("cowbellAgogoSeedHex", state.cowbellAgogoSeedHex)
+                    put("hiHatSeedHex", state.hiHatSeedHex)
                     put("membraneSeedHex", state.membraneSeedHex)
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
@@ -193,18 +246,24 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                         put("customGrooveSteps", JSONArray(steps.map { JSONArray(it) }))
                     }
 
-                    put("drumPads", serializePads("drum", state.drumPads, nextPads, newFiles))
-                    put("sub808Pads", serializePads("sub808", state.sub808Pads, nextPads, newFiles))
-                    put("fmPads", serializePads("fm", state.fmPads, nextPads, newFiles))
-                    put("modalPads", serializePads("modal", state.modalPads, nextPads, newFiles))
-                    put("chipPads", serializePads("chip", state.chipPads, nextPads, newFiles))
-                    put("additivePads", serializePads("additive", state.additivePads, nextPads, newFiles))
-                    put("percPads", serializePads("perc", state.percPads, nextPads, newFiles))
-                    put("sfxPads", serializePads("sfx", state.sfxPads, nextPads, newFiles))
-                    put("sfx2Pads", serializePads("sfx2", state.sfx2Pads, nextPads, newFiles))
-                    put("membranePads", serializePads("membrane", state.membranePads, nextPads, newFiles))
-                    put("africanPercPads", serializePads("africanPerc", state.africanPercPads, nextPads, newFiles))
-                    put("asianPercPads", serializePads("asianPerc", state.asianPercPads, nextPads, newFiles))
+                    put("drumPads", bankPads("drumPads", "drum", state.drumPads))
+                    put("sub808Pads", bankPads("sub808Pads", "sub808", state.sub808Pads))
+                    put("fmPads", bankPads("fmPads", "fm", state.fmPads))
+                    put("modalPads", bankPads("modalPads", "modal", state.modalPads))
+                    put("chipPads", bankPads("chipPads", "chip", state.chipPads))
+                    put("additivePads", bankPads("additivePads", "additive", state.additivePads))
+                    put("percPads", bankPads("percPads", "perc", state.percPads))
+                    put("sfxPads", bankPads("sfxPads", "sfx", state.sfxPads))
+                    put("sfx2Pads", bankPads("sfx2Pads", "sfx2", state.sfx2Pads))
+                    put("cuicaPads", bankPads("cuicaPads", "cuica", state.cuicaPads))
+                    put("clavesGuiroPads", bankPads("clavesGuiroPads", "clavesGuiro", state.clavesGuiroPads))
+                    put("bassDrumPads", bankPads("bassDrumPads", "bassDrum", state.bassDrumPads))
+                    put("snareDrumPads", bankPads("snareDrumPads", "snareDrum", state.snareDrumPads))
+                    put("cowbellAgogoPads", bankPads("cowbellAgogoPads", "cowbellAgogo", state.cowbellAgogoPads))
+                    put("hiHatPads", bankPads("hiHatPads", "hiHat", state.hiHatPads))
+                    put("membranePads", bankPads("membranePads", "membrane", state.membranePads))
+                    put("africanPercPads", bankPads("africanPercPads", "africanPerc", state.africanPercPads))
+                    put("asianPercPads", bankPads("asianPercPads", "asianPerc", state.asianPercPads))
                     put("collectorBanksCount", state.collectorBanks.size)
                     put("activeCollectorBankIndex", state.activeCollectorBankIndex)
                     val collectorArr = JSONArray()
@@ -214,13 +273,16 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("collectorBanks", collectorArr)
                 }
                 PcmStorageIo.writeAtomicText(stateFile, root.toString())
+                retainedAudio
             }
             if (result.isSuccess) {
                 savedPads.clear()
                 savedPads.putAll(nextPads)
+                val retained = result.getOrThrow()
                 val live = nextPads.values.flatMap { listOf(it.file, PcmStorageIo.stereoFile(it.file)) }.toSet()
                 kitDir.listFiles()?.forEach { file ->
-                    if ((versionedPcm.matches(file.name) && file !in live) || file.name.endsWith(".pcm.tmp")) {
+                    if ((versionedPcm.matches(file.name) && file !in live && file.name !in retained) ||
+                        file.name.endsWith(".pcm.tmp")) {
                         file.delete()
                     }
                 }
@@ -309,6 +371,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val percSeedHex = json.optString("percSeedHex", "0E04")
             val sfxSeedHex = json.optString("sfxSeedHex", "0504")
             val sfx2SeedHex = json.optString("sfx2SeedHex", "0524")
+            val cuicaSeedHex = json.optString("cuicaSeedHex", "C01C")
+            val clavesGuiroSeedHex = json.optString("clavesGuiroSeedHex", "C10C")
+            val bassDrumSeedHex = json.optString("bassDrumSeedHex", "B402")
+            val snareDrumSeedHex = json.optString("snareDrumSeedHex", "5A12")
+            val cowbellAgogoSeedHex = json.optString("cowbellAgogoSeedHex", "C8A0")
+            val hiHatSeedHex = json.optString("hiHatSeedHex", "A817")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
@@ -325,9 +393,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val asciiTheme = enumOrDefault(json.optString("asciiTheme"), AsciiTheme.PRISM)
             val haptics = json.optBoolean("hapticsEnabled", true)
 
-            val drumPads = runCatching {
-                deserializePads("drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
-            }.getOrDefault(emptyList())
+            unreadableBanks = emptySet()
+            val drumPads = restoreBank(0, "drum", json.optJSONArray("drumPads") ?: json.optJSONArray("pads"))
             val snapshot = RestoredAppSnapshot(
                 resolvedDrumGenre = runCatching { KitFlavor.valueOf(json.optString("resolvedDrumGenre")) }.getOrNull(),
                 resolved808Genre = runCatching { Sub808Genre.valueOf(json.optString("resolved808Genre")) }.getOrNull(),
@@ -359,6 +426,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 selectedAsianPercGenre = asianPercGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
+                kitTuning = readKitTuning(json.optJSONObject("kitTuning")),
                 drumSeedHex = drumSeedHex,
                 sub808SeedHex = sub808SeedHex,
                 fmSeedHex = fmSeedHex,
@@ -368,6 +436,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 percSeedHex = percSeedHex,
                 sfxSeedHex = sfxSeedHex,
                 sfx2SeedHex = sfx2SeedHex,
+                cuicaSeedHex = cuicaSeedHex,
+                clavesGuiroSeedHex = clavesGuiroSeedHex,
+                bassDrumSeedHex = bassDrumSeedHex,
+                snareDrumSeedHex = snareDrumSeedHex,
+                cowbellAgogoSeedHex = cowbellAgogoSeedHex,
+                hiHatSeedHex = hiHatSeedHex,
                 membraneSeedHex = membraneSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
@@ -392,6 +466,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 percPads = emptyList(),
                 sfxPads = emptyList(),
                 sfx2Pads = emptyList(),
+                cuicaPads = emptyList(),
+                clavesGuiroPads = emptyList(),
+                bassDrumPads = emptyList(),
+                snareDrumPads = emptyList(),
+                cowbellAgogoPads = emptyList(),
+                hiHatPads = emptyList(),
                 membranePads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
@@ -400,6 +480,13 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             )
             snapshot to json
         }.getOrNull()
+    }
+
+    private fun restoreBank(tab: Int, prefix: String, manifest: JSONArray?): List<PadSlotUi> {
+        if (manifest == null || manifest.length() == 0) return emptyList()
+        val pads = runCatching { deserializePads(prefix, manifest) }.getOrDefault(emptyList())
+        unreadableBanks = if (pads.size == 16) unreadableBanks - tab else unreadableBanks + tab
+        return pads
     }
 
     fun loadDeferred(json: JSONObject): DeferredAppPads = synchronized(ioLock) {
@@ -418,21 +505,27 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val activeCollectorBankIdx = json.optInt("activeCollectorBankIndex", 0)
             .coerceIn(0, (restoredCollectorBanks.size - 1).coerceAtLeast(0))
 
-        fun safePads(prefix: String, key: String): List<PadSlotUi> =
-            runCatching { deserializePads(prefix, json.optJSONArray(key)) }.getOrDefault(emptyList())
+        fun safePads(tab: Int, prefix: String, key: String): List<PadSlotUi> =
+            restoreBank(tab, prefix, json.optJSONArray(key))
 
         DeferredAppPads(
-            sub808Pads = safePads("sub808", "sub808Pads"),
-            fmPads = safePads("fm", "fmPads"),
-            modalPads = safePads("modal", "modalPads"),
-            chipPads = safePads("chip", "chipPads"),
-            additivePads = safePads("additive", "additivePads"),
-            percPads = safePads("perc", "percPads"),
-            sfxPads = safePads("sfx", "sfxPads"),
-            sfx2Pads = safePads("sfx2", "sfx2Pads"),
-            membranePads = safePads("membrane", "membranePads"),
-            africanPercPads = safePads("africanPerc", "africanPercPads"),
-            asianPercPads = safePads("asianPerc", "asianPercPads"),
+            sub808Pads = safePads(1, "sub808", "sub808Pads"),
+            fmPads = safePads(2, "fm", "fmPads"),
+            modalPads = safePads(3, "modal", "modalPads"),
+            chipPads = safePads(4, "chip", "chipPads"),
+            additivePads = safePads(5, "additive", "additivePads"),
+            percPads = safePads(7, "perc", "percPads"),
+            sfxPads = safePads(9, "sfx", "sfxPads"),
+            sfx2Pads = safePads(21, "sfx2", "sfx2Pads"),
+            cuicaPads = safePads(CuicaBank.TAB, "cuica", "cuicaPads"),
+            clavesGuiroPads = safePads(ClavesGuiroBank.TAB, "clavesGuiro", "clavesGuiroPads"),
+            bassDrumPads = safePads(DrumHitBank.BASS_DRUM.tab, "bassDrum", "bassDrumPads"),
+            snareDrumPads = safePads(DrumHitBank.SNARE_DRUM.tab, "snareDrum", "snareDrumPads"),
+            cowbellAgogoPads = safePads(DrumHitBank.COWBELL_AGOGO.tab, "cowbellAgogo", "cowbellAgogoPads"),
+            hiHatPads = safePads(DrumHitBank.HI_HAT.tab, "hiHat", "hiHatPads"),
+            membranePads = safePads(12, "membrane", "membranePads"),
+            africanPercPads = safePads(17, "africanPerc", "africanPercPads"),
+            asianPercPads = safePads(18, "asianPerc", "asianPercPads"),
             collectorBanks = restoredCollectorBanks,
             activeCollectorBankIndex = activeCollectorBankIdx
         )
@@ -450,6 +543,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             percPads = deferred.percPads,
             sfxPads = deferred.sfxPads,
             sfx2Pads = deferred.sfx2Pads,
+            cuicaPads = deferred.cuicaPads,
+            clavesGuiroPads = deferred.clavesGuiroPads,
+            bassDrumPads = deferred.bassDrumPads,
+            snareDrumPads = deferred.snareDrumPads,
+            cowbellAgogoPads = deferred.cowbellAgogoPads,
+            hiHatPads = deferred.hiHatPads,
             membranePads = deferred.membranePads,
             africanPercPads = deferred.africanPercPads,
             asianPercPads = deferred.asianPercPads,
@@ -519,6 +618,16 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }
         return list
+    }
+
+    private fun readKitTuning(data: JSONObject?): Map<Int, KitTuning> = buildMap {
+        if (data == null) return@buildMap
+        for (bank in DrumHitBank.entries) {
+            val entry = data.optJSONObject(bank.tab.toString()) ?: continue
+            val root = entry.optInt("root", -1)
+            val scale = runCatching { MusicalScale.valueOf(entry.optString("scale")) }.getOrNull()
+            if (root in 24..84 && scale != null) put(bank.tab, KitTuning(root, scale))
+        }
     }
 
     private fun decodeGrooveSteps(array: JSONArray?): List<List<Int>>? {
