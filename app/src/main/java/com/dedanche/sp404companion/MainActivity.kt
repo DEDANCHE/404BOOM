@@ -36,9 +36,7 @@ import kotlinx.coroutines.flow.map
 class MainActivity : ComponentActivity() {
     companion object {
         private const val ACTION_USB_PERMISSION = "com.dedanche.sp404companion.USB_PERMISSION"
-        private const val KEY_PENDING_EXPORT_BANK = "pending_export_bank"
-        private const val KEY_PENDING_BATCH_EXPORT = "pending_batch_export"
-        private const val KEY_PENDING_SCAN_BANK = "pending_scan_bank"
+        private const val KEY_USB_PERMISSION_TOKEN = "usb_permission_token"
 
         private fun removableExportStart(context: Context): Uri? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
@@ -55,10 +53,6 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: RandomPadGeneratorViewModel by viewModels()
     private var usbManager: UsbManager? = null
-    private var pendingExportBank: Char? = null
-    private var pendingBatchExport: Boolean = false
-    private var pendingScanBank: Char? = null
-
     private val createZipLauncher = registerForActivityResult(
         ExportZipContract()
     ) { uri ->
@@ -146,34 +140,32 @@ class MainActivity : ComponentActivity() {
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                UsbManager.ACTION_USB_DEVICE_ATTACHED,
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> viewModel.refreshUsbStatus()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    val detached = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                    val pending = viewModel.pendingUsbPermission
                     viewModel.refreshUsbStatus()
+                    if (pending != null && detached?.deviceName == pending.device.deviceName) {
+                        finishUsbPermission(pending, null)
+                    }
                 }
                 ACTION_USB_PERMISSION -> {
+                    val pending = viewModel.pendingUsbPermission ?: return
+                    if (intent.getStringExtra(KEY_USB_PERMISSION_TOKEN) != pending.token) return
+                    val reported = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                     val mgr = usbManager
-                    val hasRealSp404Perm = mgr?.deviceList?.values?.any { device ->
-                        device.vendorId == Sp404UsbProtocol.VENDOR_ID &&
-                            device.productId == Sp404UsbProtocol.PRODUCT_ID &&
-                            mgr.hasPermission(device)
-                    } == true
-                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && hasRealSp404Perm
+                    val requested = pending.device
+                    val device = if (mgr != null && reported != null &&
+                        intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
+                        reported.deviceName == requested.deviceName && reported.deviceId == requested.deviceId
+                    ) {
+                        mgr.deviceList[requested.deviceName]?.takeIf { attached ->
+                            attached.deviceId == requested.deviceId && attached.vendorId == requested.vendorId &&
+                                attached.productId == requested.productId && mgr.hasPermission(attached)
+                        }
+                    } else null
                     viewModel.refreshUsbStatus()
-                    val bank = pendingExportBank
-                    val isBatch = pendingBatchExport
-                    val scanBank = pendingScanBank
-                    pendingExportBank = null
-                    pendingBatchExport = false
-                    pendingScanBank = null
-                    if (granted && scanBank != null) {
-                        viewModel.scanHardwareBank(scanBank) { viewModel.notifyUsbPermissionDenied() }
-                    } else if (bank != null) {
-                        viewModel.finishKitUsbPermission(bank, granted)
-                    } else if (granted && isBatch) {
-                        viewModel.exportBatchQueueToSp404 { viewModel.notifyUsbPermissionDenied() }
-                    } else if (!granted && (isBatch || scanBank != null)) {
-                        viewModel.notifyUsbPermissionDenied()
-                    }
+                    finishUsbPermission(pending, device)
                 }
             }
         }
@@ -181,11 +173,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) {
-            pendingExportBank = savedInstanceState.getString(KEY_PENDING_EXPORT_BANK)?.firstOrNull()
-            pendingBatchExport = savedInstanceState.getBoolean(KEY_PENDING_BATCH_EXPORT, false)
-            pendingScanBank = savedInstanceState.getString(KEY_PENDING_SCAN_BANK)?.firstOrNull()
-        }
         volumeControlStream = AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
         usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -262,13 +249,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(KEY_PENDING_EXPORT_BANK, pendingExportBank?.toString())
-        outState.putBoolean(KEY_PENDING_BATCH_EXPORT, pendingBatchExport)
-        outState.putString(KEY_PENDING_SCAN_BANK, pendingScanBank?.toString())
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -280,22 +260,41 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private var usbPermissionRequestCode = 1001
+    private fun finishUsbPermission(pending: RandomPadGeneratorViewModel.UsbPermissionRequest, device: UsbDevice?) {
+        viewModel.pendingUsbPermission = null
+        when {
+            pending.exportBank != null -> viewModel.finishKitUsbPermission(pending.exportBank, device)
+            device == null -> viewModel.notifyUsbPermissionDenied()
+            pending.scanBank != null -> viewModel.scanHardwareBank(pending.scanBank, device) { viewModel.notifyUsbPermissionDenied() }
+            pending.isBatch -> viewModel.exportBatchQueueToSp404(device) { viewModel.notifyUsbPermissionDenied() }
+        }
+    }
 
     private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false, scanBank: Char? = null) {
-        if (device.vendorId != Sp404UsbProtocol.VENDOR_ID || device.productId != Sp404UsbProtocol.PRODUCT_ID) return
-        val mgr = usbManager ?: return
-        check(!viewModel.state.value.isExporting) { "AN EXPORT IS ALREADY RUNNING" }
-        pendingExportBank = bankToRetry
-        pendingBatchExport = isBatch
-        pendingScanBank = scanBank
-        val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
+        try {
+            check(device.vendorId == Sp404UsbProtocol.VENDOR_ID && device.productId == Sp404UsbProtocol.PRODUCT_ID)
+            val mgr = checkNotNull(usbManager) { "USB SERVICE UNAVAILABLE" }
+            check(!viewModel.state.value.isExporting) { "AN EXPORT IS ALREADY RUNNING" }
+            check(viewModel.pendingUsbPermission == null) { "A USB PERMISSION REQUEST IS ALREADY PENDING" }
+            val token = java.util.UUID.randomUUID().toString()
+            val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
+                .putExtra(KEY_USB_PERMISSION_TOKEN, token)
+            val flags = PendingIntent.FLAG_ONE_SHOT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val pendingIntent = PendingIntent.getBroadcast(this, token.hashCode(), intent, flags)
+            viewModel.pendingUsbPermission = RandomPadGeneratorViewModel.UsbPermissionRequest(
+                device, token, bankToRetry, isBatch, scanBank
+            )
+            try {
+                mgr.requestPermission(device, pendingIntent)
+            } catch (failure: RuntimeException) {
+                pendingIntent.cancel()
+                viewModel.pendingUsbPermission = null
+                throw failure
+            }
+        } catch (failure: RuntimeException) {
+            if (bankToRetry != null) throw failure
+            viewModel.notifyUsbPermissionDenied(failure.message ?: "PERMISSION REQUEST FAILED")
         }
-        val pi = PendingIntent.getBroadcast(this, usbPermissionRequestCode++, intent, flags)
-        mgr.requestPermission(device, pi)
     }
 }

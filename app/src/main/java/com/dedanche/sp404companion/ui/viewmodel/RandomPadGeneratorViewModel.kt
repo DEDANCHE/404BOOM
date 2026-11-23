@@ -104,7 +104,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.OutputStream
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -682,6 +685,7 @@ data class GeneratorUiState(
     val importedEstimatedBpm: Float? = null,
     // Multi-Bank Batch Queue State (Bank 'A'..'J' -> BatchBankEntry)
     val batchQueue: Map<Char, BatchBankEntry> = emptyMap(),
+    val batchExportId: String? = null,
     // Tab 20: Custom [PADS] Collector Banks (multi-bank 16 empty pads)
     val collectorBanks: List<List<PadSlotUi>> = listOf(emptyCollectorBank()),
     val activeCollectorBankIndex: Int = 0
@@ -898,7 +902,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun releasePreviewPad(padIndex: Int, tab: Int = _state.value.activeTab) {
         previewPlayer.noteOff(tab * 16 + padIndex)
     }
-    private val midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope)
+    private val midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope) { reason ->
+        viewModelScope.launch { _state.update { it.copy(statusMessage = "ERR: MIDI CC $reason") } }
+    }
     private val powerMonitor = UsbPowerMonitor(app)
 
     private var drumRollJob: Job? = null
@@ -927,9 +933,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var mixtapeBuildJob: Job? = null
     private var sampleImportJob: Job? = null
     private var sampleChopJob: Job? = null
+    private val sampleChopLock = Mutex()
     private var startupRestoreJob: Job? = null
     private var deferredRestoreJob: Job? = null
     private val persistRequests = Channel<Unit>(Channel.CONFLATED)
+    private val persistenceLock = Mutex()
+    private val _sessionSaveFailed = MutableStateFlow(false)
+    val sessionSaveFailed = _sessionSaveFailed.asStateFlow()
+    private val _sessionRecoveryArchived = MutableStateFlow(false)
+    val sessionRecoveryArchived = _sessionRecoveryArchived.asStateFlow()
     private var lastKitTab: Int = 0
     private val padFlashJobs = mutableMapOf<Int, Job>()
 
@@ -987,6 +999,16 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val usbNote: String get() = usbFailure?.let { " | USB: $it" }.orEmpty()
     }
 
+    internal data class UsbPermissionRequest(
+        val device: UsbDevice,
+        val token: String,
+        val exportBank: Char?,
+        val isBatch: Boolean,
+        val scanBank: Char?
+    )
+
+    internal var pendingUsbPermission: UsbPermissionRequest? = null
+
     private data class PendingKitUsbExport(val kit: PendingKitFileExport, val exportFile: Boolean)
     private var pendingKitUsbExport: PendingKitUsbExport? = null
     private var pendingKitFileExport: PendingKitFileExport? = null
@@ -1013,14 +1035,24 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
 
     init {
-        // Capture state in the only writer, after any in-flight save has finished.
         viewModelScope.launch(Dispatchers.IO) {
             while (persistRequests.receiveCatching().isSuccess) {
                 delay(80)
                 startupRestoreJob?.join()
                 deferredRestoreJob?.join()
-                persistRequests.tryReceive()
-                storage.save(_state.value)
+                var retryDelay = 1_000L
+                while (true) {
+                    val saved = persistenceLock.withLock {
+                        persistRequests.tryReceive()
+                        storage.save(_state.value).also {
+                            _sessionSaveFailed.value = !it
+                            _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
+                        }
+                    }
+                    if (saved) break
+                    delay(retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(8_000L)
+                }
             }
         }
         viewModelScope.launch {
@@ -1031,6 +1063,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         refreshUsbStatus()
         startupRestoreJob = viewModelScope.launch(Dispatchers.IO) {
             val startupPair = storage.loadStartup()
+            _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
             if (startupPair != null) {
                 val (restored, stateJson) = startupPair
                 val resDrum = restored.resolvedDrumGenre ?: (if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TRAP_DRILL else restored.selectedDrumGenre)
@@ -1198,6 +1231,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                                 collectorBanks = mergedCollectorBanks,
                                 activeCollectorBankIndex = mergedCollectorIdx,
                                 batchQueue = (def.batchQueue + localQueue).toSortedMap(),
+                                batchExportId = st.batchExportId ?: def.batchExportId,
                                 statusMessage = if (def.unreadableBatchCount > 0) {
                                     "ERR: ${def.unreadableBatchCount} QUEUED BANKS UNREADABLE. FILES RETAINED."
                                 } else st.statusMessage
@@ -1212,6 +1246,25 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(Dispatchers.IO) {
                 val kits = vaultStorage.listKits()
                 _state.update { it.copy(savedKits = kits) }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) { exporter.recoverLocalZipExports() }
+    }
+
+    private suspend fun <T> publishLocalZip(uri: Uri, render: (OutputStream) -> T): T {
+        return try {
+            exporter.publishLocalZip(uri, render)
+        } finally {
+            viewModelScope.launch(Dispatchers.IO) { exporter.recoverLocalZipExports() }
+        }
+    }
+
+    val unverifiedZipCount get() = exporter.unverifiedZipCount
+
+    fun dismissUnverifiedZipWarning() {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!exporter.dismissUnverifiedZipWarning()) {
+                _state.update { it.copy(statusMessage = "ERR: CANNOT CLEAR ZIP WARNING") }
             }
         }
     }
@@ -1534,10 +1587,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (uri == null) return
         viewModelScope.launch(Dispatchers.IO) {
             val res = runCatchingCancellable {
-                vaultStorage.exportVaultToZip {
-                    getApplication<Application>().contentResolver.openOutputStream(uri)
-                        ?: throw IllegalStateException("Cannot open backup URI")
-                }
+                publishLocalZip(uri) { stream -> vaultStorage.exportVaultToZip(stream) }
             }
             _state.update {
                 it.copy(
@@ -1719,8 +1769,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun scanHardwareBank(bankChar: Char, onNeedUsbPermission: (UsbDevice) -> Unit) {
-        val device = exporter.findSp404Device()
+    fun scanHardwareBank(bankChar: Char, authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) {
+        val device = authorizedDevice ?: exporter.findSp404Device()
         if (device == null) {
             _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
             return
@@ -1789,8 +1839,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun notifyUsbPermissionDenied() {
-        _state.update { it.copy(statusMessage = "ERR: USB PERMISSION DENIED") }
+    fun notifyUsbPermissionDenied(reason: String = "PERMISSION DENIED") {
+        _state.update { it.copy(statusMessage = "ERR: USB $reason") }
     }
 
     fun dismissPowerWarning() {
@@ -2360,6 +2410,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importAudioSampleUri(uri: Uri?, displayName: String = "SAMPLE") {
+        sampleChopJob?.cancel()
         if (uri == null) {
             sampleImportJob?.cancel()
             _state.update { it.copy(statusMessage = "SAMPLE IMPORT CANCELLED") }
@@ -2370,23 +2421,27 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(statusMessage = "DECODING $displayName...") }
             val result = AudioDecoder.decode(getApplication(), uri)
             val decoded = result.getOrNull()
-            if (decoded == null) {
-                _state.update {
-                    it.copy(
-                        statusMessage = "ERR IMPORT: ${result.exceptionOrNull()?.message ?: "DECODE FAILED"}"
-                    )
-                }
-                return@launch
+            val importContext = coroutineContext
+            val bpmEst = decoded?.let {
+                AudioDecoder.estimateBpm(it.pcmData, it.channels, it.sampleRate, importContext::ensureActive)
             }
-            val bpmEst = AudioDecoder.estimateBpm(decoded.pcmData, decoded.channels, decoded.sampleRate)
-            _state.update {
-                it.copy(
-                    showSampleChopModal = true,
-                    importedSampleName = displayName,
-                    importedSampleAudio = decoded,
-                    importedEstimatedBpm = bpmEst,
-                    statusMessage = "LOADED ${displayName.uppercase()} (${decoded.durationMs}ms${bpmEst?.let { b -> " ~${b.roundToInt()}BPM" } ?: ""})"
-                )
+            withContext(Dispatchers.Main.immediate) {
+                ensureActive()
+                if (decoded == null) {
+                    _state.update {
+                        it.copy(statusMessage = "ERR IMPORT: ${result.exceptionOrNull()?.message ?: "DECODE FAILED"}")
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            showSampleChopModal = true,
+                            importedSampleName = displayName,
+                            importedSampleAudio = decoded,
+                            importedEstimatedBpm = bpmEst,
+                            statusMessage = "LOADED ${displayName.uppercase()} (${decoded.durationMs}ms${bpmEst?.let { b -> " ~${b.roundToInt()}BPM" } ?: ""})"
+                        )
+                    }
+                }
             }
         }
     }
@@ -2399,35 +2454,45 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         chokeGroup: Int,
         applyEstimatedBpm: Boolean
     ) {
-        val decoded = _state.value.importedSampleAudio ?: return
-        val name = _state.value.importedSampleName.ifBlank { "SMP" }
-        val estBpm = _state.value.importedEstimatedBpm
+        val request = _state.value
+        val decoded = request.importedSampleAudio ?: return
+        val name = request.importedSampleName.ifBlank { "SMP" }
+        val estBpm = request.importedEstimatedBpm
         sampleChopJob?.cancel()
         sampleChopJob = viewModelScope.launch(Dispatchers.Default) {
-            val pads = SampleSlicer.sliceIntoPads(
-                decoded = decoded,
-                baseName = name,
-                mode = mode,
-                sensitivity = sensitivity,
-                pitchSemitones = pitchSemitones,
-                colorMode = colorMode,
-                chokeGroup = chokeGroup
-            )
-            if (pads.isEmpty()) {
-                _state.update { it.copy(statusMessage = "ERR: NO AUDIO SLICES PRODUCED") }
-                return@launch
-            }
-            val slots = (0 until 16).map { idx ->
-                val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
-                PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
-            }
-            placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [PADS]")
-            _state.update {
-                it.copy(
-                    showSampleChopModal = false,
-                    importedSampleAudio = null,
-                    grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) estBpm.roundToInt().coerceIn(60, 200) else it.grooveBpmOverride
+            val chopContext = coroutineContext
+            val pads = sampleChopLock.withLock {
+                ensureActive()
+                SampleSlicer.sliceIntoPads(
+                    decoded = decoded,
+                    baseName = name,
+                    mode = mode,
+                    sensitivity = sensitivity,
+                    pitchSemitones = pitchSemitones,
+                    colorMode = colorMode,
+                    chokeGroup = chokeGroup,
+                    checkCancelled = chopContext::ensureActive
                 )
+            }
+            withContext(Dispatchers.Main.immediate) {
+                ensureActive()
+                if (_state.value.importedSampleAudio !== decoded) return@withContext
+                if (pads.isEmpty()) {
+                    _state.update { it.copy(statusMessage = "ERR: NO AUDIO SLICES PRODUCED") }
+                    return@withContext
+                }
+                val slots = (0 until 16).map { idx ->
+                    val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
+                    PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
+                }
+                placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [PADS]")
+                _state.update {
+                    it.copy(
+                        showSampleChopModal = false,
+                        importedSampleAudio = null,
+                        grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) estBpm.roundToInt().coerceIn(60, 200) else it.grooveBpmOverride
+                    )
+                }
             }
         }
     }
@@ -4768,18 +4833,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (uri == null) return
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatchingCancellable {
-                checkNotNull(current) { "Kit selection expired. Choose the kit again." }
-                val app = getApplication<Application>()
-                val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "kit_pack_").toFile()
-                try {
-                    val pack = PresetVaultStorage(directory)
-                    checkNotNull(saveKitSnapshot(pack, current)) { "Cannot prepare kit pack" }
-                    pack.exportVaultToZip {
-                        app.contentResolver.openOutputStream(uri)
-                            ?: throw IllegalStateException("Cannot open kit pack URI")
+                publishLocalZip(uri) { stream ->
+                    checkNotNull(current) { "Kit selection expired. Choose the kit again." }
+                    val app = getApplication<Application>()
+                    val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "kit_pack_").toFile()
+                    try {
+                        val pack = PresetVaultStorage(directory)
+                        checkNotNull(saveKitSnapshot(pack, current)) { "Cannot prepare kit pack" }
+                        pack.exportVaultToZip(stream)
+                    } finally {
+                        directory.deleteRecursively()
                     }
-                } finally {
-                    directory.deleteRecursively()
                 }
             }
             _state.update {
@@ -5557,6 +5621,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
             it.copy(
                 batchQueue = nextQueue,
+                batchExportId = java.util.UUID.randomUUID().toString(),
                 statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
             )
         }
@@ -5657,6 +5722,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val nextQueue = (st.batchQueue + builtEntries).toSortedMap()
                 st.copy(
                     batchQueue = nextQueue,
+                    batchExportId = java.util.UUID.randomUUID().toString(),
                     statusMessage = "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
                 )
             }
@@ -5693,6 +5759,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val nextQueue = (st.batchQueue + loaded).toSortedMap()
                 st.copy(
                     batchQueue = nextQueue,
+                    batchExportId = java.util.UUID.randomUUID().toString(),
                     statusMessage = "PACKED ${loaded.size} STARRED VAULT KITS INTO BATCH QUEUE"
                 )
             }
@@ -5706,6 +5773,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val nextQueue = (it.batchQueue - bankChar).toSortedMap()
             it.copy(
                 batchQueue = nextQueue,
+                batchExportId = java.util.UUID.randomUUID().toString(),
                 statusMessage = "REMOVED BANK $bankChar FROM QUEUE (${nextQueue.size} LEFT)"
             )
         }
@@ -5717,7 +5785,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             startupRestoreJob?.join()
             deferredRestoreJob?.join()
             if (_state.value.isExporting) return@launch
-            _state.update { it.copy(batchQueue = emptyMap(), statusMessage = "BATCH QUEUE CLEARED") }
+            _state.update { it.copy(
+                batchQueue = emptyMap(),
+                batchExportId = java.util.UUID.randomUUID().toString(),
+                statusMessage = "BATCH QUEUE CLEARED"
+            ) }
             withContext(Dispatchers.IO) { storage.discardUnreadableBatch() }
             persistAsync()
         }
@@ -5806,17 +5878,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun finishKitUsbPermission(bank: Char, granted: Boolean) {
+    fun finishKitUsbPermission(bank: Char, device: UsbDevice?) {
         val request = pendingKitUsbExport?.takeIf { it.kit.bank == bank }
         if (request == null) {
             showExpiredFileExport()
             return
         }
         pendingKitUsbExport = null
-        val device = if (granted) exporter.findSp404Device() else null
         when {
-            !granted -> finishKitUsbExport(request, "PERMISSION DENIED")
-            device == null -> finishKitUsbExport(request, "SP-404MKII NOT FOUND")
+            device == null -> finishKitUsbExport(request, "PERMISSION DENIED OR DEVICE DISCONNECTED")
             !exporter.hasPermission(device) -> finishKitUsbExport(request, "PERMISSION UNAVAILABLE")
             else -> exportKitToSp404(request, device)
         }
@@ -6026,7 +6096,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     formats = formats,
                     exportStereo = current.exportStereo,
                     groovePattern = resolveActiveGroovePattern(current),
-                    swingOverride = current.grooveSwingOverride
+                    swingOverride = current.grooveSwingOverride,
+                    batchExportId = current.batchExportId
                 )
             }
             val fmtTags = formats.joinToString("+") { it.shortTag }
@@ -6044,23 +6115,34 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun discardUnusedZip(uri: Uri?) {
-        if (uri != null) viewModelScope.launch(Dispatchers.IO) { exporter.discardFailedZip(uri) }
+        if (uri != null) viewModelScope.launch(Dispatchers.IO) { exporter.discardUnusedZip(uri) }
     }
 
     private suspend fun persistBatchForExport(request: GeneratorUiState) {
         startupRestoreJob?.join()
         deferredRestoreJob?.join()
         withContext(Dispatchers.IO) {
-            val live = _state.value
-            check(live.batchQueue == request.batchQueue) { "The batch changed. Restart the export." }
-            check(storage.save(live.copy(
-                targetProject = request.targetProject,
-                exportStereo = request.exportStereo,
-                exportWavFormats = request.exportWavFormats,
-                exportAsZip = request.exportAsZip,
-                exportTarget = request.exportTarget,
-                busFxMode = request.busFxMode
-            ))) { "Cannot save the batch for recovery" }
+            persistenceLock.withLock {
+                val live = _state.value
+                check(live.batchExportId == request.batchExportId && live.batchQueue == request.batchQueue) {
+                    "The batch changed. Restart the export."
+                }
+                check(!storage.hasUnreadableBatchBanks(live.batchQueue.keys)) {
+                    "Batch has unreadable banks. Recover or replace them before exporting."
+                }
+                val saved = storage.save(live.copy(
+                    targetProject = request.targetProject,
+                    exportStereo = request.exportStereo,
+                    exportWavFormats = request.exportWavFormats,
+                    exportAsZip = request.exportAsZip,
+                    exportTarget = request.exportTarget,
+                    busFxMode = request.busFxMode
+                ))
+                _sessionSaveFailed.value = !saved
+                _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
+                if (!saved) persistAsync()
+                check(saved) { "Cannot save the batch for recovery" }
+            }
         }
     }
 
@@ -6119,11 +6201,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 st.copy(isExporting = true, statusMessage = "WRITING ${entries.size}-BANK ZIP...")
             }
         }
-        if (!started) return
+        if (!started) {
+            discardUnusedZip(uri)
+            return
+        }
 
         viewModelScope.launch(Dispatchers.IO) {
             val res = runCatchingCancellable {
-                exporter.publishLocalZip(uri) { stream ->
+                try {
+                    persistBatchForExport(current)
+                } catch (failure: Exception) {
+                    exporter.discardUnusedZip(uri)
+                    throw failure
+                }
+                publishLocalZip(uri) { stream ->
                     exporter.exportBatchLocalZip(
                         outputStream = stream,
                         projectNum1Based = current.targetProject,
@@ -6148,10 +6239,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun exportBatchQueueToSp404(onNeedUsbPermission: (UsbDevice) -> Unit) {
+    fun exportBatchQueueToSp404(authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) {
         val mode = _state.value.exportTarget
         if (mode == UsbExportTarget.LOCAL_SD_ZIP) return
-        val device = exporter.findSp404Device()
+        val device = authorizedDevice ?: exporter.findSp404Device()
         if (device == null) {
             _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
             return
@@ -6184,7 +6275,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     entries = entries,
                     mode = mode,
                     busFxMode = current.busFxMode,
-                    exportStereo = current.exportStereo
+                    exportStereo = current.exportStereo,
+                    batchExportId = current.batchExportId
                 ) { cur, total, msg ->
                     _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
                 }.getOrThrow()
@@ -6316,11 +6408,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 st.copy(isExporting = true, statusMessage = "WRITING ZIP BANK $bank...")
             }
         }
-        if (!started) return
+        if (!started) {
+            discardUnusedZip(uri)
+            return
+        }
 
         viewModelScope.launch(Dispatchers.IO) {
             val res = runCatchingCancellable {
-                exporter.publishLocalZip(uri) { stream ->
+                publishLocalZip(uri) { stream ->
                     exporter.exportLocalZip(
                         outputStream = stream,
                         bankChar = bank,

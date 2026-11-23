@@ -183,7 +183,8 @@ object SampleSlicer {
         mono: FloatArray,
         sampleRate: Int = DrumSynth.SAMPLE_RATE,
         sensitivity: Float = 0.5f,
-        maxSlices: Int = 16
+        maxSlices: Int = 16,
+        checkCancelled: () -> Unit = {}
     ): IntArray {
         if (mono.isEmpty() || maxSlices <= 0) return intArrayOf(0)
         val hop = (sampleRate / 200).coerceAtLeast(1) // 5 ms hop (~240 samples @ 48kHz)
@@ -193,6 +194,7 @@ object SampleSlicer {
         val flux = FloatArray(numHops)
         var maxFlux = 0f
         for (h in 0 until numHops) {
+            if (h % 64 == 0) checkCancelled()
             val start = h * hop
             val end = min(start + hop, mono.size)
             var sumSq = 0.0
@@ -225,6 +227,7 @@ object SampleSlicer {
         var lastAcceptedHop = -minSpacingHops
 
         for (h in 0 until numHops) {
+            if (h % 64 == 0) checkCancelled()
             val cur = flux[h]
             if (cur <= noiseFloor || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
             val lo = (h - avgWindow).coerceAtLeast(0)
@@ -242,6 +245,7 @@ object SampleSlicer {
         if (peaks.isEmpty()) {
             // Fall back to first active frame above noise floor
             for (i in mono.indices) {
+                if (i % 4096 == 0) checkCancelled()
                 if (abs(mono[i]) > 0.01f) {
                     return intArrayOf(findNearestZeroCrossing(mono, i, sampleRate / 400))
                 }
@@ -274,13 +278,16 @@ object SampleSlicer {
         pitchSemitones: Float = 0f,
         colorMode: MasterColorMode = MasterColorMode.CLEAN,
         chokeGroup: Int = 1,
-        maxPads: Int = 16
+        maxPads: Int = 16,
+        checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val ch = decoded.channels.coerceIn(1, 2)
         val totalFrames = minOf(decoded.totalFrames, decoded.pcmData.size / ch).coerceAtLeast(0)
         if (totalFrames <= 0 || decoded.pcmData.isEmpty()) return emptyList()
 
+        checkCancelled()
         val activity = FloatArray(totalFrames) { frame ->
+            if (frame % 4096 == 0) checkCancelled()
             val left = abs(decoded.pcmData[frame * ch].toInt())
             val right = if (ch == 2) abs(decoded.pcmData[frame * ch + 1].toInt()) else left
             maxOf(left, right) / 32768.0f
@@ -288,8 +295,8 @@ object SampleSlicer {
         val maxSliceCount = maxPads.coerceIn(1, 16)
         val boundaries: List<Pair<Int, Int>> = when (mode) {
             ChopMode.SINGLE_PAD -> {
-                val trimStart = trimLeadingSilenceFrame(activity)
-                val trimEnd = trimTrailingSilenceFrame(activity, trimStart)
+                val trimStart = trimLeadingSilenceFrame(activity, checkCancelled)
+                val trimEnd = trimTrailingSilenceFrame(activity, trimStart, checkCancelled)
                 listOf(trimStart to trimEnd)
             }
             ChopMode.EQUAL_8 -> equalGridBoundaries(totalFrames, min(8, maxSliceCount))
@@ -297,9 +304,16 @@ object SampleSlicer {
             ChopMode.TRANSIENT_AUTO -> {
                 val spacing = (decoded.sampleRate * 0.065).roundToInt()
                 val channelOnsets = (0 until ch).flatMap { channel ->
-                    val signal = FloatArray(totalFrames) { decoded.pcmData[it * ch + channel] / 32768.0f }
-                    if (signal.none { abs(it) > 1e-5f }) emptyList()
-                    else detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount).toList()
+                    checkCancelled()
+                    var hasSignal = false
+                    val signal = FloatArray(totalFrames) { frame ->
+                        if (frame % 4096 == 0) checkCancelled()
+                        val sample = decoded.pcmData[frame * ch + channel] / 32768.0f
+                        if (abs(sample) > 1e-5f) hasSignal = true
+                        sample
+                    }
+                    if (hasSignal) detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount, checkCancelled).toList()
+                    else emptyList()
                 }
                 val onsets = mutableListOf<Int>()
                 val scored = channelOnsets.distinct().map { frame ->
@@ -320,7 +334,7 @@ object SampleSlicer {
                 } else {
                     onsets.indices.map { idx ->
                         val start = onsets[idx]
-                        val end = if (idx + 1 < onsets.size) onsets[idx + 1] else trimTrailingSilenceFrame(activity, start)
+                        val end = if (idx + 1 < onsets.size) onsets[idx + 1] else trimTrailingSilenceFrame(activity, start, checkCancelled)
                         start to end.coerceAtLeast(start + 1)
                     }
                 }
@@ -332,6 +346,7 @@ object SampleSlicer {
 
         var outIdx = 0
         return boundaries.mapNotNull { (rawStart, rawEnd) ->
+            checkCancelled()
             val start = rawStart.coerceIn(0, totalFrames - 1)
             val end = min(rawEnd.coerceIn(start + 1, totalFrames), start + maxPadFrames)
             val sliceFrames = end - start
@@ -344,20 +359,25 @@ object SampleSlicer {
             applyMicroFades(slicePcm, ch, fadeInFrames = min(96, sliceFrames / 8), fadeOutFrames = min(384, sliceFrames / 3))
 
             val pitched = if (abs(pitchSemitones) >= 0.05f) {
-                AudioDecoder.pitchShiftPcm(slicePcm, ch, pitchSemitones)
+                AudioDecoder.pitchShiftPcm(slicePcm, ch, pitchSemitones, checkCancelled)
             } else {
                 slicePcm
             }
 
             val colored = AudioDecoder.matchHeadroom(
-                MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate), -14.0f
+                MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate, checkCancelled),
+                -14.0f,
+                checkCancelled = checkCancelled
             )
 
             val monoOut: ShortArray
             val stereoOut: ShortArray?
             if (ch == 2) {
                 val fCount = colored.size / 2
-                monoOut = ShortArray(fCount) { f -> ((colored[f * 2].toInt() + colored[f * 2 + 1].toInt()) / 2).toShort() }
+                monoOut = ShortArray(fCount) { f ->
+                    if (f % 4096 == 0) checkCancelled()
+                    ((colored[f * 2].toInt() + colored[f * 2 + 1].toInt()) / 2).toShort()
+                }
                 stereoOut = colored
             } else {
                 monoOut = colored
@@ -402,15 +422,17 @@ object SampleSlicer {
         return bestFrame
     }
 
-    private fun trimLeadingSilenceFrame(mono: FloatArray): Int {
+    private fun trimLeadingSilenceFrame(mono: FloatArray, checkCancelled: () -> Unit): Int {
         for (i in mono.indices) {
+            if (i % 4096 == 0) checkCancelled()
             if (abs(mono[i]) > 0.004f) return (i - 48).coerceAtLeast(0)
         }
         return 0
     }
 
-    private fun trimTrailingSilenceFrame(mono: FloatArray, minFrame: Int): Int {
+    private fun trimTrailingSilenceFrame(mono: FloatArray, minFrame: Int, checkCancelled: () -> Unit): Int {
         for (i in mono.lastIndex downTo minFrame) {
+            if (i % 4096 == 0) checkCancelled()
             if (abs(mono[i]) > 0.002f) return (i + 240).coerceAtMost(mono.size)
         }
         return mono.size

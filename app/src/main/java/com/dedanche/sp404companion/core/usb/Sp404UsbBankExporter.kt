@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.usb
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Base64
@@ -25,6 +26,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,7 +59,9 @@ class Sp404UsbBankExporter(context: Context) {
         val pads: List<KitPad>, val routing: BusFxRoutingMode, val bass: Boolean, val stereo: Boolean,
         val fingerprint: String,
         val attempts: MutableMap<Int, FlashPadAttempt> = mutableMapOf(),
-        val confirmed: MutableSet<Int> = mutableSetOf()
+        val confirmed: MutableSet<Int> = mutableSetOf(),
+        var ownerRecorded: Boolean = false,
+        var completedBpm: Int? = null
     )
 
     private data class FlashPadAttempt(
@@ -78,30 +85,41 @@ class Sp404UsbBankExporter(context: Context) {
         session: UsbSession, device: UsbDevice, project: Int, bank: Char, pads: List<KitPad>,
         routing: BusFxRoutingMode, bass: Boolean, stereo: Boolean
     ): Pair<FlashTarget, FlashReceipt> {
-        val target = FlashTarget(usbIdentity(device), project, bank)
+        val attached = FlashTarget(usbIdentity(device), project, bank)
         val fingerprint = flashFingerprint(pads, routing, bass, stereo)
         val receipt = FlashReceipt(pads, routing, bass, stereo, fingerprint)
-        val saved = exportPrefs.getString(flashReceiptKey(target), null)?.let { JSONObject(it) }
+        val currentKey = flashReceiptKey(attached)
+        val currentRecord = exportPrefs.getString(currentKey, null)?.let { JSONObject(it) }
+        val hasSerial = attached.device.startsWith("serial:")
+        val directMatch = currentRecord?.let { record ->
+            if (hasSerial) true else {
+                val candidate = receipt.copy(attempts = mutableMapOf(), confirmed = mutableSetOf())
+                restoreFlashAttempts(attached, candidate, record)
+                hasFlashOwner(session, candidate) ||
+                    (!candidate.ownerRecorded && candidate.attempts.values.any { statFileSize(session, it.stagingPath) != null })
+            }
+        } == true
+        val recovered = if (!hasSerial && !directMatch) {
+            findReconnectedFlashReceipt(session, attached, receipt)
+        } else null
+        val saved = recovered?.second ?: currentRecord?.takeIf {
+            directMatch || !it.optBoolean("ownerRecorded")
+        }
+        val target = recovered?.first ?: if (currentRecord != null && saved == null) {
+            // Keep the other sampler's receipt under its existing key.
+            attached.copy(device = "attempt:${java.util.UUID.randomUUID()}")
+        } else attached
         if (saved != null) {
-            val attempts = saved.getJSONArray("pads")
-            for (index in 0 until attempts.length()) {
-                val record = attempts.getJSONObject(index)
-                val offset = record.getInt("offset")
-                val block = Base64.decode(record.getString("block"), Base64.NO_WRAP)
-                val token = record.getString("token")
-                check(offset in pads.indices && block.size == Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
-                    token.length == 36 && java.util.UUID.fromString(token).toString() == token)
-                check(offset !in receipt.attempts)
-                receipt.attempts[offset] = FlashPadAttempt(
-                    originalBlock = block,
-                    stagingPath = flashStagingPath(flashSamplePath(project, bank, offset), token),
-                    publishStarted = record.getBoolean("publish"),
-                    metadataStarted = record.getBoolean("metadata")
-                )
-                if (record.getBoolean("confirmed")) receipt.confirmed.add(offset)
+            val hadConfirmedPads = restoreFlashAttempts(target, receipt, saved)
+            if (!target.device.startsWith("serial:") && !receipt.ownerRecorded && receipt.attempts.values.any { it.publishStarted }) {
+                val legacyHasProof = hasFlashOwner(session, receipt) ||
+                    receipt.attempts.values.any { statFileSize(session, it.stagingPath) != null }
+                check(legacyHasProof || receipt.attempts.keys.none {
+                    statFileSize(session, flashSamplePath(project, bank, it)) != null
+                }) { "This older flash receipt has no ownership proof. Inspect bank $bank before resuming." }
             }
             val sameKit = saved.getString("fingerprint") == fingerprint
-            if (!sameKit || receipt.confirmed.isNotEmpty()) {
+            if (!sameKit || hadConfirmedPads) {
                 // Allow a fresh export once the user has cleared the affected slots on the sampler.
                 val samplesStillPresent = receipt.attempts.keys.any {
                     statFileSize(session, flashSamplePath(project, bank, it)) != null
@@ -111,7 +129,9 @@ class Sp404UsbBankExporter(context: Context) {
                 }
                 if (!samplesStillPresent) {
                     for (attempt in receipt.attempts.values) unlinkRemoteFile(session, attempt.stagingPath)
-                    clearFlashReceipts(listOf(target))
+                    retireFlashExport(session, target, receipt)
+                    receipt.ownerRecorded = false
+                    receipt.completedBpm = null
                     receipt.attempts.clear()
                     receipt.confirmed.clear()
                 }
@@ -120,11 +140,91 @@ class Sp404UsbBankExporter(context: Context) {
         return target to receipt
     }
 
+    private suspend fun findReconnectedFlashReceipt(
+        session: UsbSession, target: FlashTarget, receipt: FlashReceipt
+    ): Pair<FlashTarget, JSONObject>? {
+        val prefix = "flash_receipt_v1_"
+        val suffix = "_${target.project}_${target.bank}"
+        var match: Pair<FlashTarget, JSONObject>? = null
+        for ((key, value) in exportPrefs.all) {
+            if (!key.startsWith(prefix) || !key.endsWith(suffix) || value !is String ||
+                key == flashReceiptKey(target)) continue
+            val previousDevice = key.removePrefix(prefix).removeSuffix(suffix)
+            if (previousDevice.startsWith("serial:")) continue
+            val record = JSONObject(value)
+            val candidate = receipt.copy(attempts = mutableMapOf(), confirmed = mutableSetOf())
+            restoreFlashAttempts(target, candidate, record)
+            val matches = hasFlashOwner(session, candidate) ||
+                (!candidate.ownerRecorded && candidate.attempts.values.any { statFileSize(session, it.stagingPath) != null })
+            if (!matches) continue
+            check(match == null) { "Multiple interrupted flash exports match bank ${target.bank}. Inspect the sampler before resuming." }
+            match = target.copy(device = previousDevice) to record
+        }
+        return match
+    }
+
+    private fun restoreFlashAttempts(target: FlashTarget, receipt: FlashReceipt, saved: JSONObject): Boolean {
+        val attempts = saved.getJSONArray("pads")
+        receipt.ownerRecorded = saved.optBoolean("ownerRecorded")
+        receipt.completedBpm = saved.optInt("completedBpm", -1).takeIf { it in 40..200 }
+        val verifiedReceipts = saved.optInt("version") >= 2
+        var hadConfirmedPads = false
+        for (index in 0 until attempts.length()) {
+            val record = attempts.getJSONObject(index)
+            val offset = record.getInt("offset")
+            val block = Base64.decode(record.getString("block"), Base64.NO_WRAP)
+            val token = record.getString("token")
+            check(offset in receipt.pads.indices && block.size == Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
+                token.length == 36 && java.util.UUID.fromString(token).toString() == token)
+            check(offset !in receipt.attempts)
+            receipt.attempts[offset] = FlashPadAttempt(
+                originalBlock = block,
+                stagingPath = flashStagingPath(flashSamplePath(target.project, target.bank, offset), token),
+                publishStarted = record.getBoolean("publish"),
+                metadataStarted = record.getBoolean("metadata")
+            )
+            if (record.getBoolean("confirmed")) {
+                hadConfirmedPads = true
+                if (verifiedReceipts) receipt.confirmed.add(offset)
+            }
+        }
+        return hadConfirmedPads
+    }
+
     private fun flashReceiptKey(target: FlashTarget) =
         "flash_receipt_v1_${target.device}_${target.project}_${target.bank}"
 
     private fun flashStagingPath(samplePath: String, token: String) =
         samplePath.removeSuffix(".SMP") + "_$token.PART"
+
+    private fun flashOwnerPath(receipt: FlashReceipt): String? =
+        receipt.attempts.values.firstOrNull()?.stagingPath?.let { "$it.OWNER" }
+
+    private fun flashOwnerBytes(path: String): ByteArray =
+        path.substringAfterLast('_').removeSuffix(".PART.OWNER").toByteArray(Charsets.US_ASCII)
+
+    private suspend fun hasFlashOwner(session: UsbSession, receipt: FlashReceipt): Boolean {
+        val path = flashOwnerPath(receipt) ?: return false
+        val token = flashOwnerBytes(path)
+        return statFileSize(session, path) == token.size.toLong() && remoteFileMatches(session, path, token)
+    }
+
+    private suspend fun ensureFlashOwner(session: UsbSession, target: FlashTarget, receipt: FlashReceipt) {
+        if (target.device.startsWith("serial:") || receipt.ownerRecorded) return
+        val path = checkNotNull(flashOwnerPath(receipt))
+        val token = flashOwnerBytes(path)
+        if (!hasFlashOwner(session, receipt)) {
+            val handle = openFileWrite(session, path, "flash ownership file")
+            try {
+                writeBatchedChecked(session, handle, token, "write flash ownership file")
+            } finally {
+                closeRemoteFileHandle(session, handle, path)
+            }
+            check(hasFlashOwner(session, receipt)) { "Cannot verify the flash ownership file" }
+        }
+        receipt.ownerRecorded = true
+        saveFlashReceipt(target, receipt)
+    }
 
     private fun flashFingerprint(pads: List<KitPad>, routing: BusFxRoutingMode, bass: Boolean, stereo: Boolean): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -158,23 +258,131 @@ class Sp404UsbBankExporter(context: Context) {
                 .put("metadata", pad.metadataStarted)
                 .put("confirmed", offset in receipt.confirmed))
         }
-        val record = JSONObject().put("fingerprint", receipt.fingerprint).put("pads", attempts)
+        val record = JSONObject().put("version", 3).put("fingerprint", receipt.fingerprint).put("pads", attempts)
+            .put("ownerRecorded", receipt.ownerRecorded)
+        receipt.completedBpm?.let { record.put("completedBpm", it) }
         check(exportPrefs.edit().putString(flashReceiptKey(target), record.toString()).commit()) {
             "Cannot save the USB export receipt"
         }
     }
 
-    private fun clearFlashReceipts(targets: List<FlashTarget>) {
-        val edit = exportPrefs.edit()
-        for (target in targets) edit.remove(flashReceiptKey(target))
-        check(edit.commit()) { "Export completed, but the USB export receipt could not be cleared" }
+    private val flashOwnerPathPattern = Regex(
+        "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_(0[1-9]|1[0-6])/SMPL/" +
+            "BANK([1-9]|10)-(0[1-9]|1[0-6])_[0-9a-f-]{36}[.]PART[.]OWNER"
+    )
+
+    private suspend fun retireFlashExport(session: UsbSession, target: FlashTarget, receipt: FlashReceipt) {
+        val edit = exportPrefs.edit().remove(flashReceiptKey(target))
+        val cleanup = linkedMapOf<String, String>()
+        if (receipt.ownerRecorded) flashOwnerPath(receipt)?.let { path ->
+            val key = FLASH_OWNER_CLEANUP_PREFIX + sha256Key(path)
+            edit.putString(key, path)
+            cleanup[key] = path
+        }
+        check(edit.commit()) { "Cannot finalize the USB export receipt" }
+        try {
+            cleanFlashOwnerFiles(session, cleanup)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A later flash session can retry cleanup without changing the confirmed pads.
+        }
     }
+
+    private suspend fun cleanFlashOwnerFiles(session: UsbSession, pending: Map<String, *>) {
+        for ((key, value) in pending) {
+            if (!key.startsWith(FLASH_OWNER_CLEANUP_PREFIX) || value !is String) continue
+            try {
+                recoverFlashOwnerCleanup(session, key, value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A failed cleanup stays in the journal. Stop only if the transport itself needs reopening.
+                if (!session.fileRepliesReliable || session.fileReplyPending) throw failure
+            }
+        }
+    }
+
+    private suspend fun recoverFlashOwnerCleanup(session: UsbSession, key: String, value: String) {
+        // Older receipts store the marker path alone.
+        val record = if (value.startsWith("{")) JSONObject(value) else JSONObject().put("path", value)
+        val path = record.getString("path")
+        if (!flashOwnerPathPattern.matches(path) || key != FLASH_OWNER_CLEANUP_PREFIX + sha256Key(path)) return
+        val recordedIdentity = record.optString("identity").takeIf { it.isNotEmpty() }
+        val identityPath = path.substringBeforeLast('/') + "/404BOOM_CLEANUP.ID"
+        val size = statFileSize(session, path)
+        if (size == null) {
+            if (recordedIdentity == null || readRemoteIdentity(session, identityPath, "flash cleanup identity") != recordedIdentity) return
+        } else {
+            val token = flashOwnerBytes(path)
+            if (size != token.size.toLong() || !remoteFileMatches(session, path, token)) return
+            if (recordedIdentity == null) {
+                val identity = readRemoteIdentity(session, identityPath, "flash cleanup identity")
+                    ?: createFlashCleanupIdentity(session, identityPath)
+                record.put("identity", identity)
+                check(exportPrefs.edit().putString(key, record.toString()).commit()) {
+                    "Cannot save flash cleanup identity"
+                }
+            } else if (readRemoteIdentity(session, identityPath, "flash cleanup identity") != recordedIdentity) return
+            unlinkRemoteFile(session, path)
+        }
+        check(exportPrefs.edit().remove(key).commit()) { "Cannot save flash cleanup progress" }
+    }
+
+    private suspend fun readRemoteIdentity(session: UsbSession, path: String, label: String): String? {
+        val size = statFileSize(session, path) ?: return null
+        check(size == 36L) { "Invalid $label" }
+        val bytes = ByteArray(36)
+        val handle = openRemoteFile(session, path, label, write = false)
+        try {
+            check(readRemoteChunk(session, path, handle, bytes.size) { offset, data ->
+                data.copyInto(bytes, destinationOffset = offset)
+            }) { "Incomplete $label" }
+        } finally {
+            closeRemoteFileHandle(session, handle, path)
+        }
+        val identity = bytes.toString(Charsets.US_ASCII)
+        check(java.util.UUID.fromString(identity).toString() == identity) { "Invalid $label" }
+        return identity
+    }
+
+    private suspend fun createFlashCleanupIdentity(session: UsbSession, path: String): String {
+        val identity = java.util.UUID.randomUUID().toString()
+        val token = identity.toByteArray(Charsets.US_ASCII)
+        val staging = "$path.PART"
+        val handle = openFileWrite(session, staging, "flash cleanup identity")
+        try {
+            writeBatchedChecked(session, handle, token, "write flash cleanup identity")
+        } finally {
+            closeRemoteFileHandle(session, handle, staging)
+        }
+        check(statFileSize(session, staging) == token.size.toLong() &&
+            remoteFileMatches(session, staging, token)) { "Cannot verify the staged flash cleanup identity" }
+        val existing = readRemoteIdentity(session, path, "flash cleanup identity")
+        if (existing != null) {
+            unlinkRemoteFile(session, staging)
+            return existing
+        }
+        renameRemotePath(session, staging, path)
+        check(readRemoteIdentity(session, path, "flash cleanup identity") == identity) { "Cannot verify flash cleanup identity" }
+        return identity
+    }
+
     private val exportSeqLock = Any()
     private val exportPrefs by lazy {
         appContext.getSharedPreferences("sp404_export_prefs", Context.MODE_PRIVATE)
     }
 
     companion object {
+        private const val FLASH_OWNER_CLEANUP_PREFIX = "flash_owner_cleanup_v1_"
+        private const val ZIP_JOURNAL_PREFIX = "zip_publication_v1_"
+        private const val ZIP_WARNING_COUNT_KEY = "zip_unverified_count_v1"
+        private const val ZIP_STAGE_PREFIX = "404boom_export_"
+        private val zipPublicationLock = Mutex()
+        private val activeZipDestinations = mutableSetOf<String>()
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        private val zipRecoveryDispatcher = Dispatchers.IO.limitedParallelism(4)
+
         internal fun resolvePadEngineTag(pad: KitPad, fallbackTag: String): String {
             if (fallbackTag != "PADS") return fallbackTag
             return when {
@@ -250,9 +458,21 @@ class Sp404UsbBankExporter(context: Context) {
 
     private suspend fun withSp404Session(
         device: UsbDevice,
+        recoverFlashCleanup: Boolean = false,
         block: suspend (session: UsbSession) -> Unit
     ): Result<Unit> = usbSessionLock.withLock {
-        withContext(Dispatchers.IO) { runUsbSession(device, block) }
+        withContext(Dispatchers.IO) {
+            if (recoverFlashCleanup) {
+                val pending = exportPrefs.all.filterKeys { it.startsWith(FLASH_OWNER_CLEANUP_PREFIX) }
+                if (pending.isNotEmpty()) {
+                    // A timed-out file reply belongs to this connection. Reopen before exporting.
+                    withTimeoutOrNull(7_000L) {
+                        runUsbSession(device) { session -> cleanFlashOwnerFiles(session, pending) }
+                    }
+                }
+            }
+            runUsbSession(device, block)
+        }
     }
 
     private suspend fun runUsbSession(device: UsbDevice, block: suspend (UsbSession) -> Unit): Result<Unit> {
@@ -350,11 +570,11 @@ class Sp404UsbBankExporter(context: Context) {
         require(pads.any { it.pcm.isNotEmpty() }) { "No non-empty pads to export" }
         require(mode != UsbExportTarget.LOCAL_SD_ZIP) { "Use exportLocalZip for offline ZIP export" }
 
-        return withSp404Session(device) { session ->
+        return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
             if (mode == UsbExportTarget.SD_IMPORT_DIR) {
                 val fingerprint = sdFingerprint(targetBank, sdGenre(genreTag), pads, exportStereo)
                 val receipt = exportToUsbSdImport(
-                    session, usbIdentity(device), sdCardIdentity(session), "single", fingerprint,
+                    session, sdCardIdentity(session), "single", fingerprint,
                     targetBank, genreTag, pads, exportStereo, onProgress
                 )
                 clearSdReceipts(listOf(receipt))
@@ -373,7 +593,6 @@ class Sp404UsbBankExporter(context: Context) {
                     exportStereo = exportStereo,
                     onProgress = onProgress
                 )
-                clearFlashReceipts(listOf(target))
             }
         }
     }
@@ -385,6 +604,7 @@ class Sp404UsbBankExporter(context: Context) {
         mode: UsbExportTarget,
         busFxMode: BusFxRoutingMode,
         exportStereo: Boolean = false,
+        batchExportId: String? = null,
         onProgress: (currentStep: Int, totalSteps: Int, statusText: String) -> Unit
     ): Result<Unit> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
@@ -396,7 +616,7 @@ class Sp404UsbBankExporter(context: Context) {
         require(entries.map { it.bankChar }.toSet().size == entries.size) { "Duplicate destination banks" }
         val totalPads = entries.size * 16
 
-        return withSp404Session(device) { session ->
+        return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
             val receipts = if (mode == UsbExportTarget.DIRECT_BANK) {
                 entries.associate { entry ->
                     entry.bankChar to flashReceipt(session, device, projectNum1Based, entry.bankChar, entry.pads,
@@ -427,14 +647,14 @@ class Sp404UsbBankExporter(context: Context) {
             val sdScope = "batch_" + sha256Key(buildString {
                 append(projectNum1Based)
                 for ((bank, fingerprint) in sdFingerprints.toSortedMap()) append("|$bank:$fingerprint")
+                batchExportId?.let { append("|$it") }
             })
-            val sdReceipts = mutableListOf<String>()
             entries.forEachIndexed { batchIdx, entry ->
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val baseStep = batchIdx * 16
                 if (mode == UsbExportTarget.SD_IMPORT_DIR) {
-                    sdReceipts += exportToUsbSdImport(
-                        session, usbIdentity(device), checkNotNull(sdCard), sdScope,
+                    exportToUsbSdImport(
+                        session, checkNotNull(sdCard), sdScope,
                         sdFingerprints.getValue(entry.bankChar), entry.bankChar,
                         "${entry.engineTag}_${entry.genreLabel}", entry.pads, exportStereo
                     ) { cur, _, text ->
@@ -459,8 +679,6 @@ class Sp404UsbBankExporter(context: Context) {
                     }
                 }
             }
-            if (receipts.isNotEmpty()) clearFlashReceipts(receipts.values.map { it.first })
-            if (sdReceipts.isNotEmpty()) clearSdReceipts(sdReceipts)
         }
     }
 
@@ -509,15 +727,127 @@ class Sp404UsbBankExporter(context: Context) {
         appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/ and batch import to Bank $bankChar (SHIFT + PAD 14).")
     }
 
-    suspend fun publishLocalZip(destination: Uri, render: (java.io.OutputStream) -> Unit) {
-        val resolver = appContext.contentResolver
-        var temporary: java.io.File? = null
+    private val _unverifiedZipCount = MutableStateFlow(0)
+    val unverifiedZipCount = _unverifiedZipCount.asStateFlow()
+
+    suspend fun dismissUnverifiedZipWarning(): Boolean = zipPublicationLock.withLock {
+        val cleared = exportPrefs.edit().remove(ZIP_WARNING_COUNT_KEY).commit()
+        if (cleared) _unverifiedZipCount.value = 0
+        cleared
+    }
+
+    private val zipPermissions =
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    suspend fun recoverLocalZipExports() {
+        val pending = zipPublicationLock.withLock {
+            _unverifiedZipCount.value = exportPrefs.getInt(ZIP_WARNING_COUNT_KEY, 0)
+            if (activeZipDestinations.isEmpty()) {
+                appContext.cacheDir.listFiles { file ->
+                    file.isFile && file.name.startsWith(ZIP_STAGE_PREFIX) && file.extension == "zip"
+                }?.forEach { it.delete() }
+            }
+            exportPrefs.all.filterKeys { it.startsWith(ZIP_JOURNAL_PREFIX) }
+        }
+        supervisorScope {
+            for ((key, value) in pending) {
+                if (value is String) launch { recoverZipPublication(key, value) }
+            }
+        }
+    }
+
+    private suspend fun recoverZipPublication(key: String, value: String) {
+        val reserved = zipPublicationLock.withLock {
+            exportPrefs.getString(key, null) == value && activeZipDestinations.add(key)
+        }
+        if (!reserved) return
         try {
-            val stagedFile = java.io.File.createTempFile("404boom_export_", ".zip", appContext.cacheDir)
+            val record = JSONObject(value)
+            val uri = Uri.parse(record.getString("uri"))
+            val actual = withContext(zipRecoveryDispatcher) {
+                appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)
+            } ?: return
+            zipPublicationLock.withLock {
+                if (exportPrefs.getString(key, null) != value) return
+                clearZipPublication(key, unverified = actual != record.getString("hash"))
+            }
+            releaseZipPermissions(uri, record.getInt("newPermissions"))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // An unavailable provider leaves the receipt for a later recovery.
+        } finally {
+            releaseZipDestination(key)
+        }
+    }
+
+    private suspend fun releaseZipDestination(key: String) {
+        withContext(NonCancellable) {
+            zipPublicationLock.withLock { activeZipDestinations.remove(key) }
+        }
+    }
+
+    private fun clearZipPublication(key: String, unverified: Boolean = false) {
+        val edit = exportPrefs.edit().remove(key)
+        val warningCount = if (unverified) {
+            (exportPrefs.getInt(ZIP_WARNING_COUNT_KEY, 0).toLong() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        } else null
+        warningCount?.let { edit.putInt(ZIP_WARNING_COUNT_KEY, it) }
+        check(edit.commit()) { "Cannot clear the ZIP publication record" }
+        warningCount?.let { _unverifiedZipCount.value = it }
+    }
+
+    private fun releaseZipPermissions(uri: Uri, permissions: Int) {
+        if (permissions != 0) {
+            runCatching { appContext.contentResolver.releasePersistableUriPermission(uri, permissions) }
+        }
+    }
+
+    suspend fun <T> publishLocalZip(destination: Uri, render: (OutputStream) -> T): T {
+        val resolver = appContext.contentResolver
+        val key = ZIP_JOURNAL_PREFIX + sha256Key(destination.toString())
+        zipPublicationLock.withLock {
+            check(!exportPrefs.contains(key)) { "The previous ZIP publication could not be recovered" }
+            check(activeZipDestinations.add(key)) { "This ZIP destination is already in use" }
+        }
+        var temporary: java.io.File? = null
+        var newPermissions = 0
+        var journaled = false
+        try {
+            check(resolver.openInputStream(destination)?.use { it.read() == -1 } == true) {
+                "Choose a new ZIP file. An existing file will not be replaced."
+            }
+            val prior = resolver.persistedUriPermissions.firstOrNull { it.uri == destination }
+            val priorPermissions =
+                (if (prior?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                (if (prior?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+            try {
+                resolver.takePersistableUriPermission(destination, zipPermissions)
+            } catch (failure: SecurityException) {
+                throw IllegalStateException("Choose a folder that supports recoverable ZIP exports", failure)
+            }
+            newPermissions = zipPermissions and priorPermissions.inv()
+            val publicationId = java.util.UUID.randomUUID().toString()
+            suspend fun saveZipPublication(hash: String) = zipPublicationLock.withLock {
+                val record = JSONObject().put("uri", destination.toString())
+                    .put("hash", hash).put("newPermissions", newPermissions).put("id", publicationId)
+                check(exportPrefs.edit().putString(key, record.toString()).commit()) {
+                    "Cannot save the ZIP publication record"
+                }
+            }
+            saveZipPublication("")
+            journaled = true
+
+            val stagedFile = java.io.File.createTempFile(ZIP_STAGE_PREFIX, ".zip", appContext.cacheDir)
             temporary = stagedFile
-            stagedFile.outputStream().buffered().use(render)
+            val result = stagedFile.outputStream().buffered().use(render)
             kotlin.coroutines.coroutineContext.ensureActive()
-            val expected = stagedFile.inputStream().use(::sha256Stream)
+            val stagedHash = stagedFile.inputStream().use(::sha256Stream)
+            check(resolver.openInputStream(destination)?.use { it.read() == -1 } == true) {
+                "The destination ZIP changed during export"
+            }
+            saveZipPublication(stagedHash)
+
             val output = resolver.openOutputStream(destination, "wt")
                 ?: throw IllegalStateException("Cannot open destination URI")
             output.use { out ->
@@ -531,22 +861,48 @@ class Sp404UsbBankExporter(context: Context) {
                     }
                 }
             }
-            check(resolver.openInputStream(destination)?.use(::sha256Stream) == expected) {
+            check(resolver.openInputStream(destination)?.use(::sha256Stream) == stagedHash) {
                 "The destination ZIP did not match the staged archive"
             }
+            zipPublicationLock.withLock { clearZipPublication(key) }
+            releaseZipPermissions(destination, newPermissions)
+            return result
         } catch (failure: Exception) {
-            val removed = discardFailedZip(destination)
-            if (!removed && failure !is CancellationException) {
-                throw IllegalStateException("${failure.message ?: "ZIP export failed"}. Could not remove the incomplete ZIP.", failure)
+            val resolved = if (journaled) false else {
+                releaseZipPermissions(destination, newPermissions)
+                discardEmptyZipDocument(destination)
+            }
+            if (!resolved && failure !is CancellationException) {
+                throw IllegalStateException("${failure.message ?: "ZIP export failed"}. Check the destination ZIP.", failure)
             }
             throw failure
         } finally {
-            temporary?.delete()
+            try {
+                temporary?.delete()
+            } finally {
+                releaseZipDestination(key)
+            }
         }
     }
 
-    fun discardFailedZip(destination: Uri): Boolean =
-        runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, destination) }.getOrDefault(false)
+    suspend fun discardUnusedZip(destination: Uri): Boolean {
+        val key = ZIP_JOURNAL_PREFIX + sha256Key(destination.toString())
+        val reserved = zipPublicationLock.withLock {
+            !exportPrefs.contains(key) && activeZipDestinations.add(key)
+        }
+        if (!reserved) return false
+        return try {
+            discardEmptyZipDocument(destination)
+        } finally {
+            releaseZipDestination(key)
+        }
+    }
+
+    private fun discardEmptyZipDocument(destination: Uri): Boolean = runCatching {
+        val resolver = appContext.contentResolver
+        val empty = resolver.openInputStream(destination)?.use { it.read() == -1 }
+        empty == false || (empty == true && DocumentsContract.deleteDocument(resolver, destination))
+    }.getOrDefault(false)
 
     private fun sha256Stream(input: java.io.InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -811,7 +1167,8 @@ class Sp404UsbBankExporter(context: Context) {
         formats: Set<WavBitFormat>,
         exportStereo: Boolean = false,
         groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
+        swingOverride: Int? = null,
+        batchExportId: String? = null
     ): Int {
         val resolver = appContext.contentResolver
         val root = DocumentsContract.getTreeDocumentId(treeUri)
@@ -839,17 +1196,17 @@ class Sp404UsbBankExporter(context: Context) {
                     field(PadPatchStorage.encode(pad))
                 }
             }
+            batchExportId?.let { field(it) }
         })
         var total = 0
-        val completed = linkedMapOf<Char, Pair<String, Uri>>()
+        val completed = mutableListOf<Char>()
         for (entry in entries) {
             val receiptKey = "local_batch_v1_${operation}_${entry.bankChar}"
             try {
                 val saved = exportPrefs.getString(receiptKey, null)?.let(::parseLocalBankReceipt)
                 if (saved != null) {
-                    val marker = publishedLocalBankMarker(treeUri, root, saved)
-                    if (marker != null) {
-                        completed[entry.bankChar] = receiptKey to marker
+                    if (publishedLocalBankMarker(treeUri, root, saved) != null) {
+                        completed.add(entry.bankChar)
                         total += saved.wavCount
                         continue
                     }
@@ -884,21 +1241,15 @@ class Sp404UsbBankExporter(context: Context) {
                         saveLocalBankReceipt(receiptKey, receipt)
                     }
                 )
-                val marker = checkNotNull(publishedLocalBankMarker(treeUri, root, receipt)) {
-                    "Cannot confirm the published folder"
-                }
-                completed[entry.bankChar] = receiptKey to marker
+                check(publishedLocalBankMarker(treeUri, root, receipt) != null) { "Cannot confirm the published folder" }
+                completed.add(entry.bankChar)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                val savedBanks = completed.keys.joinToString(", ").ifEmpty { "none" }
+                val savedBanks = completed.joinToString(", ").ifEmpty { "none" }
                 throw IllegalStateException("Bank ${entry.bankChar}: ${failure.message}. Published banks: $savedBanks.", failure)
             }
         }
-        val edit = exportPrefs.edit()
-        for ((key, _) in completed.values) edit.remove(key)
-        check(edit.commit()) { "The batch is published, but the export receipts could not be cleared" }
-        for ((_, marker) in completed.values) runCatching { DocumentsContract.deleteDocument(resolver, marker) }
         return total
     }
 
@@ -1183,6 +1534,13 @@ class Sp404UsbBankExporter(context: Context) {
         return status[1].toInt() and 0xFF
     }
 
+    private suspend fun requireActiveFlashProject(session: UsbSession, expected: Int) {
+        val active = queryCurrentProject(session)
+        check(active == expected) {
+            "SP-404MKII switched from project ${expected + 1} to ${active + 1}. Export stopped."
+        }
+    }
+
     private fun flashSamplePath(projectNum: Int, bank: Char, offset: Int): String =
         "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_%02d/SMPL/BANK%d-%02d.SMP"
             .format(Locale.ROOT, projectNum, bank - 'A' + 1, offset + 1)
@@ -1214,13 +1572,14 @@ class Sp404UsbBankExporter(context: Context) {
 
     /** Returns true when this attempt has already published its SMP. */
     private suspend fun checkFlashPadTarget(
-        session: UsbSession, bank: Char, offset: Int, path: String, block: ByteArray, receipt: FlashReceipt
+        session: UsbSession, bank: Char, offset: Int, path: String, block: ByteArray, receipt: FlashReceipt,
+        requirePublishedMetadata: Boolean = false
     ): Boolean {
         val label = "$bank${offset + 1}"
         val metadata = checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(block)) { "Invalid pad $label" }
         val attempt = receipt.attempts[offset]
         val size = statFileSize(session, path)
-        val confirmed = offset in receipt.confirmed
+        val confirmed = requirePublishedMetadata || offset in receipt.confirmed
         val unchanged = attempt == null ||
             attempt.originalBlock.contentEquals(block.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN))
         check(statFileSize(session, path.removeSuffix(".SMP") + ".TMP") == null) {
@@ -1274,6 +1633,14 @@ class Sp404UsbBankExporter(context: Context) {
             preflightFlashBank(session, projectNum, bankChar, pads, mutableSetOf(), receipt)
         }
 
+        val tempo = suggestedBpm.coerceIn(40, 200)
+        // Preflight above (or at batch start) has already verified each confirmed pad on the device.
+        if (receipt.completedBpm == tempo && pads.indices.all { pads[it].pcm.isEmpty() || it in receipt.confirmed }) {
+            onProgress(16, 16, "BANK $bankChar ALREADY VERIFIED")
+            return
+        }
+
+        val committedPads = mutableListOf<Int>()
         for (padOffset in 0 until 16) {
             kotlin.coroutines.coroutineContext.ensureActive()
             val kitPad = pads[padOffset]
@@ -1289,18 +1656,24 @@ class Sp404UsbBankExporter(context: Context) {
             val totalFileSize = rfwvHeader.size + pcmBE.size
 
             val samplePath = flashSamplePath(projectNum, bankChar, padOffset)
-            val liveBlock = readFlashPad(session, bankChar, padOffset)
-            val alreadyPublished = checkFlashPadTarget(session, bankChar, padOffset, samplePath, liveBlock, receipt)
-            val attempt = receipt.attempts.getOrPut(padOffset) {
-                val token = java.util.UUID.randomUUID().toString()
-                FlashPadAttempt(liveBlock.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN), flashStagingPath(samplePath, token))
-            }
-            saveFlashReceipt(target, receipt)
-
+            var importStarted = false
+            var importEnded = false
             try {
+                requireActiveFlashProject(session, targetProj0)
+                importStarted = true
                 sendRawLocked(session, Sp404UsbProtocol.importBegin())
                 delay(20)
+                requireActiveFlashProject(session, targetProj0)
+                val liveBlock = readFlashPad(session, bankChar, padOffset)
+                val alreadyPublished = checkFlashPadTarget(session, bankChar, padOffset, samplePath, liveBlock, receipt)
+                val attempt = receipt.attempts.getOrPut(padOffset) {
+                    val token = java.util.UUID.randomUUID().toString()
+                    FlashPadAttempt(liveBlock.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN), flashStagingPath(samplePath, token))
+                }
+                saveFlashReceipt(target, receipt)
+                ensureFlashOwner(session, target, receipt)
                 if (!alreadyPublished) {
+                    requireActiveFlashProject(session, targetProj0)
                     sendShortCommandChecked(
                         session = session,
                         frame = Sp404UsbProtocol.importReleaseSlot(padId),
@@ -1349,6 +1722,7 @@ class Sp404UsbBankExporter(context: Context) {
                         )
                     }
 
+                    requireActiveFlashProject(session, targetProj0)
                     check(statFileSize(session, samplePath) == null) {
                         "Pad $bankChar${padOffset + 1} was filled during export"
                     }
@@ -1370,6 +1744,7 @@ class Sp404UsbBankExporter(context: Context) {
                     session.framer.discardControl(::matchesWriteReply)
                     attempt.metadataStarted = true
                     saveFlashReceipt(target, receipt)
+                    requireActiveFlashProject(session, targetProj0)
                     sendRawLocked(session, patchedBlockFrame)
                     val padWriteReply = awaitControlReply(session, 3000L, ::matchesWriteReply) ?: throw IllegalStateException("Timeout writing pad $bankChar${padOffset + 1} metadata")
                     val writeStatus = checkNotNull(Sp404UsbProtocol.padMetadataWriteStatusOrNull(padWriteReply, padLo, padHi))
@@ -1381,6 +1756,7 @@ class Sp404UsbBankExporter(context: Context) {
 
                 fun matchesCommit(p: ByteArray) =
                     p.size >= 4 && p[0] == Sp404UsbProtocol.REPLY_PAD_COMMIT && p[1] == padLo && p[2] == padHi
+                requireActiveFlashProject(session, targetProj0)
                 session.framer.discardControl(::matchesCommit)
                 sendRawLocked(session, Sp404UsbProtocol.importCommit(padId))
                 val commitReply = awaitControlReply(session, timeoutMs = 3000L, ::matchesCommit)
@@ -1388,18 +1764,26 @@ class Sp404UsbBankExporter(context: Context) {
                 if (commitReply[3] != 0.toByte()) {
                     throw IllegalStateException("Commit refused (code ${commitReply[3].toInt() and 0xFF}) on $bankChar${padOffset + 1}")
                 }
-                throwIfDeviceError(session.framer, "commit $bankChar${padOffset + 1}")
-                receipt.confirmed.add(padOffset)
-                saveFlashReceipt(target, receipt)
+                sendRawLocked(session, Sp404UsbProtocol.importEnd())
+                importEnded = true
+                // The sampler can acknowledge an edit before sending its separate error frame.
+                awaitControlReply(session, timeoutMs = 250L) { false }
+                requireActiveFlashProject(session, targetProj0)
+                val publishedBlock = readFlashPad(session, bankChar, padOffset)
+                checkFlashPadTarget(session, bankChar, padOffset, samplePath, publishedBlock, receipt,
+                    requirePublishedMetadata = true)
+                requireActiveFlashProject(session, targetProj0)
+                committedPads.add(padOffset)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 throw IllegalStateException("Bank $bankChar confirmed pads ${receipt.confirmed.sorted().map { it + 1 }}. ${failure.message}", failure)
             } finally {
-                withContext(NonCancellable) {
-                    withTimeoutOrNull(2800L) {
-                        runCatching { sendRawLocked(session, Sp404UsbProtocol.importEnd()) }
-                        delay(25)
+                if (importStarted && !importEnded) {
+                    withContext(NonCancellable) {
+                        withTimeoutOrNull(2800L) {
+                            runCatching { sendRawLocked(session, Sp404UsbProtocol.importEnd()) }
+                        }
                     }
                 }
             }
@@ -1408,21 +1792,28 @@ class Sp404UsbBankExporter(context: Context) {
         // Auto-set Bank Tempo (0x21 + bankIdx = BPM * 100) and select target bank/pad
         val tempoParamId = Sp404UsbProtocol.BANK_TEMPO_BASE + bankIdx
         try {
-            setGlobalParamChecked(session, tempoParamId, suggestedBpm.coerceIn(40, 200) * 100)
+            requireActiveFlashProject(session, targetProj0)
+            setGlobalParamChecked(session, tempoParamId, tempo * 100)
+            requireActiveFlashProject(session, targetProj0)
             setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_BANK, bankIdx)
+            requireActiveFlashProject(session, targetProj0)
             setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_PAD, 0)
+            if (committedPads.isNotEmpty()) awaitControlReply(session, timeoutMs = 250L) { false }
+            requireActiveFlashProject(session, targetProj0)
+            receipt.confirmed.addAll(committedPads)
+            receipt.completedBpm = tempo
+            saveFlashReceipt(target, receipt)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             throw IllegalStateException(
-                "Bank $bankChar audio committed on pads ${receipt.confirmed.sorted().map { it + 1 }}. Retry to finalize. ${failure.message}", failure
+                "Bank $bankChar could not be finalized. Retry to verify the import. ${failure.message}", failure
             )
         }
     }
 
     private suspend fun exportToUsbSdImport(
         session: UsbSession,
-        deviceIdentity: String,
         card: String,
         operationScope: String,
         fingerprint: String,
@@ -1434,10 +1825,20 @@ class Sp404UsbBankExporter(context: Context) {
     ): String {
         val cleanGenre = sdGenre(genreTag)
         check(readSdCardIdentity(session) == card) { "SD card changed during export" }
-        val stageKey = "sd_stage_v2_${deviceIdentity}_$card"
-        val receiptPrefix = "sd_receipt_v3_${deviceIdentity}_${card}_"
-        val receiptKey = "${receiptPrefix}${operationScope}_$fingerprint"
-        exportPrefs.getString(stageKey, null)?.let { saved ->
+        val stageKey = "sd_stage_v3_$card"
+        val receiptPrefix = "sd_receipt_v4_${card}_"
+        val receiptSuffix = "${operationScope}_$fingerprint"
+        val receiptKey = receiptPrefix + receiptSuffix
+        val legacyStageKeys = exportPrefs.all.keys.filter {
+            it.startsWith("sd_stage_v2_") && it.endsWith("_$card")
+        }.sorted()
+        for (pendingKey in listOf(stageKey) + legacyStageKeys) {
+            val saved = exportPrefs.getString(pendingKey, null) ?: continue
+            check(readSdCardIdentity(session) == card) { "SD card changed during recovery" }
+            val pendingReceiptPrefix = if (pendingKey == stageKey) receiptPrefix else {
+                val device = pendingKey.removePrefix("sd_stage_v2_").removeSuffix("_$card")
+                "sd_receipt_v3_${device}_${card}_"
+            }
             val record = JSONObject(saved)
             val oldPath = record.getString("path")
             val files = record.getJSONArray("files")
@@ -1447,7 +1848,7 @@ class Sp404UsbBankExporter(context: Context) {
             if (destination != null) {
                 require(isSdExportDirectory(destination) &&
                     destination.endsWith(oldPath.substringAfterLast('_')) &&
-                    oldReceiptKey != null && oldReceiptKey.startsWith(receiptPrefix))
+                    oldReceiptKey != null && oldReceiptKey.startsWith(pendingReceiptPrefix))
             }
             val old = SdStage(oldPath, destination = destination, receiptKey = oldReceiptKey)
             for (index in 0 until files.length()) {
@@ -1461,10 +1862,15 @@ class Sp404UsbBankExporter(context: Context) {
             } else {
                 removeSdStage(session, old)
             }
-            saveSdStage(stageKey, null)
+            saveSdStage(pendingKey, null)
         }
 
-        exportPrefs.getString(receiptKey, null)?.let { previous ->
+        val legacyReceiptSuffix = "_${card}_$receiptSuffix"
+        val legacyReceipts = exportPrefs.all.keys.filter {
+            it.startsWith("sd_receipt_v3_") && it.endsWith(legacyReceiptSuffix)
+        }.sorted()
+        for (key in listOf(receiptKey) + legacyReceipts) {
+            val previous = exportPrefs.getString(key, null) ?: continue
             require(isSdExportDirectory(previous))
             if (statFileSize(session, previous) != null) {
                 for ((index, pad) in pads.withIndex()) {
@@ -1477,10 +1883,15 @@ class Sp404UsbBankExporter(context: Context) {
                     }
                 }
                 check(readSdCardIdentity(session) == card) { "SD card changed during verification" }
+                if (key != receiptKey) {
+                    check(exportPrefs.edit().putString(receiptKey, previous).remove(key).commit()) {
+                        "Cannot migrate the SD export receipt"
+                    }
+                }
                 onProgress(16, 16, "SD/IMPORT BANK $bankChar ALREADY SAVED")
                 return receiptKey
             }
-            clearSdReceipts(listOf(receiptKey))
+            clearSdReceipts(listOf(key))
         }
         val token = java.util.UUID.randomUUID().toString().replace("-", "")
         val dirPath = "/IMPORT/KIT_${bankChar}_${cleanGenre}_$token"
@@ -1554,42 +1965,33 @@ class Sp404UsbBankExporter(context: Context) {
     }
 
     private val sdCardIdPath = "/404BOOM_CARD.ID"
+    private val sdCardIdStagingPath = "/404BOOM_CARD.ID.PART"
 
     private suspend fun sdCardIdentity(session: UsbSession): String {
-        readSdCardIdentity(session)?.let { return it }
-
-        val token = java.util.UUID.randomUUID().toString()
-        val staging = "/404BOOM_CARD_$token.tmp"
-        val handle = openFileWrite(session, staging, "SD card identifier")
-        try {
-            writeBatchedChecked(session, handle, token.toByteArray(Charsets.US_ASCII), "Write SD card identifier")
-        } finally {
-            closeRemoteFileHandle(session, handle, staging)
+        readSdCardIdentity(session)?.let { id ->
+            if (statFileSize(session, sdCardIdStagingPath) != null) unlinkRemoteFile(session, sdCardIdStagingPath)
+            return id
         }
+
+        val token = java.util.UUID.randomUUID().toString().toByteArray(Charsets.US_ASCII)
+        val handle = openFileWrite(session, sdCardIdStagingPath, "SD card identifier")
+        try {
+            writeBatchedChecked(session, handle, token, "Write SD card identifier")
+        } finally {
+            closeRemoteFileHandle(session, handle, sdCardIdStagingPath)
+        }
+        check(statFileSize(session, sdCardIdStagingPath) == token.size.toLong() &&
+            remoteFileMatches(session, sdCardIdStagingPath, token)) { "Cannot verify the staged SD card identifier" }
         if (statFileSize(session, sdCardIdPath) == null) {
-            renameRemotePath(session, staging, sdCardIdPath)
+            renameRemotePath(session, sdCardIdStagingPath, sdCardIdPath)
         } else {
-            unlinkRemoteFile(session, staging)
+            unlinkRemoteFile(session, sdCardIdStagingPath)
         }
         return checkNotNull(readSdCardIdentity(session)) { "Cannot verify the SD card identifier" }
     }
 
-    private suspend fun readSdCardIdentity(session: UsbSession): String? {
-        val size = statFileSize(session, sdCardIdPath) ?: return null
-        check(size == 36L) { "Invalid SD card identifier" }
-        val found = ByteArray(36)
-        val handle = openRemoteFile(session, sdCardIdPath, "SD card identifier", write = false)
-        try {
-            check(readRemoteChunk(session, sdCardIdPath, handle, found.size) { offset, bytes ->
-                bytes.copyInto(found, destinationOffset = offset)
-            }) { "Incomplete SD card identifier" }
-        } finally {
-            closeRemoteFileHandle(session, handle, sdCardIdPath)
-        }
-        val id = found.toString(Charsets.US_ASCII)
-        check(java.util.UUID.fromString(id).toString() == id) { "Invalid SD card identifier" }
-        return id
-    }
+    private suspend fun readSdCardIdentity(session: UsbSession): String? =
+        readRemoteIdentity(session, sdCardIdPath, "SD card identifier")
 
     private fun sdWavName(index: Int, pad: KitPad): String {
         val name = pad.name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(16).ifBlank { "pad" }

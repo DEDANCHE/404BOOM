@@ -10,12 +10,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -48,7 +51,8 @@ enum class Sp404FxBus(val label: String, val shortLabel: String, val midiChannel
 
 class Sp404UsbMidiTrigger(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onCcFailure: (String) -> Unit = {}
 ) {
     private val midiManager: MidiManager? =
         if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
@@ -66,6 +70,7 @@ class Sp404UsbMidiTrigger(
     @Volatile
     private var isOpening = false
     private var openGeneration = 0L
+    private var portOpening: CompletableDeferred<Unit>? = null
 
     private val openLock = Any()
     private val sendLock = Any()
@@ -82,28 +87,62 @@ class Sp404UsbMidiTrigger(
     @Volatile
     private var clockBpm: Int = 120
 
-    private fun sendShortMessageAsync(msg: ByteArray) {
-        if (inputPort == null) ensureConnected()
+    private data class QueuedCc(val generation: Long, val bytes: ByteArray)
+
+    @Volatile
+    private var ccGeneration = 0L
+    private val ccQueue = Channel<QueuedCc>(Channel.UNLIMITED)
+
+    init {
         scope.launch(Dispatchers.IO) {
-            var port = inputPort
-            if (port == null) {
-                for (attempt in 0 until 8) {
-                    delay(20)
-                    port = inputPort
-                    if (port != null || !isOpening) break
-                }
-            }
-            val activePort = port ?: return@launch
-            val ok = try {
-                synchronized(sendLock) {
-                    if (inputPort !== activePort) return@synchronized
-                    activePort.send(msg, 0, msg.size)
-                }
+            for (message in ccQueue) sendQueuedCc(message)
+        }.invokeOnCompletion { ccQueue.cancel() }
+    }
+
+    private suspend fun sendQueuedCc(message: QueuedCc) {
+        val (connected, opening) = synchronized(openLock) {
+            if (message.generation != ccGeneration) return
+            if (inputPort == null) ensureConnected()
+            inputPort to portOpening
+        }
+        if (connected == null && opening != null) {
+            val opened = withTimeoutOrNull(2_000L) {
+                opening.await()
                 true
-            } catch (_: Exception) {
-                false
+            } == true
+            if (!opened) {
+                synchronized(openLock) {
+                    if (message.generation != ccGeneration) return
+                    if (portOpening === opening && inputPort == null) {
+                        reportCcFailure(message, "PORT OPEN TIMED OUT")
+                        resetPort()
+                        return
+                    }
+                }
             }
-            if (!ok) resetPort(activePort, reconnect = true)
+        }
+        val activePort = connected ?: inputPort ?: run {
+            reportCcFailure(message, "PORT UNAVAILABLE")
+            return
+        }
+        val ok = try {
+            synchronized(sendLock) {
+                if (message.generation != ccGeneration || inputPort !== activePort) return
+                activePort.send(message.bytes, 0, message.bytes.size)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!ok) {
+            reportCcFailure(message, "SEND FAILED")
+            resetPort(activePort, reconnect = true)
+        }
+    }
+
+    private fun reportCcFailure(message: QueuedCc, reason: String) {
+        synchronized(sendLock) {
+            if (message.generation == ccGeneration) onCcFailure(reason)
         }
     }
 
@@ -111,7 +150,7 @@ class Sp404UsbMidiTrigger(
         val ch = channel0Based.coerceIn(0, 15)
         val cc = ccNumber.coerceIn(0, 127)
         val v = value.coerceIn(0, 127)
-        sendShortMessageAsync(byteArrayOf((0xB0 or ch).toByte(), cc.toByte(), v.toByte()))
+        ccQueue.trySend(QueuedCc(ccGeneration, byteArrayOf((0xB0 or ch).toByte(), cc.toByte(), v.toByte())))
     }
 
     fun setBusFxEnabled(bus: Sp404FxBus, enabled: Boolean) {
@@ -333,36 +372,45 @@ class Sp404UsbMidiTrigger(
             } ?: return
 
             isOpening = true
+            val completion = CompletableDeferred<Unit>()
+            portOpening = completion
             val requestGen = openGeneration
             try {
                 mgr.openDevice(
                     sp404Info,
                     { device ->
-                        synchronized(openLock) {
-                            if (requestGen != openGeneration) {
-                                runCatching { device?.close() }
-                                return@synchronized
+                        val activeRequest = synchronized(openLock) { requestGen == openGeneration }
+                        val port = if (activeRequest && device != null) {
+                            runCatching {
+                                val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
+                                (0 until inputCount).firstNotNullOfOrNull { index ->
+                                    runCatching { device.openInputPort(index) }.getOrNull()
+                                }
+                            }.getOrNull()
+                        } else null
+                        val published = synchronized(openLock) {
+                            if (requestGen != openGeneration) false else {
+                                if (device != null && port != null) {
+                                    openDevice = device
+                                    inputPort = port
+                                }
+                                isOpening = false
+                                portOpening = null
+                                completion.complete(Unit)
+                                port != null
                             }
-                            isOpening = false
-                            if (device == null) return@synchronized
-                            var port: MidiInputPort? = null
-                            val inputCount = device.info?.inputPortCount ?: sp404Info.inputPortCount
-                            for (pIdx in 0 until inputCount) {
-                                port = device.openInputPort(pIdx)
-                                if (port != null) break
-                            }
-                            if (port == null) {
-                                runCatching { device.close() }
-                            } else {
-                                openDevice = device
-                                inputPort = port
-                            }
+                        }
+                        if (!published) {
+                            runCatching { port?.close() }
+                            runCatching { device?.close() }
                         }
                     },
                     mainHandler
                 )
             } catch (_: Throwable) {
                 isOpening = false
+                portOpening = null
+                completion.complete(Unit)
             }
         }
     }
@@ -380,6 +428,9 @@ class Sp404UsbMidiTrigger(
             if (expectedPort != null && inputPort !== expectedPort) return
             openGeneration++
             synchronized(sendLock) {
+                ccGeneration++
+                portOpening?.complete(Unit)
+                portOpening = null
                 val port = inputPort
                 if (port != null) {
                     if (clockStarted) runCatching { port.send(stopMessage, 0, stopMessage.size) }
