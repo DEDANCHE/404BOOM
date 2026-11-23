@@ -5,9 +5,11 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 
 internal object PcmStorageIo {
     fun writeAtomicBytes(file: File, bytes: ByteArray) {
@@ -16,7 +18,7 @@ internal object PcmStorageIo {
             FileOutputStream(tmp).use { fos ->
                 fos.write(bytes)
                 fos.flush()
-                runCatching { fos.fd.sync() }
+                fos.fd.sync()
             }
             try {
                 Files.move(
@@ -32,6 +34,10 @@ internal object PcmStorageIo {
             if (tmp.isFile) tmp.delete()
             throw t
         }
+    }
+
+    fun syncDirectory(directory: File) {
+        FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
     }
 
     fun writeAtomicText(file: File, text: String) {

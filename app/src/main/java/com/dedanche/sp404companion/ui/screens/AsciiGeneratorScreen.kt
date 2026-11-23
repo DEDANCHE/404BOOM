@@ -388,6 +388,37 @@ fun AsciiGeneratorScreen(
 
                 Spacer(modifier = Modifier.height(5.dp))
 
+                val sessionSaveFailed by viewModel.sessionSaveFailed.collectAsState()
+                if (sessionSaveFailed) {
+                    Text(
+                        text = "SESSION SAVE FAILED — RETRYING",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                }
+
+                val sessionRecoveryArchived by viewModel.sessionRecoveryArchived.collectAsState()
+                if (sessionRecoveryArchived) {
+                    Text(
+                        text = "DAMAGED SESSION ARCHIVED WITH ITS AUDIO",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                }
+
+                val unverifiedZipCount by viewModel.unverifiedZipCount.collectAsState()
+                if (unverifiedZipCount > 0) {
+                    Text(
+                        text = "CHECK $unverifiedZipCount UNVERIFIED ZIP FILE(S) [X]",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { viewModel.dismissUnverifiedZipWarning() }
+                    )
+                }
+
                 // === ASCII OLED STATUS BAR + KIT HISTORY [PREV] / [NEXT] ===
                 Row(
                     modifier = Modifier

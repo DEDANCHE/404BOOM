@@ -31,13 +31,17 @@ object MasterColorProcessor {
     /**
      * Applies SP-series hardware coloration to a 48 kHz mono PCM buffer prior to preview or SP-404MKII export.
      */
-    fun process(pcm: ShortArray, mode: MasterColorMode, sampleRate: Int = 48000): ShortArray {
+    fun process(
+        pcm: ShortArray, mode: MasterColorMode, sampleRate: Int = 48000,
+        checkCancelled: () -> Unit = {}
+    ): ShortArray {
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
         val out = ShortArray(pcm.size)
         processCore(
             size = pcm.size,
             mode = mode,
             sampleRate = sampleRate,
+            checkCancelled = checkCancelled,
             readSample = { idx -> pcm[idx] / 32768.0 },
             writeSample = { idx, v -> out[idx] = (v * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort() },
             applyFade = {
@@ -59,9 +63,12 @@ object MasterColorProcessor {
     /**
      * Float32 counterpart to [process] preserving full IEEE-754 precision without 16-bit quantization.
      */
-    fun processInterleaved(pcm: ShortArray, channels: Int, mode: MasterColorMode, sampleRate: Int): ShortArray {
+    fun processInterleaved(
+        pcm: ShortArray, channels: Int, mode: MasterColorMode, sampleRate: Int,
+        checkCancelled: () -> Unit = {}
+    ): ShortArray {
         val ch = channels.coerceAtLeast(1)
-        if (ch == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate)
+        if (ch == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate, checkCancelled)
         val frames = pcm.size / ch
         val output = ShortArray(pcm.size)
         if (ch == 2 && (mode == MasterColorMode.SP303_VINYL || mode == MasterColorMode.GLUE_LIMITER)) {
@@ -82,6 +89,7 @@ object MasterColorProcessor {
                 val delayR = DoubleArray(WOW_BUF_SIZE) { firstR }
                 var writeIdx = 0
                 for (i in 0 until frames) {
+                    if (i % 4096 == 0) checkCancelled()
                     val xL = pcm[i * 2] / 32768.0
                     val xR = pcm[i * 2 + 1] / 32768.0
                     val linkedAbs = maxOf(abs(xL), abs(xR))
@@ -108,6 +116,7 @@ object MasterColorProcessor {
                 var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
                 val makeup = 1.25
                 for (i in 0 until frames) {
+                    if (i % 4096 == 0) checkCancelled()
                     val xL = (pcm[i * 2] / 32768.0) * makeup
                     val xR = (pcm[i * 2 + 1] / 32768.0) * makeup
                     val linkedAbs = maxOf(abs(xL), abs(xR))
@@ -138,9 +147,15 @@ object MasterColorProcessor {
             return output
         }
         for (channel in 0 until ch) {
-            val input = ShortArray(frames) { pcm[it * ch + channel] }
-            val processed = process(input, mode, sampleRate)
-            for (frame in 0 until frames) output[frame * ch + channel] = processed[frame]
+            val input = ShortArray(frames) { frame ->
+                if (frame % 4096 == 0) checkCancelled()
+                pcm[frame * ch + channel]
+            }
+            val processed = process(input, mode, sampleRate, checkCancelled)
+            for (frame in 0 until frames) {
+                if (frame % 4096 == 0) checkCancelled()
+                output[frame * ch + channel] = processed[frame]
+            }
         }
         return output
     }
@@ -266,6 +281,7 @@ object MasterColorProcessor {
         size: Int,
         mode: MasterColorMode,
         sampleRate: Int,
+        checkCancelled: () -> Unit = {},
         readSample: (Int) -> Double,
         writeSample: (Int, Double) -> Unit,
         applyFade: () -> Unit
@@ -291,6 +307,7 @@ object MasterColorProcessor {
                 val twoPiOverFs = 2.0 * PI / fs
 
                 for (i in 0 until size) {
+                    if (i % 4096 == 0) checkCancelled()
                     val x = readSample(i)
                     val absX = abs(x)
                     env = if (absX > env) {
@@ -335,6 +352,7 @@ object MasterColorProcessor {
                 val twoPiOverFs = 2.0 * PI / fs
 
                 for (i in 0 until size) {
+                    if (i % 4096 == 0) checkCancelled()
                     val x = readSample(i)
                     val asym = if (x >= 0.0) tanh(x * 1.65) else tanh(x * 1.25) / 0.85
                     val norm = asym / tanh(1.65)
@@ -366,6 +384,7 @@ object MasterColorProcessor {
                 val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
 
                 for (i in 0 until size) {
+                    if (i % 4096 == 0) checkCancelled()
                     if (holdTimer <= 0.0) {
                         val raw = readSample(i) * 1.12
                         heldSample = ((raw * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
@@ -391,6 +410,7 @@ object MasterColorProcessor {
                 val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
                 val makeup = 1.25
                 for (i in 0 until size) {
+                    if (i % 4096 == 0) checkCancelled()
                     val x = readSample(i) * makeup
                     val absX = abs(x)
                     peakEnv = if (absX > peakEnv) {

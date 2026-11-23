@@ -114,9 +114,15 @@ object AudioDecoder {
             var isEos = false
             var inputDone = false
             val timeoutUs = 10000L
+            val stallTimeoutNs = 10_000_000_000L
+            var lastProgressNs = System.nanoTime()
+            fun checkDecoderProgress() {
+                contextForCancellation.ensureActive()
+                check(System.nanoTime() - lastProgressNs < stallTimeoutNs) { "Audio decoder stalled" }
+            }
 
             while (!isEos) {
-                currentCoroutineContext().ensureActive()
+                checkDecoderProgress()
                 val inputIndex = if (inputDone) -1 else codec.dequeueInputBuffer(timeoutUs)
                 if (inputIndex >= 0) {
                     val inputBuffer = codec.getInputBuffer(inputIndex)
@@ -129,22 +135,29 @@ object AudioDecoder {
                             codec.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
                             extractor.advance()
                         }
+                        lastProgressNs = System.nanoTime()
                     }
                 }
 
                 var outputIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
                 while (outputIndex != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    checkDecoderProgress()
                     if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val newFormat = codec.outputFormat
                         require((if (newFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) newFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) else android.media.AudioFormat.ENCODING_PCM_16BIT) == android.media.AudioFormat.ENCODING_PCM_16BIT) { "Decoder did not provide 16-bit PCM" }
-                        if (newFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            activeChannels = newFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                            require(activeChannels in 1..2) { "Only mono and stereo imports are supported" }
+                        val channels = if (newFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            newFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        } else activeChannels
+                        val sampleRate = if (newFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            newFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        } else activeSampleRate
+                        require(channels in 1..2) { "Only mono and stereo imports are supported" }
+                        require(sampleRate in 8000..192000) { "Unsupported sample rate" }
+                        require(totalDecodedShorts == 0L || (channels == activeChannels && sampleRate == activeSampleRate)) {
+                            "Audio format changed during decoding. Convert the file to a fixed sample rate and channel count."
                         }
-                        if (newFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            activeSampleRate = newFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                            require(activeSampleRate in 8000..192000)
-                        }
+                        activeChannels = channels
+                        activeSampleRate = sampleRate
                         Log.i(TAG, "Audio output format dynamically updated: $activeChannels channels, $activeSampleRate Hz")
                     } else if (outputIndex >= 0) {
                         val outputBuffer = codec.getOutputBuffer(outputIndex)
@@ -162,6 +175,7 @@ object AudioDecoder {
                                 shortBuf.get(chunk)
                                 shortChunks.add(chunk)
                                 totalDecodedShorts += numShorts
+                                lastProgressNs = System.nanoTime()
                             }
                         }
 
@@ -602,7 +616,7 @@ object AudioDecoder {
     /**
      * Autocorrelation-based BPM estimator for musical loops (analyzes downsampled envelope energy in 60-180 BPM range).
      */
-    fun estimateBpm(pcm: ShortArray, channels: Int, sampleRate: Int): Float? {
+    fun estimateBpm(pcm: ShortArray, channels: Int, sampleRate: Int, checkCancelled: () -> Unit = {}): Float? {
         if (sampleRate <= 0 || pcm.isEmpty()) return null
         val ch = channels.coerceAtLeast(1)
         val totalFrames = pcm.size / ch
@@ -615,6 +629,7 @@ object AudioDecoder {
         if (envLen < 200) return null
         val env = FloatArray(envLen)
         for (i in 0 until envLen) {
+            if (i % 256 == 0) checkCancelled()
             var sum = 0f
             val startF = i * step
             val endF = minOf(startF + step, totalFrames)
@@ -639,6 +654,7 @@ object AudioDecoder {
         var bestLag = -1
         var bestCorr = -Double.MAX_VALUE
         for (lag in minLag..maxLag) {
+            checkCancelled()
             var corr = 0.0
             val n = envLen - lag
             for (i in 0 until n) {
@@ -666,12 +682,17 @@ object AudioDecoder {
      * Active-window RMS loudness matching against [targetRmsDbfs] while capping gain against peaks
      * so short, spiky percussion (e.g. closed hats/rims) is not squashed into saturation.
      */
-    fun matchHeadroom(pcm: ShortArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0): ShortArray {
+    fun matchHeadroom(
+        pcm: ShortArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0,
+        checkCancelled: () -> Unit = {}
+    ): ShortArray {
         if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
         val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
         if (safePostGain <= 0.0) return ShortArray(pcm.size)
         var peakAbs = 0
-        for (s in pcm) {
+        for (i in pcm.indices) {
+            if (i % 4096 == 0) checkCancelled()
+            val s = pcm[i]
             val a = kotlin.math.abs(s.toInt())
             if (a > peakAbs) peakAbs = a
         }
@@ -681,7 +702,9 @@ object AudioDecoder {
         val activeThreshold = (peakAbs * 0.01).coerceAtLeast(2.0)
         var sumSq = 0.0
         var activeCount = 0
-        for (s in pcm) {
+        for (i in pcm.indices) {
+            if (i % 4096 == 0) checkCancelled()
+            val s = pcm[i]
             val v = s.toInt()
             val a = kotlin.math.abs(v)
             if (a >= activeThreshold) {
@@ -702,6 +725,7 @@ object AudioDecoder {
 
         val out = ShortArray(pcm.size)
         for (i in pcm.indices) {
+            if (i % 4096 == 0) checkCancelled()
             val limited = SynthAudioCommon.softLimit(pcm[i] * inv32767) * outScale
             out[i] = limited.roundToInt().coerceIn(-32767, 32767).toShort()
         }
