@@ -1,45 +1,56 @@
-# 404BOOM — SP-404MKII Procedural Synthesis Workstation (`com.dedanche.sp404companion`)
+# 404BOOM
 
-A zero-sample-dependency, 100% procedural DSP synthesis workstation and hardware companion app for the **Roland SP-404MKII** on Android. Every sound is synthesized from physical models, analog/FM/modal/spectral algorithms, and hardware circuit emulations at **48 kHz** (`16-bit TPDF-dithered PCM`, `24-bit PCM`, and `32-bit IEEE Float32` export), ready for low-latency **Oboe C++ / USB-C Audio & MIDI** performance or direct SP-404MKII SD/Bank `.WAV` kit export.
+404BOOM is an Android drum and percussion synthesizer and companion app for the **Roland SP-404MKII**. Generate playable 16-pad kits at 48 kHz, build your own banks from synthesized or imported sounds, and export them as WAV files or send them to the sampler over USB.
 
----
+## Get started
 
-## 2-Row Categorized Engine Navigation (17 Synthesis Engines + `[PADS]` + `[GRD]` + `[OPT]`)
+1. Open `[ENG1]` or `[ENG2]` for an engine kit, or `[ENG3]` for a bank dedicated to a particular instrument. Choose a genre where available.
+2. Play the pads and collect sounds from different banks in `[PADS]`. Use `[+IMP WAV]` to add an audio file, `[BLEND]` to combine two pads, or `[SD PULL]` to read an existing SP-404MKII sample bank from accessible SD storage.
+3. Save kits in the User Kit Vault, or use `[OPT]` → **EXPORT MODE** and then **EXPORT** to send a kit to the sampler or save it as files.
 
-The top navigation bar organizes **17 dedicated 16-pad synthesis engines** into three category groups (**`[DRUMS]`**, **`[SYNTH]`**, **`[MELODIC]`**), a multi-bank custom **`[PADS]`** collector tab, a 16-step **`[GRD]`** groove sequencer, and **`[OPT]`**:
+## Engines and instrument banks
 
-```text
-Row 1:  [*DRUMS*]  [SYNTH]  [MELODIC]  [PADS]  |  [GRD]  [OPT]
-Row 2:  [VA] [PRC] [LAT] [AFR] [ASI] [HYB]
-```
+| Group | Tabs |
+| --- | --- |
+| `[ENG1]` | `[VA]` virtual analog drums, `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[SFX]` dub sirens and sound effects |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan |
+| `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
-### 1. `[DRUMS]` — Analog, Physical-Membrane, World Percussion & Hybrid Drum Kits (6 Engines)
-* **`[VA]` Virtual Analog Drum Synth (`DrumSynth.kt` / `VaRenderSupport.kt` / `KitGenerator.kt`)**: 24 genres (`ACID_RAVE`, `AFROBEATS`, `AMAPIANO_LOG`, `BAILE_FUNK`, `BOOM_BAP`, `BREAKCORE_IDM`, `DANCEHALL_90S`, `DNB_JUNGLE`, `DUB_REGGAE`, `ELECTRO_808`, `FOOTWORK_JUKE`, `HOUSE_909`, `JERSEY_CLUB`, `LOFI_CHILL`, `MIAMI_BASS`, `NEO_SOUL`, `PHONK_DRIFT`, `RAGE_HYPER`, `REGGAETON`, `SYNTHWAVE_80S`, `TECHNO_CLUB`, `TRAP_DRILL`, `UK_GARAGE`, `WEST_COAST`). Features quadrature state-space active RC TR-808 `BridgedTResonator` shells, TR-909 triangle-core diode sine shaper, 6-oscillator authentic TR-808 Service Manual metallic Schmitt-trigger bank (`VaSixOscMetalBank`) with CMOS rail crosstalk, dual-formant clap bursts, and 24 dB/oct OTA-saturated dual SVF.
-* **`[PRC]` Physical-Modeling Circular Membrane Drum (`MembraneDrumSynth.kt` / `MembraneVoiceRenderer.kt`)**: 8 genres (`TAIKO_CINEMA`, `FRAME_BODHRAN`, `ORCHESTRAL_TOM`, `TABLA_DOHOL`, `INDUSTRIAL_MEM`, `MARCHING_CORPS`, `BRAZIL_BATUCADA`, `TRIBAL_RITUAL`) using 8-mode Bessel function ($J_{mn}$) circular membrane physics, Raman *syahi* harmonic loading, tension pitch bloom, and snare wire buzz.
-* **`[LAT]` Latin American Percussion Ensemble (`HandPercSynth.kt` / `LatVoiceRenderer.kt` / `LatRenderSupport.kt`)**: 10 genres (`SALSA_CUBANA`, `SAMBA_BATUCADA`, `CUMBIA_COLOMBIA`, `BOSSA_NOVA`, `AFRO_PERUVIAN`, `MERENGUE_BACHATA`, `REGGAETON_PERREO`, `BAILE_FUNK_RIO`, `TIMBA_TIMBALES`, `MARACATU_NORDESTE`). Features distinct Conga vs. Bongo Bessel ratios, authentic *quemao* `SLAP` fundamental damping + cupped-palm crack, Hertzian cavity-pumped `HEEL_TOE`, PolyBLEP stick-slip Cuica with dual 48 kHz sweeping vocal-tract formants, Cajon *bordonera* AM snare wires, Timbale steel-hoop rimshot & brass-shell *Cáscara*, discrete carved-ridge Guiro tooth impacts, and 6-partial cupped brass Pandeiro *platinelas*.
-* **`[AFR]` African Percussion Ensemble (`AfricanPercSynth.kt` / `AfricanRenderConfig.kt`)**: 10 genres (`WEST_AFRICAN_MANDE`, `AFROBEAT_LAGOS`, `AMAPIANO_LOG`, `ETHIO_GROOVE`, `CONGOLESE_SOUKOUS`, `NYABINGHI_ROOTS`, `GNAGA_MOROCCAN`, `AFRO_HOUSE_TRIBAL`, `SHONA_MBIRA_ZIM`, `SENEGAL_SABAR`). Synthesizes Dunun/Sangban/Kenkeni, Djembe Bass/Tone/Slap, Tama Talking Drum pitch-bend contours, 4-pad playable Amapiano Log Drum basslines, Balafon with spider-silk *mirliton* buzz, Kalimba/Mbira overtone tines, Gankogui double bell, Shekere bead matrix, Krin slit log, Caxixi, and Udu clay pot Helmholtz water-drop resonance.
-* **`[ASI]` Asian Percussion & Gamelan Ensemble (`AsianPercSynth.kt`)**: 10 genres (`TAIKO_MATSURI`, `JAVANESE_GAMELAN`, `BALINESE_KECAK`, `CHINESE_OPERA_PERC`, `KOREAN_SAMULNORI`, `ZEN_TEMPLE`, `OKINAWA_EISA`, `TIBETAN_SINGING`, `INDIAN_MRIDANGAM`, `VIETNAMESE_DAN_DA`). Synthesizes Odaiko/Nagado-Daiko/Shime-Daiko & Kakegoe formant shouts, Bonang/Kenong & Gong Ageng with paired *ombak* Hz beating, Bangu & Jing Bo opera gong glides, Mokugyo temple woodblocks, Hyoshigi clappers, Chappa cymbals, Tsuzumi squeeze drums, and Rin/Tibetan singing bowls.
-* **`[HYB]` 16-Source Cross-Engine Hybrid Kit (`HybridKitGenerator.kt`)**: 15 multi-engine fusion genres (`ACID_TECHNO_HYBRID`, `AFRO_WORLD_HYBRID`, `AMAPIANO_AFRO_HYBRID`, `BOOMBAP_90S_HYBRID`, `DANCEHALL_90S_HYBRID`, `DNB_JUNGLE_HYBRID`, `DUB_SOUNDSYSTEM_HYBRID`, `EAST_ASIAN_CINEMA`, `GLITCH_CIRCUIT_HYB`, `HYPER_GLITCH_HYBRID`, `INDUSTRIAL_HYBRID`, `PHONK_MEMPHIS_HYBRID`, `RAVE_CLUB_90S`, `TRAP_DRILL_HYBRID`, `UKG_2STEP_HYBRID`) fusing all 16 source engines into a unified 16-pad bank with scale-locked melodic accents and independent bass/hat/chord choke groups.
+| Bank | Pads |
+| --- | --- |
+| `[BD]` | 16 bass drums and kicks |
+| `[SN]` | 16 snares |
+| `[CB]` | 8 cowbells followed by 8 agogôs |
+| `[HH]` | 16 closed, open and pedal hi-hats |
+| `[CUI]` | 16 cuíca articulations |
+| `[CLG]` | 8 claves followed by 8 güiros |
 
-### 2. `[SYNTH]` — FM, Physical Modal, Chiptune, Spectral Additive, Dub Siren & Circuit-Bent (6 Engines)
-* **`[FM]` 4-Operator FM Percussion (`FmDrumSynth.kt` / `FmRenderSupport.kt`)**: 11 genres (`DIGITONE_CLUB`, `VOLCA_METALLIC`, `DX_80S_ELECTRO`, `INDUSTRIAL_CLANG`, `GLITCH_IDM`, `DUB_TECHNO_STAB`, `HYPER_ZAP`, `AMBIENT_BELL`, `LIQUID_DNB`, `PC98_ARCADE_FM`, `DANCEHALL_90S`) with band-limited TX81Z waveforms (`HALF_SINE`, `ABS_SINE`, `FEEDBACK_SAW`), 2-sample averaged DX7 Op3 feedback, dual-stage Digitone percussion envelopes, Yamaha `DT1` detune, fractional-delay Volca resonator comb, and 6-oscillator Chladni bronze hats.
-* **`[MDL]` Physical Modal Resonator Bank (`ModalDrumSynth.kt` / `ModalVoiceRenderer.kt` / `ModalRenderSupport.kt`)**: 11 genres (`AMAPIANO_LOG`, `TABLA_INDIAN`, `AFRO_TALKING`, `DUB_ROOTS`, `BAILE_ATABAQUE`, `CARIBBEAN_STEEL`, `DANCEHALL_90S`, `NEO_SOUL_WOOD`, `GAMELAN_BRONZE`, `JAPANESE_TAIKO`, `INDUSTRIAL_PIPE`) driven by an 8-mode physical ratio bank (`MEMBRANE`, `WOOD_BAR`, `METAL_PLATE`, `HOLLOW_TUBE`, `GOURD_SHELL`), Chaigne-Doutaut Berger tension pitch shift, fractional-delay Lagrange waveguide, and Helmholtz air-cavity resonator.
-* **`[CHP]` 8-Bit Chiptune & PSG/SID Engine (`ChipDrumSynth.kt` / `ChipRenderSupport.kt`)**: 10 genres (`GAMEBOY_DMG`, `NES_2A03`, `YM2149_ATARI`, `SID_C64`, `CHIP_PHONK`, `HYPER_CHIP`, `FOOTWORK_8BIT`, `MEGA_DRIVE_PSG`, `ARCADE_ZAP`, `DANCEHALL_90S`) featuring boundary-smoothed 4-bit NES 2A03 triangle with linear-counter sub-hold, rational resistor-ladder DAC, Frame-0 tracker kick/SID wavetable snap, clock-coupled snare LFSR, 1-bit DPCM delta-counter, and MOS 6581 SID ring-mod + FET-ladder distortion filter.
-* **`[ADD]` 24-Partial Spectral Additive Engine (`AdditiveDrumSynth.kt` / `AdditiveRenderSupport.kt`)**: 11 genres (`CRYSTAL_GLASS`, `METALLIC_GONG`, `LASER_SPECTRAL`, `DRILL_BELL_DARK`, `DUB_CHORD_PARTIAL`, `IDM_PARTIAL_GLITCH`, `HOLLOW_CHIME`, `WAREHOUSE_CLANK`, `AMBIENT_SHIMMER`, `SYNTH_ORGAN_BASS`, `DANCEHALL_90S`) with Rayleigh/Rossing/Chladni modal partial tables, Berger-Kac strike-position excitation, nonlinear partial bloom, and dual vocal-tract formants.
-* **`[SFX]` Hardware-Modeled Dub Siren, Spring Tank & RE-201 Space Echo (`DubSirenSynth.kt` / `FxRenderSupport.kt`)**: 6 genres (`ROOTS_DUB_SIREN`, `STEPPERS_ALARM`, `DANCEHALL_LASER`, `SOUNDSYSTEM_DROP`, `SPACE_ECHO_SFX`, `JUNGLE_RUDEBOY`) with Benidub DS01 dual-555 LFOs, Pollard Syndrum dual-regime laser/sub-bomb, 4-reed airhorn/foghorn cluster, 3-branch dispersive Accutronics spring tank, and 3-head cubic-Hermite RE-201 Space Echo.
-* **`[BNT]` Circuit-Bent Toy & Clock-Starved Glitch Engine (`CircuitBentSynth.kt` / `BentRenderSupport.kt`)**: 6 genres (`SPEAK_BENT`, `CLOCK_STARVED_TOY`, `DATA_CORRUPTION`, `ATARI_PUNK_ZAP`, `GLITCH_TOY_PERC`, `LOFI_MODEM_CHAOS`) with TI TMS5100 LPC-10 8-vowel formant tables, dispersed glottal chirp & ROM frame-freeze, Forrest Mims 556 Atari Punk Console astable-to-monostable subharmonic divider, dynamic $V_{dd}$ rail sag, 3-clock CD4070 CMOS XOR, and RAM/ROM data-bus pin shorting.
+`[BD]`, `[SN]`, `[CB]` and `[HH]` use the cross-engine `ANY` genre pool to select sounds that match the bank's instrument family.
 
-### 3. `[MELODIC]` — Scale-Locked 808s, Chords, Stabs, Horns & Plucks (5 Engines)
-* **`[808]` Tuned 808 Sub-Bass Workstation (`Sub808Synth.kt` / `Sub808KitGenerator.kt` / `BassRenderSupport.kt`)**: 23 genres with PolyBLEP morphing center & Reese unison oscillators, passband-compensated TB-303 4-pole ladder filter with accent coupling, fundamental-derived MaxxBass presence, M1/B3 key-click & rotary chorus, and 48 kHz envelope control rate.
-* **`[CRD]` Polyphonic Chord Stab Engine (`ChordStabSynth.kt`)**: 11 genres (`DUB_TECHNO`, `HOUSE_90S_M1`, `LOFI_JAZZ_SP`, `NEO_SOUL_CHORD`, `DETROIT_RAVE`, `TRANCE_EUPHORIA`, `BOOM_BAP_SOUL`, `TRAP_DARK_PAD`, `SYNTHWAVE_BRASS`, `UKG_SPEED_CHORD`, `DANCEHALL_90S`) with Drop-2+4 spread voicings, voice-leading inversions, Juno-60 MN3009 BBD chorus, Rhodes tine bell, and multi-head RE-201 tape echo.
-* **`[STB]` 90s Club & Rave Chord Stab (`ClubStabSynth.kt`)**: 8 genres (`HOUSE_90S_M1`, `UKG_2STEP`, `JUNGLE_RAVE`, `DEEP_HOUSE`, `FRENCH_TOUCH`, `DETROIT_TECHNO_CHORD`, `HARDCORE_BREAKBEAT_92`, `AMAPIANO_JAZZ_CHORD`) featuring Korg M1 drawbar organ + piano hammer layer, dual-rotor Leslie horn/drum Doppler chorus, 4-stage French Touch phaser, and gated slapback echo.
-* **`[BRS]` Physical Brass & Horn Section (`BrassHornSynth.kt`)**: 8 genres (`TRAP_TUBA`, `FUNK_SECTION`, `MIAMI_BASS_HORN`, `JAZZ_MUTED`, `ORCH_STAB`, `AFROBEAT_HORNS`, `REGGAE_STEPPERS_HORN`, `DRILL_DARK_BRASS`) with Burgers brass-bore shockwave steepening, Grey-Moorer harmonic onset bloom, Harmon stem-in/stem-out wah formants, and scoring hall early reflections.
-* **`[PLK]` Super-Pluck & Unison Waveguide (`SuperPluckSynth.kt`)**: 8 genres (`PROG_HOUSE_PLK`, `MELODIC_TRAP`, `SYNTHWAVE_80S`, `UKG_PLUCK`, `TRANCE_ARP`, `AFRO_DANCEHALL_PLK`, `HYPERPOP_GLITCH_PLK`, `LOFI_TAPE_HARP`) with 7-voice JP-8000 stereo supersaw detune, pick-position comb filter, coupled bridge/body formants, and dotted-8th ping-pong delay.
+## Export to the SP-404MKII
 
----
+| Export mode | Destination | Workflow |
+| --- | --- | --- |
+| `DIRECT BANK SMP` | Internal storage on the sampler | Connect by USB and grant Android USB access. In `[OPT]`, set **TARGET PROJECT** to the project already active on the sampler. In **EXPORT**, enable **USB 404 BANKS** and select the destination bank. Destination pads must be empty. |
+| `USB SD /IMPORT` | SD card inserted in the sampler | Connect by USB, enable **USB TO SP-404 SD /IMPORT** in **EXPORT**, and choose a bank label. 404BOOM writes a folder of 48 kHz, 16-bit WAV files under `/IMPORT`. Assign the sounds to pads using the sampler's import menu. |
+| `LOCAL SD / FILES` | A location selected in Android | Choose a ZIP archive or a folder of WAV files. For a folder export to a card connected to Android, open or create `IMPORT` on that card, then tap **Use this folder**. For a ZIP export, extract the files into `IMPORT` before importing them on the sampler. |
 
-## Companion Workflow & Mastering Features
+From the sampler's top screen, hold **SHIFT** and press **pad 14**, then select **SAMPLE** to import audio from the SD card. For this workflow, select **16-bit PCM** in 404BOOM. Local WAV export also supports 24-bit PCM and 32-bit float at 48 kHz, with mono or stereo output. [Roland sample import guide](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7958977178537867.html)
 
-* **True Float32 Export Mastering (`KitShaper.kt` / `ExportDspMastering.kt` / `FloatRenderCapture.kt`)**: Re-renders patches in Float32. The export limiter targets a −1 dB ceiling with a 4× interpolated peak estimate. Integer export applies dither, with noise shaping for 16-bit PCM. Float32 export retains floating-point precision.
-* **`[PADS]` Multi-Bank Collector, Pad Blender (`[BLD]`) & Sample Chopper (`[CHP]`)**: Collect favorite pads across engines into multi-bank custom kits, layer/crossfade any two pads with phase alignment and sub-crossover in `PadBlender.kt`, or transient-slice pads into 16 playable hits in `SampleSlicer.kt`.
-* **Native C++17 / Oboe Live Audio & SP-404MKII USB-C Integration (`app/src/main/cpp/` & `core/usb/`)**: Lock-free native Oboe audio mixer (`AudioCore.h`, `AudioEngine.cpp`), USB-C MIDI pad triggering (`Sp404UsbMidiTrigger.kt`), and direct SP-404MKII SD/Bank export (`Sp404UsbBankExporter.kt`).
+If Android disables **Use this folder** at the root of the SD card, open the `IMPORT` subfolder and select it there. Android 11 and later can restrict root selection for some SD cards. [Android storage picker documentation](https://developer.android.com/training/data-storage/shared/documents-files#document-tree-access)
+
+USB MIDI live triggering is controlled separately under `[OPT]` → **USB MIDI LIVE**.
+
+## Build from source
+
+Open the repository in Android Studio. Install Android SDK 35, NDK `27.2.12479018`, CMake `3.22.1` and a JDK 21 toolchain. The app requires Android 8.0 (API 26) or later.
+
+Run `./gradlew assembleDebug` on Linux or macOS, or `gradlew.bat assembleDebug` on Windows.
+
+## Credits
+
+Thanks to **TuscanPL and the [SparkyMK2 contributors](https://github.com/TuscanPL/SparkyMK2)** for documenting the SP-404MKII USB CDC transport, file commands and `.SMP` sample format. Their protocol research informed 404BOOM's direct USB export implementation. [Transport notes](https://github.com/TuscanPL/SparkyMK2/blob/3007b5d4a796ecf752c7866c1cead87d31c5e416/docs/re/01-transport.md) · [File and sample format notes](https://github.com/TuscanPL/SparkyMK2/blob/3007b5d4a796ecf752c7866c1cead87d31c5e416/docs/re/02-files.md)
+
+## License
+
+404BOOM is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
