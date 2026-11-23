@@ -1210,9 +1210,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val list = MalletInstrument.entries
         val next = list[(list.indexOf(p.instrument) + 1) % list.size]
         val nextPatch = when (next) {
-            MalletInstrument.MARIMBA -> p.copy(instrument = next, malletHardness = 0.28f, resonatorMix = 0.56f, resonatorQ = 6.4f, buzzAmount = 0f, decayMs = p.decayMs.coerceAtLeast(360f))
-            MalletInstrument.XYLOPHONE -> p.copy(instrument = next, malletHardness = 0.86f, resonatorMix = 0.26f, resonatorQ = 3.2f, buzzAmount = 0f, decayMs = p.decayMs.coerceAtMost(210f))
-            MalletInstrument.BALAFON -> p.copy(instrument = next, malletHardness = 0.56f, resonatorMix = 0.54f, resonatorQ = 4.2f, buzzAmount = 0.58f, decayMs = p.decayMs.coerceIn(220f, 440f))
+            MalletInstrument.MARIMBA -> p.copy(instrument = next, malletHardness = 0.36f, resonatorMix = 0.42f, resonatorQ = 4.3f, buzzAmount = 0f, woodDamping = 0.30f, decayMs = p.decayMs.coerceIn(120f, 220f))
+            MalletInstrument.XYLOPHONE -> p.copy(instrument = next, malletHardness = 0.90f, resonatorMix = 0.15f, resonatorQ = 2.1f, buzzAmount = 0f, woodDamping = 0.20f, decayMs = p.decayMs.coerceIn(36f, 68f))
+            MalletInstrument.BALAFON -> p.copy(instrument = next, malletHardness = 0.64f, resonatorMix = 0.38f, resonatorQ = 3.0f, buzzAmount = 0.72f, woodDamping = 0.28f, decayMs = p.decayMs.coerceIn(72f, 130f))
         }.validated()
         val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
         kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT -> ${next.label.uppercase()}"

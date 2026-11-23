@@ -82,7 +82,7 @@ data class MalletBarPatch(
 ) {
     fun validated(): MalletBarPatch = copy(
         fundamentalHz = fundamentalHz.bounded(261.63f, 55f, 3520f),
-        decayMs = decayMs.bounded(420f, 55f, 1800f),
+        decayMs = decayMs.bounded(210f, 24f, 1800f),
         malletHardness = malletHardness.bounded(0.32f, 0.05f, 1f),
         strikePosition = strikePosition.bounded(0.36f, 0.08f, 0.50f),
         resonatorMix = resonatorMix.bounded(0.52f, 0f, 1f),
@@ -115,9 +115,9 @@ object MalletBarSynth {
     private val XYLOPHONE_RATIOS = doubleArrayOf(1.000, 3.004, 6.08, 10.65, 16.4, 23.2)
     private val BALAFON_RATIOS = doubleArrayOf(1.000, 3.820, 7.55, 12.90, 19.8, 28.1)
 
-    private val MARIMBA_WEIGHTS = doubleArrayOf(1.00, 0.24, 0.095, 0.042, 0.018, 0.008)
-    private val XYLOPHONE_WEIGHTS = doubleArrayOf(1.00, 0.56, 0.24, 0.11, 0.052, 0.024)
-    private val BALAFON_WEIGHTS = doubleArrayOf(1.00, 0.34, 0.16, 0.075, 0.032, 0.014)
+    private val MARIMBA_WEIGHTS = doubleArrayOf(1.00, 0.50, 0.21, 0.090, 0.040, 0.018)
+    private val XYLOPHONE_WEIGHTS = doubleArrayOf(1.00, 0.98, 0.50, 0.25, 0.125, 0.058)
+    private val BALAFON_WEIGHTS = doubleArrayOf(1.00, 0.60, 0.29, 0.135, 0.060, 0.026)
 
     fun resolveGenre(genre: MalletGenre, random: Random = Random.Default): MalletGenre {
         if (genre != MalletGenre.ANY) return genre
@@ -149,7 +149,7 @@ object MalletBarSynth {
             MalletGenre.BASS_MARIMBA -> 36 + rootPitchClass          // C2..
             MalletGenre.CONCERT_MARIMBA, MalletGenre.TROPICAL_MARIMBA -> 48 + rootPitchClass // C3..
             MalletGenre.MANDE_BALAFON, MalletGenre.DRY_BALAFON -> 50 + rootPitchClass        // D3..
-            MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.VINTAGE_XYLO -> 60 + rootPitchClass // C4..
+            MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.VINTAGE_XYLO -> 65 + rootPitchClass // F4.. authentic concert xylophone register
             MalletGenre.MALLET_ENSEMBLE -> 48 + rootPitchClass       // C3.. across bass/mid/high
             MalletGenre.ANY -> 48 + rootPitchClass
         }
@@ -158,14 +158,18 @@ object MalletBarSynth {
             MalletGenre.BASS_MARIMBA -> 84
             else -> 91 // G6 authentic concert marimba / balafon range
         }
-        val minMidi = if (targetGenre == MalletGenre.BASS_MARIMBA) 36 else 43
+        val minMidi = when (targetGenre) {
+            MalletGenre.BASS_MARIMBA -> 36
+            MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.VINTAGE_XYLO -> 53 // F3 floor on wide pentatonic
+            else -> 43
+        }
         val notes = generateMalletNotes(scale, baseMidi, minMidi, maxMidi)
         val vintage = if (targetGenre == MalletGenre.VINTAGE_XYLO) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
 
         // Shared kit character jitter so all 16 bars belong to the same physical instrument
         val kitHardnessOffset = random.nextDouble(-0.04, 0.04).toFloat()
-        val kitDecayScale = random.nextDouble(0.90, 1.12).toFloat()
-        val kitBuzzOffset = random.nextDouble(-0.06, 0.08).toFloat()
+        val kitDecayScale = random.nextDouble(0.92, 1.08).toFloat()
+        val kitBuzzOffset = random.nextDouble(-0.05, 0.07).toFloat()
 
         val pads = List(16) { idx ->
             checked()
@@ -184,27 +188,27 @@ object MalletBarSynth {
                 MalletGenre.ANY -> MalletInstrument.MARIMBA
             }
             // Lower wooden bars naturally ring longer than short high bars
-            val registerDecay = 1.28f - 0.60f * regNorm
+            val registerDecay = 1.24f - 0.56f * regNorm
             val patch = when (instrument) {
                 MalletInstrument.MARIMBA -> {
                     val isBass = targetGenre == MalletGenre.BASS_MARIMBA || (targetGenre == MalletGenre.MALLET_ENSEMBLE && idx < 5)
                     val isTrop = targetGenre == MalletGenre.TROPICAL_MARIMBA
-                    val tropChirmia = if (isTrop) ((0.14f - regNorm * 0.08f) + random.nextDouble(-0.02, 0.02).toFloat()).coerceIn(0.03f, 0.18f) else 0f
+                    val tropChirmia = if (isTrop) ((0.18f - regNorm * 0.09f) + random.nextDouble(-0.02, 0.02).toFloat()).coerceIn(0.05f, 0.22f) else 0f
                     MalletBarPatch(
                         instrument = MalletInstrument.MARIMBA,
                         fundamentalHz = hz,
-                        decayMs = ((if (isBass) 720f else if (isTrop) 380f else 520f) * registerDecay * kitDecayScale),
-                        malletHardness = ((if (isBass) 0.16f else if (isTrop) 0.48f else 0.27f) + regNorm * 0.14f + kitHardnessOffset),
-                        strikePosition = (0.42f - regNorm * 0.09f + random.nextDouble(-0.02, 0.02).toFloat()),
-                        resonatorMix = (if (isBass) 0.72f else if (isTrop) 0.50f else 0.58f) - regNorm * 0.12f,
-                        resonatorQ = (if (isBass) 7.8f else if (isTrop) 5.2f else 6.6f) - regNorm * 1.1f,
+                        decayMs = ((if (isBass) 215f else if (isTrop) 115f else 155f) * registerDecay * kitDecayScale),
+                        malletHardness = ((if (isBass) 0.24f else if (isTrop) 0.54f else 0.36f) + regNorm * 0.14f + kitHardnessOffset),
+                        strikePosition = (0.40f - regNorm * 0.09f + random.nextDouble(-0.02, 0.02).toFloat()),
+                        resonatorMix = (if (isBass) 0.52f else if (isTrop) 0.34f else 0.42f) - regNorm * 0.12f,
+                        resonatorQ = (if (isBass) 5.0f else if (isTrop) 3.5f else 4.3f) - regNorm * 0.9f,
                         resonatorDetune = 1.0f + random.nextDouble(-0.0035, 0.0035).toFloat(),
                         buzzAmount = tropChirmia,
-                        buzzThreshold = 0.18f,
-                        woodDamping = (if (isTrop) 0.32f else if (isBass) 0.48f else 0.43f) + random.nextDouble(-0.03, 0.03).toFloat(),
-                        toneHz = (if (isBass) 4100f else if (isTrop) 9600f else 6900f) + regNorm * 2500f,
+                        buzzThreshold = 0.17f,
+                        woodDamping = (if (isTrop) 0.26f else if (isBass) 0.36f else 0.30f) + random.nextDouble(-0.03, 0.03).toFloat(),
+                        toneHz = (if (isBass) 4600f else if (isTrop) 10400f else 7800f) + regNorm * 2600f,
                         resonance = if (isTrop) 1.02f else 0.88f,
-                        drive = if (isTrop) 0.15f else 0.08f,
+                        drive = if (isTrop) 0.14f else 0.07f,
                         vintageMode = vintage,
                         level = if (isBass) 0.91f else 0.89f,
                         seed = random.nextInt(1, Int.MAX_VALUE)
@@ -215,44 +219,44 @@ object MalletBarSynth {
                     MalletBarPatch(
                         instrument = MalletInstrument.XYLOPHONE,
                         fundamentalHz = hz,
-                        decayMs = ((if (isLofi) 195f else 170f) * registerDecay * kitDecayScale),
-                        malletHardness = ((if (isLofi) 0.76f else 0.86f) + regNorm * 0.09f + kitHardnessOffset),
-                        strikePosition = (0.31f - regNorm * 0.07f + random.nextDouble(-0.02, 0.02).toFloat()),
-                        resonatorMix = (0.28f - regNorm * 0.09f).coerceAtLeast(0.14f),
-                        resonatorQ = 3.1f - regNorm * 0.6f,
+                        decayMs = ((if (isLofi) 62f else 52f) * registerDecay * kitDecayScale),
+                        malletHardness = ((if (isLofi) 0.80f else 0.90f) + regNorm * 0.08f + kitHardnessOffset),
+                        strikePosition = (0.28f - regNorm * 0.07f + random.nextDouble(-0.02, 0.02).toFloat()),
+                        resonatorMix = (0.18f - regNorm * 0.07f).coerceAtLeast(0.08f),
+                        resonatorQ = 2.2f - regNorm * 0.4f,
                         resonatorDetune = 1.0f + random.nextDouble(-0.005, 0.005).toFloat(),
                         buzzAmount = 0f,
-                        woodDamping = 0.35f + random.nextDouble(-0.03, 0.03).toFloat(),
-                        toneHz = (if (isLofi) 7400f else 12800f) + regNorm * 2800f,
-                        resonance = 1.16f,
-                        drive = if (isLofi) 0.25f else 0.10f,
+                        woodDamping = 0.20f + random.nextDouble(-0.03, 0.03).toFloat(),
+                        toneHz = (if (isLofi) 8200f else 13800f) + regNorm * 2600f,
+                        resonance = 1.12f,
+                        drive = if (isLofi) 0.24f else 0.09f,
                         driveCharacter = if (isLofi) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.TAPE_WARMTH,
                         vintageMode = vintage,
-                        level = 0.87f,
+                        level = 0.89f,
                         seed = random.nextInt(1, Int.MAX_VALUE)
                     )
                 }
                 MalletInstrument.BALAFON -> {
                     val isDry = targetGenre == MalletGenre.DRY_BALAFON
                     // Larger low/mid calabashes carry richer mirliton buzz; small high gourds bark drier
-                    val baseBuzz = (if (isDry) 0.25f else 0.64f) * (1.12f - 0.30f * regNorm)
+                    val baseBuzz = (if (isDry) 0.28f else 0.72f) * (1.12f - 0.28f * regNorm)
                     MalletBarPatch(
                         instrument = MalletInstrument.BALAFON,
                         fundamentalHz = hz,
-                        decayMs = ((if (isDry) 285f else 380f) * registerDecay * kitDecayScale),
-                        malletHardness = ((if (isDry) 0.63f else 0.54f) + regNorm * 0.13f + kitHardnessOffset),
-                        strikePosition = (0.35f - regNorm * 0.08f + random.nextDouble(-0.03, 0.03).toFloat()),
-                        resonatorMix = (if (isDry) 0.44f else 0.60f) - regNorm * 0.12f,
-                        resonatorQ = 4.4f - regNorm * 0.8f,
-                        resonatorDetune = 1.0f + random.nextDouble(-0.018, 0.018).toFloat(),
-                        buzzAmount = (baseBuzz + kitBuzzOffset + random.nextDouble(-0.05, 0.05).toFloat()).coerceIn(0.10f, 0.92f),
-                        buzzThreshold = if (isDry) 0.20f else 0.105f,
-                        woodDamping = 0.45f + random.nextDouble(-0.04, 0.04).toFloat(),
-                        toneHz = (if (isDry) 8400f else 9900f) + regNorm * 2200f,
+                        decayMs = ((if (isDry) 76f else 98f) * registerDecay * kitDecayScale),
+                        malletHardness = ((if (isDry) 0.70f else 0.64f) + regNorm * 0.12f + kitHardnessOffset),
+                        strikePosition = (0.31f - regNorm * 0.08f + random.nextDouble(-0.03, 0.03).toFloat()),
+                        resonatorMix = (if (isDry) 0.28f else 0.38f) - regNorm * 0.10f,
+                        resonatorQ = 3.0f - regNorm * 0.5f,
+                        resonatorDetune = 1.0f + random.nextDouble(-0.016, 0.016).toFloat(),
+                        buzzAmount = (baseBuzz + kitBuzzOffset + random.nextDouble(-0.05, 0.05).toFloat()).coerceIn(0.14f, 0.95f),
+                        buzzThreshold = if (isDry) 0.18f else 0.09f,
+                        woodDamping = 0.28f + random.nextDouble(-0.04, 0.04).toFloat(),
+                        toneHz = (if (isDry) 9000f else 10800f) + regNorm * 2200f,
                         resonance = 1.05f,
-                        drive = 0.14f,
+                        drive = 0.13f,
                         vintageMode = vintage,
-                        level = 0.88f,
+                        level = 0.90f,
                         seed = random.nextInt(1, Int.MAX_VALUE)
                     )
                 }
@@ -368,8 +372,21 @@ object MalletBarSynth {
         private val torsionInc = torsionHz / renderRate
         private var torsionPhase = 0.0
         private var torsionEnv = if (isRoll) 0.55 else 1.0
-        private val torsionDecayStep = exp(-dt / (baseDecaySec * 0.09).coerceIn(0.006, 0.032))
-        private val torsionWeight = (0.04 + 0.13 * offCenter) * (0.45 + 0.55 * effHardness) * ((18000.0 - torsionHz) / 3500.0).coerceIn(0.0, 1.0)
+        private val torsionDecayStep = exp(-dt / (baseDecaySec * 0.14).coerceIn(0.005, 0.024))
+        private val torsionWeight = (0.06 + 0.19 * offCenter) * (0.45 + 0.65 * effHardness) * ((18000.0 - torsionHz) / 3500.0).coerceIn(0.0, 1.0)
+
+        // Two-stage struck-wood kinetic attack envelope: gives authentic fast woody impact drop before tube sustain
+        private var strikeBoostEnv = if (isRoll) 0.55 else 1.0
+        private val strikeBoostStep = exp(-dt / when (p.instrument) {
+            MalletInstrument.XYLOPHONE -> 0.015
+            MalletInstrument.BALAFON -> 0.024
+            MalletInstrument.MARIMBA -> 0.030
+        })
+        private val strikeBoostAmt = when (p.instrument) {
+            MalletInstrument.XYLOPHONE -> 0.94
+            MalletInstrument.BALAFON -> 0.82
+            MalletInstrument.MARIMBA -> 0.62 + 0.28 * effHardness
+        }
 
         // Physical Hertzian mallet-bar contact duration T_c (scales shorter on small high bars, longer on massive bass bars)
         private val barMassScale = (1.18 - 0.34 * pitchNorm)
@@ -378,19 +395,19 @@ object MalletBarSynth {
         // Dimensionless derivative normalizer (T_c * fs): makes d(hertz)/du peak at ~±1.77 regardless of T_c or sample rate
         private val hertzDerivNorm = contactDurSec * renderRate
 
-        // Dual-formant zero-DC wooden impact exciter: woody body "thock" + crisp mallet-head click
+        // Dual-formant zero-DC wooden impact exciter: woody body "thock" + crisp mallet-head clack
         private val thockHz = when (p.instrument) {
-            MalletInstrument.MARIMBA -> (420.0 + p.fundamentalHz * 0.75 + effHardness * 520.0).coerceIn(360.0, 1800.0)
-            MalletInstrument.XYLOPHONE -> (1150.0 + p.fundamentalHz * 0.90 + effHardness * 900.0).coerceIn(950.0, 3600.0)
-            MalletInstrument.BALAFON -> (680.0 + p.fundamentalHz * 0.85 + effHardness * 640.0).coerceIn(540.0, 2400.0)
+            MalletInstrument.MARIMBA -> (340.0 + p.fundamentalHz * 0.75 + effHardness * 520.0).coerceIn(300.0, 1650.0)
+            MalletInstrument.XYLOPHONE -> (1350.0 + p.fundamentalHz * 0.95 + effHardness * 1150.0).coerceIn(1150.0, 4200.0)
+            MalletInstrument.BALAFON -> (720.0 + p.fundamentalHz * 0.85 + effHardness * 740.0).coerceIn(580.0, 2600.0)
         }
-        private val thockSvf = ResonantSvf(thockHz, 1.45 + 0.6 * effHardness, renderRate)
+        private val thockSvf = ResonantSvf(thockHz, 1.85 + 0.85 * effHardness, renderRate)
         private val clickSvf = ResonantSvf(
-            (p.fundamentalHz * (2.8 + 3.6 * effHardness) + 650.0).coerceIn(1100.0, 10500.0),
-            1.7 + 1.9 * effHardness,
+            (p.fundamentalHz * (2.6 + 3.8 * effHardness) + 950.0).coerceIn(1400.0, 11000.0),
+            2.1 + 2.2 * effHardness,
             renderRate
         )
-        private val clickStep = exp(-dt / (0.0052 - effHardness * 0.0036).coerceIn(0.0012, 0.0055))
+        private val clickStep = exp(-dt / (0.0056 - effHardness * 0.0036).coerceIn(0.0014, 0.0058))
         private var clickEnv = 1.0
         private var prevHertz = 0.0
         private var impactAgeSec = 0.0
@@ -402,9 +419,9 @@ object MalletBarSynth {
         private var impactPitchEnv = 1.0
 
         // Acoustic resonator: quarter-wave tube (Marimba/Xylo) or Helmholtz calabash gourd (Balafon)
-        private val effResMix = p.resonatorMix * (if (isDead) 0.42 else 1.0)
+        private val effResMix = p.resonatorMix * (if (isDead) 0.38 else 1.0)
         // Compensates in-phase (0 deg) SVF fundamental sum so sweeping RES trades dry wood vs tube cleanly
-        private val dryFundComp = 1.0 / (1.0 + effResMix * 0.34)
+        private val dryFundComp = 1.0 / (1.0 + effResMix * 0.38)
         private val resonatorHz = (p.fundamentalHz.toDouble() * p.resonatorDetune.toDouble()).coerceIn(45.0, 4200.0)
         private val resonatorSvf = if (effResMix > 0.001) {
             ResonantSvf(resonatorHz, p.resonatorQ.toDouble(), renderRate)
@@ -412,7 +429,7 @@ object MalletBarSynth {
         // Secondary air-column / gourd-shell formant:
         // - Marimba: closed-open quarter-wave 3rd harmonic (~2.96*f0) warm tube bloom
         // - Xylophone: short tube 3rd harmonic reinforcement
-        // - Balafon: earthy hollow calabash shell formant (~520-880 Hz)
+        // - Balafon: earthy hollow calabash shell formant (~520-1150 Hz)
         private val secondaryResHz = when (p.instrument) {
             MalletInstrument.BALAFON -> (540.0 + p.fundamentalHz * 0.45).coerceIn(480.0, 1150.0)
             MalletInstrument.MARIMBA -> (resonatorHz * 2.96).coerceIn(180.0, 6200.0)
@@ -420,36 +437,36 @@ object MalletBarSynth {
         }
         private val secondaryResQ = when (p.instrument) {
             MalletInstrument.BALAFON -> 2.1
-            MalletInstrument.MARIMBA -> (p.resonatorQ * 0.45).coerceIn(1.6, 4.0)
-            MalletInstrument.XYLOPHONE -> 1.8
+            MalletInstrument.MARIMBA -> (p.resonatorQ * 0.45).coerceIn(1.6, 3.8)
+            MalletInstrument.XYLOPHONE -> 1.9
         }
         private val secondaryResSvf = if (effResMix > 0.001) {
             ResonantSvf(secondaryResHz, secondaryResQ, renderRate)
         } else null
         private val secondaryResGain = when (p.instrument) {
-            MalletInstrument.BALAFON -> 0.28
+            MalletInstrument.BALAFON -> 0.34
             MalletInstrument.MARIMBA -> 0.16
-            MalletInstrument.XYLOPHONE -> 0.18
+            MalletInstrument.XYLOPHONE -> 0.28
         }
         // Gentle resonator build-up on mid/high bars (low-f0 SVF already has natural Q/(pi*f0) acoustic bloom)
-        private var resBloomEnv = if (p.instrument == MalletInstrument.XYLOPHONE) 0.90 else (0.78 - 0.32 * pitchNorm)
+        private var resBloomEnv = if (p.instrument == MalletInstrument.XYLOPHONE) 0.92 else (0.82 - 0.28 * pitchNorm)
         private val resBloomAlpha = 1.0 - exp(-dt / when (p.instrument) {
-            MalletInstrument.MARIMBA -> 0.0085
-            MalletInstrument.BALAFON -> 0.0070
-            MalletInstrument.XYLOPHONE -> 0.0028
+            MalletInstrument.MARIMBA -> 0.0075
+            MalletInstrument.BALAFON -> 0.0055
+            MalletInstrument.XYLOPHONE -> 0.0024
         })
 
-        // Authentic Balafon mirliton buzz membrane (gourd-pressure-driven nonlinear flutter + dual-band silk rattle)
+        // Authentic Balafon mirliton buzz membrane: pitch-locked calabash reed/kazoo comb (2f0..6f0) + subtle silk flutter
         private val useBuzz = p.buzzAmount > 0.005f
-        private val buzzBodyBpf = if (useBuzz) ResonantSvf((2150.0 + p.fundamentalHz * 1.15).coerceIn(1600.0, 3900.0), 2.0, renderRate) else null
-        private val buzzAirBpf = if (useBuzz) ResonantSvf((3850.0 + p.fundamentalHz * 1.35).coerceIn(2900.0, 5800.0), 1.4, renderRate) else null
+        private val buzzBodyBpf = if (useBuzz) ResonantSvf((780.0 + p.fundamentalHz * 1.45).coerceIn(680.0, 2250.0), 1.95, renderRate) else null
+        private val buzzAirBpf = if (useBuzz) ResonantSvf((1950.0 + p.fundamentalHz * 1.65).coerceIn(1650.0, 3800.0), 1.40, renderRate) else null
         private var buzzEnvTrack = 0.0
-        private val buzzAtkAlpha = 1.0 - exp(-dt / 0.0030)
-        private val buzzRelAlpha = 1.0 - exp(-dt / 0.026)
+        private val buzzAtkAlpha = 1.0 - exp(-dt / 0.0020)
+        private val buzzRelAlpha = 1.0 - exp(-dt / 0.020)
         private var buzzNoiseLp = 0.0
-        private val buzzNoiseAlpha = 1.0 - exp(-TWO_PI * 5200.0 / renderRate)
+        private val buzzNoiseAlpha = 1.0 - exp(-TWO_PI * 3200.0 / renderRate)
         private var buzzFlutter = 0.0
-        private val buzzFlutterAlpha = 1.0 - exp(-TWO_PI * 38.0 / renderRate)
+        private val buzzFlutterAlpha = 1.0 - exp(-TWO_PI * 34.0 / renderRate)
 
         // Subtle 3-tap acoustic wood-frame early reflection halo (tailored per instrument body)
         private val roomTap1 = (0.0031 * renderRate).roundToInt().coerceAtLeast(16)
@@ -504,27 +521,31 @@ object MalletBarSynth {
                 val jitter = if (m == 0) 1.0 else 1.0 + rng.nextSignedDouble() * detuneSpread
                 val modeHz = p.fundamentalHz * baseRatios[m] * jitter
                 modeInc[m] = modeHz / renderRate
-                // Chaigne-Doutaut Hertzian contact spectral rolloff: soft mallets (long T_c) heavily low-pass upper modes
+                // Chaigne-Doutaut Hertzian contact spectral rolloff: soft mallets low-pass upper modes, hard mallets ring them brightly
                 val fcProduct = modeHz * contactDurSec
-                val hertzRolloff = if (m == 0) 1.0 else exp(-0.18 * fcProduct * fcProduct).coerceIn(0.06, 1.0)
-                val malletTilt = if (m == 0) 1.0 else (0.28 + 0.88 * effHardness).pow(m * 0.45) * hertzRolloff
+                val hertzRolloff = if (m == 0) 1.0 else exp(-0.14 * fcProduct * fcProduct).coerceIn(0.08, 1.0)
+                val malletTilt = if (m == 0) 1.0 else (0.36 + 0.86 * effHardness).pow(m * 0.40) * hertzRolloff
                 val modalShape = sin(PI * p.strikePosition * (m + 1))
-                val spatial = if (m == 0) 1.0 else (0.50 + 0.50 * abs(modalShape))
+                val spatial = if (m == 0) 1.0 else (0.58 + 0.42 * abs(modalShape))
                 val nyqAtten = ((20500.0 - modeHz) / 3000.0).coerceIn(0.0, 1.0)
                 val w = baseWeights[m] * malletTilt * spatial * nyqAtten
                 modeWeight[m] = w
                 weightSqSum += w * w
-                // Viscoelastic wood internal friction: upper modes decay steeply faster than fundamental
-                val dampMult = 1.0 + (m.toDouble().pow(1.38)) * (0.78 + 2.35 * p.woodDamping) * (if (isDead) 1.55 else 1.0)
-                val modeTau = (baseDecaySec / dampMult).coerceAtLeast(0.0028)
+                // Viscoelastic wood internal friction: Xylophone lets 3x/6x ring crisply; Marimba damps upper modes warmly
+                val dampExp = when (p.instrument) {
+                    MalletInstrument.XYLOPHONE -> 1.00
+                    MalletInstrument.BALAFON -> 1.18
+                    MalletInstrument.MARIMBA -> 1.28
+                }
+                val dampMult = 1.0 + (m.toDouble().pow(dampExp)) * (0.55 + 2.05 * p.woodDamping) * (if (isDead) 1.55 else 1.0)
+                val modeTau = (baseDecaySec / dampMult).coerceAtLeast(0.0032)
                 modeDecayStep[m] = exp(-dt / modeTau)
                 // Struck-bar zero-displacement physics: modes launch coherently from 0 (or 0.5 for inverted lobe)
-                // with tiny wood-dispersion micro-jitter so the initial wooden attack is laser-tight, never smeared
                 val basePh = if (m == 0 || modalShape >= 0.0) 0.0 else 0.5
                 val microDisp = if (m == 0) 0.0 else rng.nextSignedDouble() * 0.012
                 modePhase[m] = (basePh + microDisp + 1.0) % 1.0
             }
-            val norm = if (weightSqSum > 1e-6) 0.72 / kotlin.math.sqrt(weightSqSum) else 0.72
+            val norm = if (weightSqSum > 1e-6) 0.68 / kotlin.math.sqrt(weightSqSum) else 0.68
             for (m in 0 until modeCount) modeWeight[m] *= norm
             // Keep perceived loudness balanced when resonator adds in-phase fundamental reinforcement
             modeWeight[0] *= dryFundComp
@@ -542,9 +563,10 @@ object MalletBarSynth {
                 val modeBoost = if (m == 0) 1.0 else rollHandBright / (1.0 + m * 0.16)
                 modeEnv[m] = (modeEnv[m] * 0.42 + strength * modeBoost).coerceAtMost(1.32)
             }
+            strikeBoostEnv = (strikeBoostEnv * 0.25 + strength * 0.95).coerceAtMost(1.2)
             clickEnv = (clickEnv * 0.3 + strength * 0.92 * rollHandBright).coerceAtMost(1.25)
             torsionEnv = (torsionEnv * 0.25 + strength * rollHandBright).coerceAtMost(1.25)
-            resBloomEnv = (resBloomEnv * 0.65).coerceAtLeast(0.40)
+            resBloomEnv = (resBloomEnv * 0.65).coerceAtLeast(0.45)
             impactPitchEnv = 0.88
             impactAgeSec = 0.0
             prevHertz = 0.0
@@ -556,6 +578,8 @@ object MalletBarSynth {
                 impactPitchEnv *= impactPitchStep
                 pm
             } else 1.0
+            val kineticMult = 1.0 + strikeBoostAmt * strikeBoostEnv
+            strikeBoostEnv *= strikeBoostStep
             var fundOut = 0.0
             var totalOut = 0.0
             for (m in 0 until modeCount) {
@@ -564,7 +588,7 @@ object MalletBarSynth {
                 var ph = modePhase[m] + modeInc[m] * pitchMult
                 if (ph >= 1.0) ph -= floor(ph)
                 modePhase[m] = ph
-                val s = SynthAudioCommon.fastSinNorm(ph) * modeWeight[m] * env
+                val s = SynthAudioCommon.fastSinNorm(ph) * modeWeight[m] * env * (if (m == 0) (1.0 + strikeBoostAmt * 0.68 * strikeBoostEnv) else kineticMult)
                 if (m == 0) fundOut = s
                 totalOut += s
                 modeEnv[m] = env * modeDecayStep[m]
@@ -581,7 +605,7 @@ object MalletBarSynth {
                 var tp = torsionPhase + torsionInc * pitchMult
                 if (tp >= 1.0) tp -= floor(tp)
                 torsionPhase = tp
-                totalOut += SynthAudioCommon.fastSinNorm(tp) * torsionWeight * torsionEnv
+                totalOut += SynthAudioCommon.fastSinNorm(tp) * torsionWeight * torsionEnv * kineticMult
                 torsionEnv *= torsionDecayStep
             }
             lastFundOut = fundOut
@@ -598,49 +622,55 @@ object MalletBarSynth {
             val dhertz = (hertz - prevHertz) * hertzDerivNorm
             prevHertz = hertz
             impactAgeSec += dt
-            val thockDrive = dhertz * (0.14 + 0.22 * effHardness) * (if (isDead) 1.32 else 1.0) +
-                (if (clickEnv > 1e-4) rng.nextSignedDouble() * clickEnv * 0.14 else 0.0)
+            val thockDrive = dhertz * (0.28 + 0.42 * effHardness) * (if (isDead) 1.38 else 1.0) +
+                (if (clickEnv > 1e-4) rng.nextSignedDouble() * clickEnv * (0.14 + 0.18 * effHardness) else 0.0)
             val thock = thockSvf.processBandPass(thockDrive)
             val clickNoise = if (clickEnv > 1e-5) {
-                val n = clickSvf.processBandPass(rng.nextSignedDouble()) * clickEnv * (0.06 + 0.42 * effHardness) * rollHandBright
+                val clickScale = 0.05 + 0.85 * effHardness.pow(1.45)
+                val n = clickSvf.processBandPass(rng.nextSignedDouble()) * clickEnv * clickScale * rollHandBright
                 clickEnv *= clickStep
                 n
             } else 0.0
-            return thock * (0.58 + 0.34 * effHardness) + clickNoise
+            return thock * (0.88 + 0.62 * effHardness) + clickNoise
         }
 
         private fun stepResonator(fundOut: Double, modesOut: Double, contact: Double): Double {
             if (resonatorSvf == null) return 0.0
             resBloomEnv += resBloomAlpha * (1.0 - resBloomEnv)
             // Low-register bars rely more on tube/calabash radiation; high bars radiate directly into air
-            val registerGain = (1.14 - 0.28 * pitchNorm)
-            val primary = resonatorSvf.processBandPass(fundOut + contact * 0.24)
+            val registerGain = (1.10 - 0.28 * pitchNorm)
+            val primary = resonatorSvf.processBandPass(fundOut + contact * 0.22)
             // Secondary resonator catches actual upper bar modes (3x on Xylo/Marimba, gourd shell formant on Balafon)
-            val secondary = secondaryResSvf?.processBandPass(modesOut * 0.72 + contact * 0.32) ?: 0.0
-            return (primary + secondary * secondaryResGain) * resBloomEnv * effResMix * registerGain * 0.88
+            val secondary = secondaryResSvf?.processBandPass(modesOut * 0.78 + contact * 0.36) ?: 0.0
+            return (primary + secondary * secondaryResGain) * resBloomEnv * effResMix * registerGain * 0.72
         }
 
         private fun stepMirlitonBuzz(fundOut: Double, resonatorOut: Double): Double {
             if (!useBuzz) return 0.0
-            // Real mirliton membrane is driven by acoustic pressure inside the calabash gourd + bar fundamental
-            val pressure = resonatorOut * 0.75 + fundOut * 0.60
+            // Real mirliton membrane is driven by acoustic air pressure inside the calabash gourd + bar fundamental
+            val pressure = resonatorOut * 0.90 + fundOut * 0.80
             val absP = abs(pressure)
             val alpha = if (absP > buzzEnvTrack) buzzAtkAlpha else buzzRelAlpha
             buzzEnvTrack += alpha * (absP - buzzEnvTrack)
-            val thresh = p.buzzThreshold * 0.40
-            val gate = ((buzzEnvTrack - thresh) / (thresh * 1.30 + 0.032)).coerceIn(0.0, 1.0)
-            if (gate <= 1e-4) return 0.0
-            // Slow chaotic membrane flutter modulates unilateral wax-rim stopper contact (authentic spider-silk buzz)
+            val normTrack = buzzEnvTrack * 2.4
+            val thresh = p.buzzThreshold * 0.52
+            val rawGate = ((normTrack - thresh) / (thresh * 1.15 + 0.055)).coerceIn(0.0, 1.0)
+            if (rawGate <= 1e-4) return 0.0
+            val gate = rawGate.pow(1.55)
+            // Slow organic membrane flutter modulates unilateral wax-rim stopper contact (pitch-locked kazoo buzz)
             buzzFlutter += buzzFlutterAlpha * (rng.nextSignedDouble() - buzzFlutter)
             buzzNoiseLp += buzzNoiseAlpha * (rng.nextSignedDouble() - buzzNoiseLp)
-            val rimGap = 0.035 + buzzFlutter * 0.022
-            val contactWave = max(0.0, pressure - rimGap) - 0.45 * max(0.0, -pressure - rimGap * 2.4)
-            val driveGain = 5.5 + p.buzzAmount * 9.5
+            val rimGap = 0.018 + buzzFlutter * 0.012
+            val posSnap = max(0.0, pressure - rimGap)
+            val negSnap = max(0.0, -pressure - rimGap * 2.4)
+            // Asymmetric unilateral reed snap generates pitch-synchronous 2f0..6f0 harmonics with minimal hiss
+            val contactWave = posSnap - 0.32 * negSnap + 0.55 * (posSnap * posSnap * 5.0)
+            val driveGain = 9.5 + p.buzzAmount * 16.0
             val buzzHarm = FastDspMath.fastTanh(contactWave * driveGain)
-            val rattle = buzzHarm * 0.74 + buzzNoiseLp * absP * (1.45 + 0.55 * gate)
+            val rattle = buzzHarm * (0.94 + 0.14 * buzzFlutter) + buzzNoiseLp * absP * 0.14
             val body = buzzBodyBpf!!.processBandPass(rattle)
             val air = buzzAirBpf!!.processBandPass(rattle)
-            return (body * 0.66 + air * 0.34) * gate * gate * p.buzzAmount * 0.74
+            return (body * 0.82 + air * 0.18) * gate * p.buzzAmount * 1.65
         }
 
         private fun applyWoodRoom(dry: Double): Double {
