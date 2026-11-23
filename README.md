@@ -53,4 +53,6 @@ Thanks to **TuscanPL and the [SparkyMK2 contributors](https://github.com/TuscanP
 
 ## License
 
-404BOOM is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+Copyright © 2026 DEDANCHE.
+
+404BOOM is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`).
