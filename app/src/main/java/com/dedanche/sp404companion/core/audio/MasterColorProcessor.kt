@@ -122,7 +122,7 @@ object MasterColorProcessor {
                     val linkedAbs = maxOf(abs(xL), abs(xR))
                     env = if (linkedAbs > env) att * env + (1.0 - att) * linkedAbs
                     else rel * env + (1.0 - rel) * linkedAbs
-                    val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.20) / env else 1.0
+                    val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.22) / env else 1.0
                     val yL = SynthAudioCommon.softLimit(xL * gain)
                     val yR = SynthAudioCommon.softLimit(xR * gain)
                     val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL
@@ -201,6 +201,7 @@ object MasterColorProcessor {
             val delayR = DoubleArray(WOW_BUF_SIZE) { firstR }
             var writeIdx = 0
             for (i in 0 until frames) {
+                if ((i and 4095) == 0) checkCancelled()
                 val xL = left[i].toDouble().let { if (it.isFinite()) it else 0.0 }
                 val xR = right[i].toDouble().let { if (it.isFinite()) it else 0.0 }
                 val linkedAbs = maxOf(abs(xL), abs(xR))
@@ -227,12 +228,13 @@ object MasterColorProcessor {
             var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
             val makeup = 1.25
             for (i in 0 until frames) {
+                if ((i and 4095) == 0) checkCancelled()
                 val xL = left[i].toDouble().let { if (it.isFinite()) it else 0.0 } * makeup
                 val xR = right[i].toDouble().let { if (it.isFinite()) it else 0.0 } * makeup
                 val linkedAbs = maxOf(abs(xL), abs(xR))
                 env = if (linkedAbs > env) att * env + (1.0 - att) * linkedAbs
                 else rel * env + (1.0 - rel) * linkedAbs
-                val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.20) / env else 1.0
+                val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.22) / env else 1.0
                 val yL = SynthAudioCommon.softLimit(xL * gain)
                 val yR = SynthAudioCommon.softLimit(xR * gain)
                 val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL

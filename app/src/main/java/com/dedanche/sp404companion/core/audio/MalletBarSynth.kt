@@ -468,10 +468,15 @@ object MalletBarSynth {
         private var buzzFlutter = 0.0
         private val buzzFlutterAlpha = 1.0 - exp(-TWO_PI * 34.0 / renderRate)
 
-        // Subtle 3-tap acoustic wood-frame early reflection halo (tailored per instrument body)
-        private val roomTap1 = (0.0031 * renderRate).roundToInt().coerceAtLeast(16)
-        private val roomTap2 = (0.0064 * renderRate).roundToInt().coerceAtLeast(roomTap1 + 8)
-        private val roomTap3 = (0.0108 * renderRate).roundToInt().coerceAtLeast(roomTap2 + 8)
+        // Subtle 3-tap acoustic wood-frame early reflection halo (tailored per instrument body & bar register)
+        private val frameScale = when (p.instrument) {
+            MalletInstrument.BALAFON -> 0.84
+            MalletInstrument.XYLOPHONE -> 0.90
+            MalletInstrument.MARIMBA -> 1.06
+        } * (0.94 + 0.12 * (1.0 - pitchNorm))
+        private val roomTap1 = (0.0031 * frameScale * renderRate).roundToInt().coerceAtLeast(16)
+        private val roomTap2 = (0.0064 * frameScale * renderRate).roundToInt().coerceAtLeast(roomTap1 + 8)
+        private val roomTap3 = (0.0108 * frameScale * renderRate).roundToInt().coerceAtLeast(roomTap2 + 8)
         private val roomBuf = DoubleArray(roomTap3 + 8)
         private var roomIdx = 0
         private var roomLp = 0.0
@@ -526,7 +531,7 @@ object MalletBarSynth {
                 val hertzRolloff = if (m == 0) 1.0 else exp(-0.14 * fcProduct * fcProduct).coerceIn(0.08, 1.0)
                 val malletTilt = if (m == 0) 1.0 else (0.36 + 0.86 * effHardness).pow(m * 0.40) * hertzRolloff
                 val modalShape = sin(PI * p.strikePosition * (m + 1))
-                val spatial = if (m == 0) 1.0 else (0.58 + 0.42 * abs(modalShape))
+                val spatial = if (m == 0) 1.0 else (0.32 + 0.68 * abs(modalShape))
                 val nyqAtten = ((20500.0 - modeHz) / 3000.0).coerceIn(0.0, 1.0)
                 val w = baseWeights[m] * malletTilt * spatial * nyqAtten
                 modeWeight[m] = w
@@ -578,6 +583,8 @@ object MalletBarSynth {
                 impactPitchEnv *= impactPitchStep
                 pm
             } else 1.0
+            // Fundamental stays locked to concert pitch; upper flexural modes carry the brief impact tension chirp
+            val fundPitchMult = 1.0 + (pitchMult - 1.0) * 0.35
             val kineticMult = 1.0 + strikeBoostAmt * strikeBoostEnv
             strikeBoostEnv *= strikeBoostStep
             var fundOut = 0.0
@@ -585,7 +592,8 @@ object MalletBarSynth {
             for (m in 0 until modeCount) {
                 val env = modeEnv[m]
                 if (env <= 1e-6 || modeWeight[m] <= 1e-6) continue
-                var ph = modePhase[m] + modeInc[m] * pitchMult
+                val incMult = if (m == 0) fundPitchMult else pitchMult
+                var ph = modePhase[m] + modeInc[m] * incMult
                 if (ph >= 1.0) ph -= floor(ph)
                 modePhase[m] = ph
                 val s = SynthAudioCommon.fastSinNorm(ph) * modeWeight[m] * env * (if (m == 0) (1.0 + strikeBoostAmt * 0.68 * strikeBoostEnv) else kineticMult)
@@ -594,7 +602,7 @@ object MalletBarSynth {
                 modeEnv[m] = env * modeDecayStep[m]
             }
             if (useSympathetic && modeEnv[0] > 1e-6) {
-                var sp = sympPhase + sympInc * pitchMult
+                var sp = sympPhase + sympInc * fundPitchMult
                 if (sp >= 1.0) sp -= floor(sp)
                 sympPhase = sp
                 val symp = SynthAudioCommon.fastSinNorm(sp) * modeWeight[0] * modeEnv[0] * sympMix
@@ -637,12 +645,14 @@ object MalletBarSynth {
         private fun stepResonator(fundOut: Double, modesOut: Double, contact: Double): Double {
             if (resonatorSvf == null) return 0.0
             resBloomEnv += resBloomAlpha * (1.0 - resBloomEnv)
-            // Low-register bars rely more on tube/calabash radiation; high bars radiate directly into air
-            val registerGain = (1.10 - 0.28 * pitchNorm)
+            // High soprano bars (> C5) radiate directly into air and couple progressively less to small tubes
+            val registerGain = (1.12 - 0.55 * pitchNorm * pitchNorm).coerceIn(0.42, 1.12)
             val primary = resonatorSvf.processBandPass(fundOut + contact * 0.22)
             // Secondary resonator catches actual upper bar modes (3x on Xylo/Marimba, gourd shell formant on Balafon)
             val secondary = secondaryResSvf?.processBandPass(modesOut * 0.78 + contact * 0.36) ?: 0.0
-            return (primary + secondary * secondaryResGain) * resBloomEnv * effResMix * registerGain * 0.72
+            // Subtle air-column compression on loud strikes prevents sterile linear tube ringing
+            val tubeSum = FastDspMath.fastTanh((primary + secondary * secondaryResGain) * 1.18) * 0.85
+            return tubeSum * resBloomEnv * effResMix * registerGain * 0.72
         }
 
         private fun stepMirlitonBuzz(fundOut: Double, resonatorOut: Double): Double {
@@ -656,10 +666,14 @@ object MalletBarSynth {
             val thresh = p.buzzThreshold * 0.52
             val rawGate = ((normTrack - thresh) / (thresh * 1.15 + 0.055)).coerceIn(0.0, 1.0)
             if (rawGate <= 1e-4) return 0.0
-            val gate = rawGate.pow(1.55)
             // Slow organic membrane flutter modulates unilateral wax-rim stopper contact (pitch-locked kazoo buzz)
             buzzFlutter += buzzFlutterAlpha * (rng.nextSignedDouble() - buzzFlutter)
             buzzNoiseLp += buzzNoiseAlpha * (rng.nextSignedDouble() - buzzNoiseLp)
+            // Smooth near-threshold membrane chatter: normalized LP flutter crossfades organically as gourd pressure drops
+            val edgeBlend = ((0.45 - rawGate) / 0.45).coerceIn(0.0, 1.0)
+            val normFlutter = (buzzFlutter * 18.0).coerceIn(-1.0, 1.0)
+            val edgeChatter = (1.0 - edgeBlend * (0.18 - 0.16 * normFlutter)).coerceIn(0.55, 1.08)
+            val gate = rawGate.pow(1.55) * edgeChatter
             val rimGap = 0.018 + buzzFlutter * 0.012
             val posSnap = max(0.0, pressure - rimGap)
             val negSnap = max(0.0, -pressure - rimGap * 2.4)

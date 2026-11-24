@@ -297,6 +297,7 @@ class Sp404UsbMidiTrigger(
         val prevJob: Job?
         val job: Job
         synchronized(activeNoteJobs) {
+            if (closed) return
             prevJob = activeNoteJobs.remove(noteKey)
             prevJob?.cancel()
             job = scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
@@ -455,15 +456,22 @@ class Sp404UsbMidiTrigger(
         }
     }
 
+    /** Disconnects active USB MIDI port/clock without permanently shutting down this trigger instance. */
     @Synchronized
-    fun close() {
-        closed = true
+    fun disconnect() {
         stopMidiClock()
         synchronized(activeNoteJobs) {
             activeNoteJobs.values.forEach { it.cancel() }
             activeNoteJobs.clear()
         }
         resetPort()
+    }
+
+    /** Permanently closes this trigger instance when the owning ViewModel is cleared. */
+    @Synchronized
+    fun close() {
+        closed = true
+        disconnect()
         ccQueue.close()
     }
 }

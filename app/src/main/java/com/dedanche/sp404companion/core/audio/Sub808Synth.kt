@@ -879,7 +879,7 @@ object Sub808Synth {
         private val fastPunchStep = exp(-dt / 0.0035)
         private var fastPunchEnv = 1.0
         private val fastWhipSemi = if (punchSemi > 4.0) minOf(6.0, punchSemi * (if (isGliding) 0.14 else 0.24)) * dynamic else 0.0
-        private val useChestBloom = !isGliding && punchSemi >= 6.0 && cutoff > 600.0
+        private val useChestBloom = !isGliding && punchSemi >= 4.0 && cutoff > 260.0
         private val chestBloomStep = exp(-dt / 0.014)
         private var chestBloomEnv = if (useChestBloom) 1.0 else 0.0
         private val harmDecayStep = exp(-dt / (decaySec * 0.42).coerceIn(0.055, 0.24))
@@ -989,7 +989,7 @@ object Sub808Synth {
                     lastLadderRes = targetRes
                 }
             }
-            if (effFilterEnvSemi != 0.0 && filterExpEnv > 0.0) {
+            if ((effFilterEnvSemi != 0.0 || accent > 0.0) && filterExpEnv > 0.0) {
                 filterExpEnv = if (filterExpEnv > 1e-8) filterExpEnv * filterDecayStep else 0.0
             }
             if (subOscLevel > 0.0) subPhase = (subPhase + dPhase * 0.5).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -1012,7 +1012,7 @@ object Sub808Synth {
                 Sub808Click.NONE -> 0.0
                 Sub808Click.ANALOG_TICK -> if (t < 0.002) {
                     val envTick = sin(PI * t / 0.002)
-                    sin(TWO_PI * 1800.0 * t) * envTick * clickLevel * 0.45 * clickVelScale
+                    (0.72 * sin(TWO_PI * 1800.0 * t) + 0.28 * sin(TWO_PI * 2650.0 * t)) * envTick * clickLevel * 0.45 * clickVelScale
                 } else 0.0
                 Sub808Click.TOP_KICK -> {
                     val fPop = 90.0 + 450.0 * clickExpEnv
@@ -1059,7 +1059,7 @@ object Sub808Synth {
             } else 0.0
 
             val chestBloom = if (env > 0.0 && chestBloomEnv > 1e-5) {
-                val cb = SynthAudioCommon.fastSinRad(secondHarmPhase) * 0.08 * chestBloomEnv * dynamic
+                val cb = SynthAudioCommon.fastSinRad(secondHarmPhase) * 0.10 * chestBloomEnv * dynamic
                 chestBloomEnv *= chestBloomStep
                 cb
             } else 0.0
@@ -1134,8 +1134,12 @@ object Sub808Synth {
                 val dPhase = TWO_PI * currentHz / renderRate
                 val coreInc = (currentHz / renderRate).coerceAtMost(0.45)
                 advancePhasesAndFilter(i, t, baseHz, lfoRaw, dPhase)
-                val raw = stepOscillators(i, env, coreInc) + stepClick(t)
-                val textured = stepFilterStage(raw, currentHz, env)
+                val clickSample = stepClick(t)
+                val darkClickBypass = if (!isGliding && clickSample != 0.0 && cutoff < 1400.0) {
+                    clickSample * (0.32 * (1.0 - (cutoff / 1400.0).coerceIn(0.0, 1.0)))
+                } else 0.0
+                val raw = stepOscillators(i, env, coreInc) + (clickSample - darkClickBypass)
+                val textured = stepFilterStage(raw, currentHz, env) + darkClickBypass
                 val frame = i / oversample
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
                 if (postChain.step(i, textured, level * punch)) {

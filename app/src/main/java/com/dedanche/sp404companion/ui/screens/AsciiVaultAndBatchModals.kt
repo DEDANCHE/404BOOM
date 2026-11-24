@@ -635,7 +635,7 @@ internal fun AsciiBatchQueueModal(
                                 .weight(1f)
                                 .background(if (queued) accent else bg)
                                 .border(1.dp, if (queued) accent else fg)
-                                .clickable {
+                                .clickable(enabled = !state.isExporting) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     viewModel.queueActiveKitToBank(bank)
                                 }
@@ -695,7 +695,7 @@ internal fun AsciiBatchQueueModal(
                                 modifier = Modifier
                                     .padding(start = 6.dp)
                                     .border(1.dp, dim)
-                                    .clickable { viewModel.removeBankFromQueue(entry.bankChar) }
+                                    .clickable(enabled = !state.isExporting) { viewModel.removeBankFromQueue(entry.bankChar) }
                                     .padding(horizontal = 5.dp, vertical = 2.dp)
                             )
                         }

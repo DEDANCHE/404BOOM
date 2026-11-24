@@ -246,19 +246,28 @@ public:
             const double h2=std::cos(4*pi*phase);
             const double h3=-std::sin(6*pi*phase);
             const double subPresence=p[28]>0?(h2*0.46+h3*0.20)*p[28]:0.0;
-            const double chestBloom=(!gliding && p[4]>=6.0 && p[7]>600.0)?h2*0.08*std::exp(-age/.014)*vel:0.0;
+            const bool pitchGliding = gs > .00002 && std::abs(logTarget - logStart) > 1e-6;
+            const double chestBloom=(!pitchGliding && p[4]>=4.0 && p[7]>260.0)?h2*0.10*std::exp(-age/.014)*vel:0.0;
             double body=core+sides+subWave*p[8]*subGuard+subPresence+chestBloom+(h2*p[9]+h3*p[10])*harmBloom;
-            if(p[31]>0) body+=(h2*.42+h3*.28+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.25+.75*std::exp(-envAge/.085));
-            body/=std::max(0.05, 1+(p[25]>0?.364:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.48)+std::max(0.0,p[10]*.44)+p[28]*.46+(p[31]>0?.65:0));
+            if(p[31]>0) {
+                const double keyClick=0.28*std::exp(-envAge/.016);
+                body+=(h2*.42+h3*(.28+keyClick)+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.24+.76*std::exp(-envAge/.085));
+            }
+            body/=std::max(0.05, 1+(p[25]>0?.364:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.48)+std::max(0.0,p[10]*.44)+p[28]*.46+(p[31]>0?1.06:0));
             grit+=.08*(random()*p[24]*.22-grit);
             double click=0;
             if(!gliding && age<.004 && p[17]>0) {
-                double w=.5*(1+std::cos(pi*age/.004));
-                if(static_cast<int>(p[16])==1) click=age<.002?std::sin(2*pi*1800*age)*.5*(1+std::cos(pi*age/.002))*.45:0;
-                else if(static_cast<int>(p[16])==2) {clickPhase=wrap(clickPhase+(90+450*std::exp(-age/.0012))/(rate*os));click=std::sin(2*pi*clickPhase)*w*.5;}
-                else if(static_cast<int>(p[16])==3) click=(std::sin(2*pi*950*age)+.3*std::sin(2*pi*1900*age))*std::exp(-age/.0012)*w*.45;
+                const double onset=age<.00035?age/.00035:1.0;
+                const double clickVel=0.45+0.55*vel;
+                const double w=onset*.5*(1+std::cos(pi*age/.004));
+                if(static_cast<int>(p[16])==1) click=age<.002?(0.72*std::sin(2*pi*1800*age)+0.28*std::sin(2*pi*2650*age))*std::sin(pi*age/.002)*.45*clickVel:0;
+                else if(static_cast<int>(p[16])==2) {clickPhase=wrap(clickPhase+(90+450*std::exp(-age/.0012))/(rate*os));click=std::sin(2*pi*clickPhase)*w*.5*clickVel;}
+                else if(static_cast<int>(p[16])==3) click=(std::sin(2*pi*950*age)+.3*std::sin(2*pi*1900*age))*std::exp(-age/.0012)*w*.45*clickVel;
             }
-            double raw=(body+grit)*env+click*p[17]*.38;
+            const double velCut=p[7]*(1.0-sens*(1.0-vel)*.5);
+            const double clickScaled=click*p[17]*.38;
+            const double darkClickBypass=(!pitchGliding && clickScaled!=0.0 && velCut<1400.0)?clickScaled*(0.32*(1.0-clamp(velCut/1400.0,0.0,1.0))):0.0;
+            double raw=(body+grit)*env+(clickScaled-darkClickBypass);
             texturePhase=wrap(texturePhase+inc*2.756);
             if(tex==static_cast<int>(TextureMode::AmapianoLog)){
                 const double logModEnv=std::exp(-age/.042);
@@ -277,12 +286,13 @@ public:
                 const double effFilterDecay=std::max(.004,(p[29]/1000.0)*std::max(0.65,1.0-p[37]*0.18));
                 const double fEnv=std::exp(-age/effFilterDecay);
                 const double lfoFilter=lfo!=0?std::pow(2.0,11.0*lfo/12.0):1.0;
-                double cut=p[7]*(1-sens*(1-vel)*.5)*std::pow(2.0,effFilterSemi*fEnv/12.0)*lfoFilter;
+                const double glideKeyTrack=(pitchGliding && age<gs)?std::pow(clamp(base/targetHz,0.25,4.0),0.35):1.0;
+                double cut=p[7]*(1-sens*(1-vel)*.5)*std::pow(2.0,effFilterSemi*fEnv/12.0)*glideKeyTrack*lfoFilter;
                 const double res=p[36]>0?std::min(7.6,static_cast<double>(p[13])*(1.0+0.16*p[37]*fEnv)):static_cast<double>(p[13]);
                 if(p[36]>0)ladder.set(cut,res);else filter.set(cut,res,rate*os);
             }
             raw*=1+p[37]*vel*.28;
-            double filtered=p[36]>0?ladder.process(raw):filter.low(raw);
+            double filtered=(p[36]>0?ladder.process(raw):filter.low(raw))+darkClickBypass;
             double driven;
             if(p[34]>0) {double low=subLp2.low(subLp1.low(filtered));double high=upperHp2.high(upperHp1.high(filtered));driven=low+shape(high);}
             else driven=shape(filtered);

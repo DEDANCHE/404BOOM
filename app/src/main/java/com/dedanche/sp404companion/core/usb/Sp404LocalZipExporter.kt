@@ -131,7 +131,10 @@ internal class Sp404LocalZipExporter(
         }
         if (!reserved) return
         try {
-            val record = runCatching { JSONObject(value) }.getOrElse { clearZipPublication(key, unverified = false); return }
+            val record = runCatching { JSONObject(value) }.getOrElse {
+                zipPublicationLock.withLock { clearZipPublication(key, unverified = false) }
+                return
+            }
             val uri = Uri.parse(record.getString("uri"))
             val actual = withContext(zipRecoveryDispatcher) {
                 appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)

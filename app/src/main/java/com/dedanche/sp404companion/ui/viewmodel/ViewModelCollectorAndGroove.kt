@@ -216,7 +216,7 @@ internal fun RandomPadGeneratorViewModel.refreshUsbStatusImpl() {
     if (connected && (_state.value.midiLiveTarget != UsbMidiLiveTarget.OFF || _state.value.midiClockSyncEnabled)) {
         midiTrigger.ensureConnected()
     } else if (!connected) {
-        midiTrigger.close()
+        midiTrigger.disconnect()
     }
 }
 
@@ -300,6 +300,7 @@ internal fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, au
     var started = false
     var proj = 1
     _state.update { st ->
+        started = false
         if (st.isExporting) {
             st
         } else {
@@ -430,7 +431,7 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
 
         val unlockedState = withUnlockedSourcePad(current, currentTab, sourcePadIndex)
         val srcName = src.kitPad.name.uppercase().take(12)
-        val bankNote = if (createdNewBank) " â€¢ +B${banks.size} READY" else ""
+        val bankNote = if (createdNewBank) " | +B${banks.size} READY" else ""
         unlockedState.copy(
             collectorBanks = banks,
             activeCollectorBankIndex = targetBankIdx,
@@ -614,11 +615,11 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
         )
         var committed = false
         _state.update { current ->
+            committed = false
             val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
             if (banks.getOrNull(bankIdx)?.getOrNull(slotIdx) !== target) {
                 return@update current.copy(statusMessage = "ERR: BLEND TARGET CHANGED")
             }
-            committed = false
             collectorGrowthError()?.let { return@update current.copy(statusMessage = it) }
             val growth = LocalKitStorage.collectorPadPcmBytes(blended) -
                 LocalKitStorage.collectorPadPcmBytes(target.kitPad)

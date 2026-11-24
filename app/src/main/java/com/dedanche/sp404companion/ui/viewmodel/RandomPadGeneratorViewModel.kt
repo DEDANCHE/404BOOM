@@ -1565,20 +1565,24 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (midiLiveTarget != prevMidi) {
             if (midiLiveTarget == UsbMidiLiveTarget.OFF && !_state.value.midiClockSyncEnabled) {
-                midiTrigger.close()
+                midiTrigger.disconnect()
             } else {
                 midiTrigger.ensureConnected()
             }
         }
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        val needsReroll = if (effectiveTab == 21 || effectiveTab == CuicaBank.TAB || effectiveTab == ClavesGuiroBank.TAB) {
-            tailLimitMode != prevTail || dynamicsMode != prevDynamics
-        } else {
-            masterColorMode != prevColor ||
-                tailLimitMode != prevTail ||
-                dynamicsMode != prevDynamics ||
-                clampedRoot != prevRoot ||
-                selectedScale != prevScale
+        val needsReroll = when (effectiveTab) {
+            21 -> tailLimitMode != prevTail || dynamicsMode != prevDynamics
+            CuicaBank.TAB, ClavesGuiroBank.TAB ->
+                masterColorMode != prevColor ||
+                    tailLimitMode != prevTail ||
+                    dynamicsMode != prevDynamics
+            else ->
+                masterColorMode != prevColor ||
+                    tailLimitMode != prevTail ||
+                    dynamicsMode != prevDynamics ||
+                    clampedRoot != prevRoot ||
+                    selectedScale != prevScale
         }
         if (needsReroll && _state.value.activeTab != 20) {
             rollActiveKit()
