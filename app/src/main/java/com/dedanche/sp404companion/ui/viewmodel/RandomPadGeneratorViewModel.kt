@@ -1237,6 +1237,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         kp.copy(malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT ART -> ${next.label.uppercase()}"
     }
 
+    /** Cycles [Sfx2Voice] across the genre-first SFX palette on the selected `[SFX]` pad. */
+    fun cycleSelectedPadSfx2Voice() = transformSelectedPadPatch { kp ->
+        val p = kp.sfx2Patch ?: return@transformSelectedPadPatch null
+        val curGenre = _state.value.resolvedSfx2Genre
+        val ordered = (Sfx2Synth.bankLayoutForGenre(curGenre).toList() + Sfx2Voice.entries).distinct()
+        val nextVoice = ordered[(ordered.indexOf(p.voice) + 1) % ordered.size]
+        val rng = kotlin.random.Random(p.seed xor nextVoice.ordinal * 7919)
+        val fresh = Sfx2Synth.randomPatch(nextVoice, curGenre, rng).copy(seed = p.seed).validated()
+        kp.copy(name = nextVoice.defaultLabel, sfx2Patch = fresh, pcm = ShortArray(0)) to "SFX -> ${nextVoice.defaultLabel}"
+    }
+
+    /** Cycles the 4 internal circuit/contour topologies (`seed & 3`) on the selected `[SFX]` pad. */
+    fun cycleSelectedPadSfx2Variant() = transformSelectedPadPatch { kp ->
+        val p = kp.sfx2Patch ?: return@transformSelectedPadPatch null
+        val nextVar = ((p.seed and 3) + 1) and 3
+        val nextSeed = ((p.seed and 3.inv()) or nextVar).let { if (it <= 0) 4040 + nextVar else it }
+        val nextPatch = p.copy(seed = nextSeed).validated()
+        kp.copy(sfx2Patch = nextPatch, pcm = ShortArray(0)) to "SFX MODE -> V${nextVar + 1}"
+    }
+
     /** Cycles [AdditiveSpectralMode] on the selected pad if it uses `[ADD]`. */
     fun cycleSelectedPadAdditiveMode() = transformSelectedPadPatch { kp ->
         val p = kp.additivePatch ?: return@transformSelectedPadPatch null
@@ -1328,7 +1348,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 9 -> DubSirenSynth.generateRandomSfxKit(snap.resolvedSfxGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                21 -> Sfx2Synth.generateRandomSfx2Kit(snap.resolvedSfx2Genre, rng, activeSet, checkCancel).second
+                21 -> {
+                    val curVoice = originalSlot.kitPad.sfx2Patch?.voice
+                    if (curVoice != null) {
+                        val p = Sfx2Synth.randomPatch(curVoice, snap.resolvedSfx2Genre, rng)
+                        val pcm = Sfx2Synth.render(p, velocity = 127, checkCancelled = checkCancel)
+                        List(16) { i ->
+                            if (i == padIdx) KitPad(i, curVoice.defaultLabel, pcm, sfx2Patch = p)
+                            else KitPad(i, "", ShortArray(0))
+                        }
+                    } else {
+                        Sfx2Synth.generateRandomSfx2Kit(snap.resolvedSfx2Genre, rng, activeSet, checkCancel).second
+                    }
+                }
                 CuicaBank.TAB -> CuicaBank.generate(rng, emptySet(), checkCancel)
                 ClavesGuiroBank.TAB -> ClavesGuiroBank.generate(rng, emptySet(), checkCancel)
                 DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)

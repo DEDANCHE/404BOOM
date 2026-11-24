@@ -72,7 +72,9 @@ internal fun AsciiPadTweakBar(
     onCycleAddOddEven: () -> Unit = {},
     onCycleMalletInstrument: () -> Unit = {},
     onCycleMalletBuzz: () -> Unit = {},
-    onCycleMalletArticulation: () -> Unit = {}
+    onCycleMalletArticulation: () -> Unit = {},
+    onCycleSfx2Voice: () -> Unit = {},
+    onCycleSfx2Variant: () -> Unit = {}
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
@@ -259,6 +261,41 @@ internal fun AsciiPadTweakBar(
                     modifier = Modifier
                         .border(1.dp, dim)
                         .clickable(enabled = canTweak, onClick = onCycleMalletArticulation)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        val sfx2Patch = kitPad?.sfx2Patch
+        if (sfx2Patch != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[VOICE: ${sfx2Patch.voice.defaultLabel}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .clickable(enabled = canTweak, onClick = onCycleSfx2Voice)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[MODE: V${(sfx2Patch.seed and 3) + 1}]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = canTweak, onClick = onCycleSfx2Variant)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }

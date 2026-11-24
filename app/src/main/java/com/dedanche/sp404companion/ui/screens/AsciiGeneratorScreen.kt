@@ -593,6 +593,14 @@ fun AsciiGeneratorScreen(
                         onCycleMalletArticulation = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletArticulation()
+                        },
+                        onCycleSfx2Voice = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadSfx2Voice()
+                        },
+                        onCycleSfx2Variant = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadSfx2Variant()
                         }
                     )
                 }
