@@ -525,6 +525,14 @@ class PostChainProcessor(
     private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
     private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, oversample)
     private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, oversample)
+    // Authentic E-mu SP-1200 26.04 kHz 12-bit sample-and-hold clock + SSM2044 ~9.8 kHz resonant reconstruction filter
+    private val isSp12Mode = vintageActive && vintageMode == VintageMode.VINTAGE_12BIT
+    private val sp12ClockStep = 26040.0 / renderRate
+    private var sp12Phase = 1.0
+    private var sp12Hold = 0.0
+    private val sp12ReconFilter = if (isSp12Mode) {
+        BiquadFilter(minOf(9800.0, sampleRate * 0.38), renderRate, q = 1.18, highPass = false)
+    } else null
 
     private val aaIirCutoff = (sampleRate * 0.43).coerceIn(minOf(16000.0, sampleRate * 0.36), 20500.0)
     private val aa0 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .509795579) else null
@@ -562,20 +570,30 @@ class PostChainProcessor(
                 vintageEnv * vintageReleaseCoeff + absDriven * (1.0 - vintageReleaseCoeff)
             }
             val quantTarget = if (subCrossover != null) upperDriven else driven
-            val quantizedUpper = if (vintageEnv > 0.06) {
-                val feedback = if (vintageMode == VintageMode.LOFI_8BIT) 0.25 else 0.42
+            val quantizedUpper = if (isSp12Mode) {
+                // SP-1200 analog input warmth -> 26.04 kHz zero-order S&H 12-bit DAC -> SSM2044 resonant reconstruction LPF
+                val preWarm = FastDspMath.fastTanh(quantTarget * 1.18) * 0.88
+                sp12Phase += sp12ClockStep
+                if (sp12Phase >= 1.0) {
+                    sp12Phase -= floor(sp12Phase)
+                    sp12Hold = if (vintageEnv > 0.04) {
+                        SynthAudioCommon.quantizeVintage(preWarm, VintageMode.VINTAGE_12BIT)
+                    } else {
+                        quantTarget
+                    }
+                }
+                val recon = sp12ReconFilter!!.process(sp12Hold)
+                val blend = ((vintageEnv - 0.04) / 0.12).coerceIn(0.0, 1.0)
+                quantTarget + (recon - quantTarget) * blend
+            } else if (vintageEnv > 0.06) {
+                val feedback = 0.25
                 val target = quantTarget - vintageErr * feedback
                 val qOut = SynthAudioCommon.quantizeVintage(target, vintageMode)
                 vintageErr = (qOut - target).coerceIn(-0.015, 0.015)
-                val shapedResidual = if (vintageMode == VintageMode.LOFI_8BIT) {
-                    val err = qOut - quantTarget
-                    lofiQuantLp += lofiLpAlpha * (err - lofiQuantLp)
-                    lofiQuantLp
-                } else {
-                    qOut - quantTarget
-                }
+                val err = qOut - quantTarget
+                lofiQuantLp += lofiLpAlpha * (err - lofiQuantLp)
                 val blend = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
-                quantTarget + shapedResidual * blend
+                quantTarget + lofiQuantLp * blend
             } else {
                 vintageErr *= vintageErrDecay
                 lofiQuantLp *= lofiQuantDecay
