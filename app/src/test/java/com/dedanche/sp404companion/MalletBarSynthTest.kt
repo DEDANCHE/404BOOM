@@ -59,7 +59,7 @@ class MalletBarSynthTest {
     }
 
     @Test
-    fun allEightGenresRenderClickFreeWithSilenceAndCancellation() {
+    fun allSixteenGenresRenderClickFreeWithSilenceAndCancellation() {
         val rng = Random(4040)
         for (genre in MalletGenre.entries.filter { it != MalletGenre.ANY }) {
             val kit = MalletBarSynth.generateRandomMalletKit(
@@ -177,17 +177,19 @@ class MalletBarSynthTest {
 
     @Test
     fun malletScaleRangeKeepsAll16NotesStrictlyAscendingAcrossPentatonicAndHighRoots() {
-        for (genre in listOf(MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.MANDE_BALAFON, MalletGenre.CONCERT_MARIMBA)) {
-            val kit = MalletBarSynth.generateRandomMalletKit(
-                genre = genre,
-                rootNote = 43, // G2 -> G4 for Xylo (wide pentatonic span previously clamped top pads!)
-                scale = MusicalScale.MINOR_PENTATONIC,
-                random = Random(777),
-                activePadIndices = emptySet()
-            )
-            val freqs = kit.map { it.malletPatch!!.fundamentalHz }
-            for (i in 1 until freqs.size) {
-                assertTrue("$genre pad $i should strictly ascend: ${freqs[i - 1]} -> ${freqs[i]}", freqs[i] > freqs[i - 1] * 1.04f)
+        for (genre in MalletGenre.entries.filter { it != MalletGenre.ANY }) {
+            for (root in 36..47) {
+                val kit = MalletBarSynth.generateRandomMalletKit(
+                    genre = genre,
+                    rootNote = root,
+                    scale = MusicalScale.MINOR_PENTATONIC,
+                    random = Random(777 + root),
+                    activePadIndices = emptySet()
+                )
+                val freqs = kit.map { it.malletPatch!!.fundamentalHz }
+                for (i in 1 until freqs.size) {
+                    assertTrue("$genre root=$root pad $i should strictly ascend: ${freqs[i - 1]} -> ${freqs[i]}", freqs[i] > freqs[i - 1] * 1.04f)
+                }
             }
         }
     }

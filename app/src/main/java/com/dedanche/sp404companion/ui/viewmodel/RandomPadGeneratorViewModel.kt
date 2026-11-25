@@ -1222,8 +1222,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun cycleSelectedPadMalletBuzz() = transformSelectedPadPatch { kp ->
         val p = kp.malletPatch ?: return@transformSelectedPadPatch null
         val steps = listOf(0.0f, 0.35f, 0.72f)
-        val curIdx = steps.indexOfFirst { abs(it - p.buzzAmount) < 0.14f }
-        val next = steps[(if (curIdx >= 0) curIdx + 1 else 1) % steps.size]
+        val curIdx = steps.indices.minByOrNull { abs(steps[it] - p.buzzAmount) } ?: 0
+        val next = steps[(curIdx + 1) % steps.size]
         val nextPatch = p.copy(buzzAmount = next).validated()
         kp.copy(malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT BUZZ -> ${(next * 100f).roundToInt()}%"
     }
@@ -1234,7 +1234,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val list = MalletArticulation.entries
         val next = list[(list.indexOf(p.articulation) + 1) % list.size]
         val nextPatch = p.copy(articulation = next).validated()
-        kp.copy(malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT ART -> ${next.label.uppercase()}"
+        val baseName = kp.name.removeSuffix(" D").removeSuffix(" R")
+        val suffix = when (next) {
+            MalletArticulation.DEAD_STROKE -> " D"
+            MalletArticulation.ROLL -> " R"
+            MalletArticulation.SINGLE -> ""
+        }
+        kp.copy(name = baseName + suffix, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT ART -> ${next.label.uppercase()}"
     }
 
     /** Cycles [Sfx2Voice] across the genre-first SFX palette on the selected `[SFX]` pad. */

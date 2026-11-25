@@ -328,7 +328,13 @@ internal object PadTweakEngine {
                     val newName = if (pitchDeltaSemis != 0f) {
                         val oldMidi = (69.0 + 12.0 * kotlin.math.log2(orig.fundamentalHz / 440.0)).roundToInt()
                         val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.fundamentalHz / 440.0)).roundToInt()
-                        replaceChordNoteToken(kp.name, oldMidi, newMidi)
+                        val artSuffix = when {
+                            kp.name.endsWith(" D") -> " D"
+                            kp.name.endsWith(" R") -> " R"
+                            else -> ""
+                        }
+                        val baseName = if (artSuffix.isNotEmpty()) kp.name.dropLast(artSuffix.length) else kp.name
+                        replaceChordNoteToken(baseName, oldMidi, newMidi) + artSuffix
                     } else kp.name
                     kp.copy(name = newName, malletPatch = p, pcm = ShortArray(0))
                 }
