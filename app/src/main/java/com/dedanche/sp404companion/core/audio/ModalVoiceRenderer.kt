@@ -234,11 +234,17 @@ internal object ModalVoiceRenderer {
 
         // Direct acoustic stick/mallet contact-click filter (adds authentic physical wood/metal tap)
         val useDirectClick = patch.exciter == ModalExciter.MALLET_IMPULSE && !isModalHatOrCymbal && patch.voice != DrumVoice.SHAKER
-        val directClickHz = (520.0 + effHardness * effHardness * 5200.0).coerceIn(420.0, 7200.0)
-        val directClickFilter = if (useDirectClick) ResonantSvf(directClickHz, 1.85, renderRate) else null
+        val directClickHz = if (patch.voice == DrumVoice.KICK) {
+            (360.0 + effHardness * effHardness * 1700.0).coerceIn(340.0, 2200.0)
+        } else {
+            (520.0 + effHardness * effHardness * 5200.0).coerceIn(420.0, 7200.0)
+        }
+        val directClickFilter = if (useDirectClick) {
+            ResonantSvf(directClickHz, if (patch.voice == DrumVoice.KICK) 1.25 else 1.85, renderRate)
+        } else null
         val directClickMix = when (patch.voice) {
             DrumVoice.RIMSHOT -> 0.14 + 0.12 * effHardness
-            DrumVoice.KICK -> 0.04 + 0.06 * effHardness
+            DrumVoice.KICK -> 0.03 + 0.045 * effHardness
             else -> 0.06 + 0.09 * effHardness
         }
 
@@ -318,7 +324,8 @@ internal object ModalVoiceRenderer {
         }
 
         // 4 Paired Ombak / Steel-Pan Beating Doublets (detuned +3.2..+6.8 Hz on BELL_BRONZE & PLATE_METAL)
-        val useOmbakDoublets = isBronzeOrPlate && !isModalCowbell
+        val useOmbakDoublets = isBronzeOrPlate && !isModalCowbell &&
+            patch.voice != DrumVoice.KICK && patch.voice != DrumVoice.SNARE
         val ombakOffsetsHz = doubleArrayOf(3.4, 4.9, 6.2, 7.8)
         val ombakResonators = if (useOmbakDoublets) Array(4) { m ->
             val frequency = (initialHz * modeStretch[m] + ombakOffsetsHz[m]).coerceIn(24.0, renderRate * 0.45)
@@ -356,12 +363,24 @@ internal object ModalVoiceRenderer {
                     else -> 1.38
                 }
                 isModalCowbell && (m == 0 || m == 1) -> 1.48
+                patch.voice == DrumVoice.KICK -> when (m) {
+                    0 -> 2.05
+                    1 -> 0.65
+                    else -> 0.34 / (1.0 + (m - 1) * 0.55)
+                }
+                patch.voice == DrumVoice.SNARE -> when (m) {
+                    0 -> 1.45
+                    1 -> 1.15
+                    2 -> 0.85
+                    else -> 0.65 / (1.0 + (m - 2) * 0.25)
+                }
                 else -> 1.0
             }
             val spatialWeight = if (patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR) {
                 // 2D circular drumhead radial/angular Bessel nodal weighting:
-                // center strikes (r -> 0) emphasize radially symmetric J01/J02/J03; edge strikes excite angular modes.
-                val r = ((strikePos - 0.05) / 0.45).coerceIn(0.0, 1.0) * 0.86
+                // center strikes (strikePos -> 0.50 => r -> 0) emphasize radially symmetric J01/J02/J03;
+                // edge strikes (strikePos -> 0.05 => r -> 0.86) excite angular modes.
+                val r = ((0.50 - strikePos) / 0.45).coerceIn(0.0, 1.0) * 0.86
                 when (m) {
                     0 -> cos(PI * 0.45 * r).coerceAtLeast(0.20)                      // J01 fundamental
                     3 -> abs(cos(PI * 1.18 * r)).coerceAtLeast(0.14)                 // J02 second radial
@@ -382,6 +401,7 @@ internal object ModalVoiceRenderer {
 
         // Nonlinear bronze / steel-pan harmonic energy-transfer bridge strength
         val nonlinearShimmerAmt = when {
+            patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.SNARE -> 0.0
             isGong -> 0.12
             patch.geometry == ModalGeometry.PLATE_METAL && !isModalHatOrCymbal -> 0.09
             isModalHatOrCymbal -> 0.08
@@ -416,13 +436,20 @@ internal object ModalVoiceRenderer {
         val wireStep = exp(-dt / wireDecaySec.coerceAtLeast(1e-4))
         var wireEnv = 1.0
         val wireBpf = if (wireMix > 0.0) {
-            ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.35, renderRate)
+            val wireCenter = if (patch.voice == DrumVoice.SNARE) {
+                (wireHpHz * 1.20).coerceIn(1100.0, 8500.0)
+            } else {
+                (wireHpHz * 1.35).coerceIn(1200.0, 9500.0)
+            }
+            ResonantSvf(wireCenter, if (patch.voice == DrumVoice.SNARE) 1.05 else 1.35, renderRate)
         } else null
         val wireSizzleHpf = if (wireMix > 0.0 && patch.voice == DrumVoice.SNARE) {
             ResonantSvf(6000.0, 1.1, renderRate)
         } else null
         var snareHeadEnv = 0.0
         val snareHeadRel = exp(-dt / 0.008)
+        var wireAttack = if (patch.voice == DrumVoice.SNARE) 0.0 else 1.0
+        val wireAttackStep = 1.0 - exp(-dt / 0.0012)
 
         // Control-rate (12 kHz) pitch-bend envelope with internal-rate coefficient interpolation
         val bendControlStep = exp(-controlDt / effBendSec.coerceAtLeast(1e-4))
@@ -469,6 +496,7 @@ internal object ModalVoiceRenderer {
         val radDecayStep = exp(-dt / (decaySec * 0.65).coerceAtLeast(0.025))
         var lastRadCut = cutoff.toDouble()
         val useReboundChatter = patch.exciter == ModalExciter.MALLET_IMPULSE && effHardness > 0.55 &&
+            patch.voice != DrumVoice.KICK &&
             patch.geometry in setOf(ModalGeometry.BAR_MARIMBA, ModalGeometry.BELL_BRONZE, ModalGeometry.PLATE_METAL)
 
         val postChain = PostChainProcessor(
@@ -583,7 +611,7 @@ internal object ModalVoiceRenderer {
                     } else 0.0
                     val pulse = primaryPulse + reboundPulse
                     rawPulse = pulse
-                    val stickAmt = if (patch.voice == DrumVoice.KICK) 0.015 else 0.03 + 0.09 * effHardness
+                    val stickAmt = if (patch.voice == DrumVoice.KICK) 0.004 else 0.03 + 0.09 * effHardness
                     val stickNoise = white * stickNoiseEnv * stickAmt
                     burstEnv *= burstStep
                     stickNoiseEnv *= stickDecayStep
@@ -661,7 +689,12 @@ internal object ModalVoiceRenderer {
                 }
             }
             val directClick = if (directClickFilter != null && (rawPulse > 1e-5 || stickNoiseEnv > 1e-4)) {
-                directClickFilter.processBandPass(rawPulse * 0.65 + white * stickNoiseEnv * 0.35) * directClickMix
+                val clickInput = if (patch.voice == DrumVoice.KICK) {
+                    rawPulse * 0.94 + white * stickNoiseEnv * 0.03
+                } else {
+                    rawPulse * 0.65 + white * stickNoiseEnv * 0.35
+                }
+                directClickFilter.processBandPass(clickInput) * directClickMix
             } else 0.0
             val shellCavity = if (shellCavityRes != null) {
                 shellCavityRes.processBandPass(lastFundOut * 0.75 + exciterSig * 0.15) * shellCavityMix
@@ -742,11 +775,15 @@ internal object ModalVoiceRenderer {
             wireHpLp += wireLpAlpha * (hpWire - wireHpLp)
             val absHead = abs(shapedResonator)
             snareHeadEnv = if (absHead > snareHeadEnv) absHead else snareHeadEnv * snareHeadRel
+            if (patch.voice == DrumVoice.SNARE) {
+                wireAttack += wireAttackStep * (1.0 - wireAttack)
+            }
             val sympMod = if (patch.voice == DrumVoice.SNARE) {
-                (0.58 + 0.42 * minOf(1.0, snareHeadEnv * 4.5)) * (1.0 + 0.24 * FastDspMath.fastTanh(shapedResonator * 2.2))
+                (0.36 + 0.64 * minOf(1.0, snareHeadEnv * 4.5)) *
+                    (1.0 + 0.24 * FastDspMath.fastTanh(shapedResonator * 2.2)) * wireAttack
             } else 1.0
             val wireCrack = (wireBpf?.processBandPass(wireHpLp) ?: wireHpLp) * 0.88 + wireHpLp * 0.12
-            val wireAir = if (wireSizzleHpf != null) wireSizzleHpf.processHighPass(hpWire) * 0.34 else 0.0
+            val wireAir = if (wireSizzleHpf != null) wireSizzleHpf.processHighPass(hpWire) * 0.22 else 0.0
             val rattle = (wireCrack + wireAir) * sympMod
             val v = shapedResonator * (1.0 - wireMix * 0.30) + rattle * wireMix * 0.90
             wireEnv *= wireStep

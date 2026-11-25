@@ -416,7 +416,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
             val malletSeedHex = json.optString("malletSeedHex", "0B47")
             val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
-            val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.AUTO_MIX)
+            val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.ALL_BUS1)
             val midiLiveTarget = enumOrDefault(json.optString("midiLiveTarget"), UsbMidiLiveTarget.OFF)
             val tailLimitMode = enumOrDefault(json.optString("tailLimitMode"), TailLimitMode.FULL)
             val dynamicsMode = enumOrDefault(json.optString("dynamicsMode"), KitDynamicsMode.HARD_127)

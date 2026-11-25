@@ -240,8 +240,9 @@ internal object AdditiveVoiceRenderer {
                 rawRatio.pow((1.0 + stretch * 0.55).coerceIn(0.45, 1.0))
             }
 
-            // Keep kick/tom/bass fundamental strictly anchored without spectral frequency shift
-            val anchorFund = patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || baseHz < 120.0
+            // Keep kick/tom/snare/bass fundamental strictly anchored without spectral frequency shift
+            val anchorFund = patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM ||
+                patch.voice == DrumVoice.SNARE || baseHz < 120.0
             val pShift = if ((p == 0 || (patch.spectralMode == AdditiveSpectralMode.CLUSTER_STACK && specIdx == 0)) && anchorFund) {
                 0.0
             } else {
@@ -289,8 +290,19 @@ internal object AdditiveVoiceRenderer {
                     2 -> 0.34
                     else -> 1.18
                 }
-            } else if (patch.voice == DrumVoice.KICK && specIdx == 0) {
-                weight *= 1.48
+            } else if (patch.voice == DrumVoice.KICK) {
+                weight *= when (specIdx) {
+                    0 -> 1.55
+                    1 -> 0.85
+                    else -> 0.50 / (1.0 + (specIdx - 1) * 0.45)
+                }
+            } else if (patch.voice == DrumVoice.SNARE) {
+                weight *= when {
+                    specIdx == 0 -> 1.38
+                    specIdx == 1 -> 1.12
+                    specIdx >= 5 -> 0.62 / (1.0 + (specIdx - 4) * 0.20)
+                    else -> 1.0
+                }
             } else if (specIdx >= 4) {
                 weight *= (0.48 + 0.72 * effMalletHardness)
             }
@@ -311,7 +323,14 @@ internal object AdditiveVoiceRenderer {
             energySumSq += referenceWeight * referenceWeight
 
             // Individual partial decay rate + optional nonlinear gong/cymbal bloom rise
-            val pTau = (decaySec / (1.0 + specIdx * 0.19 * highDecayExp)).coerceAtLeast(0.0025)
+            val pTau = when (patch.voice) {
+                DrumVoice.KICK -> (decaySec / (1.0 + specIdx * 0.40 * highDecayExp + specIdx * specIdx * 0.22 * highDecayExp)).coerceAtLeast(0.0025)
+                DrumVoice.SNARE -> {
+                    val upperDamp = if (specIdx >= 3) (specIdx - 2) * 0.16 * highDecayExp else 0.0
+                    (decaySec / (1.0 + specIdx * 0.26 * highDecayExp + upperDamp)).coerceAtLeast(0.0025)
+                }
+                else -> (decaySec / (1.0 + specIdx * 0.19 * highDecayExp)).coerceAtLeast(0.0025)
+            }
             partialDecayStep[activeCount] = exp(-1.0 / (renderRate * pTau))
             if (effBloomSec > 0.0 && specIdx >= 1) {
                 val bloomTau = (effBloomSec * (0.18 + 0.82 * (specIdx.toDouble() / maxOf(1, partialCount - 1)))).coerceAtLeast(0.0015)
@@ -332,8 +351,9 @@ internal object AdditiveVoiceRenderer {
                 else -> 0.0
             }
 
-            // Keep sub/kick harmonic phases aligned for clean transient punch without phase-smear hash
-            val phaseZeroed = (patch.voice == DrumVoice.KICK && patch.spectralMode != AdditiveSpectralMode.METALLIC_INHARMONIC && p < 6) ||
+            // Keep sub/kick/snare fundamental phases aligned for clean transient punch without phase-smear hash
+            val phaseZeroed = (patch.voice == DrumVoice.KICK && patch.spectralMode != AdditiveSpectralMode.METALLIC_INHARMONIC) ||
+                (patch.voice == DrumVoice.SNARE && p <= 1) ||
                 (p == 0 && (patch.voice == DrumVoice.TOM || baseHz < 160.0))
             partialPhase[activeCount] = if (phaseZeroed) 0.0 else initialPhase
             activeCount++
@@ -348,19 +368,34 @@ internal object AdditiveVoiceRenderer {
 
         // Acoustic Mallet / Beater Strike Exciter (Hertzian contact impulse + felt/wood/glass chatter)
         val useMalletExciter = !isHatOrCymbal && patch.voice != DrumVoice.SHAKER
-        val malletCenterHz = ((380.0 + effMalletHardness * effMalletHardness * 5600.0) * (0.80 + 0.20 * dynamic)).coerceIn(320.0, 9500.0)
-        val malletSvf = if (useMalletExciter) ResonantSvf(malletCenterHz, 1.45 + 1.55 * effMalletHardness, renderRate) else null
-        val malletTau = (0.0075 - effMalletHardness * 0.0052).coerceIn(0.0018, 0.008)
+        val malletCenterHz = if (patch.voice == DrumVoice.KICK) {
+            ((220.0 + effMalletHardness * effMalletHardness * 1400.0) * (0.85 + 0.15 * dynamic)).coerceIn(200.0, 1800.0)
+        } else {
+            ((380.0 + effMalletHardness * effMalletHardness * 5600.0) * (0.80 + 0.20 * dynamic)).coerceIn(320.0, 9500.0)
+        }
+        val malletQ = if (patch.voice == DrumVoice.KICK) {
+            0.95 + 0.40 * effMalletHardness
+        } else {
+            1.45 + 1.55 * effMalletHardness
+        }
+        val malletSvf = if (useMalletExciter) ResonantSvf(malletCenterHz, malletQ, renderRate) else null
+        val malletTau = when (patch.voice) {
+            DrumVoice.KICK -> (0.0030 - effMalletHardness * 0.0018).coerceIn(0.0010, 0.0032)
+            DrumVoice.SNARE -> (0.0036 - effMalletHardness * 0.0020).coerceIn(0.0014, 0.0038)
+            else -> (0.0075 - effMalletHardness * 0.0052).coerceIn(0.0018, 0.008)
+        }
         val malletDecayStep = exp(-1.0 / (renderRate * malletTau))
         var malletEnv = if (useMalletExciter) 1.0 else 0.0
         val contactDurSec = (0.0024 - effMalletHardness * 0.0019).coerceIn(0.00045, 0.0025)
         val invContactDurSec = 1.0 / contactDurSec
         val malletGain = when (patch.voice) {
-            DrumVoice.KICK -> 0.14 + 0.16 * effMalletHardness
+            DrumVoice.KICK -> 0.04 + 0.055 * effMalletHardness
+            DrumVoice.SNARE -> 0.15 + 0.15 * effMalletHardness
             DrumVoice.RIMSHOT -> 0.24 + 0.22 * effMalletHardness
             DrumVoice.COWBELL, DrumVoice.PERC -> 0.08 + 0.30 * effMalletHardness
             else -> 0.10 + 0.12 * effMalletHardness
         } * (0.65 + 0.35 * transientPunch).coerceIn(0.20, 1.0)
+        val hertzianPulseScale = if (patch.voice == DrumVoice.KICK) 0.90 else 0.42
 
         // Role-aware Helmholtz Shell/Wood Cavity + 3-Tap Micro-Reflection Halo (bypassed on KICK/sub)
         val useCavityRes = !isHatOrCymbal && patch.voice != DrumVoice.KICK && baseHz >= 110.0 &&
@@ -566,7 +601,8 @@ internal object AdditiveVoiceRenderer {
                     partialCouplingGuard[p] = partialCouplingScale[p] * nyquistSoft * carsonGuard
                 }
                 partialCanReturn[p] = hasSweep && nyquistSoft < 1.0
-                val strikeBloom = if (partialSpecHarm[p] == 1.0 || !hasStrike) 1.0 else (1.0 + strikeEnv * earlyStrikeScale * min(1.0, p * 0.14))
+                val strikeScale = if (patch.voice == DrumVoice.KICK) 0.20 else 1.0
+                val strikeBloom = if (partialSpecHarm[p] == 1.0 || !hasStrike) 1.0 else (1.0 + strikeEnv * earlyStrikeScale * strikeScale * min(1.0, p * 0.14))
                 val organPing = if (useOrganPerc && p == 2 && organPercEnv > 1e-4) (1.0 + 0.55 * organPercEnv) else 1.0
                 val kickHarm2Boost = if (patch.voice == DrumVoice.KICK && p == 1 && kickPunchEnv > 1e-4) {
                     1.0 + 0.42 * kickPunchEnv * dynamic
@@ -598,8 +634,11 @@ internal object AdditiveVoiceRenderer {
                     partialFormantStep[p] = (target - partialFormantGain[p]) * invControlInterval
                 }
             }
-            val envCutoff = if (isHatOrCymbal || isShaker) baseCutoffHz.coerceIn(400.0, 18500.0)
-            else (baseCutoffHz * (0.45 + 0.55 * bodyEnv.coerceAtLeast(0.05))).coerceIn(220.0, 18500.0)
+            val envCutoff = when {
+                isHatOrCymbal || isShaker -> baseCutoffHz.coerceIn(400.0, 18500.0)
+                patch.voice == DrumVoice.KICK -> (baseCutoffHz * (0.24 + 0.76 * bodyEnv.coerceAtLeast(0.05))).coerceIn(180.0, 18500.0)
+                else -> (baseCutoffHz * (0.45 + 0.55 * bodyEnv.coerceAtLeast(0.05))).coerceIn(220.0, 18500.0)
+            }
             if (abs(envCutoff - lastCutoff) > 4.0) {
                 svf.setCutoff(envCutoff)
                 lastCutoff = envCutoff
@@ -649,7 +688,7 @@ internal object AdditiveVoiceRenderer {
         private fun stepExciterNoiseAndFilter(i: Int, t: Double, additiveSum: Double): Double {
             val hertzianPulse = if (useMalletExciter && t < contactDurSec) {
                 val u = t * invContactDurSec
-                SynthAudioCommon.fastSinNorm(u) * (1.0 - u) * malletGain * 0.42
+                SynthAudioCommon.fastSinNorm(u) * (1.0 - u) * malletGain * hertzianPulseScale
             } else 0.0
             val malletSig = hertzianPulse + if (malletEnv > 1e-4) {
                 val exc = malletSvf!!.processBandPass(noiseRng.nextSignedDouble()) * malletEnv * malletGain
@@ -678,14 +717,20 @@ internal object AdditiveVoiceRenderer {
                 noiseLpState += noiseHpAlpha * (white - noiseLpState)
                 val hpNoise = white - noiseLpState
                 noiseUpperLpState += noiseUpperLpAlpha * (hpNoise - noiseUpperLpState)
-                val bodyNoise = noiseBandFilter!!.processBandPass(noiseUpperLpState) * 0.78 + noiseUpperLpState * 0.22
+                val bodyNoise = if (patch.voice == DrumVoice.KICK) {
+                    noiseBandFilter!!.processBandPass(noiseUpperLpState)
+                } else {
+                    noiseBandFilter!!.processBandPass(noiseUpperLpState) * 0.78 + noiseUpperLpState * 0.22
+                }
                 val wireAir = if (snareWireHpf != null) {
-                    snareWireHpf.processHighPass(hpNoise) * (0.28 + 0.16 * bodyEnv)
+                    snareWireHpf.processHighPass(hpNoise) * (0.24 + 0.16 * bodyEnv)
                 } else 0.0
                 val cymAir = if (cymbalAirHpf != null) {
                     cymbalAirHpf.processHighPass(hpNoise) * (0.16 + 0.20 * bodyEnv)
                 } else 0.0
-                val shellCouple = if (patch.voice == DrumVoice.SNARE) (1.0 + 0.28 * abs(lowModeOut[0])) else 1.0
+                val shellCouple = if (patch.voice == DrumVoice.SNARE) {
+                    (1.0 + 0.28 * abs(lowModeOut[0])) * (1.0 + 0.48 * strikeEnv)
+                } else 1.0
                 noiseEnv *= if (isClap) clapSteps[clapSegment] else noiseDecayStep
                 (bodyNoise + wireAir + cymAir) * shellCouple * noiseMix * (if (isShaker) 1.05 else 0.84)
             } else 0.0

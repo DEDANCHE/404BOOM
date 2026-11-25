@@ -269,7 +269,7 @@ data class GeneratorUiState(
     val exportWavFormats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
     val exportAsZip: Boolean = true,
     val exportStereo: Boolean = true,
-    val busFxMode: BusFxRoutingMode = BusFxRoutingMode.AUTO_MIX,
+    val busFxMode: BusFxRoutingMode = BusFxRoutingMode.ALL_BUS1,
     val midiLiveTarget: UsbMidiLiveTarget = UsbMidiLiveTarget.OFF,
     val tailLimitMode: TailLimitMode = TailLimitMode.FULL,
     val dynamicsMode: KitDynamicsMode = KitDynamicsMode.HARD_127,
