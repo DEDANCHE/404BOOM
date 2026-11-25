@@ -144,13 +144,13 @@ internal object VaVoiceRenderer {
 
         // Dual-band snare wire bed + acoustic bottom-head coupling lag
         val snareWireBpf = if (isSnare && noiseMix > 0f) {
-            ResonantSvf((pitch * (11.0 + 5.0 * snappy)).coerceIn(1800.0, 4800.0), 1.38, renderRate)
+            ResonantSvf((pitch * (9.5 + 3.5 * snappy)).coerceIn(1500.0, 3800.0), 1.20, renderRate)
         } else null
         val snareWireAirHpf = if (isSnare && noiseMix > 0f) ResonantSvf(5400.0, 0.95, renderRate) else null
 
         // TR-909 beater-attack bandpass on KICK / TOM noise keeps sub-bass 100% mud-free
         val beaterNoiseBpf = if ((patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) && noiseMix > 0f) {
-            ResonantSvf(if (patch.voice == DrumVoice.KICK) 1900.0 else 1600.0, 1.15, renderRate)
+            ResonantSvf(if (patch.voice == DrumVoice.KICK) 1350.0 else 1600.0, 1.05, renderRate)
         } else null
 
         // Dual-formant cupped-palm + finger-slap handclap cavity resonators (per-burst ensemble shading)
@@ -227,7 +227,7 @@ internal object VaVoiceRenderer {
         val snareWireNoiseStep = exp(-dt * (1.28 - 0.24 * dynamic) / noiseDecay)
         val openHatNoiseFastStep = exp(-dt / 0.018)
         val closedHatNoiseFastStep = exp(-dt / 0.005)
-        val kickTomNoiseStep = exp(-dt / minOf(decay * 0.22, 0.022))
+        val kickTomNoiseStep = exp(-dt / if (patch.voice == DrumVoice.KICK) minOf(decay * 0.08, 0.008) else minOf(decay * 0.22, 0.022))
         val metalNoiseStep = exp(-dt / minOf(decay * 0.14, 0.0045))
 
         val kickBodyHarmStep = exp(-dt / (decay * 0.38))
@@ -478,9 +478,9 @@ internal object VaVoiceRenderer {
                                 (sin(TWO_PI * 1350.0 * t) + 0.35 * sin(TWO_PI * 2700.0 * t)) * woodThudEnv * win * clickLevel * 0.75
                             } else 0.0
                         }
-                        val skinImpact = if (t < 0.0038) {
-                            val skinEnv = 1.0 - t / 0.0038
-                            (beaterNoiseBpf?.processBandPass(white) ?: highNoise) * skinEnv * skinEnv * clickLevel * 0.22 * dynamic
+                        val skinImpact = if (t < 0.0024) {
+                            val skinEnv = 1.0 - t / 0.0024
+                            lowNoise * skinEnv * skinEnv * clickLevel * 0.08 * dynamic
                         } else 0.0
                         pop + skinImpact
                     } else 0.0
@@ -751,7 +751,7 @@ internal object VaVoiceRenderer {
 
             val signal = when {
                 isSnare -> {
-                    val shell = tonal * (0.84 - snappy * 0.20) * envelope
+                    val shell = tonal * (0.92 - snappy * 0.14) * envelope
                     val wireMid = snareWireBpf?.processBandPass(noiseSource) ?: noiseSource
                     val wireAir = snareWireAirHpf?.processHighPass(noiseSource) ?: 0.0
                     // Acoustic bottom-head coupling rise (1.4 ms) + half-wave contact rectification + tail rattle chatter
@@ -762,8 +762,8 @@ internal object VaVoiceRenderer {
                         1.0 + 0.32 * ((0.22 - snareWireNoiseEnv) / 0.22) * maxOf(0.0, highNoise)
                     } else 1.0
                     val wireMod = (0.35 + 0.65 * wireRise) * halfWaveContact * tailChatter
-                    val wireSource = (wireMid * 0.48 + noiseSource * 0.44 + wireAir * (0.22 + 0.20 * dynamic)) * wireMod
-                    shell + wireSource * noiseMix * snareWireNoiseEnv * (0.44 + snappy * 0.72)
+                    val wireSource = (wireMid * 0.54 + noiseSource * 0.34 + wireAir * (0.18 + 0.14 * dynamic)) * wireMod
+                    shell + wireSource * noiseMix * snareWireNoiseEnv * (0.38 + snappy * 0.56)
                 }
                 isClap -> {
                     val palm = clapBpf1?.processBandPass(noiseSource) ?: noiseSource
@@ -782,7 +782,7 @@ internal object VaVoiceRenderer {
                 isHat ->
                     tonal * (1.0 - noiseMix * 0.45) * envelope + noiseSource * (noiseMix * 0.92) * noiseEnvelope
                 beaterNoiseBpf != null ->
-                    tonal * (1.0 - noiseMix) * envelope + beaterNoiseBpf.processBandPass(noiseSource) * noiseMix * noiseEnvelope * 1.35
+                    tonal * (1.0 - noiseMix) * envelope + beaterNoiseBpf.processBandPass(noiseSource) * noiseMix * noiseEnvelope * (if (patch.voice == DrumVoice.KICK) 0.95 else 1.35)
                 else -> tonal * (1.0 - noiseMix) * envelope + noiseSource * noiseMix * noiseEnvelope
             }
 

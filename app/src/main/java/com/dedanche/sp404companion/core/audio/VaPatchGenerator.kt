@@ -1536,10 +1536,22 @@ internal object VaPatchGenerator {
                         KitFlavor.SYNTHWAVE_80S, KitFlavor.DNB_JUNGLE, KitFlavor.BAILE_FUNK,
                         KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM
                     ) || random.nextInt(3) == 0
-                ) random.nextDouble(10.0, 26.0).toFloat() else 0f
-                val fDec = random.nextDouble(20.0, 58.0).toFloat()
-                val res = if (fEnv > 0f) random.nextDouble(1.1, 2.8).toFloat() else rawPatch.resonance
-                rawPatch.copy(bridgeMix = bridge, filterEnvSemi = fEnv, filterDecayMs = fDec, resonance = res)
+                ) random.nextDouble(10.0, 22.0).toFloat() else 0f
+                val fDec = random.nextDouble(20.0, 52.0).toFloat()
+                val res = if (fEnv > 0f) random.nextDouble(1.1, 2.4).toFloat() else rawPatch.resonance
+                val cleanDriveChar = if (rawPatch.driveCharacter == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else rawPatch.driveCharacter
+                val cleanVintage = if (rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
+                rawPatch.copy(
+                    noise = rawPatch.noise.coerceAtMost(0.035f),
+                    toneHz = rawPatch.toneHz.coerceAtMost(4200f),
+                    drive = rawPatch.drive.coerceAtMost(0.76f),
+                    driveCharacter = cleanDriveChar,
+                    vintageMode = cleanVintage,
+                    bridgeMix = bridge,
+                    filterEnvSemi = fEnv,
+                    filterDecayMs = fDec,
+                    resonance = res
+                )
             }
             DrumVoice.SNARE -> {
                 val bridge = when (targetFlavor) {
@@ -1549,11 +1561,22 @@ internal object VaPatchGenerator {
                         random.nextDouble(0.16, 0.36).toFloat()
                     else -> random.nextDouble(0.24, 0.55).toFloat()
                 }
-                val nColorQ = random.nextDouble(1.0, 3.0).toFloat()
+                val nColorQ = random.nextDouble(1.0, 2.6).toFloat()
                 val fEnv = if (targetFlavor in setOf(KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER, KitFlavor.DNB_JUNGLE, KitFlavor.ACID_RAVE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM) || random.nextInt(4) == 0) {
-                    random.nextDouble(8.0, 20.0).toFloat()
+                    random.nextDouble(8.0, 18.0).toFloat()
                 } else 0f
-                rawPatch.copy(bridgeMix = bridge, noiseColorQ = nColorQ, filterEnvSemi = fEnv, filterDecayMs = random.nextDouble(28.0, 68.0).toFloat())
+                val cleanDriveChar = if (rawPatch.driveCharacter == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else rawPatch.driveCharacter
+                val cleanVintage = if (rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
+                rawPatch.copy(
+                    noise = rawPatch.noise.coerceAtMost(0.80f),
+                    toneHz = rawPatch.toneHz.coerceAtMost(12800f),
+                    driveCharacter = cleanDriveChar,
+                    vintageMode = cleanVintage,
+                    bridgeMix = bridge,
+                    noiseColorQ = nColorQ,
+                    filterEnvSemi = fEnv,
+                    filterDecayMs = random.nextDouble(28.0, 68.0).toFloat()
+                )
             }
             DrumVoice.CLAP -> rawPatch.copy(
                 noiseColorQ = random.nextDouble(1.4, 3.6).toFloat(),

@@ -207,7 +207,7 @@ internal object FmVoiceRenderer {
         val controlDt = dt * oversample
         val carrierStep = exp(-dt / decaySec.coerceAtLeast(1e-5))
         val openHatFastStep = exp(-dt / 0.024)
-        val cowbellFastStep = exp(-dt / 0.016)
+        val cowbellFastStep = exp(-dt / 0.018)
         val mod1Step = exp(-dt / (mod1DecaySec * modRateScale).coerceAtLeast(1e-5))
         val mod2Step = exp(-dt / (mod2DecaySec * modRateScale).coerceAtLeast(1e-5))
         val op4Step = exp(-dt / (op4DecaySec * modRateScale).coerceAtLeast(1e-5))
@@ -296,10 +296,12 @@ internal object FmVoiceRenderer {
         val hatClusterPhases = if (isHat) DoubleArray(6) { random.nextUnitDouble() * TWO_PI } else null
         val clapBpf1 = if (isClap) ResonantSvf((carrierHz * 3.6).coerceIn(950.0, 1900.0), 1.65, renderRate) else null
         val clapBpf2 = if (isClap) ResonantSvf((carrierHz * 7.8).coerceIn(2200.0, 3800.0), 1.45, renderRate) else null
-        val cowbellHpf = if (isCowbell) ResonantSvf((carrierHz * 0.78).coerceIn(320.0, 520.0), 0.75, renderRate) else null
-        val cowbellBpf = if (isCowbell) ResonantSvf((carrierHz * 1.48).coerceIn(680.0, 1900.0), 1.55, renderRate) else null
+        val cowbellHpf = if (isCowbell) ResonantSvf((carrierHz * 0.82).coerceIn(340.0, 560.0), 0.80, renderRate) else null
+        val cowbellBpf = if (isCowbell) ResonantSvf((carrierHz * 1.24).coerceIn(580.0, 1650.0), 1.65, renderRate) else null
+        var cowbellMode2Phase = 0.0
+        val cowbellStickHz = (carrierHz * 5.2).coerceIn(2400.0, 3800.0)
         val snareFmHpf = if (isSnare) ResonantSvf((carrierHz * 1.85).coerceIn(300.0, 520.0), 0.75, renderRate) else null
-        val snareWireBpf = if (isSnare) ResonantSvf((carrierHz * 14.0).coerceIn(2200.0, 4400.0), 1.25, renderRate) else null
+        val snareWireBpf = if (isSnare) ResonantSvf((carrierHz * 11.5).coerceIn(1800.0, 3800.0), 1.15, renderRate) else null
         val snareWireAirHpf = if (isSnare) ResonantSvf(5800.0, 1.05, renderRate) else null
         var snareImpactEnv = if (isSnare) 1.0 else 0.0
         val snareImpactControlStep = exp(-controlDt / 0.0055)
@@ -308,14 +310,14 @@ internal object FmVoiceRenderer {
         val snareShellStep = exp(-dt / (decaySec * (if (isTom) 0.42 else 0.48)).coerceIn(0.032, 0.14))
 
         // LP-delay-compensated dual-tap fractional-delay Volca waveguide resonator comb (RIMSHOT / COWBELL) + 2-tap metallic ER
-        val resCombLpCutoff = if (isRim) 6200.0 else 5200.0
-        val resCombFeedback = if (isRim) 0.38 else 0.46
+        val resCombLpCutoff = if (isRim) 6200.0 else 3400.0
+        val resCombFeedback = if (isRim) 0.38 else 0.28
         val resCombLpAlpha = 1.0 - exp(-TWO_PI * resCombLpCutoff / renderRate)
         val resCombLpDelay = (1.0 - resCombLpAlpha) / resCombLpAlpha
         val resCombDelay = (renderRate / carrierHz.coerceIn(280.0, 2400.0) - resCombLpDelay).coerceIn(16.0, 720.0)
         val resCombInt = resCombDelay.toInt()
         val resCombFrac = resCombDelay - resCombInt
-        val resCombTap2 = (resCombInt * 0.7071).toInt().coerceIn(8, (resCombInt - 1).coerceAtLeast(8))
+        val resCombTap2 = (resCombInt * (if (isCowbell) 0.675 else 0.7071)).toInt().coerceIn(8, (resCombInt - 1).coerceAtLeast(8))
         val resCombBuf = if (useResComb) DoubleArray(resCombInt + 4) else null
         var resCombIdx = 0
         var resCombLp = 0.0
@@ -400,6 +402,7 @@ internal object FmVoiceRenderer {
 
                 if ((i and oversampleMask) == 0) updateControlStep()
                 if (isSnare || isTom) snareShellPhase = wrapPhase(snareShellPhase + dPhase1Base * 1.593)
+                if (isCowbell) cowbellMode2Phase = wrapPhase(cowbellMode2Phase + dPhase1Base * 1.4815 * op2DetuneMult)
                 val fmSignal = stepFmAndShaping(t)
                 val rawMixed = stepNoiseAndClicks(t, fmSignal)
 
@@ -566,7 +569,7 @@ internal object FmVoiceRenderer {
             var fmSignal = 0.0
             val voiceFmEnv = when (patch.voice) {
                 DrumVoice.OPEN_HAT -> openHatFastEnv * 0.30 + carrierEnv * 0.70
-                DrumVoice.COWBELL -> cowbellFastEnv * 0.38 + carrierEnv * 0.62
+                DrumVoice.COWBELL -> cowbellFastEnv * 0.42 + carrierEnv * 0.58
                 DrumVoice.SHAKER -> {
                     val x = t / shakerPeakSec
                     val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
@@ -630,8 +633,9 @@ internal object FmVoiceRenderer {
                     }
                     FmAlgorithm.Y_BRANCH_3_TO_12 -> {
                         val subBody = evalOperatorWave(p1 + nyquistMod1 * fbCarrierBoost * effMod1Env * modBloom * op3Out, opWf, fn1) * voiceFmEnv * 0.76
+                        val edgeEnv = if (patch.voice == DrumVoice.KICK) mod2Env * 0.34 else (voiceFmEnv * 0.35 + mod2Env * 0.65) * 0.44
                         val topEdge = evalOperatorWave(p2 + (nyquistMod2 * mod2Env * op3Out) * modBloom, opWf, fn2) *
-                            (voiceFmEnv * 0.35 + mod2Env * 0.65) * 0.44 * op2CarrierGuards[v]
+                            edgeEnv * op2CarrierGuards[v]
                         subBody + topEdge
                     }
                     FmAlgorithm.RING_MOD_12_3 -> {
@@ -681,8 +685,12 @@ internal object FmVoiceRenderer {
                 val bronze = hatBronzeBpf?.processBandPass(hp2) ?: 0.0
                 fmSignal = hp2 * 1.18 + bronze * 0.42
             } else if (cowbellBpf != null) {
-                val hpCow = cowbellHpf?.processHighPass(fmSignal) ?: fmSignal
-                fmSignal = cowbellBpf.processBandPass(hpCow) * 0.78 + hpCow * 0.52
+                // Phase-coherent secondary trapezoidal cowbell mouth mode (1.4815x, classic 540/800 Hz pair)
+                val bellMouth2 = SynthAudioCommon.fastSinRad(cowbellMode2Phase + 0.32 * mod1Env * SynthAudioCommon.fastSinRad(op3Phases[0])) *
+                    voiceFmEnv * 0.34 * operator2Guards[0]
+                val bellRaw = fmSignal * 0.80 + bellMouth2
+                val hpCow = cowbellHpf?.processHighPass(bellRaw) ?: bellRaw
+                fmSignal = cowbellBpf.processBandPass(hpCow) * 0.82 + hpCow * 0.36
             } else if (snareFmHpf != null) {
                 // Phase-coherent 2-mode Bessel drumhead fundamental (J01 + J11=1.593) + high-passed chaotic FM wire sidebands
                 val shellPm = 0.58 * SynthAudioCommon.fastSinRad(op2Phases[0]) * snareShellEnv
@@ -690,7 +698,7 @@ internal object FmVoiceRenderer {
                     SynthAudioCommon.fastSinRad(snareShellPhase + shellPm * 0.65) * 0.26 * mod1Env) * snareShellEnv * carrierGuards[0]
                 val hpWires = snareFmHpf.processHighPass(fmSignal)
                 val fmWires = hpWires * 0.74 + fmSignal * 0.26
-                fmSignal = snareShell * 0.54 + fmWires * 0.72
+                fmSignal = snareShell * 0.66 + fmWires * 0.62
             } else if (isTom) {
                 // Phase-coherent 1.593x Bessel second drumhead mode for rounder acoustic-FM toms
                 val tomMode11 = SynthAudioCommon.fastSinRad(snareShellPhase) * 0.16 * snareShellEnv * carrierGuards[0]
@@ -711,7 +719,11 @@ internal object FmVoiceRenderer {
                 resCombLp += resCombLpAlpha * (delayed - resCombLp)
                 resCombBuf[resCombIdx] = (fmSignal + resCombLp * resCombFeedback).coerceIn(-2.0, 2.0)
                 if (++resCombIdx == bufSize) resCombIdx = 0
-                fmSignal = fmSignal * 0.80 + resCombLp * 0.28
+                fmSignal = if (isCowbell) {
+                    fmSignal * 0.84 + resCombLp * 0.20
+                } else {
+                    fmSignal * 0.80 + resCombLp * 0.28
+                }
             }
             return fmSignal
         }
@@ -746,8 +758,8 @@ internal object FmVoiceRenderer {
                 val hpNoise = white - lowNoise
                 if (snareWireBpf != null) {
                     val shellRattleMod = (1.0 - 0.42 * snareImpactEnv) * (1.0 + 0.24 * SynthAudioCommon.fastSinRad(op1Phases[0]))
-                    val wireAir = snareWireAirHpf!!.processHighPass(hpNoise) * 0.34
-                    (snareWireBpf.processBandPass(hpNoise) * 0.54 + hpNoise * 0.48 + wireAir) * shellRattleMod
+                    val wireAir = snareWireAirHpf!!.processHighPass(hpNoise) * 0.24
+                    (snareWireBpf.processBandPass(hpNoise) * 0.56 + hpNoise * 0.42 + wireAir) * shellRattleMod
                 } else if (hatAirHpf != null) {
                     hpNoise * 0.78 + hatAirHpf.processHighPass(hpNoise) * 0.32
                 } else hpNoise
@@ -763,6 +775,11 @@ internal object FmVoiceRenderer {
                 SynthAudioCommon.fastSinRad(TWO_PI * kickClickHz * t) * win * 0.16 * dynamic
             } else 0.0
 
+            val cowbellStickTap = if (isCowbell && t < 0.0014) {
+                val win = 0.5 * (1.0 + cos(PI * t / 0.0014))
+                SynthAudioCommon.fastSinRad(TWO_PI * cowbellStickHz * t) * win * 0.14 * dynamic * dynamic
+            } else 0.0
+
             return if (isClap) {
                 val gatedFm = fmSignal * (0.12 + 0.88 * clapBurstGate)
                 val combined = gatedFm * (1.0 - noiseMix * 0.50) + noiseSig * noiseMix
@@ -770,7 +787,7 @@ internal object FmVoiceRenderer {
             } else if (isShaker) {
                 fmSignal * (1.0 - noiseMix * 0.65) * 0.68 + noiseSig * noiseMix * 1.15
             } else {
-                fmSignal * (1.0 - noiseMix * 0.55) + noiseSig * noiseMix + stickSnap + kickClick
+                fmSignal * (1.0 - noiseMix * 0.55) + noiseSig * noiseMix + stickSnap + kickClick + cowbellStickTap
             }
         }
     }
