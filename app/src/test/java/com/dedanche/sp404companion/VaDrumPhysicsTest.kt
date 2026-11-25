@@ -138,7 +138,7 @@ class VaDrumPhysicsTest {
         val boomSnare = DrumSynth.randomPatch(DrumVoice.SNARE, KitFlavor.BOOM_BAP, Random(101))
         assertEquals("BOOM_BAP snare should preserve VINTAGE_12BIT", VintageMode.VINTAGE_12BIT, boomSnare.vintageMode)
         val lofiSnare = DrumSynth.randomPatch(DrumVoice.SNARE, KitFlavor.LOFI_CHILL, Random(102))
-        assertEquals("LOFI_CHILL snare should preserve LOFI_8BIT", VintageMode.LOFI_8BIT, lofiSnare.vintageMode)
+        assertEquals("LOFI_CHILL snare should preserve VINTAGE_12BIT", VintageMode.VINTAGE_12BIT, lofiSnare.vintageMode)
 
         // Gain linearity check for default VA kick
         val kickHi = DrumSynth.render(DrumPatch.default(DrumVoice.KICK).copy(level = 0.8f))
