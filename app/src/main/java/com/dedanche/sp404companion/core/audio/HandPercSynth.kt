@@ -99,7 +99,7 @@ data class HandPercPatch(
  * - Stochastic multi-bead & comb-teeth exciters (Guiro, Guira, Ganza, Cabasa, Maracas)
  */
 object HandPercSynth {
-    private const val SAMPLE_RATE = 48_000
+    private val SAMPLE_RATE get() = OfflineRenderRate.current
 
     private val MEMBRANE_RATIOS = doubleArrayOf(1.0, 1.594, 2.136, 2.296, 2.653, 3.156)
     private val TIMBALE_RATIOS = doubleArrayOf(1.0, 1.48, 2.04, 2.71, 3.44, 4.22)
@@ -142,7 +142,7 @@ object HandPercSynth {
         val decaySec = (p.decayMs / 1000.0) * artDecayMult
         val totalSec = (decaySec * 6.8 + 0.05).coerceIn(0.10, 2.8)
         val totalOut = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(256)
-        val pcm = ShortArray(totalOut)
+        val pcm = FloatRenderCapture.shadow(totalOut)
 
         val baseHz = p.carrierHz.toDouble()
         val cavHz = p.cavityHz.toDouble()
@@ -302,9 +302,10 @@ object HandPercSynth {
         fun execute(): ShortArray {
             if (zeroVelocity || p.level <= 0f) {
                 checkCancelled()
-                return ShortArray(SAMPLE_RATE / 10)
+                return FloatRenderCapture.silence(SAMPLE_RATE / 10)
             }
             for (outIdx in 0 until totalOut) {
+                RenderCancellation.checkpoint(outIdx)
                 if ((outIdx and 255) == 0) checkCancelled()
                 for (os in 0 until oversample) {
                     val sampleIdx = outIdx * oversample + os
@@ -314,13 +315,17 @@ object HandPercSynth {
                     val tailRem = totalRender - 1 - sampleIdx
                     val endFade = if (tailRem < fadeSamples) 0.5 * (1.0 - cos(PI * tailRem / fadeSamples)) else 1.0
                     if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * endFade)) {
-                        pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                        if (pcm.isNotEmpty()) pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                     }
                     squeezeEnv *= squeezeStep
                     slapEnv *= slapStep
                     heelEnv *= heelStep
                     toeEnv *= toeStep
                 }
+            }
+            if (FloatRenderCapture.nativeOnly()) {
+                FloatRenderCapture.finishNative(totalOut)
+                return ShortArray(0)
             }
             pcm[0] = 0
             pcm[pcm.lastIndex] = 0
@@ -388,7 +393,7 @@ object HandPercSynth {
             val slapTransient = stepTransients(sampleIdx, white, hpNoise)
             val jingles = stepJingles(hpNoise)
             val friction = if (frictionFormant != null) {
-                if ((sampleIdx and 15) == 0) frictionFormant.setCutoff((baseHz * (3.2 + 2.1 * squeezeEnv)).coerceIn(600.0, 3000.0))
+                if ((sampleIdx and (16 * (SAMPLE_RATE / OfflineRenderRate.STANDARD) - 1)) == 0) frictionFormant.setCutoff((baseHz * (3.2 + 2.1 * squeezeEnv)).coerceIn(600.0, 3000.0))
                 frictionFormant.processBandPass(cuicaFormant + hpNoise * modeEnv[0] * 0.035)
             } else 0.0
             val shellContact = djembeShell?.processBandPass(hpNoise * slapEnv + membraneSum * 0.14) ?: 0.0

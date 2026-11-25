@@ -8,7 +8,6 @@ import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
 import com.dedanche.sp404companion.core.audio.CuicaBank
-import com.dedanche.sp404companion.core.audio.DubSirenGenre
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
@@ -58,7 +57,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val chipPads: List<PadSlotUi>,
         val additivePads: List<PadSlotUi>,
         val percPads: List<PadSlotUi>,
-        val sfxPads: List<PadSlotUi>,
         val sfx2Pads: List<PadSlotUi> = emptyList(),
         val cuicaPads: List<PadSlotUi> = emptyList(),
         val clavesGuiroPads: List<PadSlotUi> = emptyList(),
@@ -134,7 +132,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("selectedChipGenre", state.selectedChipGenre.name)
                     put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
                     put("selectedPercGenre", state.selectedPercGenre.name)
-                    put("selectedSfxGenre", state.selectedSfxGenre.name)
                     put("selectedSfx2Genre", state.selectedSfx2Genre.name)
                     put("selectedMembraneGenre", state.selectedMembraneGenre.name)
                     put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
@@ -154,7 +151,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("chipSeedHex", state.chipSeedHex)
                     put("additiveSeedHex", state.additiveSeedHex)
                     put("percSeedHex", state.percSeedHex)
-                    put("sfxSeedHex", state.sfxSeedHex)
                     put("sfx2SeedHex", state.sfx2SeedHex)
                     put("cuicaSeedHex", state.cuicaSeedHex)
                     put("clavesGuiroSeedHex", state.clavesGuiroSeedHex)
@@ -188,7 +184,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("resolvedChipGenre", state.resolvedChipGenre.name)
                     put("resolvedAdditiveGenre", state.resolvedAdditiveGenre.name)
                     put("resolvedPercGenre", state.resolvedPercGenre.name)
-                    put("resolvedSfxGenre", state.resolvedSfxGenre.name)
                     put("resolvedSfx2Genre", state.resolvedSfx2Genre.name)
                     put("resolvedMembraneGenre", state.resolvedMembraneGenre.name)
                     put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
@@ -208,7 +203,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("chipPads", bankPads("chipPads", "chip", state.chipPads))
                     put("additivePads", bankPads("additivePads", "additive", state.additivePads))
                     put("percPads", bankPads("percPads", "perc", state.percPads))
-                    put("sfxPads", bankPads("sfxPads", "sfx", state.sfxPads))
                     put("sfx2Pads", bankPads("sfx2Pads", "sfx2", state.sfx2Pads))
                     put("cuicaPads", bankPads("cuicaPads", "cuica", state.cuicaPads))
                     put("clavesGuiroPads", bankPads("clavesGuiroPads", "clavesGuiro", state.clavesGuiroPads))
@@ -388,7 +382,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
             val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.SALSA_CUBANA)
-            val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), DubSirenGenre.ROOTS_DUB_SIREN)
             val sfx2Genre = enumOrDefault(json.optString("selectedSfx2Genre"), Sfx2Genre.CLASSIC_FX)
             val membraneGenre = enumOrDefault(json.optString("selectedMembraneGenre"), MembraneDrumGenre.TAIKO_CINEMA)
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
@@ -403,7 +396,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val chipSeedHex = json.optString("chipSeedHex", "0C04")
             val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
             val percSeedHex = json.optString("percSeedHex", "0E04")
-            val sfxSeedHex = json.optString("sfxSeedHex", "0504")
             val sfx2SeedHex = json.optString("sfx2SeedHex", "0524")
             val cuicaSeedHex = json.optString("cuicaSeedHex", "C01C")
             val clavesGuiroSeedHex = json.optString("clavesGuiroSeedHex", "C10C")
@@ -438,7 +430,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedChipGenre = runCatching { ChipDrumGenre.valueOf(json.optString("resolvedChipGenre")) }.getOrNull(),
                 resolvedAdditiveGenre = runCatching { AdditiveDrumGenre.valueOf(json.optString("resolvedAdditiveGenre")) }.getOrNull(),
                 resolvedPercGenre = runCatching { HandPercGenre.valueOf(json.optString("resolvedPercGenre")) }.getOrNull(),
-                resolvedSfxGenre = runCatching { DubSirenGenre.valueOf(json.optString("resolvedSfxGenre")) }.getOrNull(),
                 resolvedSfx2Genre = runCatching { Sfx2Genre.valueOf(json.optString("resolvedSfx2Genre")) }.getOrNull(),
                 resolvedMembraneGenre = runCatching { MembraneDrumGenre.valueOf(json.optString("resolvedMembraneGenre")) }.getOrNull(),
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
@@ -455,7 +446,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 selectedChipGenre = chipGenre,
                 selectedAdditiveGenre = additiveGenre,
                 selectedPercGenre = percGenre,
-                selectedSfxGenre = sfxGenre,
                 selectedSfx2Genre = sfx2Genre,
                 selectedMembraneGenre = membraneGenre,
                 selectedAfricanPercGenre = africanPercGenre,
@@ -471,7 +461,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 chipSeedHex = chipSeedHex,
                 additiveSeedHex = additiveSeedHex,
                 percSeedHex = percSeedHex,
-                sfxSeedHex = sfxSeedHex,
                 sfx2SeedHex = sfx2SeedHex,
                 cuicaSeedHex = cuicaSeedHex,
                 clavesGuiroSeedHex = clavesGuiroSeedHex,
@@ -487,9 +476,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 exportAsZip = json.optBoolean("exportAsZip", exportTarget != UsbExportTarget.LOCAL_SD_ZIP),
                 exportStereo = json.optBoolean("exportStereo", false),
                 exportWavFormats = json.optJSONArray("exportWavFormats")?.let { formats ->
-                    WavBitFormat.entries.filter { format ->
+                    WavBitFormat.normalizeExports(WavBitFormat.entries.filter { format ->
                         (0 until formats.length()).any { formats.optString(it) == format.name }
-                    }.toSet().ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+                    }.toSet()).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
                 } ?: setOf(WavBitFormat.PCM_16BIT),
                 busFxMode = busFxMode,
                 midiLiveTarget = midiLiveTarget,
@@ -509,7 +498,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 chipPads = emptyList(),
                 additivePads = emptyList(),
                 percPads = emptyList(),
-                sfxPads = emptyList(),
                 sfx2Pads = emptyList(),
                 cuicaPads = emptyList(),
                 clavesGuiroPads = emptyList(),
@@ -565,7 +553,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             chipPads = safePads(4, "chip", "chipPads"),
             additivePads = safePads(5, "additive", "additivePads"),
             percPads = safePads(7, "perc", "percPads"),
-            sfxPads = safePads(9, "sfx", "sfxPads"),
             sfx2Pads = safePads(21, "sfx2", "sfx2Pads"),
             cuicaPads = safePads(CuicaBank.TAB, "cuica", "cuicaPads"),
             clavesGuiroPads = safePads(ClavesGuiroBank.TAB, "clavesGuiro", "clavesGuiroPads"),
@@ -595,7 +582,6 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             chipPads = deferred.chipPads,
             additivePads = deferred.additivePads,
             percPads = deferred.percPads,
-            sfxPads = deferred.sfxPads,
             sfx2Pads = deferred.sfx2Pads,
             cuicaPads = deferred.cuicaPads,
             clavesGuiroPads = deferred.clavesGuiroPads,

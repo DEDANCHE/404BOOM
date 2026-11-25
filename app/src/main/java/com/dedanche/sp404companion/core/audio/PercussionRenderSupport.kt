@@ -26,7 +26,7 @@ internal class PercussionRenderTail(
     val maxFrames = ((decaySeconds * 9.2 + lastStrikeSeconds + .14)
         .coerceAtLeast(minimumFrames.toDouble() / rate + .12)
         .coerceAtMost(maximumSeconds) * rate).roundToInt()
-    private var peak = 0
+    private var peak = 0.0
     private var quiet = 0
 
     fun fade(frame: Int): Double {
@@ -35,7 +35,7 @@ internal class PercussionRenderTail(
     }
 
     fun shouldStop(frame: Int, sample: Short): Boolean {
-        val magnitude = abs(sample.toInt())
+        val magnitude = FloatRenderCapture.magnitude(frame, sample)
         peak = maxOf(peak, magnitude)
         quiet = if (magnitude <= maxOf(0.8, peak * .0002511886)) quiet + 1 else 0
         return frame >= minimumFrames && quiet >= quietHold

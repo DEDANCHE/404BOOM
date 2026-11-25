@@ -152,7 +152,6 @@ internal fun AsciiGenrePickerModal(
                         4 -> "+-- SELECT CHIPTUNE STYLE --+"
                         5 -> "+-- SELECT ADDITIVE STYLE --+"
                         7 -> "+-- SELECT LATIN PERC STYLE --+"
-                        9 -> "+-- SELECT DUB SIREN / SFX --+"
                         21 -> "+-- SELECT SFX STYLE --+"
                         12 -> "+-- SELECT PRC MEMBRANE --+"
                         17 -> "+-- SELECT AFRICAN PERC --+"
@@ -245,18 +244,6 @@ internal fun AsciiGenrePickerModal(
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                 .clickable { viewModel.selectPercGenre(genre); onDismiss() }.padding(8.dp)
-                        )
-                    }
-                    9 -> items(viewModel.availableSfxGenres) { genre ->
-                        val selected = genre == state.selectedSfxGenre
-                        val itemColor = if (isPrism) prismColors.prismAt(4) else fg
-                        Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                            color = if (selected) bg else itemColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectSfxGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
                     21 -> items(viewModel.availableSfx2Genres) { genre ->
@@ -378,7 +365,6 @@ internal fun AsciiExportBankModal(
                     4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
                     5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                     7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
-                    9 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                     21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                     CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
                     ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
@@ -398,7 +384,7 @@ internal fun AsciiExportBankModal(
                 fontWeight = FontWeight.Bold
             )
 
-            // Multi-select Checkboxes: USB 404 Banks + 16-bit / 24-bit / 32-bit float + ZIP or Not
+            // Multi-select Checkboxes: USB 404 Banks + 16-bit / 24-bit + ZIP or Not
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -422,7 +408,7 @@ internal fun AsciiExportBankModal(
                     }
                 }
 
-                WavBitFormat.entries.forEach { fmt ->
+                WavBitFormat.exportFormats.forEach { fmt ->
                     val isChecked = fmt in state.exportWavFormats
                     AsciiExportCheckboxRow(
                         checked = isChecked,
@@ -456,7 +442,7 @@ internal fun AsciiExportBankModal(
 
                 AsciiExportCheckboxRow(
                     checked = state.exportStereo,
-                    label = if (state.exportStereo) "STEREO (ALL ENGINES)" else "MONO (48KHZ)",
+                    label = if (state.exportStereo) "STEREO (ALL ENGINES)" else "MONO (1CH)",
                     tag = if (state.exportStereo) "[STR]" else "[MNO]",
                     fg = accent,
                     bg = bg,

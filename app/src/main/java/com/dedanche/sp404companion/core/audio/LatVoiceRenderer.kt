@@ -7,7 +7,7 @@ import kotlin.math.*
  * AFR keeps its own established HandPercSynth.renderAfrican path untouched.
  */
 internal object LatVoiceRenderer {
-    private const val SAMPLE_RATE = 48_000
+    private val SAMPLE_RATE get() = OfflineRenderRate.current
     private const val TWO_PI = 2.0 * PI
 
     private val CONGA_RATIOS = doubleArrayOf(1.0, 1.594, 2.136, 2.296, 2.653, 3.156)
@@ -342,6 +342,7 @@ internal object LatVoiceRenderer {
 
         fun execute(): ShortArray {
             renderLoop@ for (outIdx in 0 until totalOut) {
+                RenderCancellation.checkpoint(outIdx)
                 if ((outIdx and 255) == 0) checked()
                 for (os in 0 until oversample) {
                     val sampleIdx = outIdx * oversample + os

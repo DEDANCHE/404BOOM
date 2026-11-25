@@ -42,7 +42,6 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         4 -> rollChipKit(initial = false)
         5 -> rollAdditiveKit(initial = false)
         7 -> rollPercKit(initial = false)
-        9 -> rollSfxKit(initial = false)
         21 -> rollSfx2Kit(initial = false)
         CuicaBank.TAB -> rollCuicaKit(initial = false)
         ClavesGuiroBank.TAB -> rollClavesGuiroKit(initial = false)
@@ -330,43 +329,6 @@ internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = fals
     }
 }
 
-internal fun RandomPadGeneratorViewModel.rollSfxKitImpl(initial: Boolean = false) {
-    sfxRollJob?.cancel()
-    sfxRollJob = viewModelScope.launch(Dispatchers.Default) {
-        val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
-
-        val unlocked = if (initial || current.sfxPads.isEmpty()) {
-            Sub808KitGenerator.ALL_PADS
-        } else {
-            current.sfxPads.filter { !it.isLocked }.map { it.index }.toSet()
-        }
-        val resolvedGenre = DubSirenSynth.resolveGenre(current.selectedSfxGenre, Random(seedInt xor 0x404B00))
-        val rawGenerated = DubSirenSynth.generateRandomSfxKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
-        ensureActive()
-        withContext(Dispatchers.Main.immediate) {
-
-            val livePads = _state.value.sfxPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
-
-            val (canPrev, canNext) = sfxHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
-            _state.update {
-                it.copy(
-                    resolvedSfxGenre = resolvedGenre,
-                    sfxSeedHex = seedHex,
-                    sfxPads = merged,
-                    canPrevSfxKit = canPrev,
-                    canNextSfxKit = canNext,
-                    statusMessage = if (it.activeTab == 9) "SFX: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
-                )
-            }
-        }
-        persistAsync()
-    }
-}
 
 internal fun RandomPadGeneratorViewModel.rollSfx2KitImpl(initial: Boolean = false) {
     sfx2RollJob?.cancel()
@@ -772,9 +734,6 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
         7 -> percHistory.stepPrev()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
-        9 -> sfxHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-        }
         21 -> sfx2History.stepPrev()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
@@ -837,9 +796,6 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
         }
         7 -> percHistory.stepNext()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-        }
-        9 -> sfxHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfxGenre = e.genre, sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         21 -> sfx2History.stepNext()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

@@ -133,6 +133,7 @@ data class ChipDrumPatch(
 
 object ChipDrumSynth {
     const val SAMPLE_RATE = 48000
+    private val offlineRate get() = OfflineRenderRate.current
 
     // Authentic 16-step NES 2A03 4-bit Triangle lookup table (0..15 -> -1.0..+1.0)
     private val TRIANGLE_4BIT_TABLE = DoubleArray(32) { step ->
@@ -168,7 +169,7 @@ object ChipDrumSynth {
         checked()
         if (velocity <= 0 || patch.level <= 0f) {
             checked()
-            return ShortArray(SAMPLE_RATE / 10)
+            return FloatRenderCapture.silence(offlineRate / 10)
         }
         val random = FastAudioRng(patch.seed.toLong() xor 0x510E527FADE682D1UL.toLong())
         val clapRandom = FastAudioRng(patch.seed.toLong() xor 0x13198A2E03707344L)
@@ -198,13 +199,13 @@ object ChipDrumSynth {
             patch.sidNonlinearFilter ||
             abs(sweepSemi) > 16.0
         ) 4 else 2
-        val renderRate = SAMPLE_RATE * oversample
+        val renderRate = offlineRate * oversample
 
         // RIDE adds a bell whose independent envelope can outlast a short source decay.
         val tailDecay = if (patch.articulation == VoiceArticulation.RIDE)
             maxOf(decaySec, (decaySec * .55).coerceIn(.10, .28)) else decaySec
-        val tail = PercussionRenderTail(SAMPLE_RATE, tailDecay, lastStrikeSeconds = .035, maximumSeconds = 12.0)
-        val pcm = ShortArray(tail.maxFrames)
+        val tail = PercussionRenderTail(offlineRate, tailDecay, lastStrikeSeconds = .035, maximumSeconds = 12.0)
+        val pcm = FloatRenderCapture.shadow(tail.maxFrames)
         var frames = tail.maxFrames
 
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
@@ -296,7 +297,7 @@ object ChipDrumSynth {
             driveCharacter = patch.driveCharacter,
             vintageMode = VintageMode.CLEAN_16BIT,
             filterType = AntiAliasFilter.BUTTERWORTH_IIR,
-            sampleRate = SAMPLE_RATE,
+            sampleRate = offlineRate,
             oversample = oversample,
             subProtect = (isKick && drive > 0.0),
             subCutoffHz = 95.0,
@@ -545,8 +546,8 @@ object ChipDrumSynth {
             val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, 0f)
             if (postChain.step(i, voiceRefinement.process(filterOutput, t, instHz.toDouble()), attack * release * level * velGain * punch)) {
                 val limited = postChain.outputSample
-                pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
-                if (tail.shouldStop(frame, pcm[frame])) { frames = frame + 1; break }
+                if (pcm.isNotEmpty()) pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                if (tail.shouldStop(frame, pcm.getOrElse(frame) { 0.toShort() })) { frames = frame + 1; break }
             }
 
             ampEnv *= decayStep
@@ -555,7 +556,10 @@ object ChipDrumSynth {
             pitchEnv *= pitchStep
         }
 
-        val result = tail.finish(pcm, frames)
+        val result = if (FloatRenderCapture.nativeOnly()) {
+            FloatRenderCapture.finishNative(frames)
+            ShortArray(0)
+        } else tail.finish(pcm, frames)
         checked()
         return result
     }

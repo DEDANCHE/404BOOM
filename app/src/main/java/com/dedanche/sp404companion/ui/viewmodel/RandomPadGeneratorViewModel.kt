@@ -91,7 +91,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var chipRollJob: Job? = null
     internal var additiveRollJob: Job? = null
     internal var percRollJob: Job? = null
-    internal var sfxRollJob: Job? = null
     internal var sfx2RollJob: Job? = null
     internal var cuicaRollJob: Job? = null
     internal var clavesGuiroRollJob: Job? = null
@@ -136,7 +135,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             4 -> chipRollJob?.cancel()
             5 -> additiveRollJob?.cancel()
             7 -> percRollJob?.cancel()
-            9 -> sfxRollJob?.cancel()
             21 -> sfx2RollJob?.cancel()
             CuicaBank.TAB -> cuicaRollJob?.cancel()
             ClavesGuiroBank.TAB -> clavesGuiroRollJob?.cancel()
@@ -159,7 +157,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val chipHistory = EngineHistory<ChipDrumGenre>(MAX_HISTORY)
     internal val additiveHistory = EngineHistory<AdditiveDrumGenre>(MAX_HISTORY)
     internal val percHistory = EngineHistory<HandPercGenre>(MAX_HISTORY)
-    internal val sfxHistory = EngineHistory<DubSirenGenre>(MAX_HISTORY)
     internal val sfx2History = EngineHistory<Sfx2Genre>(MAX_HISTORY)
     internal val cuicaHistory = EngineHistory<Unit>(MAX_HISTORY)
     internal val clavesGuiroHistory = EngineHistory<Unit>(MAX_HISTORY)
@@ -201,7 +198,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
     val availableAdditiveGenres: List<AdditiveDrumGenre> = AdditiveDrumGenre.entries.toList()
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
-    val availableSfxGenres: List<DubSirenGenre> = DubSirenGenre.entries.toList()
     val availableSfx2Genres: List<Sfx2Genre> = Sfx2Genre.entries.toList()
     val availableMembraneGenres: List<MembraneDrumGenre> = MembraneDrumGenre.entries.toList()
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
@@ -255,7 +251,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resChip = restored.resolvedChipGenre ?: (if (restored.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.GAMEBOY_DMG else restored.selectedChipGenre)
                 val resAdditive = restored.resolvedAdditiveGenre ?: (if (restored.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.CRYSTAL_GLASS else restored.selectedAdditiveGenre)
                 val resPerc = restored.resolvedPercGenre ?: (if (restored.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.SALSA_CUBANA else restored.selectedPercGenre)
-                val resSfx = restored.resolvedSfxGenre ?: (if (restored.selectedSfxGenre == DubSirenGenre.ANY) DubSirenGenre.ROOTS_DUB_SIREN else restored.selectedSfxGenre)
                 val resSfx2 = restored.resolvedSfx2Genre ?: (if (restored.selectedSfx2Genre == Sfx2Genre.ANY) Sfx2Genre.CLASSIC_FX else restored.selectedSfx2Genre)
                 val resMembrane = restored.resolvedMembraneGenre ?: (if (restored.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.TAIKO_CINEMA else restored.selectedMembraneGenre)
                 val resAfricanPerc = restored.resolvedAfricanPercGenre ?: (if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre)
@@ -288,9 +283,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         selectedPercGenre = restored.selectedPercGenre,
                         resolvedPercGenre = resPerc,
                         percSeedHex = restored.percSeedHex,
-                        selectedSfxGenre = restored.selectedSfxGenre,
-                        resolvedSfxGenre = resSfx,
-                        sfxSeedHex = restored.sfxSeedHex,
                         selectedSfx2Genre = restored.selectedSfx2Genre,
                         resolvedSfx2Genre = resSfx2,
                         sfx2SeedHex = restored.sfx2SeedHex,
@@ -351,7 +343,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         if (cur.chipPads.isEmpty() && def.chipPads.size == 16) chipHistory.push(restored.chipSeedHex, resChip, def.chipPads, restored.rootNote, restored.selectedScale)
                         if (cur.additivePads.isEmpty() && def.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, def.additivePads, restored.rootNote, restored.selectedScale)
                         if (cur.percPads.isEmpty() && def.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, def.percPads, restored.rootNote, restored.selectedScale)
-                        if (cur.sfxPads.isEmpty() && def.sfxPads.size == 16) sfxHistory.push(restored.sfxSeedHex, resSfx, def.sfxPads, restored.rootNote, restored.selectedScale)
                         if (cur.sfx2Pads.isEmpty() && def.sfx2Pads.size == 16) sfx2History.push(restored.sfx2SeedHex, resSfx2, def.sfx2Pads, restored.rootNote, restored.selectedScale)
                         if (cur.cuicaPads.isEmpty() && def.cuicaPads.size == 16) {
                             cuicaHistory.push(restored.cuicaSeedHex, Unit, def.cuicaPads, restored.rootNote, restored.selectedScale)
@@ -401,7 +392,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                                 chipPads = st.chipPads.ifEmpty { def.chipPads },
                                 additivePads = st.additivePads.ifEmpty { def.additivePads },
                                 percPads = st.percPads.ifEmpty { def.percPads },
-                                sfxPads = st.sfxPads.ifEmpty { def.sfxPads },
                                 sfx2Pads = st.sfx2Pads.ifEmpty { def.sfx2Pads },
                                 cuicaPads = st.cuicaPads.ifEmpty { def.cuicaPads },
                                 clavesGuiroPads = st.clavesGuiroPads.ifEmpty { def.clavesGuiroPads },
@@ -482,7 +472,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 4 -> "CHP: ${current.resolvedChipGenre.shortLabel.uppercase()} #${current.chipSeedHex}"
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
                 7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
-                9 -> "SFX: ${current.resolvedSfxGenre.shortLabel.uppercase()} #${current.sfxSeedHex}"
                 21 -> if (current.sfx2Pads.size != 16) "ROLLING SFX..." else "SFX: ${current.resolvedSfx2Genre.shortLabel.uppercase()} #${current.sfx2SeedHex}"
                 CuicaBank.TAB -> if (current.cuicaPads.size != 16) "ROLLING CUI..." else "CUI: #${current.cuicaSeedHex}"
                 ClavesGuiroBank.TAB -> if (current.clavesGuiroPads.size != 16) "ROLLING CLG..." else "CLG: #${current.clavesGuiroSeedHex}"
@@ -542,7 +531,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             4 -> if (st.chipPads.size != 16) rollChipKit(initial = true)
             5 -> if (st.additivePads.size != 16) rollAdditiveKit(initial = true)
             7 -> if (st.percPads.size != 16) rollPercKit(initial = true)
-            9 -> if (st.sfxPads.size != 16) rollSfxKit(initial = true)
             21 -> if (st.sfx2Pads.size != 16) rollSfx2Kit(initial = true)
             CuicaBank.TAB -> if (st.cuicaPads.size != 16) rollCuicaKit(initial = true)
             ClavesGuiroBank.TAB -> if (st.clavesGuiroPads.size != 16) rollClavesGuiroKit(initial = true)
@@ -614,13 +602,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.autoRollOnGenreChange) rollPercKit() else persistAsync()
     }
 
-    fun selectSfxGenre(genre: DubSirenGenre) {
-        _state.update { current ->
-            val updatedPads = if (current.keepLocksOnGenreChange) current.sfxPads else current.sfxPads.map { it.copy(isLocked = false) }
-            current.copy(selectedSfxGenre = genre, sfxPads = updatedPads, grooveBpmOverride = null, statusMessage = "SFX GENRE: ${genre.shortLabel.uppercase()}")
-        }
-        if (_state.value.autoRollOnGenreChange) rollSfxKit() else persistAsync()
-    }
 
     fun selectSfx2Genre(genre: Sfx2Genre) {
         _state.update { current ->
@@ -716,11 +697,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     percHistory.updateCurrentPads(updated)
                     current.copy(percPads = updated, statusMessage = "LAT PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
-                9 -> {
-                    val updated = current.sfxPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
-                    sfxHistory.updateCurrentPads(updated)
-                    current.copy(sfxPads = updated, statusMessage = "SFX PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
-                }
                 21 -> {
                     val updated = current.sfx2Pads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     sfx2History.updateCurrentPads(updated)
@@ -813,7 +789,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val u4 = current.chipPads.map { it.copy(isLocked = false) }
             val u5 = current.additivePads.map { it.copy(isLocked = false) }
             val u7 = current.percPads.map { it.copy(isLocked = false) }
-            val u9 = current.sfxPads.map { it.copy(isLocked = false) }
             val u21 = current.sfx2Pads.map { it.copy(isLocked = false) }
             val unlockedCuica = current.cuicaPads.map { it.copy(isLocked = false) }
             val unlockedClavesGuiro = current.clavesGuiroPads.map { it.copy(isLocked = false) }
@@ -833,7 +808,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             chipHistory.updateCurrentPads(u4)
             additiveHistory.updateCurrentPads(u5)
             percHistory.updateCurrentPads(u7)
-            sfxHistory.updateCurrentPads(u9)
             sfx2History.updateCurrentPads(u21)
             cuicaHistory.updateCurrentPads(unlockedCuica)
             clavesGuiroHistory.updateCurrentPads(unlockedClavesGuiro)
@@ -853,7 +827,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 chipPads = u4,
                 additivePads = u5,
                 percPads = u7,
-                sfxPads = u9,
                 sfx2Pads = u21,
                 cuicaPads = unlockedCuica,
                 clavesGuiroPads = unlockedClavesGuiro,
@@ -1027,7 +1000,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         4 -> st.chipPads
         5 -> st.additivePads
         7 -> st.percPads
-        9 -> st.sfxPads
         21 -> st.sfx2Pads
         CuicaBank.TAB -> st.cuicaPads
         ClavesGuiroBank.TAB -> st.clavesGuiroPads
@@ -1052,7 +1024,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             4 -> chipHistory.updateCurrentPads(pads)
             5 -> additiveHistory.updateCurrentPads(pads)
             7 -> percHistory.updateCurrentPads(pads)
-            9 -> sfxHistory.updateCurrentPads(pads)
             21 -> sfx2History.updateCurrentPads(pads)
             CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
             ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
@@ -1099,7 +1070,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 4 -> st.copy(chipPads = updatedPads, statusMessage = statusMessage)
                 5 -> st.copy(additivePads = updatedPads, statusMessage = statusMessage)
                 7 -> st.copy(percPads = updatedPads, statusMessage = statusMessage)
-                9 -> st.copy(sfxPads = updatedPads, statusMessage = statusMessage)
                 21 -> st.copy(sfx2Pads = updatedPads, statusMessage = statusMessage)
                 CuicaBank.TAB -> st.copy(cuicaPads = updatedPads, statusMessage = statusMessage)
                 ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedPads, statusMessage = statusMessage)
@@ -1353,7 +1323,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 4 -> ChipDrumSynth.generateRandomChipKit(snap.resolvedChipGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                9 -> DubSirenSynth.generateRandomSfxKit(snap.resolvedSfxGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 21 -> {
                     val curVoice = originalSlot.kitPad.sfx2Patch?.voice
                     if (curVoice != null) {
@@ -1456,7 +1425,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun rollChipKit(initial: Boolean = false) = rollChipKitImpl(initial)
     fun rollAdditiveKit(initial: Boolean = false) = rollAdditiveKitImpl(initial)
     fun rollPercKit(initial: Boolean = false) = rollPercKitImpl(initial)
-    fun rollSfxKit(initial: Boolean = false) = rollSfxKitImpl(initial)
     fun rollSfx2Kit(initial: Boolean = false) = rollSfx2KitImpl(initial)
     fun rollMembraneKit(initial: Boolean = false) = rollMembraneKitImpl(initial)
     fun rollAfricanPercKit(initial: Boolean = false) = rollAfricanPercKitImpl(initial)
@@ -1641,7 +1609,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         chipRollJob?.cancel()
         additiveRollJob?.cancel()
         percRollJob?.cancel()
-        sfxRollJob?.cancel()
         sfx2RollJob?.cancel()
         cuicaRollJob?.cancel()
         clavesGuiroRollJob?.cancel()

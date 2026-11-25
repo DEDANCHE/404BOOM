@@ -43,7 +43,6 @@ internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: Gene
             chipGenre = st.resolvedChipGenre,
             additiveGenre = st.resolvedAdditiveGenre,
             percGenre = st.resolvedPercGenre,
-            sfxGenre = st.resolvedSfxGenre,
             membraneGenre = st.resolvedMembraneGenre,
             africanPercGenre = st.resolvedAfricanPercGenre,
             asianPercGenre = st.resolvedAsianPercGenre
@@ -456,7 +455,6 @@ internal fun RandomPadGeneratorViewModel.withUnlockedSourcePad(current: Generato
         4 -> current.chipPads.unlockPad().also { chipHistory.updateCurrentPads(it) }.let { current.copy(chipPads = it) }
         5 -> current.additivePads.unlockPad().also { additiveHistory.updateCurrentPads(it) }.let { current.copy(additivePads = it) }
         7 -> current.percPads.unlockPad().also { percHistory.updateCurrentPads(it) }.let { current.copy(percPads = it) }
-        9 -> current.sfxPads.unlockPad().also { sfxHistory.updateCurrentPads(it) }.let { current.copy(sfxPads = it) }
         21 -> current.sfx2Pads.unlockPad().also { sfx2History.updateCurrentPads(it) }.let { current.copy(sfx2Pads = it) }
         CuicaBank.TAB -> current.cuicaPads.unlockPad().also { cuicaHistory.updateCurrentPads(it) }.let { current.copy(cuicaPads = it) }
         ClavesGuiroBank.TAB -> current.clavesGuiroPads.unlockPad().also { clavesGuiroHistory.updateCurrentPads(it) }.let { current.copy(clavesGuiroPads = it) }

@@ -89,7 +89,7 @@ data class MembraneDrumPatch(
  * and optional snare-wire rattle.
  */
 object MembraneDrumSynth {
-    private const val SR = DrumSynth.SAMPLE_RATE
+    private val SR get() = OfflineRenderRate.current
 
     // Circular membrane Bessel zeros normalized to J01 = 2.4048 (8th mode is J03, m=0)
     private val MODE_RATIOS = doubleArrayOf(1.000, 1.593, 2.135, 2.295, 2.652, 2.917, 3.155, 3.599)
@@ -455,7 +455,7 @@ object MembraneDrumSynth {
         val p = patch.validated().let { if (config != null) it.copy(fundamentalHz = config.fundamentalHz) else it }
         if (velocity <= 0 || p.level <= 0f) {
             checked()
-            return ShortArray(SR / 10)
+            return FloatRenderCapture.silence(SR / 10)
         }
         val africanPitch = config?.let { AfricanPitchEnvelope(it, SR * 2) }
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
@@ -495,7 +495,7 @@ object MembraneDrumSynth {
             subProtect = p.fundamentalHz < 120f
         )
 
-        val out = ShortArray(totalSamples)
+        val out = FloatRenderCapture.shadow(totalSamples)
         val attackSamples = (renderRate * (0.0012 + (1.0 - p.malletHardness) * 0.006)).roundToInt().coerceAtLeast(16)
         val bloomTau = 0.022 + p.tensionBloom * 0.045
         val releaseSamples = (totalSamples * 0.14).coerceIn(SR * 0.025, SR * 0.140)
@@ -578,11 +578,15 @@ object MembraneDrumSynth {
             val rem = (totalSamples - 1 - frame).toDouble()
             val fadeOut = if (rem >= releaseSamples) 1.0 else 0.5 * (1.0 - cos(PI * (rem / releaseSamples).coerceIn(0.0, 1.0)))
             if (postChain.step(n, filtered * 0.68, fadeOut * p.level * velNorm)) {
-                out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                if (out.isNotEmpty()) out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
         checked()
-        out[0] = 0
+        if (FloatRenderCapture.nativeOnly()) {
+                FloatRenderCapture.finishNative(totalSamples)
+                return ShortArray(0)
+            }
+            out[0] = 0
         out[out.lastIndex] = 0
         return SynthAudioCommon.trimRenderedTail(out)
     }

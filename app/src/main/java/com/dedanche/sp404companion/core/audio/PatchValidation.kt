@@ -2,7 +2,7 @@ package com.dedanche.sp404companion.core.audio
 
 /**
  * Reject corrupt numbers before they reach UI formatting; normalize supported, finite patch values.
- * Note: newer engines (HandPercPatch, DubSirenPatch) define `.validated()`
+ * Note: newer engines (HandPercPatch) define `.validated()`
  * on their own patch classes using non-throwing `.bounded(...)` fallback clamping.
  */
 private fun requireFinite(vararg values: Float) {

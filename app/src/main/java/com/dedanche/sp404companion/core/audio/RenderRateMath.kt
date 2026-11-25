@@ -17,3 +17,7 @@ internal fun allPassAtRenderRate(reference: Double, oversample: Int): Double {
     val warpedFrequency = tan(atan((1.0 - reference) / (1.0 + reference)) / oversample)
     return (1.0 - warpedFrequency) / (1.0 + warpedFrequency)
 }
+
+/** Preserve the time constant of a one-pole smoother at a higher processing rate. */
+internal fun smoothingAtRenderRate(alpha: Double, rateScale: Int): Double =
+    1.0 - poleAtRenderRate(1.0 - alpha, rateScale)

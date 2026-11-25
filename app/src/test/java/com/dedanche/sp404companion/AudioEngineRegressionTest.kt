@@ -285,33 +285,6 @@ class AudioEngineRegressionTest {
         assertTrue(percGroove.steps.isNotEmpty())
     }
 
-    @Test fun sfxEngineGeneratesShapesAndGrooves() {
-        val sfxPads = DubSirenSynth.generateRandomSfxKit(DubSirenGenre.ROOTS_DUB_SIREN, random = Random(1101))
-
-        assertEquals(16, sfxPads.size)
-        val shaped = KitShaper.shapeKit(sfxPads, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed = 4042026)
-        assertEquals(16, shaped.size)
-        for (pad in shaped) {
-            assertTrue("Pad ${pad.name} empty", pad.pcm.size >= 480)
-            val padRms = rms(pad.pcm)
-            assertTrue("Pad ${pad.name} RMS $padRms out of range", padRms in 0.002..0.95)
-            assertTrue("Pad ${pad.name} end click ${pad.pcm.last()}", abs(pad.pcm.last().toInt()) < 32)
-        }
-
-        assertTrue(DubSirenGenre.ROOTS_DUB_SIREN.suggestedBpm() in 70..175)
-
-        val sfxGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = 9,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            sfxGenre = DubSirenGenre.ROOTS_DUB_SIREN
-        )
-        assertTrue(sfxGroove.steps.isNotEmpty())
-    }
-
     @Test fun worldAndMembraneEnginesRenderShapeAndGroove() {
         val rng = Random(40416)
         val kits = listOf(

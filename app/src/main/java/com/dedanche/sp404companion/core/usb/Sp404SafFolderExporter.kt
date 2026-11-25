@@ -45,7 +45,7 @@ internal class Sp404SafFolderExporter(
         batchToken: String? = null,
         beforePublish: ((String, Int, Map<String, Long>, Map<String, String>) -> Unit)? = null
     ): Int {
-        val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
+        val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         var seq = reserveExportSequenceStart(pads.count { it.pcm.isNotEmpty() } * activeFormats.size)
         val resolver = appContext.contentResolver
@@ -101,7 +101,7 @@ internal class Sp404SafFolderExporter(
             }
 
             var writtenFiles = 0
-            val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
+
             for (fmt in activeFormats) {
                 val targetDirUri = if (multiFmt) {
                     DocumentsContract.createDocument(
@@ -118,7 +118,7 @@ internal class Sp404SafFolderExporter(
                     kotlin.coroutines.coroutineContext.ensureActive()
                     if (pad.pcm.isEmpty()) return@forEachIndexed
                     val fileName = Sp404UsbBankExporter.formatExportWavName(engineTag, pad, idx, seq++)
-                    val wav = zipExporter.encodePadWav(pad, pads, fmt, exportStereo, shapingConfig, floatCache, idx)
+                    val wav = zipExporter.encodePadWav(pad, pads, fmt, exportStereo, shapingConfig)
                     val relativeName = if (multiFmt) "${fmt.folderName}/$fileName" else fileName
                     writeFile(targetDirUri, "audio/wav", fileName, wav, relativeName)
                     writtenFiles++

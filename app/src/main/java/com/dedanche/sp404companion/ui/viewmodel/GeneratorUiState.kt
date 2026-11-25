@@ -129,7 +129,7 @@ enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
 }
 
 data class GeneratorUiState(
-    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 7=LAT, 9=SFX, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
+    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 7=LAT, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
     // Tab 0: Virtual Analog Drum Synth State
     val selectedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
     val resolvedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
@@ -179,13 +179,6 @@ data class GeneratorUiState(
     val percPads: List<PadSlotUi> = emptyList(),
     val canPrevPercKit: Boolean = false,
     val canNextPercKit: Boolean = false,
-    // Tab 9: Dub Siren, Spring-Reverb & Sound-System FX State
-    val selectedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
-    val resolvedSfxGenre: DubSirenGenre = DubSirenGenre.ROOTS_DUB_SIREN,
-    val sfxSeedHex: String = "1979",
-    val sfxPads: List<PadSlotUi> = emptyList(),
-    val canPrevSfxKit: Boolean = false,
-    val canNextSfxKit: Boolean = false,
     // Tab 21: SFX2 Lasers, Sirens, Alarms & Animal Vocals State
     val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
     val resolvedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
@@ -346,7 +339,6 @@ data class GeneratorUiState(
     val isChipTab: Boolean get() = activeTab == 4
     val isAdditiveTab: Boolean get() = activeTab == 5
     val isPercTab: Boolean get() = activeTab == 7
-    val isSfxTab: Boolean get() = activeTab == 9
     val isSfx2Tab: Boolean get() = activeTab == 21
     val isCuicaTab: Boolean get() = activeTab == CuicaBank.TAB
     val isClavesGuiroTab: Boolean get() = activeTab == ClavesGuiroBank.TAB
@@ -367,7 +359,6 @@ data class GeneratorUiState(
             4 -> resolvedChipGenre.suggestedBpm()
             5 -> resolvedAdditiveGenre.suggestedBpm()
             7 -> resolvedPercGenre.suggestedBpm()
-            9 -> resolvedSfxGenre.suggestedBpm()
             21 -> resolvedSfx2Genre.suggestedBpm()
             CuicaBank.TAB -> CuicaBank.BPM
             ClavesGuiroBank.TAB -> ClavesGuiroBank.BPM
@@ -393,7 +384,6 @@ data class GeneratorUiState(
             4 -> chipPads
             5 -> additivePads
             7 -> percPads
-            9 -> sfxPads
             21 -> sfx2Pads
             CuicaBank.TAB -> cuicaPads
             ClavesGuiroBank.TAB -> clavesGuiroPads
@@ -416,7 +406,6 @@ data class GeneratorUiState(
             4 -> canPrevChipKit
             5 -> canPrevAdditiveKit
             7 -> canPrevPercKit
-            9 -> canPrevSfxKit
             21 -> canPrevSfx2Kit
             CuicaBank.TAB -> canPrevCuicaKit
             ClavesGuiroBank.TAB -> canPrevClavesGuiroKit
@@ -439,7 +428,6 @@ data class GeneratorUiState(
             4 -> canNextChipKit
             5 -> canNextAdditiveKit
             7 -> canNextPercKit
-            9 -> canNextSfxKit
             21 -> canNextSfx2Kit
             CuicaBank.TAB -> canNextCuicaKit
             ClavesGuiroBank.TAB -> canNextClavesGuiroKit

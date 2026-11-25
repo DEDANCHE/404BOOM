@@ -64,13 +64,12 @@ class SynthesisReviewFixesTest {
         val pads = listOf(
             AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, random = Random(404), activePadIndices = active)[0],
             HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, random = Random(404), activePadIndices = active)[0],
-            DubSirenSynth.generateRandomSfxKit(DubSirenGenre.ROOTS_DUB_SIREN, random = Random(404), activePadIndices = active)[0]
         )
         for (pad in pads) {
             val reference = when {
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch)
-                else -> DubSirenSynth.render(requireNotNull(pad.sfxPatch))
+                else -> error("Unexpected patch type")
             }
             assertArrayEquals("Premature normalization: ${pad.name}", reference, pad.pcm)
         }
@@ -82,7 +81,6 @@ class SynthesisReviewFixesTest {
             AfricanPercSynth.renderPad(AfricanPercPatch(level = 0f)),
             AsianPercSynth.renderPad(AsianPercPatch(level = 0f)),
             HandPercSynth.render(HandPercPatch(level = 0f)),
-            DubSirenSynth.render(DubSirenPatch(level = 0f))
         )
         for (pcm in outputs) assertTrue("Zero level produced audio", pcm.all { it.toInt() == 0 })
     }

@@ -523,8 +523,8 @@ class PostChainProcessor(
     private var lofiQuantLp = 0.0
     private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
     private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
-    private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, oversample)
-    private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, oversample)
+    private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, renderRate / 48000)
+    private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, renderRate / 48000)
     // Authentic E-mu SP-1200 chain: pre-ADC emphasis -> 26.04 kHz 12-bit R-2R S&H -> 4-pole 24 dB/oct SSM2044 filter -> output transformer weight
     private val isSp12Mode = vintageActive && vintageMode == VintageMode.VINTAGE_12BIT
     private val sp12ClockStep = 26040.0 / renderRate
@@ -695,21 +695,18 @@ class FastAudioRng(seed: Long) {
 object SynthAudioCommon {
     /** Retain a short floor tail; avoid keeping multi-second buffers of inaudible resonator state. */
     fun trimRenderedTail(pcm: ShortArray): ShortArray {
-        if (pcm.size <= 4800) {
+        if (pcm.size <= OfflineRenderRate.current / 10) {
             FloatRenderCapture.finalizeWithTrim(pcm.size, trimmed = false)
             return pcm
         }
-        val peak = pcm.maxOf { abs(it.toInt()) }
-        val threshold = maxOf(0.8, peak * .0002511886)
-        var last = pcm.lastIndex
-        while (last > 0 && abs(pcm[last].toInt()) <= threshold) last--
-        val length = (last + 481).coerceAtLeast(3000).coerceAtMost(pcm.size)
-        if (pcm.size - length < 2048) {
+        val length = FloatRenderCapture.tailLength(pcm.size)
+            ?: RenderTailPolicy.length(pcm.size, OfflineRenderRate.current) { abs(pcm[it].toDouble()) / 32768.0 }
+        if (length == pcm.size) {
             FloatRenderCapture.finalizeWithTrim(pcm.size, trimmed = false)
             return pcm
         }
         val out = pcm.copyOf(length)
-        val fade = minOf(240, length / 4)
+        val fade = minOf(OfflineRenderRate.current / 200, length / 4)
         for (i in 0 until fade) {
             val idx = out.lastIndex - i
             out[idx] = (out[idx] * (i.toDouble() / fade)).roundToInt().toShort()
@@ -880,7 +877,7 @@ object SynthAudioCommon {
             }
         }
 
-        val isFx = pad.sfxPatch != null
+        val isFx = pad.sfx2Patch != null
         val isMallet = pad.malletPatch != null
         val isLowAnchor = !isFx && !isMallet && (
             pad.sub808Patch != null ||

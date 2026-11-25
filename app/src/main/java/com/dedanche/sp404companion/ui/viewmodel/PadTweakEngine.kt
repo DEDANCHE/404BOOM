@@ -240,21 +240,6 @@ internal object PadTweakEngine {
                     } else kp.name
                     kp.copy(name = newName, percPatch = p, pcm = ShortArray(0))
                 }
-                kp.sfxPatch != null -> {
-                    val p = kp.sfxPatch.copy(
-                        carrierHz = kp.sfxPatch.carrierHz * pitchRatio,
-                        modRateHz = kp.sfxPatch.modRateHz * (1f + toneTilt * 0.25f),
-                        durationMs = kp.sfxPatch.durationMs * decayMult,
-                        cutoffHz = kp.sfxPatch.cutoffHz * toneMult,
-                        drive = kp.sfxPatch.drive + driveDelta,
-                        springMix = (kp.sfxPatch.springMix + punchDelta).coerceIn(0f, 0.9f),
-                        springDrip = (kp.sfxPatch.springDrip + punchDelta * 0.65f).coerceIn(0f, 1f),
-                        tapeEchoMix = (kp.sfxPatch.tapeEchoMix + resDelta * 0.14f).coerceIn(0f, 0.85f),
-                        filterEnvAmount = (kp.sfxPatch.filterEnvAmount + toneTilt * 0.35f).coerceIn(-1f, 1f),
-                        resonanceQ = kp.sfxPatch.resonanceQ + resDelta
-                    ).validated()
-                    kp.copy(sfxPatch = p, pcm = ShortArray(0))
-                }
                 kp.sfx2Patch != null -> {
                     val p = kp.sfx2Patch.copy(
                         baseHz = kp.sfx2Patch.baseHz * pitchRatio,
@@ -604,23 +589,6 @@ internal object PadTweakEngine {
                         seed = newSeed
                     ).validated()
                     kp.copy(percPatch = p, pcm = ShortArray(0))
-                }
-                kp.sfxPatch != null -> {
-                    val p = kp.sfxPatch.copy(
-                        carrierHz = kp.sfxPatch.carrierHz * drift(0.84, 1.18),
-                        modRateHz = kp.sfxPatch.modRateHz * drift(0.75, 1.32),
-                        durationMs = kp.sfxPatch.durationMs * drift(0.85, 1.18),
-                        springMix = kp.sfxPatch.springMix + delta(0.14),
-                        springDrip = kp.sfxPatch.springDrip + delta(0.18),
-                        tapeEchoMix = kp.sfxPatch.tapeEchoMix + delta(0.12),
-                        cutoffHz = kp.sfxPatch.cutoffHz * drift(0.85, 1.18),
-                        filterEnvAmount = kp.sfxPatch.filterEnvAmount + delta(0.22),
-                        drive = kp.sfxPatch.drive + delta(0.09),
-                        lfoShape = if (rng.nextFloat() < 0.25f) SirenLfoShape.entries[rng.nextInt(SirenLfoShape.entries.size)] else kp.sfxPatch.lfoShape,
-                        echoMode = if (rng.nextFloat() < 0.25f) SpaceEchoMode.entries[rng.nextInt(SpaceEchoMode.entries.size)] else kp.sfxPatch.echoMode,
-                        seed = newSeed
-                    ).validated()
-                    kp.copy(sfxPatch = p, pcm = ShortArray(0))
                 }
                 kp.sfx2Patch != null -> {
                     val p = kp.sfx2Patch.copy(

@@ -6,7 +6,7 @@ import kotlin.math.*
  * Virtual-analog drum voice renderer (`[VA]`) extracted from [DrumSynth].
  */
 internal object VaVoiceRenderer {
-    private const val SAMPLE_RATE = DrumSynth.SAMPLE_RATE
+    private val SAMPLE_RATE get() = OfflineRenderRate.current
     private const val TWO_PI = 2 * PI
 
     fun render(patch: DrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
@@ -16,10 +16,18 @@ internal object VaVoiceRenderer {
         return DrumSession(patch, velocity, checked).execute()
     }
 
+    fun renderFloat(patch: DrumPatch, velocity: Int, checkCancelled: () -> Unit): FloatArray {
+        val checked = vaCancellation(checkCancelled)
+        checked()
+        if (velocity <= 0 || patch.level <= 0f) return FloatArray(SAMPLE_RATE / 10)
+        return FloatRenderCapture.captureNative { DrumSession(patch, velocity, checked, floatOnly = true).execute() }
+    }
+
     private class DrumSession(
         private val patch: DrumPatch,
         velocity: Int,
-        private val checked: () -> Unit
+        private val checked: () -> Unit,
+        private val floatOnly: Boolean = false
     ) {
         val driftRng = FastAudioRng(patch.seed.toLong() xor 0x6A09E667F3BCC908UL.toLong())
         val metalRng = FastAudioRng(patch.seed.toLong() xor 0x243F6A8885A308D3L)
@@ -133,7 +141,7 @@ internal object VaVoiceRenderer {
         val snappy = patch.snareSnappy.bounded(0.5f, 0f, 1f).toDouble()
 
         // Authentic TR-808 6-oscillator Schmitt-trigger metallic pulse bank (hats + cymbal)
-        val metalBank = if (isHat || isCymbal) VaSixOscMetalBank(metalRng, drift, renderRate) else null
+        val metalBank = if (isHat || isCymbal) VaSixOscMetalBank(metalRng, drift, renderRate, SAMPLE_RATE) else null
         val hatHpf = if (isHat) ResonantSvf(5800.0, 0.72, renderRate) else null
         val hatBpf = if (isHat) ResonantSvf((6400.0 + (pitch - 360.0) * 4.5 + 850.0 * dynamic).coerceIn(5200.0, 12200.0), 1.65, renderRate) else null
         val hatAirHpf = if (isHat) ResonantSvf(9200.0, 0.90, renderRate) else null
@@ -349,19 +357,20 @@ internal object VaVoiceRenderer {
             maximumSeconds = 8.0
         )
         val length = tail.maxFrames
-        val pcm = ShortArray(length)
+        val pcm = if (floatOnly) null else ShortArray(length)
         var frames = length
         var lastShakerPitch = pitch.toDouble()
         val shakerControlStride = renderRate / 1500
 
         private fun partialGain(frequency: Double): Double =
-            ((26000.0 - frequency) / 6000.0).coerceIn(0.0, 1.0)
+            vaPartialGain(frequency, SAMPLE_RATE)
 
         var oscPitch = pitch.toDouble()
         var dPhase = 0.0
 
         fun execute(): ShortArray {
             for (i in 0 until length * oversample) {
+                RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
                 val t = i * dt
                 val envelope = when (patch.voice) {
@@ -398,13 +407,16 @@ internal object VaVoiceRenderer {
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
                 if (postChain.step(i, voiceRefinement.process(haloOutput, t, oscPitch), attack * release * level * velGain * punch)) {
                     val limited = postChain.outputSample
-                    pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
-                    if (tail.shouldStop(frame, pcm[frame])) { frames = frame + 1; break }
+                    if (pcm != null) pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (tail.shouldStop(frame, pcm?.get(frame) ?: 0)) { frames = frame + 1; break }
                 }
 
                 advanceEnvelopes()
             }
-            val result = tail.finish(pcm, frames)
+            val result = if (pcm != null) tail.finish(pcm, frames) else {
+                FloatRenderCapture.finishNative(frames)
+                ShortArray(0)
+            }
             checked()
             return result
         }

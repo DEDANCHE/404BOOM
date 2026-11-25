@@ -4,7 +4,6 @@ import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.AfricanPercGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
-import com.dedanche.sp404companion.core.audio.DubSirenGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.HandPercGenre
@@ -35,7 +34,6 @@ data class RestoredAppSnapshot(
     val selectedChipGenre: ChipDrumGenre,
     val selectedAdditiveGenre: AdditiveDrumGenre,
     val selectedPercGenre: HandPercGenre,
-    val selectedSfxGenre: DubSirenGenre,
     val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
     val selectedMembraneGenre: MembraneDrumGenre,
     val selectedAfricanPercGenre: AfricanPercGenre,
@@ -51,7 +49,6 @@ data class RestoredAppSnapshot(
     val chipSeedHex: String,
     val additiveSeedHex: String,
     val percSeedHex: String,
-    val sfxSeedHex: String,
     val sfx2SeedHex: String = "0524",
     val cuicaSeedHex: String = "C01C",
     val clavesGuiroSeedHex: String = "C10C",
@@ -82,7 +79,6 @@ data class RestoredAppSnapshot(
     val chipPads: List<PadSlotUi>,
     val additivePads: List<PadSlotUi>,
     val percPads: List<PadSlotUi>,
-    val sfxPads: List<PadSlotUi>,
     val sfx2Pads: List<PadSlotUi> = emptyList(),
     val cuicaPads: List<PadSlotUi> = emptyList(),
     val clavesGuiroPads: List<PadSlotUi> = emptyList(),
@@ -108,7 +104,6 @@ data class RestoredAppSnapshot(
     val resolvedChipGenre: ChipDrumGenre? = null,
     val resolvedAdditiveGenre: AdditiveDrumGenre? = null,
     val resolvedPercGenre: HandPercGenre? = null,
-    val resolvedSfxGenre: DubSirenGenre? = null,
     val resolvedSfx2Genre: Sfx2Genre? = null,
     val resolvedMembraneGenre: MembraneDrumGenre? = null,
     val resolvedAfricanPercGenre: AfricanPercGenre? = null,

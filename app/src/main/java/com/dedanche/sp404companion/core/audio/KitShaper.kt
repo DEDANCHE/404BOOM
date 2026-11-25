@@ -178,16 +178,6 @@ fun HandPercGenre.suggestedBpm(): Int = when (this) {
     HandPercGenre.ANY -> 116
 }
 
-fun DubSirenGenre.suggestedBpm(): Int = when (this) {
-    DubSirenGenre.ROOTS_DUB_SIREN -> 78
-    DubSirenGenre.STEPPERS_ALARM -> 136
-    DubSirenGenre.DANCEHALL_LASER -> 96
-    DubSirenGenre.SOUNDSYSTEM_DROP -> 84
-    DubSirenGenre.SPACE_ECHO_SFX -> 88
-    DubSirenGenre.JUNGLE_RUDEBOY -> 172
-    DubSirenGenre.ANY -> 96
-}
-
 fun Sfx2Genre.suggestedBpm(): Int = when (this) {
     Sfx2Genre.CLASSIC_FX -> 110
     Sfx2Genre.ARCADE_RETRO -> 128
@@ -265,6 +255,7 @@ data class KitTuning(val rootNote: Int, val scale: MusicalScale)
 
 object KitShaper {
 
+
     fun shapeKit(
         pads: List<KitPad>,
         dynamics: KitDynamicsMode,
@@ -293,8 +284,26 @@ object KitShaper {
     private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
         val (vel, tailLimit, masterColor) = recipe
         val procedural = hasPatch(pad)
+        // Procedural kits use the same native float shaping chain as HD export.
+        // Stored/imported audio keeps the historical PCM path.
+        if (procedural && !pad.preserveRenderedAudio  ) {
+            val source = pad.copy(renderRecipe = recipe)
+            val (high, channels) = resolvePadFloatForExport(source, listOf(source), null,
+                pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
+            check(channels == 1 || channels == 2)
+            checkCancelled()
+            val preview = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, channels)
+            checkCancelled()
+            val pcm = ShortArray(preview.size) { i ->
+                (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            }
+            val mono = if (channels == 2) ShortArray(pcm.size / 2) {
+                ((pcm[it * 2].toInt() + pcm[it * 2 + 1].toInt()) / 2).toShort()
+            } else pcm
+            return pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
+        }
         val stereo = pad.stereoPcm
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.sub808Patch?.level ?: 1f
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
@@ -321,7 +330,6 @@ object KitShaper {
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.sfx2Patch != null -> Sfx2Synth.render(pad.sfx2Patch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
@@ -421,7 +429,7 @@ object KitShaper {
         if (pad.membranePatch != null) {
             return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
         }
-        if (pad.sfxPatch != null || pad.sfx2Patch != null) return -16.5f
+        if (pad.sfx2Patch != null) return -16.5f
         if (pad.malletPatch != null) return -15.0f
         if (pad.percPatch != null) {
             return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
@@ -493,7 +501,7 @@ object KitShaper {
     fun hasPatch(pad: KitPad): Boolean =
         pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null ||
             pad.chipPatch != null || pad.additivePatch != null ||
-            pad.percPatch != null || pad.sfxPatch != null || pad.sfx2Patch != null ||
+            pad.percPatch != null || pad.sfx2Patch != null ||
             pad.membranePatch != null ||
             pad.africanPercPatch != null || pad.asianPercPatch != null ||
             pad.malletPatch != null ||
@@ -501,7 +509,12 @@ object KitShaper {
 
     private fun renderPatchFloat(pad: KitPad, velocity: Int, checkCancelled: () -> Unit): FloatArray? {
         if (!hasPatch(pad)) return null
-        return FloatRenderCapture.capture {
+        // Native float paths bypass the legacy PCM16 shadow buffers.
+        pad.drumPatch?.let { return VaVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.fmPatch?.let { return FmVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.modalPatch?.let { return ModalVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.additivePatch?.let { return AdditiveVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        val render: () -> ShortArray = {
             when {
                 pad.drumPatch != null -> DrumSynth.render(pad.drumPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
@@ -509,7 +522,6 @@ object KitShaper {
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.sfxPatch != null -> DubSirenSynth.render(pad.sfxPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.sfx2Patch != null -> Sfx2Synth.render(pad.sfx2Patch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
@@ -525,6 +537,7 @@ object KitShaper {
                 else -> ShortArray(0)
             }
         }
+        return FloatRenderCapture.direct(render)
     }
 
     /**
@@ -550,18 +563,22 @@ object KitShaper {
      * Re-renders [pad] in native 32-bit float from its patch (when available) through the full
      * float shaping chain, avoiding any 16-bit intermediate quantization for 24-bit and 32-bit float exports.
      */
+    private fun convertStoredRate(pcm: FloatArray, channels: Int, rate: Int): FloatArray =
+        if (rate == OfflineRenderRate.HIGH) com.dedanche.sp404companion.core.usb.ExportRateConverter.doubleRate(pcm, channels) else pcm
+
     fun resolvePadFloatForExport(
         pad: KitPad,
         padsInKit: List<KitPad>,
         config: KitShapingConfig?,
         exportStereo: Boolean,
-        checkCancelled: () -> Unit = {}
-    ): Pair<FloatArray, Int> {
-        if (pad.pcm.isEmpty()) return FloatArray(0) to 1
+        checkCancelled: () -> Unit = {},
+        sampleRate: Int = OfflineRenderRate.HIGH
+    ): Pair<FloatArray, Int> = OfflineRenderRate.at(sampleRate) {
+        if (pad.pcm.isEmpty() && !hasPatch(pad)) return@at FloatArray(0) to 1
         val recipe = pad.renderRecipe
         if (pad.preserveRenderedAudio && recipe == null) {
             val (pcm, channels) = pad.resolvedPcm(exportStereo)
-            return FloatArray(pcm.size) { pcm[it] / 32768f } to channels
+            return@at convertStoredRate(FloatArray(pcm.size) { pcm[it] / 32768f }, channels, sampleRate) to channels
         }
         val cfg = config ?: KitShapingConfig()
         val rng = Random(cfg.seed xor 0x5A17)
@@ -576,27 +593,32 @@ object KitShaper {
             }
         }
 
+        checkCancelled()
         val rawFloat = renderPatchFloat(pad, vel, checkCancelled)
         if (rawFloat == null || rawFloat.isEmpty()) {
+            check(pad.pcm.isNotEmpty() || !hasPatch(pad)) { "Procedural render produced no samples" }
             val (shortPcm, ch) = pad.resolvedPcm(exportStereo)
-            return FloatArray(shortPcm.size) { shortPcm[it] / 32768.0f } to ch
+            return@at convertStoredRate(FloatArray(shortPcm.size) { shortPcm[it] / 32768.0f }, ch, sampleRate) to ch
         }
 
-        val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, DrumSynth.SAMPLE_RATE)
-        val polished = applyVoiceSpectralPolishFloat(trimmed, pad, DrumSynth.SAMPLE_RATE)
+        val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, sampleRate)
+        val polished = applyVoiceSpectralPolishFloat(trimmed, pad, sampleRate)
         val voiceBaseDbfs = voiceHeadroomDbfs(pad)
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
         val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.processFloat(
-            polished, recipe?.masterColor ?: cfg.masterColor, DrumSynth.SAMPLE_RATE, checkCancelled
+            polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled
         )
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfxPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = AudioDecoder.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
         val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled) else scaled
-        if (!exportStereo || monoFloat.isEmpty()) return monoFloat to 1
-        val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat)
-        return if (stereoFloat.size >= 2) stereoFloat to 2 else monoFloat to 1
+        val result = if (!exportStereo || monoFloat.isEmpty()) monoFloat to 1 else {
+            val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat, sampleRate)
+            if (stereoFloat.size >= 2) stereoFloat to 2 else monoFloat to 1
+        }
+        checkCancelled()
+        return@at result
     }
 
     /**
@@ -610,7 +632,7 @@ object KitShaper {
         exportStereo: Boolean,
         checkCancelled: () -> Unit = {}
     ): Pair<ShortArray, Int> {
-        if (pad.pcm.isEmpty()) return pad.resolvedPcm(exportStereo)
+        if (pad.pcm.isEmpty() && !hasPatch(pad)) return pad.resolvedPcm(exportStereo)
         if (!hasPatch(pad)) {
             val (rawShorts, ch) = pad.resolvedPcm(exportStereo)
             val floatPcm = FloatArray(rawShorts.size) { rawShorts[it] / 32768f }
@@ -618,7 +640,8 @@ object KitShaper {
             if (limited === floatPcm) return rawShorts to ch
             return ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
         }
-        val (floatPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled)
+        val (highPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate = OfflineRenderRate.HIGH)
+        val floatPcm = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(highPcm, ch)
         val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
         return ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
     }

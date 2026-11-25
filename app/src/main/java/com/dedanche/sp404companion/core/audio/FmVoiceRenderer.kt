@@ -16,6 +16,7 @@ import kotlin.math.tanh
  */
 internal object FmVoiceRenderer {
     const val SAMPLE_RATE = 48000
+    private val offlineRate get() = OfflineRenderRate.current
     private const val TWO_PI = 2.0 * PI
     private const val HALF_PI = 0.5 * PI
     private const val TRANSIENT_INDEX_GAIN = 0.65
@@ -74,15 +75,23 @@ internal object FmVoiceRenderer {
         checked()
         if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) <= 0f) {
             checked()
-            return ShortArray(SAMPLE_RATE / 10)
+            return ShortArray(offlineRate / 10)
         }
         return FmSession(patch, velocity, checked).execute()
+    }
+
+    fun renderFloat(patch: FmDrumPatch, velocity: Int, checkCancelled: () -> Unit): FloatArray {
+        val checked = fmCancellation(checkCancelled)
+        checked()
+        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) <= 0f) return FloatArray(offlineRate / 10)
+        return FloatRenderCapture.captureNative { FmSession(patch, velocity, checked, floatOnly = true).execute() }
     }
 
     private class FmSession(
         private val patch: FmDrumPatch,
         velocity: Int,
-        private val checked: () -> Unit
+        private val checked: () -> Unit,
+        private val floatOnly: Boolean = false
     ) {
         val random = FastAudioRng(patch.seed.toLong() xor 0x3C6EF372FE94F82BUL.toLong())
         val clapRandom = FastAudioRng(patch.seed.toLong() xor 0x13198A2E03707344L)
@@ -152,7 +161,7 @@ internal object FmVoiceRenderer {
         ) 4 else 2
         val oversampleMask = oversample - 1
         val oversampleShift = if (oversample == 4) 2 else 1
-        val renderRate = SAMPLE_RATE * oversample
+        val renderRate = offlineRate * oversample
 
         // Yamaha OPN2 / DX7 DT1 micro-detune multipliers (strictly 1.0 on KICK fundamental)
         val effDetuneCents = if (explicitDetuneCents > 0.0) {
@@ -197,9 +206,9 @@ internal object FmVoiceRenderer {
                 else -> 0.0
             }
         )
-        val tail = PercussionRenderTail(SAMPLE_RATE, tailDecay, lastEvent, maximumSeconds = 16.0)
+        val tail = PercussionRenderTail(offlineRate, tailDecay, lastEvent, maximumSeconds = 16.0)
         val length = tail.maxFrames
-        val pcm = ShortArray(length)
+        val pcm = if (floatOnly) null else ShortArray(length)
         var frames = length
 
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
@@ -255,7 +264,7 @@ internal object FmVoiceRenderer {
         val op3Phases = DoubleArray(chordCount)
         val op4Phases = DoubleArray(chordCount)
         val fbPrev1 = DoubleArray(chordCount)
-        val fbPrev2 = DoubleArray(chordCount)
+        val feedbackHistory = FmFeedbackHistory(chordCount, (renderRate / 96000).toInt().coerceAtLeast(1))
 
         val hpAlpha = 1.0 - exp(-TWO_PI * noiseHpHz / renderRate)
         var lowNoise = 0.0
@@ -270,7 +279,7 @@ internal object FmVoiceRenderer {
             driveCharacter = patch.driveCharacter,
             vintageMode = patch.vintageMode,
             filterType = patch.filter,
-            sampleRate = SAMPLE_RATE,
+            sampleRate = offlineRate,
             oversample = oversample,
             subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0),
             subCutoffHz = 95.0,
@@ -353,6 +362,8 @@ internal object FmVoiceRenderer {
             FmOperatorWaveform.HALF_SINE, FmOperatorWaveform.FEEDBACK_SAW -> 1.45
             FmOperatorWaveform.ABS_SINE -> 1.65
         }
+        val outputGuardCeiling = offlineRate * (23.0 / 48.0)
+        val outputGuardWidth = offlineRate * (3.0 / 48.0)
         val nyquistCeilingHz = renderRate * 0.44
         val nyquistRampHz = renderRate * 0.10
         private fun fmIndexGuard(carrierFreqHz: Double, modFreqHz: Double, rawIndex: Double): Double {
@@ -401,6 +412,7 @@ internal object FmVoiceRenderer {
 
         fun execute(): ShortArray {
             for (i in 0 until length * oversample) {
+                RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
                 val t = i * dt
 
@@ -438,12 +450,12 @@ internal object FmVoiceRenderer {
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, 0f)
                 if (postChain.step(i, voiceRefinement.process(preChain, t, instHz) * headroomScale, attack * release * level * velGain * punch)) {
                     val limited = postChain.outputSample
-                    pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (pcm != null) pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                     val sweepPending = anyCarrierGuarded && abs(pitchSweepSemi) * pitchEnv > 0.01
                     val fmAlive = carrierEnv > 1e-4 ||
                         (patch.algorithm == FmAlgorithm.DUAL_CARRIER_1_2 && effMod1Idx > 0.0 && mod1Env > 1e-4) ||
                         (patch.algorithm == FmAlgorithm.Y_BRANCH_3_TO_12 && mod2Env > 1e-4)
-                    if (tail.shouldStop(frame, pcm[frame]) && !sweepPending && !(guardedModulation && fmAlive)) {
+                    if (tail.shouldStop(frame, pcm?.get(frame) ?: 0) && !sweepPending && !(guardedModulation && fmAlive)) {
                         frames = frame + 1
                         break
                     }
@@ -463,7 +475,10 @@ internal object FmVoiceRenderer {
                 noiseEnv *= noiseStep
             }
 
-            val result = tail.finish(pcm, frames)
+            val result = if (pcm != null) tail.finish(pcm, frames) else {
+                FloatRenderCapture.finishNative(frames)
+                ShortArray(0)
+            }
             checked()
             return result
         }
@@ -498,7 +513,7 @@ internal object FmVoiceRenderer {
             val bloom = 1.0 - modAtkEnv
             val transientScale = 1.0 + effTransientBoost * TRANSIENT_INDEX_GAIN * fastModEnv
             val fbTransientScale = 1.0 + effTransientBoost * TRANSIENT_FB_GAIN * fastModEnv
-            val index1 = effMod1Idx * mod1Env * bloom * transientScale
+            val index1 = effMod1Idx * fmModEnvelope(useDualSlopeMod, fastModSlopeEnv, mod1Env) * bloom * transientScale
             val index2 = effMod2Idx * mod2Env * bloom
             val index4 = effOp4Idx * op4Env * bloom
             val rawFbDrive = effFeedback * fbEnv * fbTransientScale
@@ -520,7 +535,7 @@ internal object FmVoiceRenderer {
                 increments4[v] = TWO_PI * f4 / renderRate
                 val op2Guard = operatorGuard(f2)
                 operator2Guards[v] = op2Guard
-                op2CarrierGuards[v] = op2Guard * ((23000.0 - f2) / 3000.0).coerceIn(0.0, 1.0)
+                op2CarrierGuards[v] = op2Guard * FmSpectralGuard.carrier(f2, outputGuardCeiling, outputGuardWidth)
                 guards3[v] = operatorGuard(f3)
                 guards4[v] = operatorGuard(f4) * fmIndexGuard(f3, f4 * modBandWidth, index4)
 
@@ -556,7 +571,7 @@ internal object FmVoiceRenderer {
                     (guards4[v] < 1.0 && index4 > 0.01) || (fbGuard < 1.0 && rawFbDrive > 0.01)
                 ) guardedModulation = true
 
-                val cg = ((23000.0 - f1) / 3000.0).coerceIn(0.0, 1.0)
+                val cg = FmSpectralGuard.carrier(f1, outputGuardCeiling, outputGuardWidth)
                 carrierGuards[v] = cg
                 if (cg < 1.0) anyCarrierGuarded = true
 
@@ -609,13 +624,13 @@ internal object FmVoiceRenderer {
                 val op4Out = if (nyquistOp4 > 0.0 && op4Env > 1e-5) evalOperatorWave(p4, opWf, fn4) * nyquistOp4 * op4Env else 0.0
 
                 // Op3 with DX7 2-sample averaged self-feedback + optional Op4 cascade
-                val fbAvg = 0.5 * (fbPrev1[v] + fbPrev2[v])
+                val fbAvg = feedbackHistory.average(v)
                 val fbDrive = nyquistFb * fbEnv
                 val op3Out = evalOperatorWave(p3 + fbDrive * fbAvg + op4Out * modBloom, opWf, fn3) * guards3[v]
-                fbPrev2[v] = fbPrev1[v]
+                feedbackHistory.push(v, op3Out)
                 fbPrev1[v] = op3Out
 
-                val effMod1Env = if (useDualSlopeMod) (0.55 * fastModSlopeEnv + 0.45 * mod1Env) else mod1Env
+                val effMod1Env = fmModEnvelope(useDualSlopeMod, fastModSlopeEnv, mod1Env)
                 fmSignal += (when (patch.algorithm) {
                     FmAlgorithm.SERIAL_3_2_1 -> {
                         val op2Out = evalOperatorWave(p2 + nyquistMod2 * mod2Env * modBloom * op3Out, opWf, fn2) * operator2Guards[v]

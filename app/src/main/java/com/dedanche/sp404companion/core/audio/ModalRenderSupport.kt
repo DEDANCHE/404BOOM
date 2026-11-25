@@ -26,7 +26,7 @@ internal class ModalRenderTail(rate: Int, maximumSeconds: Double, lastEventSecon
         .coerceIn(.25, 18.0).times(rate).roundToInt()
     private val quietHold = (.05 * rate).roundToInt()
     private val fadeFrames = (.12 * rate).roundToInt()
-    private var peak = 0
+    private var peak = 0.0
     private var quiet = 0
 
     fun fade(frame: Int): Double {
@@ -35,7 +35,7 @@ internal class ModalRenderTail(rate: Int, maximumSeconds: Double, lastEventSecon
     }
 
     fun shouldStop(frame: Int, sample: Short): Boolean {
-        val magnitude = abs(sample.toInt())
+        val magnitude = FloatRenderCapture.magnitude(frame, sample)
         peak = maxOf(peak, magnitude)
         quiet = if (magnitude <= maxOf(2.0, peak * .0002511886)) quiet + 1 else 0
         return frame >= minimumFrames && quiet >= quietHold

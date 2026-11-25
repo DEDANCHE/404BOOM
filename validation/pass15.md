@@ -1,0 +1,3 @@
+# Pass 15
+Capture-owned Float32 arrays share a 96 MiB admission budget, including growth and finalization copies. Admission fails fast instead of blocking nested captures. Reservations are released on capture exit; returned arrays, cache, other DSP scratch and GC residency are not covered. Interrupt checks every 1024 captured frames and delayed clack frames. Isolated Kotlin test Pass15CaptureTest passed using CaptureMathStub. Full APK not built.
+Remaining: account for returned arrays and other scratch allocations, cancellation in all DSP loops, coefficient audit, CPU profiling, spectral tests for 12 engines, export and USB validation, Android build.

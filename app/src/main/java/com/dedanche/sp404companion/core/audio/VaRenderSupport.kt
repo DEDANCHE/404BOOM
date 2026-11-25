@@ -19,6 +19,14 @@ internal object VaPitchRatio {
     }
 }
 
+/** Smoothly suppress partials before the output Nyquist limit. */
+internal fun vaPartialGain(frequency: Double, outputRate: Int): Double {
+    val upper = minOf(26000.0, outputRate * 0.48)
+    val lower = minOf(20000.0, upper * (20.0 / 26.0))
+    val x = ((upper - abs(frequency)) / (upper - lower)).coerceIn(0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+}
+
 /** Center fixed-duty pulse oscillators before their ring products, retaining bounded plateau levels. */
 internal fun vaPulse(phase: Double, increment: Double, duty: Double): Double {
     val width = increment.coerceIn(1e-9, .45)
@@ -105,7 +113,8 @@ internal class BridgedTResonator(private val sampleRate: Int) {
 internal class VaSixOscMetalBank(
     rng: FastAudioRng,
     drift: Double,
-    private val renderRate: Int
+    private val renderRate: Int,
+    private val outputRate: Int
 ) {
     private val phases = DoubleArray(6) { rng.nextUnitDouble() }
     private val detunes = DoubleArray(6) {
@@ -132,9 +141,9 @@ internal class VaSixOscMetalBank(
             phases[idx] = p
             val sq = vaPulse(p, inc, duties[idx]) * 0.74
             val ring = if (idx > 0) sq * prevSq * ringAmount else 0.0
-            val bandGuard = ((26000.0 - freq) / 6000.0).coerceIn(0.0, 1.0)
+            val bandGuard = vaPartialGain(freq * (1.0 + pull), outputRate)
             sum += (sq * 0.84 + ring) * bandGuard
-            prevSq = sq
+            prevSq = sq * bandGuard
         }
         // Diode-clipped summing bus creates dense metallic intermodulation sidebands
         return tanh((sum / 6.0) * 1.48) * 0.88

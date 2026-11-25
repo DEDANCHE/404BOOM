@@ -98,7 +98,7 @@ data class AsianPercPatch(
  * Chinese opera gongs (Xiaoluo/Daluo), and carved temple woodblocks (Mokugyo/Hyoshigi).
  */
 object AsianPercSynth {
-    private const val SR = DrumSynth.SAMPLE_RATE
+    private val SR get() = OfflineRenderRate.current
     private const val MODE_COUNT = 7
     private val MOD_SOURCE = IntArray(MODE_COUNT) { (it + 2) % MODE_COUNT }
     private val TAIKO_AZIM = intArrayOf(0, 1, 2, 0, 3, 1, 2)
@@ -732,7 +732,7 @@ object AsianPercSynth {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (p.level <= 0f || velocity <= 0) return ShortArray(SR / 10)
+        if (p.level <= 0f || velocity <= 0) return FloatRenderCapture.silence(SR / 10)
         return AsianPercSession(p, velocity, checked).render()
     }
 
@@ -1020,7 +1020,7 @@ object AsianPercSynth {
         }
 
         fun render(): ShortArray {
-            val out = ShortArray(totalSamples)
+            val out = FloatRenderCapture.shadow(totalSamples)
             var usedSamples = totalSamples
             val outScale = p.level * velNorm
 
@@ -1094,8 +1094,8 @@ object AsianPercSynth {
                 val frame = n ushr oversampleShift
                 val fadeOut = tail.fade(frame)
                 if (postChain.step(n, filtered, fadeOut * outScale)) {
-                    out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    if (tail.shouldStop(frame, out[frame])) {
+                    if (out.isNotEmpty()) out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (tail.shouldStop(frame, out.getOrElse(frame) { 0.toShort() })) {
                         usedSamples = frame + 1
                         break
                     }
@@ -1103,7 +1103,10 @@ object AsianPercSynth {
             }
 
             checked()
-            val result = tail.finish(out, usedSamples)
+            val result = if (FloatRenderCapture.nativeOnly()) {
+            FloatRenderCapture.finishNative(usedSamples)
+            ShortArray(0)
+        } else tail.finish(out, usedSamples)
             checked()
             return result
         }

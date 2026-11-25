@@ -12,8 +12,16 @@ enum class WavBitFormat(
     val bitsPerSample: Int
 ) {
     PCM_16BIT("16-BIT 48KHZ (SP-404MK2)", "16B", "16bit_48kHz_SP404MK2", 16),
-    PCM_24BIT("24-BIT 48KHZ", "24B", "24bit_48kHz", 24),
-    FLOAT_32BIT("32-BIT FLOAT", "32F", "32bit_float_48kHz", 32)
+    PCM_24BIT("24-BIT 96KHZ", "24B", "24bit_96kHz", 24),
+    FLOAT_32BIT("32-BIT FLOAT", "32F", "32bit_float_48kHz", 32);
+
+    val exportSampleRate: Int get() = if (this == PCM_24BIT) 96000 else 48000
+
+    companion object {
+        val exportFormats = listOf(PCM_16BIT, PCM_24BIT)
+        fun normalizeExports(formats: Set<WavBitFormat>): Set<WavBitFormat> =
+            formats.map { if (it == FLOAT_32BIT) PCM_24BIT else it }.toSet()
+    }
 }
 
 enum class BusFxRoutingMode(val label: String) {
@@ -413,7 +421,9 @@ object Sp404UsbProtocol {
         sampleRate: Int,
         channels: Int
     ): ByteBuffer {
-        val ch = channels.coerceIn(1, 2)
+        require(channels in 1..2) { "Invalid WAV channel count" }
+        val ch = channels
+        require(sampleRate > 0 && sampleRate.toLong() * ch * (format.bitsPerSample / 8) <= Int.MAX_VALUE) { "Invalid WAV sample rate" }
         require(sampleCount >= 0 && sampleCount % ch == 0) { "Invalid WAV sample count $sampleCount for $ch channels" }
         val bytesPerSample = when (format) {
             WavBitFormat.PCM_16BIT -> 2
@@ -487,7 +497,7 @@ object Sp404UsbProtocol {
         sampleRate: Int = 48000,
         channels: Int = 1
     ): ByteArray {
-        val ch = channels.coerceIn(1, 2)
+        val ch = channels
         val buf = allocateWavBuffer(pcm.size, format, sampleRate, ch)
         when (format) {
             WavBitFormat.PCM_16BIT -> {

@@ -407,7 +407,6 @@ object AsciiGrooveSequencer {
         chipGenre: ChipDrumGenre,
         additiveGenre: AdditiveDrumGenre,
         percGenre: HandPercGenre = HandPercGenre.ANY,
-        sfxGenre: DubSirenGenre = DubSirenGenre.ANY,
         membraneGenre: MembraneDrumGenre = MembraneDrumGenre.ANY,
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
         asianPercGenre: AsianPercGenre = AsianPercGenre.ANY
@@ -420,10 +419,6 @@ object AsciiGrooveSequencer {
         if (activeTab == DrumHitBank.HI_HAT.tab) return HI_HAT_GROOVE
         if (activeTab == 1) return SUB808_MELODIC_GROOVE
         if (activeTab == MalletBarSynth.TAB) return SUB808_MELODIC_GROOVE.copy(name = "MALLET MELODY")
-        if (activeTab == 9) return CHORD_CHOP_GROOVE.copy(
-            name = "SFX DUB",
-            swingPercent = if (sfxGenre == DubSirenGenre.DANCEHALL_LASER) 55 else 50
-        )
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
             name = "SFX FX",
             swingPercent = 50

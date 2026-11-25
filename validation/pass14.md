@@ -1,0 +1,2 @@
+# Pass 14
+AudioRenderWorkers now waits for actual helper exit after cancellation before releasing batch admission. Cancellation before execution is handled separately. WorkerTest and WorkerCancellationTest passed on JVM with Worker808Stub. Non-cooperative tasks can delay cancellation; add cooperative checkpoints to render loops next. Global temporary allocation budget, coefficient audit, spectral tests, Android build and USB validation remain open.

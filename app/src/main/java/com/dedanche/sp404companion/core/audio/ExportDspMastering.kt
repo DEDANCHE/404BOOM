@@ -61,18 +61,26 @@ object ExportDspMastering {
         val releaseCoeff = exp(-1.0 / (sampleRate * 0.065).coerceAtLeast(1.0))
 
         // Lookahead minimum-gain envelope across the lookahead window
-        val envGain = DoubleArray(frames) { 1.0 }
+        val out = FloatArray(pcm.size)
+        val queue = IntArray(lookahead + 2)
+        var head = 0
+        var count = 0
+        var next = 0
         var curGain = 1.0
         for (f in 0 until frames) {
+            RenderCancellation.checkpoint(f)
             val endWin = min(frames - 1, f + lookahead)
-            var minTargetGain = 1.0
-            for (k in f..endWin) {
-                val pk = framePeaks[k]
-                if (pk > ceiling) {
-                    val g = ceiling / pk
-                    if (g < minTargetGain) minTargetGain = g
-                }
+            while (count > 0 && queue[head] < f) {
+                head = (head + 1) % queue.size
+                count--
             }
+            while (next <= endWin) {
+                while (count > 0 && framePeaks[queue[(head + count - 1) % queue.size]] <= framePeaks[next]) count--
+                queue[(head + count) % queue.size] = next++
+                count++
+            }
+            val pk = framePeaks[queue[head]]
+            val minTargetGain = if (pk > ceiling) ceiling / pk else 1.0
             curGain = if (minTargetGain < curGain) {
                 // Linear attack toward lookahead target so gain transitions stay click-free
                 val stepAlpha = 1.0 / (lookahead * 0.35).coerceAtLeast(1.0)
@@ -84,12 +92,7 @@ object ExportDspMastering {
             // Guarantee exact sample safety right at peak frame
             val immediateReq = if (framePeaks[f] > ceiling) ceiling / framePeaks[f] else 1.0
             if (immediateReq < curGain) curGain = immediateReq
-            envGain[f] = curGain.coerceIn(0.0, 1.0)
-        }
-
-        val out = FloatArray(pcm.size)
-        for (f in 0 until frames) {
-            val g = envGain[f]
+            val g = curGain.coerceIn(0.0, 1.0)
             for (c in 0 until ch) {
                 val idx = f * ch + c
                 out[idx] = (safeSample(pcm[idx]) * g).toFloat()
@@ -98,7 +101,10 @@ object ExportDspMastering {
         val renderedPeak = measurePeak(out, ch)
         if (renderedPeak > ceiling) {
             val correction = (ceiling / renderedPeak) * (1.0 - 1e-7)
-            for (i in out.indices) out[i] = (out[i] * correction).toFloat()
+            for (i in out.indices) {
+                RenderCancellation.checkpoint(i)
+                out[i] = (out[i] * correction).toFloat()
+            }
         }
         return out
     }
@@ -121,6 +127,7 @@ object ExportDspMastering {
         val shapeCoeff = if (noiseShape) 0.55 else 0.0
 
         for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
             val c = i % ch
             if (abs(s) < 1e-6) {
@@ -150,6 +157,7 @@ object ExportDspMastering {
         val out = IntArray(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
         for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
             if (abs(s) < 1e-8) {
                 out[i] = 0
@@ -172,6 +180,7 @@ object ExportDspMastering {
             fun sample(frame: Int): Double =
                 if (frame in 0 until frames) safeSample(pcm[frame * channels + channel]) else 0.0
             for (frame in 0 until frames) {
+                RenderCancellation.checkpoint(frame)
                 val peak = estimateSegmentTruePeak4x(sample(frame - 1), sample(frame), sample(frame + 1), sample(frame + 2))
                 if (peaks != null && peak > peaks[frame]) peaks[frame] = peak
                 if (peak > maximum) maximum = peak

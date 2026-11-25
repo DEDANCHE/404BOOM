@@ -51,6 +51,7 @@ object Sub808Synth {
     const val MIN_NOTE = 12
     const val MAX_NOTE = 84
     const val SAMPLE_RATE = 48000
+    private val offlineRate get() = OfflineRenderRate.current
 
     /** Keep 16 distinct in-scale pads in range, transposing the root only by whole octaves. */
     fun padNotes(rootNote: Int, scale: MusicalScale): List<Int> {
@@ -737,7 +738,7 @@ object Sub808Synth {
     ): ShortArray {
         val checked = bassCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) == 0f) return ShortArray(32)
+        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) == 0f) return FloatRenderCapture.silence(32)
         return Sub808RenderSession(patch, overrideNote, velocity, fromNote, checked).render()
     }
 
@@ -786,7 +787,7 @@ object Sub808Synth {
         private val oversample = if (patch.ladderFilter ||
             (drive > 0.35 && (patch.driveCharacter == DriveCharacter.WAVEFOLD || waveShape > 0.35 || targetHz > 110.0))
         ) 4 else 2
-        private val renderRate = SAMPLE_RATE * oversample
+        private val renderRate = offlineRate * oversample
         private val texture = if (patch.genre == Sub808Genre.DONK_BOUNCE || patch.genre == Sub808Genre.AMAPIANO_LOG || patch.genre == Sub808Genre.TECHNO_RUMBLE) {
             BassTexture(patch.genre, renderRate, patch.tempoBpm.bounded(128f, 60f, 200f))
         } else null
@@ -797,7 +798,7 @@ object Sub808Synth {
         private val programEnd = attackSec + decaySec + releaseSec
         private val tailExtraSec = if (texture != null) 0.65 + texture.tailSeconds else 0.15
         private val tail = FxRenderTail(
-            SAMPLE_RATE, programEnd + tailExtraSec, programEnd,
+            offlineRate, programEnd + tailExtraSec, programEnd,
             maxOf(.05, (texture?.maximumDelaySeconds ?: 0.0) + .015)
         )
         private val length = tail.maxFrames
@@ -813,7 +814,7 @@ object Sub808Synth {
             driveCharacter = patch.driveCharacter,
             vintageMode = patch.vintageMode,
             filterType = patch.filter,
-            sampleRate = SAMPLE_RATE,
+            sampleRate = offlineRate,
             oversample = oversample,
             subProtect = patch.subProtect && drive > 0.0,
             subCutoffHz = (targetHz * 1.38).coerceIn(90.0, 420.0),
@@ -1114,7 +1115,7 @@ object Sub808Synth {
         }
 
         fun render(): ShortArray {
-            val pcm = ShortArray(length)
+            val pcm = FloatRenderCapture.shadow(length)
             var renderedFrames = length
             val totalOversampled = length * oversample
             for (i in 0 until totalOversampled) {
@@ -1146,8 +1147,8 @@ object Sub808Synth {
                     val fade = tail.fade(frame)
                     FloatRenderCapture.scaleLast(fade)
                     val limited = postChain.outputSample * fade
-                    val sample = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
-                    pcm[frame] = sample
+                    val sample = if (pcm.isEmpty()) 0.toShort() else (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (pcm.isNotEmpty()) pcm[frame] = sample
                     if (tail.shouldStop(frame, sample)) {
                         renderedFrames = frame + 1
                         break
@@ -1155,7 +1156,10 @@ object Sub808Synth {
                 }
             }
             checked()
-            val result = tail.finish(pcm, renderedFrames)
+            val result = if (FloatRenderCapture.nativeOnly()) {
+            FloatRenderCapture.finishNative(renderedFrames)
+            ShortArray(0)
+        } else tail.finish(pcm, renderedFrames)
             checked()
             return result
         }

@@ -38,7 +38,7 @@ object KitShareCodec {
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
-        "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX", "SFX2",
+        "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX2",
         "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT"
     )
     private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH")

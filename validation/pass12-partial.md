@@ -1,0 +1,1 @@
+Pass 12 partial: KitShaper no longer synthesizes legacy SFX; cached PCM remains usable. Legacy patch-only pads may fail or be silent until storage migration. BPM extension temporarily moved to legacy synth. Remaining: generator, UI, storage, USB, sequencer, tests, delete legacy synth. No build run.

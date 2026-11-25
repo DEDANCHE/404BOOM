@@ -56,18 +56,18 @@ internal class Sp404LocalZipExporter(
         padsInKit: List<KitPad>,
         fmt: WavBitFormat,
         exportStereo: Boolean,
-        shapingConfig: KitShapingConfig?,
-        floatCache: MutableMap<Int, Pair<FloatArray, Int>>,
-        cacheKey: Int
+        shapingConfig: KitShapingConfig?
     ): ByteArray {
         if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
             val (pcmData, channels) = pad.resolvedPcm(exportStereo)
             return Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
         }
-        val (floatPcm, channels) = floatCache.getOrPut(cacheKey) {
-            KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
-        }
-        return Sp404UsbProtocol.floatPcmToWav(floatPcm, fmt, DrumSynth.SAMPLE_RATE, channels)
+        val (floatPcm, channels) = KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
+        require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
+        val output = if (fmt == WavBitFormat.PCM_24BIT) {
+            floatPcm
+        } else ExportRateConverter.halfRate(floatPcm, channels)
+        return Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
     }
 
     fun buildKitReadme(
@@ -299,7 +299,7 @@ internal class Sp404LocalZipExporter(
         groovePattern: GroovePattern? = null,
         swingOverride: Int? = null
     ) {
-        val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
+        val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         val totalFiles = entries.sumOf { entry -> entry.pads.count { it.pcm.isNotEmpty() } } * activeFormats.size
         var seq = reserveExportSequenceStart(totalFiles)
@@ -315,7 +315,7 @@ internal class Sp404LocalZipExporter(
                 val cleanSeed = entry.seedHex.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "0000" }
                 val baseFolder = "BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
-                val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
+
 
                 for (fmt in activeFormats) {
                     val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
@@ -325,7 +325,7 @@ internal class Sp404LocalZipExporter(
                         val wavName = "$folder/$fileName"
                         zip.putNextEntry(ZipEntry(wavName))
                         zip.write(
-                            encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig, floatCache, idx)
+                            encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig)
                         )
                         zip.closeEntry()
                     }
@@ -360,11 +360,11 @@ internal class Sp404LocalZipExporter(
         groovePattern: GroovePattern? = null,
         swingOverride: Int? = null
     ) {
-        val activeFormats = formats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
+        val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         val totalFiles = pads.count { it.pcm.isNotEmpty() } * activeFormats.size
         var seq = reserveExportSequenceStart(totalFiles)
-        val floatCache = HashMap<Int, Pair<FloatArray, Int>>(16)
+
         ZipOutputStream(outputStream).use { zip ->
             for (fmt in activeFormats) {
                 val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
@@ -373,7 +373,7 @@ internal class Sp404LocalZipExporter(
                     val fileName = Sp404UsbBankExporter.formatExportWavName(engineTag, pad, idx, seq++)
                     val wavName = "$prefixDir$fileName"
                     zip.putNextEntry(ZipEntry(wavName))
-                    zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig, floatCache, idx))
+                    zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig))
                     zip.closeEntry()
                 }
             }

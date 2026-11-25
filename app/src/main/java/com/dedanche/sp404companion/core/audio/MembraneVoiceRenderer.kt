@@ -4,7 +4,7 @@ import kotlin.math.*
 
 /** PRC-specific voice refinement. AFR continues using its existing configured membrane receiver. */
 internal object MembraneVoiceRenderer {
-    private const val RATE = 48000
+    private val RATE get() = OfflineRenderRate.current
     private val RATIOS = doubleArrayOf(1.0, 1.593, 2.135, 2.295, 2.652, 2.917, 3.155, 3.599)
     private val ORDERS = intArrayOf(0, 1, 2, 0, 3, 1, 4, 0)
     private val DAMPING = doubleArrayOf(1.0, 1.38, 1.85, 2.15, 2.55, 2.95, 3.40, 3.90)
@@ -27,7 +27,7 @@ internal object MembraneVoiceRenderer {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (velocity <= 0 || p.level <= 0f) return ShortArray(RATE / 10)
+        if (velocity <= 0 || p.level <= 0f) return FloatRenderCapture.silence(RATE / 10)
         return MembraneVoiceSession(p, velocity, checked).render()
     }
 
@@ -240,9 +240,10 @@ internal object MembraneVoiceRenderer {
         }
 
         fun render(): ShortArray {
-            val out = ShortArray(tail.maxFrames)
-            var used = out.size
-            for (n in 0 until out.size * 2) {
+            val out = FloatRenderCapture.shadow(tail.maxFrames)
+            var used = tail.maxFrames
+            for (n in 0 until tail.maxFrames * 2) {
+                RenderCancellation.checkpoint(n)
                 if ((n and 1023) == 0) checked()
                 stepRollExcitation(n)
                 val pitch = 1.0 + p.bloomDirection * p.tensionBloom * .42 * (.65 + .35 * vel) * bloomEnv
@@ -255,12 +256,15 @@ internal object MembraneVoiceRenderer {
                 val source = applyRoom((body + shellBody + impactAndRim + wires) * onset)
                 val frame = n / 2
                 if (post.step(n, tone.process(source) * .68, tail.fade(frame) * p.level * vel)) {
-                    out[frame] = (post.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    if (tail.shouldStop(frame, out[frame])) { used = frame + 1; break }
+                    if (out.isNotEmpty()) out[frame] = (post.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (tail.shouldStop(frame, if (out.isNotEmpty()) out[frame] else 0.toShort())) { used = frame + 1; break }
                 }
             }
             checked()
-            val result = tail.finish(out, used)
+            val result = if (FloatRenderCapture.nativeOnly()) {
+                FloatRenderCapture.finishNative(used)
+                ShortArray(0)
+            } else tail.finish(out, used)
             checked()
             return result
         }

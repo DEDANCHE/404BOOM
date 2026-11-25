@@ -110,14 +110,6 @@ fun KitPad.telemetrySummary(): String = when {
         (percPatch.cavityMix * 100f).roundToInt(),
         percPatch.toneHz / 1000f
     )
-    sfxPatch != null -> "%s | %dHZ | %s | SP %d%% | EC %d%%".format(
-        Locale.ROOT,
-        sfxPatch.mode.shortLabel.take(5),
-        sfxPatch.carrierHz.roundToInt(),
-        sfxPatch.echoMode.shortLabel,
-        (sfxPatch.springMix * 100f).roundToInt(),
-        (sfxPatch.tapeEchoMix * 100f).roundToInt()
-    )
     sfx2Patch != null -> "%s | %dHZ | %.1fHZ | FMT %.2f".format(
         Locale.ROOT,
         sfx2Patch.voice.defaultLabel.take(9),
@@ -247,14 +239,6 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         drv = "%d%%".format(Locale.ROOT, (percPatch.drive * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (percPatch.slapSnap * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, percPatch.resonanceQ)
-    )
-    sfxPatch != null -> TweakDisplayValues(
-        pit = formatCompactHz(sfxPatch.carrierHz),
-        dec = formatCompactMs(sfxPatch.durationMs),
-        ton = formatCompactHz(sfxPatch.cutoffHz),
-        drv = "%d%%".format(Locale.ROOT, (sfxPatch.drive * 100f).roundToInt()),
-        pnc = "S%d%%".format(Locale.ROOT, (sfxPatch.springMix * 100f).roundToInt()),
-        res = "%.1f".format(Locale.ROOT, sfxPatch.resonanceQ)
     )
     sfx2Patch != null -> TweakDisplayValues(
         pit = formatCompactHz(sfx2Patch.baseHz),

@@ -21,3 +21,30 @@ internal object FmPitchRatio {
         return ratios[index] + (ratios[index + 1] - ratios[index]) * (position - index)
     }
 }
+
+/** Output-rate guard, independent of internal oversampling. */
+internal object FmSpectralGuard {
+    fun carrier(hz: Double, ceiling: Double, width: Double): Double {
+        val x = ((ceiling - hz) / width).coerceIn(0.0, 1.0)
+        return x * x * (3.0 - 2.0 * x)
+    }
+}
+
+internal fun fmModEnvelope(dual: Boolean, fast: Double, slow: Double): Double =
+    if (dual) 0.55 * fast + 0.45 * slow else slow
+
+/** Two feedback taps at fixed physical delays, referenced to 96 kHz. */
+internal class FmFeedbackHistory(voices: Int, private val stride: Int) {
+    private val size = 2 * stride
+    private val samples = Array(voices) { DoubleArray(size) }
+    private val cursor = IntArray(voices)
+    fun average(voice: Int): Double {
+        val c = cursor[voice]
+        return 0.5 * (samples[voice][c] + samples[voice][(c + stride) % size])
+    }
+    fun push(voice: Int, value: Double) {
+        val c = cursor[voice]
+        samples[voice][c] = value
+        cursor[voice] = (c + 1) % size
+    }
+}

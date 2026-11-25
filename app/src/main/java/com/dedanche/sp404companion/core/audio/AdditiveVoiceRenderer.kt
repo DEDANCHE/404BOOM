@@ -6,7 +6,7 @@ import kotlin.math.*
  * Pure Kotlin spectral additive drum & metallic percussion renderer for `[ADD]`.
  */
 internal object AdditiveVoiceRenderer {
-    private const val SAMPLE_RATE = 48000
+    private val SAMPLE_RATE get() = OfflineRenderRate.current
     private const val TWO_PI = 2.0 * PI
     private const val MAX_PARTIALS = 24
 
@@ -48,10 +48,18 @@ internal object AdditiveVoiceRenderer {
         return AdditiveSession(patch, velocity, checked).execute()
     }
 
+    fun renderFloat(patch: AdditiveDrumPatch, velocity: Int, checkCancelled: () -> Unit): FloatArray {
+        val checked = additiveCancellation(checkCancelled)
+        checked()
+        if (velocity <= 0 || !patch.level.isFinite() || patch.level <= 0f) return FloatArray(SAMPLE_RATE / 10)
+        return FloatRenderCapture.captureNative { AdditiveSession(patch, velocity, checked, floatOnly = true).execute() }
+    }
+
     private class AdditiveSession(
         private val patch: AdditiveDrumPatch,
         velocity: Int,
-        private val checked: () -> Unit
+        private val checked: () -> Unit,
+        private val floatOnly: Boolean = false
     ) {
         val rng = FastAudioRng(patch.seed.toLong() xor 0x6A09E667F3BCC909L)
         val noiseRng = FastAudioRng(patch.seed.toLong() xor 0x3C6EF372FE94F82BL)
@@ -105,7 +113,7 @@ internal object AdditiveVoiceRenderer {
             lastStrikeSeconds = if (patch.voice == DrumVoice.CLAP) 0.036 else 0.0,
             maximumSeconds = 18.0
         )
-        val pcm = ShortArray(tail.maxFrames)
+        val pcm = if (floatOnly) null else ShortArray(tail.maxFrames)
         var frames = tail.maxFrames
 
         // Voice acoustics classification
@@ -530,6 +538,7 @@ internal object AdditiveVoiceRenderer {
         fun execute(): ShortArray {
             val totalTicks = tail.maxFrames * oversample
             for (i in 0 until totalTicks) {
+                RenderCancellation.checkpoint(i)
                 if ((i and 2047) == 0) checked()
                 val t = i * invRenderRate
                 if ((i and pitchUpdateMask) == 0) updatePitchControl()
@@ -547,8 +556,8 @@ internal object AdditiveVoiceRenderer {
 
                 if (postChain.step(i, voiceRefinement.process(filtered, t, pitchInstHz) * headroomScale, totalGain)) {
                     val limited = postChain.outputSample
-                    pcm[frame] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    if (tail.shouldStop(frame, pcm[frame]) && !modulationCanReturn) {
+                    if (pcm != null) pcm[frame] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (tail.shouldStop(frame, pcm?.get(frame) ?: 0) && !modulationCanReturn) {
                         frames = frame + 1
                         break
                     }
@@ -566,7 +575,10 @@ internal object AdditiveVoiceRenderer {
                 }
             }
 
-            val result = tail.finish(pcm, frames)
+            val result = if (pcm != null) tail.finish(pcm, frames) else {
+                FloatRenderCapture.finishNative(frames)
+                ShortArray(0)
+            }
             checked()
             return result
         }

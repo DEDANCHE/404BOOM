@@ -1,0 +1,2 @@
+# Pass 19 — capture allocation and cancellation
+Reuse exact-capacity capture arrays instead of allocating a duplicate; preserve zero padding and avoid releasing the reservation twice. Tail scan now checks interruption in both directions. Pass19Test and Pass15CaptureTest passed on JVM with existing math stub. Remaining: returned arrays and shaping/cache global budget, all-engine spectral and temporal tests, coefficient audit, CPU profiling, Android build (wrapper JAR missing), USB hardware validation. No GitHub changes.

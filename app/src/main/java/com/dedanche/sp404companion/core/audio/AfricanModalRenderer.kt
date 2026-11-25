@@ -18,7 +18,7 @@ import kotlin.math.tanh
  * branches stripped while preserving bit-exact AFR acoustics.
  */
 internal object AfricanModalRenderer {
-    private const val SAMPLE_RATE = ModalDrumSynth.SAMPLE_RATE
+    private val SAMPLE_RATE get() = OfflineRenderRate.current
     private const val TWO_PI = 2.0 * PI
     private const val MODE_COUNT = 12
     private const val WG_BUFFER_SIZE = 16384
@@ -108,7 +108,7 @@ internal object AfricanModalRenderer {
         val level = patch.level.bounded(0.85f, 0f, 1f)
         if (velocity <= 0 || level <= 0f) {
             checked()
-            return ShortArray(SAMPLE_RATE / 10)
+            return FloatRenderCapture.silence(SAMPLE_RATE / 10)
         }
         return AfricanModalSession(patch, velocity, level, checked, config).execute()
     }
@@ -162,7 +162,7 @@ internal object AfricanModalRenderer {
         private val length = ((maxOf(modalTail * tailFactor, wireDecaySec * tailFactor, waveguideTail) + 0.05) * SAMPLE_RATE)
             .toInt()
             .coerceIn(SAMPLE_RATE / 16, SAMPLE_RATE * 10)
-        private val pcm = ShortArray(length)
+        private val pcm = FloatRenderCapture.shadow(length)
 
         private val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
         private val dt = 1.0 / renderRate
@@ -251,7 +251,7 @@ internal object AfricanModalRenderer {
             ResonantSvf((wireHpHz * 1.35).coerceIn(1200.0, 9500.0), 1.35, renderRate)
         } else null
 
-        private val fdnScale = oversample / 2
+        private val fdnScale = renderRate / 96000.0
         private val fdnRoomScale = when {
             patch.voice == DrumVoice.RIMSHOT || patch.geometry == ModalGeometry.BAR_MARIMBA -> 0.65
             patch.geometry == ModalGeometry.BELL_BRONZE || baseHz < 90.0 -> 1.25
@@ -273,7 +273,7 @@ internal object AfricanModalRenderer {
         private var fdnLp1 = 0.0
         private var fdnLp2 = 0.0
         private var fdnLp3 = 0.0
-        private val fdnDamp = poleAtRenderRate(0.38 * 0.38, oversample)
+        private val fdnDamp = poleAtRenderRate(0.38 * 0.38, renderRate / 48000)
         private val fdnFb = 0.34
         private val useNonlinearModeCoupling = !isModalShaker &&
             (patch.geometry == ModalGeometry.BELL_BRONZE || patch.geometry == ModalGeometry.PLATE_METAL)
@@ -303,7 +303,7 @@ internal object AfricanModalRenderer {
         private val clapBurstEnv = DoubleArray(4)
         private val clapBurstStarted = BooleanArray(4)
         private val clapBurstStep = exp(-dt / 0.0045)
-        private val pitchControlStride = oversample * 8
+        private val pitchControlStride = renderRate / 6000
         private val pitchStrideMask = pitchControlStride - 1
         private val outputGain = config.outputGain
         private val invOutputGain = 1.0 / outputGain.coerceAtLeast(1e-6)
@@ -350,6 +350,7 @@ internal object AfricanModalRenderer {
         fun execute(): ShortArray {
             val totalTicks = length * oversample
             for (i in 0 until totalTicks) {
+                RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
                 val t = i * dt
                 updatePitch(i)
@@ -362,6 +363,10 @@ internal object AfricanModalRenderer {
                 writeOutputTick(i, t, receiverOutput)
             }
             checked()
+            if (FloatRenderCapture.nativeOnly()) {
+                FloatRenderCapture.finishNative(length)
+                return ShortArray(0)
+            }
             pcm[0] = 0
             pcm[pcm.lastIndex] = 0
             return SynthAudioCommon.trimRenderedTail(pcm)
@@ -559,7 +564,7 @@ internal object AfricanModalRenderer {
             val refinedOut = voiceRefinement.process(receiverOutput, t, instHz) * headroomScale
             if (postChain.step(i, refinedOut, attack * release * level * velGain * punch * outputGain)) {
                 val limited = postChain.outputSample
-                pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                if (pcm.isNotEmpty()) pcm[frame] = (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
     }

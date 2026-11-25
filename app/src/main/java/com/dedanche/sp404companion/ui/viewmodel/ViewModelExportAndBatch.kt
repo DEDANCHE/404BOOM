@@ -44,7 +44,6 @@ internal fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState
         4 -> st.chipSeedHex
         5 -> st.additiveSeedHex
         7 -> st.percSeedHex
-        9 -> st.sfxSeedHex
         21 -> st.sfx2SeedHex
         CuicaBank.TAB -> st.cuicaSeedHex
         ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
@@ -85,7 +84,6 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
-        9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
         21 -> Triple("SFX", current.resolvedSfx2Genre.shortLabel, current.sfx2SeedHex)
         CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, current.cuicaSeedHex)
         ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, current.clavesGuiroSeedHex)
@@ -315,6 +313,7 @@ internal fun RandomPadGeneratorViewModel.toggleExportUsb404BanksImpl() {
 }
 
 internal fun RandomPadGeneratorViewModel.toggleExportWavFormatImpl(format: WavBitFormat) {
+    if (format !in WavBitFormat.exportFormats) return
     _state.update { cur ->
         if (cur.isExporting) return@update cur
         val updated = if (format in cur.exportWavFormats) {
@@ -438,7 +437,6 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> st.resolvedChipGenre.shortLabel
         5 -> st.resolvedAdditiveGenre.shortLabel
         7 -> st.resolvedPercGenre.shortLabel
-        9 -> st.resolvedSfxGenre.shortLabel
         21 -> st.resolvedSfx2Genre.shortLabel
         CuicaBank.TAB -> CuicaBank.LABEL
         ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
@@ -460,7 +458,6 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> st.chipSeedHex
         5 -> st.additiveSeedHex
         7 -> st.percSeedHex
-        9 -> st.sfxSeedHex
         21 -> st.sfx2SeedHex
         CuicaBank.TAB -> st.cuicaSeedHex
         ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
@@ -482,7 +479,6 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
-        9 -> "SP404_SFX"
         21 -> "SP404_SFX"
         CuicaBank.TAB -> "SP404_CUI"
         ClavesGuiroBank.TAB -> "SP404_CLG"
@@ -517,7 +513,6 @@ internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: 
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-        9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
         21 -> Triple("SFX_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX")
         CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
         ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
@@ -844,7 +839,6 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         4 -> current.resolvedChipGenre.shortLabel
         5 -> current.resolvedAdditiveGenre.shortLabel
         7 -> current.resolvedPercGenre.shortLabel
-        9 -> current.resolvedSfxGenre.shortLabel
         21 -> current.resolvedSfx2Genre.shortLabel
         CuicaBank.TAB -> CuicaBank.LABEL
         ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
@@ -866,7 +860,6 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         4 -> current.chipSeedHex
         5 -> current.additiveSeedHex
         7 -> current.percSeedHex
-        9 -> current.sfxSeedHex
         21 -> current.sfx2SeedHex
         CuicaBank.TAB -> current.cuicaSeedHex
         ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
@@ -888,7 +881,6 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
-        9 -> "SP404_SFX"
         21 -> "SP404_SFX"
         CuicaBank.TAB -> "SP404_CUI"
         ClavesGuiroBank.TAB -> "SP404_CLG"
@@ -929,7 +921,6 @@ internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-        9 -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
         21 -> Triple("SFX_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX")
         CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
         ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
@@ -999,7 +990,6 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
         4 -> Triple(current.resolvedChipGenre.suggestedBpm(), "CHIP_${current.resolvedChipGenre.shortLabel}", "CHIP")
         5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
         7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")
-        9 -> Triple(current.resolvedSfxGenre.suggestedBpm(), "SFX_${current.resolvedSfxGenre.shortLabel}", "SFX")
         21 -> Triple(current.resolvedSfx2Genre.suggestedBpm(), "SFX_${current.resolvedSfx2Genre.shortLabel}", "SFX")
         CuicaBank.TAB -> Triple(CuicaBank.BPM, "CUICA", "CUI")
         ClavesGuiroBank.TAB -> Triple(ClavesGuiroBank.BPM, "CLAVES_GUIRO", "CLG")

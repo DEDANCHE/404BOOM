@@ -135,7 +135,8 @@ data class MalletBarPatch(
  */
 object MalletBarSynth {
     const val TAB = 28
-    const val SAMPLE_RATE = 48_000
+    const val SAMPLE_RATE = 48000
+    private val offlineRate get() = OfflineRenderRate.current
     private const val TWO_PI = 2.0 * PI
 
     // Authentic arch-undercut bar eigenmode ratios per instrument
@@ -157,7 +158,7 @@ object MalletBarSynth {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (velocity <= 0 || p.level <= 0f) return ShortArray(SAMPLE_RATE / 10)
+        if (velocity <= 0 || p.level <= 0f) return FloatRenderCapture.silence(offlineRate / 10)
         return MalletBarSession(p, velocity, checked).execute()
     }
 
@@ -496,7 +497,7 @@ object MalletBarSynth {
         private val checked: () -> Unit
     ) {
         private val oversample = 2
-        private val renderRate = SAMPLE_RATE * oversample
+        private val renderRate = offlineRate * oversample
         private val dt = 1.0 / renderRate
         private val rng = FastAudioRng(p.seed.toLong() * 2654435761L xor 0x517CC1B727220A95L)
         private val dynamic = velocity.coerceIn(1, 127) / 127.0
@@ -520,7 +521,7 @@ object MalletBarSynth {
         private val lastStrikeSec = if (isRoll) rollStepSec * 3.15 else 0.0
 
         private val tail = PercussionRenderTail(
-            rate = SAMPLE_RATE,
+            rate = offlineRate,
             decaySeconds = baseDecaySec.coerceAtLeast(0.03),
             lastStrikeSeconds = lastStrikeSec,
             maximumSeconds = 6.0
@@ -705,7 +706,7 @@ object MalletBarSynth {
             driveCharacter = p.driveCharacter,
             vintageMode = p.vintageMode,
             filterType = p.filter,
-            sampleRate = SAMPLE_RATE,
+            sampleRate = offlineRate,
             oversample = oversample,
             subProtect = p.fundamentalHz < 130f,
             applyVintageQuantize = true
@@ -929,10 +930,11 @@ object MalletBarSynth {
         }
 
         fun execute(): ShortArray {
-            val out = ShortArray(tail.maxFrames)
-            var used = out.size
-            val totalTicks = out.size * oversample
+            val out = FloatRenderCapture.shadow(tail.maxFrames)
+            var used = tail.maxFrames
+            val totalTicks = tail.maxFrames * oversample
             for (i in 0 until totalTicks) {
+                RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
                 checkRollStrike(i)
                 val modesOut = stepModes()
@@ -950,15 +952,18 @@ object MalletBarSynth {
                 val filtered = toneSvf.process(withRoom)
                 val frame = i ushr 1
                 if (postChain.step(i, filtered, tail.fade(frame) * p.level * velGain)) {
-                    out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    if (tail.shouldStop(frame, out[frame])) {
+                    if (out.isNotEmpty()) out[frame] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    if (tail.shouldStop(frame, out.getOrElse(frame) { 0.toShort() })) {
                         used = frame + 1
                         break
                     }
                 }
             }
             checked()
-            val result = tail.finish(out, used)
+            val result = if (FloatRenderCapture.nativeOnly()) {
+            FloatRenderCapture.finishNative(used)
+            ShortArray(0)
+        } else tail.finish(out, used)
             checked()
             return result
         }

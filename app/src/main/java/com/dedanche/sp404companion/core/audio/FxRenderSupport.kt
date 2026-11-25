@@ -20,7 +20,7 @@ internal class FxRenderTail(
     private val minimumFrames = (minimumSeconds * rate).roundToInt()
     private val quietHold = (quietSeconds.coerceAtLeast(.05) * rate).roundToInt()
     private val fadeFrames = minOf((.12 * rate).roundToInt(), maxFrames / 3)
-    private var peak = 0
+    private var peak = 0.0
     private var quiet = 0
 
     fun fade(frame: Int): Double {
@@ -29,7 +29,7 @@ internal class FxRenderTail(
     }
 
     fun shouldStop(frame: Int, sample: Short): Boolean {
-        val magnitude = abs(sample.toInt())
+        val magnitude = FloatRenderCapture.magnitude(frame, sample)
         peak = maxOf(peak, magnitude)
         quiet = if (magnitude <= maxOf(2.0, peak * .0002511886)) quiet + 1 else 0
         return frame >= minimumFrames && quiet >= quietHold

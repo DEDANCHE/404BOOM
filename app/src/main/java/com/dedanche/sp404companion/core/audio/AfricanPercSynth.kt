@@ -91,7 +91,7 @@ data class AfricanPercPatch(
  * - [HandPercSynth]: Djembe / Ashiko / Sabar open, slap, flam & mute strokes plus Shekere / Hosho gourd shakers
  */
 object AfricanPercSynth {
-    private const val SR = DrumSynth.SAMPLE_RATE
+    private val SR get() = OfflineRenderRate.current
 
     fun resolveGenre(genre: AfricanPercGenre, random: Random): AfricanPercGenre {
         if (genre != AfricanPercGenre.ANY) return genre
@@ -794,8 +794,13 @@ object AfricanPercSynth {
                     config = config
                 )
                 // Moroccan Gnawa Qraqeb iron double-clack when buzzAmount is high
-                if (p.buzzAmount >= 0.34f && mainPcm.size > 800) {
-                    val clackOffset = ((0.011 + (p.seed and 7) * 0.00045) * SR).toInt().coerceIn(480, 720)
+                val mainFrames = if (FloatRenderCapture.nativeOnly()) FloatRenderCapture.capturedFrames() else mainPcm.size
+                if (p.buzzAmount >= 0.34f && mainFrames > SR / 60) {
+                    val clackOffset = ((0.011 + (p.seed and 7) * 0.00045) * SR).toInt().coerceIn(SR / 100, SR * 15 / 1000)
+                    if (FloatRenderCapture.nativeOnly()) {
+                        FloatRenderCapture.applyDelayedClack(clackOffset)
+                        return ShortArray(0)
+                    }
                     val out = ShortArray(mainPcm.size + clackOffset)
                     for (i in mainPcm.indices) {
                         val a = mainPcm[i].toDouble()

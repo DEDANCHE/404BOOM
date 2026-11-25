@@ -623,7 +623,6 @@ fun AsciiGeneratorScreen(
                     val isCuica = state.isCuicaTab
                     val isClavesGuiro = state.isClavesGuiroTab
                     val drumHitBank = DrumHitBank.forTab(state.activeTab)
-                    val isSfx = state.isSfxTab
                     val isSfx2 = state.isSfx2Tab
                     val isMembrane = state.isMembraneTab
                     val isAfricanPerc = state.isAfricanPercTab
@@ -646,7 +645,6 @@ fun AsciiGeneratorScreen(
                         isCuica -> CuicaBank.LABEL
                         isClavesGuiro -> ClavesGuiroBank.LABEL
                         drumHitBank != null -> "[${DrumHitBank.GENRE}]"
-                        isSfx -> state.selectedSfxGenre.shortLabel.uppercase()
                         isSfx2 -> state.selectedSfx2Genre.shortLabel.uppercase()
                         isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
@@ -665,7 +663,6 @@ fun AsciiGeneratorScreen(
                         isCuica -> "ROLL CUI"
                         isClavesGuiro -> "ROLL CLG"
                         drumHitBank != null -> "ROLL ${drumHitBank.tag}"
-                        isSfx -> "ROLL SFX"
                         isSfx2 -> "ROLL SFX"
                         isMembrane -> "ROLL PRC"
                         isAfricanPerc -> "ROLL AFR"

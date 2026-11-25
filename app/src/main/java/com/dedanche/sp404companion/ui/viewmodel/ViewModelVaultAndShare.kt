@@ -69,7 +69,6 @@ internal fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
         4 -> chipHistory.prevPads()
         5 -> additiveHistory.prevPads()
         7 -> percHistory.prevPads()
-        9 -> sfxHistory.prevPads()
         21 -> sfx2History.prevPads()
         CuicaBank.TAB -> cuicaHistory.prevPads()
         ClavesGuiroBank.TAB -> clavesGuiroHistory.prevPads()
@@ -104,7 +103,6 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
         4 -> chipHistory.updateCurrentPads(pads)
         5 -> additiveHistory.updateCurrentPads(pads)
         7 -> percHistory.updateCurrentPads(pads)
-        9 -> sfxHistory.updateCurrentPads(pads)
         21 -> sfx2History.updateCurrentPads(pads)
         CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
         ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
@@ -126,7 +124,6 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
             4 -> cur.copy(chipPads = pads, statusMessage = msg)
             5 -> cur.copy(additivePads = pads, statusMessage = msg)
             7 -> cur.copy(percPads = pads, statusMessage = msg)
-            9 -> cur.copy(sfxPads = pads, statusMessage = msg)
             21 -> cur.copy(sfx2Pads = pads, statusMessage = msg)
             CuicaBank.TAB -> cur.copy(cuicaPads = pads, statusMessage = msg)
             ClavesGuiroBank.TAB -> cur.copy(clavesGuiroPads = pads, statusMessage = msg)
@@ -199,7 +196,6 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
         4 -> Triple("CHP", current.resolvedChipGenre.name, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.name, current.percSeedHex)
-        9 -> Triple("SFX", current.resolvedSfxGenre.name, current.sfxSeedHex)
         21 -> Triple("SFX2", current.resolvedSfx2Genre.name, current.sfx2SeedHex)
         CuicaBank.TAB -> Triple("CUI", "CUICA", current.cuicaSeedHex)
         ClavesGuiroBank.TAB -> Triple("CLG", "CLAVES_GUIRO", current.clavesGuiroSeedHex)
@@ -302,7 +298,6 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.resolvedChipGenre.name)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
-        9 -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.resolvedSfxGenre.name)
         21 -> Triple("SFX2", current.resolvedSfx2Genre.shortLabel, current.resolvedSfx2Genre.name)
         CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, "CUICA")
         ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, "CLAVES_GUIRO")
@@ -323,7 +318,6 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
         4 -> current.chipSeedHex
         5 -> current.additiveSeedHex
         7 -> current.percSeedHex
-        9 -> current.sfxSeedHex
         21 -> current.sfx2SeedHex
         CuicaBank.TAB -> current.cuicaSeedHex
         ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
@@ -404,7 +398,6 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
             "CHP" -> 4
             "ADD" -> 5
             "LAT", "PER" -> 7
-            "SFX" -> 9
             "SFX2" -> 21
             "CUI" -> CuicaBank.TAB
             "CLG" -> ClavesGuiroBank.TAB
@@ -469,12 +462,6 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                     val g = runCatching { HandPercGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedPercGenre }
                     val (canPrev, canNext) = percHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = g, percSeedHex = kit.seedHex, percPads = loadedPads, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED LAT: ${kit.name.uppercase()}") }
-                }
-                9 -> {
-                    sfxRollJob?.cancel()
-                    val g = runCatching { DubSirenGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfxGenre }
-                    val (canPrev, canNext) = sfxHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
-                    _state.update { it.copy(activeTab = 9, selectedSfxGenre = g, resolvedSfxGenre = g, sfxSeedHex = kit.seedHex, sfxPads = loadedPads, canPrevSfxKit = canPrev, canNextSfxKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX: ${kit.name.uppercase()}") }
                 }
                 21 -> {
                     sfx2RollJob?.cancel()
@@ -631,7 +618,6 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
         "CHP" -> 4
         "ADD" -> 5
         "LAT", "PER" -> 7
-        "SFX" -> 9
         "SFX2" -> 21
         "CUI" -> CuicaBank.TAB
         "CLG" -> ClavesGuiroBank.TAB
@@ -741,17 +727,6 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                     cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
                     val (canPrev, canNext) = percHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = resG, percSeedHex = decoded.seedHex, percPads = slots, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED LAT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
-                }
-            }
-            9 -> {
-                val g = runCatching { DubSirenGenre.valueOf(decoded.genreName) }.getOrElse { DubSirenGenre.ANY }
-                val resG = DubSirenSynth.resolveGenre(g, seededRandom)
-                val rawPads = DubSirenSynth.generateRandomSfxKit(resG, decoded.rootNote, decoded.scale, seededRandom, checkCancelled = checkCancelled)
-                val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
-                val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
-                withContext(Dispatchers.Main.immediate) {
-                    tweakJob?.cancel()
-                    placeSlotsIntoCollectorBank(slots, "IMPORTED LEGACY SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex} -> [PADS]")
                 }
             }
             21 -> {

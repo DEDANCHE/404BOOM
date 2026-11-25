@@ -1,53 +1,100 @@
 package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** One helper thread plus the caller: bounded CPU parallelism without changing seeded patch order. */
+/** Bounded helper threads plus the caller: bounded CPU parallelism without changing seeded patch order. */
 internal object AudioRenderWorkers {
     private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    private val admission = Semaphore(1, true)
     private val inWorker = ThreadLocal.withInitial { false }
     private val helper = ThreadPoolExecutor(
         workerCount,
         workerCount,
         30L,
         TimeUnit.SECONDS,
-        LinkedBlockingQueue()
+        ArrayBlockingQueue(workerCount)
     ) { task ->
         Thread(task, "404BOOM render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY }
     }.apply { allowCoreThreadTimeOut(true) }
 
     fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> {
+        if (inWorker.get() == true) return items.mapIndexed { i, item ->
+            if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
+            transform(i, item)
+        }
+        try { admission.acquire() } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("Render interrupted")
+        }
+        try { return mapAdmitted(items, transform) } finally { admission.release() }
+    }
+
+    // Future.cancel marks a future done before its running callable actually exits.
+    // Track physical completion separately, including cancellation before execution.
+    private class RenderTask(action: Callable<Unit>) : FutureTask<Unit>(action) {
+        private val state = AtomicInteger(0)
+        private val exited = CountDownLatch(1)
+        override fun run() {
+            if (!state.compareAndSet(0, 1)) return
+            try { super.run() } finally { exited.countDown() }
+        }
+        override fun done() {
+            if (state.compareAndSet(0, 2)) exited.countDown()
+        }
+        fun awaitExit() {
+            var interrupted = false
+            while (true) {
+                try { exited.await(); break } catch (_: InterruptedException) { interrupted = true }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun <T, R> mapAdmitted(items: List<T>, transform: (Int, T) -> R): List<R> {
+        val rate = OfflineRenderRate.current
         val cores = Runtime.getRuntime().availableProcessors()
-        if (items.size < 4 || cores < 4 || inWorker.get() == true) return items.mapIndexed(transform)
+        if (items.size < 4 || cores < 4) {
+            inWorker.set(true)
+            return try { items.mapIndexed { i, item ->
+                if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
+                transform(i, item)
+            } } finally { inWorker.remove() }
+        }
         val stripes = minOf(workerCount, items.size / 2).coerceAtLeast(2)
         val result = arrayOfNulls<Any>(items.size)
         val aborted = AtomicBoolean(false)
-        val futures = ArrayList<java.util.concurrent.Future<*>>(stripes - 1)
+        val futures = ArrayList<RenderTask>(stripes - 1)
+        try {
         for (stripe in 1 until stripes) {
-            futures.add(helper.submit(Callable {
+            val task = RenderTask(Callable {
                 inWorker.set(true)
                 try {
                     for (i in stripe until items.size step stripes) {
                         if (aborted.get() || Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
-                        result[i] = transform(i, items[i])
+                        result[i] = OfflineRenderRate.at(rate) { transform(i, items[i]) }
                     }
                 } finally {
                     inWorker.set(false)
                 }
-            }))
+            })
+            futures.add(task)
+            helper.execute(task)
         }
-        try {
             inWorker.set(true)
             try {
                 for (i in 0 until items.size step stripes) {
                     if (aborted.get() || Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
-                    result[i] = transform(i, items[i])
+                    result[i] = OfflineRenderRate.at(rate) { transform(i, items[i]) }
                 }
             } finally {
                 inWorker.set(false)
@@ -56,15 +103,21 @@ internal object AudioRenderWorkers {
         } catch (e: InterruptedException) {
             aborted.set(true)
             for (f in futures) f.cancel(true)
+            helper.purge()
+            for (f in futures) f.awaitExit()
             Thread.currentThread().interrupt()
             throw CancellationException("Render interrupted")
         } catch (e: ExecutionException) {
             aborted.set(true)
             for (f in futures) f.cancel(true)
+            helper.purge()
+            for (f in futures) f.awaitExit()
             throw (e.cause ?: e)
         } catch (e: Throwable) {
             aborted.set(true)
             for (f in futures) f.cancel(true)
+            helper.purge()
+            for (f in futures) f.awaitExit()
             throw e
         }
         @Suppress("UNCHECKED_CAST")
