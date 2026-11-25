@@ -122,7 +122,7 @@ struct BassPatch {
 
 class Live808 {
     BassPatch patch;
-    Svf filter, sideHp, subLp1, subLp2, upperHp1, upperHp2;
+    Svf filter, sideHp, subLp1, subLp2, upperHp1, upperHp2, sp12Lp1, sp12Lp2;
     Ladder ladder;
     std::array<Svf,4> aa;
     std::array<float,12000> roomA{};
@@ -132,6 +132,7 @@ class Live808 {
     double phase=0, plus=.165, minus=.335, sub=0, targetHz=65.406, glideStart=65.406;
     double hz=65.406, age=0, envAge=0, releaseAge=0, releaseStart=0, env=0;
     double dcIn=0,dcOut=0, grit=0, clickPhase=0, vel=1.0, declick=0.0, lastOut=0.0;
+    double sp12Phase=1.0, sp12Hold=0.0, sp12PreLp=0.0, sp12LowLp=0.0;
     double detuneRatio=1,detuneMinusRatio=1,driveGain=1,driveNorm=1,driveAutoGain=1,subDrive=1,subNorm=1,logStart=0,logTarget=0;
     int roomLengthA=12000,roomLengthB=17920;
     uint64_t rng=0xA54FF53A5F1D36F1ULL;
@@ -190,7 +191,7 @@ public:
         if (!keep) {
             declick=active?lastOut:0.0;
             phase=wrap(patch.p[21]/360.0); plus=wrap(phase+.165); minus=wrap(phase+.335); sub=phase*.5;
-            texturePhase=0; envAge=0; env=0; filter={}; ladder={}; sideHp={}; subLp1={}; subLp2={}; upperHp1={}; upperHp2={}; aa={}; dcIn=dcOut=grit=clickPhase=0;
+            texturePhase=0; envAge=0; env=0; filter={}; ladder={}; sideHp={}; subLp1={}; subLp2={}; upperHp1={}; upperHp2={}; sp12Lp1={}; sp12Lp2={}; aa={}; dcIn=dcOut=grit=clickPhase=0; sp12Phase=1.0; sp12Hold=sp12PreLp=sp12LowLp=0.0;
             if (static_cast<int>(patch.p[35]) != static_cast<int>(TextureMode::TechnoRumble)) {
                 roomA.fill(0.f); roomB.fill(0.f); roomLow=0; roomIndexA=0; roomIndexB=0;
             }
@@ -199,6 +200,7 @@ public:
         const double reeseCut=clamp(std::max(90.0,targetHz*1.35),90.0,420.0);
         sideHp.set(reeseCut,.707,rate*os); subLp1.set(subCut,.707,rate*os); subLp2.set(subCut,.707,rate*os);
         upperHp1.set(subCut,.707,rate*os); upperHp2.set(subCut,.707,rate*os);
+        sp12Lp1.set(9600.0, 0.62, rate*os); sp12Lp2.set(9600.0, 1.38, rate*os);
         const double qs[]={.509795579,.601344887,.899976223,2.562915448};
         for(size_t i=0;i<aa.size();i++)aa[i].set(18500,qs[i],rate*os);
         age=0; releasing=false; gliding=keep; gate=held; active=true; note=n; token=key; bornOrder=cmdOrder; control=0;
@@ -296,7 +298,27 @@ public:
             double driven;
             if(p[34]>0) {double low=subLp2.low(subLp1.low(filtered));double high=upperHp2.high(upperHp1.high(filtered));driven=low+shape(high);}
             else driven=shape(filtered);
-            if(p[19]>0) {double levels=p[19]<1.5?2048:128;driven=std::round(driven*levels)/levels;}
+            if(p[19]>0) {
+                if(p[19]<1.5) {
+                    constexpr double sp12Step = 26040.0 / (rate * os);
+                    static const double preAlpha = 1.0 - std::exp(-2.0 * pi * 3600.0 / (rate * os));
+                    static const double lowAlpha = 1.0 - std::exp(-2.0 * pi * 165.0 / (rate * os));
+                    sp12PreLp = flushDenormal(sp12PreLp + preAlpha * (driven - sp12PreLp));
+                    const double preWarm = std::tanh((driven + (driven - sp12PreLp) * 0.28) * 1.22) * 0.86;
+                    sp12Phase += sp12Step;
+                    if(sp12Phase >= 1.0) {
+                        sp12Phase -= std::floor(sp12Phase);
+                        sp12Hold = std::round(preWarm * 2048.0) / 2048.0;
+                    }
+                    const double st1 = sp12Lp1.low(sp12Hold);
+                    const double recon = sp12Lp2.low(std::tanh(st1 * 1.12) * 0.90);
+                    sp12LowLp = flushDenormal(sp12LowLp + lowAlpha * (recon - sp12LowLp));
+                    const double blend = clamp((env - 0.04) / 0.12, 0.0, 1.0);
+                    driven = driven + ((recon + sp12LowLp * 0.14) - driven) * blend;
+                } else {
+                    driven=std::round(driven*128.0)/128.0;
+                }
+            }
             double dc=flushDenormal(driven-dcIn+dcPole*dcOut);dcIn=driven;dcOut=dc;
             const double punchWin=age<.015?.5*(1+std::cos(pi*(age/.015))):0.0;
             double punch=std::max(0.0, 1+p[20]*1.5*punchWin);
