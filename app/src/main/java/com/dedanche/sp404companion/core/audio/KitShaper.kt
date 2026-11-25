@@ -118,6 +118,8 @@ fun ModalDrumGenre.suggestedBpm(): Int = when (this) {
     ModalDrumGenre.CRYSTAL_GLASS_BOW -> 92
     ModalDrumGenre.LATIN_TIMBALES -> 120
     ModalDrumGenre.MINIMAL_GLITCH_PHYS -> 127
+    ModalDrumGenre.BOOM_BAP -> 90
+    ModalDrumGenre.TRAP -> 140
     ModalDrumGenre.ANY -> 112
 }
 
@@ -153,6 +155,8 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.SUB_PHONK_COWBELL -> 132
     AdditiveDrumGenre.CHURCH_CARILLON -> 114
     AdditiveDrumGenre.PLASMA_FM_HYBRID -> 144
+    AdditiveDrumGenre.BOOM_BAP -> 90
+    AdditiveDrumGenre.TRAP -> 140
     AdditiveDrumGenre.ANY -> 128
 }
 

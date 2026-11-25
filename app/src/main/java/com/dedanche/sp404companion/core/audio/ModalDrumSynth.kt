@@ -42,6 +42,7 @@ enum class ModalDrumGenre(
     AFRO_TALKING("Afro Talking Drum & Djembe", "Afro Modal", "Pitch-bending talking drum, djembe ghosts, shekere & cymbal wash"),
     AMAPIANO_LOG("Amapiano Log & Perc", "Amapiano", "Woody hollow log drums, log ghosts, caxixi shakers & log splashes"),
     BAILE_ATABAQUE("Baile Atabaque & Cuica", "Baile Modal", "Chesty atabaque drum, caixa ghosts, ganza shakers & surdo toms"),
+    BOOM_BAP("Boom-Bap 12-Bit Modal", "Boom-Bap", "Dusty 12-bit felt kicks, crisp maple snares, brushed hats & wood rims"),
     CARIBBEAN_STEEL("Caribbean Steel Pan", "Steel Pan", "Steel-pan resonators, timbale ghosts, caxixi & splash pans"),
     CELTIC_BODHRAN("Celtic Bodhran & Frame", "Bodhran", "Skin frame drum bends, tipper bounce rolls, bone clacks & silver spoons"),
     CRYSTAL_GLASS_BOW("Crystal Marimba & Bowed Glass", "Bowed Glass", "Sustained bowed bar swells, glass marimba taps, temple chimes & soft felt"),
@@ -53,7 +54,8 @@ enum class ModalDrumGenre(
     LATIN_TIMBALES("Latin Timbales, Bongos & Clave", "Latin Perc", "Cracking brass timbales, bongo machos, clave blocks & guiro shakers"),
     MINIMAL_GLITCH_PHYS("Micro-Physical Waveguide Glitch", "Micro Phys", "Plucked Karplus-Strong micro-pings, damped springs & dry click hats"),
     NEO_SOUL_WOOD("Neo-Soul Organic Wood", "Neo-Soul", "Dampened felt kick, dry maple brush ghosts, maple toms & warm rides"),
-    TABLA_INDIAN("Tabla & Dholak", "Tabla", "Pitched bayan/dayan tabla bends, dholak toms, ghungroo & manjira")
+    TABLA_INDIAN("Tabla & Dholak", "Tabla", "Pitched bayan/dayan tabla bends, dholak toms, ghungroo & manjira"),
+    TRAP("Trap & Dark 808 Modal", "Trap", "Punchy sub-locked kicks, tight snapping snares, metallic hats & dark bells")
 }
 
 data class ModalDrumPatch(

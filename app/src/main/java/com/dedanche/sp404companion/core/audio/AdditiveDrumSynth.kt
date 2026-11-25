@@ -24,6 +24,7 @@ enum class AdditiveDrumGenre(
 ) {
     ANY("Any Additive Genre (Wildcard)", "Any ADD", "Picks a fresh spectral additive genre on each roll"),
     AMBIENT_SHIMMER("Ambient Harmonic Shimmer", "Shimmer", "Unison-detuned crystalline tails, slow partials & airy clicks"),
+    BOOM_BAP("Boom-Bap 12-Bit Spectral", "Boom-Bap", "Warm 12-bit punchy kicks, dusty spectral snares, crisp hats & mellow chops"),
     CHURCH_CARILLON("Cathedral Carillon & Bells", "Carillon", "True minor-3rd carillon bells, deep organ sub kicks & bronze crashes"),
     CRYSTAL_GLASS("Crystal Glass & Ice", "Glass", "Pure harmonic partials, shimmering glass hits & bright hats"),
     DANCEHALL_90S("90s Dancehall Formant / Zap", "90s Dancehall", "Formant-swept yard sirens, hollow organ sub kicks & crisp 12-bit rims"),
@@ -37,6 +38,7 @@ enum class AdditiveDrumGenre(
     PLASMA_FM_HYBRID("Plasma & Comb-Phased Hybrid", "Plasma", "Aggressive phase-coupled partials, comb-swept snares & acid zaps"),
     SUB_PHONK_COWBELL("Phonk Spectral Cowbell & 808", "Phonk ADD", "Saturated hollow cowbells, gritty 12-bit snares & distorted sub kicks"),
     SYNTH_ORGAN_BASS("Harmonic Organ & Sub", "Organ Sub", "Drawbar-stacked sub kicks, organ percussion & mallet hits"),
+    TRAP("Trap & Sub Spectral", "Trap", "Deep sub-harmonic kicks, tight snapping snares, razor hats & dark trap bells"),
     VINTAGE_SOLINA_ENSEMBLE("Solina Choir & Ensemble Spec", "Solina Spec", "Unison-detuned choir clusters, formant sweeps & warm ensemble perc"),
     WAREHOUSE_CLANK("Warehouse Steel Clank", "Clank", "Wavefolded spectral steel, industrial kicks & comb clangs")
 }

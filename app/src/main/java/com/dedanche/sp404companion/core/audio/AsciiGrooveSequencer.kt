@@ -451,7 +451,8 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (modalGenre) {
-                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW -> BOOM_BAP_GROOVE
+                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.BOOM_BAP -> BOOM_BAP_GROOVE
+                ModalDrumGenre.TRAP -> TRAP_DRILL_GROOVE
                 ModalDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.MINIMAL_GLITCH_PHYS -> FOUR_FLOOR_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
@@ -467,7 +468,8 @@ object AsciiGrooveSequencer {
                 AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.PLASMA_FM_HYBRID, AdditiveDrumGenre.CHURCH_CARILLON -> FOUR_FLOOR_GROOVE
                 AdditiveDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.KOTO_PLUCK_SPEC,
-                AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> BOOM_BAP_GROOVE
+                AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE, AdditiveDrumGenre.BOOM_BAP -> BOOM_BAP_GROOVE
+                AdditiveDrumGenre.TRAP -> TRAP_DRILL_GROOVE
                 AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> DNB_BREAK_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }

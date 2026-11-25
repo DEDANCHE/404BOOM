@@ -46,25 +46,27 @@ internal object AdditiveKitGenerator {
         val pads = ArrayList<KitPad>(16)
 
         val vintage = when (targetGenre) {
-            AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.SUB_PHONK_COWBELL -> VintageMode.VINTAGE_12BIT
+            AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.BOOM_BAP -> VintageMode.VINTAGE_12BIT
             else -> VintageMode.CLEAN_16BIT
         }
         val driveChar = when (targetGenre) {
             AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.PLASMA_FM_HYBRID -> DriveCharacter.WAVEFOLD
-            AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.SUB_PHONK_COWBELL -> DriveCharacter.TUBE_ASYMMETRIC
+            AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.TRAP -> DriveCharacter.TUBE_ASYMMETRIC
             else -> DriveCharacter.TAPE_WARMTH
         }
         val kickDriveChar = if (driveChar == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else driveChar
         val mainMode = when (targetGenre) {
             AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.ANY -> AdditiveSpectralMode.HARMONIC_ORGAN
-            AdditiveDrumGenre.METALLIC_GONG, AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.CHURCH_CARILLON -> AdditiveSpectralMode.METALLIC_INHARMONIC
+            AdditiveDrumGenre.METALLIC_GONG, AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.CHURCH_CARILLON, AdditiveDrumGenre.TRAP -> AdditiveSpectralMode.METALLIC_INHARMONIC
             AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.PLASMA_FM_HYBRID -> AdditiveSpectralMode.COMB_PHASER
-            AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.KOTO_PLUCK_SPEC -> AdditiveSpectralMode.FORMANT_RESONANT
+            AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.KOTO_PLUCK_SPEC, AdditiveDrumGenre.BOOM_BAP -> AdditiveSpectralMode.FORMANT_RESONANT
             AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.SUB_PHONK_COWBELL -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
             AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> AdditiveSpectralMode.CLUSTER_STACK
         }
         val genreMallet = when (targetGenre) {
             AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.PLASMA_FM_HYBRID, AdditiveDrumGenre.SUB_PHONK_COWBELL -> random.nextDouble(0.74, 0.92).toFloat()
+            AdditiveDrumGenre.TRAP -> random.nextDouble(0.62, 0.84).toFloat()
+            AdditiveDrumGenre.BOOM_BAP -> random.nextDouble(0.36, 0.58).toFloat()
             AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> random.nextDouble(0.24, 0.44).toFloat()
             AdditiveDrumGenre.METALLIC_GONG, AdditiveDrumGenre.CHURCH_CARILLON -> random.nextDouble(0.32, 0.56).toFloat()
             else -> random.nextDouble(0.48, 0.72).toFloat()
@@ -80,8 +82,9 @@ internal object AdditiveKitGenerator {
             voice = DrumVoice.KICK,
             fundamentalHz = subKickBaseHz,
             decayMs = when (targetGenre) {
-                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.SUB_PHONK_COWBELL -> random.nextDouble(340.0, 560.0).toFloat()
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.TRAP -> random.nextDouble(340.0, 560.0).toFloat()
                 AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.CHURCH_CARILLON -> random.nextDouble(280.0, 440.0).toFloat()
+                AdditiveDrumGenre.BOOM_BAP -> random.nextDouble(180.0, 290.0).toFloat()
                 AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.PLASMA_FM_HYBRID -> random.nextDouble(155.0, 265.0).toFloat()
                 else -> random.nextDouble(215.0, 390.0).toFloat()
             },
@@ -98,11 +101,11 @@ internal object AdditiveKitGenerator {
                 AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.SUB_PHONK_COWBELL -> random.nextDouble(-0.45, -0.20).toFloat()
                 else -> random.nextDouble(-0.25, 0.12).toFloat()
             },
-            spectralTilt = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) random.nextDouble(0.08, 0.16).toFloat() else random.nextDouble(0.10, 0.24).toFloat(),
+            spectralTilt = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.BOOM_BAP)) random.nextDouble(0.08, 0.18).toFloat() else random.nextDouble(0.10, 0.24).toFloat(),
             highPartialDecayExp = random.nextDouble(2.8, 3.8).toFloat(),
             pitchSweepSemi = when (targetGenre) {
                 AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.PLASMA_FM_HYBRID -> random.nextDouble(26.0, 42.0).toFloat()
-                AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.SUB_PHONK_COWBELL -> random.nextDouble(18.0, 30.0).toFloat()
+                AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.TRAP -> random.nextDouble(18.0, 32.0).toFloat()
                 else -> random.nextDouble(14.0, 26.0).toFloat()
             },
             pitchDecayMs = when (targetGenre) {
@@ -112,10 +115,10 @@ internal object AdditiveKitGenerator {
             noiseMix = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.CHURCH_CARILLON)) 0f else random.nextDouble(0.0, 0.014).toFloat(),
             noiseDecayMs = random.nextDouble(2.5, 5.0).toFloat(),
             noiseHpHz = 1100f,
-            toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) random.nextDouble(750.0, 1300.0).toFloat() else random.nextDouble(950.0, 1850.0).toFloat(),
+            toneHz = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.BOOM_BAP)) random.nextDouble(800.0, 1500.0).toFloat() else random.nextDouble(950.0, 1850.0).toFloat(),
             resonance = random.nextDouble(0.95, 1.40).toFloat(),
             drive = when (targetGenre) {
-                AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.WAREHOUSE_CLANK -> random.nextDouble(0.16, 0.28).toFloat()
+                AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.WAREHOUSE_CLANK, AdditiveDrumGenre.TRAP -> random.nextDouble(0.16, 0.28).toFloat()
                 AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.PLASMA_FM_HYBRID -> random.nextDouble(0.12, 0.24).toFloat()
                 else -> random.nextDouble(0.08, 0.20).toFloat()
             },
@@ -127,7 +130,12 @@ internal object AdditiveKitGenerator {
             seed = nextSeed(),
             malletHardness = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 0.22f else random.nextDouble(0.24, 0.52).toFloat()
         )
-        pads.add(KitPad(0, "Add Kk ${Sub808Synth.noteName(subKickMidi)}", ShortArray(0), muteGroup = 0, additivePatch = kick1))
+        val kick1Name = when (targetGenre) {
+            AdditiveDrumGenre.BOOM_BAP -> "Boom Kk ${Sub808Synth.noteName(subKickMidi)}"
+            AdditiveDrumGenre.TRAP -> "Trap Kk ${Sub808Synth.noteName(subKickMidi)}"
+            else -> "Add Kk ${Sub808Synth.noteName(subKickMidi)}"
+        }
+        pads.add(KitPad(0, kick1Name, ShortArray(0), muteGroup = 0, additivePatch = kick1))
 
         // Pad 02: Genre-Shaped Secondary / Zap Kick (scale-locked)
         val kick2 = AdditiveDrumPatch(
@@ -180,6 +188,8 @@ internal object AdditiveKitGenerator {
             AdditiveDrumGenre.KOTO_PLUCK_SPEC -> "Koto Thump"
             AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> "Ensemble Kk"
             AdditiveDrumGenre.CHURCH_CARILLON -> "Pedal Kick"
+            AdditiveDrumGenre.BOOM_BAP -> "Dusty Sub"
+            AdditiveDrumGenre.TRAP -> "Trap Punch"
             else -> "Spec Kick 2"
         }
         pads.add(KitPad(1, kick2Name, ShortArray(0), muteGroup = 0, additivePatch = kick2))
@@ -190,15 +200,16 @@ internal object AdditiveKitGenerator {
             voice = DrumVoice.SNARE,
             fundamentalHz = random.nextDouble(160.0, 232.0).toFloat(),
             decayMs = when (targetGenre) {
-                AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.KOTO_PLUCK_SPEC -> random.nextDouble(100.0, 175.0).toFloat()
+                AdditiveDrumGenre.DRILL_BELL_DARK, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.KOTO_PLUCK_SPEC, AdditiveDrumGenre.TRAP -> random.nextDouble(95.0, 165.0).toFloat()
+                AdditiveDrumGenre.BOOM_BAP -> random.nextDouble(115.0, 185.0).toFloat()
                 AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> random.nextDouble(175.0, 285.0).toFloat()
                 else -> random.nextDouble(125.0, 230.0).toFloat()
             },
             spectralMode = when (targetGenre) {
-                AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.SUB_PHONK_COWBELL -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+                AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.TRAP -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
                 AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.PLASMA_FM_HYBRID -> AdditiveSpectralMode.COMB_PHASER
                 AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> AdditiveSpectralMode.CLUSTER_STACK
-                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.KOTO_PLUCK_SPEC -> AdditiveSpectralMode.FORMANT_RESONANT
+                AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.KOTO_PLUCK_SPEC, AdditiveDrumGenre.BOOM_BAP -> AdditiveSpectralMode.FORMANT_RESONANT
                 else -> if (snareArche == 2) AdditiveSpectralMode.ODD_HOLLOW_SQUARE else AdditiveSpectralMode.METALLIC_INHARMONIC
             },
             partialCount = random.nextInt(9, 15),
@@ -246,6 +257,8 @@ internal object AdditiveKitGenerator {
             AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> "Ensemble Snr"
             AdditiveDrumGenre.PLASMA_FM_HYBRID -> "Plasma Snare"
             AdditiveDrumGenre.CHURCH_CARILLON -> "Chime Snare"
+            AdditiveDrumGenre.BOOM_BAP -> "BoomBap Snr"
+            AdditiveDrumGenre.TRAP -> "Trap Snare"
             else -> "Spec Snare"
         }
         pads.add(KitPad(2, snareName, ShortArray(0), muteGroup = 0, additivePatch = snare))
