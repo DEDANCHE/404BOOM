@@ -284,13 +284,17 @@ internal object FmVoiceRenderer {
         val hatFmHpf = if (isHat || patch.voice == DrumVoice.CYMBAL || isShaker) {
             val hpfHz = when {
                 isShaker -> 3200.0
-                patch.voice == DrumVoice.CYMBAL -> 2400.0
+                patch.voice == DrumVoice.CYMBAL -> 2800.0
                 else -> 3600.0
             }
             ResonantSvf(hpfHz, 0.85, renderRate)
         } else null
         val hatFmHpf2 = if (isHat) ResonantSvf(3800.0, 0.95, renderRate) else null
-        val hatBronzeBpf = if (isHat) ResonantSvf(7600.0, 1.35, renderRate) else null
+        val hatBronzeBpf = when {
+            isHat -> ResonantSvf(7600.0, 1.35, renderRate)
+            patch.voice == DrumVoice.CYMBAL -> ResonantSvf(5600.0, 1.15, renderRate)
+            else -> null
+        }
         val hatAirHpf = if (isHat || patch.voice == DrumVoice.CYMBAL || isShaker) ResonantSvf(7400.0, 1.0, renderRate) else null
         // 6-oscillator Chladni bronze cross-FM network for authentic FM hats
         val hatClusterPhases = if (isHat) DoubleArray(6) { random.nextUnitDouble() * TWO_PI } else null
@@ -783,7 +787,7 @@ internal object FmVoiceRenderer {
             return if (isClap) {
                 val gatedFm = fmSignal * (0.12 + 0.88 * clapBurstGate)
                 val combined = gatedFm * (1.0 - noiseMix * 0.50) + noiseSig * noiseMix
-                (clapBpf1!!.processBandPass(combined) * 0.85 + clapBpf2!!.processBandPass(combined) * 0.55) + combined * 0.32
+                (clapBpf1!!.processBandPass(combined) * 0.95 + clapBpf2!!.processBandPass(combined) * 0.62) + combined * 0.18
             } else if (isShaker) {
                 fmSignal * (1.0 - noiseMix * 0.65) * 0.68 + noiseSig * noiseMix * 1.15
             } else {

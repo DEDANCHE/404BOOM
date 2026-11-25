@@ -223,10 +223,13 @@ internal object ModalVoiceRenderer {
         val modalHatHpf = if (isModalHatOrCymbal) {
             val hpfHz = when {
                 patch.geometry == ModalGeometry.BAR_MARIMBA -> 1500.0
-                patch.voice == DrumVoice.CYMBAL -> 2400.0
+                patch.voice == DrumVoice.CYMBAL -> 2800.0
                 else -> 3600.0
             }
-            ResonantSvf(hpfHz, 0.85, renderRate)
+            ResonantSvf(hpfHz, 0.80, renderRate)
+        } else null
+        val cymbalAirHpf = if (patch.voice == DrumVoice.CYMBAL && !isGong) {
+            ResonantSvf(6800.0, 0.90, renderRate)
         } else null
         val modalCowbellHpf = if (isModalCowbell) {
             ResonantSvf((baseHz * 0.78).coerceIn(300.0, 560.0), 0.75, renderRate)
@@ -374,6 +377,11 @@ internal object ModalVoiceRenderer {
                     2 -> 0.85
                     else -> 0.65 / (1.0 + (m - 2) * 0.25)
                 }
+                patch.voice == DrumVoice.CLAP -> when (m) {
+                    0 -> 0.42
+                    1 -> 0.72
+                    else -> 1.05 / (1.0 + (m - 1) * 0.22)
+                }
                 else -> 1.0
             }
             val spatialWeight = if (patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR) {
@@ -446,6 +454,10 @@ internal object ModalVoiceRenderer {
         val wireSizzleHpf = if (wireMix > 0.0 && patch.voice == DrumVoice.SNARE) {
             ResonantSvf(6000.0, 1.1, renderRate)
         } else null
+        val clapPalmBpf = if (wireMix > 0.0 && patch.voice == DrumVoice.CLAP) {
+            ResonantSvf((1180.0 + (baseHz - 250.0) * 1.8).coerceIn(1050.0, 1650.0), 1.85, renderRate)
+        } else null
+        var clapBurstGate = 1.0
         var snareHeadEnv = 0.0
         val snareHeadRel = exp(-dt / 0.008)
         var wireAttack = if (patch.voice == DrumVoice.SNARE) 0.0 else 1.0
@@ -625,12 +637,14 @@ internal object ModalVoiceRenderer {
                                 if (!clapBurstStarted[b]) {
                                     clapBurstStarted[b] = true
                                     clapBurstEnv[b] = 1.0
-                                    wireEnv = 1.0
+                                    if (b == 3) wireEnv = 1.0
                                 }
                                 bursts += clapBurstEnv[b] * 0.72
                                 clapBurstEnv[b] *= clapBurstStep
                             }
                         }
+                        val tailFollow = if (t >= clapBurstStart[3]) 0.52 * wireEnv else 0.0
+                        clapBurstGate = (bursts + tailFollow).coerceIn(0.0, 1.15)
                         minOf(bursts + if (t >= clapBurstStart[3]) 0.45 * burstEnv else 0.0, 1.15)
                     } else {
                         burstEnv
@@ -763,12 +777,20 @@ internal object ModalVoiceRenderer {
 
         private fun stepWires(totalResonator: Double): Double {
             val shapedResonator = when {
-                modalHatHpf != null -> modalHatHpf.processHighPass(totalResonator) * 1.45
+                modalHatHpf != null -> {
+                    val hp = modalHatHpf.processHighPass(totalResonator)
+                    val air = if (cymbalAirHpf != null) cymbalAirHpf.processHighPass(hp) * 0.22 else 0.0
+                    hp * 1.42 + air
+                }
                 modalCowbellHpf != null -> modalCowbellHpf.processHighPass(totalResonator) * 1.12
                 else -> totalResonator
             }
             if (wireMix <= 0.0) return shapedResonator
-            val activeWireEnv = if (wireEnv > 1e-5) wireEnv else 0.0
+            val activeWireEnv = if (isClap) {
+                if (clapBurstGate > 1e-5) clapBurstGate else 0.0
+            } else {
+                if (wireEnv > 1e-5) wireEnv else 0.0
+            }
             val wireWhite = if (activeWireEnv > 0.0) wireRandom.nextSignedDouble() * activeWireEnv else 0.0
             wireLowNoise += wireHpAlpha * (wireWhite - wireLowNoise)
             val hpWire = wireWhite - wireLowNoise
@@ -784,8 +806,16 @@ internal object ModalVoiceRenderer {
             } else 1.0
             val wireCrack = (wireBpf?.processBandPass(wireHpLp) ?: wireHpLp) * 0.88 + wireHpLp * 0.12
             val wireAir = if (wireSizzleHpf != null) wireSizzleHpf.processHighPass(hpWire) * 0.22 else 0.0
-            val rattle = (wireCrack + wireAir) * sympMod
-            val v = shapedResonator * (1.0 - wireMix * 0.30) + rattle * wireMix * 0.90
+            val rattle = if (clapPalmBpf != null) {
+                clapPalmBpf.processBandPass(wireHpLp) * 0.76 + wireCrack * 0.60
+            } else {
+                (wireCrack + wireAir) * sympMod
+            }
+            val v = if (isClap) {
+                shapedResonator * (1.0 - wireMix * 0.55) * (0.20 + 0.80 * minOf(1.0, clapBurstGate)) + rattle * wireMix * 1.05
+            } else {
+                shapedResonator * (1.0 - wireMix * 0.30) + rattle * wireMix * 0.90
+            }
             wireEnv *= wireStep
             return v
         }

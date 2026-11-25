@@ -427,13 +427,14 @@ internal object AdditiveVoiceRenderer {
         val hatHpf = if (isHatOrCymbal || isShaker) {
             val hpfHz = when {
                 isShaker -> 2800.0
-                patch.voice == DrumVoice.CYMBAL -> 1800.0
+                patch.voice == DrumVoice.CYMBAL -> 2400.0
                 else -> 3200.0
             }
             ResonantSvf(hpfHz, 0.75, renderRate)
         } else null
         val useSnareWire = noiseActive && (patch.voice == DrumVoice.SNARE || patch.voice == DrumVoice.CLAP || patch.voice == DrumVoice.RIMSHOT)
         val snareWireHpf = if (useSnareWire) ResonantSvf(5400.0, 1.15, renderRate) else null
+        val clapPalmBpf = if (noiseActive && patch.voice == DrumVoice.CLAP) ResonantSvf(1250.0, 1.85, renderRate) else null
         val noiseDecayStep = exp(-1.0 / (renderRate * noiseDecaySec.coerceAtLeast(0.002)))
         var noiseEnv = 1.0
         val noiseHpAlpha = 1.0 - exp(-TWO_PI * noiseHpHz / renderRate)
@@ -717,13 +718,14 @@ internal object AdditiveVoiceRenderer {
                 noiseLpState += noiseHpAlpha * (white - noiseLpState)
                 val hpNoise = white - noiseLpState
                 noiseUpperLpState += noiseUpperLpAlpha * (hpNoise - noiseUpperLpState)
-                val bodyNoise = if (patch.voice == DrumVoice.KICK) {
-                    noiseBandFilter!!.processBandPass(noiseUpperLpState)
-                } else {
-                    noiseBandFilter!!.processBandPass(noiseUpperLpState) * 0.78 + noiseUpperLpState * 0.22
+                val bodyNoise = when {
+                    patch.voice == DrumVoice.KICK -> noiseBandFilter!!.processBandPass(noiseUpperLpState)
+                    clapPalmBpf != null -> noiseBandFilter!!.processBandPass(noiseUpperLpState) * 0.65 + clapPalmBpf.processBandPass(hpNoise) * 0.78
+                    else -> noiseBandFilter!!.processBandPass(noiseUpperLpState) * 0.78 + noiseUpperLpState * 0.22
                 }
                 val wireAir = if (snareWireHpf != null) {
-                    snareWireHpf.processHighPass(hpNoise) * (0.24 + 0.16 * bodyEnv)
+                    val wireAirGain = if (isClap) 0.18 else (0.24 + 0.16 * bodyEnv)
+                    snareWireHpf.processHighPass(hpNoise) * wireAirGain
                 } else 0.0
                 val cymAir = if (cymbalAirHpf != null) {
                     cymbalAirHpf.processHighPass(hpNoise) * (0.16 + 0.20 * bodyEnv)
@@ -737,6 +739,7 @@ internal object AdditiveVoiceRenderer {
 
             val shapedAdditive = when {
                 isShaker -> additiveSum * 0.42
+                isClap -> additiveSum * (0.14 + 0.86 * noiseEnv) * 0.55
                 patch.voice == DrumVoice.KICK && kickPunchEnv > 1e-4 -> {
                     val satDrive = 1.0 + 0.32 * kickPunchEnv
                     FastDspMath.fastTanh(additiveSum * satDrive) / (1.0 + 0.24 * kickPunchEnv)
