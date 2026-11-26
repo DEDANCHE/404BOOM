@@ -18,3 +18,10 @@ internal object AdditivePitchRatio {
         return table[index] + (table[index + 1] - table[index]) * (position - index)
     }
 }
+
+/** Conservative signed-frequency bounds including nonlinear glide and maximum drift. */
+internal fun additivePartialMayEnterBand(baseHz: Double, shiftHz: Double, sweep: Double, dispersion: Double, limit: Double): Boolean {
+    val low = baseHz * AdditivePitchRatio.at(minOf(0.0, sweep) - 0.56) * 0.994 + shiftHz
+    val high = baseHz * AdditivePitchRatio.at(maxOf(0.0, sweep) + 0.56) * (1.0 + dispersion) * 1.006 + shiftHz
+    return low < limit && high > -limit && !(low >= -22.0 && high <= 22.0)
+}

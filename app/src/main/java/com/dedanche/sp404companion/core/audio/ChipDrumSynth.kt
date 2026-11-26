@@ -33,7 +33,10 @@ enum class ChipDrumGenre(
     HYPER_CHIP("Hyperpop Bit-Crush", "Hyper Chip", "Extreme laser sweeps, SID ring perc, hyper ghosts & cowbells"),
     NES_2A03("NES / Famicom 2A03", "NES 2A03", "4-bit triangle kicks, DPCM ghosts, NES claves & 15-bit shakers"),
     MEGA_DRIVE_PSG("Sega Master / SN76489", "SN76489", "SN76489 square drums, periodic LFSR shakers & SN7 bongos"),
-    YM2149_ATARI("YM2149 / Atari ST PSG", "YM2149", "Buzzy square drums, YM ghosts, 7-bit shakers & woodblocks")
+    YM2149_ATARI("YM2149 / Atari ST PSG", "YM2149", "Buzzy square drums, YM ghosts, 7-bit shakers & woodblocks"),
+    SHATTA("Shatta 8-Bit", "Shatta", "Deep triangle kicks and short digital percussion"),
+    BELE("Bèlè 8-Bit", "Bèlè", "Tanbou and tibwa PSG voices"),
+    GWO_KA("Gwo Ka 8-Bit", "Gwo Ka", "Boula, makè and chacha PSG voices")
 }
 
 data class ChipDrumPatch(
@@ -303,7 +306,7 @@ object ChipDrumSynth {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = false
-        )
+        ).apply { outputHeadroom = 0.60 }
 
         // Seeded multi-burst clap timing for 8-bit burst claps
         val clapBurstStart = DoubleArray(4) { b ->
@@ -578,6 +581,29 @@ object ChipDrumSynth {
         val checked = chipCancellation(checkCancelled)
         checked()
         val targetGenre = resolveGenre(genre, random)
+        if (targetGenre == ChipDrumGenre.BELE || targetGenre == ChipDrumGenre.GWO_KA) {
+            return CaribbeanVoicing.specs(targetGenre == ChipDrumGenre.BELE).mapIndexed { index, spec ->
+                checked()
+                val patch = ChipDrumPatch(
+                    voice = when (spec.kind) { 0 -> DrumVoice.TOM; 1 -> DrumVoice.PERC; else -> DrumVoice.SHAKER },
+                    baseHz = spec.hz, decayMs = spec.decay,
+                    waveform = when (spec.kind) { 0 -> ChipWaveform.HYBRID_TRI_LFSR; 1 -> ChipWaveform.PULSE_12_5; else -> ChipWaveform.LFSR_15BIT },
+                    pitchSweepSemi = if (spec.kind == 0) (if (spec.stroke == 3) 9f else 4f) else 0f,
+                    pitchDecayMs = 18f, tickRateHz = 120f,
+                    noiseMix = if (spec.kind == 0) (if (spec.stroke == 1) .42f else .13f) else 0f,
+                    lfsrRateHz = if (spec.kind == 2) 19000f else 8500f,
+                    bitDepth = 5, toneHz = if (spec.kind == 0) 2600f else 8500f,
+                    transientPunch = if (spec.stroke == 1) .65f else .25f,
+                    articulation = when {
+                        spec.kind == 2 -> if (spec.stroke == 2) VoiceArticulation.BACKWARD else VoiceArticulation.FORWARD
+                        spec.stroke == 1 -> VoiceArticulation.SLAP
+                        spec.stroke == 2 -> VoiceArticulation.MUTED
+                        else -> VoiceArticulation.STANDARD
+                    }, seed = random.nextInt(Int.MAX_VALUE)
+                ).validated()
+                KitPad(index, spec.name, if (index in activePadIndices) render(patch, checkCancelled = checked) else ShortArray(0), chipPatch = patch)
+            }
+        }
         val pads = ArrayList<KitPad>(16)
 
         val tickRate = when (targetGenre) {
@@ -892,7 +918,7 @@ object ChipDrumSynth {
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Ghost"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Ghost Snr"
             ChipDrumGenre.YM2149_ATARI -> "YM Ghost Snr"
-            ChipDrumGenre.ANY -> "8Bit Ghost Snr"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "8Bit Ghost Snr"
         }
 
         val shaker = ChipDrumPatch(
@@ -926,7 +952,7 @@ object ChipDrumSynth {
             ChipDrumGenre.HYPER_CHIP -> "Hyper Shaker"
             ChipDrumGenre.NES_2A03 -> "NES Shaker"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Shaker"
-            ChipDrumGenre.ANY -> "LFSR Shaker"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "LFSR Shaker"
         }
 
         val chipBlockMidi = scale.octaveNote(subKickMidi, 3)
@@ -964,7 +990,7 @@ object ChipDrumSynth {
             ChipDrumGenre.DANCEHALL_90S -> "Sleng Perc"
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Clave"
             ChipDrumGenre.YM2149_ATARI -> "YM Woodblock"
-            ChipDrumGenre.ANY -> "8Bit Wood"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "8Bit Wood"
         }
 
         // Pad 16: LFSR / 8-Bit Crash Cymbal (canonical Pad 16)
@@ -1020,6 +1046,18 @@ object ChipDrumSynth {
             )
         }
 
+        if (targetGenre == ChipDrumGenre.SHATTA) {
+            for (i in pads.indices) {
+                val pad = pads[i]
+                val p = pad.chipPatch!!
+                val shaped = when (p.voice) {
+                    DrumVoice.KICK -> p.copy(waveform = ChipWaveform.TRIANGLE_4BIT, decayMs = if (i == 0) 240f else 115f, pitchSweepSemi = 24f, pitchDecayMs = 22f, tickRateHz = 120f, drive = .28f, transientPunch = .55f)
+                    DrumVoice.SNARE, DrumVoice.CLAP -> p.copy(decayMs = 95f, noiseMix = .65f, transientPunch = .65f)
+                    else -> p.copy(decayMs = (p.decayMs * .65f).coerceAtLeast(20f), transientPunch = .4f)
+                }.validated()
+                pads[i] = pad.copy(name = "Shatta ${pad.name}", chipPatch = shaped)
+            }
+        }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
             if (pad.padIndex in activePadIndices) pad.copy(pcm = render(pad.chipPatch!!, checkCancelled = checked)) else pad

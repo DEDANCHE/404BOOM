@@ -18,10 +18,14 @@ internal object PresetVaultZipBackup {
     private const val MAX_ZIP_ENTRY_BYTES = 4 * 1024 * 1024
     private const val MAX_ZIP_TOTAL_BYTES = 128 * 1024 * 1024
     private const val MAX_ZIP_ENTRIES = 4096
-    private val VALID_ZIP_PCM_REGEX = Regex("^kit_[A-Za-z0-9_-]+/pad_(0[0-9]|1[0-5])(?:_stereo)?\\.pcm$")
+    private val VALID_ZIP_PCM_REGEX = Regex("^kit_[A-Za-z0-9_-]+/pad_(0[0-9]|1[0-5])(?:_stereo)?\\.(?:pcm|f32)$")
 
     private fun maxZipEntryBytes(name: String): Int =
-        if (name.endsWith("_stereo.pcm")) 2 * MAX_ZIP_ENTRY_BYTES else MAX_ZIP_ENTRY_BYTES
+        when {
+            name.endsWith(".f32") -> 2 * MAX_ZIP_ENTRY_BYTES
+            name.endsWith("_stereo.pcm") -> 2 * MAX_ZIP_ENTRY_BYTES
+            else -> MAX_ZIP_ENTRY_BYTES
+        }
 
     fun export(
         indexFile: File,
@@ -38,11 +42,22 @@ internal object PresetVaultZipBackup {
             val kit = checkNotNull(kitsById[record.getString("id")])
             val folder = checkNotNull(audioFolder(kit))
             var stereoMask = 0
+            var floatMonoMask = 0
+            var floatStereoMask = 0
             for (pad in 0 until 16) {
                 val mono = File(folder, "pad_%02d.pcm".format(Locale.ROOT, pad))
                 check(mono.isFile && mono.length() % 2L == 0L) { "Invalid pad ${kit.id}/${mono.name}" }
                 entries["${kit.id}/${mono.name}"] = mono
                 val stereo = PcmStorageIo.stereoFile(mono)
+                for (pcm in listOf(mono, stereo)) {
+                    val f = PcmStorageIo.floatFile(pcm)
+                    if (f.exists()) {
+                        checkNotNull(PcmStorageIo.readFloatAudio(pcm))
+                        entries["${kit.id}/${f.name}"] = f
+                        if (pcm == mono) floatMonoMask = floatMonoMask or (1 shl pad)
+                        else floatStereoMask = floatStereoMask or (1 shl pad)
+                    }
+                }
                 if (stereo.exists()) {
                     check(stereo.isFile && stereo.length() == mono.length() * 2L) {
                         "Invalid stereo pad ${kit.id}/${stereo.name}"
@@ -55,6 +70,8 @@ internal object PresetVaultZipBackup {
                 "Stereo files differ from the vault index for ${kit.id}"
             }
             record.put("stereoMask", stereoMask)
+            record.put("floatMonoMask", floatMonoMask)
+            record.put("floatStereoMask", floatStereoMask)
             manifest.put(record)
         }
 
@@ -92,7 +109,9 @@ internal object PresetVaultZipBackup {
         writeIndex: (List<SavedUserKit>, () -> Unit) -> Unit
     ): Int {
         var importedIndexBytes: ByteArray? = null
-        val stagingDir = File(vaultDir, ".import_staging_${System.nanoTime()}").apply { mkdirs() }
+        val stagingDir = File(vaultDir, ".import_staging_${UUID.randomUUID()}").apply {
+            check(mkdirs()) { "Cannot create private vault staging directory" }
+        }
         val stagingRootCanonical = stagingDir.canonicalPath
         val stagedFiles = mutableMapOf<String, File>()
         val unpublished = mutableListOf<File>()
@@ -131,11 +150,12 @@ internal object PresetVaultZipBackup {
                             importedIndexBytes = bytes
                         } else {
                             val stagedFile = File(stagingDir, name)
-                            if (stagedFile.canonicalPath.startsWith(stagingRootCanonical + File.separator)) {
-                                stagedFile.parentFile?.mkdirs()
-                                PcmStorageIo.writeAtomicBytes(stagedFile, bytes)
-                                stagedFiles[name] = stagedFile
+                            require(stagedFile.canonicalPath.startsWith(stagingRootCanonical + File.separator)) {
+                                "Unsafe vault staging path: $name"
                             }
+                            stagedFile.parentFile?.mkdirs()
+                            PcmStorageIo.writeAtomicBytes(stagedFile, bytes)
+                            stagedFiles[name] = stagedFile
                         }
                     }
                     zis.closeEntry()
@@ -143,7 +163,7 @@ internal object PresetVaultZipBackup {
                 }
             }
 
-            val rawJson = importedIndexBytes?.toString(Charsets.UTF_8) ?: return 0
+            val rawJson = requireNotNull(importedIndexBytes) { "Missing vault backup index" }.toString(Charsets.UTF_8)
             val importedArr = JSONArray(rawJson)
             val originals = readIndex()
             val existing = originals.associateBy { it.id }.toMutableMap()
@@ -151,10 +171,10 @@ internal object PresetVaultZipBackup {
             var addedCount = 0
 
             for (i in 0 until importedArr.length()) {
-                val obj = importedArr.optJSONObject(i) ?: continue
+                val obj = requireNotNull(importedArr.optJSONObject(i)) { "Invalid kit record at index $i" }
                 val id = obj.optString("id")
                 require(seen.add(id)) { "Duplicate kit in backup" }
-                val kitFolder = resolveSafeKitDir(id) ?: continue
+                val kitFolder = requireNotNull(resolveSafeKitDir(id)) { "Invalid kit ID: $id" }
 
                 val declaredStereo = readStereoMask(obj)
                 val previous = existing[id]
@@ -181,6 +201,16 @@ internal object PresetVaultZipBackup {
                     require(declaredStereo == null) { "Invalid backup or missing stereo audio for $id" }
                     continue
                 }
+                var floatMonoMask = 0
+                var floatStereoMask = 0
+                for (pad in 0 until 16) {
+                    val mono = File(File(stagingDir, id), "pad_%02d.pcm".format(Locale.ROOT, pad))
+                    if (PcmStorageIo.readFloatAudio(mono) != null) floatMonoMask = floatMonoMask or (1 shl pad)
+                    if (PcmStorageIo.readFloatAudio(PcmStorageIo.stereoFile(mono)) != null) floatStereoMask = floatStereoMask or (1 shl pad)
+                }
+                for ((key, actual) in listOf("floatMonoMask" to floatMonoMask, "floatStereoMask" to floatStereoMask)) {
+                    require(!obj.has(key) || obj.getInt(key) == actual) { "Missing or unexpected Float32 audio for $id ($key)" }
+                }
                 val revision = "rev_${UUID.randomUUID()}"
                 val destination = File(kitFolder, revision)
                 check(kitFolder.isDirectory || kitFolder.mkdirs())
@@ -198,7 +228,7 @@ internal object PresetVaultZipBackup {
                 if (existing[old.id]?.audioRevision == old.audioRevision) continue
                 val previous = audioFolder(old) ?: continue
                 if (old.audioRevision.isNotEmpty()) previous.deleteRecursively()
-                else previous.listFiles { f -> f.isFile && f.name.endsWith(".pcm") }?.forEach { it.delete() }
+                else previous.listFiles { f -> f.isFile && (f.name.endsWith(".pcm") || f.name.endsWith(".f32")) }?.forEach { it.delete() }
             }
             return addedCount
         } finally {

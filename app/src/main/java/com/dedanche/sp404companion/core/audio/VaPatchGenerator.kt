@@ -14,7 +14,21 @@ internal object VaPatchGenerator {
         random: Random = Random.Default
     ): DrumPatch {
         val targetFlavor = DrumSynth.resolveFlavor(flavor, random)
+        if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
+            val specs = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE)
+            val kind = when (voice) { DrumVoice.SHAKER, DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2; DrumVoice.RIMSHOT, DrumVoice.COWBELL, DrumVoice.CLAP -> 1; else -> 0 }
+            val candidates = specs.filter { it.kind == kind }.ifEmpty { specs.filter { it.kind == 1 } }
+            return caribbeanPatch(candidates.random(random), random).copy(voice = voice).validated()
+        }
         val seed = (random.nextLong() and 0x7FFFFFFF).toInt()
+        if (targetFlavor == KitFlavor.SHATTA) {
+            val base = DrumPatch.default(voice)
+            return when (voice) {
+                DrumVoice.KICK -> base.copy(pitchHz = random.nextDouble(48.0, 60.0).toFloat(), decayMs = 145f, sweep = .88f, drive = .38f, transientPunch = .60f, pitchDecayMs = 14f)
+                DrumVoice.SNARE, DrumVoice.CLAP -> base.copy(decayMs = 72f, toneHz = 8500f, transientPunch = .45f, drive = .22f)
+                else -> base.copy(decayMs = base.decayMs.coerceAtMost(130f), drive = .15f)
+            }.copy(seed = seed, velocityTone = .4f, velocityAttack = .3f).validated()
+        }
         val rawPatch = when (voice) {
             DrumVoice.KICK -> randomKickPatch(targetFlavor, seed, random)
             DrumVoice.SNARE -> randomSnarePatch(targetFlavor, seed, random)
@@ -29,6 +43,19 @@ internal object VaPatchGenerator {
             DrumVoice.PERC -> randomPercPatch(targetFlavor, seed, random)
         }
         return enrichPatch(voice, rawPatch, targetFlavor, random)
+    }
+
+    internal fun caribbeanPatch(spec: CaribbeanVoicing.Voice, random: Random): DrumPatch {
+        val voice = when (spec.kind) { 0 -> DrumVoice.TOM; 1 -> DrumVoice.PERC; else -> DrumVoice.SHAKER }
+        val articulation = when (spec.stroke) { 1 -> if (voice == DrumVoice.SHAKER) VoiceArticulation.BACKWARD else VoiceArticulation.SLAP; 2 -> if (voice == DrumVoice.SHAKER) VoiceArticulation.BACKWARD else VoiceArticulation.MUTED; else -> if (voice == DrumVoice.SHAKER) VoiceArticulation.FORWARD else VoiceArticulation.STANDARD }
+        return DrumPatch.default(voice).copy(
+            pitchHz = if (voice == DrumVoice.SHAKER) spec.hz * 5f else spec.hz,
+            decayMs = spec.decay, sweep = if (spec.stroke == 3) .65f else .18f,
+            noise = when (spec.kind) { 0 -> if (spec.stroke == 1) .22f else if (spec.stroke == 2) .05f else .08f; 1 -> .12f; else -> .9f },
+            toneHz = when (spec.kind) { 0 -> when (spec.stroke) { 1 -> 6200f; 2 -> 2200f; else -> 3500f }; 1 -> 6200f; else -> 11000f },
+            drive = .08f, velocityTone = .45f, velocityAttack = .35f,
+            articulation = articulation, seed = random.nextInt(1, Int.MAX_VALUE)
+        ).validated()
     }
 
     private fun randomKickPatch(targetFlavor: KitFlavor, seed: Int, random: Random): DrumPatch {

@@ -25,8 +25,8 @@ object PadBlender {
         name: String? = null
     ): KitPad {
         val wantStereo = transientSource.stereoPcm != null || bodySource.stereoPcm != null
-        val (tRaw, tCh) = transientSource.resolvedPcm(stereo = wantStereo)
-        val (bRaw, bCh) = bodySource.resolvedPcm(stereo = wantStereo)
+        val (tRaw, tCh) = (if (wantStereo) transientSource.resolvedStereoFloat() else transientSource.resolvedMonoFloat()) to (if (wantStereo) 2 else 1)
+        val (bRaw, bCh) = (if (wantStereo) bodySource.resolvedStereoFloat() else bodySource.resolvedMonoFloat()) to (if (wantStereo) 2 else 1)
 
         if (tRaw.isEmpty() && bRaw.isEmpty()) {
             return KitPad(padIndex = padIndex, name = name ?: "EMPTY", pcm = ShortArray(0))
@@ -41,18 +41,19 @@ object PadBlender {
 
         val monoFloat: FloatArray
         val stereoShorts: ShortArray?
+        val stereoFloat: FloatArray?
         if (channels == 2) {
             val tL = FloatArray(outFrames)
             val tR = FloatArray(outFrames)
             val bL = FloatArray(outFrames)
             val bR = FloatArray(outFrames)
             for (f in 0 until tFrames) {
-                tL[f] = tRaw[f * 2] / 32768.0f
-                tR[f] = tRaw[f * 2 + 1] / 32768.0f
+                tL[f] = tRaw[f * 2]
+                tR[f] = tRaw[f * 2 + 1]
             }
             for (f in 0 until bFrames) {
-                bL[f] = bRaw[f * 2] / 32768.0f
-                bR[f] = bRaw[f * 2 + 1] / 32768.0f
+                bL[f] = bRaw[f * 2]
+                bR[f] = bRaw[f * 2 + 1]
             }
             val outL = blendMonoFloat(tL, bL, config)
             val outR = blendMonoFloat(tR, bR, config)
@@ -60,26 +61,25 @@ object PadBlender {
             val coloredL = limitChannel(rawColoredL)
             val coloredR = limitChannel(rawColoredR)
             val stereo = ShortArray(outFrames * 2)
+            stereoFloat = FloatArray(outFrames * 2)
             monoFloat = FloatArray(outFrames)
             for (f in 0 until outFrames) {
                 val l = if (coloredL[f].isFinite()) coloredL[f] else 0f
                 val r = if (coloredR[f].isFinite()) coloredR[f] else 0f
+                stereoFloat[f * 2] = l.coerceIn(-1f, 1f)
+                stereoFloat[f * 2 + 1] = r.coerceIn(-1f, 1f)
                 stereo[f * 2] = (l * 32767.0f).roundToInt().coerceIn(-32767, 32767).toShort()
                 stereo[f * 2 + 1] = (r * 32767.0f).roundToInt().coerceIn(-32767, 32767).toShort()
                 monoFloat[f] = 0.5f * (l + r)
             }
             stereoShorts = stereo
         } else {
-            val (tMonoPcm, _) = transientSource.resolvedPcm(stereo = false)
-            val (bMonoPcm, _) = bodySource.resolvedPcm(stereo = false)
-            val mFrames = maxOf(tMonoPcm.size, bMonoPcm.size)
-            val tF = FloatArray(mFrames)
-            val bF = FloatArray(mFrames)
-            for (f in tMonoPcm.indices) tF[f] = tMonoPcm[f] / 32768.0f
-            for (f in bMonoPcm.indices) bF[f] = bMonoPcm[f] / 32768.0f
+            val tF = tRaw
+            val bF = bRaw
             val blended = blendMonoFloat(tF, bF, config)
             monoFloat = colorAndLimitChannel(blended, config.colorMode)
             stereoShorts = null
+            stereoFloat = null
         }
 
         val monoShorts = ShortArray(monoFloat.size) { i ->
@@ -89,13 +89,14 @@ object PadBlender {
         val blendedName = name?.takeIf { it.isNotBlank() }
             ?: "${transientSource.name.take(8)}+${bodySource.name.take(8)}".take(18)
 
-        return KitPad(
+        val result = KitPad(
             padIndex = padIndex,
             name = blendedName,
             pcm = monoShorts,
             stereoPcm = stereoShorts,
             muteGroup = bodySource.muteGroup.takeIf { it > 0 } ?: transientSource.muteGroup
-        )
+        ).withFloatAudio(FloatArray(monoFloat.size) { i -> monoFloat[i].takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f })
+        return if (stereoFloat != null) result.withStereoFloatAudio(stereoFloat) else result
     }
 
     internal fun blendMonoFloat(

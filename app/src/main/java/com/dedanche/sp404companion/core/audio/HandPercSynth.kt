@@ -28,7 +28,10 @@ enum class HandPercGenre(val shortLabel: String) {
     SALSA_CUBANA("SALSA"),
     SAMBA_BATUCADA("BATUCADA"),
     SON_JAROCHO_MEX("SON JAROCHO"),
-    TIMBA_TIMBALES("TIMBA");
+    TIMBA_TIMBALES("TIMBA"),
+    BELE("BÈLÈ"),
+    GWO_KA("GWO KA"),
+    SHATTA("SHATTA");
     val label: String get() = shortLabel
 }
 
@@ -71,7 +74,9 @@ data class HandPercPatch(
     val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
     val filter: AntiAliasFilter = AntiAliasFilter.LINEAR_PHASE_FIR,
     val level: Float = 0.88f,
-    val seed: Int = 4041
+    val seed: Int = 4041,
+    val caribbeanHeel: Boolean = false,
+    val caribbeanChacha: Boolean = false
 ) {
     fun validated(): HandPercPatch = copy(
         carrierHz = carrierHz.bounded(185f, 45f, 3200f),
@@ -131,7 +136,8 @@ object HandPercSynth {
         val djembeSlap = djembe == DjembeStroke.SLAP || djembe == DjembeStroke.FLAM
 
         val oversample = 2
-        val renderRate = SAMPLE_RATE * oversample
+        val outputRate = SAMPLE_RATE
+        val renderRate = outputRate * oversample
         val artDecayMult = when (p.articulation) {
             HandPercArticulation.MUFFLED -> 0.42
             HandPercArticulation.SLAP -> 0.62
@@ -333,7 +339,8 @@ object HandPercSynth {
         }
 
         private fun stepSample(sampleIdx: Int): Double {
-            val pitchSemi = if (p.body == HandPercBody.CUICA) {
+            val heelPressure = if (p.caribbeanHeel) CaribbeanHeel.pressure(sampleIdx.toDouble() / renderRate, decaySec) else 0.0
+            val pitchSemi = if (p.caribbeanHeel) p.squeezeSemi * heelPressure else if (p.body == HandPercBody.CUICA) {
                 val tNorm = sampleIdx * invDecaySamples
                 val whoop = sin((tNorm * PI).coerceIn(0.0, PI))
                 p.squeezeSemi * (0.25 * squeezeEnv + 0.75 * whoop)
@@ -344,15 +351,15 @@ object HandPercSynth {
             for (m in 0 until modeCount) {
                 if (pruneDjembeModes && sampleIdx > flamDelay + flamRamp && modeEnv[m] < 1e-8) continue
                 val rawFreq = baseHz * ratios[m] * pitchMult
-                val nyqAtten = if (rawFreq > 19500.0) ((22000.0 - rawFreq) / 2500.0).coerceIn(0.0, 1.0) else 1.0
-                val f = rawFreq.coerceIn(22.0, 19500.0)
+                val nyqAtten = percussionBandGain(rawFreq, outputRate)
+                val f = rawFreq.coerceAtLeast(22.0)
                 var ph = modePhase[m] + f / renderRate
                 if (ph >= 1.0) ph -= if (ph < 2.0) 1.0 else floor(ph)
                 modePhase[m] = ph
                 if (nyqAtten > 0.0) {
                     membraneSum += SynthAudioCommon.fastSinNorm(ph) * modeAmp[m] * modeEnv[m] * nyqAtten
                 }
-                modeEnv[m] *= modeDecayStep[m]
+                modeEnv[m] *= modeDecayStep[m] * if (p.caribbeanHeel) CaribbeanHeel.damping(heelPressure, m, renderRate.toDouble()) else 1.0
             }
 
             val fmBell = if (p.body == HandPercBody.CAMPANA_AGOGO) {
@@ -573,6 +580,66 @@ object HandPercSynth {
         val checked = latCancellation(checkCancelled)
         checked()
         val targetGenre = resolveGenre(genre, random)
+        if (targetGenre == HandPercGenre.SHATTA) {
+            fun hit(index: Int, name: String, body: HandPercBody, art: HandPercArticulation, hz: Float, decay: Float): KitPad {
+                checked()
+                val bass = body == HandPercBody.SURDO_TAMBORA
+                val patch = HandPercPatch(body = body, articulation = art, carrierHz = hz,
+                    decayMs = decay, cavityHz = (hz * .72f).coerceIn(45f, 950f),
+                    cavityMix = if (bass) .68f else .22f, squeezeSemi = if (bass) 3f else 0f,
+                    slapSnap = if (art == HandPercArticulation.SLAP) .92f else .42f,
+                    beadDensity = .8f, toneHz = if (bass) 3200f else 10500f,
+                    drive = if (bass) .28f else .16f, driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                    seed = random.nextInt(1, Int.MAX_VALUE)).validated()
+                return KitPad(index, name, ShortArray(0), muteGroup = if (index in 4..6) ChokeGroups.HATS else 0, percPatch = patch)
+            }
+            val pads = listOf(
+                hit(0, "Sub Kick", HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, 48f, 240f),
+                hit(1, "Punch Kick", HandPercBody.SURDO_TAMBORA, HandPercArticulation.MUFFLED, 62f, 125f),
+                hit(2, "Low Conga", HandPercBody.CONGA, HandPercArticulation.OPEN, 145f, 140f),
+                hit(3, "Dry Slap", HandPercBody.CAJON, HandPercArticulation.SLAP, 210f, 85f),
+                hit(4, "Closed Shaker", HandPercBody.SHAKER_GUIRO, HandPercArticulation.MUFFLED, 1500f, 45f),
+                hit(5, "Open Shaker", HandPercBody.SHAKER_GUIRO, HandPercArticulation.OPEN, 1700f, 130f),
+                hit(6, "Guiro", HandPercBody.SHAKER_GUIRO, HandPercArticulation.SCRAPE, 1300f, 100f),
+                hit(7, "Wood Rim", HandPercBody.CLAVE_WOOD, HandPercArticulation.SLAP, 1100f, 55f),
+                hit(8, "High Bongo", HandPercBody.BONGO, HandPercArticulation.OPEN, 320f, 100f),
+                hit(9, "Muted Bongo", HandPercBody.BONGO, HandPercArticulation.MUFFLED, 260f, 65f),
+                hit(10, "Timbale", HandPercBody.TIMBALE, HandPercArticulation.SLAP, 390f, 90f),
+                hit(11, "Bell", HandPercBody.CAMPANA_AGOGO, HandPercArticulation.MUFFLED, 850f, 100f),
+                hit(12, "Frame Slap", HandPercBody.PANDEIRO_FRAME, HandPercArticulation.SLAP, 220f, 80f),
+                hit(13, "Syncopated Click", HandPercBody.CLAVE_WOOD, HandPercArticulation.OPEN, 1600f, 45f),
+                hit(14, "Low Tom", HandPercBody.CONGA, HandPercArticulation.MUFFLED, 110f, 110f),
+                hit(15, "Deep Surdo", HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, 55f, 320f)
+            )
+            return pads.map { pad -> checked(); if (pad.padIndex in activePadIndices)
+                pad.copy(pcm = render(pad.percPatch!!, checkCancelled = checked)) else pad }
+        }
+        if (targetGenre == HandPercGenre.BELE || targetGenre == HandPercGenre.GWO_KA) {
+            val pads = CaribbeanVoicing.specs(targetGenre == HandPercGenre.BELE).mapIndexed { idx, v ->
+                checked()
+                val body = when (v.kind) {
+                    1 -> HandPercBody.CLAVE_WOOD
+                    2 -> HandPercBody.SHAKER_GUIRO
+                    else -> HandPercBody.CONGA
+                }
+                val art = when (v.stroke) {
+                    1 -> HandPercArticulation.SLAP
+                    2 -> HandPercArticulation.MUFFLED
+                    3 -> HandPercArticulation.SQUEEZE_BEND
+                    else -> HandPercArticulation.OPEN
+                }
+                val patch = HandPercPatch(body = body, articulation = art, carrierHz = v.hz,
+                    decayMs = v.decay, cavityHz = (v.hz * .65f).coerceIn(45f, 950f),
+                    cavityMix = if (v.kind == 0) .55f else .15f, squeezeSemi = if (v.stroke == 3) 5f else 0f,
+                    slapSnap = if (v.stroke == 1) .9f else .35f, beadDensity = if (v.kind == 2 && v.stroke == 2) .48f else .7f,
+                    toneHz = if (v.kind == 0) 6500f else 10000f, drive = .08f,
+                    seed = random.nextInt(1, Int.MAX_VALUE), caribbeanHeel = v.stroke == 3, caribbeanChacha = v.kind == 2).validated()
+                KitPad(idx, v.name, ShortArray(0), percPatch = patch)
+            }
+            return pads.map { pad -> checked(); if (pad.padIndex in activePadIndices)
+                pad.copy(pcm = render(pad.percPatch!!, checkCancelled = checked)) else pad }
+        }
+
         fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
         val rootClass = Math.floorMod(rootNote, 12)
         val scaleNotes = (0 until 24).map { 36 + rootClass + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }

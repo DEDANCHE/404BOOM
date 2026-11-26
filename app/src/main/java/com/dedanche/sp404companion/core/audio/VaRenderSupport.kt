@@ -23,8 +23,7 @@ internal object VaPitchRatio {
 internal fun vaPartialGain(frequency: Double, outputRate: Int): Double {
     val upper = minOf(26000.0, outputRate * 0.48)
     val lower = minOf(20000.0, upper * (20.0 / 26.0))
-    val x = ((upper - abs(frequency)) / (upper - lower)).coerceIn(0.0, 1.0)
-    return x * x * (3.0 - 2.0 * x)
+    return smoothSpectralTransition((upper - abs(frequency)) / (upper - lower))
 }
 
 /** Center fixed-duty pulse oscillators before their ring products, retaining bounded plateau levels. */
@@ -64,17 +63,23 @@ internal class BridgedTResonator(private val sampleRate: Int) {
     private var y = 0.0
     private var cosW = 1.0
     private var sinW = 0.0
+    private var angle = 0.0
     private var radius = 0.999
     private var diodeSat = 0.85
+    private var outputDrive = 1.0 + 0.38 * diodeSat
+    private var outputNorm = tanh(outputDrive)
     private val nlRateScale = 24.0 / sampleRate
 
     fun set(freqHz: Double, decaySec: Double, diodeDrive: Double = 0.85) {
         val f = freqHz.coerceIn(22.0, sampleRate * 0.40)
         val w = 2.0 * PI * f / sampleRate
+        angle = w
         cosW = cos(w)
         sinW = sin(w)
         radius = exp(-1.0 / (sampleRate * decaySec.coerceAtLeast(0.004)))
         diodeSat = diodeDrive.coerceIn(0.0, 2.0)
+        outputDrive = 1.0 + 0.38 * diodeSat
+        outputNorm = tanh(outputDrive)
     }
 
     fun process(excitation: Double): Double {
@@ -87,8 +92,11 @@ internal class BridgedTResonator(private val sampleRate: Int) {
         val effCos: Double
         if (diodeSat > 0.05 && energy > 0.02) {
             val droop = 1.0 - (0.018 * diodeSat * energy / (1.0 + energy)).coerceAtMost(0.025)
-            effSin = (sinW * droop).coerceIn(-0.999999, 0.999999)
-            effCos = if (cosW >= 0.0) sqrt((1.0 - effSin * effSin).coerceAtLeast(0.0)) else -sqrt((1.0 - effSin * effSin).coerceAtLeast(0.0))
+            val delta = angle * (droop - 1.0)
+            val sd = sin(delta)
+            val cd = cos(delta)
+            effSin = sinW * cd + cosW * sd
+            effCos = cosW * cd - sinW * sd
         } else {
             effSin = sinW
             effCos = cosW
@@ -98,8 +106,7 @@ internal class BridgedTResonator(private val sampleRate: Int) {
         x = nx
         y = ny
         // Soft antiparallel silicon-diode output shaping + zero-DC quadrature 2nd-harmonic warmth
-        val k = 1.0 + 0.38 * diodeSat
-        val shaped = if (diodeSat > 1e-4) tanh(ny * k) / tanh(k) else ny
+        val shaped = if (diodeSat > 1e-4) tanh(ny * outputDrive) / outputNorm else ny
         return shaped + 0.065 * (nx * nx - ny * ny)
     }
 }

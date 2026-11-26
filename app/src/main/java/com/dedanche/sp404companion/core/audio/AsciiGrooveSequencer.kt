@@ -14,7 +14,20 @@ enum class GroovePreset(val label: String) {
     AFRO_DEMBOW("AFRO/LOG"),
     DANCEHALL_90S("90s DANCEHALL"),
     SUB808_BASS("808 BASS"),
-    CHORD_CHOPS("CRD CHOP")
+    CHORD_CHOPS("CRD CHOP"),
+    SHATTA("SHATTA"),
+    LEWOZ("LEWOZ ~"),
+    TOUMBLACK("TOUMBLACK ~"),
+    KALADJA("KALADJA ~"),
+    GRAJ("GRAJ ~"),
+    WOULE("WOULE ~"),
+    MENDE("MENDE ~"),
+    PADJANBEL("PADJANBEL ~"),
+    BELE_DOU("BELE DOU ~"),
+    BELE_PIK("BELE PIK ~"),
+    BELE_DOU_VAR("BELE DOU VAR ~"),
+    LEWOZ_VAR("LEWOZ VAR ~"),
+    SHATTA_VAR("SHATTA VAR")
 }
 
 data class GroovePattern(
@@ -234,6 +247,19 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val SHATTA_GROOVE = GroovePattern("SHATTA", 50, listOf(
+        listOf(0, 4), emptyList(), listOf(7), listOf(3),
+        listOf(4), emptyList(), listOf(0, 3), listOf(13),
+        listOf(4), listOf(0), emptyList(), listOf(3, 7),
+        listOf(4), emptyList(), listOf(0, 3), listOf(13)
+    ))
+    private val SHATTA_BASS_GROOVE = GroovePattern("SHATTA BASS", 50, listOf(
+        listOf(0), emptyList(), emptyList(), listOf(1),
+        emptyList(), emptyList(), listOf(0), emptyList(),
+        emptyList(), listOf(0), emptyList(), listOf(1),
+        emptyList(), emptyList(), listOf(0), emptyList()
+    ))
+
     private val SUB808_MELODIC_GROOVE = GroovePattern(
         name = "808 BASS",
         swingPercent = 54,
@@ -291,6 +317,19 @@ object AsciiGrooveSequencer {
         GroovePreset.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
         GroovePreset.SUB808_BASS -> SUB808_MELODIC_GROOVE
         GroovePreset.CHORD_CHOPS -> CHORD_CHOP_GROOVE
+        GroovePreset.SHATTA -> SHATTA_GROOVE
+        GroovePreset.LEWOZ -> CaribbeanGrooves.pattern("LEWOZ")
+        GroovePreset.TOUMBLACK -> CaribbeanGrooves.pattern("TOUMBLACK")
+        GroovePreset.KALADJA -> CaribbeanGrooves.pattern("KALADJA")
+        GroovePreset.GRAJ -> CaribbeanGrooves.pattern("GRAJ")
+        GroovePreset.WOULE -> CaribbeanGrooves.pattern("WOULE")
+        GroovePreset.MENDE -> CaribbeanGrooves.pattern("MENDE")
+        GroovePreset.PADJANBEL -> CaribbeanGrooves.pattern("PADJANBEL")
+        GroovePreset.BELE_DOU -> CaribbeanGrooves.pattern("BELE_DOU")
+        GroovePreset.BELE_PIK -> CaribbeanGrooves.pattern("BELE_PIK")
+        GroovePreset.BELE_DOU_VAR -> CaribbeanGrooves.pattern("BELE_DOU_VAR")
+        GroovePreset.LEWOZ_VAR -> CaribbeanGrooves.pattern("LEWOZ_VAR")
+        GroovePreset.SHATTA_VAR -> SHATTA_GROOVE.copy(name = "SHATTA VAR", steps = SHATTA_GROOVE.steps.mapIndexed { i, pads -> if (i == 15) listOf(3, 13) else if (i == 10) listOf(0) else pads })
     }
 
     /**
@@ -308,7 +347,16 @@ object AsciiGrooveSequencer {
         data class MidiEvent(val tick: Int, val status: Int, val data1: Int, val data2: Int)
         val events = mutableListOf<MidiEvent>()
 
-        for (step in 0 until 16) {
+        if (CaribbeanGrooves.isCaribbean(pattern)) {
+            val hits = CaribbeanGrooves.performance(pattern)
+            for ((index, hit) in hits.withIndex()) {
+                val next = hits.drop(index + 1).firstOrNull { it.pad == hit.pad }?.tick ?: 1920
+                val end = minOf(hit.tick + 60, next)
+                if (end <= hit.tick) continue
+                events.add(MidiEvent(hit.tick, 0x90, 36 + hit.pad, hit.velocity))
+                events.add(MidiEvent(end, 0x80, 36 + hit.pad, 0))
+            }
+        } else for (step in 0 until 16) {
             val baseTick = step * stepTicks + if (step % 2 == 1) swingOffset else 0
             val pads = pattern.steps.getOrElse(step) { emptyList() }.filter { it in 0..15 }.distinct()
             for (padIdx in pads) {
@@ -371,6 +419,7 @@ object AsciiGrooveSequencer {
         val swing = (swingOverride ?: pattern.swingPercent).coerceIn(50, 68)
         return buildString {
             appendLine("GROOVE: ${pattern.name} | $bpm BPM | SWING $swing% (MIDI: GROOVE_PATTERN.mid)")
+            if (CaribbeanGrooves.isCaribbean(pattern)) appendLine("MIDI: expressive timing and velocity; native preview uses the selected subdivision grid; swing override not applied to Caribbean export.")
             for (step in 0 until 16) {
                 val activePads = pattern.steps.getOrElse(step) { emptyList() }
                     .filter { it in 0..15 }
@@ -384,6 +433,8 @@ object AsciiGrooveSequencer {
 
     /** Stock grooves use the VA role layout. Edited grids retain literal pad assignments. */
     fun forEngineLayout(pattern: GroovePattern, activeTab: Int): GroovePattern {
+        if (pattern.name.startsWith("SHATTA") && activeTab == 1) return SHATTA_BASS_GROOVE
+        if (CaribbeanGrooves.isCaribbean(pattern) && !pattern.name.startsWith("SHATTA")) return pattern
         if (pattern == SUB808_MELODIC_GROOVE || pattern == CHORD_CHOP_GROOVE) return pattern
         val roles = when (activeTab) {
             // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other drum engines: 0 kick, 1 alt kick, 2 snare, 3 clap.
@@ -409,7 +460,8 @@ object AsciiGrooveSequencer {
         percGenre: HandPercGenre = HandPercGenre.ANY,
         membraneGenre: MembraneDrumGenre = MembraneDrumGenre.ANY,
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
-        asianPercGenre: AsianPercGenre = AsianPercGenre.ANY
+        asianPercGenre: AsianPercGenre = AsianPercGenre.ANY,
+        sub808Genre: Sub808Genre = Sub808Genre.ANY
     ): GroovePattern {
         if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
         if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
@@ -417,7 +469,16 @@ object AsciiGrooveSequencer {
         if (activeTab == DrumHitBank.SNARE_DRUM.tab) return SNARE_DRUM_GROOVE
         if (activeTab == DrumHitBank.COWBELL_AGOGO.tab) return COWBELL_AGOGO_GROOVE
         if (activeTab == DrumHitBank.HI_HAT.tab) return HI_HAT_GROOVE
-        if (activeTab == 1) return SUB808_MELODIC_GROOVE
+        if (activeTab == 1) return when (sub808Genre) {
+            Sub808Genre.SHATTA -> SHATTA_BASS_GROOVE
+            Sub808Genre.BELE, Sub808Genre.GWO_KA -> {
+                val source = CaribbeanGrooves.pattern(if (sub808Genre == Sub808Genre.BELE) "BELE_DOU" else "LEWOZ")
+                source.copy(name = source.name + " BASS", steps = source.steps.map { pads ->
+                    when { 0 in pads -> listOf(0); 1 in pads -> listOf(1); else -> emptyList() }
+                })
+            }
+            else -> SUB808_MELODIC_GROOVE
+        }
         if (activeTab == MalletBarSynth.TAB) return SUB808_MELODIC_GROOVE.copy(name = "MALLET MELODY")
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
             name = "SFX FX",
@@ -426,6 +487,9 @@ object AsciiGrooveSequencer {
 
         val pattern = when (activeTab) {
             0 -> when (drumGenre) {
+                KitFlavor.SHATTA -> SHATTA_GROOVE
+                KitFlavor.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                KitFlavor.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST, KitFlavor.SYNTH_FUNK_LINN -> BOOM_BAP_GROOVE
                 KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
                 KitFlavor.DISCO_BOOGIE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM, KitFlavor.MINIMAL_MICRO -> FOUR_FLOOR_GROOVE
@@ -436,6 +500,9 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             2 -> when (fmGenre) {
+                FmDrumGenre.SHATTA -> SHATTA_GROOVE
+                FmDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                FmDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
                 FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z -> BOOM_BAP_GROOVE
                 FmDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
@@ -446,6 +513,9 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (modalGenre) {
+                ModalDrumGenre.SHATTA -> SHATTA_GROOVE
+                ModalDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                ModalDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.BOOM_BAP -> BOOM_BAP_GROOVE
                 ModalDrumGenre.TRAP -> TRAP_DRILL_GROOVE
                 ModalDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
@@ -453,12 +523,18 @@ object AsciiGrooveSequencer {
                 else -> AFRO_DEMBOW_GROOVE
             }
             4 -> when (chipGenre) {
+                ChipDrumGenre.SHATTA -> SHATTA_GROOVE
+                ChipDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                ChipDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 ChipDrumGenre.FOOTWORK_8BIT -> DNB_BREAK_GROOVE
                 ChipDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
                 ChipDrumGenre.SID_C64, ChipDrumGenre.ARCADE_ZAP -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             5 -> when (additiveGenre) {
+                AdditiveDrumGenre.SHATTA -> SHATTA_GROOVE
+                AdditiveDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                AdditiveDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.WAREHOUSE_CLANK,
                 AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.PLASMA_FM_HYBRID, AdditiveDrumGenre.CHURCH_CARILLON -> FOUR_FLOOR_GROOVE
                 AdditiveDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
@@ -469,11 +545,17 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             7 -> when (percGenre) {
+                HandPercGenre.SHATTA -> SHATTA_GROOVE
+                HandPercGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                HandPercGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MERENGUE_BACHATA, HandPercGenre.SON_JAROCHO_MEX -> FOUR_FLOOR_GROOVE
                 HandPercGenre.BOSSA_NOVA, HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON, HandPercGenre.LATIN_JAZZ_70S -> BOOM_BAP_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
             12 -> when (membraneGenre) {
+                MembraneDrumGenre.SHATTA -> SHATTA_GROOVE
+                MembraneDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                MembraneDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS -> FOUR_FLOOR_GROOVE
                 MembraneDrumGenre.FRAME_BODHRAN, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.BRAZIL_BATUCADA,
                 MembraneDrumGenre.AFRO_DJEMBE_MEM, MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> AFRO_DEMBOW_GROOVE
@@ -481,6 +563,9 @@ object AsciiGrooveSequencer {
                 else -> BOOM_BAP_GROOVE
             }
             17 -> when (africanPercGenre) {
+                AfricanPercGenre.SHATTA -> SHATTA_GROOVE
+                AfricanPercGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
+                AfricanPercGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 AfricanPercGenre.NYABINGHI_ROOTS -> DANCEHALL_90S_GROOVE
                 AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL, AfricanPercGenre.SOUTH_AFRICA_GQOM -> AFRO_DEMBOW_GROOVE.copy(name = "AMAPIANO", swingPercent = 56)
                 AfricanPercGenre.GNAGA_MOROCCAN, AfricanPercGenre.DESERT_TUAREG_TINDE -> BOOM_BAP_GROOVE

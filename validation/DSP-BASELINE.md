@@ -1,3 +1,5 @@
+> Historical report: implementation claims below are not evidence of executed tests. See REMEDIATION-A.md for verified results and outstanding work.
+
 # 404BOOM — Pass 1 DSP Infrastructure & Baseline Report
 
 ## 1. Summary of Infrastructure Audit (Pass 1)

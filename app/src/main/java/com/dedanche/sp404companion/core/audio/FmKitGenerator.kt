@@ -41,6 +41,24 @@ internal object FmKitGenerator {
         val checked = fmCancellation(checkCancelled)
         checked()
         val targetGenre = FmDrumSynth.resolveGenre(genre, random)
+        if (targetGenre == FmDrumGenre.BELE || targetGenre == FmDrumGenre.GWO_KA) {
+            return CaribbeanVoicing.specs(targetGenre == FmDrumGenre.BELE).mapIndexed { index, v ->
+                checked()
+                val patch = FmDrumPatch(
+                    voice = if (v.kind == 0) DrumVoice.TOM else if (v.kind == 1) DrumVoice.PERC else DrumVoice.SHAKER,
+                    carrierHz = v.hz, decayMs = v.decay,
+                    algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
+                    mod1Ratio = if (v.kind == 0) 1.59f else 2.76f,
+                    mod1Index = if (v.stroke == 1) 2.8f else if (v.kind == 0 && v.stroke == 2) 0.55f else 0.9f,
+                    mod1DecayMs = if (v.kind == 0 && v.stroke == 2) 12f else 22f, mod2Index = 0.35f,
+                    pitchSweepSemi = if (v.stroke == 3) -5f else 2f,
+                    noiseMix = if (v.kind == 2) 0.65f else 0.08f,
+                    noiseDecayMs = v.decay * 0.5f, drive = 0.08f,
+                    seed = random.nextInt(Int.MAX_VALUE)
+                ).validated()
+                KitPad(index, v.name, if (index in activePadIndices) FmDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = 0, fmPatch = patch)
+            }
+        }
         val pads = ArrayList<KitPad>(16)
 
         val vintage = when (targetGenre) {
@@ -902,7 +920,7 @@ internal object FmKitGenerator {
             FmDrumGenre.AFRO_LOG_FM -> "FM Wood Ghost"
             FmDrumGenre.SY77_GARAGE -> "FM 2-Step Ghost"
             FmDrumGenre.LOFI_TX81Z -> "FM Tape Ghost"
-            FmDrumGenre.ANY -> "FM Ghost Snr"
+            FmDrumGenre.SHATTA, FmDrumGenre.BELE, FmDrumGenre.GWO_KA, FmDrumGenre.ANY -> "FM Ghost Snr"
         }
 
         val shakerArche = random.nextInt(3)
@@ -942,7 +960,7 @@ internal object FmKitGenerator {
             FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.LOFI_TX81Z -> "FM Dark Shaker"
             FmDrumGenre.HYPER_ZAP, FmDrumGenre.TRANCE_PSY_FM -> "FM Laser Shk"
             FmDrumGenre.SY77_GARAGE -> "FM Skip Shk"
-            FmDrumGenre.ANY -> "FM Shaker"
+            FmDrumGenre.SHATTA, FmDrumGenre.BELE, FmDrumGenre.GWO_KA, FmDrumGenre.ANY -> "FM Shaker"
         }
 
         val isZapPerc = targetGenre in setOf(
@@ -1023,7 +1041,7 @@ internal object FmKitGenerator {
             FmDrumGenre.AFRO_LOG_FM -> "FM Talk Drum"
             FmDrumGenre.SY77_GARAGE -> "FM UKG Perc"
             FmDrumGenre.LOFI_TX81Z -> "FM Tape Bongo"
-            FmDrumGenre.ANY -> "FM Talk Perc"
+            FmDrumGenre.SHATTA, FmDrumGenre.BELE, FmDrumGenre.GWO_KA, FmDrumGenre.ANY -> "FM Talk Perc"
         }
 
         val isRideGenre = targetGenre in setOf(
@@ -1068,7 +1086,7 @@ internal object FmKitGenerator {
             FmDrumGenre.DX_80S_ELECTRO -> "FM 80s Crash"
             FmDrumGenre.AFRO_LOG_FM -> "FM Afro Wash"
             FmDrumGenre.SY77_GARAGE -> "FM UKG Splash"
-            FmDrumGenre.ANY -> "FM Crash Cym"
+            FmDrumGenre.SHATTA, FmDrumGenre.BELE, FmDrumGenre.GWO_KA, FmDrumGenre.ANY -> "FM Crash Cym"
         }
 
         val upperFmPads = listOf(
@@ -1091,6 +1109,21 @@ internal object FmKitGenerator {
             )
         }
 
+        if (targetGenre == FmDrumGenre.SHATTA) {
+            for (i in pads.indices) {
+                val pad = pads[i]
+                val p = pad.fmPatch!!
+                val kick = p.voice == DrumVoice.KICK
+                pads[i] = pad.copy(fmPatch = p.copy(
+                    decayMs = if (kick) 165f else (p.decayMs * 0.65f).coerceAtLeast(20f),
+                    mod1Index = if (kick) 0.85f else p.mod1Index,
+                    pitchSweepSemi = if (kick) 24f else p.pitchSweepSemi,
+                    pitchDecayMs = if (kick) 18f else p.pitchDecayMs,
+                    transientPunch = if (kick) 0.65f else 0.35f,
+                    vintageMode = VintageMode.CLEAN_16BIT
+                ).validated())
+            }
+        }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
             if (pad.padIndex in activePadIndices) pad.copy(pcm = FmDrumSynth.render(pad.fmPatch!!, checkCancelled = checked)) else pad

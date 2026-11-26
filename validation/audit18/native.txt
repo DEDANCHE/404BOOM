@@ -1,0 +1,1 @@
+PASS: frame offsets, arbitrary buffers, choke isolation, steal fades, swing, SPSC concurrency, live 808 pitch/gates, zero callback allocations

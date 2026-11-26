@@ -13,41 +13,44 @@ internal fun chipCancellation(callback: () -> Unit): () -> Unit = {
 /** Center PWM around zero; compensate both edges, including a moving duty threshold. */
 internal fun chipPulse(phase: Double, increment: Double, width: Double, widthChange: Double = 0.0): Double {
     val risingWidth = abs(increment).coerceIn(1e-9, .45)
-    val fallingWidth = abs(increment - widthChange).coerceIn(1e-9, .45)
+    val relativeIncrement = increment - widthChange
+    val fallingWidth = abs(relativeIncrement).coerceAtMost(.45)
     var pulse = if (phase < width) 1.0 else -1.0
     pulse += SynthAudioCommon.polyBlep(phase, risingWidth)
     val shifted = phase + 1.0 - width
-    pulse -= SynthAudioCommon.polyBlep(if (shifted >= 1.0) shifted - 1.0 else shifted, fallingWidth)
+    if (fallingWidth > 1e-9) {
+        val edgePhase = shifted - floor(shifted)
+        // Reverse traversal mirrors the residual and reverses the temporal step.
+        val edge = if (relativeIncrement > 0.0) edgePhase else (1.0 - edgePhase) % 1.0
+        pulse -= (if (relativeIncrement > 0.0) 1.0 else -1.0) * SynthAudioCommon.polyBlep(edge, fallingWidth)
+    }
     // Normalize after centering so narrow duties do not hit the downstream safety clamp.
     return (pulse - (2.0 * width - 1.0)) / (2.0 * maxOf(width, 1.0 - width))
 }
 
-/**
- * Authentic 32-step 4-bit NES 2A03 triangle generator with boundary-windowed step smoothing.
- * At low frequencies (< 350 Hz), preserves the exact discrete 16-level 4-bit staircase plateaus;
- * during fast high-frequency pitch sweeps, smooths only across the 1-sample step transition window
- * to eliminate non-harmonic staircase aliasing.
+/** 32-step triangle with a centered sample-aperture average across crossed steps.
+ * Preserves discrete plateaus when the aperture lies within one step.
  */
 internal fun chipTriangle4Bit(phase: Double, phaseInc: Double, table: DoubleArray): Double {
-    val pos = (phase * 32.0).coerceIn(0.0, 31.999999)
-    val idx = pos.toInt()
-    val curr = table[idx]
-    val stepInc = (phaseInc * 32.0).coerceIn(1e-6, 1.0)
-    val frac = pos - idx
-    // Smooth only within the last `stepInc` fraction of each 4-bit plateau
-    return if (frac > 1.0 - stepInc) {
-        val next = table[(idx + 1) and 31]
-        val blend = ((frac - (1.0 - stepInc)) / stepInc).coerceIn(0.0, 1.0)
-        curr + (next - curr) * blend
-    } else {
-        curr
+    val pos = (phase - floor(phase)) * 32.0
+    val width = (abs(phaseInc) * 32.0).coerceIn(0.0, 16.0)
+    if (width < 1e-6) return table[pos.toInt() and 31]
+    var left = pos - width * 0.5
+    val right = pos + width * 0.5
+    var sum = 0.0
+    while (left < right) {
+        val index = floor(left).toInt()
+        val end = minOf(right, index + 1.0)
+        sum += table[index and 31] * (end - left)
+        left = end
     }
+    return sum / width
 }
 
 /**
  * Hardware-calibrated NES 2A03 / Game Boy DMG resistor-ladder nonlinear DAC curve.
  * Models the Ricoh 2A03 rational resistor network 95.88 / (8128 / (15 * x) + 100) normalized
- * to unit scale, plus subtle zero-mean asymmetric transistor preamp saturation.
+ * to unit scale, followed by symmetric soft saturation. This is a timbral approximation, not a circuit emulator.
  */
 internal fun chipNonlinearDac(sample: Double): Double {
     val a = abs(sample)

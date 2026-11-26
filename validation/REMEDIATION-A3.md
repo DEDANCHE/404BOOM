@@ -1,0 +1,3 @@
+# A3 — Offline memory admission
+Serializes high-memory pad shaping, native float resolution, mastered PCM16 resolution and local WAV encoding using a fair interruptible reentrant lock. Nested calls are safe; lock released on failure. No realtime callback changes. Tradeoff: less parallel offline throughput. This does not impose a global byte-accurate heap limit, cover retained outputs or unrelated allocations. Existing capture byte limit remains. Next: allocation ownership, retained output accounting, Android integration and throughput benchmark.
+Host Kotlin smoke test compiled actual OfflineFloatAdmission.kt: 60 concurrent operations, nested acquisition, exception release, interrupted waiter passed. Full Android build not run. Integration changes not compiled.

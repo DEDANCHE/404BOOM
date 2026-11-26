@@ -19,9 +19,10 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
     }
 
     private val indexFile = File(vaultDir, "vault_index.json")
-    private val ioLock = Any()
+    private val ioLock = vaultIoLock
 
     companion object {
+        private val vaultIoLock = Any()
         private val VALID_KIT_ID_REGEX = Regex("^kit_[A-Za-z0-9_-]+$")
         private val VALID_REV_REGEX = Regex("^rev_[0-9a-f-]{36}$")
         private val SAFE_SEED_REGEX = Regex("[^A-Za-z0-9_-]")
@@ -32,14 +33,16 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         val vaultCanonical = runCatching { vaultDir.canonicalFile }.getOrNull() ?: return null
         val target = File(vaultDir, kitId)
         val targetCanonical = runCatching { target.canonicalFile }.getOrNull() ?: return null
-        return if (targetCanonical.parentFile == vaultCanonical) target else null
+        return if (targetCanonical.parentFile == vaultCanonical && targetCanonical.name == kitId) target else null
     }
 
     private fun audioFolder(kit: SavedUserKit): File? {
         val root = resolveSafeKitDir(kit.id) ?: return null
         if (kit.audioRevision.isEmpty()) return root
         if (!VALID_REV_REGEX.matches(kit.audioRevision)) return null
-        return File(root, kit.audioRevision)
+        val revision = File(root, kit.audioRevision)
+        val canonical = runCatching { revision.canonicalFile }.getOrNull() ?: return null
+        return revision.takeIf { canonical.parentFile == root.canonicalFile && canonical.name == kit.audioRevision }
     }
 
     private var cachedIndex: List<SavedUserKit>? = null
@@ -84,7 +87,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
             shareCode = obj.optString("shareCode", ""),
             createdAtMs = obj.optLong("createdAtMs", if (forImport) System.currentTimeMillis() else 0L),
             padNames = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) },
-            padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0) },
+            padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0).coerceIn(0, 10) },
             padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) },
             isFavorite = obj.optBoolean("isFavorite", false),
             tags = tags,
@@ -145,7 +148,8 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
             while (File(vaultDir, id).exists()) {
                 id = "${baseId}_${suffix++}"
             }
-            val kitFolder = resolveSafeKitDir(id)?.apply { mkdirs() } ?: return null
+            val kitFolder = resolveSafeKitDir(id) ?: return null
+            check(kitFolder.mkdir()) { "Cannot create kit directory" }
             createdKitFolder = kitFolder
             val namesArr = JSONArray()
             val mutesArr = JSONArray()
@@ -157,9 +161,11 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                 require(slot.index == index)
                 val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, slot.index))
                 PcmStorageIo.writeShortArrayLE(pcmFile, slot.kitPad.pcm)
+                slot.kitPad.storedMonoFloat()?.let { PcmStorageIo.writeFloatAudio(pcmFile, it) }
                 slot.kitPad.stereoPcm?.let { stereo ->
                     require(stereo.size.toLong() == slot.kitPad.pcm.size * 2L)
                     PcmStorageIo.writeShortArrayLE(PcmStorageIo.stereoFile(pcmFile), stereo)
+                    slot.kitPad.storedStereoFloat()?.let { PcmStorageIo.writeFloatAudio(PcmStorageIo.stereoFile(pcmFile), it) }
                     stereoMask = stereoMask or (1 shl index)
                 }
                 namesArr.put(slot.kitPad.name)
@@ -251,7 +257,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                 check(((current.stereoMask ?: 0) and (1 shl i)) == 0 || stereo != null) {
                     "Missing or unreadable stereo pad ${current.id}/${i + 1}"
                 }
-                val pad = KitPad(
+                var pad = KitPad(
                     padIndex = i,
                     name = current.padNames.getOrElse(i) { "PAD %02d".format(Locale.ROOT, i + 1) },
                     pcm = pcm,
@@ -259,6 +265,10 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                     stereoPcm = stereo,
                     muteGroup = current.padMuteGroups.getOrElse(i) { 0 }
                 )
+                PcmStorageIo.readFloatAudio(pcmFile)?.let { pad = pad.withFloatAudio(it) }
+                if (stereo != null) {
+                    PcmStorageIo.readFloatAudio(PcmStorageIo.stereoFile(pcmFile))?.let { pad = pad.withStereoFloatAudio(it) }
+                }
                 out.add(
                     PadSlotUi(
                         index = i,
@@ -345,8 +355,8 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         }
         PcmStorageIo.writeAtomicText(indexFile, arr.toString())
         onReplaced()
+        cachedIndex = kits
         PcmStorageIo.syncDirectory(vaultDir)
         vaultDir.absoluteFile.parentFile?.let(PcmStorageIo::syncDirectory)
-        cachedIndex = kits
     }
 }

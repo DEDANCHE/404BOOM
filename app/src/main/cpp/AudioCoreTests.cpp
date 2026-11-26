@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <new>
 #include <thread>
+#include <limits>
 
 static std::atomic<bool> tracking{false};
 static std::atomic<int> allocations{0};
@@ -12,6 +13,20 @@ void operator delete(void* p,std::size_t) noexcept {std::free(p);}
 #define CHECK(x) do {if(!(x)){std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);std::exit(1);}}while(0)
 using namespace boom;
 int main() {
+    {
+        Mixer m; Sample s; s.pcm.assign(1000,.1f); s.refs=1;
+        GrooveBank b; b.samples[0]=&s; b.masks[0]=1; b.delays[0]=6;
+        Command c; c.kind=Kind::Groove; c.bank=&b; CHECK(m.enqueue(c));
+        std::array<float,400> out{}; tracking=true; m.render(out.data(),400); tracking=false;
+        for(int i=0;i<300;i++) CHECK(out[i]==0); CHECK(out[300]>.09f);
+        Mixer::GrooveEvent e; CHECK(m.grooveEvents.pop(e)); CHECK(e.mask==0); CHECK(m.grooveEvents.pop(e)); CHECK(e.frame==300 && e.mask==1); m.reset();
+    }
+    {
+        Mixer m; Sample s; s.pcm.assign(1000,.1f); s.refs=1;
+        GrooveBank b; b.samples[0]=&s; b.masks[0]=1; b.gains[0]=.5f;
+        Command c; c.kind=Kind::Groove; c.bank=&b; CHECK(m.enqueue(c));
+        std::array<float,32> out{}; m.render(out.data(),32); CHECK(out[0]>.045f && out[0]<.055f); m.reset();
+    }
     {
         Mixer m;Sample s;s.pcm.assign(1000,.1f);s.refs=1;
         Command c;c.kind=Kind::Play;c.sample=&s;c.frame=73;CHECK(m.enqueue(c));
@@ -139,6 +154,15 @@ int main() {
         tracking=false;
         CHECK(energy>0.5);
         Command off;off.kind=Kind::BassOff;off.token=7;CHECK(m.enqueue(off));
+        m.reset();
+    }
+    {
+        Mixer m; Command c; c.kind=Kind::BassOn; c.gain=.8f; c.note=36;
+        for(int i: {15,16,18,35}) c.bass.p[i]=1e30f;
+        c.bass.p[32]=36; c.bass.p[33]=std::numeric_limits<float>::quiet_NaN();
+        CHECK(m.enqueue(c)); std::array<float,256> out{};
+        m.render(nullptr,256); m.render(out.data(),256,0); CHECK(m.clock==0);
+        m.render(out.data(),256); for(float x:out) CHECK(std::isfinite(x));
         m.reset();
     }
     CHECK(allocations==0);

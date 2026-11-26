@@ -22,6 +22,9 @@ enum class FmDrumGenre(
     val shortLabel: String = label,
     val tagline: String = ""
 ) {
+    SHATTA("Shatta FM", "Shatta", "Deep punch and short digital percussion"),
+    BELE("Bèlè FM", "Bèlè", "FM tanbou and tibwa"),
+    GWO_KA("Gwo Ka FM", "Gwo Ka", "FM boula, makè and chacha"),
     ANY("Any FM Style (Wildcard)", "Any FM", "Surprise cross-style FM percussion roll"),
     AFRO_LOG_FM("Afro & Amapiano Log FM", "Afro Log FM", "Woody hollow TX log kicks, talking drum pitch bends, shakers & rim clacks"),
     AMBIENT_BELL("Crystalline Bell & Glass", "Glass FM", "Pure inharmonic FM bells, glass shakers, dark ghosts & ride cymbals"),

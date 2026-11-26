@@ -84,8 +84,15 @@ public:
         if(result==oboe::Result::OK) {
             const int32_t burst = stream->getFramesPerBurst();
             if (burst > 0) stream->setBufferSizeInFrames(burst * 2);
-            tuner=std::make_unique<oboe::LatencyTuner>(*stream);
-            result=stream->requestStart();
+            try {
+                tuner=std::make_unique<oboe::LatencyTuner>(*stream);
+                result=stream->requestStart();
+            } catch (const std::bad_alloc&) {
+                close();
+                restart.store(true,std::memory_order_release);
+                error=-1;
+                return;
+            }
         }
         error=static_cast<int>(result);
         if(result!=oboe::Result::OK){close();restart.store(true,std::memory_order_release);}
@@ -97,6 +104,7 @@ public:
         else restart.store(true,std::memory_order_release);
     }
     oboe::DataCallbackResult handleAudioReady(oboe::AudioStream* s,void* data,int32_t frames) {
+        if (!s || !data || frames <= 0) return oboe::DataCallbackResult::Stop;
         const auto begin=std::chrono::steady_clock::now();
         const int32_t channels=std::max<int32_t>(1,s->getChannelCount());
         if(s->getFormat()==oboe::AudioFormat::Float) {
@@ -181,7 +189,9 @@ public:
     int64_t callbacks()const{return callbackCount.load(std::memory_order_relaxed);}
     int64_t worstNs()const{return maxCallbackNs.load(std::memory_order_relaxed);}
     int64_t p99Micros()const {
-        const int64_t target=static_cast<int64_t>(callbacks()*.99);int64_t sum=0;
+        const int64_t count=callbacks();
+        if(count<=0)return 0;
+        const int64_t target=count-count/100;int64_t sum=0;
         for(int i=0;i<32;i++){sum+=callbackHistogram[i].load(std::memory_order_relaxed);if(sum>=target)return int64_t{1}<<(i+1);}return 0;
     }
 };
@@ -229,7 +239,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     auto* ep=ptr(h);if(!ep || !std::isfinite(gain))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);return e.play(id,group,static_cast<uint64_t>(std::max<jlong>(0,frame)),gain);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_command(JNIEnv*,jobject,jlong h,jint kind,jint token) {
-    auto* ep=ptr(h);if(!ep)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
+    auto* ep=ptr(h);if(!ep || kind<0 || kind>2)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
     c.kind=kind==0?Kind::Stop:kind==1?Kind::StopGroove:Kind::BassOff;c.token=token;return e.mixer.enqueue(c);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_note(JNIEnv* env,jobject,jlong h,jfloatArray values,jint note,jint token,jfloat velocity,jboolean legato,jboolean held,jlong frame) {
@@ -244,16 +254,20 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     Command c;c.kind=Kind::MacroFilter;c.macroMode=mode;c.macroCutoff=cutoffHz;c.macroQ=resonanceQ;
     return e.mixer.enqueue(c);
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jfloatArray bassValues,jintArray notes,jboolean legato) {
-    auto* ep=ptr(h);if(!ep || !ids || !groups || !masks || !bassValues || !notes || !std::isfinite(bpm) || !std::isfinite(swing))return false;
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jfloatArray bassValues,jintArray notes,jboolean legato,jintArray velocities,jintArray delays) {
+    auto* ep=ptr(h);if(!ep || !ids || !groups || !masks || !bassValues || !notes || !velocities || !delays || !std::isfinite(bpm) || !std::isfinite(swing))return false;
     auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
-    if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || env->GetArrayLength(masks)!=16 || env->GetArrayLength(notes)!=16 || env->GetArrayLength(bassValues)!=640)return false;
-    std::array<jlong,16> sampleIds{};std::array<jint,16> gs{},ms{},ns{};std::array<float,640> bs{};
+    const int subdivisions=env->GetArrayLength(masks);
+    if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || (subdivisions!=12 && subdivisions!=16) || env->GetArrayLength(notes)!=16 || env->GetArrayLength(bassValues)!=640 || env->GetArrayLength(velocities)!=subdivisions*16 || env->GetArrayLength(delays)!=subdivisions*16)return false;
+    std::array<jlong,16> sampleIds{};std::array<jint,16> gs{},ms{},ns{};std::array<float,640> bs{};std::array<jint,256> vs{},ds{};
     env->GetLongArrayRegion(ids,0,16,sampleIds.data());if(env->ExceptionCheck())return false;
     env->GetIntArrayRegion(groups,0,16,gs.data());if(env->ExceptionCheck())return false;
-    env->GetIntArrayRegion(masks,0,16,ms.data());if(env->ExceptionCheck())return false;
+    env->GetIntArrayRegion(masks,0,subdivisions,ms.data());if(env->ExceptionCheck())return false;
     env->GetIntArrayRegion(notes,0,16,ns.data());if(env->ExceptionCheck())return false;
     env->GetFloatArrayRegion(bassValues,0,640,bs.data());if(env->ExceptionCheck())return false;
+    env->GetIntArrayRegion(velocities,0,subdivisions*16,vs.data());if(env->ExceptionCheck())return false;
+    env->GetIntArrayRegion(delays,0,subdivisions*16,ds.data());if(env->ExceptionCheck())return false;
+    for(int i=0;i<subdivisions*16;i++)if(vs[i]<1 || vs[i]>127 || ds[i]<0 || ds[i]>12)return false;
     for(float v:bs)if(!std::isfinite(v))return false;
     for(auto id:sampleIds) {
         if(id==0)continue;
@@ -261,7 +275,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
         if(!sample || sample->retired)return false;
     }
     try {
-        auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->legato=legato;
+        auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->subdivisions=subdivisions;bank->legato=legato;
+        for(int i=0;i<subdivisions*16;i++){bank->gains[i]=vs[i]/127.f;bank->delays[i]=ds[i];}
         for(int i=0;i<16;i++) {
             bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);bank->notes[i]=ns[i];bank->isBass[i]=ns[i]>=0;
             std::copy_n(bs.data()+40*i,40,bank->bass[i].p.data());

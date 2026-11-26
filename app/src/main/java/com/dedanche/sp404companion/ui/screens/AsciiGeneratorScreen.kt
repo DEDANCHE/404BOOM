@@ -202,14 +202,15 @@ fun AsciiGeneratorScreen(
                         Triple(3, "[MDL]", if (isPrism) prismColors.prismAt(3) else accent),
                         Triple(5, "[ADD]", if (isPrism) prismColors.prismAt(5) else accent),
                         Triple(1, "[808]", accent),
-                        Triple(21, "[SFX]", if (isPrism) prismColors.prismAt(4) else accent)
+                        Triple(4, "[CHP]", if (isPrism) prismColors.prismAt(4) else accent)
                     )
                     val eng2Tabs = listOf(
                         Triple(12, "[PRC]", if (isPrism) prismColors.prismAt(2) else fg),
                         Triple(7, "[LAT]", if (isPrism) prismColors.prismAt(1) else accent),
                         Triple(17, "[AFR]", if (isPrism) prismColors.prismAt(1) else accent),
                         Triple(18, "[ASI]", if (isPrism) prismColors.prismAt(2) else fg),
-                        Triple(MalletBarSynth.TAB, "[MLT]", if (isPrism) prismColors.prismAt(3) else accent)
+                        Triple(MalletBarSynth.TAB, "[MLT]", if (isPrism) prismColors.prismAt(3) else accent),
+                        Triple(21, "[SFX]", if (isPrism) prismColors.prismAt(4) else accent)
                     )
                     listOf(
                         Triple(0, "[ENG1]", eng1Tabs),

@@ -46,14 +46,16 @@ object ExportDspMastering {
         sampleRate: Int = 48000,
         ceilingDb: Double = -1.0
     ): FloatArray {
-        val ch = channels.coerceIn(1, 2)
+        require(channels in 1..2 && pcm.size % channels == 0)
+        require(sampleRate > 0 && ceilingDb.isFinite() && ceilingDb <= 0.0)
+        val ch = channels
         val frames = pcm.size / ch
         if (frames <= 0) return pcm
         val ceiling = 10.0.pow(ceilingDb / 20.0)
 
-        val framePeaks = DoubleArray(frames)
+        val framePeaks = OfflineFloatAdmission.doubles(frames)
         val hasNonFinite = pcm.any { !it.isFinite() }
-        val sanitized = if (hasNonFinite) FloatArray(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f } else pcm
+        val sanitized = if (hasNonFinite) OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f } else pcm
         val maxPeak = measurePeak(sanitized, ch, framePeaks)
         if (maxPeak <= ceiling) return sanitized
 
@@ -61,8 +63,8 @@ object ExportDspMastering {
         val releaseCoeff = exp(-1.0 / (sampleRate * 0.065).coerceAtLeast(1.0))
 
         // Lookahead minimum-gain envelope across the lookahead window
-        val out = FloatArray(pcm.size)
-        val queue = IntArray(lookahead + 2)
+        val out = OfflineFloatAdmission.floats(pcm.size)
+        val queue = OfflineFloatAdmission.ints(lookahead + 2)
         var head = 0
         var count = 0
         var next = 0
@@ -120,10 +122,11 @@ object ExportDspMastering {
         seed: Int = 0x404D17,
         noiseShape: Boolean = true
     ): ShortArray {
-        val ch = channels.coerceIn(1, 2)
-        val out = ShortArray(pcm.size)
+        require(channels in 1..2 && pcm.size % channels == 0)
+        val ch = channels
+        val out = OfflineFloatAdmission.shorts(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x9E3779B9L else it }
-        val errHist = DoubleArray(ch)
+        val errHist = OfflineFloatAdmission.doubles(ch)
         val shapeCoeff = if (noiseShape) 0.55 else 0.0
 
         for (i in pcm.indices) {
@@ -154,7 +157,7 @@ object ExportDspMastering {
         pcm: FloatArray,
         seed: Int = 0x404D24
     ): IntArray {
-        val out = IntArray(pcm.size)
+        val out = OfflineFloatAdmission.ints(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
@@ -179,10 +182,11 @@ object ExportDspMastering {
         for (channel in 0 until channels) {
             fun sample(frame: Int): Double =
                 if (frame in 0 until frames) safeSample(pcm[frame * channels + channel]) else 0.0
-            for (frame in 0 until frames) {
-                RenderCancellation.checkpoint(frame)
+            for (frame in -1 until frames) {
+                RenderCancellation.checkpoint(frame + 1)
                 val peak = estimateSegmentTruePeak4x(sample(frame - 1), sample(frame), sample(frame + 1), sample(frame + 2))
-                if (peaks != null && peak > peaks[frame]) peaks[frame] = peak
+                val peakFrame = frame.coerceAtLeast(0)
+                if (peaks != null && peak > peaks[peakFrame]) peaks[peakFrame] = peak
                 if (peak > maximum) maximum = peak
             }
         }

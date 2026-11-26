@@ -1,3 +1,5 @@
+> Historical report: implementation claims below are not evidence of executed tests. See REMEDIATION-A.md for verified results and outstanding work.
+
 # 404BOOM — Bilan & Rapport de Consolidation DSP Intégral
 
 ## 1. Résumé Exécutif

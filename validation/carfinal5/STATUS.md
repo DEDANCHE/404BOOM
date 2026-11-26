@@ -1,0 +1,1 @@
+CHIP: appended Shatta, Bèlè and Gwo Ka enum entries; traditional 16-pad CaribbeanVoicing layout, PSG/triangle/LFSR patches, Shatta shaping before rendering, suggested BPM 99/100/110 and groove routing. Existing groove harness compiled and passed 10 cases. Full CHIP/Android build and acoustic tests not run; Gradle wrapper JAR absent.

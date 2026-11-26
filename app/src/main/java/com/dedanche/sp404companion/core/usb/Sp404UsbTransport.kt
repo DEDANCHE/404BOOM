@@ -98,11 +98,11 @@ internal class Sp404UsbTransport(
         val conn = usbManager?.openDevice(device)
             ?: return Result.failure(IllegalStateException("Failed to open USB device"))
 
-        val session = UsbSession(conn, epOut, epIn, Sp404UsbBankExporter.SerialStreamFramer())
         var controlClaimed = false
         var dataClaimed = false
 
         return try {
+            val session = UsbSession(conn, epOut, epIn, Sp404UsbBankExporter.SerialStreamFramer())
             controlClaimed = conn.claimInterface(controlIf, true)
             if (!controlClaimed) {
                 throw IllegalStateException("Failed to claim USB CDC control interface")
@@ -115,11 +115,11 @@ internal class Sp404UsbTransport(
             // 921600 8N1 (validated against SparkyMK2 firmware v5.52 captures)
             val lineCoding = byteArrayOf(0x00, 0x10, 0x0E, 0x00, 0x00, 0x00, 0x08)
             val lcRes = conn.controlTransfer(0x21, 0x20, 0, controlIf.id, lineCoding, lineCoding.size, 500)
-            if (lcRes < 0) {
+            if (lcRes != lineCoding.size) {
                 throw IllegalStateException("CDC SET_LINE_CODING failed ($lcRes)")
             }
             val clsRes = conn.controlTransfer(0x21, 0x22, 0x03, controlIf.id, null, 0, 500) // DTR + RTS
-            if (clsRes < 0) {
+            if (clsRes != 0) {
                 throw IllegalStateException("CDC SET_CONTROL_LINE_STATE failed ($clsRes)")
             }
             delay(350)
@@ -134,7 +134,14 @@ internal class Sp404UsbTransport(
 
             // Keep status polling outside the operation, as in SparkyMK2's exclusive session.
             block(session)
-            runCatching { sendRawLocked(session, Sp404UsbProtocol.stopCommand()) }
+            try {
+                sendRawLocked(session, Sp404UsbProtocol.stopCommand())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort stop; connection is closed below.
+            }
+            kotlin.coroutines.coroutineContext.ensureActive()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -243,7 +250,7 @@ internal class Sp404UsbTransport(
             var expectedBatchBytes = 0
             while (offset < data.size && batchChunks < Sp404UsbProtocol.WRITE_BATCH) {
                 kotlin.coroutines.coroutineContext.ensureActive()
-                val end = minOf(offset + Sp404UsbProtocol.CHUNK_SIZE, data.size)
+                val end = offset + minOf(Sp404UsbProtocol.CHUNK_SIZE, data.size - offset)
                 val chunk = data.copyOfRange(offset, end)
                 batchChunks++
                 expectedBatchBytes += chunk.size
@@ -375,22 +382,25 @@ internal class Sp404UsbTransport(
         if (isFile) check(session.fileRepliesReliable) { "Reopen the USB session before sending another file command" }
         try {
             session.writeMutex.withLock {
-                sendRaw(session.conn, session.epOut, data)
+                val context = kotlin.coroutines.coroutineContext
+                sendRaw(session.conn, session.epOut, data) { context.ensureActive() }
+                if (isFile) session.fileReplyPending = true
+                context.ensureActive()
             }
         } catch (failure: Exception) {
             if (isFile) session.fileRepliesReliable = false
             throw failure
         }
-        if (isFile) session.fileReplyPending = true
     }
 
-    fun sendRaw(conn: UsbDeviceConnection, epOut: UsbEndpoint, data: ByteArray) {
+    fun sendRaw(conn: UsbDeviceConnection, epOut: UsbEndpoint, data: ByteArray, checkActive: () -> Unit = {}) {
         var offset = 0
         while (offset < data.size) {
+            checkActive()
             val len = minOf(16384, data.size - offset)
             val slice = if (offset == 0 && len == data.size) data else data.copyOfRange(offset, offset + len)
             val sent = conn.bulkTransfer(epOut, slice, slice.size, 2500)
-            if (sent <= 0) throw IllegalStateException("USB bulk write failed ($sent)")
+            if (sent !in 1..len) throw IllegalStateException("USB bulk write failed ($sent/$len)")
             offset += sent
         }
     }
@@ -402,6 +412,8 @@ internal class Sp404UsbTransport(
             kotlin.coroutines.coroutineContext.ensureActive()
             if (android.os.SystemClock.elapsedRealtime() >= deadline) break
             val n = session.conn.bulkTransfer(session.epIn, buf, buf.size, 20)
+            check(n <= buf.size) { "Invalid USB drain length: $n" }
+            kotlin.coroutines.coroutineContext.ensureActive()
             if (n <= 0) {
                 session.framer.clearQueues()
                 return
@@ -445,6 +457,7 @@ internal class Sp404UsbTransport(
             // File commands are serialized. The header tag is not a transaction identifier.
             return session.framer.pollFileReply()
         }
+        kotlin.coroutines.coroutineContext.ensureActive()
         pollFileReply()?.let { return it }
         val readBuf = ByteArray(4096)
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
@@ -453,6 +466,8 @@ internal class Sp404UsbTransport(
             kotlin.coroutines.coroutineContext.ensureActive()
             val t0 = android.os.SystemClock.elapsedRealtime()
             val n = session.conn.bulkTransfer(session.epIn, readBuf, readBuf.size, 100)
+            check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
+            kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
                 consecutiveFastErrors = 0
                 session.framer.push(readBuf, n)
@@ -476,6 +491,7 @@ internal class Sp404UsbTransport(
         timeoutMs: Long,
         predicate: (ByteArray) -> Boolean
     ): ByteArray? {
+        kotlin.coroutines.coroutineContext.ensureActive()
         throwIfDeviceError(session.framer, "device control")
         session.framer.pollControl(predicate)?.let { return it }
         val readBuf = ByteArray(4096)
@@ -485,6 +501,8 @@ internal class Sp404UsbTransport(
             kotlin.coroutines.coroutineContext.ensureActive()
             val t0 = android.os.SystemClock.elapsedRealtime()
             val n = session.conn.bulkTransfer(session.epIn, readBuf, readBuf.size, 100)
+            check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
+            kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
                 consecutiveFastErrors = 0
                 session.framer.push(readBuf, n)

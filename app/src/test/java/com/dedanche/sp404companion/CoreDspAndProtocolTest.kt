@@ -829,10 +829,12 @@ class CoreDspAndProtocolTest {
                 assertNull("ADD $genre pad $idx must not have sub808Patch", k[idx].sub808Patch)
                 assertTrue("ADD $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
             }
-            assertEquals(DrumVoice.SNARE, k[12].additivePatch?.voice)
-            assertEquals(DrumVoice.SHAKER, k[13].additivePatch?.voice)
-            assertEquals(DrumVoice.PERC, k[14].additivePatch?.voice)
-            assertEquals(DrumVoice.CYMBAL, k[15].additivePatch?.voice)
+            if (genre !in setOf(AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA)) {
+                assertEquals(DrumVoice.SNARE, k[12].additivePatch?.voice)
+                assertEquals(DrumVoice.SHAKER, k[13].additivePatch?.voice)
+                assertEquals(DrumVoice.PERC, k[14].additivePatch?.voice)
+                assertEquals(DrumVoice.CYMBAL, k[15].additivePatch?.voice)
+            }
         }
 
         // Verify non-808 drum grooves avoid Ghost Snare (Pad 12) on Beat 1 downbeat (step 0)

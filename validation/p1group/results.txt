@@ -1,0 +1,3 @@
+PASS 7014 checks
+PASS: 96960 sampled frequency bounds
+6002 feedback/envelope checks passed

@@ -40,6 +40,13 @@ internal object ModalKitGenerator {
         val checked = modalCancellation(checkCancelled)
         checked()
         val targetGenre = ModalDrumSynth.resolveGenre(genre, random)
+        if (targetGenre in setOf(ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.SHATTA)) {
+            return CaribbeanModalProfiles.patches(targetGenre, random).mapIndexed { index, (name, raw) ->
+                checked()
+                val patch = raw.validated()
+                KitPad(index, name, if (index in activePadIndices) ModalDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = 0, modalPatch = patch)
+            }
+        }
         val pads = ArrayList<KitPad>(16)
 
         val vintage = when (targetGenre) {
@@ -576,7 +583,7 @@ internal object ModalKitGenerator {
             ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Wave Ghost"
             ModalDrumGenre.BOOM_BAP -> "Dusty Ghost"
             ModalDrumGenre.TRAP -> "Trap Ghost"
-            ModalDrumGenre.ANY -> "Modal Ghost"
+            ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Ghost"
         }
 
         val isMetalShaker = targetGenre in setOf(
@@ -620,7 +627,7 @@ internal object ModalKitGenerator {
             ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Micro Grain Shk"
             ModalDrumGenre.BOOM_BAP -> "Dusty Shaker"
             ModalDrumGenre.TRAP -> "Trap Shaker"
-            ModalDrumGenre.ANY -> "Modal Shaker"
+            ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Shaker"
         }
 
         val modalTomTargetMidi = scale.quantizeSemitoneOffset(subKickMidi, 15)
@@ -671,7 +678,7 @@ internal object ModalKitGenerator {
             ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Wave Tom"
             ModalDrumGenre.BOOM_BAP -> "BoomBap Tom"
             ModalDrumGenre.TRAP -> "Trap Tom"
-            ModalDrumGenre.ANY -> "Modal Tom"
+            ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Tom"
         }
 
         val isLongRide = targetGenre in setOf(
@@ -722,7 +729,7 @@ internal object ModalKitGenerator {
             ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Micro Plate"
             ModalDrumGenre.BOOM_BAP -> "Dusty Ride"
             ModalDrumGenre.TRAP -> "Trap Crash"
-            ModalDrumGenre.ANY -> "Modal Cymbal"
+            ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Cymbal"
         }
 
         val upperModalPads = listOf(

@@ -55,7 +55,10 @@ enum class ModalDrumGenre(
     MINIMAL_GLITCH_PHYS("Micro-Physical Waveguide Glitch", "Micro Phys", "Plucked Karplus-Strong micro-pings, damped springs & dry click hats"),
     NEO_SOUL_WOOD("Neo-Soul Organic Wood", "Neo-Soul", "Dampened felt kick, dry maple brush ghosts, maple toms & warm rides"),
     TABLA_INDIAN("Tabla & Dholak", "Tabla", "Pitched bayan/dayan tabla bends, dholak toms, ghungroo & manjira"),
-    TRAP("Trap & Dark 808 Modal", "Trap", "Punchy sub-locked kicks, tight snapping snares, metallic hats & dark bells")
+    TRAP("Trap & Dark 808 Modal", "Trap", "Punchy sub-locked kicks, tight snapping snares, metallic hats & dark bells"),
+    BELE("Bèlè Martinique", "Bèlè", "Tanbou and tibwa"),
+    GWO_KA("Gwo Ka Guadeloupe", "Gwo Ka", "Boula, makè and chacha"),
+    SHATTA("Shatta Martinique", "Shatta", "Deep modal kicks, dry claps and sharp percussion")
 }
 
 data class ModalDrumPatch(
@@ -88,7 +91,9 @@ data class ModalDrumPatch(
     val filter: AntiAliasFilter = AntiAliasFilter.BUTTERWORTH_IIR,
     val seed: Int = 404,
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
-    val strikePosition: Float = 0.28f      // 0.05..0.50 normalized mallet strike point for spatial partial weighting
+    val strikePosition: Float = 0.28f,
+    val caribbeanChacha: Boolean = false,
+    val caribbeanCavity: Boolean = false
 )
 object ModalDrumSynth {
     const val SAMPLE_RATE = 48000

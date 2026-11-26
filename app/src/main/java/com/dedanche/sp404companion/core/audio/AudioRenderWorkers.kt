@@ -28,7 +28,8 @@ internal object AudioRenderWorkers {
     }.apply { allowCoreThreadTimeOut(true) }
 
     fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> {
-        if (inWorker.get() == true) return items.mapIndexed { i, item ->
+        // Avoid waiting for batch admission while holding the offline memory lock.
+        if (inWorker.get() == true || OfflineFloatAdmission.isHeldByCurrentThread()) return items.mapIndexed { i, item ->
             if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
             transform(i, item)
         }

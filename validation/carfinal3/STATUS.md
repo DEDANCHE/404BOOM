@@ -1,0 +1,1 @@
+VA: added three KitFlavor entries, dedicated Shatta patch parameters and 808 routing, traditional 16-pad voicing, BPM and groove selection. Traditional voicings are provisional analog approximations. Existing isolated groove test passed 10 cases; VA/Android compilation and acoustic tests not run. Gradle wrapper JAR absent.

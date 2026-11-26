@@ -1,0 +1,28 @@
+validation/p0d3b/Test.kt:12:49: warning: unnecessary non-null assertion (!!) on a non-null receiver of type FloatArray
+ check(tiny.pcmFloat!!.size==50 && tiny.pcmFloat!!.all { kotlin.math.abs(it-1/8388608f)<1e-10 })
+                                                ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:13:42: warning: parameter 'a' is never used
+object AudioDecoder { fun resampleLinear(a:ShortArray,c:Int,s:Int,t:Int,k:()->Unit):ShortArray = error("not tested")
+                                         ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:13:55: warning: parameter 'c' is never used
+object AudioDecoder { fun resampleLinear(a:ShortArray,c:Int,s:Int,t:Int,k:()->Unit):ShortArray = error("not tested")
+                                                      ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:13:61: warning: parameter 's' is never used
+object AudioDecoder { fun resampleLinear(a:ShortArray,c:Int,s:Int,t:Int,k:()->Unit):ShortArray = error("not tested")
+                                                            ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:13:67: warning: parameter 't' is never used
+object AudioDecoder { fun resampleLinear(a:ShortArray,c:Int,s:Int,t:Int,k:()->Unit):ShortArray = error("not tested")
+                                                                  ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:13:73: warning: parameter 'k' is never used
+object AudioDecoder { fun resampleLinear(a:ShortArray,c:Int,s:Int,t:Int,k:()->Unit):ShortArray = error("not tested")
+                                                                        ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:14:19: warning: parameter 'a' is never used
+fun generatePeaks(a:ShortArray,c:Int,t:Int)=floatArrayOf() }
+                  ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:14:32: warning: parameter 'c' is never used
+fun generatePeaks(a:ShortArray,c:Int,t:Int)=floatArrayOf() }
+                               ^
+/tmp/tmp.D3ASeFHKOB/Model.kt:14:38: warning: parameter 't' is never used
+fun generatePeaks(a:ShortArray,c:Int,t:Int)=floatArrayOf() }
+                                     ^
+7 checks passed

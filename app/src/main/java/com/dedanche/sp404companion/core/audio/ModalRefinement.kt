@@ -8,9 +8,15 @@ internal object ModalRefinement {
         require(rate > 0 && pole in 0.0..1.0)
         return pole.pow(96000.0 / rate)
     }
-    // Preserve the original acoustic bandwidth, with a C1 transition.
-    fun modeGuard(hz: Double): Double {
-        val x = ((18500.0 - hz) / 2500.0).coerceIn(0.0, 1.0)
+    fun relativeGuard(parentGain: Double, baseGain: Double, detunedGuard: Double): Double {
+        if (parentGain <= 0.0 || baseGain <= 0.0) return 0.0
+        return (detunedGuard * baseGain / parentGain).coerceIn(0.0, 1.0)
+    }
+    // Preserve the 48 kHz reference bandwidth; scale with output rate, not oversampling.
+    fun modeGuard(hz: Double, outputRate: Int = 48000): Double {
+        require(outputRate > 0)
+        val scale = outputRate / 48000.0
+        val x = ((18500.0 * scale - hz) / (2500.0 * scale)).coerceIn(0.0, 1.0)
         return x * x * (3.0 - 2.0 * x)
     }
 }

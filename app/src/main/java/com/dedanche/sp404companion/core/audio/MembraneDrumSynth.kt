@@ -23,7 +23,10 @@ enum class MembraneDrumGenre(
     ORCHESTRAL_TOM("Concert Toms & Timpani", "Timpani", "Tuned kettle resonators, pitch-bloom strikes & malleted rolls"),
     TABLA_DOHOL("Tabla, Dohol & Bass Drum", "Dohol", "High-tension center-weighted syahi modes & deep double-head thumps"),
     TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
-    TRIBAL_RITUAL("Cavernous Ritual War Drums", "War Drums", "Huge hide skin booms, ensemble flam strikes & bone/rim clicks")
+    TRIBAL_RITUAL("Cavernous Ritual War Drums", "War Drums", "Huge hide skin booms, ensemble flam strikes & bone/rim clicks"),
+    BELE("Bèlè Martinique", "BÈLÈ"),
+    GWO_KA("Gwo Ka Guadeloupe", "GWO KA"),
+    SHATTA("Shatta Martinique", "SHATTA", "Short membrane kicks, dry rims and bright percussion")
 }
 
 enum class MembranePadRole {
@@ -57,10 +60,13 @@ data class MembraneDrumPatch(
     val rollStrength: Float = .55f,
     val wireDecayMs: Float = 0f,
     val bloomMs: Float = 0f,
-    val bloomDirection: Float = 1f
+    val bloomDirection: Float = 1f,
+    val caribbeanHeel: Boolean = false,
+    val caribbeanChacha: Boolean = false,
+    val caribbeanCavity: Boolean = false
 ) {
     fun validated(): MembraneDrumPatch = copy(
-        fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 68f).coerceIn(32f, 920f),
+        fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 68f).coerceIn(32f, if (role == MembranePadRole.RIM_CLICK) 1600f else 920f),
         strikeRadius = (if (strikeRadius.isFinite()) strikeRadius else 0.28f).coerceIn(0.05f, 0.95f),
         tensionBloom = (if (tensionBloom.isFinite()) tensionBloom else 0.38f).coerceIn(0f, 1f),
         decayMs = (if (decayMs.isFinite()) decayMs else 420f).coerceIn(45f, 1800f),
@@ -140,6 +146,41 @@ object MembraneDrumSynth {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val g = resolveGenre(genre, random)
+        if (g == MembraneDrumGenre.BELE || g == MembraneDrumGenre.GWO_KA) {
+            return CaribbeanVoicing.specs(g == MembraneDrumGenre.BELE).mapIndexed { idx, v ->
+                checked()
+                val role = if (v.kind != 0) MembranePadRole.RIM_CLICK else MembranePadRole.DEEP_TOM
+                val patch = MembraneDrumPatch(role = role, fundamentalHz = v.hz,
+                    strikeRadius = when { v.kind != 0 -> if (v.stroke == 1) .85f else .55f; v.stroke == 1 -> .85f; v.stroke == 2 -> .55f; v.name.endsWith("Open") -> .42f; else -> .15f },
+                    tensionBloom = if (v.stroke == 3) .8f else .12f, decayMs = v.decay,
+                    shellResonance = if (v.kind == 0) .55f else .15f,
+                    wireBuzz = if (v.kind == 2) .65f else 0f,
+                    malletHardness = when { v.stroke == 1 -> .95f; v.kind == 0 && v.stroke == 2 -> .30f; v.kind == 0 && v.name.endsWith("Open") -> .55f; else -> .45f },
+                    drive = .08f, seed = random.nextInt(1, Int.MAX_VALUE),
+                    bloomMs = if (v.stroke == 3) 85f else 0f,
+                    caribbeanHeel = v.kind == 0 && v.stroke == 3,
+                    caribbeanChacha = v.kind == 2, caribbeanCavity = v.kind == 0).validated()
+                KitPad(idx, v.name, if (idx in activePadIndices) renderPad(patch, checkCancelled = checked)
+                    else ShortArray(0), membranePatch = patch)
+            }
+        }
+
+        if (g == MembraneDrumGenre.SHATTA) {
+            val roles = listOf(MembranePadRole.TAIKO_BOOM, MembranePadRole.TAIKO_BOOM,
+                MembranePadRole.SNARE_MEMBRANE, MembranePadRole.RIM_CLICK,
+                MembranePadRole.RIM_CLICK, MembranePadRole.RIM_CLICK, MembranePadRole.MID_FRAME,
+                MembranePadRole.HIGH_TABLA, MembranePadRole.DEEP_TOM, MembranePadRole.MID_FRAME,
+                MembranePadRole.HIGH_TABLA, MembranePadRole.SNARE_MEMBRANE, MembranePadRole.MALLET_ROLL,
+                MembranePadRole.RIM_CLICK, MembranePadRole.DEEP_TOM, MembranePadRole.TAIKO_BOOM)
+            return roles.mapIndexed { idx, role ->
+                checked()
+                val patch = randomPatch(role, g, rootNote, scale, random)
+                KitPad(idx, "Shatta ${role.name} ${idx + 1}",
+                    if (idx in activePadIndices) renderPad(patch, checkCancelled = checked) else ShortArray(0),
+                    membranePatch = patch)
+            }
+        }
+
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         fun pickMidi(minDeg: Int, maxDeg: Int): Int {
@@ -226,6 +267,19 @@ object MembraneDrumSynth {
             else -> 0.18f + rng.nextFloat() * 0.54f
         }
 
+        if (genre == MembraneDrumGenre.SHATTA) {
+            val kick = role == MembranePadRole.TAIKO_BOOM
+            val rim = role == MembranePadRole.RIM_CLICK
+            val snare = role == MembranePadRole.SNARE_MEMBRANE
+            return MembraneDrumPatch(role = role, fundamentalHz = if (kick) f0.coerceIn(42f, 65f) else f0,
+                strikeRadius = if (kick) .12f else if (rim) .92f else .55f,
+                tensionBloom = if (kick) .65f else .12f,
+                decayMs = if (kick) 210f else if (rim) 65f else if (snare) 145f else 115f,
+                shellResonance = if (kick) .38f else .16f, wireBuzz = if (snare) .62f else if (rim) .22f else 0f,
+                malletHardness = .88f, cutoffHz = if (kick) 3200f else 10500f,
+                drive = if (kick) .32f else .12f, bloomMs = if (kick) 35f else 0f,
+                bloomDirection = 1f, seed = rng.nextInt(1, Int.MAX_VALUE))
+        }
         val (decayMs, bloom, wire, drive) = when (genre) {
             MembraneDrumGenre.TAIKO_CINEMA -> listOf(
                 if (role == MembranePadRole.TAIKO_BOOM) 760f + rng.nextFloat() * 380f else 320f + rng.nextFloat() * 240f,
@@ -299,7 +353,7 @@ object MembraneDrumSynth {
                 if (role == MembranePadRole.MID_FRAME || role == MembranePadRole.SNARE_MEMBRANE) 0.36f + rng.nextFloat() * 0.24f else 0.04f,
                 0.18f + rng.nextFloat() * 0.18f
             )
-            MembraneDrumGenre.ANY -> listOf(380f, 0.35f, 0.10f, 0.22f)
+            MembraneDrumGenre.SHATTA, MembraneDrumGenre.BELE, MembraneDrumGenre.GWO_KA, MembraneDrumGenre.ANY -> listOf(380f, 0.35f, 0.10f, 0.22f)
         }
 
         val arche = rng.nextInt(3)
@@ -497,7 +551,7 @@ object MembraneDrumSynth {
 
         val out = FloatRenderCapture.shadow(totalSamples)
         val attackSamples = (renderRate * (0.0012 + (1.0 - p.malletHardness) * 0.006)).roundToInt().coerceAtLeast(16)
-        val bloomTau = 0.022 + p.tensionBloom * 0.045
+        val bloomTau = if (p.bloomMs > 0f && config == null) p.bloomMs / 1000.0 else 0.022 + p.tensionBloom * 0.045
         val releaseSamples = (totalSamples * 0.14).coerceIn(SR * 0.025, SR * 0.140)
 
         // Recursive 1-pole multipliers eliminate ~13 exp() calls per sample
@@ -536,12 +590,12 @@ object MembraneDrumSynth {
             for (m in MODE_RATIOS.indices) {
                 if (modeEnvs[m] < 1e-8) continue
                 val freq = baseModeFreqs[m] * pitchMult
-                // Smooth Nyquist rolloff between 20 kHz and 22 kHz prevents step-click turn-on
-                val nyqAtten = ((22000.0 - freq) / 2000.0).coerceIn(0.0, 1.0)
+                // Output-rate spectral transition, independent of internal oversampling.
+                val nyqAtten = percussionBandGain(freq, SR)
+                var ph = phases[m] + freq * invRenderRate
+                if (ph >= 1.0) ph -= if (ph < 2.0) 1.0 else floor(ph)
+                phases[m] = ph
                 if (nyqAtten > 0.0) {
-                    var ph = phases[m] + freq * invRenderRate
-                    if (ph >= 1.0) ph -= if (ph < 2.0) 1.0 else floor(ph)
-                    phases[m] = ph
                     membraneSum += SynthAudioCommon.fastSinNorm(ph) * modeWeights[m] * modeEnvs[m] * nyqAtten
                 }
                 modeEnvs[m] *= modeSteps[m]
@@ -553,7 +607,7 @@ object MembraneDrumSynth {
             val malletClick = if (clickEnv > 1e-4) {
                 clickLp += clickLpAlpha * (rng.nextSigned() - clickLp)
                 val clickFreq = clickBaseFreq * pitchMult
-                val clickNyq = ((22000.0 - clickFreq) / 2000.0).coerceIn(0.0, 1.0)
+                val clickNyq = percussionBandGain(clickFreq, SR)
                 val clickTone = if (clickNyq > 0.0) {
                     clickPhase += clickFreq * invRenderRate
                     if (clickPhase >= 1.0) clickPhase -= if (clickPhase < 2.0) 1.0 else floor(clickPhase)

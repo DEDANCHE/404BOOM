@@ -62,7 +62,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val MAX_HISTORY = 3
         @Volatile private var closingSessionWriter: Job? = null
-        internal val VALID_ENGINE_TABS = setOf(0, 1, 2, 3, 5, 7, 12, 17, 18, 21, MalletBarSynth.TAB, CuicaBank.TAB, ClavesGuiroBank.TAB, DrumHitBank.BASS_DRUM.tab, DrumHitBank.SNARE_DRUM.tab, DrumHitBank.COWBELL_AGOGO.tab, DrumHitBank.HI_HAT.tab)
+        internal val VALID_ENGINE_TABS = setOf(0, 1, 2, 3, 4, 5, 7, 12, 17, 18, 21, MalletBarSynth.TAB, CuicaBank.TAB, ClavesGuiroBank.TAB, DrumHitBank.BASS_DRUM.tab, DrumHitBank.SNARE_DRUM.tab, DrumHitBank.COWBELL_AGOGO.tab, DrumHitBank.HI_HAT.tab)
     }
 
     internal val exporter = Sp404UsbBankExporter(app)

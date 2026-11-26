@@ -102,7 +102,10 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     init {
         application?.registerActivityLifecycleCallbacks(lifecycle)
         worker.execute {
-            try { handle = NativeAudio.create(); applyDevice() }
+            try {
+                handle = NativeAudio.create()
+                if (handle == 0L) publishError("Audio engine allocation failed") else applyDevice()
+            }
             catch (e: LinkageError) { publishError("Audio engine unavailable: ${e.message}") }
         }
         worker.scheduleAtFixedRate({
@@ -114,11 +117,11 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
                     else if (performance.error?.startsWith("Audio stream error") == true) { performance = performance.copy(error = null); _performance.value = performance }
                 }
                 if (needsGrooveInstall) installGroove()
-                val peak = NativeAudio.peak(handle)
+                val peak = NativeAudio.peak(handle).let { if (it.isFinite()) it else 0f }
                 _peakLevel.value = max(peak, _peakLevel.value * .89f).coerceIn(0f, 1f)
                 val count = NativeAudio.drainGrooveEvents(handle, nativeGrooveEvents)
                 if (requestedGroove != null) {
-                    for (i in 0 until count) {
+                    for (i in 0 until count.coerceIn(0, nativeGrooveEvents.size / 2)) {
                         val word = nativeGrooveEvents[i * 2 + 1]
                         val event = PlayedGrooveStep(nativeGrooveEvents[i * 2], (word and 15).toInt(),
                             ((word ushr 4) and 0xffff).toInt(), (word ushr 20).toInt())
@@ -150,11 +153,14 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private fun sample(
         pcm: ShortArray, sampleRate: Int = DrumSynth.SAMPLE_RATE, reserved: Set<PcmCacheKey> = emptySet()
     ): Long {
+        require(sampleRate > 0) { "Invalid sample rate" }
         val key = PcmCacheKey(pcm, sampleRate)
         cache[key]?.let { return it.id }
-        val resampled = if (sampleRate > 0 && sampleRate != DrumSynth.SAMPLE_RATE) {
-            AudioDecoder.resampleLinear(pcm, 1, sampleRate, DrumSynth.SAMPLE_RATE)
-        } else pcm
+        val sourceLimit = ((maxNativeFrames.toLong() * sampleRate + DrumSynth.SAMPLE_RATE - 1) / DrumSynth.SAMPLE_RATE).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        val bounded = if (pcm.size > sourceLimit) pcm.copyOf(sourceLimit) else pcm
+        val resampled = if (sampleRate != DrumSynth.SAMPLE_RATE) {
+            AudioDecoder.resampleLinear(bounded, 1, sampleRate, DrumSynth.SAMPLE_RATE)
+        } else bounded
         val loadPcm = if (resampled.size > maxNativeFrames) resampled.copyOf(maxNativeFrames) else resampled
         val bytes = loadPcm.size * 4L
         while (cache.isNotEmpty() && (cacheBytes + bytes > maxCacheBytes || cache.size >= 128)) {
@@ -221,8 +227,8 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
                     notes[i] = bass.rootNote; bass.liveValues().copyInto(values, i * 40)
                 } else if (pad.pcm.isNotEmpty()) ids[i] = sample(pad.pcm, reserved = sampleKeys)
             }
-            val masks = IntArray(16) { step -> request.pattern.steps.getOrElse(step) { emptyList() }.fold(0) { mask, pad -> if (pad in 0..15) mask or (1 shl pad) else mask } }
-            needsGrooveInstall = !NativeAudio.groove(handle, ids, groups, masks, request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes, performance.legato)
+            val masks = CaribbeanGrooves.previewMasks(request.pattern)
+            needsGrooveInstall = !NativeAudio.groove(handle, ids, groups, masks, request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes, performance.legato, CaribbeanGrooves.previewVelocities(request.pattern), CaribbeanGrooves.previewDelays(request.pattern))
             if (needsGrooveInstall) publishError("Audio command queue full; groove update deferred")
         } catch (t: Throwable) {
             needsGrooveInstall = false
@@ -260,12 +266,15 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         application?.unregisterActivityLifecycleCallbacks(lifecycle)
         grooveEvents.close()
         worker.execute {
-            if (handle != 0L) {
-                NativeAudio.destroy(handle)
+            try {
+                if (handle != 0L) NativeAudio.destroy(handle)
+            } finally {
                 handle = 0L
+                cache.clear()
+                cacheBytes = 0L
+                requestedGroove = null
+                _peakLevel.value = 0f
             }
-            cache.clear()
-            cacheBytes = 0L
         }
         worker.shutdown()
         runCatching { worker.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS) }

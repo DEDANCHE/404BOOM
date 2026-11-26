@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.usb
 
 import com.dedanche.sp404companion.core.audio.ExportDspMastering
+import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -146,8 +147,8 @@ object Sp404UsbProtocol {
         return buf.array()
     }
 
-    val STATUS_KEEPALIVE = shortControl(0xFE, 0x66, 0x00)
-    val INIT_PACKET = byteArrayOf(
+    val STATUS_KEEPALIVE: ByteArray get() = shortControl(0xFE, 0x66, 0x00)
+    val INIT_PACKET: ByteArray get() = byteArrayOf(
         0x13, 0x60, 0xE0.toByte(), 0x05, 0x00, 0x00, 0x00, 0x00, 0x90.toByte(), 0x26, 0xC2.toByte(), 0x39,
         0x09, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0xFF.toByte(), 0xFF.toByte(), 0x00, 0x00, 0x00, 0x00
     )
@@ -338,13 +339,15 @@ object Sp404UsbProtocol {
     fun fileSeek(handle: Int, offset: Int): ByteArray =
         fileApiFrame(FILE_OP_SEEK, encodeSeptet(handle), encodeSeptet(offset), byteArrayOf(0x00))
 
-    fun fileWrite(handle: Int, chunk: ByteArray, isLastInBatch: Boolean): ByteArray =
-        fileApiFrame(
+    fun fileWrite(handle: Int, chunk: ByteArray, isLastInBatch: Boolean): ByteArray {
+        require(chunk.size in 1..CHUNK_SIZE)
+        return fileApiFrame(
             FILE_OP_WRITE,
             encodeSeptet(handle),
             encodeSeptet(chunk.size, if (isLastInBatch) 0x40 else 0x00),
             chunk
         )
+    }
 
     fun fileClose(handle: Int): ByteArray =
         fileApiFrame(FILE_OP_CLOSE, encodeSeptet(handle), encodeSeptet(0), byteArrayOf(0x00))
@@ -439,7 +442,7 @@ object Sp404UsbProtocol {
         val totalBytes = headerSize.toLong() + dataSizeLong + padding
         require(totalBytes <= Int.MAX_VALUE) { "WAV buffer exceeds 2GB limit" }
         val dataSize = dataSizeLong.toInt()
-        val buf = ByteBuffer.allocate(totalBytes.toInt()).order(ByteOrder.LITTLE_ENDIAN)
+        val buf = ByteBuffer.wrap(OfflineFloatAdmission.bytes(totalBytes.toInt())).order(ByteOrder.LITTLE_ENDIAN)
         buf.put("RIFF".toByteArray(Charsets.US_ASCII))
         buf.putInt((headerSize - 8) + dataSize + padding)
         buf.put("WAVE".toByteArray(Charsets.US_ASCII))
@@ -467,7 +470,7 @@ object Sp404UsbProtocol {
         format: WavBitFormat = WavBitFormat.PCM_16BIT,
         sampleRate: Int = 48000,
         channels: Int = 1
-    ): ByteArray {
+    ): ByteArray = OfflineFloatAdmission.run {
         val buf = allocateWavBuffer(pcm.size, format, sampleRate, channels)
         when (format) {
             WavBitFormat.PCM_16BIT -> {
@@ -488,7 +491,7 @@ object Sp404UsbProtocol {
                 }
             }
         }
-        return buf.array()
+        buf.array()
     }
 
     fun floatPcmToWav(
@@ -496,7 +499,7 @@ object Sp404UsbProtocol {
         format: WavBitFormat = WavBitFormat.FLOAT_32BIT,
         sampleRate: Int = 48000,
         channels: Int = 1
-    ): ByteArray {
+    ): ByteArray = OfflineFloatAdmission.run {
         val ch = channels
         val buf = allocateWavBuffer(pcm.size, format, sampleRate, ch)
         when (format) {
@@ -523,7 +526,7 @@ object Sp404UsbProtocol {
                 }
             }
         }
-        return buf.array()
+        buf.array()
     }
 
     internal fun padMetadataWriteStatusOrNull(reply: ByteArray, padLo: Byte, padHi: Byte): Int? =

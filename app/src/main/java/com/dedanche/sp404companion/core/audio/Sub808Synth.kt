@@ -533,6 +533,57 @@ object Sub808Synth {
                     subProtect = true
                 )
             }
+            Sub808Genre.SHATTA -> Sub808Patch(
+                rootNote = note,
+                attackMs = random.nextDouble(1.5, 4.0).toFloat(),
+                decayMs = random.nextDouble(420.0, 850.0).toFloat(),
+                sustainLevel = random.nextDouble(0.72, 0.90).toFloat(),
+                releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
+                punchSemi = random.nextDouble(2.0, 6.0).toFloat(),
+                punchDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
+                drive = random.nextDouble(0.18, 0.32).toFloat(),
+                driveCharacter = DriveCharacter.TAPE_WARMTH,
+                toneHz = random.nextDouble(200.0, 380.0).toFloat(),
+                subOsc = 0f,
+                secondHarmonic = random.nextDouble(0.12, 0.22).toFloat(),
+                thirdHarmonic = random.nextDouble(0.02, 0.06).toFloat(),
+                clickType = Sub808Click.NONE,
+                subProtect = true
+            )
+            Sub808Genre.BELE -> Sub808Patch(
+                rootNote = note,
+                attackMs = random.nextDouble(1.5, 4.0).toFloat(),
+                decayMs = random.nextDouble(180.0, 340.0).toFloat(),
+                sustainLevel = random.nextDouble(0.25, 0.45).toFloat(),
+                releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
+                punchSemi = random.nextDouble(1.0, 3.0).toFloat(),
+                punchDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
+                drive = random.nextDouble(0.06, 0.14).toFloat(),
+                driveCharacter = DriveCharacter.TAPE_WARMTH,
+                toneHz = random.nextDouble(240.0, 460.0).toFloat(),
+                subOsc = 0f,
+                secondHarmonic = random.nextDouble(0.12, 0.22).toFloat(),
+                thirdHarmonic = random.nextDouble(0.02, 0.06).toFloat(),
+                clickType = Sub808Click.NONE,
+                subProtect = true
+            )
+            Sub808Genre.GWO_KA -> Sub808Patch(
+                rootNote = note,
+                attackMs = random.nextDouble(1.5, 4.0).toFloat(),
+                decayMs = random.nextDouble(260.0, 520.0).toFloat(),
+                sustainLevel = random.nextDouble(0.40, 0.65).toFloat(),
+                releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
+                punchSemi = random.nextDouble(4.0, 8.0).toFloat(),
+                punchDecayMs = random.nextDouble(18.0, 35.0).toFloat(),
+                drive = random.nextDouble(0.18, 0.32).toFloat(),
+                driveCharacter = DriveCharacter.TAPE_WARMTH,
+                toneHz = random.nextDouble(240.0, 460.0).toFloat(),
+                subOsc = 0f,
+                secondHarmonic = random.nextDouble(0.12, 0.22).toFloat(),
+                thirdHarmonic = random.nextDouble(0.02, 0.06).toFloat(),
+                clickType = Sub808Click.NONE,
+                subProtect = true
+            )
             Sub808Genre.DANCEHALL_90S -> {
                 Sub808Patch(
                     rootNote = note,
@@ -771,7 +822,7 @@ object Sub808Synth {
         // Taper sub-octave oscillator below 46 Hz so low notes (e.g., C1 = 32.7 Hz) avoid infrasonic (<20 Hz) excursion
         private val initialHz = (if (isGliding) fromHz else targetHz) * BassPitchRatio.at(punchSemi)
         private val subOscLevel = patch.subOsc.bounded(0f, 0f, 1f).toDouble()
-        private var subGuard = ((initialHz - 28.0) / 18.0).coerceIn(0.0, 1.0)
+        private var subGuard = smoothSpectralTransition((initialHz - 28.0) / 18.0)
         private val subShape = patch.subHarmonicShape.bounded(0f, 0f, 1f).toDouble()
         private val secondHarmLevel = patch.secondHarmonic.bounded(0.15f, 0f, 1f).toDouble()
         private val thirdHarmLevel = patch.thirdHarmonic.bounded(0.0f, 0f, 1f).toDouble()
@@ -784,9 +835,10 @@ object Sub808Synth {
         private val level = patch.level.bounded(0.85f, 0f, 1f) * velLevelScale
 
         private val waveShape = patch.waveShapeMix.bounded(0f, 0f, 1f).toDouble()
-        private val oversample = if (patch.ladderFilter ||
-            (drive > 0.35 && (patch.driveCharacter == DriveCharacter.WAVEFOLD || waveShape > 0.35 || targetHz > 110.0))
-        ) 4 else 2
+        private val oversample = bassOversample(
+            targetHz, if (isGliding) fromHz else targetHz, punchSemi, drive,
+            waveShape, patch.driveCharacter == DriveCharacter.WAVEFOLD, patch.ladderFilter
+        )
         private val renderRate = offlineRate * oversample
         private val texture = if (patch.genre == Sub808Genre.DONK_BOUNCE || patch.genre == Sub808Genre.AMAPIANO_LOG || patch.genre == Sub808Genre.TECHNO_RUMBLE) {
             BassTexture(patch.genre, renderRate, patch.tempoBpm.bounded(128f, 60f, 200f))
@@ -802,6 +854,7 @@ object Sub808Synth {
             maxOf(.05, (texture?.maximumDelaySeconds ?: 0.0) + .015)
         )
         private val length = tail.maxFrames
+        private val preWarmSaturator = FixedDriveSaturator((drive - 0.25).coerceAtLeast(0.0) * 0.35, DriveCharacter.TUBE_ASYMMETRIC)
         private val subGuardAlpha = 1.0 - exp(-1.0 / (renderRate * .005))
         private val subShapeGain = 1.0 + subShape * 2.2
         private val subShapeNorm = 1.0 / tanh(subShapeGain)
@@ -816,11 +869,11 @@ object Sub808Synth {
             filterType = patch.filter,
             sampleRate = offlineRate,
             oversample = oversample,
-            subProtect = patch.subProtect && drive > 0.0,
+            subProtect = patch.subProtect,
             subCutoffHz = (targetHz * 1.38).coerceIn(90.0, 420.0),
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        )
+        ).apply { outputHeadroom = 0.80 }
 
         private val detuneCents = patch.detuneCents.bounded(0f, 0f, 40f).toDouble()
         private val detuneRatio = if (detuneCents > 0.0) 2.0.pow(detuneCents / 1200.0) else 1.0
@@ -857,12 +910,13 @@ object Sub808Synth {
         private val decayTau = (decaySec * 0.45).coerceAtLeast(1e-5)
         private val releaseTau = (releaseSec / 3.5).coerceAtLeast(1e-5)
         private val decayStep = exp(-dt / decayTau)
+        private val decayFloor = exp(-decaySec / decayTau)
+        private val decaySpan = 1.0 - decayFloor
         private val releaseStep = exp(-dt / releaseTau)
         private val releaseFloor = exp(-3.5)
         private val releaseSpan = 1.0 - releaseFloor
         private var decayTailEnv = 1.0
         private var releaseTailEnv = 1.0
-        private var decayEndLevel = 1.0
         private var inRelease = false
 
         private val preGlideHoldSec = if (isGliding) minOf(0.018, glideSec * 0.20) else 0.0
@@ -914,8 +968,7 @@ object Sub808Synth {
         private fun stepEnvelope(t: Double): Double = when {
             t < attackSec -> 0.5 * (1.0 - cos(PI * (t / attackSec)))
             t < attackSec + decaySec -> {
-                val v = sustain + (1.0 - sustain) * decayTailEnv
-                decayEndLevel = v
+                val v = sustain + (1.0 - sustain) * ((decayTailEnv - decayFloor) / decaySpan).coerceIn(0.0, 1.0)
                 decayTailEnv *= decayStep
                 v
             }
@@ -924,7 +977,7 @@ object Sub808Synth {
                     inRelease = true
                     releaseTailEnv = 1.0
                 }
-                val v = decayEndLevel * ((releaseTailEnv - releaseFloor) / releaseSpan).coerceIn(0.0, 1.0)
+                val v = sustain * ((releaseTailEnv - releaseFloor) / releaseSpan).coerceIn(0.0, 1.0)
                 releaseTailEnv *= releaseStep
                 v
             }
@@ -1099,10 +1152,7 @@ object Sub808Synth {
         private fun stepFilterStage(raw: Double, currentHz: Double, env: Double): Double {
             val excitation = if (texture != null && !texture.isRumble) texture.process(raw, currentHz, env) else raw
             val preWarm = if (!patch.subProtect && drive > 0.25) {
-                saturate(excitation, (drive - 0.25) * 0.35, DriveCharacter.TUBE_ASYMMETRIC)
-            } else if (drive > 0.35 && cutoff > 700.0) {
-                // Subtle analog console glue before the filter on driven high-cutoff 808s
-                tanh(excitation * (1.0 + (drive - 0.35) * 0.28)) / (1.0 + (drive - 0.35) * 0.16)
+                preWarmSaturator.process(excitation)
             } else excitation
             val accented = preWarm * (1.0 + accent * dynamic * .28)
             val filterOutput = if (ladder != null) {
@@ -1128,7 +1178,7 @@ object Sub808Synth {
                 } else 0.0
                 val currentHz = baseHz * stepPitchMultiplier() * (1.0 + lfoRaw * 0.0045)
                 if (subOscLevel > 0.0 && env > 0.0) {
-                    val targetGuard = ((currentHz - 28.0) / 18.0).coerceIn(0.0, 1.0)
+                    val targetGuard = smoothSpectralTransition((currentHz - 28.0) / 18.0)
                     subGuard += subGuardAlpha * (targetGuard - subGuard)
                     if (targetGuard == 0.0 && subGuard < 1e-8) subGuard = 0.0
                 }

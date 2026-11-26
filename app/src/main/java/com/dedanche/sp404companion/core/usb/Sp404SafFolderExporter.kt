@@ -144,6 +144,7 @@ internal class Sp404SafFolderExporter(
 
             kotlin.coroutines.coroutineContext.ensureActive()
             beforePublish?.invoke(finalName, writtenFiles, writtenSizes, writtenHashes)
+            kotlin.coroutines.coroutineContext.ensureActive()
             publicationStarted = true
             val published = try {
                 DocumentsContract.renameDocument(resolver, kitFolderUri, finalName)
@@ -155,7 +156,7 @@ internal class Sp404SafFolderExporter(
                 throw IllegalStateException("Cannot confirm folder publication for $finalName", failure)
             }
             if (published == null) {
-                publicationStarted = false
+                // A null reply does not prove that the provider left the staging URI intact.
                 throw IllegalStateException("Cannot publish folder $finalName")
             }
             if (batchToken == null) {
@@ -207,9 +208,11 @@ internal class Sp404SafFolderExporter(
             }
             batchExportId?.let { field(it) }
         })
+        require(entries.map { it.bankChar }.distinct().size == entries.size) { "Duplicate bank in batch" }
         var total = 0
         val completed = mutableListOf<Char>()
         for (entry in entries) {
+            kotlin.coroutines.coroutineContext.ensureActive()
             val receiptKey = "local_batch_v1_${operation}_${entry.bankChar}"
             try {
                 val saved = exportPrefs.getString(receiptKey, null)?.let(::parseLocalBankReceipt)
@@ -263,7 +266,7 @@ internal class Sp404SafFolderExporter(
         }
         val clearEdit = exportPrefs.edit()
         entries.forEach { clearEdit.remove("local_batch_v1_${operation}_${it.bankChar}") }
-        clearEdit.apply()
+        check(clearEdit.commit()) { "Cannot clear completed folder export receipts" }
         return total
     }
 
@@ -374,6 +377,7 @@ internal class Sp404SafFolderExporter(
      * or a selected folder) via Storage Access Framework and decodes `RFWV` audio into 16 [KitPad]s.
      */
     suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): Sp404UsbBankExporter.PulledSmpBank {
+        require(maxPcmBytes >= 0) { "Invalid PCM budget" }
         require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
         val bankNum = (bankChar - 'A') + 1
         val resolver = appContext.contentResolver

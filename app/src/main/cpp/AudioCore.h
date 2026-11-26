@@ -146,7 +146,7 @@ class Live808 {
     double shape(double x) const {
         const double d=patch.p[6]; if(d<=0) return x;
         double wet=x, g=driveGain;
-        switch(static_cast<int>(patch.p[15])) {
+        switch(static_cast<int>(clamp(patch.p[15],-100.0,100.0))) {
             case 0: wet=clamp(x*(1+2*d),-1,1); break;
             case 1: wet=x+d*(std::tanh(x*g)/driveNorm-x); break;
             case 2: wet=x+d*((x>=0?std::tanh(x*g):std::tanh(x*g*.6)/.6)/driveNorm-x); break;
@@ -159,7 +159,7 @@ public:
     int note=36, token=-1;
     uint64_t bornOrder=0;
     void on(const BassPatch& next, int n, float velocity, bool legato, bool held, int key, uint64_t cmdOrder=0) {
-        if(velocity<=0){off(key);return;}
+        if(!std::isfinite(velocity) || velocity<=0){off(key);return;}
         const bool keep=legato && active && (!releasing || releaseAge==0.0);
         n = std::clamp(n, 0, 127);
         patch=next;
@@ -179,7 +179,7 @@ public:
         patch.p[39]=static_cast<float>(clamp(patch.p[39],0.0,4.0));
         vel=clamp(velocity,0,1);
         targetHz=std::max(1.0, 440*std::pow(2.0,(n-69.0+clamp(patch.p[33],-1200.0,1200.0)/100.0)/12.0));
-        if(next.p[32]>=0) glideStart=std::max(1.0, 440*std::pow(2.0,(clamp(next.p[32],0.0,127.0)-69.0+clamp(next.p[33],-1200.0,1200.0)/100.0)/12.0));
+        if(std::isfinite(next.p[32]) && next.p[32]>=0) glideStart=std::max(1.0, 440*std::pow(2.0,(clamp(next.p[32],0.0,127.0)-69.0+clamp(patch.p[33],-1200.0,1200.0)/100.0)/12.0));
         else glideStart=(legato && active)?std::max(1.0, hz):targetHz;
         detuneRatio=std::pow(2.0,clamp(patch.p[25],-1200.0,1200.0)/1200.0);
         detuneMinusRatio=std::pow(2.0,-clamp(patch.p[25],-1200.0,1200.0)*0.83/1200.0);
@@ -192,7 +192,7 @@ public:
             declick=active?lastOut:0.0;
             phase=wrap(patch.p[21]/360.0); plus=wrap(phase+.165); minus=wrap(phase+.335); sub=phase*.5;
             texturePhase=0; envAge=0; env=0; filter={}; ladder={}; sideHp={}; subLp1={}; subLp2={}; upperHp1={}; upperHp2={}; sp12Lp1={}; sp12Lp2={}; aa={}; dcIn=dcOut=grit=clickPhase=0; sp12Phase=1.0; sp12Hold=sp12PreLp=sp12LowLp=0.0;
-            if (static_cast<int>(patch.p[35]) != static_cast<int>(TextureMode::TechnoRumble)) {
+            if (static_cast<int>(clamp(patch.p[35],-100.0,100.0)) != static_cast<int>(TextureMode::TechnoRumble)) {
                 roomA.fill(0.f); roomB.fill(0.f); roomLow=0; roomIndexA=0; roomIndexB=0;
             }
         }
@@ -212,7 +212,7 @@ public:
         const auto& p=patch.p;
         const double dt=1.0/(rate*os), attack=std::max(.0005,p[0]/1000.0), decay=std::max(.05,p[1]/1000.0);
         const double release=std::max(.01,p[3]/1000.0), sens=clamp(p[11],0,1);
-        const int tex=static_cast<int>(p[35]);
+        const int tex=static_cast<int>(clamp(p[35],-100.0,100.0));
         const double normGain=p[39]>0?p[39]:1.0;
         for(int j=0;j<os;j++) {
             if(!gate && !releasing && age>=attack+decay) off();
@@ -226,8 +226,8 @@ public:
             const double activeGs=std::max(.00001,gs-holdSec);
             double u=age<holdSec?0.0:clamp((age-holdSec)/activeGs,0,1);
             if(age>=holdSec) {
-                if(static_cast<int>(p[18])==0) u=1-std::exp(-(age-holdSec)/(activeGs*.35));
-                else if(static_cast<int>(p[18])==2) u=u*u*(3-2*u);
+                if(static_cast<int>(clamp(p[18],-100.0,100.0))==0) u=1-std::exp(-(age-holdSec)/(activeGs*.35));
+                else if(static_cast<int>(clamp(p[18],-100.0,100.0))==2) u=u*u*(3-2*u);
             }
             double base=gs>.00002?std::exp(logStart+(logTarget-logStart)*u):targetHz;
             double lfo=p[23]!=0?std::sin(2*pi*p[22]*age)*p[23]:0;
@@ -262,9 +262,9 @@ public:
                 const double onset=age<.00035?age/.00035:1.0;
                 const double clickVel=0.45+0.55*vel;
                 const double w=onset*.5*(1+std::cos(pi*age/.004));
-                if(static_cast<int>(p[16])==1) click=age<.002?(0.72*std::sin(2*pi*1800*age)+0.28*std::sin(2*pi*2650*age))*std::sin(pi*age/.002)*.45*clickVel:0;
-                else if(static_cast<int>(p[16])==2) {clickPhase=wrap(clickPhase+(90+450*std::exp(-age/.0012))/(rate*os));click=std::sin(2*pi*clickPhase)*w*.5*clickVel;}
-                else if(static_cast<int>(p[16])==3) click=(std::sin(2*pi*950*age)+.3*std::sin(2*pi*1900*age))*std::exp(-age/.0012)*w*.45*clickVel;
+                if(static_cast<int>(clamp(p[16],-100.0,100.0))==1) click=age<.002?(0.72*std::sin(2*pi*1800*age)+0.28*std::sin(2*pi*2650*age))*std::sin(pi*age/.002)*.45*clickVel:0;
+                else if(static_cast<int>(clamp(p[16],-100.0,100.0))==2) {clickPhase=wrap(clickPhase+(90+450*std::exp(-age/.0012))/(rate*os));click=std::sin(2*pi*clickPhase)*w*.5*clickVel;}
+                else if(static_cast<int>(clamp(p[16],-100.0,100.0))==3) click=(std::sin(2*pi*950*age)+.3*std::sin(2*pi*1900*age))*std::exp(-age/.0012)*w*.45*clickVel;
             }
             const double velCut=p[7]*(1.0-sens*(1.0-vel)*.5);
             const double clickScaled=click*p[17]*.38;
@@ -357,6 +357,9 @@ struct GrooveBank {
     std::array<Sample*,16> samples{};
     std::array<int,16> groups{};
     std::array<uint16_t,16> masks{};
+    int subdivisions=16;
+    std::array<float,256> gains = [] { std::array<float,256> a{}; a.fill(1.f); return a; }();
+    std::array<int,256> delays{};
     std::array<BassPatch,16> bass{};
     std::array<bool,16> isBass{};
     std::array<int,16> notes{};
@@ -424,6 +427,9 @@ class Mixer {
     GrooveBank* groove=nullptr;
     GrooveBank* nextGroove=nullptr;
     double nextStep=0;
+    std::array<uint64_t,16> due{};
+    uint16_t delayed=0;
+    int delayedStep=0;
     int step=0;
     uint64_t frame=0, order=0;
     Live808 bass;
@@ -461,7 +467,7 @@ class Mixer {
     void stopGroove() {
         if(groove)groove->finished.store(true,std::memory_order_release);
         if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);
-        groove=nextGroove=nullptr;currentStep.store(-1,std::memory_order_relaxed);
+        delayed=0;groove=nextGroove=nullptr;currentStep.store(-1,std::memory_order_relaxed);
 
     }
     void apply(Command& c) {
@@ -514,6 +520,7 @@ public:
         if(!commands.push(c)){overflow.fetch_add(1,std::memory_order_relaxed);return false;}return true;
     }
     void render(float* out,int count,int channels=1) {
+        if(!out || count<=0 || channels<=0)return;
         Command c;
         for(int i=0;i<64 && commands.pop(c);i++) {
             if(pendingCount==pending.size()){discard(c);overflow.fetch_add(1,std::memory_order_relaxed);continue;}
@@ -535,7 +542,7 @@ public:
                 apply(pending[pendingHead++]);
             }
             if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
-                if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;}
+                if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;step%=groove->subdivisions;}
                 const uint16_t mask=groove->masks[step];
                 uint16_t triggered=0;
                 // One articulation wins per choke family on a simultaneous step.
@@ -543,20 +550,29 @@ public:
                     int group=groove->groups[pad];bool superseded=false;
                     if(group>0)for(int other=pad+1;other<16;other++)if((mask&(1u<<other))&&groove->groups[other]==group)superseded=true;
                     if(superseded)continue;
+                    const auto ticks=groove->delays[step*16+pad];
+                    if(ticks>0){delayed|=static_cast<uint16_t>(1u<<pad);delayedStep=step;due[pad]=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));continue;}
                     if(groove->isBass[pad]) {
-                        bass.on(groove->bass[pad],groove->notes[pad],1,groove->legato,false,pad);
+                        bass.on(groove->bass[pad],groove->notes[pad],groove->gains[step*16+pad],groove->legato,false,pad);
                         triggered|=static_cast<uint16_t>(1u<<pad);
                     } else if(auto* sample=groove->samples[pad]) {
                         sample->refs.fetch_add(1,std::memory_order_relaxed);
-                        if(start(sample,group,1))triggered|=static_cast<uint16_t>(1u<<pad);
+                        if(start(sample,group,groove->gains[step*16+pad]))triggered|=static_cast<uint16_t>(1u<<pad);
                     }
                 }
                 currentStep.store(step,std::memory_order_relaxed);
                 const GrooveEvent event{frame,static_cast<uint32_t>(step),triggered,
                     static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))};
                 if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
-                double offset=(clamp(groove->swing,50,68)-50)/100;
-                nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*4)*(1+(step%2==0?offset:-offset));step=(step+1)&15;
+                double offset=groove->subdivisions==12?0:(clamp(groove->swing,50,68)-50)/100;
+                nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*(groove->subdivisions/4.0))*(1+(step%2==0?offset:-offset));step=(step+1)%groove->subdivisions;
+            }
+            if(groove && delayed) for(int pad=0;pad<16;pad++) if((delayed&(1u<<pad)) && frame>=due[pad]) {
+                delayed &= static_cast<uint16_t>(~(1u<<pad));
+                bool played=false;
+                if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],groove->gains[delayedStep*16+pad],groove->legato,false,pad);played=true;}
+                else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],groove->gains[delayedStep*16+pad]);}
+                if(played && !grooveEvents.push(GrooveEvent{frame,static_cast<uint32_t>(delayedStep),static_cast<uint32_t>(1u<<pad),static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))}))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
             }
             float x=bass.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
             if(!std::isfinite(x))x=0.f;
@@ -566,7 +582,7 @@ public:
             float wanted=std::abs(x)>.95f?.95f/std::abs(x):1;
             limiterGain=wanted<limiterGain?wanted:limiterGain+(1-limiterGain)*.0002f;
             x*=limiterGain;blockPeak=std::max(blockPeak,std::abs(x));
-            for(int ch=0;ch<channels;ch++)out[i*channels+ch]=x;
+            for(int ch=0;ch<channels;ch++)out[static_cast<size_t>(i)*channels+ch]=x;
         }
         if(pendingHead>0) {
             for(size_t k=pendingHead;k<pendingCount;k++) pending[k-pendingHead]=pending[k];

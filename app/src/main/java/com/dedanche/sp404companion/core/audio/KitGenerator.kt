@@ -21,8 +21,30 @@ data class KitPad(
     val malletPatch: MalletBarPatch? = null,
     val stereoPcm: ShortArray? = null,
     val preserveRenderedAudio: Boolean = false,
-    val renderRecipe: PadRenderRecipe? = null
-) {
+    val renderRecipe: PadRenderRecipe? = null,
+    private val floatAudio: PadFloatAudio? = null,
+    private val stereoFloatAudio: PadFloatAudio? = null
+)  {
+    fun withFloatAudio(samples: FloatArray): KitPad =
+        copy(floatAudio = PadFloatAudio.bind(pcm, samples))
+
+    fun storedMonoFloat(): FloatArray? = floatAudio?.resolve(pcm)
+
+    fun storedStereoFloat(): FloatArray? = stereoPcm?.let { stereoFloatAudio?.resolve(it) }
+
+    fun resolvedMonoFloat(): FloatArray = floatAudio?.resolve(pcm)
+        ?: FloatArray(pcm.size) { pcm[it] / 32768f }
+
+    fun withStereoFloatAudio(samples: FloatArray): KitPad =
+        copy(stereoFloatAudio = PadFloatAudio.bind(requireNotNull(stereoPcm), samples))
+
+    fun resolvedStereoFloat(): FloatArray {
+        val st = stereoPcm
+        if (st != null) return stereoFloatAudio?.resolve(st)
+            ?: FloatArray(st.size) { st[it] / 32768f }
+        return SynthAudioCommon.renderStereoFromMonoFloat(this, resolvedMonoFloat())
+    }
+
     fun resolvedPcm(stereo: Boolean): Pair<ShortArray, Int> {
         if (!stereo || pcm.isEmpty()) return pcm to 1
         val st = stereoPcm ?: SynthAudioCommon.renderStereoFromMonoPad(this)
@@ -38,6 +60,8 @@ data class KitPad(
             preserveRenderedAudio == other.preserveRenderedAudio &&
             renderRecipe == other.renderRecipe &&
             pcm.contentEquals(other.pcm) &&
+            PadFloatAudio.same(floatAudio, pcm, other.floatAudio, other.pcm) &&
+            PadFloatAudio.same(stereoFloatAudio, stereoPcm, other.stereoFloatAudio, other.stereoPcm) &&
             (stereoPcm?.contentEquals(other.stereoPcm) ?: (other.stereoPcm == null)) &&
             drumPatch == other.drumPatch &&
             sub808Patch == other.sub808Patch &&
@@ -60,6 +84,8 @@ data class KitPad(
         result = 31 * result + preserveRenderedAudio.hashCode()
         result = 31 * result + (renderRecipe?.hashCode() ?: 0)
         result = 31 * result + pcm.contentHashCode()
+        result = 31 * result + (floatAudio?.contentHash(pcm) ?: 0)
+        result = 31 * result + (stereoPcm?.let { stereoFloatAudio?.contentHash(it) } ?: 0)
         result = 31 * result + (stereoPcm?.contentHashCode() ?: 0)
         result = 31 * result + (drumPatch?.hashCode() ?: 0)
         result = 31 * result + (sub808Patch?.hashCode() ?: 0)
@@ -110,7 +136,8 @@ enum class KitFlavor(val label: String, val shortLabel: String, val tagline: Str
     TECHNO_CLUB("Techno / Industrial", "Techno", "Pounding warehouse 909 kicks, metal blocks, zaps & acid crashes"),
     TRAP_DRILL("Trap & Drill", "Trap/Drill", "Hard clipping 808s, roll snares, trap woods, trap bells & crashes"),
     UK_GARAGE("UK Garage / 2-Step", "UKG", "Knocky 2-step kicks, 2-step ghost snares, skippy blocks & splash"),
-    WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth sine glides, G-funk ghost snares, west claves & splash")
+    WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth sine glides, G-funk ghost snares, west claves & splash"),
+    SHATTA("Shatta VA", "Shatta"), BELE("Bèlè VA", "Bèlè"), GWO_KA("Gwo Ka VA", "Gwo Ka")
 }
 
 object KitGenerator {
@@ -159,8 +186,18 @@ object KitGenerator {
         checked()
         val targetFlavor = resolveFlavor(flavor, random)
 
+        if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
+            return CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
+                checked()
+                val patch = VaPatchGenerator.caribbeanPatch(spec, random)
+                KitPad(index, spec.name, if (index in activePadIndices) DrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), drumPatch = patch)
+            }
+        }
         val pads = mutableListOf<KitPad>()
         val genre808 = when (targetFlavor) {
+            KitFlavor.SHATTA -> Sub808Genre.SHATTA
+            KitFlavor.BELE -> Sub808Genre.BELE
+            KitFlavor.GWO_KA -> Sub808Genre.GWO_KA
             KitFlavor.ACID_RAVE -> Sub808Genre.ACID_303
             KitFlavor.AMAPIANO_LOG -> Sub808Genre.AMAPIANO_LOG
             KitFlavor.TRAP_DRILL -> Sub808Genre.TRAP_DRILL
@@ -609,7 +646,7 @@ object KitGenerator {
             KitFlavor.FOOTWORK_JUKE -> "Juke Ghost"
             KitFlavor.SYNTHWAVE_80S -> "Gated Ghost"
             KitFlavor.WEST_COAST -> "G-Funk Ghost"
-            KitFlavor.RANDOM -> "Ghost Snare"
+            KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Ghost Snare"
         }
 
         val woodblockMidi = scale.octaveNote(subKickMidi, 3)
@@ -640,7 +677,7 @@ object KitGenerator {
             KitFlavor.RAGE_HYPER -> "Hyper Clave"
             KitFlavor.SYNTHWAVE_80S, KitFlavor.SYNTH_FUNK_LINN -> "Linn Woodblock"
             KitFlavor.WEST_COAST -> "West Clave"
-            KitFlavor.RANDOM -> "Woodblock"
+            KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Woodblock"
         }
 
         val isZapPercGenre = targetFlavor in setOf(
@@ -678,7 +715,7 @@ object KitGenerator {
             KitFlavor.LOFI_CHILL -> "Dusty Agogo"
             KitFlavor.NEO_SOUL -> "Pocket Agogo"
             KitFlavor.WEST_COAST -> "G-Funk Perc"
-            KitFlavor.RANDOM -> "Agogo Bell"
+            KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Agogo Bell"
         }
 
         val pad15Pair = if (preferCymbal) {

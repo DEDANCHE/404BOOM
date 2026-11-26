@@ -22,7 +22,8 @@ data class DecodedAudio(
     val sampleRate: Int,
     val totalFrames: Int,
     val durationMs: Long,
-    val peaks: FloatArray
+    val peaks: FloatArray,
+    val pcmFloat: FloatArray? = null
 )
 
 object AudioDecoder {
@@ -53,6 +54,7 @@ object AudioDecoder {
                         stream,
                         48 * 1024 * 1024 - 12
                     )
+                    require(rest != null) { "WAV exceeds import size limit" }
                     if (rest != null) {
                         val allBytes = ByteArray(12 + rest.size)
                         System.arraycopy(header, 0, allBytes, 0, 12)
@@ -127,6 +129,7 @@ object AudioDecoder {
                 if (inputIndex >= 0) {
                     val inputBuffer = codec.getInputBuffer(inputIndex)
                     if (inputBuffer != null) {
+                        inputBuffer.clear()
                         val sampleSize = extractor.readSampleData(inputBuffer, 0)
                         if (sampleSize < 0) {
                             codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -162,8 +165,11 @@ object AudioDecoder {
                     } else if (outputIndex >= 0) {
                         val outputBuffer = codec.getOutputBuffer(outputIndex)
                         if (outputBuffer != null && bufferInfo.size > 0) {
-                            outputBuffer.position(bufferInfo.offset)
+                            require(bufferInfo.offset >= 0 && bufferInfo.size % 2 == 0 &&
+                                bufferInfo.offset.toLong() + bufferInfo.size <= outputBuffer.capacity()) { "Invalid PCM buffer bounds" }
+                            outputBuffer.clear()
                             outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                            outputBuffer.position(bufferInfo.offset)
 
                             val maxBytes = minOf(48L * 1024 * 1024, activeSampleRate.toLong() * activeChannels * 2 * 600)
                             require((totalDecodedShorts * 2) + bufferInfo.size <= maxBytes) { "Audio is too large; trim it before import (48 MiB decoded maximum)" }
@@ -194,6 +200,7 @@ object AudioDecoder {
                 return@withContext Result.failure(Exception("Decoded audio stream is empty"))
             }
 
+            require(totalDecodedShorts % activeChannels == 0L) { "Incomplete PCM frame" }
             val originalPcm = ShortArray(totalDecodedShorts.toInt())
             var destPos = 0
             for (i in shortChunks.indices) {
@@ -284,9 +291,9 @@ object AudioDecoder {
     internal fun generatePeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {
         val ch = channels.coerceAtLeast(1)
         val totalFrames = pcm.size / ch
-        if (totalFrames <= 0) return FloatArray(0)
+        if (totalFrames <= 0) return OfflineFloatAdmission.floats(0)
         val points = targetPoints.coerceAtMost(totalFrames).coerceAtLeast(1)
-        val peaks = FloatArray(points)
+        val peaks = OfflineFloatAdmission.floats(points)
 
         for (p in 0 until points) {
             val startFrame = (p.toLong() * totalFrames / points).toInt()
@@ -345,6 +352,7 @@ object AudioDecoder {
     }
 
     fun normalizePcm(pcm: ShortArray, checkCancelled: () -> Unit = {}): ShortArray {
+        checkCancelled()
         var maxAmp = 0
         for ((index, sample) in pcm.withIndex()) {
             if (index % 8192 == 0) checkCancelled()
@@ -364,7 +372,8 @@ object AudioDecoder {
 
     fun reversePcm(pcm: ShortArray, channels: Int, checkCancelled: () -> Unit = {}): ShortArray {
         if (pcm.isEmpty()) return pcm
-        val ch = channels.coerceAtLeast(1)
+        val ch = channels
+        require(ch in 1..2 && pcm.size % ch == 0) { "Invalid PCM channel layout" }
         val totalFrames = pcm.size / ch
         val reversed = ShortArray(pcm.size)
         for (srcF in 0 until totalFrames) {
@@ -381,8 +390,10 @@ object AudioDecoder {
      * Rate-based pitch shift with band-limited downsampling and cubic interpolation for expansion.
      */
     fun pitchShiftPcm(pcm: ShortArray, channels: Int, semitones: Float, checkCancelled: () -> Unit = {}): ShortArray {
+        checkCancelled()
+        val ch = channels
+        require(ch in 1..2 && pcm.size % ch == 0) { "Invalid PCM channel layout" }
         if (pcm.isEmpty() || !semitones.isFinite() || kotlin.math.abs(semitones) < 0.01f) return pcm
-        val ch = channels.coerceAtLeast(1)
         val clampedSemitones = semitones.coerceIn(-48f, 48f)
         val ratio = Math.pow(2.0, (clampedSemitones / 12.0).toDouble())
         val srcFrames = pcm.size / ch
@@ -433,7 +444,8 @@ object AudioDecoder {
     ): ShortArray {
         if (pcm.isEmpty()) return pcm
         val output = ShortArray(pcm.size)
-        val ch = channels.coerceAtLeast(1)
+        val ch = channels
+        require(ch in 1..2 && pcm.size % ch == 0) { "Invalid PCM channel layout" }
         val safeRate = sampleRate.coerceAtLeast(1)
         val maxCutoff = (safeRate * 0.45f).coerceAtLeast(20f)
         val safeCutoff = (if (cutoffHz.isFinite()) cutoffHz else 9500f).coerceIn(20f, maxCutoff)
@@ -442,7 +454,7 @@ object AudioDecoder {
         val rc = 1.0f / (2.0f * Math.PI.toFloat() * safeCutoff)
         val alpha = (dt / (rc + dt)).coerceIn(0f, 1f)
 
-        val lastOutputs = FloatArray(ch)
+        val lastOutputs = OfflineFloatAdmission.floats(ch)
 
         val totalFrames = pcm.size / ch
         for (f in 0 until totalFrames) {
@@ -501,12 +513,14 @@ object AudioDecoder {
         targetFrame: Int,
         searchWindowFrames: Int = 120
     ): Int {
-        val ch = channels.coerceAtLeast(1)
+        val ch = channels
+        require(ch in 1..2 && pcm.size % ch == 0) { "Invalid PCM channel layout" }
         val totalFrames = pcm.size / ch
         if (totalFrames <= 0) return 0
         val center = targetFrame.coerceIn(0, totalFrames - 1)
-        val start = (center - searchWindowFrames).coerceAtLeast(0)
-        val end = (center + searchWindowFrames).coerceAtMost(totalFrames - 1)
+        val window = searchWindowFrames.coerceAtLeast(0).toLong()
+        val start = (center.toLong() - window).coerceAtLeast(0).toInt()
+        val end = (center.toLong() + window).coerceAtMost((totalFrames - 1).toLong()).toInt()
 
         var bestFrame = center
         var minAmp = Int.MAX_VALUE
@@ -553,13 +567,15 @@ object AudioDecoder {
         releaseFrames: Int = 120, // 120 frames at 48kHz = 2.5 ms (smooth tail declick)
         checkCancelled: () -> Unit = {}
     ): ShortArray {
-        val chCount = channels.coerceAtLeast(1)
+        checkCancelled()
+        val chCount = channels
+        require(chCount in 1..2 && pcm.size % chCount == 0) { "Invalid PCM channel layout" }
         val totalFrames = pcm.size / chCount
         if (totalFrames <= 1) return pcm
 
         val reqAttack = attackFrames.coerceAtLeast(0)
         val reqRelease = releaseFrames.coerceAtLeast(0)
-        val reqSum = reqAttack + reqRelease
+        val reqSum = reqAttack.toLong() + reqRelease
         if (reqSum <= 0) return pcm
         val (actualAttack, actualRelease) = if (reqSum > totalFrames) {
             val scaledAttack = (reqAttack.toLong() * totalFrames / reqSum).toInt()
@@ -576,6 +592,7 @@ object AudioDecoder {
         // Fade In (fast attack for punchy transient retention)
         if (actualAttack > 0) {
             for (f in 0 until actualAttack) {
+                if (f % 4096 == 0) checkCancelled()
                 val multiplier = (0.5 * (1.0 - Math.cos(pi * f / actualAttack))).toFloat()
                 for (ch in 0 until chCount) {
                     val idx = f * chCount + ch
@@ -587,6 +604,7 @@ object AudioDecoder {
         // Fade Out (smooth release fade)
         if (actualRelease > 0) {
             for (f in 0 until actualRelease) {
+                if (f % 4096 == 0) checkCancelled()
                 val multiplier = (0.5 * (1.0 - Math.cos(pi * f / actualRelease))).toFloat()
                 val frameIdx = totalFrames - 1 - f
                 for (ch in 0 until chCount) {
@@ -629,7 +647,7 @@ object AudioDecoder {
         val actualEnvRate = sampleRate.toDouble() / step
         val envLen = totalFrames / step
         if (envLen < 200) return null
-        val env = FloatArray(envLen)
+        val env = OfflineFloatAdmission.floats(envLen)
         for (i in 0 until envLen) {
             if (i % 256 == 0) checkCancelled()
             var sum = 0f
@@ -684,109 +702,6 @@ object AudioDecoder {
      * Active-window RMS loudness matching against [targetRmsDbfs] while capping gain against peaks
      * so short, spiky percussion (e.g. closed hats/rims) is not squashed into saturation.
      */
-    fun matchHeadroom(
-        pcm: ShortArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0,
-        checkCancelled: () -> Unit = {}
-    ): ShortArray {
-        if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
-        val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
-        if (safePostGain <= 0.0) return ShortArray(pcm.size)
-        var peakAbs = 0
-        for (i in pcm.indices) {
-            if (i % 4096 == 0) checkCancelled()
-            val s = pcm[i]
-            val a = kotlin.math.abs(s.toInt())
-            if (a > peakAbs) peakAbs = a
-        }
-        if (peakAbs <= 1) return if (safePostGain < 0.99999) ShortArray(pcm.size) { (pcm[it] * safePostGain).roundToInt().toShort() } else pcm
-
-        // Compute RMS over active samples (>= 1% of peak) so trailing silence does not inflate gain.
-        val activeThreshold = (peakAbs * 0.01).coerceAtLeast(2.0)
-        var sumSq = 0.0
-        var activeCount = 0
-        for (i in pcm.indices) {
-            if (i % 4096 == 0) checkCancelled()
-            val s = pcm[i]
-            val v = s.toInt()
-            val a = kotlin.math.abs(v)
-            if (a >= activeThreshold) {
-                sumSq += v.toDouble() * v
-                activeCount++
-            }
-        }
-        if (activeCount == 0) return pcm
-        val currentRms = kotlin.math.sqrt(sumSq / activeCount)
-        if (currentRms <= 1.0) return pcm
-
-        val currentDbfs = 20.0 * kotlin.math.log10(currentRms / 32767.0)
-        val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)
-        val maxLinearBeforeSoftLimit = (32767.0 * 1.15) / peakAbs
-        val gain = minOf(Math.pow(10.0, gainDb / 20.0), maxLinearBeforeSoftLimit)
-        val inv32767 = gain / 32767.0
-        val outScale = 32767.0 * safePostGain
-
-        val out = ShortArray(pcm.size)
-        for (i in pcm.indices) {
-            if (i % 4096 == 0) checkCancelled()
-            val limited = SynthAudioCommon.softLimit(pcm[i] * inv32767) * outScale
-            out[i] = limited.roundToInt().coerceIn(-32767, 32767).toShort()
-        }
-        return out
-    }
-
-    /**
-     * Float32 counterpart to [matchHeadroom] preserving full IEEE-754 precision.
-     */
-    fun matchHeadroomFloat(pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0): FloatArray {
-        if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
-        val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
-        if (safePostGain <= 0.0) return FloatArray(pcm.size)
-        var peakAbs = 0.0
-        var hasNonFinite = false
-        for (s in pcm) {
-            if (!s.isFinite()) {
-                hasNonFinite = true
-                continue
-            }
-            val a = kotlin.math.abs(s.toDouble())
-            if (a > peakAbs) peakAbs = a
-        }
-        fun sanitized(): FloatArray =
-            if (!hasNonFinite) pcm else FloatArray(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
-        if (peakAbs <= 1e-5) {
-            return if (safePostGain < 0.99999) {
-                FloatArray(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
-            } else {
-                sanitized()
-            }
-        }
-
-        val activeThreshold = maxOf(peakAbs * 0.01, 2.0 / 32767.0)
-        var sumSq = 0.0
-        var activeCount = 0
-        for (s in pcm) {
-            val v = if (s.isFinite()) s.toDouble() else 0.0
-            val a = kotlin.math.abs(v)
-            if (a >= activeThreshold) {
-                sumSq += v * v
-                activeCount++
-            }
-        }
-        if (activeCount == 0) return sanitized()
-        val currentRms = kotlin.math.sqrt(sumSq / activeCount)
-        if (currentRms <= 1e-5) return sanitized()
-
-        val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
-        val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)
-        val maxLinearBeforeSoftLimit = 1.15 / peakAbs
-        val gain = minOf(Math.pow(10.0, gainDb / 20.0), maxLinearBeforeSoftLimit)
-
-        val out = FloatArray(pcm.size)
-        for (i in pcm.indices) {
-            val s = if (pcm[i].isFinite()) pcm[i].toDouble() else 0.0
-            val limited = SynthAudioCommon.softLimit(s * gain) * safePostGain
-            out[i] = limited.toFloat()
-        }
-        return out
-    }
+    fun matchHeadroom(pcm: ShortArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0, checkCancelled: () -> Unit = {}): ShortArray = KitHeadroom.matchHeadroom(pcm, targetRmsDbfs, postGain, checkCancelled)
+    fun matchHeadroomFloat(pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0): FloatArray = KitHeadroom.matchHeadroomFloat(pcm, targetRmsDbfs, postGain)
 }

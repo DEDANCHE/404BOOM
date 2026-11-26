@@ -62,7 +62,10 @@ enum class Sub808Genre(
     TECHNO_RUMBLE("Techno Rumble Sub", "Techno", "Dark warehouse sub pressure, tube rumble & long tail"),
     TRAP_DRILL("Trap & Drill 808", "Trap/Drill", "Clipped wavefold, S-glide & sharp click"),
     UK_GARAGE("UK Garage Organ Sub", "UKG", "Tight organ-sub punch, short snappy decay & bounce"),
-    WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth gliding sine wave & round thump")
+    WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth gliding sine wave & round thump"),
+    SHATTA("Shatta Heavy Sub", "SHATTA", "Martinican-inspired deep bass, short punch and controlled harmonics"),
+    BELE("Bèlè Inspired Sub", "BELE", "Short rounded bass accompaniment"),
+    GWO_KA("Gwo Ka Inspired Sub", "GWO KA", "Deep articulated bass accompaniment")
 }
 
 enum class MusicalScale(val label: String, val intervals: IntArray) {
@@ -508,6 +511,7 @@ class PostChainProcessor(
     dcCutoffHz: Double = 4.0,
     private val applyVintageQuantize: Boolean = true
 ) {
+    internal var outputHeadroom: Double = 1.0
     private val saturator = FixedDriveSaturator(drive, driveCharacter)
     private val renderRate = sampleRate * oversample
     private val vintageActive = applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT
@@ -658,7 +662,10 @@ class PostChainProcessor(
                 false
             }
         }
-        if (emitted) FloatRenderCapture.record(outputSample)
+        if (emitted) {
+            outputSample *= outputHeadroom
+            FloatRenderCapture.record(outputSample)
+        }
         return emitted
     }
 }
@@ -868,10 +875,10 @@ object SynthAudioCommon {
      * complementary allpass decorrelation, and damped early-reflection stereo room staging.
      */
     private fun renderStereoCoreFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
-        if (mono.isEmpty()) return FloatArray(0)
+        if (mono.isEmpty()) return OfflineFloatAdmission.floats(0)
         // [SFX] pads are strictly 100% dry (no room reflection, no Haas delay, no allpass decorrelation)
         if (pad.sfx2Patch != null) {
-            return FloatArray(mono.size * 2) { idx ->
+            return OfflineFloatAdmission.floats(mono.size * 2) { idx ->
                 val s = mono[idx ushr 1]
                 if (s.isFinite()) s else 0f
             }
@@ -941,7 +948,7 @@ object SynthAudioCommon {
         var ap2X1 = 0.0
         var ap2Y1 = 0.0
 
-        val out = FloatArray(mono.size * 2)
+        val out = OfflineFloatAdmission.floats(mono.size * 2)
         val tailFade = minOf(32, mono.size / 4)
         for (i in mono.indices) {
             val s = if (mono[i].isFinite()) mono[i].toDouble() else 0.0
@@ -993,7 +1000,7 @@ object SynthAudioCommon {
     fun renderStereoFromMonoPad(pad: KitPad, sampleRate: Int = 48000): ShortArray {
         val mono = pad.pcm
         if (mono.isEmpty()) return ShortArray(0)
-        val monoFloat = FloatArray(mono.size) { mono[it] / 32768.0f }
+        val monoFloat = OfflineFloatAdmission.floats(mono.size) { mono[it] / 32768.0f }
         val stereoFloat = renderStereoCoreFloat(pad, monoFloat, sampleRate)
         val out = ShortArray(stereoFloat.size) { i ->
             (stereoFloat[i] * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()

@@ -222,7 +222,7 @@ internal object FmVoiceRenderer {
         val op4Step = exp(-dt / (op4DecaySec * modRateScale).coerceAtLeast(1e-5))
         val fbStep = exp(-dt / (fbDecaySec * modRateScale).coerceAtLeast(1e-5))
         val fastModStep = exp(-dt / 0.0045)
-        val fastModSlopeStep = exp(-dt / 0.014)
+        val fastModSlopeStep = exp(-dt / fmFastDecaySeconds(mod1DecaySec * modRateScale))
         val useDualSlopeMod = patch.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC, DrumVoice.COWBELL)
         val modAtkStep = if (modAttackSec > 0.0) exp(-dt / (modAttackSec * 0.35).coerceAtLeast(1e-5)) else 0.0
         val noiseStep = exp(-dt / noiseDecaySec.coerceAtLeast(1e-5))
@@ -285,7 +285,7 @@ internal object FmVoiceRenderer {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        )
+        ).apply { outputHeadroom = 0.90 }
 
         val isShaker = patch.voice == DrumVoice.SHAKER
         val isTom = patch.voice == DrumVoice.TOM
@@ -375,7 +375,7 @@ internal object FmVoiceRenderer {
             return (maxSafeIndex / rawIndex).coerceIn(0.0, 1.0)
         }
         private fun operatorGuard(frequency: Double): Double =
-            ((renderRate * 0.45 - frequency * opGuardWidth) / (renderRate * 0.08)).coerceIn(0.0, 1.0)
+            smoothSpectralTransition((renderRate * 0.45 - frequency * opGuardWidth) / (renderRate * 0.08))
 
         var instHz = carrierHz
         var dPhase1Base = TWO_PI * instHz / renderRate

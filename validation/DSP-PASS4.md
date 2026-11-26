@@ -1,3 +1,5 @@
+> Historical report: implementation claims below are not evidence of executed tests. See REMEDIATION-A.md for verified results and outstanding work.
+
 # 404BOOM — Pass 4 SFX2, Mastering, Export Formats & Storage Audit & Verification
 
 ## 1. Summary of Pass 4

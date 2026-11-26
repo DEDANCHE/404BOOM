@@ -98,7 +98,7 @@ internal object VaVoiceRenderer {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        )
+        ).apply { outputHeadroom = 0.90 }
 
         val resQ = patch.resonance.bounded(0.707f, 0.5f, 8.0f).toDouble()
         val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -36f, 48f).toDouble()
@@ -401,7 +401,7 @@ internal object VaVoiceRenderer {
                     patch.voice == DrumVoice.TOM || patch.voice == DrumVoice.PERC
                 val attack = if (hasImpactTransient && t < 0.003 && attackSeconds <= 0.005) {
                     val clickFloor = 0.35 * (1.0 + cos(PI * (t / 0.003)))
-                    maxOf(rawAttack, clickFloor)
+                    maxOf(rawAttack, clickFloor * smoothSpectralTransition(t / 0.00015))
                 } else rawAttack
                 val release = tail.fade(frame)
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)

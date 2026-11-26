@@ -289,7 +289,7 @@ internal object AfricanModalRenderer {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        )
+        ).apply { outputHeadroom = if (patch.exciter == ModalExciter.PLUCK_WAVEGUIDE) 0.60 else 0.80 }
 
         private val releaseSamples = (length * 0.20).coerceIn(SAMPLE_RATE * 0.040, SAMPLE_RATE * 0.200)
         private var instHz = startInstHz

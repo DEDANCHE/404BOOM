@@ -13,7 +13,7 @@ internal object NativeAudio {
     external fun command(handle: Long, kind: Int, token: Int): Boolean
     external fun note(handle: Long, values: FloatArray, note: Int, token: Int, velocity: Float, legato: Boolean, held: Boolean, frame: Long): Boolean
     external fun macroFilter(handle: Long, mode: Int, cutoffHz: Float, resonanceQ: Float): Boolean
-    external fun groove(handle: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, bass: FloatArray, notes: IntArray, legato: Boolean): Boolean
+    external fun groove(handle: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, bass: FloatArray, notes: IntArray, legato: Boolean, velocities: IntArray, delays: IntArray): Boolean
     external fun clock(handle: Long): Long
     external fun drainGrooveEvents(handle: Long, output: LongArray): Int
     external fun grooveEventDrops(handle: Long): Long

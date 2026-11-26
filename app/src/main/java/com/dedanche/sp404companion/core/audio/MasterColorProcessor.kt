@@ -11,6 +11,9 @@ enum class MasterColorMode(val label: String) {
 }
 
 object MasterColorProcessor {
+    private fun finiteFloat(v: Double): Float = if (v.isFinite())
+        v.coerceIn(-Float.MAX_VALUE.toDouble(), Float.MAX_VALUE.toDouble()).toFloat() else 0f
+
     private const val WOW_BUF_SIZE = 256
     private const val WOW_BUF_MASK = WOW_BUF_SIZE - 1
 
@@ -35,6 +38,7 @@ object MasterColorProcessor {
         pcm: ShortArray, mode: MasterColorMode, sampleRate: Int = 48000,
         checkCancelled: () -> Unit = {}
     ): ShortArray {
+        checkCancelled()
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
         val out = ShortArray(pcm.size)
         processCore(
@@ -67,7 +71,9 @@ object MasterColorProcessor {
         pcm: ShortArray, channels: Int, mode: MasterColorMode, sampleRate: Int,
         checkCancelled: () -> Unit = {}
     ): ShortArray {
-        val ch = channels.coerceAtLeast(1)
+        checkCancelled()
+        require(channels in 1..2 && pcm.size % channels == 0) { "Invalid PCM channel layout" }
+        val ch = channels
         if (ch == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate, checkCancelled)
         val frames = pcm.size / ch
         val output = ShortArray(pcm.size)
@@ -173,17 +179,17 @@ object MasterColorProcessor {
         checkCancelled()
         val frames = minOf(left.size, right.size)
         if (mode == MasterColorMode.CLEAN || frames == 0) {
-            val l = if (left.size == frames) left else left.copyOf(frames)
-            val r = if (right.size == frames) right else right.copyOf(frames)
+            val l = if (left.size == frames) left else OfflineFloatAdmission.copy(left, frames)
+            val r = if (right.size == frames) right else OfflineFloatAdmission.copy(right, frames)
             return l to r
         }
         if (mode != MasterColorMode.SP303_VINYL && mode != MasterColorMode.GLUE_LIMITER) {
-            val lIn = if (left.size == frames) left else left.copyOf(frames)
-            val rIn = if (right.size == frames) right else right.copyOf(frames)
+            val lIn = if (left.size == frames) left else OfflineFloatAdmission.copy(left, frames)
+            val rIn = if (right.size == frames) right else OfflineFloatAdmission.copy(right, frames)
             return processFloat(lIn, mode, sampleRate, checkCancelled) to processFloat(rIn, mode, sampleRate, checkCancelled)
         }
-        val outL = FloatArray(frames)
-        val outR = FloatArray(frames)
+        val outL = OfflineFloatAdmission.floats(frames)
+        val outR = OfflineFloatAdmission.floats(frames)
         val fs = sampleRate.coerceAtLeast(8000)
         val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
         val twoPiOverFs = 2.0 * PI / fs
@@ -219,8 +225,8 @@ object MasterColorProcessor {
                 writeIdx = (writeIdx + 1) and WOW_BUF_MASK
                 val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
                 val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
-                outL[i] = dcL.toFloat()
-                outR[i] = dcR.toFloat()
+                outL[i] = finiteFloat(dcL)
+                outR[i] = finiteFloat(dcR)
             }
         } else {
             val att = exp(-1.0 / (fs * 0.001))
@@ -239,8 +245,8 @@ object MasterColorProcessor {
                 val yR = SynthAudioCommon.softLimit(xR * gain)
                 val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL
                 val dcR = yR - dcInR + dcCoeff * dcOutR; dcInR = yR; dcOutR = dcR
-                outL[i] = dcL.toFloat()
-                outR[i] = dcR.toFloat()
+                outL[i] = finiteFloat(dcL)
+                outR[i] = finiteFloat(dcR)
             }
         }
         if (frames >= 4) {
@@ -259,14 +265,14 @@ object MasterColorProcessor {
     fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000, checkCancelled: () -> Unit = {}): FloatArray {
         checkCancelled()
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
-        val out = FloatArray(pcm.size)
+        val out = OfflineFloatAdmission.floats(pcm.size)
         processCore(
             size = pcm.size,
             mode = mode,
             sampleRate = sampleRate,
             checkCancelled = checkCancelled,
             readSample = { idx -> val v = pcm[idx].toDouble(); if (v.isFinite()) v else 0.0 },
-            writeSample = { idx, v -> out[idx] = if (v.isFinite()) v.toFloat() else 0f },
+            writeSample = { idx, v -> out[idx] = finiteFloat(v) },
             applyFade = {
                 if (out.size >= 4) {
                     val fade = minOf(16, out.size / 4)

@@ -1,3 +1,5 @@
+> Historical report: implementation claims below are not evidence of executed tests. See REMEDIATION-A.md for verified results and outstanding work.
+
 # 404BOOM — Pass 3 Physical & Acoustic Synthesis Engines Audit & Verification
 
 ## 1. Summary of Pass 3

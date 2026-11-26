@@ -25,8 +25,7 @@ internal object FmPitchRatio {
 /** Output-rate guard, independent of internal oversampling. */
 internal object FmSpectralGuard {
     fun carrier(hz: Double, ceiling: Double, width: Double): Double {
-        val x = ((ceiling - hz) / width).coerceIn(0.0, 1.0)
-        return x * x * (3.0 - 2.0 * x)
+        return smoothSpectralTransition((ceiling - kotlin.math.abs(hz)) / width)
     }
 }
 
@@ -48,3 +47,7 @@ internal class FmFeedbackHistory(voices: Int, private val stride: Int) {
         cursor[voice] = (c + 1) % size
     }
 }
+
+/** Keep the fast branch faster than the patch-controlled decay. */
+internal fun fmFastDecaySeconds(slowSeconds: Double): Double =
+    minOf(0.014, slowSeconds.coerceAtLeast(1e-5) * 0.5)

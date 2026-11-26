@@ -1,0 +1,4 @@
+48000: 4128 collisions; deterministic and finite
+96000: 4128 collisions; deterministic and finite
+192000: 4128 collisions; deterministic and finite
+384000: 4128 collisions; deterministic and finite

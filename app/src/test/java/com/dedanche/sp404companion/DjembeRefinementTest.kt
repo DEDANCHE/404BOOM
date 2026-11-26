@@ -42,7 +42,7 @@ class DjembeRefinementTest {
         }
     }
     @Test fun generatorUsesExplicitBassAndFlamVoices() {
-        for(g in AfricanPercGenre.entries.filter{it!=AfricanPercGenre.ANY&&it!=AfricanPercGenre.AMAPIANO_LOG&&it!=AfricanPercGenre.AFRO_HOUSE_TRIBAL}) {
+        for(g in AfricanPercGenre.entries.filter{it!=AfricanPercGenre.ANY&&it!=AfricanPercGenre.AMAPIANO_LOG&&it!=AfricanPercGenre.AFRO_HOUSE_TRIBAL&&it !in setOf(AfricanPercGenre.SHATTA,AfricanPercGenre.BELE,AfricanPercGenre.GWO_KA)}) {
             val kit=AfricanPercSynth.generateRandomAfricanPercKit(g,random=Random(404),activePadIndices=emptySet())
             assertEquals(AfricanPercVoice.DJEMBE_BASS,kit[3].africanPercPatch!!.voiceType)
             assertEquals(AfricanPercVoice.DJEMBE_FLAM,kit[6].africanPercPatch!!.voiceType)

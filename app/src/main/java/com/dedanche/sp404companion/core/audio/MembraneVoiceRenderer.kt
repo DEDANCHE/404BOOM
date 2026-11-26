@@ -45,6 +45,9 @@ internal object MembraneVoiceRenderer {
         private val wireTau = if (p.wireDecayMs > 0f) p.wireDecayMs * .001 else (decay * .58).coerceAtLeast(.003)
         private val tail = PercussionRenderTail(RATE, if (p.wireBuzz > 0f) maxOf(decay, wireTau) else decay, lastRoll)
         private val rng = FastAudioRng(p.seed.toLong() * 2654435761L + 17L)
+        private val chacha = if (p.caribbeanChacha) ChachaCollisions(renderRate.toDouble()) else null
+        private val chachaRng = FastAudioRng(p.seed.toLong() xor 0x731F29L)
+        private val chachaGourd = if (p.caribbeanChacha) ResonantSvf(p.fundamentalHz.toDouble(), 1.8, renderRate) else null
         private val wireRng = FastAudioRng(p.seed.toLong() xor 0x52A96F3471L)
         private val ratios = if (rim) doubleArrayOf(1.0, 2.756, 5.404, 8.93, 12.1, 16.2, 20.1, 24.0) else DoubleArray(8) {
             RATIOS[it] + (HARMONICS[it] - RATIOS[it]) * p.syahiHarmonic
@@ -81,13 +84,13 @@ internal object MembraneVoiceRenderer {
             MembranePadRole.HIGH_TABLA -> .92
             MembranePadRole.RIM_CLICK -> 2.70
         }
-        private val shell = ResonantSvf((p.fundamentalHz * shellRatio).coerceIn(45.0, 4500.0), 2.8, renderRate)
+        private val shell = ResonantSvf((p.fundamentalHz * if (p.caribbeanCavity) 0.65 else shellRatio).coerceIn(45.0, 4500.0), if (p.caribbeanCavity) 2.4 else 2.8, renderRate)
         private val wire = ResonantSvf(1600.0 + p.malletHardness * 1500.0, 1.4, renderRate)
         private val wireBedBpf = if (p.wireBuzz > 0f) ResonantSvf(2800.0, 1.35, renderRate) else null
         private val post = PostChainProcessor(
             p.drive.toDouble(), p.driveCharacter, p.vintageMode,
             AntiAliasFilter.BUTTERWORTH_IIR, RATE, oversample = 2, subProtect = p.fundamentalHz < 120f
-        )
+        ).apply { outputHeadroom = 0.80 }
         private val attackFrames = (renderRate * (.0012 + (1.0 - p.malletHardness) * .006)).roundToInt()
         private val attack = DoubleArray(attackFrames) { .5 * (1.0 - cos(PI * it / attackFrames)) }
         private val bloomTau = if (p.bloomMs > 0f) p.bloomMs * .001 else .022 + p.tensionBloom * .045
@@ -108,7 +111,7 @@ internal object MembraneVoiceRenderer {
         private var clickLp = 0.0
         private val clickAlpha = 1.0 - exp(-2.0 * PI * (1200.0 + 5000.0 * p.malletHardness) * (.65 + .35 * vel) / renderRate)
         // Coupled resonant bottom head doublet on two-headed drums
-        private val useBottomHead = p.role in setOf(MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.SNARE_MEMBRANE)
+        private val useBottomHead = !p.caribbeanCavity && p.role in setOf(MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.SNARE_MEMBRANE)
         private var bottomPhase = rng.nextUnitDouble()
         private var bottomEnv = if (useBottomHead) 1.0 else 0.0
         private val bottomStep = exp(-1.0 / (renderRate * (decay * 0.85).coerceAtLeast(0.015)))
@@ -169,18 +172,18 @@ internal object MembraneVoiceRenderer {
             bloomEnv = (bloomEnv + increment * .28).coerceAtMost(1.4)
         }
 
-        private fun stepBody(n: Int, pitch: Double): Double {
+        private fun stepBody(n: Int, pitch: Double, pressure: Double): Double {
             var body = 0.0
             for (i in phases.indices) {
                 if (n > lastRollSample && abs(weights[i]) * env[i] < 1e-8) continue
                 val hz = baseFrequencies[i] * pitch
-                val atten = ((22000.0 - hz) / 2000.0).coerceIn(0.0, 1.0)
+                val atten = percussionBandGain(hz, RATE)
+                phases[i] += hz / renderRate
+                if (phases[i] >= 1.0) phases[i] -= floor(phases[i])
                 if (atten > 0.0) {
-                    phases[i] += hz / renderRate
-                    if (phases[i] >= 1.0) phases[i] -= floor(phases[i])
                     body += SynthAudioCommon.fastSinNorm(phases[i]) * weights[i] * env[i] * atten
                 }
-                env[i] *= steps[i]
+                env[i] *= steps[i] * if (p.caribbeanHeel) CaribbeanHeel.damping(pressure, i, renderRate.toDouble()) else 1.0
             }
             if (useBottomHead && bottomEnv > 1e-7) {
                 bottomPhase += (p.fundamentalHz * 0.972 * pitch) / renderRate
@@ -246,14 +249,21 @@ internal object MembraneVoiceRenderer {
                 RenderCancellation.checkpoint(n)
                 if ((n and 1023) == 0) checked()
                 stepRollExcitation(n)
-                val pitch = 1.0 + p.bloomDirection * p.tensionBloom * .42 * (.65 + .35 * vel) * bloomEnv
+                val pressure = if (p.caribbeanHeel) CaribbeanHeel.pressure(n.toDouble() / renderRate, p.decayMs * .001) else 0.0
+                val pitch = if (p.caribbeanHeel) 2.0.pow(5.0 * pressure / 12.0) else 1.0 + p.bloomDirection * p.tensionBloom * .42 * (.65 + .35 * vel) * bloomEnv
                 bloomEnv *= bloomStep
-                val body = stepBody(n, pitch)
+                val body = stepBody(n, pitch, pressure)
                 val impactAndRim = stepImpactAndRim(n, pitch)
                 val shellBody = shell.processBandPass(body) * p.shellResonance * .85 * (if (rim) .20 else 1.0)
                 val wires = stepWires(n, body)
                 val onset = if (n < attack.size) attack[n] else 1.0
-                val source = applyRoom((body + shellBody + impactAndRim + wires) * onset)
+                val grainSource = chacha?.let {
+                    val arch = sin(PI * (n.toDouble() / (renderRate * p.decayMs * .001)).coerceIn(0.0, 1.0))
+                    it.step(if (n < renderRate * p.decayMs * .001) 2200.0 * (0.15 + 0.85 * arch) else 0.0) { chachaRng.nextUnitDouble() }
+                    val grain = it.value * exp(-n.toDouble() / (renderRate * decay))
+                    grain * .35 + (chachaGourd?.processBandPass(grain) ?: 0.0) * .5
+                }
+                val source = applyRoom((grainSource ?: (body + shellBody + impactAndRim + wires)) * onset)
                 val frame = n / 2
                 if (post.step(n, tone.process(source) * .68, tail.fade(frame) * p.level * vel)) {
                     if (out.isNotEmpty()) out[frame] = (post.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()

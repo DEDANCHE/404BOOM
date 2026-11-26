@@ -24,7 +24,10 @@ enum class AfricanPercGenre(
     NIGERIA_FUJI_BATA("Nigeria Fuji & Bata", "Fuji Bata", "Hyper-expressive talking-drum bends, sharp bata slap & sekere groove"),
     SOUTH_AFRICA_GQOM("South Africa Gqom & Kwaito", "Gqom", "Dark sub-heavy broken log-drums, hypnotic tom thuds & gritty warehouse snaps"),
     DESERT_TUAREG_TINDE("Tuareg Tinde & Sahara", "Tuareg", "Deep mortar tinde thumps, dry desert claps, hypnotic calabash & sand shakers"),
-    ANY("Random / Any", "Any", "Randomly pick an African percussion style");
+    ANY("Random / Any", "Any", "Randomly pick an African percussion style"),
+    SHATTA("Shatta Martinique", "Shatta", "Deep kicks and dry percussion"),
+    BELE("Bèlè Martinique", "Bèlè", "Tanbou and tibwa"),
+    GWO_KA("Gwo Ka Guadeloupe", "Gwo Ka", "Boula, makè and chacha");
 
     val label: String get() = displayName
     val tagline: String get() = description
@@ -177,6 +180,31 @@ object AfricanPercSynth {
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val g = resolveGenre(genre, random)
+        if (g in setOf(AfricanPercGenre.SHATTA, AfricanPercGenre.BELE, AfricanPercGenre.GWO_KA)) {
+            val specs = if (g == AfricanPercGenre.SHATTA) {
+                val names = listOf("Kick Sub", "Kick Short", "Kick Punch", "Rim", "Slap", "Mute", "Flam", "Shaker", "Tom Low", "Tom Mid", "Tom High", "Stick", "Rattle", "Shaker Short", "Wood", "Metal")
+                val voices = listOf(AfricanPercVoice.DUNUN_BASS, AfricanPercVoice.DUNUN_BASS, AfricanPercVoice.LOG_DRUM, AfricanPercVoice.KEBERO_RIM, AfricanPercVoice.DJEMBE_SLAP, AfricanPercVoice.DJEMBE_MUTE, AfricanPercVoice.DJEMBE_FLAM, AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.KEBERO_SKIN, AfricanPercVoice.DJEMBE_OPEN, AfricanPercVoice.DJEMBE_OPEN, AfricanPercVoice.KEBERO_RIM, AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.GANKOGUI_BELL)
+                val hz = listOf(46f, 54f, 65f, 850f, 310f, 220f, 280f, 1250f, 100f, 160f, 240f, 950f, 1100f, 1500f, 650f, 1200f)
+                names.indices.map { i -> names[i] to AfricanPercPatch(voiceType = voices[i], fundamentalHz = hz[i], decayMs = if (i == 0) 340f else if (i < 3) 180f else 90f, pitchBendSemi = if (i < 3) 12f else 1f, cutoffHz = if (i < 3) 2800f else 10500f, drive = 0.30f, level = if (i == 15) 0.66f else 0.88f, seed = random.nextInt(1, 999999)) }
+            } else CaribbeanVoicing.specs(g == AfricanPercGenre.BELE).map { v ->
+                val voice = when (v.kind) {
+                    1 -> AfricanPercVoice.KEBERO_RIM
+                    2 -> AfricanPercVoice.SHEKERE_RATTLE
+                    else -> when (v.stroke) {
+                        1 -> AfricanPercVoice.DJEMBE_SLAP
+                        2 -> AfricanPercVoice.DJEMBE_MUTE
+                        3 -> AfricanPercVoice.TAMA_TALKING
+                        else -> if (v.name.endsWith("Bass")) AfricanPercVoice.DUNUN_BASS else AfricanPercVoice.KEBERO_SKIN
+                    }
+                }
+                v.name to AfricanPercPatch(voiceType = voice, fundamentalHz = v.hz, decayMs = v.decay, pitchBendSemi = if (v.stroke == 3 && v.kind == 0) 3f else 0f, pitchBendUp = v.stroke == 3 && v.kind == 0, cavityMix = if (v.kind == 0) 0.48f else 0.16f, cutoffHz = if (v.kind == 0) 6500f else 11500f, drive = 0.12f, seed = random.nextInt(1, 999999))
+            }
+            return specs.mapIndexed { idx, (name, raw) ->
+                checkCancelled()
+                val patch = raw.validated()
+                KitPad(padIndex = idx, name = name, pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = if (g == AfricanPercGenre.SHATTA && idx < 3) ChokeGroups.BASS else 0, africanPercPatch = patch)
+            }
+        }
         val subMidi = MusicalScale.subKickMidiNote(rootNote)
         val scaleNotes = scale.generateNotes(subMidi, 24)
         fun pickScaleMidi(minIdx: Int, maxIdx: Int): Int {

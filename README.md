@@ -12,8 +12,8 @@
 
 | Group | Tabs |
 | --- | --- |
-| `[ENG1]` | `[VA]` virtual analog drums, `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[SFX]` Battle FX (SFX2), including its independent NJD siren |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled wooden mallet bars (Marimba, Xylophone, Balafon with mirliton buzz) |
+| `[ENG1]` | `[VA]` virtual analog drums, `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled wooden mallet bars (Marimba, Xylophone, Balafon with mirliton buzz), `[SFX]` Battle FX (SFX2), including its independent NJD siren |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -58,3 +58,60 @@ Copyright © 2026 DEDANCHE.
 404BOOM is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`).
 
 SFX2 is the active sound-effects engine.
+
+### Caribbean modal prototypes
+[MDL] now includes Bèlè and Gwo Ka with separate 16-pad procedural profiles. These are provisional acoustic-inspired models, not validated reproductions. See `validation/car1/` and the DSP roadmap.
+
+CAR4 adds provisional BÈLÈ and GWO KA banks to PRC and LAT (64 pad slots).
+
+CAR7 adds nine Caribbean-inspired practice grooves (marked ~). Select the matching Bèlè or Gwo Ka kit. These are original approximations, not traditional transcriptions.
+
+CAR7b: Caribbean MIDI export uses expressive velocities and timing (experimental ternary variants for three grooves). Native preview remains straight-grid compatible. These are original practice loops, not authenticated transcriptions.
+
+CAR-FINAL: native Caribbean groove velocities implemented; microtiming remains MIDI-only. Android build not validated.
+
+CAR-FINAL: native per-pad microtiming for Caribbean grooves; causal delays, not exact signed MIDI timing.
+
+### CHIP Caribbean profiles
+Shatta (99 BPM), Bèlè (100 BPM), Gwo Ka (110 BPM); stylized PSG percussion, not acoustic reproductions.
+
+### CAR-FINAL-6 — MEM
+Added Shatta membrane kit with groove-aligned kick/rim slots, role-specific damping and tension bloom; preserved Bèlè/Gwo Ka voicings. BPM 99/100/110. Isolated groove harness: 10/10. Full engine and Android compilation and acoustic validation pending.
+
+### AFR Caribbean profiles
+Shatta (99 BPM), Bèlè (100 BPM), Gwo Ka (110 BPM). Provisional voicings using AFR renderers.
+
+MDL includes Shatta (99 BPM), Bèlè (100 BPM) and Gwo Ka (110 BPM).
+
+### CAR-FINAL-14 — LAT
+Added dedicated Shatta 16-pad hand percussion kit (99 BPM), groove routing and Gwo Ka BPM 110. Static checks passed; full compilation and acoustic validation pending.
+
+CAR-FINAL-16: additional original Caribbean practice variations and expressive Shatta timing.
+
+CAR-FINAL-17: host render baseline and LAT compilation fix; see validation/carfinal17 and roadmap. Calibration pending.
+
+### CAR-FINAL-17B — Output headroom
+- Post-chain output gain applied after anti-alias filtering, before float capture and PCM conversion: CHP 0.60, ADD 0.90; other engines unity. Applies to all genres in these two engines. Internal saturation is unchanged.
+- Incremental Kotlin host compilation against CAR-FINAL-17 baseline JAR succeeded. All 432 pads rendered (seed 17); no silent pads or full-scale samples. CHP peak 30832, ADD peak 30616. Other seven engines have identical reported metrics.
+- Baseline CSV and updated CSV retained in validation/carfinal17. Baseline rail counter omitted -32767; final peak confirms neither rail is reached. Full Android/JNI build, other seeds and listening tests remain pending.
+
+### CAR-FINAL-17C — Multiseed audit
+10 seeds (17–26), 4320 pads, 0 rail samples, 0 silent pads, maximum absolute DC 3.610 PCM units. Crest factor and zero-crossing rate recorded; no FFT or velocity response test. Host incremental compilation with baseline and 17B patch JARs; Android and listening validation pending.
+
+CAR-FINAL-17D: AFR Shatta Metal headroom correction; 4320 raw renders and 40 targeted velocity/FFT tests completed. See validation/carfinal17.
+
+CAR-FINAL-17E/F: host KitShaper audit and onset spectral measurements in `validation/carfinal17/`; see roadmap for scope and outstanding validation.
+
+
+### CAR-FINAL-17EF export audit completion
+864/864 unique pad/channel comparisons recorded (HARD/FULL, seed 17), Float32 96 kHz and mastered PCM16 48 kHz. No silent or full-scale output in CSV. All six additional engine logs empty; launcher timed out after CSV completion, exit codes unavailable. Velocity sweep and Android/JNI validation remain pending. No production DSP changes.
+
+CAR-FINAL-17F: targeted PRC velocity diagnostic uses fixed-window RMS and total energy to distinguish variable tail length from actual dynamics. Reports in `validation/carfinal17/`. No production DSP changes.
+
+## Caribbean refinement V10 — host validation
+
+Shatta, Bèlè and Gwo Ka: 27 profiles across VA, FM, MDL, ADD, 808, CHP, PRC, LAT and AFR (432 pad slots). Chacha uses shared fractional-time granular collisions and a heuristic 7 Hz shake cycle in MDL/PRC/LAT. V5–V8 refine membrane damping, stroke articulation and Shatta transients.
+
+Fresh host DSP compilation: 1,296 multiseed renders and 1,728 velocity renders (32/64/96/127), no full-scale samples; nine granular rate/seed checks passed. See `validation/car-refine-v10/` and [DSP roadmap](404BOOM-CODEX-DSP-ROADMAP.md).
+
+Pending V11: physical bidirectional membrane-mode coupling, targeted PRC velocity-response investigation and denser velocity sweeps. Acoustic reference comparison, Android build, hardware USB/SAF and Vault JSON/ZIP validation remain outstanding. SFX2 is outside the P3 refinement scope.

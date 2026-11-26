@@ -40,7 +40,10 @@ enum class AdditiveDrumGenre(
     SYNTH_ORGAN_BASS("Harmonic Organ & Sub", "Organ Sub", "Drawbar-stacked sub kicks, organ percussion & mallet hits"),
     TRAP("Trap & Sub Spectral", "Trap", "Deep sub-harmonic kicks, tight snapping snares, razor hats & dark trap bells"),
     VINTAGE_SOLINA_ENSEMBLE("Solina Choir & Ensemble Spec", "Solina Spec", "Unison-detuned choir clusters, formant sweeps & warm ensemble perc"),
-    WAREHOUSE_CLANK("Warehouse Steel Clank", "Clank", "Wavefolded spectral steel, industrial kicks & comb clangs")
+    WAREHOUSE_CLANK("Warehouse Steel Clank", "Clank", "Wavefolded spectral steel, industrial kicks & comb clangs"),
+    SHATTA("Shatta Spectral", "Shatta"),
+    BELE("Bèlè Spectral", "Bèlè"),
+    GWO_KA("Gwo Ka Spectral", "Gwo Ka")
 }
 
 data class AdditiveDrumPatch(

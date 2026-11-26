@@ -12,28 +12,82 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 internal object PcmStorageIo {
-    fun writeAtomicBytes(file: File, bytes: ByteArray) {
-        val tmp = File(file.parentFile, "${file.name}.tmp")
+    fun writeAtomicBytes(file: File, bytes: ByteArray, publish: (File, File) -> Unit = ::replaceFile) {
+        val tmp = Files.createTempFile(file.absoluteFile.parentFile.toPath(), ".${file.name}.", ".tmp").toFile()
         try {
             FileOutputStream(tmp).use { fos ->
                 fos.write(bytes)
                 fos.flush()
                 fos.fd.sync()
             }
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            publish(tmp, file)
         } catch (t: Throwable) {
             if (tmp.isFile) tmp.delete()
             throw t
         }
+    }
+
+    private fun replaceFile(tmp: File, file: File) {
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    private fun replacePcmAtomically(tmp: File, file: File) {
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    @Synchronized
+    internal fun publishPcm(tmp: File, file: File, replace: (File, File) -> Unit = ::replacePcmAtomically) {
+        recoverPcm(file)
+        val sidecar = floatFile(file)
+        val backup = if (sidecar.exists()) {
+            val staged = File(file.parentFile, ".${sidecar.name}.${tmp.name}.rollback")
+            check(!staged.exists())
+            try { replacePcmAtomically(sidecar, staged) } catch (t: Throwable) { staged.delete(); throw t }
+            staged
+        } else null
+        // Persist sidecar invalidation before publishing a different PCM.
+        try {
+            if (backup != null) syncDirectory(file.absoluteFile.parentFile)
+            replace(tmp, file)
+        } catch (t: Throwable) {
+            if (backup != null) {
+                try { replacePcmAtomically(backup, sidecar); syncDirectory(file.absoluteFile.parentFile) } catch (restore: Throwable) { t.addSuppressed(restore) }
+            }
+            throw t
+        }
+        syncDirectory(file.absoluteFile.parentFile)
+        if (backup != null) {
+            Files.deleteIfExists(backup.toPath())
+            syncDirectory(file.absoluteFile.parentFile)
+        }
+    }
+
+    // A surviving staged PCM means the atomic rename did not commit.
+    // Never recover legacy rollback names or ambiguous multiple transactions.
+    @Synchronized
+    private fun recoverPcm(pcm: File) {
+        val sidecar = floatFile(pcm)
+        val prefix = ".${sidecar.name}."
+        val candidates = pcm.absoluteFile.parentFile.listFiles { f ->
+            f.name.startsWith(prefix) && f.name.endsWith(".rollback")
+        }.orEmpty()
+        if (candidates.isEmpty()) return
+        val backup = candidates.singleOrNull()
+        val staged = backup?.name?.removePrefix(prefix)?.removeSuffix(".rollback")
+        if (backup != null && staged != null && staged.startsWith(".${pcm.name}.") &&
+            staged.endsWith(".tmp") && File(pcm.parentFile, staged).isFile &&
+            !sidecar.exists() && pcm.isFile && backup.length() == pcm.length() * 2L) {
+            replacePcmAtomically(backup, sidecar)
+            syncDirectory(pcm.absoluteFile.parentFile)
+            Files.deleteIfExists(File(pcm.parentFile, staged).toPath())
+        }
+        // Unknown/committed backups cannot safely be attached to current PCM.
+        candidates.forEach { Files.deleteIfExists(it.toPath()) }
+        syncDirectory(pcm.absoluteFile.parentFile)
     }
 
     fun syncDirectory(directory: File) {
@@ -52,15 +106,19 @@ internal object PcmStorageIo {
         writeAtomicBytes(file, text.toByteArray(Charsets.UTF_8))
     }
 
+    @Synchronized
     fun writeShortArrayLE(file: File, pcm: ShortArray) {
+        require(pcm.size <= 4 * 1024 * 1024) { "PCM exceeds storage limit" }
         val buf = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (s in pcm) buf.putShort(s)
-        writeAtomicBytes(file, buf.array())
+        // Only invalidate after the replacement has been fully staged and synced.
+        writeAtomicBytes(file, buf.array()) { tmp, target -> publishPcm(tmp, target) }
     }
 
+    @Synchronized
     fun readShortArrayLE(file: File): ShortArray? {
         if (!file.exists()) return null
-        val bytes = file.readBytes()
+        val bytes = file.inputStream().use { readBoundedBytes(it, 8 * 1024 * 1024) } ?: return null
         if (bytes.size % 2 != 0) return null
         val out = ShortArray(bytes.size / 2)
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -68,25 +126,58 @@ internal object PcmStorageIo {
         return out
     }
 
+    fun floatFile(pcm: File): File = File(pcm.parentFile, "${pcm.nameWithoutExtension}.f32")
+
+    @Synchronized
+    fun writeFloatAudio(pcm: File, samples: FloatArray) {
+        recoverPcm(pcm)
+        require(samples.size <= 2 * 1024 * 1024 && pcm.length() == samples.size * 2L)
+        require(samples.all { it.isFinite() && it in -1f..1f })
+        val buf = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        samples.forEach { buf.putFloat(it) }
+        writeAtomicBytes(floatFile(pcm), buf.array())
+    }
+
+    @Synchronized
+    fun readFloatAudio(pcm: File): FloatArray? {
+        recoverPcm(pcm)
+        val file = floatFile(pcm)
+        if (!file.exists()) return null
+        check(pcm.isFile && pcm.length() % 2L == 0L && file.length() == pcm.length() * 2L && file.length() <= 8L * 1024 * 1024)
+        val bytes = checkNotNull(file.inputStream().use { readBoundedBytes(it, 8 * 1024 * 1024) })
+        check(bytes.size.toLong() == pcm.length() * 2L && bytes.size % 4 == 0)
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(buf.remaining() / 4) { buf.float.also { check(it.isFinite() && it in -1f..1f) } }
+    }
+
     fun stereoFile(mono: File): File = File(mono.parentFile, "${mono.nameWithoutExtension}_stereo.pcm")
 
+    @Synchronized
     fun readStereo(mono: File, frames: Int): ShortArray? {
         val file = stereoFile(mono)
         if (!file.exists()) return null
         check(frames >= 0 && file.length() == frames * 4L) { "Invalid stereo length in ${file.name}" }
-        return checkNotNull(readShortArrayLE(file))
+        return checkNotNull(readShortArrayLE(file)).also { check(it.size.toLong() == frames * 2L) }
     }
 
     fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
+        require(maxBytes >= 0)
         val buffer = ByteArray(8192)
         val out = java.io.ByteArrayOutputStream()
         var total = 0
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
-            if (read == 0) continue
+            if (read == 0) {
+                val byte = input.read()
+                if (byte < 0) break
+                if (total == maxBytes) return null
+                out.write(byte)
+                total++
+                continue
+            }
+            if (read > maxBytes - total) return null
             total += read
-            if (total > maxBytes) return null
             out.write(buffer, 0, read)
         }
         return out.toByteArray()

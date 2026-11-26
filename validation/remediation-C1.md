@@ -1,0 +1,1 @@
+C1 MDL: detuned ombak branches now track their own acoustic band guard and Q during pitch bends. Parent gain remains unchanged. Standalone Kotlin guard test passed 80,004 cases; renderer integration, FFT, listening and Android build not tested. No other engine modified.

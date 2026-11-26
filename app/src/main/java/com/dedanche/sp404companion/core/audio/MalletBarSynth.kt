@@ -710,7 +710,7 @@ object MalletBarSynth {
             oversample = oversample,
             subProtect = p.fundamentalHz < 130f,
             applyVintageQuantize = true
-        )
+        ).apply { outputHeadroom = 0.80 }
 
         init {
             val detuneSpread = when (p.instrument) {

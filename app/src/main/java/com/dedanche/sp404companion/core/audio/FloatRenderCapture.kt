@@ -46,7 +46,7 @@ internal object FloatRenderCapture {
             require(frames in 0..(OfflineRenderRate.current * 60))
             val bytes = frames.toLong() * 4
             reserve(bytes)
-            return try { FloatArray(frames).also { ownedBytes += bytes } }
+            return try { OfflineFloatAdmission.floats(frames).also { ownedBytes += bytes } }
             catch (t: Throwable) { release(bytes); throw t }
         }
         var data = allocate(initialCapacity)
@@ -59,10 +59,12 @@ internal object FloatRenderCapture {
         }
         fun close() { release(ownedBytes); ownedBytes = 0 }
         var size = 0
+        var finalized = false
 
         private val maxSamples = OfflineRenderRate.current * 60
 
         fun append(sample: Float) {
+            check(!finalized) { "Capture already finalized" }
             if ((size and 1023) == 0) checkCancelled()
             check(size < maxSamples) { "Float render exceeds sample budget" }
             if (size == data.size) {
@@ -79,7 +81,8 @@ internal object FloatRenderCapture {
         }
 
         fun finalizeLength(targetLength: Int, applyEndFade: Boolean, fadeFrames: Int): FloatArray {
-            if (targetLength <= 0) return FloatArray(0)
+            require(targetLength >= 0)
+            if (targetLength == 0) return allocate(0)
             if (size == 0) return allocate(targetLength)
             val copyLen = minOf(targetLength, size)
             val out = if (targetLength == data.size) data else allocate(targetLength).also { data.copyInto(it, 0, 0, copyLen) }
@@ -169,7 +172,7 @@ internal object FloatRenderCapture {
         activeCount.incrementAndGet()
         return try {
             render()
-            check(buf.data.size == buf.size) { "Native render did not finalize" }
+            check(buf.finalized && buf.data.size == buf.size) { "Native render did not finalize" }
             buf.data
         } finally {
             if (prev != null) threadBuffer.set(prev) else threadBuffer.remove()
@@ -180,9 +183,11 @@ internal object FloatRenderCapture {
 
     fun finishNative(frames: Int) {
         val buf = checkNotNull(threadBuffer.get())
+        check(!buf.finalized) { "Native render already finalized" }
         check(buf.size == frames) { "Incomplete native float capture" }
         val length = checkNotNull(tailLength(frames))
         finalizeWithTrim(length, length != frames)
+        buf.finalized = true
     }
 
     fun capture(renderShort: () -> ShortArray): FloatArray {

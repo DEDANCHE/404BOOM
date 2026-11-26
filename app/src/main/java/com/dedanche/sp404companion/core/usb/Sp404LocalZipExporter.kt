@@ -10,6 +10,7 @@ import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
@@ -57,17 +58,17 @@ internal class Sp404LocalZipExporter(
         fmt: WavBitFormat,
         exportStereo: Boolean,
         shapingConfig: KitShapingConfig?
-    ): ByteArray {
+    ): ByteArray = OfflineFloatAdmission.run {
         if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
             val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-            return Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
+            return@run Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
         }
         val (floatPcm, channels) = KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
         require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
         val output = if (fmt == WavBitFormat.PCM_24BIT) {
             floatPcm
         } else ExportRateConverter.halfRate(floatPcm, channels)
-        return Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
+        return@run Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
     }
 
     fun buildKitReadme(
@@ -132,7 +133,7 @@ internal class Sp404LocalZipExporter(
         if (!reserved) return
         try {
             val record = runCatching { JSONObject(value) }.getOrElse {
-                zipPublicationLock.withLock { clearZipPublication(key, unverified = false) }
+                zipPublicationLock.withLock { clearZipPublication(key, unverified = true) }
                 return
             }
             val uri = Uri.parse(record.getString("uri"))
@@ -219,9 +220,10 @@ internal class Sp404LocalZipExporter(
             }
             saveZipPublication(stagedHash)
 
+            // Opening a provider stream may truncate before throwing. Preserve the journal.
+            wroteDestination = true
             val output = resolver.openOutputStream(destination, "wt")
                 ?: throw IllegalStateException("Cannot open destination URI")
-            wroteDestination = true
             output.use { out ->
                 stagedFile.inputStream().use { input ->
                     val buffer = ByteArray(64 * 1024)
@@ -285,7 +287,13 @@ internal class Sp404LocalZipExporter(
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            digest.update(buffer, 0, count)
+            if (count == 0) {
+                val byte = input.read()
+                if (byte < 0) break
+                digest.update(byte.toByte())
+            } else {
+                digest.update(buffer, 0, count)
+            }
         }
         return Base64.encodeToString(digest.digest(), Base64.NO_WRAP)
     }
@@ -324,9 +332,9 @@ internal class Sp404LocalZipExporter(
                         val fileName = Sp404UsbBankExporter.formatExportWavName(entry.engineTag, pad, idx, seq++)
                         val wavName = "$folder/$fileName"
                         zip.putNextEntry(ZipEntry(wavName))
-                        zip.write(
-                            encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig)
-                        )
+                        OfflineFloatAdmission.run {
+                            zip.write(encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig))
+                        }
                         zip.closeEntry()
                     }
                 }
@@ -373,7 +381,9 @@ internal class Sp404LocalZipExporter(
                     val fileName = Sp404UsbBankExporter.formatExportWavName(engineTag, pad, idx, seq++)
                     val wavName = "$prefixDir$fileName"
                     zip.putNextEntry(ZipEntry(wavName))
-                    zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig))
+                    OfflineFloatAdmission.run {
+                        zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig))
+                    }
                     zip.closeEntry()
                 }
             }

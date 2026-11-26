@@ -806,7 +806,7 @@ object AsianPercSynth {
             sampleRate = SR,
             oversample = oversample,
             subProtect = p.fundamentalHz < 120f
-        )
+        ).apply { outputHeadroom = 0.80 }
 
         private val ratios = when (p.voiceType) {
             AsianPercVoice.GAMELAN_BRONZE -> doubleArrayOf(1.000, 1.490, 2.012, 2.675, 3.455, 4.380, 5.440)

@@ -43,6 +43,13 @@ internal object AdditiveKitGenerator {
         val checked = additiveCancellation(checkCancelled)
         checked()
         val targetGenre = AdditiveDrumSynth.resolveGenre(genre, random)
+        if (targetGenre == AdditiveDrumGenre.BELE || targetGenre == AdditiveDrumGenre.GWO_KA) {
+            return CaribbeanVoicing.specs(targetGenre == AdditiveDrumGenre.BELE).mapIndexed { index, spec ->
+                checked()
+                val patch = AdditiveCaribbean.patch(spec, random)
+                KitPad(index, spec.name, if (index in activePadIndices) AdditiveDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), additivePatch = patch)
+            }
+        }
         val pads = ArrayList<KitPad>(16)
 
         val vintage = when (targetGenre) {
@@ -61,6 +68,7 @@ internal object AdditiveKitGenerator {
             AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.IDM_PARTIAL_GLITCH, AdditiveDrumGenre.PLASMA_FM_HYBRID -> AdditiveSpectralMode.COMB_PHASER
             AdditiveDrumGenre.DUB_CHORD_PARTIAL, AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.KOTO_PLUCK_SPEC, AdditiveDrumGenre.BOOM_BAP -> AdditiveSpectralMode.FORMANT_RESONANT
             AdditiveDrumGenre.HOLLOW_CHIME, AdditiveDrumGenre.SUB_PHONK_COWBELL -> AdditiveSpectralMode.ODD_HOLLOW_SQUARE
+            AdditiveDrumGenre.SHATTA, AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA -> AdditiveSpectralMode.FORMANT_RESONANT
             AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> AdditiveSpectralMode.CLUSTER_STACK
         }
         val genreMallet = when (targetGenre) {
@@ -823,7 +831,9 @@ internal object AdditiveKitGenerator {
 
         val prepared = pads.map { pad ->
             checked()
-            pad.copy(additivePatch = pad.additivePatch!!.validated())
+            val patch = pad.additivePatch!!
+            if (targetGenre == AdditiveDrumGenre.SHATTA) pad.copy(name = "Shatta ${pad.name}", additivePatch = AdditiveCaribbean.shatta(patch).validated())
+            else pad.copy(additivePatch = patch.validated())
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()

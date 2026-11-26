@@ -102,6 +102,8 @@ internal object AdditiveVoiceRenderer {
         val oversample = 1 shl oversampleShift
         val renderRate = SAMPLE_RATE * oversample
         val invRenderRate = 1.0 / renderRate
+        val spectralLimit = if (SAMPLE_RATE == OfflineRenderRate.HIGH) 44100.0 else 19700.0
+        val spectralTransition = if (SAMPLE_RATE == OfflineRenderRate.HIGH) 6800.0 else 3400.0
         val controlInterval = renderRate / 1500 // 64 or 128 internal samples
         val invControlInterval = 1.0 / controlInterval
         val noiseActive = noiseMix > 0.0
@@ -159,7 +161,6 @@ internal object AdditiveVoiceRenderer {
         val sweepFormantActive = formantSweep != 0.0 && effFormantMix > 0.0
         var activeCount = 0
         var energySumSq = 0.0
-        val initialPitchRatio = AdditivePitchRatio.at(pitchSweepSemi)
         val strikePos = (0.14 + (1.0 - effMalletHardness) * 0.28).coerceIn(0.10, 0.45)
 
         private fun evalDualFormant(specHarm: Double, center: Double): Double {
@@ -259,9 +260,7 @@ internal object AdditiveVoiceRenderer {
             val nominalHz = baseHz * stretchedRatio + pShift
             val dispersion = if ((specIdx == 0 && anchorFund) || patch.voice == DrumVoice.KICK) 0.0 else specIdx * (if (specIdx >= 2) 0.0042 else 0.0024)
             // Retain any partial that can enter the audible range during either sweep direction.
-            val lowHz = baseHz * stretchedRatio * minOf(1.0, initialPitchRatio) + pShift
-            val highHz = baseHz * stretchedRatio * maxOf(1.0, initialPitchRatio) * (1.0 + dispersion) + pShift
-            if (lowHz >= 19700.0 || highHz <= -19700.0 || (lowHz >= -22.0 && highHz <= 22.0)) continue
+            if (!additivePartialMayEnterBand(baseHz * stretchedRatio, pShift, pitchSweepSemi, dispersion, spectralLimit)) continue
 
             // Spectral tilt, strike-position spatial weighting & mode-specific harmonic contour
             val tiltPower = 1.42 - tilt * 1.12
@@ -368,7 +367,7 @@ internal object AdditiveVoiceRenderer {
         }
 
         // Normalize spectral bank power with headroom for harmonic phase alignment & formant peak boost
-        val normScale = if (energySumSq > 1e-6) 0.56 / sqrt(energySumSq) else 0.56
+        val normScale = if (energySumSq > 1e-6) 0.56 / sqrt(energySumSq.coerceAtLeast(1.0)) else 0.56
         for (p in 0 until activeCount) {
             partialAmp[p] *= normScale
         }
@@ -492,7 +491,7 @@ internal object AdditiveVoiceRenderer {
             oversample = oversample,
             subProtect = subProtect,
             applyVintageQuantize = true
-        )
+        ).apply { outputHeadroom = 0.90 }
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
         var lastCutoff = baseCutoffHz
 
@@ -604,16 +603,16 @@ internal object AdditiveVoiceRenderer {
                 val incRaw = partialBaseInc[p] * cachedPitchRatio * disp * driftMult + partialShiftInc[p]
                 partialCachedInc[p] = incRaw
                 val frequency = abs(incRaw) * renderRate
-                val nyquistSoft = ((19700.0 - frequency) * (1.0 / 3400.0)).coerceIn(0.0, 1.0) *
+                val nyquistSoft = smoothSpectralTransition((spectralLimit - frequency) / spectralTransition) *
                     ((frequency - 22.0) * 0.125).coerceIn(0.0, 1.0)
                 partialNyquist[p] = nyquistSoft
                 if (p < 3) lowModeFreq[p] = frequency
                 if (effPhaseCoupling > 0.0 && p >= 2) {
                     val modHz = lowModeFreq[partialModSrc[p]]
-                    val carsonGuard = ((19700.0 - frequency - 2.0 * modHz) * (1.0 / 3400.0)).coerceIn(0.0, 1.0)
+                    val carsonGuard = smoothSpectralTransition((spectralLimit - frequency - 2.0 * modHz) / spectralTransition)
                     partialCouplingGuard[p] = partialCouplingScale[p] * nyquistSoft * carsonGuard
                 }
-                partialCanReturn[p] = hasSweep && nyquistSoft < 1.0
+                partialCanReturn[p] = nyquistSoft < 1.0 && (hasSweep || (hasStrike && partialDispersion[p] > 0.0) || partialDriftDepth[p] > 0.0 || (isLowGong && gongGlideEnv > 1e-4) || (isDrumShell && bodyEnv > 1e-4))
                 val strikeScale = if (patch.voice == DrumVoice.KICK) 0.20 else 1.0
                 val strikeBloom = if (partialSpecHarm[p] == 1.0 || !hasStrike) 1.0 else (1.0 + strikeEnv * earlyStrikeScale * strikeScale * min(1.0, p * 0.14))
                 val organPing = if (useOrganPerc && p == 2 && organPercEnv > 1e-4) (1.0 + 0.55 * organPercEnv) else 1.0

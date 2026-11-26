@@ -57,9 +57,9 @@ internal object PadPatchStorage {
 
     fun restoreSnapshot(pad: KitPad, encoded: String): KitPad? = runCatching {
         val format = JSONObject(encoded)
-        if (format.getJSONObject("data").length() != 1) return null
+        if (format.optInt("version") != 1 || format.getJSONObject("data").length() != 1) return null
         val restored = restore(pad, encoded)
-        restored.takeIf { it.renderRecipe != null && KitShaper.hasPatch(it) }
+        restored.takeIf { it !== pad && it.renderRecipe != null && KitShaper.hasPatch(it) }
     }.getOrNull()
 
     private fun decodeRecipe(data: JSONObject): PadRenderRecipe? = runCatching {

@@ -45,7 +45,8 @@ internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: Gene
             percGenre = st.resolvedPercGenre,
             membraneGenre = st.resolvedMembraneGenre,
             africanPercGenre = st.resolvedAfricanPercGenre,
-            asianPercGenre = st.resolvedAsianPercGenre
+            asianPercGenre = st.resolvedAsianPercGenre,
+            sub808Genre = st.resolved808Genre
         )
     val steps = st.customGrooveSteps ?: base.steps
     val swing = st.grooveSwingOverride ?: base.swingPercent
