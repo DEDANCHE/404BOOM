@@ -171,6 +171,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("exportTarget", state.exportTarget.name)
                     put("exportAsZip", state.exportAsZip)
                     put("exportStereo", state.exportStereo)
+                    put("exportUsb404Banks", state.exportUsb404Banks)
+                    state.lastExportBank?.let { put("lastExportBank", it.toString()) }
                     put("exportWavFormats", JSONArray(state.exportWavFormats.map { it.name }))
                     put("busFxMode", state.busFxMode.name)
                     put("midiLiveTarget", state.midiLiveTarget.name)
@@ -508,6 +510,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 exportTarget = exportTarget,
                 exportAsZip = json.optBoolean("exportAsZip", exportTarget != UsbExportTarget.LOCAL_SD_ZIP),
                 exportStereo = json.optBoolean("exportStereo", false),
+                exportUsb404Banks = json.optBoolean("exportUsb404Banks", true),
+                lastExportBank = json.optString("lastExportBank", "").firstOrNull()?.takeIf { it in 'A'..'J' },
                 exportWavFormats = json.optJSONArray("exportWavFormats")?.let { formats ->
                     WavBitFormat.normalizeExports(WavBitFormat.entries.filter { format ->
                         (0 until formats.length()).any { formats.optString(it) == format.name }

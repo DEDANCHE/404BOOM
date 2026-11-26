@@ -463,6 +463,27 @@ internal fun AsciiExportBankModal(
                 )
             }
 
+            val estBytes = state.estimatedExportBytes()
+            val estMb = estBytes / (1024.0 * 1024.0)
+            val padCount = state.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+            val fmtTag = state.exportWavFormats.joinToString("+") {
+                when (it) {
+                    WavBitFormat.PCM_16BIT -> "16b"
+                    WavBitFormat.PCM_24BIT -> "24b"
+                    else -> "32f"
+                }
+            }.ifEmpty { "USB" }
+            val chTag = if (state.exportStereo) "STEREO" else "MONO"
+            val pkgTag = if (!hasWavSelection) "USB" else if (state.exportAsZip) "ZIP" else "DIR"
+            val lastTag = state.lastExportBank?.let { " • LAST:[$it]" } ?: ""
+            Text(
+                text = "EST: ~%.2f MB • %s • %s • %s • %dP%s".format(Locale.ROOT, estMb, fmtTag, chTag, pkgTag, padCount, lastTag),
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+
             Text(
                 text = "SELECT TARGET BANK (A..J):",
                 color = dim,
@@ -472,6 +493,7 @@ internal fun AsciiExportBankModal(
             )
 
             val triggerBankExport: (Char) -> Unit = { bank ->
+                viewModel.recordLastExportBank(bank)
                 onDismiss()
                 val doUsb = !localSd && state.exportUsb404Banks
                 val doWav = hasWavSelection
@@ -485,18 +507,19 @@ internal fun AsciiExportBankModal(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowBanks.forEachIndexed { cIdx, bank ->
                         val bIdx = rIdx * 5 + cIdx
-                        val bankColor = if (isPrism) prismColors[bIdx % prismColors.size] else fg
+                        val isLastBank = state.lastExportBank == bank
+                        val bankColor = if (isLastBank) accent else if (isPrism) prismColors[bIdx % prismColors.size] else fg
                         Box(
                             modifier = Modifier
                                 .size(50.dp)
-                                .border(1.dp, bankColor)
+                                .border(if (isLastBank) 2.dp else 1.dp, bankColor)
                                 .clickable {
                                     triggerBankExport(bank)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "[$bank]",
+                                text = if (isLastBank) "[$bank*]" else "[$bank]",
                                 color = bankColor,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 15.sp,
@@ -553,7 +576,7 @@ internal fun AsciiExportBankModal(
                         val targetBank = if (state.activeTab == 20) {
                             ('A' + state.activeCollectorBankIndex.coerceIn(0, 9))
                         } else {
-                            'A'
+                            state.lastExportBank ?: 'A'
                         }
                         triggerBankExport(targetBank)
                     }

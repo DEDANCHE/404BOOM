@@ -41,7 +41,7 @@ internal object ModalKitGenerator {
         checked()
         val targetGenre = ModalDrumSynth.resolveGenre(genre, random)
         if (targetGenre in setOf(ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.SHATTA)) {
-            return CaribbeanModalProfiles.patches(targetGenre, random).mapIndexed { index, (name, raw) ->
+            return CaribbeanModalProfiles.patches(targetGenre, random, rootNote).mapIndexed { index, (name, raw) ->
                 checked()
                 val patch = raw.validated()
                 KitPad(index, name, if (index in activePadIndices) ModalDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = 0, modalPatch = patch)

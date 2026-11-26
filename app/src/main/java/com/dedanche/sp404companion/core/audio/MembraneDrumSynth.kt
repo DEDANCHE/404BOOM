@@ -147,19 +147,28 @@ object MembraneDrumSynth {
         checked()
         val g = resolveGenre(genre, random)
         if (g == MembraneDrumGenre.BELE || g == MembraneDrumGenre.GWO_KA) {
+            val kitTuneMult = CaribbeanVoicing.semiJitter(CaribbeanVoicing.rootMultiplier(rootNote), 0.8, random)
             return CaribbeanVoicing.specs(g == MembraneDrumGenre.BELE).mapIndexed { idx, v ->
                 checked()
                 val role = if (v.kind != 0) MembranePadRole.RIM_CLICK else MembranePadRole.DEEP_TOM
-                val patch = MembraneDrumPatch(role = role, fundamentalHz = v.hz,
-                    strikeRadius = when { v.kind != 0 -> if (v.stroke == 1) .85f else .55f; v.stroke == 1 -> .85f; v.stroke == 2 -> .55f; v.name.endsWith("Open") -> .42f; else -> .15f },
-                    tensionBloom = if (v.stroke == 3) .8f else .12f, decayMs = v.decay,
-                    shellResonance = if (v.kind == 0) .55f else .15f,
-                    wireBuzz = if (v.kind == 2) .65f else 0f,
-                    malletHardness = when { v.stroke == 1 -> .95f; v.kind == 0 && v.stroke == 2 -> .30f; v.kind == 0 && v.name.endsWith("Open") -> .55f; else -> .45f },
-                    drive = .08f, seed = random.nextInt(1, Int.MAX_VALUE),
-                    bloomMs = if (v.stroke == 3) 85f else 0f,
+                val baseRadius = when { v.kind != 0 -> if (v.stroke == 1) .85f else .55f; v.stroke == 1 -> .85f; v.stroke == 2 -> .55f; v.name.endsWith("Open") -> .42f; else -> .15f }
+                val baseHard = when { v.stroke == 1 -> .95f; v.kind == 0 && v.stroke == 2 -> .30f; v.kind == 0 && v.name.endsWith("Open") -> .55f; else -> .45f }
+                val patch = MembraneDrumPatch(
+                    role = role,
+                    fundamentalHz = CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random),
+                    strikeRadius = (baseRadius + CaribbeanVoicing.range(-0.09, 0.09, random)).coerceIn(0.05f, 0.96f),
+                    tensionBloom = if (v.stroke == 3) CaribbeanVoicing.range(0.62, 0.94, random) else CaribbeanVoicing.range(0.06, 0.24, random),
+                    decayMs = CaribbeanVoicing.jitter(v.decay, 0.22, random),
+                    shellResonance = if (v.kind == 0) CaribbeanVoicing.range(0.40, 0.72, random) else CaribbeanVoicing.range(0.08, 0.26, random),
+                    wireBuzz = if (v.kind == 2) CaribbeanVoicing.range(0.50, 0.80, random) else 0f,
+                    malletHardness = (baseHard + CaribbeanVoicing.range(-0.12, 0.12, random)).coerceIn(0.18f, 0.98f),
+                    drive = CaribbeanVoicing.range(0.04, 0.20, random),
+                    seed = random.nextInt(1, Int.MAX_VALUE),
+                    bloomMs = if (v.stroke == 3) CaribbeanVoicing.jitter(85f, 0.24, random) else 0f,
                     caribbeanHeel = v.kind == 0 && v.stroke == 3,
-                    caribbeanChacha = v.kind == 2, caribbeanCavity = v.kind == 0).validated()
+                    caribbeanChacha = v.kind == 2,
+                    caribbeanCavity = v.kind == 0
+                ).validated()
                 KitPad(idx, v.name, if (idx in activePadIndices) renderPad(patch, checkCancelled = checked)
                     else ShortArray(0), membranePatch = patch)
             }

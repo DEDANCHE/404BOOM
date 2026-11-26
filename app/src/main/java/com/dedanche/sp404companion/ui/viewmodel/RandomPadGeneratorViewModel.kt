@@ -328,6 +328,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         exportTarget = restored.exportTarget,
                         exportAsZip = restored.exportAsZip,
                         exportStereo = restored.exportStereo,
+                        exportUsb404Banks = restored.exportUsb404Banks,
+                        lastExportBank = restored.lastExportBank,
                         exportWavFormats = restored.exportWavFormats,
                         busFxMode = restored.busFxMode,
                         midiLiveTarget = restored.midiLiveTarget,
@@ -1054,6 +1056,86 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val padUndoOriginals = HashMap<Pair<Int, Int>, KitPad>()
+    private val padAbEdited = HashMap<Pair<Int, Int>, KitPad>()
+
+    internal fun clearPadUndoForTab(tab: Int) {
+        val removedOrig = padUndoOriginals.keys.removeAll { it.first == tab }
+        val removedAb = padAbEdited.keys.removeAll { it.first == tab }
+        if (removedOrig || removedAb) {
+            _state.update {
+                it.copy(
+                    padUndoKeys = padUndoOriginals.keys.toSet(),
+                    padAbOriginalKeys = padAbEdited.keys.toSet()
+                )
+            }
+        }
+    }
+
+    /** Toggles A (original before edit) / B (current edited pad) for the selected pad. */
+    fun toggleSelectedPadAB() {
+        val snap = _state.value
+        if (!isPadGridTab(snap.activeTab)) return
+        val tab = snap.activeTab
+        val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+        val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
+        val key = tab to padIdx
+        val orig = padUndoOriginals[key] ?: return
+        val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
+        tweakJob?.cancel()
+        val currentlyComparingA = key in padAbEdited
+        val targetPad: KitPad
+        val msg: String
+        if (currentlyComparingA) {
+            targetPad = padAbEdited.remove(key) ?: return
+            msg = "A/B [B: EDITED] PAD %02d".format(Locale.ROOT, padIdx + 1)
+        } else {
+            padAbEdited[key] = currentSlot.kitPad.deepCopyAudio()
+            targetPad = orig.deepCopyAudio()
+            msg = "A/B [A: ORIGINAL] PAD %02d".format(Locale.ROOT, padIdx + 1)
+        }
+        val applied = commitSinglePadEdit(tab, collectorBankIdx, padIdx, currentSlot, targetPad, msg, recordUndo = false)
+        if (applied) {
+            _state.update { it.copy(padAbOriginalKeys = padAbEdited.keys.toSet()) }
+            previewPlayer.playPad(targetPad, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+        }
+    }
+
+    /** Restores the selected pad to its pre-edit snapshot and clears its undo entry. */
+    fun undoSelectedPadEdit() {
+        val snap = _state.value
+        if (!isPadGridTab(snap.activeTab)) return
+        val tab = snap.activeTab
+        val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+        val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
+        val key = tab to padIdx
+        val orig = padUndoOriginals.remove(key) ?: return
+        padAbEdited.remove(key)
+        val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
+        tweakJob?.cancel()
+        val restored = orig.deepCopyAudio()
+        val msg = "UNDO PAD %02d: %s".format(Locale.ROOT, padIdx + 1, restored.name.uppercase(Locale.ROOT))
+        val applied = commitSinglePadEdit(tab, collectorBankIdx, padIdx, currentSlot, restored, msg, recordUndo = false)
+        if (applied) {
+            _state.update {
+                it.copy(
+                    padUndoKeys = padUndoOriginals.keys.toSet(),
+                    padAbOriginalKeys = padAbEdited.keys.toSet()
+                )
+            }
+            previewPlayer.playPad(restored, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+            persistAsync()
+        }
+    }
+
+    /** Remembers the last chosen SP-404 bank letter across sessions. */
+    fun recordLastExportBank(bank: Char) {
+        if (bank !in 'A'..'J') return
+        if (_state.value.lastExportBank == bank) return
+        _state.update { it.copy(lastExportBank = bank) }
+        persistAsync()
+    }
+
     /**
      * Atomically commits a single-pad edit to `_state` and `EngineHistory`.
      * Resets CAS-retry flags on every iteration and verifies collector-budget acceptance
@@ -1065,16 +1147,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padIdx: Int,
         expectedSlot: PadSlotUi?,
         newPad: KitPad,
-        statusMessage: String
+        statusMessage: String,
+        recordUndo: Boolean = true
     ): Boolean {
         var applied = false
         var updatedListForHistory: List<PadSlotUi>? = null
+        var previousPadForUndo: KitPad? = null
         _state.update { st ->
             applied = false
             updatedListForHistory = null
+            previousPadForUndo = null
             val curPads = padsForTab(st, tab, collectorBankIdx)
             if (expectedSlot != null && curPads.getOrNull(padIdx) !== expectedSlot) return@update st
             if (padIdx !in curPads.indices) return@update st
+            previousPadForUndo = curPads[padIdx].kitPad
             val updatedPads = curPads.toMutableList().apply {
                 this[padIdx] = this[padIdx].copy(kitPad = newPad)
             }
@@ -1109,6 +1195,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             applied = true
             if (tab != 20) updatedListForHistory = updatedPads
             next
+        }
+        if (applied && recordUndo) {
+            val prev = previousPadForUndo
+            if (prev != null && prev.pcm.isNotEmpty()) {
+                val key = tab to padIdx
+                if (key !in padUndoOriginals) {
+                    padUndoOriginals[key] = prev.deepCopyAudio()
+                }
+                padAbEdited.remove(key)
+                _state.update {
+                    it.copy(
+                        padUndoKeys = padUndoOriginals.keys.toSet(),
+                        padAbOriginalKeys = padAbEdited.keys.toSet()
+                    )
+                }
+            }
         }
         updatedListForHistory?.let { updateHistoryForTab(tab, it) }
         return applied

@@ -201,7 +201,7 @@ object KitGenerator {
         if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
             return CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
                 checked()
-                val patch = VaPatchGenerator.caribbeanPatch(spec, random)
+                val patch = VaPatchGenerator.caribbeanPatch(spec, random, rootNote)
                 KitPad(index, spec.name, if (index in activePadIndices) DrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), drumPatch = patch)
             }
         }

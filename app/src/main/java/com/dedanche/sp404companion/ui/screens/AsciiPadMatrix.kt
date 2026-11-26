@@ -151,27 +151,71 @@ internal fun AsciiCollectorDropZone(
             "[+] DROP ZONE -> [PADS] B$bankNum #%02d (%02d/16)".format(Locale.ROOT, slotNum, filled)
     }
 
+    val targetBank = state.collectorBanks.getOrNull(target.bankIndex).orEmpty()
+    val slotsBar = buildString {
+        for (i in 0 until 16) {
+            if (i > 0 && i % 4 == 0) append(' ')
+            val slot = targetBank.getOrNull(i)
+            val isFilled = slot != null && !slot.isEmptyCollectorSlot()
+            append(
+                when {
+                    isFilled -> '█'
+                    i == target.slotIndex -> '▸'
+                    else -> '·'
+                }
+            )
+        }
+    }
+    val lastFilledSlot = targetBank.lastOrNull { !it.isEmptyCollectorSlot() }
+    val subLineText = when {
+        isHovered && activeDrag != null -> "TARGET: B$bankNum SLOT #%02d — RELEASE NOW".format(Locale.ROOT, slotNum)
+        lastFilledSlot != null -> "LAST: #%02d ${lastFilledSlot.kitPad.name.uppercase(Locale.ROOT).take(22)}".format(Locale.ROOT, lastFilledSlot.index + 1)
+        else -> "DRAG ANY PAD HERE TO COLLECT INTO [PADS] B$bankNum"
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 62.dp)
             .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
             .background(boxBg)
             .border(if (isHovered) 2.dp else 1.dp, borderColor)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = labelText,
-            color = if (isHovered || activeDrag != null) accent else fg,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = labelText,
+                color = if (isHovered || activeDrag != null) accent else fg,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "B$bankNum [$slotsBar] %02d/16".format(Locale.ROOT, filled),
+                color = if (isHovered) accent else fg.copy(alpha = 0.9f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = subLineText,
+                color = if (isHovered) accent else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = "[PADS:${bankCount}B]",
             color = accent,
@@ -183,7 +227,7 @@ internal fun AsciiCollectorDropZone(
             modifier = Modifier
                 .border(1.dp, accent)
                 .clickable(onClick = onOpenPadsTab)
-                .padding(horizontal = 5.dp, vertical = 1.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         )
     }
 }

@@ -42,19 +42,25 @@ internal object FmKitGenerator {
         checked()
         val targetGenre = FmDrumSynth.resolveGenre(genre, random)
         if (targetGenre == FmDrumGenre.BELE || targetGenre == FmDrumGenre.GWO_KA) {
+            val kitTuneMult = CaribbeanVoicing.semiJitter(CaribbeanVoicing.rootMultiplier(rootNote), 0.8, random)
             return CaribbeanVoicing.specs(targetGenre == FmDrumGenre.BELE).mapIndexed { index, v ->
                 checked()
+                val decay = CaribbeanVoicing.jitter(v.decay, 0.22, random)
+                val baseIdx = if (v.stroke == 1) 2.8f else if (v.kind == 0 && v.stroke == 2) 0.55f else 0.9f
                 val patch = FmDrumPatch(
                     voice = if (v.kind == 0) DrumVoice.TOM else if (v.kind == 1) DrumVoice.PERC else DrumVoice.SHAKER,
-                    carrierHz = v.hz, decayMs = v.decay,
+                    carrierHz = CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random),
+                    decayMs = decay,
                     algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
-                    mod1Ratio = if (v.kind == 0) 1.59f else 2.76f,
-                    mod1Index = if (v.stroke == 1) 2.8f else if (v.kind == 0 && v.stroke == 2) 0.55f else 0.9f,
-                    mod1DecayMs = if (v.kind == 0 && v.stroke == 2) 12f else 22f, mod2Index = 0.35f,
-                    pitchSweepSemi = if (v.stroke == 3) -5f else 2f,
-                    noiseMix = if (v.kind == 2) 0.65f else 0.08f,
-                    noiseDecayMs = v.decay * 0.5f, drive = 0.08f,
-                    seed = random.nextInt(Int.MAX_VALUE)
+                    mod1Ratio = CaribbeanVoicing.jitter(if (v.kind == 0) 1.59f else 2.76f, 0.14, random),
+                    mod1Index = CaribbeanVoicing.jitter(baseIdx, 0.30, random),
+                    mod1DecayMs = CaribbeanVoicing.jitter(if (v.kind == 0 && v.stroke == 2) 12f else 22f, 0.25, random),
+                    mod2Index = CaribbeanVoicing.range(0.18, 0.62, random),
+                    pitchSweepSemi = if (v.stroke == 3) CaribbeanVoicing.range(-7.0, -3.5, random) else CaribbeanVoicing.range(1.0, 4.0, random),
+                    noiseMix = if (v.kind == 2) CaribbeanVoicing.range(0.54, 0.80, random) else CaribbeanVoicing.range(0.04, 0.16, random),
+                    noiseDecayMs = decay * CaribbeanVoicing.range(0.38, 0.64, random),
+                    drive = CaribbeanVoicing.range(0.04, 0.22, random),
+                    seed = random.nextInt(1, Int.MAX_VALUE)
                 ).validated()
                 KitPad(index, v.name, if (index in activePadIndices) FmDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = 0, fmPatch = patch)
             }

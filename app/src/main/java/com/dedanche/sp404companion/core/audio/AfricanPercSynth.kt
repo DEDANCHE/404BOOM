@@ -181,11 +181,32 @@ object AfricanPercSynth {
     ): List<KitPad> {
         val g = resolveGenre(genre, random)
         if (g in setOf(AfricanPercGenre.SHATTA, AfricanPercGenre.BELE, AfricanPercGenre.GWO_KA)) {
+            val rootMult = CaribbeanVoicing.rootMultiplier(rootNote)
+            val kitTuneMult = CaribbeanVoicing.semiJitter(rootMult, 0.8, random)
             val specs = if (g == AfricanPercGenre.SHATTA) {
                 val names = listOf("Kick Sub", "Kick Short", "Kick Punch", "Rim", "Slap", "Mute", "Flam", "Shaker", "Tom Low", "Tom Mid", "Tom High", "Stick", "Rattle", "Shaker Short", "Wood", "Metal")
                 val voices = listOf(AfricanPercVoice.DUNUN_BASS, AfricanPercVoice.DUNUN_BASS, AfricanPercVoice.LOG_DRUM, AfricanPercVoice.KEBERO_RIM, AfricanPercVoice.DJEMBE_SLAP, AfricanPercVoice.DJEMBE_MUTE, AfricanPercVoice.DJEMBE_FLAM, AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.KEBERO_SKIN, AfricanPercVoice.DJEMBE_OPEN, AfricanPercVoice.DJEMBE_OPEN, AfricanPercVoice.KEBERO_RIM, AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.SHEKERE_RATTLE, AfricanPercVoice.BALAFON_BAR, AfricanPercVoice.GANKOGUI_BELL)
                 val hz = listOf(46f, 54f, 65f, 850f, 310f, 220f, 280f, 1250f, 100f, 160f, 240f, 950f, 1100f, 1500f, 650f, 1200f)
-                names.indices.map { i -> names[i] to AfricanPercPatch(voiceType = voices[i], fundamentalHz = hz[i], decayMs = if (i == 0) 340f else if (i < 3) 180f else 90f, pitchBendSemi = if (i < 3) 12f else 1f, cutoffHz = if (i < 3) 2800f else 10500f, drive = 0.30f, level = if (i == 15) 0.66f else 0.88f, seed = random.nextInt(1, 999999)) }
+                names.indices.map { i ->
+                    val baseDecay = if (i == 0) 340f else if (i < 3) 180f else 90f
+                    val tunedHz = when (i) {
+                        0 -> CaribbeanVoicing.shattaKickHz(rootNote, false, random)
+                        1, 2 -> CaribbeanVoicing.shattaKickHz(rootNote, true, random)
+                        else -> CaribbeanVoicing.semiJitter(if (voices[i] != AfricanPercVoice.SHEKERE_RATTLE) hz[i] * rootMult else hz[i], 1.5, random)
+                    }
+                    names[i] to AfricanPercPatch(
+                        voiceType = voices[i],
+                        fundamentalHz = tunedHz,
+                        decayMs = CaribbeanVoicing.jitter(baseDecay, 0.24, random),
+                        pitchBendSemi = if (i < 3) CaribbeanVoicing.range(9.0, 15.5, random) else CaribbeanVoicing.range(0.4, 2.4, random),
+                        cavityMix = if (i < 3) CaribbeanVoicing.range(0.42, 0.72, random) else CaribbeanVoicing.range(0.18, 0.48, random),
+                        rattleDensity = CaribbeanVoicing.range(0.48, 0.88, random),
+                        cutoffHz = if (i < 3) CaribbeanVoicing.range(2100.0, 3800.0, random) else CaribbeanVoicing.range(8200.0, 13000.0, random),
+                        drive = CaribbeanVoicing.range(0.18, 0.44, random),
+                        level = if (i == 15) 0.66f else 0.88f,
+                        seed = random.nextInt(1, 999999)
+                    )
+                }
             } else CaribbeanVoicing.specs(g == AfricanPercGenre.BELE).map { v ->
                 val voice = when (v.kind) {
                     1 -> AfricanPercVoice.KEBERO_RIM
@@ -197,7 +218,18 @@ object AfricanPercSynth {
                         else -> if (v.name.endsWith("Bass")) AfricanPercVoice.DUNUN_BASS else AfricanPercVoice.KEBERO_SKIN
                     }
                 }
-                v.name to AfricanPercPatch(voiceType = voice, fundamentalHz = v.hz, decayMs = v.decay, pitchBendSemi = if (v.stroke == 3 && v.kind == 0) 3f else 0f, pitchBendUp = v.stroke == 3 && v.kind == 0, cavityMix = if (v.kind == 0) 0.48f else 0.16f, cutoffHz = if (v.kind == 0) 6500f else 11500f, drive = 0.12f, seed = random.nextInt(1, 999999))
+                v.name to AfricanPercPatch(
+                    voiceType = voice,
+                    fundamentalHz = CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random),
+                    decayMs = CaribbeanVoicing.jitter(v.decay, 0.22, random),
+                    pitchBendSemi = if (v.stroke == 3 && v.kind == 0) CaribbeanVoicing.range(2.2, 4.8, random) else CaribbeanVoicing.range(0.0, 1.2, random),
+                    pitchBendUp = v.stroke == 3 && v.kind == 0,
+                    cavityMix = if (v.kind == 0) CaribbeanVoicing.range(0.36, 0.64, random) else CaribbeanVoicing.range(0.08, 0.26, random),
+                    rattleDensity = CaribbeanVoicing.range(0.45, 0.85, random),
+                    cutoffHz = if (v.kind == 0) CaribbeanVoicing.range(5000.0, 8200.0, random) else CaribbeanVoicing.range(9200.0, 13600.0, random),
+                    drive = CaribbeanVoicing.range(0.06, 0.22, random),
+                    seed = random.nextInt(1, 999999)
+                )
             }
             return specs.mapIndexed { idx, (name, raw) ->
                 checkCancelled()

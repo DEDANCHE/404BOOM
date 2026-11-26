@@ -580,17 +580,30 @@ object HandPercSynth {
         val checked = latCancellation(checkCancelled)
         checked()
         val targetGenre = resolveGenre(genre, random)
+        val rootMult = CaribbeanVoicing.rootMultiplier(rootNote)
         if (targetGenre == HandPercGenre.SHATTA) {
             fun hit(index: Int, name: String, body: HandPercBody, art: HandPercArticulation, hz: Float, decay: Float): KitPad {
                 checked()
                 val bass = body == HandPercBody.SURDO_TAMBORA
-                val patch = HandPercPatch(body = body, articulation = art, carrierHz = hz,
-                    decayMs = decay, cavityHz = (hz * .72f).coerceIn(45f, 950f),
-                    cavityMix = if (bass) .68f else .22f, squeezeSemi = if (bass) 3f else 0f,
-                    slapSnap = if (art == HandPercArticulation.SLAP) .92f else .42f,
-                    beadDensity = .8f, toneHz = if (bass) 3200f else 10500f,
-                    drive = if (bass) .28f else .16f, driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
-                    seed = random.nextInt(1, Int.MAX_VALUE)).validated()
+                val tunedHz = if (bass && index == 0) CaribbeanVoicing.shattaKickHz(rootNote, false, random)
+                    else if (bass && index == 1) CaribbeanVoicing.shattaKickHz(rootNote, true, random)
+                    else CaribbeanVoicing.semiJitter(if (body != HandPercBody.SHAKER_GUIRO) hz * rootMult else hz, if (bass) 1.0 else 1.5, random)
+                val jitteredHz = tunedHz
+                val patch = HandPercPatch(
+                    body = body,
+                    articulation = art,
+                    carrierHz = jitteredHz,
+                    decayMs = CaribbeanVoicing.jitter(decay, 0.24, random),
+                    cavityHz = (jitteredHz * CaribbeanVoicing.range(0.62, 0.84, random)).coerceIn(45f, 950f),
+                    cavityMix = if (bass) CaribbeanVoicing.range(0.52, 0.82, random) else CaribbeanVoicing.range(0.12, 0.34, random),
+                    squeezeSemi = if (bass) CaribbeanVoicing.range(1.8, 5.2, random) else CaribbeanVoicing.range(0.0, 1.5, random),
+                    slapSnap = if (art == HandPercArticulation.SLAP) CaribbeanVoicing.range(0.76, 0.98, random) else CaribbeanVoicing.range(0.28, 0.58, random),
+                    beadDensity = CaribbeanVoicing.range(0.58, 0.96, random),
+                    toneHz = if (bass) CaribbeanVoicing.range(2400.0, 4400.0, random) else CaribbeanVoicing.range(8200.0, 12800.0, random),
+                    drive = if (bass) CaribbeanVoicing.range(0.18, 0.42, random) else CaribbeanVoicing.range(0.08, 0.28, random),
+                    driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                    seed = random.nextInt(1, Int.MAX_VALUE)
+                ).validated()
                 return KitPad(index, name, ShortArray(0), muteGroup = if (index in 4..6) ChokeGroups.HATS else 0, percPatch = patch)
             }
             val pads = listOf(
@@ -615,6 +628,7 @@ object HandPercSynth {
                 pad.copy(pcm = render(pad.percPatch!!, checkCancelled = checked)) else pad }
         }
         if (targetGenre == HandPercGenre.BELE || targetGenre == HandPercGenre.GWO_KA) {
+            val kitTuneMult = CaribbeanVoicing.semiJitter(rootMult, 0.8, random)
             val pads = CaribbeanVoicing.specs(targetGenre == HandPercGenre.BELE).mapIndexed { idx, v ->
                 checked()
                 val body = when (v.kind) {
@@ -628,12 +642,23 @@ object HandPercSynth {
                     3 -> HandPercArticulation.SQUEEZE_BEND
                     else -> HandPercArticulation.OPEN
                 }
-                val patch = HandPercPatch(body = body, articulation = art, carrierHz = v.hz,
-                    decayMs = v.decay, cavityHz = (v.hz * .65f).coerceIn(45f, 950f),
-                    cavityMix = if (v.kind == 0) .55f else .15f, squeezeSemi = if (v.stroke == 3) 5f else 0f,
-                    slapSnap = if (v.stroke == 1) .9f else .35f, beadDensity = if (v.kind == 2 && v.stroke == 2) .48f else .7f,
-                    toneHz = if (v.kind == 0) 6500f else 10000f, drive = .08f,
-                    seed = random.nextInt(1, Int.MAX_VALUE), caribbeanHeel = v.stroke == 3, caribbeanChacha = v.kind == 2).validated()
+                val jitteredHz = CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random)
+                val patch = HandPercPatch(
+                    body = body,
+                    articulation = art,
+                    carrierHz = jitteredHz,
+                    decayMs = CaribbeanVoicing.jitter(v.decay, 0.22, random),
+                    cavityHz = (jitteredHz * CaribbeanVoicing.range(0.56, 0.76, random)).coerceIn(45f, 950f),
+                    cavityMix = if (v.kind == 0) CaribbeanVoicing.range(0.42, 0.70, random) else CaribbeanVoicing.range(0.08, 0.26, random),
+                    squeezeSemi = if (v.stroke == 3) CaribbeanVoicing.range(3.5, 7.0, random) else 0f,
+                    slapSnap = if (v.stroke == 1) CaribbeanVoicing.range(0.75, 0.98, random) else CaribbeanVoicing.range(0.22, 0.50, random),
+                    beadDensity = if (v.kind == 2 && v.stroke == 2) CaribbeanVoicing.range(0.35, 0.62, random) else CaribbeanVoicing.range(0.55, 0.88, random),
+                    toneHz = if (v.kind == 0) CaribbeanVoicing.range(5000.0, 8200.0, random) else CaribbeanVoicing.range(8000.0, 12200.0, random),
+                    drive = CaribbeanVoicing.range(0.04, 0.18, random),
+                    seed = random.nextInt(1, Int.MAX_VALUE),
+                    caribbeanHeel = v.stroke == 3,
+                    caribbeanChacha = v.kind == 2
+                ).validated()
                 KitPad(idx, v.name, ShortArray(0), percPatch = patch)
             }
             return pads.map { pad -> checked(); if (pad.padIndex in activePadIndices)

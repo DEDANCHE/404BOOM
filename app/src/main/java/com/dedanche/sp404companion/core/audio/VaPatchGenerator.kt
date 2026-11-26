@@ -22,12 +22,39 @@ internal object VaPatchGenerator {
         }
         val seed = (random.nextLong() and 0x7FFFFFFF).toInt()
         if (targetFlavor == KitFlavor.SHATTA) {
-            val base = DrumPatch.default(voice)
+            val base = when (voice) {
+                DrumVoice.KICK -> randomKickPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.SNARE -> randomSnarePatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.CLAP -> randomClapPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.CLOSED_HAT -> randomClosedHatPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.OPEN_HAT -> randomOpenHatPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.TOM -> randomTomPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.COWBELL -> randomCowbellPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.RIMSHOT -> randomRimshotPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.SHAKER -> randomShakerPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.CYMBAL -> randomCymbalPatch(KitFlavor.DANCEHALL_90S, seed, random)
+                DrumVoice.PERC -> randomPercPatch(KitFlavor.DANCEHALL_90S, seed, random)
+            }
             return when (voice) {
-                DrumVoice.KICK -> base.copy(pitchHz = random.nextDouble(48.0, 60.0).toFloat(), decayMs = 145f, sweep = .88f, drive = .38f, transientPunch = .60f, pitchDecayMs = 14f)
-                DrumVoice.SNARE, DrumVoice.CLAP -> base.copy(decayMs = 72f, toneHz = 8500f, transientPunch = .45f, drive = .22f)
-                else -> base.copy(decayMs = base.decayMs.coerceAtMost(130f), drive = .15f)
-            }.copy(seed = seed, velocityTone = .4f, velocityAttack = .3f).validated()
+                DrumVoice.KICK -> base.copy(
+                    pitchHz = CaribbeanVoicing.range(46.0, 62.0, random),
+                    decayMs = CaribbeanVoicing.range(115.0, 185.0, random),
+                    sweep = CaribbeanVoicing.range(0.76, 0.94, random),
+                    drive = CaribbeanVoicing.range(0.26, 0.50, random),
+                    transientPunch = CaribbeanVoicing.range(0.46, 0.72, random),
+                    pitchDecayMs = CaribbeanVoicing.range(11.0, 20.0, random)
+                )
+                DrumVoice.SNARE, DrumVoice.CLAP -> base.copy(
+                    decayMs = CaribbeanVoicing.range(55.0, 96.0, random),
+                    toneHz = CaribbeanVoicing.range(6800.0, 10800.0, random),
+                    transientPunch = CaribbeanVoicing.range(0.35, 0.62, random),
+                    drive = CaribbeanVoicing.range(0.14, 0.34, random)
+                )
+                else -> base.copy(
+                    decayMs = base.decayMs.coerceAtMost(CaribbeanVoicing.range(95.0, 155.0, random)),
+                    drive = CaribbeanVoicing.range(0.10, 0.28, random)
+                )
+            }.copy(seed = seed, velocityTone = 0.4f, velocityAttack = 0.3f).validated()
         }
         val rawPatch = when (voice) {
             DrumVoice.KICK -> randomKickPatch(targetFlavor, seed, random)
@@ -45,16 +72,26 @@ internal object VaPatchGenerator {
         return enrichPatch(voice, rawPatch, targetFlavor, random)
     }
 
-    internal fun caribbeanPatch(spec: CaribbeanVoicing.Voice, random: Random): DrumPatch {
+    internal fun caribbeanPatch(spec: CaribbeanVoicing.Voice, random: Random, rootNote: Int = 36): DrumPatch {
         val voice = when (spec.kind) { 0 -> DrumVoice.TOM; 1 -> DrumVoice.PERC; else -> DrumVoice.SHAKER }
         val articulation = when (spec.stroke) { 1 -> if (voice == DrumVoice.SHAKER) VoiceArticulation.BACKWARD else VoiceArticulation.SLAP; 2 -> if (voice == DrumVoice.SHAKER) VoiceArticulation.BACKWARD else VoiceArticulation.MUTED; else -> if (voice == DrumVoice.SHAKER) VoiceArticulation.FORWARD else VoiceArticulation.STANDARD }
+        val rootMult = if (voice != DrumVoice.SHAKER) CaribbeanVoicing.rootMultiplier(rootNote) else 1f
+        val basePitch = if (voice == DrumVoice.SHAKER) spec.hz * 5f else spec.hz * rootMult
+        val baseTone = when (spec.kind) { 0 -> when (spec.stroke) { 1 -> 6200f; 2 -> 2200f; else -> 3500f }; 1 -> 6200f; else -> 11000f }
+        val baseNoise = when (spec.kind) { 0 -> if (spec.stroke == 1) .22f else if (spec.stroke == 2) .05f else .08f; 1 -> .12f; else -> .9f }
         return DrumPatch.default(voice).copy(
-            pitchHz = if (voice == DrumVoice.SHAKER) spec.hz * 5f else spec.hz,
-            decayMs = spec.decay, sweep = if (spec.stroke == 3) .65f else .18f,
-            noise = when (spec.kind) { 0 -> if (spec.stroke == 1) .22f else if (spec.stroke == 2) .05f else .08f; 1 -> .12f; else -> .9f },
-            toneHz = when (spec.kind) { 0 -> when (spec.stroke) { 1 -> 6200f; 2 -> 2200f; else -> 3500f }; 1 -> 6200f; else -> 11000f },
-            drive = .08f, velocityTone = .45f, velocityAttack = .35f,
-            articulation = articulation, seed = random.nextInt(1, Int.MAX_VALUE)
+            pitchHz = CaribbeanVoicing.semiJitter(basePitch, 1.3, random),
+            decayMs = CaribbeanVoicing.jitter(spec.decay, 0.22, random),
+            sweep = if (spec.stroke == 3) CaribbeanVoicing.range(0.50, 0.80, random) else CaribbeanVoicing.range(0.10, 0.28, random),
+            noise = (baseNoise + CaribbeanVoicing.range(-0.05, 0.08, random)).coerceIn(0.02f, 0.98f),
+            toneHz = CaribbeanVoicing.jitter(baseTone, 0.20, random),
+            resonance = CaribbeanVoicing.range(0.7, 2.2, random),
+            transientPunch = if (spec.stroke == 1) CaribbeanVoicing.range(0.38, 0.68, random) else CaribbeanVoicing.range(0.15, 0.40, random),
+            drive = CaribbeanVoicing.range(0.04, 0.20, random),
+            velocityTone = 0.45f,
+            velocityAttack = 0.35f,
+            articulation = articulation,
+            seed = random.nextInt(1, Int.MAX_VALUE)
         ).validated()
     }
 

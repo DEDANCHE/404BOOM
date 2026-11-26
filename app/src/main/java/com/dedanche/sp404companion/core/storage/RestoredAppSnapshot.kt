@@ -96,6 +96,8 @@ data class RestoredAppSnapshot(
     val batchExportId: String? = null,
     val exportAsZip: Boolean = true,
     val exportStereo: Boolean = false,
+    val exportUsb404Banks: Boolean = true,
+    val lastExportBank: Char? = null,
     val exportWavFormats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
     val resolvedDrumGenre: KitFlavor? = null,
     val resolved808Genre: Sub808Genre? = null,

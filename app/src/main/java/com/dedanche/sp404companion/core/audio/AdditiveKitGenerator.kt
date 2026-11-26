@@ -46,7 +46,7 @@ internal object AdditiveKitGenerator {
         if (targetGenre == AdditiveDrumGenre.BELE || targetGenre == AdditiveDrumGenre.GWO_KA) {
             return CaribbeanVoicing.specs(targetGenre == AdditiveDrumGenre.BELE).mapIndexed { index, spec ->
                 checked()
-                val patch = AdditiveCaribbean.patch(spec, random)
+                val patch = AdditiveCaribbean.patch(spec, random, rootNote)
                 KitPad(index, spec.name, if (index in activePadIndices) AdditiveDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), additivePatch = patch)
             }
         }
@@ -832,7 +832,7 @@ internal object AdditiveKitGenerator {
         val prepared = pads.map { pad ->
             checked()
             val patch = pad.additivePatch!!
-            if (targetGenre == AdditiveDrumGenre.SHATTA) pad.copy(name = "Shatta ${pad.name}", additivePatch = AdditiveCaribbean.shatta(patch).validated())
+            if (targetGenre == AdditiveDrumGenre.SHATTA) pad.copy(name = "Shatta ${pad.name}", additivePatch = AdditiveCaribbean.shatta(patch, random).validated())
             else pad.copy(additivePatch = patch.validated())
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->

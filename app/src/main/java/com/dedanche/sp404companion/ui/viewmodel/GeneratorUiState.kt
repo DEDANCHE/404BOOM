@@ -297,8 +297,38 @@ data class GeneratorUiState(
     // Tab 20: Custom [PADS] Collector Banks (multi-bank 16 empty pads)
     val verifiedSdFolders: Map<Char, String> = emptyMap(),
     val collectorBanks: List<List<PadSlotUi>> = listOf(emptyCollectorBank()),
-    val activeCollectorBankIndex: Int = 0
+    val activeCollectorBankIndex: Int = 0,
+    // In-memory per-pad [A/B] & [UND] state (not persisted)
+    val padUndoKeys: Set<Pair<Int, Int>> = emptySet(),
+    val padAbOriginalKeys: Set<Pair<Int, Int>> = emptySet(),
+    // Persisted last SP-404 bank chosen in Export modal
+    val lastExportBank: Char? = null
 ) {
+    val canUndoSelectedPad: Boolean
+        get() = (activeTab to selectedPadIndex.coerceIn(0, 15)) in padUndoKeys
+
+    val isAbComparingOriginal: Boolean
+        get() = (activeTab to selectedPadIndex.coerceIn(0, 15)) in padAbOriginalKeys
+
+    /** Estimates total uncompressed WAV payload bytes for the active kit & selected formats. */
+    fun estimatedExportBytes(): Long {
+        val pads = activePads.filter { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+        if (pads.isEmpty()) return 0L
+        val totalFrames = pads.sumOf { it.kitPad.pcm.size.toLong() }
+        val channels = if (exportStereo) 2L else 1L
+        val formats = exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+        var bytes = 0L
+        for (fmt in formats) {
+            val bytesPerSample = when (fmt) {
+                WavBitFormat.PCM_16BIT -> 2L
+                WavBitFormat.PCM_24BIT -> 3L
+                else -> 4L
+            }
+            bytes += totalFrames * channels * bytesPerSample + pads.size * 44L
+        }
+        return bytes
+    }
+
     val isPadsTab: Boolean get() = activeTab == 20
     val currentCollectorBank: List<PadSlotUi>
         get() = collectorBanks.getOrElse(activeCollectorBankIndex) { collectorBanks.firstOrNull() ?: emptyCollectorBank() }

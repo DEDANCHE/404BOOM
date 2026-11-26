@@ -67,6 +67,8 @@ internal fun AsciiPadTweakBar(
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
     onToggleMuteGroup: () -> Unit,
+    onToggleAbPad: () -> Unit = {},
+    onUndoPad: () -> Unit = {},
     onCycleAddMode: () -> Unit = {},
     onCycleAddFormant: () -> Unit = {},
     onCycleAddOddEven: () -> Unit = {},
@@ -125,6 +127,32 @@ internal fun AsciiPadTweakBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (state.canUndoSelectedPad && canEdit) {
+                    val isOrig = state.isAbComparingOriginal
+                    Text(
+                        text = if (isOrig) "[A*]" else "[A/B]",
+                        color = if (isOrig) bg else accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .border(1.dp, accent)
+                            .background(if (isOrig) accent else Color.Transparent)
+                            .clickable(onClick = onToggleAbPad)
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[UND]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable(onClick = onUndoPad)
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
                 Text(
                     text = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
                     color = if (!canEdit) dim.copy(alpha = 0.45f) else if (isChoke) bg else fg,

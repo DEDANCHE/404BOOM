@@ -541,72 +541,6 @@ fun AsciiGeneratorScreen(
                         Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    // Compact Groove Sequencer & MIDI Export Transport Strip (isolated liveGrooveStep collection)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(BorderStroke(1.dp, dim.copy(alpha = 0.55f)))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val liveStep by viewModel.liveGrooveStep.collectAsState()
-                        val playLabel = if (state.isGroovePlaying) "■ ${if (liveStep >= 0) "%02d".format(Locale.ROOT, liveStep + 1) else ".."}" else "▶ GRV"
-                        Text(
-                            text = "[$playLabel]",
-                            color = if (state.isGroovePlaying) accent else fg,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleGroovePlay()
-                            }
-                        )
-                        Text(
-                            text = state.groovePreset.label.uppercase(Locale.ROOT).take(12),
-                            color = fg,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.cycleGroovePreset()
-                                }
-                        )
-                        Text(
-                            text = "${state.activeBpm}BPM",
-                            color = accent,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.nudgeGrooveBpm()
-                            }
-                        )
-                        Text(
-                            text = state.grooveSwingOverride?.let { "SW$it" } ?: "SWG",
-                            color = dim,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            modifier = Modifier.clickable { viewModel.cycleGrooveSwing() }
-                        )
-                        Text(
-                            text = "[MID]",
-                            color = accent,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onLaunchMidiExport()
-                            }
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
                     AsciiPadTweakBar(
                         state = state,
                         isLandscape = isLandscape,
@@ -636,6 +570,14 @@ fun AsciiGeneratorScreen(
                         onToggleMuteGroup = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.toggleSelectedPadMuteGroup()
+                        },
+                        onToggleAbPad = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleSelectedPadAB()
+                        },
+                        onUndoPad = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.undoSelectedPadEdit()
                         },
                         onCycleAddMode = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

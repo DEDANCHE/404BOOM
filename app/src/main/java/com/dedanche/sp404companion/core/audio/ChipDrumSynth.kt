@@ -582,24 +582,33 @@ object ChipDrumSynth {
         checked()
         val targetGenre = resolveGenre(genre, random)
         if (targetGenre == ChipDrumGenre.BELE || targetGenre == ChipDrumGenre.GWO_KA) {
+            val kitTuneMult = CaribbeanVoicing.semiJitter(CaribbeanVoicing.rootMultiplier(rootNote), 0.8, random)
             return CaribbeanVoicing.specs(targetGenre == ChipDrumGenre.BELE).mapIndexed { index, spec ->
                 checked()
                 val patch = ChipDrumPatch(
                     voice = when (spec.kind) { 0 -> DrumVoice.TOM; 1 -> DrumVoice.PERC; else -> DrumVoice.SHAKER },
-                    baseHz = spec.hz, decayMs = spec.decay,
+                    baseHz = CaribbeanVoicing.semiJitter(spec.hz * kitTuneMult, 1.3, random),
+                    decayMs = CaribbeanVoicing.jitter(spec.decay, 0.22, random),
                     waveform = when (spec.kind) { 0 -> ChipWaveform.HYBRID_TRI_LFSR; 1 -> ChipWaveform.PULSE_12_5; else -> ChipWaveform.LFSR_15BIT },
-                    pitchSweepSemi = if (spec.kind == 0) (if (spec.stroke == 3) 9f else 4f) else 0f,
-                    pitchDecayMs = 18f, tickRateHz = 120f,
-                    noiseMix = if (spec.kind == 0) (if (spec.stroke == 1) .42f else .13f) else 0f,
-                    lfsrRateHz = if (spec.kind == 2) 19000f else 8500f,
-                    bitDepth = 5, toneHz = if (spec.kind == 0) 2600f else 8500f,
-                    transientPunch = if (spec.stroke == 1) .65f else .25f,
+                    pitchSweepSemi = if (spec.kind == 0) {
+                        if (spec.stroke == 3) CaribbeanVoicing.range(6.5, 11.5, random) else CaribbeanVoicing.range(2.2, 6.0, random)
+                    } else 0f,
+                    pitchDecayMs = CaribbeanVoicing.jitter(18f, 0.25, random),
+                    tickRateHz = if (random.nextBoolean()) 120f else 60f,
+                    noiseMix = if (spec.kind == 0) {
+                        if (spec.stroke == 1) CaribbeanVoicing.range(0.30, 0.56, random) else CaribbeanVoicing.range(0.08, 0.22, random)
+                    } else 0f,
+                    lfsrRateHz = CaribbeanVoicing.jitter(if (spec.kind == 2) 19000f else 8500f, 0.18, random),
+                    bitDepth = random.nextInt(4, 7),
+                    toneHz = CaribbeanVoicing.jitter(if (spec.kind == 0) 2600f else 8500f, 0.22, random),
+                    transientPunch = if (spec.stroke == 1) CaribbeanVoicing.range(0.50, 0.80, random) else CaribbeanVoicing.range(0.16, 0.40, random),
                     articulation = when {
                         spec.kind == 2 -> if (spec.stroke == 2) VoiceArticulation.BACKWARD else VoiceArticulation.FORWARD
                         spec.stroke == 1 -> VoiceArticulation.SLAP
                         spec.stroke == 2 -> VoiceArticulation.MUTED
                         else -> VoiceArticulation.STANDARD
-                    }, seed = random.nextInt(Int.MAX_VALUE)
+                    },
+                    seed = random.nextInt(1, Int.MAX_VALUE)
                 ).validated()
                 KitPad(index, spec.name, if (index in activePadIndices) render(patch, checkCancelled = checked) else ShortArray(0), chipPatch = patch)
             }

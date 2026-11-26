@@ -41,6 +41,7 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         _state.update { it.copy(statusMessage = "ALL 16 PADS LOCKED — UNLOCK A PAD TO ROLL") }
         return
     }
+    clearPadUndoForTab(targetTab)
     when (targetTab) {
         1 -> roll808Kit(initial = false)
         2 -> rollFmKit(initial = false)
