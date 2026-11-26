@@ -424,13 +424,10 @@ fun AsciiGeneratorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "> ${state.statusMessage}",
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    AsciiStatusText(
+                        baseStatus = state.statusMessage,
+                        triggerStatusFlow = viewModel.liveTriggerStatus,
+                        accent = accent,
                         modifier = Modifier.weight(1f)
                     )
                     AsciiOledPeakMeter(
@@ -525,7 +522,8 @@ fun AsciiGeneratorScreen(
                     if (showFolders) {
                         SelectionContainer {
                             Column(Modifier.fillMaxWidth().heightIn(max = 88.dp).verticalScroll(rememberScrollState())) {
-                                state.verifiedSdFolders.toSortedMap().forEach { (bank, path) ->
+                                val sortedFolders = remember(state.verifiedSdFolders) { state.verifiedSdFolders.toSortedMap() }
+                                sortedFolders.forEach { (bank, path) ->
                                     Text("$bank  $path", color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                 }
                             }
@@ -638,7 +636,9 @@ fun AsciiGeneratorScreen(
                     val isAsianPerc = state.isAsianPercTab
                     val isMallet = state.isMalletTab
 
-                    val collectorFilledCount = state.currentCollectorBank.count { !it.isEmptyCollectorSlot() }
+                    val collectorFilledCount = remember(isPads, state.currentCollectorBank) {
+                        if (isPads) state.currentCollectorBank.count { !it.isEmptyCollectorSlot() } else 0
+                    }
                     val primaryGridColor = if ((is808 || isModal) && !isPrism) accent else fg
                     val btn1Color = if (isPrism) prismColors.prismAt(0) else primaryGridColor
                     val btn2Color = if (isPrism) prismColors.prismAt(3) else primaryGridColor

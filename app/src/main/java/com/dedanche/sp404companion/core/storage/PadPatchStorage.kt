@@ -75,7 +75,7 @@ internal object PadPatchStorage {
         if (!tree.isJsonObject) return null
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null
-        val reEncoded = JsonParser.parseString(gson.toJson(restored))
+        val reEncoded = gson.toJsonTree(restored)
         if (!reEncoded.isJsonObject) return null
         val originalObj = tree.asJsonObject
         val reEncodedObj = reEncoded.asJsonObject

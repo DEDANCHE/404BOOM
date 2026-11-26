@@ -221,7 +221,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
     auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.setDevice(device);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_load(JNIEnv* env,jobject,jlong h,jshortArray pcm) {
-    auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
+    auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;
     jsize size=env->GetArrayLength(pcm);if(size<=0 || size>rate*30)return 0;
     try {
         std::vector<float> samples(static_cast<size_t>(size));
@@ -234,6 +234,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
             for(jsize i=0;i<count;i++) samples[static_cast<size_t>(offset+i)]=chunk[i]/32768.0f;
             offset+=count;
         }
+        std::lock_guard<std::mutex> lock(e.control);
         return static_cast<jlong>(e.put(std::move(samples)));
     } catch (const std::bad_alloc&) {
         return 0;

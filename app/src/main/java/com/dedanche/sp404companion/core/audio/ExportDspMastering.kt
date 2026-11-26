@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.core.audio
 
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -180,11 +179,13 @@ object ExportDspMastering {
         val frames = pcm.size / channels
         var maximum = 0.0
         for (channel in 0 until channels) {
-            fun sample(frame: Int): Double =
-                if (frame in 0 until frames) safeSample(pcm[frame * channels + channel]) else 0.0
             for (frame in -1 until frames) {
                 RenderCancellation.checkpoint(frame + 1)
-                val peak = estimateSegmentTruePeak4x(sample(frame - 1), sample(frame), sample(frame + 1), sample(frame + 2))
+                val s0 = if (frame - 1 in 0 until frames) safeSample(pcm[(frame - 1) * channels + channel]) else 0.0
+                val s1 = if (frame in 0 until frames) safeSample(pcm[frame * channels + channel]) else 0.0
+                val s2 = if (frame + 1 in 0 until frames) safeSample(pcm[(frame + 1) * channels + channel]) else 0.0
+                val s3 = if (frame + 2 in 0 until frames) safeSample(pcm[(frame + 2) * channels + channel]) else 0.0
+                val peak = estimateSegmentTruePeak4x(s0, s1, s2, s3)
                 val peakFrame = frame.coerceAtLeast(0)
                 if (peaks != null && peak > peaks[peakFrame]) peaks[peakFrame] = peak
                 if (peak > maximum) maximum = peak

@@ -68,13 +68,13 @@ internal object KitHeadroom {
             val a = kotlin.math.abs(s.toDouble())
             if (a > peakAbs) peakAbs = a
         }
-        fun sanitized(): FloatArray =
-            if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
         if (peakAbs <= 1e-5) {
             return if (safePostGain < 0.99999) {
                 OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
+            } else if (!hasNonFinite) {
+                pcm
             } else {
-                sanitized()
+                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
             }
         }
 
@@ -89,9 +89,13 @@ internal object KitHeadroom {
                 activeCount++
             }
         }
-        if (activeCount == 0) return sanitized()
+        if (activeCount == 0) {
+            return if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+        }
         val currentRms = kotlin.math.sqrt(sumSq / activeCount)
-        if (currentRms <= 1e-5) return sanitized()
+        if (currentRms <= 1e-5) {
+            return if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+        }
 
         val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
         val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)

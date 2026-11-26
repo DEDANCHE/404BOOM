@@ -15,8 +15,12 @@ internal object PcmStorageIo {
     @Volatile
     internal var writeAtomicPublishHookForTesting: ((File, File) -> Unit)? = null
 
+    private fun parentDirOf(file: File): File =
+        checkNotNull(file.absoluteFile.parentFile) { "Missing parent directory for ${file.path}" }
+
     fun writeAtomicBytes(file: File, bytes: ByteArray, publish: (File, File) -> Unit = ::replaceFile) {
-        val tmp = Files.createTempFile(file.absoluteFile.parentFile.toPath(), ".${file.name}.", ".tmp").toFile()
+        val dir = parentDirOf(file)
+        val tmp = Files.createTempFile(dir.toPath(), ".${file.name}.", ".tmp").toFile()
         try {
             FileOutputStream(tmp).use { fos ->
                 fos.write(bytes)
@@ -46,27 +50,28 @@ internal object PcmStorageIo {
     @Synchronized
     internal fun publishPcm(tmp: File, file: File, replace: (File, File) -> Unit = ::replacePcmAtomically) {
         recoverPcm(file)
+        val dir = parentDirOf(file)
         val sidecar = floatFile(file)
         val backup = if (sidecar.exists()) {
-            val staged = File(file.parentFile, ".${sidecar.name}.${tmp.name}.rollback")
+            val staged = File(dir, ".${sidecar.name}.${tmp.name}.rollback")
             check(!staged.exists())
             try { replacePcmAtomically(sidecar, staged) } catch (t: Throwable) { staged.delete(); throw t }
             staged
         } else null
         // Persist sidecar invalidation before publishing a different PCM.
         try {
-            if (backup != null) syncDirectory(file.absoluteFile.parentFile)
+            if (backup != null) syncDirectory(dir)
             replace(tmp, file)
         } catch (t: Throwable) {
             if (backup != null) {
-                try { replacePcmAtomically(backup, sidecar); syncDirectory(file.absoluteFile.parentFile) } catch (restore: Throwable) { t.addSuppressed(restore) }
+                try { replacePcmAtomically(backup, sidecar); syncDirectory(dir) } catch (restore: Throwable) { t.addSuppressed(restore) }
             }
             throw t
         }
-        syncDirectory(file.absoluteFile.parentFile)
+        syncDirectory(dir)
         if (backup != null) {
             Files.deleteIfExists(backup.toPath())
-            syncDirectory(file.absoluteFile.parentFile)
+            syncDirectory(dir)
         }
     }
 
@@ -74,24 +79,25 @@ internal object PcmStorageIo {
     // Never recover legacy rollback names or ambiguous multiple transactions.
     @Synchronized
     private fun recoverPcm(pcm: File) {
+        val dir = parentDirOf(pcm)
         val sidecar = floatFile(pcm)
         val prefix = ".${sidecar.name}."
-        val candidates = pcm.absoluteFile.parentFile.listFiles { f ->
+        val candidates = dir.listFiles { f ->
             f.name.startsWith(prefix) && f.name.endsWith(".rollback")
         }.orEmpty()
         if (candidates.isEmpty()) return
         val backup = candidates.singleOrNull()
         val staged = backup?.name?.removePrefix(prefix)?.removeSuffix(".rollback")
         if (backup != null && staged != null && staged.startsWith(".${pcm.name}.") &&
-            staged.endsWith(".tmp") && File(pcm.parentFile, staged).isFile &&
+            staged.endsWith(".tmp") && File(dir, staged).isFile &&
             !sidecar.exists() && pcm.isFile && backup.length() == pcm.length() * 2L) {
             replacePcmAtomically(backup, sidecar)
-            syncDirectory(pcm.absoluteFile.parentFile)
-            Files.deleteIfExists(File(pcm.parentFile, staged).toPath())
+            syncDirectory(dir)
+            Files.deleteIfExists(File(dir, staged).toPath())
         }
         // Unknown/committed backups cannot safely be attached to current PCM.
         candidates.forEach { Files.deleteIfExists(it.toPath()) }
-        syncDirectory(pcm.absoluteFile.parentFile)
+        syncDirectory(dir)
     }
 
     fun syncDirectory(directory: File) {
@@ -130,7 +136,7 @@ internal object PcmStorageIo {
         return out
     }
 
-    fun floatFile(pcm: File): File = File(pcm.parentFile, "${pcm.nameWithoutExtension}.f32")
+    fun floatFile(pcm: File): File = File(parentDirOf(pcm), "${pcm.nameWithoutExtension}.f32")
 
     @Synchronized
     fun writeFloatAudio(pcm: File, samples: FloatArray) {
@@ -156,7 +162,7 @@ internal object PcmStorageIo {
         return FloatArray(buf.remaining() / 4) { buf.float.also { check(it.isFinite() && it in -1f..1f) } }
     }
 
-    fun stereoFile(mono: File): File = File(mono.parentFile, "${mono.nameWithoutExtension}_stereo.pcm")
+    fun stereoFile(mono: File): File = File(parentDirOf(mono), "${mono.nameWithoutExtension}_stereo.pcm")
 
     @Synchronized
     fun readStereo(mono: File, frames: Int): ShortArray? {
@@ -169,7 +175,7 @@ internal object PcmStorageIo {
     fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
         require(maxBytes >= 0)
         val buffer = ByteArray(8192)
-        val out = java.io.ByteArrayOutputStream()
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 65536).coerceAtLeast(32))
         var total = 0
         while (true) {
             val read = input.read(buffer)

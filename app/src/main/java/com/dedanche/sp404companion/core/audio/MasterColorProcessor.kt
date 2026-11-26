@@ -16,6 +16,8 @@ object MasterColorProcessor {
 
     private const val WOW_BUF_SIZE = 256
     private const val WOW_BUF_MASK = WOW_BUF_SIZE - 1
+    private val INV_TANH_135 = 1.0 / tanh(1.35)
+    private val INV_TANH_165 = 1.0 / tanh(1.65)
 
     /** 4-point Catmull-Rom cubic Hermite interpolation preserves HF clarity during pitch modulation. */
     private fun catmullRomRead(buf: DoubleArray, readPos: Double): Double {
@@ -317,6 +319,7 @@ object MasterColorProcessor {
                 val delayBuf = DoubleArray(WOW_BUF_SIZE) { firstVal }
                 var writeIdx = 0
                 val twoPiOverFs = 2.0 * PI / fs
+                val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
 
                 for (i in 0 until size) {
                     if (i % 4096 == 0) checkCancelled()
@@ -334,12 +337,11 @@ object MasterColorProcessor {
                     val comp = x * gain * 1.28
                     lowShelf += lowAlpha * (comp - lowShelf)
                     val warm = comp + lowShelf * 0.22
-                    val sat = tanh(warm * 1.35) / tanh(1.35)
+                    val sat = tanh(warm * 1.35) * INV_TANH_135
 
                     // Subtle turntable wow (0.55 Hz + 1.8 Hz, ~14 samples center delay) with cubic Hermite interp
                     delayBuf[writeIdx] = sat
-                    val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
-                    val modDelay = (14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)) * delayScale
+                    val modDelay = (14.0 + 5.5 * SynthAudioCommon.fastSinRad(0.55 * twoPiOverFs * i) + 2.0 * SynthAudioCommon.fastSinRad(1.8 * twoPiOverFs * i)) * delayScale
                     val wowed = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
@@ -363,16 +365,16 @@ object MasterColorProcessor {
                 var writeIdx = 0
                 val twoPiOverFs = 2.0 * PI / fs
 
+                val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
                 for (i in 0 until size) {
                     if (i % 4096 == 0) checkCancelled()
                     val x = readSample(i)
                     val asym = if (x >= 0.0) tanh(x * 1.65) else tanh(x * 1.25) / 0.85
-                    val norm = asym / tanh(1.65)
+                    val norm = asym * INV_TANH_165
 
                     // Cassette capstan flutter (2.4 Hz + 6.1 Hz) with cubic Hermite interpolation
                     delayBuf[writeIdx] = norm
-                    val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
-                    val modDelay = (10.0 + 3.2 * sin(2.4 * twoPiOverFs * i) + 1.4 * sin(6.1 * twoPiOverFs * i)) * delayScale
+                    val modDelay = (10.0 + 3.2 * SynthAudioCommon.fastSinRad(2.4 * twoPiOverFs * i) + 1.4 * SynthAudioCommon.fastSinRad(6.1 * twoPiOverFs * i)) * delayScale
                     val fluttered = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 

@@ -1,35 +1,20 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
 import android.app.Application
-import android.hardware.usb.UsbDevice
 import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
-import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.storage.LocalKitStorage
-import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
-import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
-import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
-import com.dedanche.sp404companion.core.usb.UsbExportTarget
-import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
-import com.dedanche.sp404companion.core.usb.WavBitFormat
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.OutputStream
 import java.util.Locale
-import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** Preset Vault CRUD, ZIP backup/restore, kit morphing, and SP404K share-code codecs extracted from [RandomPadGeneratorViewModel]. */
@@ -96,6 +81,7 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
     }
     cancelRollForTab(tab)
     tweakJob?.cancel()
+    clearPadUndoForTab(tab)
     if (tab != 20) when (tab) {
         1 -> sub808History.updateCurrentPads(pads)
         2 -> fmHistory.updateCurrentPads(pads)
@@ -184,8 +170,6 @@ internal fun RandomPadGeneratorViewModel.restoreVaultFromUriImpl(uri: Uri?) {
         }
     }
 }
-
-internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(): String = buildActiveKitShareCodeImpl(_state.value)
 
 internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: GeneratorUiState): String {
     if (current.activeTab !in VALID_ENGINE_TABS) return ""
@@ -373,15 +357,6 @@ internal fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) 
     }
 }
 
-internal fun RandomPadGeneratorViewModel.updateVaultKitTagsImpl(kitId: String, rawTags: String) {
-    val extra = rawTags.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
-    viewModelScope.launch(Dispatchers.IO) {
-        val result = runCatching { vaultStorage.updateKitTags(kitId, extra) }
-        val updatedList = vaultStorage.listKits()
-        _state.update { it.copy(savedKits = updatedList, statusMessage = if (result.isSuccess) "UPDATED VAULT TAGS" else "ERR: ${result.exceptionOrNull()?.message}") }
-    }
-}
-
 internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
     vaultLoadJob?.cancel()
     vaultLoadJob = viewModelScope.launch(Dispatchers.IO) {
@@ -421,6 +396,7 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
         withContext(Dispatchers.Main.immediate) {
             val snap = _state.value
             tweakJob?.cancel()
+            clearPadUndoForTab(targetTab)
             if (targetTab !in VALID_ENGINE_TABS) {
                 placeSlotsIntoCollectorBank(loadedPads, "LOADED ${kit.engineTag.uppercase()}: ${kit.name.uppercase()} -> [PADS]")
                 return@withContext
@@ -665,7 +641,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = sub808History.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 1, selected808Genre = g, resolved808Genre = resG, sub808SeedHex = decoded.seedHex, sub808Pads = slots, canPrev808Kit = canPrev, canNext808Kit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED 808: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -677,7 +653,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = fmHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 2, selectedFmGenre = g, resolvedFmGenre = resG, fmSeedHex = decoded.seedHex, fmPads = slots, canPrevFmKit = canPrev, canNextFmKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED FM: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -689,7 +665,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = modalHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 3, selectedModalGenre = g, resolvedModalGenre = resG, modalSeedHex = decoded.seedHex, modalPads = slots, canPrevModalKit = canPrev, canNextModalKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED MDL: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -701,7 +677,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = chipHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 4, selectedChipGenre = g, resolvedChipGenre = resG, chipSeedHex = decoded.seedHex, chipPads = slots, canPrevChipKit = canPrev, canNextChipKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED CHP: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -713,7 +689,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = additiveHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 5, selectedAdditiveGenre = g, resolvedAdditiveGenre = resG, additiveSeedHex = decoded.seedHex, additivePads = slots, canPrevAdditiveKit = canPrev, canNextAdditiveKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED ADD: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -725,7 +701,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = percHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = resG, percSeedHex = decoded.seedHex, percPads = slots, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED LAT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -737,7 +713,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = sfx2History.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = resG, sfx2SeedHex = decoded.seedHex, sfx2Pads = slots, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -885,7 +861,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = membraneHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 12, selectedMembraneGenre = g, resolvedMembraneGenre = resG, membraneSeedHex = decoded.seedHex, membranePads = slots, canPrevMembraneKit = canPrev, canNextMembraneKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED PRC: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -897,7 +873,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = africanPercHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 17, selectedAfricanPercGenre = g, resolvedAfricanPercGenre = resG, africanPercSeedHex = decoded.seedHex, africanPercPads = slots, canPrevAfricanPercKit = canPrev, canNextAfricanPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED AFR: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -909,7 +885,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = asianPercHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 18, selectedAsianPercGenre = g, resolvedAsianPercGenre = resG, asianPercSeedHex = decoded.seedHex, asianPercPads = slots, canPrevAsianPercKit = canPrev, canNextAsianPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED ASI: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -921,7 +897,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = malletHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = MalletBarSynth.TAB, selectedMalletGenre = g, resolvedMalletGenre = resG, malletSeedHex = decoded.seedHex, malletPads = slots, canPrevMalletKit = canPrev, canNextMalletKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED MLT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
@@ -933,7 +909,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); lastKitTab = targetTab
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = drumHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 0, selectedDrumGenre = g, resolvedDrumGenre = resG, drumSeedHex = decoded.seedHex, drumPads = slots, canPrevDrumKit = canPrev, canNextDrumKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED VA: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }

@@ -7,9 +7,7 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 /**
  * 4-operator hardware-modeled FM drum renderer for `[FM]` ([FmDrumSynth]).

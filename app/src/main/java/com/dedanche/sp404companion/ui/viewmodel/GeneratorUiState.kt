@@ -91,6 +91,8 @@ enum class AsciiTheme(
     )
 }
 
+data class PadUndoKey(val tab: Int, val collectorBankIndex: Int, val padIndex: Int)
+
 enum class ScreenOrientationMode(val label: String, val activityOrientation: Int) {
     AUTO("AUTO ROTATE", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
     PORTRAIT("PORTRAIT", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
@@ -247,7 +249,6 @@ data class GeneratorUiState(
     val customGrooveSteps: List<List<Int>>? = null,
     val showGrooveGrid: Boolean = false,
     val selectedPadIndex: Int = 0,
-    val showPadTweak: Boolean = true,
     // Shared Runtime & Options
     val selectedScale: MusicalScale = MusicalScale.NATURAL_MINOR,
     val rootNote: Int = 36, // C2 (36..47)
@@ -299,32 +300,44 @@ data class GeneratorUiState(
     val collectorBanks: List<List<PadSlotUi>> = listOf(emptyCollectorBank()),
     val activeCollectorBankIndex: Int = 0,
     // In-memory per-pad [A/B] & [UND] state (not persisted)
-    val padUndoKeys: Set<Pair<Int, Int>> = emptySet(),
-    val padAbOriginalKeys: Set<Pair<Int, Int>> = emptySet(),
+    val padUndoKeys: Set<PadUndoKey> = emptySet(),
+    val padAbOriginalKeys: Set<PadUndoKey> = emptySet(),
+    // In-memory last dropped slot index per collector bank
+    val lastDroppedCollectorSlots: Map<Int, Int> = emptyMap(),
     // Persisted last SP-404 bank chosen in Export modal
     val lastExportBank: Char? = null
 ) {
+    private val activeUndoKey: PadUndoKey
+        get() = PadUndoKey(
+            tab = activeTab,
+            collectorBankIndex = if (activeTab == 20) activeCollectorBankIndex else -1,
+            padIndex = selectedPadIndex.coerceIn(0, 15)
+        )
+
     val canUndoSelectedPad: Boolean
-        get() = (activeTab to selectedPadIndex.coerceIn(0, 15)) in padUndoKeys
+        get() = activeUndoKey in padUndoKeys
 
     val isAbComparingOriginal: Boolean
-        get() = (activeTab to selectedPadIndex.coerceIn(0, 15)) in padAbOriginalKeys
+        get() = activeUndoKey in padAbOriginalKeys
 
     /** Estimates total uncompressed WAV payload bytes for the active kit & selected formats. */
     fun estimatedExportBytes(): Long {
+        if (exportWavFormats.isEmpty()) return 0L
         val pads = activePads.filter { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
         if (pads.isEmpty()) return 0L
         val totalFrames = pads.sumOf { it.kitPad.pcm.size.toLong() }
         val channels = if (exportStereo) 2L else 1L
-        val formats = exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+        val formats = WavBitFormat.normalizeExports(exportWavFormats)
         var bytes = 0L
         for (fmt in formats) {
+            val rateMult = if (fmt == WavBitFormat.PCM_16BIT) 1L else 2L
             val bytesPerSample = when (fmt) {
                 WavBitFormat.PCM_16BIT -> 2L
                 WavBitFormat.PCM_24BIT -> 3L
                 else -> 4L
             }
-            bytes += totalFrames * channels * bytesPerSample + pads.size * 44L
+            val headerBytes = if (fmt == WavBitFormat.FLOAT_32BIT) 58L else 44L
+            bytes += totalFrames * rateMult * channels * bytesPerSample + pads.size * headerBytes
         }
         return bytes
     }

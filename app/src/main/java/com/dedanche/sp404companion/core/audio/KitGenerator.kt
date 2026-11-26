@@ -199,7 +199,7 @@ object KitGenerator {
         val targetFlavor = resolveFlavor(flavor, random)
 
         if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
-            return CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
+            val unrendered = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
                 checked()
                 val patch = VaPatchGenerator.caribbeanPatch(spec, random, rootNote)
                 val tag = when {
@@ -211,8 +211,13 @@ object KitGenerator {
                     else -> ""
                 }
                 val label = if (tag.isNotEmpty()) "${spec.name} $tag" else spec.name
-                KitPad(index, label, if (index in activePadIndices) DrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), drumPatch = patch)
+                KitPad(index, label, ShortArray(0), drumPatch = patch)
             }
+            val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+                checked()
+                if (pad.padIndex in activePadIndices) pad.copy(pcm = DrumSynth.render(pad.drumPatch!!, checkCancelled = checked)) else pad
+            }
+            return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(unrendered, renderPad) else unrendered.mapIndexed(renderPad)
         }
         val pads = mutableListOf<KitPad>()
         val genre808 = when (targetFlavor) {

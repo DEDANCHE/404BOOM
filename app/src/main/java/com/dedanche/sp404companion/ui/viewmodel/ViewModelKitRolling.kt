@@ -1,34 +1,14 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import android.app.Application
-import android.hardware.usb.UsbDevice
-import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
-import com.dedanche.sp404companion.core.storage.BatchBankEntry
-import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.storage.LocalKitStorage
-import com.dedanche.sp404companion.core.storage.PadPatchStorage
-import com.dedanche.sp404companion.core.storage.SavedUserKit
-import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
-import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
-import com.dedanche.sp404companion.core.usb.UsbExportTarget
-import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
-import com.dedanche.sp404companion.core.usb.WavBitFormat
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
-import java.io.File
-import java.io.OutputStream
 import java.util.Locale
-import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** Kit rolling (18 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
@@ -722,6 +702,7 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
     val tab = _state.value.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
     cancelRollForTab(tab)
     tweakJob?.cancel()
+    clearPadUndoForTab(tab)
     when (tab) {
         1 -> sub808History.stepPrev()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "PREV 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -785,6 +766,7 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
     val tab = _state.value.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
     cancelRollForTab(tab)
     tweakJob?.cancel()
+    clearPadUndoForTab(tab)
     when (tab) {
         1 -> sub808History.stepNext()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "NEXT 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

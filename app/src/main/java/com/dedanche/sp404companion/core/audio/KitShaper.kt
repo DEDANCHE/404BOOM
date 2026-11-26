@@ -480,7 +480,7 @@ object KitShaper {
     private fun pickVelocityForPad(padIndex: Int, mode: KitDynamicsMode, rng: Random): Int = when (mode) {
         KitDynamicsMode.HARD_127 -> 127
         KitDynamicsMode.DYNAMIC -> {
-            if (padIndex in setOf(0, 2, 3)) rng.nextInt(118, 128) else rng.nextInt(85, 115)
+            if (padIndex == 0 || padIndex == 2 || padIndex == 3) rng.nextInt(118, 128) else rng.nextInt(85, 115)
         }
         KitDynamicsMode.WARM -> rng.nextInt(70, 101)
     }

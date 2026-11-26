@@ -241,12 +241,12 @@ public:
             const double punchEnv=std::exp(-age/std::max(.002,p[5]/1000.0));
             const double fastWhip=(!gliding && p[4]>4.0)?std::min(6.0,p[4]*0.24)*vel*std::exp(-age/.0035):0.0;
             const double pitchWhip=gliding?0.0:(p[4]*punchEnv+fastWhip)/12.0;
-            hz=std::max(1.0, base*std::pow(2.0,pitchWhip)*std::max(0.05, 1+.0045*lfo));
+            hz=std::max(1.0, base*std::exp2(pitchWhip)*std::max(0.05, 1+.0045*lfo));
             const double inc=clamp(hz/(rate*os),0.0,0.45);
             const double incPlus=clamp(inc*detuneRatio,0.0,0.45), incMinus=clamp(inc*detuneMinusRatio,0.0,0.45);
             phase=wrap(phase+inc); plus=wrap(plus+incPlus); minus=wrap(minus+incMinus); sub=wrap(sub+inc*.5);
             double core=morph(phase,inc,clamp(p[30],0,1));
-            double sides=p[25]>0?.28*(morph(plus,incPlus,p[30])+morph(minus,incMinus,p[30])):0;
+            double sides=p[25]!=0?.28*(morph(plus,incPlus,p[30])+morph(minus,incMinus,p[30])):0;
             sides=sideHp.high(sides);
             double subGuard=clamp((hz-28)/18,0,1), subWave=std::sin(2*pi*sub);
             if(p[28]!=0)subWave=subWave*(1-p[28]*.55)+std::tanh(subWave*subDrive)/subNorm*p[28]*.55;
@@ -262,7 +262,7 @@ public:
                 const double keyClick=0.28*std::exp(-envAge/.016);
                 body+=(h2*.42+h3*(.28+keyClick)+std::sin(8*pi*phase)*.22+std::sin(12*pi*phase)*.14)*(.24+.76*std::exp(-envAge/.085));
             }
-            body/=std::max(0.05, 1+(p[25]>0?.364:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.48)+std::max(0.0,p[10]*.44)+p[28]*.46+(p[31]>0?1.06:0));
+            body/=std::max(0.05, 1+(p[25]!=0?.364:0)+std::max(0.0,p[8]*subGuard*.7)+std::max(0.0,p[9]*.48)+std::max(0.0,p[10]*.44)+p[28]*.46+(p[31]>0?1.06:0));
             grit+=.08*(random()*p[24]*.22-grit);
             double click=0;
             if(!gliding && age<.004 && p[17]>0) {
@@ -308,8 +308,8 @@ public:
             if(p[19]>0) {
                 if(p[19]<1.5) {
                     constexpr double sp12Step = 26040.0 / (rate * os);
-                    static const double preAlpha = 1.0 - std::exp(-2.0 * pi * 3600.0 / (rate * os));
-                    static const double lowAlpha = 1.0 - std::exp(-2.0 * pi * 165.0 / (rate * os));
+                    const double preAlpha = 1.0 - std::exp(-2.0 * pi * 3600.0 / (rate * os));
+                    const double lowAlpha = 1.0 - std::exp(-2.0 * pi * 165.0 / (rate * os));
                     sp12PreLp = flushDenormal(sp12PreLp + preAlpha * (driven - sp12PreLp));
                     const double preWarm = std::tanh((driven + (driven - sp12PreLp) * 0.28) * 1.22) * 0.86;
                     sp12Phase += sp12Step;
@@ -337,19 +337,21 @@ public:
             for(auto& f:aa) sample=f.low(sample);
             out=sample; age+=dt;envAge+=dt;
         }
-        if(roomIndexA>=roomLengthA)roomIndexA=0;
-        if(roomIndexB>=roomLengthB)roomIndexB=0;
-        const double wet=.5*(roomA[roomIndexA]+roomB[roomIndexB]);
-        roomLow=flushDenormal(roomLow+roomAlpha*(wet-roomLow));
         const bool rumble=tex==static_cast<int>(TextureMode::TechnoRumble);
-        const double send=rumble?out:0;
-        roomA[roomIndexA++]=static_cast<float>(flushDenormal(send*.35+roomLow*.62));
-        roomB[roomIndexB++]=static_cast<float>(flushDenormal(send*.27-roomLow*.53));
-        const double dry=rumble?out*.86:out;
-        const double rumbleDuck=rumble?(1.0-0.72*std::exp(-age/.052)):1.0;
+        double rendered=out;
+        if(rumble) {
+            if(roomIndexA>=roomLengthA)roomIndexA=0;
+            if(roomIndexB>=roomLengthB)roomIndexB=0;
+            const double wet=.5*(roomA[roomIndexA]+roomB[roomIndexB]);
+            roomLow=flushDenormal(roomLow+roomAlpha*(wet-roomLow));
+            roomA[roomIndexA++]=static_cast<float>(flushDenormal(out*.35+roomLow*.62));
+            roomB[roomIndexB++]=static_cast<float>(flushDenormal(out*.27-roomLow*.53));
+            const double rumbleDuck=1.0-0.72*std::exp(-age/.052);
+            rendered=out*.86+roomLow*.56*rumbleDuck;
+        }
         declick*=declickStep;
         if(std::abs(declick)<1e-6)declick=0;
-        const double rendered=dry+(rumble?roomLow*.56*rumbleDuck:0.0)+declick;
+        rendered+=declick;
         lastOut=std::isfinite(rendered)?rendered:0.0;
         return static_cast<float>(lastOut);
     }
@@ -437,7 +439,7 @@ class Mixer {
     double nextStep=0;
     std::array<uint64_t,16> due{};
     uint16_t delayed=0;
-    int delayedStep=0;
+    std::array<int,16> delayedStep{};
     int step=0;
     uint64_t frame=0, order=0;
     Live808 bass;
@@ -550,7 +552,7 @@ public:
                 apply(pending[pendingHead++]);
             }
             if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
-                if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;step%=groove->subdivisions;}
+                if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;delayed=0;delayedStep.fill(0);step%=groove->subdivisions;}
                 const uint16_t mask=groove->masks[step];
                 uint16_t triggered=0;
                 // One articulation wins per choke family on a simultaneous step.
@@ -559,7 +561,7 @@ public:
                     if(group>0)for(int other=pad+1;other<16;other++)if((mask&(1u<<other))&&groove->groups[other]==group)superseded=true;
                     if(superseded)continue;
                     const auto ticks=groove->delays[step*16+pad];
-                    if(ticks>0){delayed|=static_cast<uint16_t>(1u<<pad);delayedStep=step;due[pad]=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));continue;}
+                    if(ticks>0){delayed|=static_cast<uint16_t>(1u<<pad);delayedStep[pad]=step;due[pad]=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));continue;}
                     if(groove->isBass[pad]) {
                         bass.on(groove->bass[pad],groove->notes[pad],groove->gains[step*16+pad],groove->legato,false,pad);
                         triggered|=static_cast<uint16_t>(1u<<pad);
@@ -577,10 +579,11 @@ public:
             }
             if(groove && delayed) for(int pad=0;pad<16;pad++) if((delayed&(1u<<pad)) && frame>=due[pad]) {
                 delayed &= static_cast<uint16_t>(~(1u<<pad));
+                const int dStep=delayedStep[pad];
                 bool played=false;
-                if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],groove->gains[delayedStep*16+pad],groove->legato,false,pad);played=true;}
-                else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],groove->gains[delayedStep*16+pad]);}
-                if(played && !grooveEvents.push(GrooveEvent{frame,static_cast<uint32_t>(delayedStep),static_cast<uint32_t>(1u<<pad),static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))}))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
+                if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],groove->gains[dStep*16+pad],groove->legato,false,pad);played=true;}
+                else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],groove->gains[dStep*16+pad]);}
+                if(played && !grooveEvents.push(GrooveEvent{frame,static_cast<uint32_t>(dStep),static_cast<uint32_t>(1u<<pad),static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))}))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
             }
             float x=bass.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
             if(!std::isfinite(x))x=0.f;

@@ -1,21 +1,12 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import android.app.Application
 import android.hardware.usb.UsbDevice
 import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
-import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.storage.LocalKitStorage
-import com.dedanche.sp404companion.core.storage.PadPatchStorage
-import com.dedanche.sp404companion.core.storage.SavedUserKit
-import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
-import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
-import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
@@ -23,12 +14,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
-import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** Multi-bank batch queue, auto-mixtape builder, and USB/ZIP/SAF export pipelines extracted from [RandomPadGeneratorViewModel]. */
@@ -102,28 +90,33 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
         )
         else -> Triple("VA", current.resolvedDrumGenre.shortLabel, current.drumSeedHex)
     }
-    val entry = BatchBankEntry(
-        bankChar = bankChar,
-        engineTag = tag,
-        genreLabel = genreLabel,
-        seedHex = seed,
-        suggestedBpm = current.activeBpm,
-        is808Kit = (tab == 1),
-        pads = current.activePads.map { it.kitPad.deepCopyAudio() },
-        sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
-        shapingConfig = buildShapingConfig(current, tab),
-        groovePattern = resolveActiveGroovePattern(current)
-    )
-    _state.update {
-        if (it.isExporting) return@update it
-        val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
-        it.copy(
-            batchQueue = nextQueue,
-            batchExportId = java.util.UUID.randomUUID().toString(),
-            statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
+    val padsSnapshot = current.activePads
+    val shaping = buildShapingConfig(current, tab)
+    val groove = resolveActiveGroovePattern(current)
+    viewModelScope.launch(Dispatchers.Default) {
+        val entry = BatchBankEntry(
+            bankChar = bankChar,
+            engineTag = tag,
+            genreLabel = genreLabel,
+            seedHex = seed,
+            suggestedBpm = current.activeBpm,
+            is808Kit = (tab == 1),
+            pads = padsSnapshot.map { it.kitPad.deepCopyAudio() },
+            sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
+            shapingConfig = shaping,
+            groovePattern = groove
         )
+        _state.update {
+            if (it.isExporting) return@update it
+            val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
+            it.copy(
+                batchQueue = nextQueue,
+                batchExportId = UUID.randomUUID().toString(),
+                statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
+            )
+        }
+        persistAsync()
     }
-    persistAsync()
 }
 
 internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: MixtapeTemplate) {

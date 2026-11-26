@@ -1,61 +1,23 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dedanche.sp404companion.core.audio.*
-import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.storage.PresetVaultFilter
-import com.dedanche.sp404companion.core.usb.*
-import com.dedanche.sp404companion.ui.viewmodel.*
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 internal val SP404_BANKS: List<Char> = ('A'..'J').toList()
-internal val SP404_BANK_ROWS: List<List<Char>> = SP404_BANKS.chunked(5)
 
 internal fun List<Color>.prismAt(index: Int): Color = this[index % size]
 
@@ -203,6 +165,27 @@ internal fun AsciiExportCheckboxRow(
             softWrap = false
         )
     }
+}
+
+/** Isolates pad-trigger status updates from root screen recompositions. */
+@Composable
+internal fun AsciiStatusText(
+    baseStatus: String,
+    triggerStatusFlow: StateFlow<Pair<String, String>?>,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val trig by triggerStatusFlow.collectAsState()
+    val shown = if (trig != null && trig!!.first == baseStatus) trig!!.second else baseStatus
+    Text(
+        text = "> $shown",
+        color = accent,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }
 
 /** Isolates 100 Hz preview peak meter updates so the root screen does not recompose during playback. */

@@ -462,10 +462,14 @@ object SampleSlicer {
                     val rate = (48000 * Math.pow(2.0, pitchSemitones.coerceIn(-48f, 48f) / 12.0)).roundToInt()
                     WavFileDecoder.resampleFloat(slice, ch, rate, 48000, checkCancelled, maxOutputFrames = maxPadFrames)
                 } else slice
-                val colored = if (ch == 2) {
-                    val (l, r) = MasterColorProcessor.processStereoFloat(FloatArray(pitched.size / 2) { pitched[it * 2] }, FloatArray(pitched.size / 2) { pitched[it * 2 + 1] }, colorMode, decoded.sampleRate, checkCancelled)
-                    FloatArray(l.size * 2) { if (it % 2 == 0) l[it / 2] else r[it / 2] }
-                } else MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
+                val colored = when {
+                    colorMode == MasterColorMode.CLEAN -> pitched
+                    ch == 2 -> {
+                        val (l, r) = MasterColorProcessor.processStereoFloat(FloatArray(pitched.size / 2) { pitched[it * 2] }, FloatArray(pitched.size / 2) { pitched[it * 2 + 1] }, colorMode, decoded.sampleRate, checkCancelled)
+                        FloatArray(l.size * 2) { if (it % 2 == 0) l[it / 2] else r[it / 2] }
+                    }
+                    else -> MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
+                }
                 checkCancelled()
                 val normalized = AudioDecoder.matchHeadroomFloat(colored, -14f)
                 for (i in normalized.indices) {

@@ -111,6 +111,8 @@ internal fun AsciiScaleStrip(
     }
 }
 
+private val PAD_NUMBERS = Array(16) { "%02d".format(Locale.ROOT, it + 1) }
+
 @Composable
 internal fun AsciiCollectorDropZone(
     state: GeneratorUiState,
@@ -126,7 +128,33 @@ internal fun AsciiCollectorDropZone(
     DisposableEffect(Unit) {
         onDispose { onBoundsChanged(null) }
     }
-    val target = state.nextCollectorTarget()
+    val (target, slotsBar, lastFilledSlot) = remember(
+        state.collectorBanks,
+        state.activeCollectorBankIndex,
+        state.lastDroppedCollectorSlots
+    ) {
+        val t = state.nextCollectorTarget()
+        val tb = state.collectorBanks.getOrNull(t.bankIndex).orEmpty()
+        val bar = buildString {
+            for (i in 0 until 16) {
+                if (i > 0 && i % 4 == 0) append(' ')
+                val slot = tb.getOrNull(i)
+                val isFilled = slot != null && !slot.isEmptyCollectorSlot()
+                append(
+                    when {
+                        isFilled -> '█'
+                        i == t.slotIndex -> '▸'
+                        else -> '·'
+                    }
+                )
+            }
+        }
+        val last = (state.lastDroppedCollectorSlots[t.bankIndex]
+            ?.let { tb.getOrNull(it) }
+            ?.takeIf { !it.isEmptyCollectorSlot() })
+            ?: tb.lastOrNull { !it.isEmptyCollectorSlot() }
+        Triple(t, bar, last)
+    }
     val bankNum = target.bankIndex + 1
     val slotNum = target.slotIndex + 1
     val filled = target.filledInBank
@@ -151,22 +179,6 @@ internal fun AsciiCollectorDropZone(
             "[+] DROP ZONE -> [PADS] B$bankNum #%02d (%02d/16)".format(Locale.ROOT, slotNum, filled)
     }
 
-    val targetBank = state.collectorBanks.getOrNull(target.bankIndex).orEmpty()
-    val slotsBar = buildString {
-        for (i in 0 until 16) {
-            if (i > 0 && i % 4 == 0) append(' ')
-            val slot = targetBank.getOrNull(i)
-            val isFilled = slot != null && !slot.isEmptyCollectorSlot()
-            append(
-                when {
-                    isFilled -> '█'
-                    i == target.slotIndex -> '▸'
-                    else -> '·'
-                }
-            )
-        }
-    }
-    val lastFilledSlot = targetBank.lastOrNull { !it.isEmptyCollectorSlot() }
     val subLineText = when {
         isHovered && activeDrag != null -> "TARGET: B$bankNum SLOT #%02d — RELEASE NOW".format(Locale.ROOT, slotNum)
         lastFilledSlot != null -> "LAST: #%02d ${lastFilledSlot.kitPad.name.uppercase(Locale.ROOT).take(22)}".format(Locale.ROOT, lastFilledSlot.index + 1)
@@ -313,72 +325,120 @@ internal fun AsciiPadMatrix(
                 for (col in 0 until cols) {
                     val idx = row * cols + col
                     val slot = slots.getOrNull(idx)
-                    val isEmptySlot = slot == null || slot.isEmptyCollectorSlot()
-                    val isLocked = !isEmptySlot && slot?.isLocked == true
-                    val isTriggered = !isEmptySlot && idx in state.activePadIndices
-
                     val padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg
-                    val padBorder = when {
-                        isEmptySlot -> dim.copy(alpha = 0.45f)
-                        isTriggered || isLocked -> padPrimary
-                        isPrism -> padPrimary.copy(alpha = 0.72f)
-                        else -> dim
-                    }
-                    val cellBg = when {
-                        isTriggered -> padPrimary
-                        isLocked -> padPrimary.copy(alpha = 0.18f)
-                        else -> bg
-                    }
-                    val cellHeaderFg = when {
-                        isEmptySlot -> dim
-                        isTriggered -> bg
-                        else -> padPrimary
-                    }
-                    val cellNameFg = when {
-                        isEmptySlot -> dim.copy(alpha = 0.7f)
-                        isTriggered -> bg
-                        isPrism && !isLocked -> Color(state.asciiTheme.fgHex)
-                        else -> padPrimary
-                    }
-                    val cellDim = if (isTriggered) {
-                        bg.copy(alpha = 0.85f)
-                    } else if (isPrism) {
-                        padPrimary.copy(alpha = 0.72f)
-                    } else {
-                        dim
-                    }
+                    AsciiPadCell(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        idx = idx,
+                        slot = slot,
+                        padPrimary = padPrimary,
+                        themeFg = Color(state.asciiTheme.fgHex),
+                        bg = bg,
+                        dim = dim,
+                        isPrism = isPrism,
+                        compactPad = compactPad,
+                        hapticsEnabled = state.hapticsEnabled,
+                        enableDragDrop = enableDragDrop,
+                        activeTab = state.activeTab,
+                        viewModel = viewModel,
+                        haptics = haptics,
+                        viewConfig = viewConfig,
+                        onPadDragMove = onPadDragMove,
+                        onPadDragEnd = onPadDragEnd,
+                        onPadDragCancel = onPadDragCancel
+                    )
+                }
+            }
+        }
+        }
+    }
+}
 
-                    val currentHaptics by rememberUpdatedState(state.hapticsEnabled)
-                    val dragEnabledState by rememberUpdatedState(enableDragDrop && !isEmptySlot)
-                    val padLabelState by rememberUpdatedState(slot?.kitPad?.name?.uppercase() ?: "---")
-                    val tabAtGesture = state.activeTab
-                    val onDragMoveState by rememberUpdatedState(onPadDragMove)
-                    val onDragEndState by rememberUpdatedState(onPadDragEnd)
-                    val onDragCancelState by rememberUpdatedState(onPadDragCancel)
-                    val onTouchDown by rememberUpdatedState {
-                        if (!isEmptySlot && currentHaptics) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        viewModel.previewActivePad(idx)
-                    }
-                    val onTouchUp by rememberUpdatedState { viewModel.releasePreviewPad(idx, tabAtGesture) }
-                    val onHoldLock by rememberUpdatedState {
-                        if (!isEmptySlot) {
-                            if (currentHaptics) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
-                            viewModel.toggleActivePadLock(idx)
-                        }
-                    }
-                    var padPosInRoot by remember { mutableStateOf(Offset.Zero) }
+@Composable
+private fun AsciiPadCell(
+    modifier: Modifier,
+    idx: Int,
+    slot: PadSlotUi?,
+    padPrimary: Color,
+    themeFg: Color,
+    bg: Color,
+    dim: Color,
+    isPrism: Boolean,
+    compactPad: Boolean,
+    hapticsEnabled: Boolean,
+    enableDragDrop: Boolean,
+    activeTab: Int,
+    viewModel: RandomPadGeneratorViewModel,
+    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
+    viewConfig: androidx.compose.ui.platform.ViewConfiguration,
+    onPadDragMove: (Int, Long, String, Offset) -> Unit,
+    onPadDragEnd: (Int, Long, Offset) -> Unit,
+    onPadDragCancel: (Int, Long) -> Unit
+) {
+    val isEmptySlot = slot == null || slot.isEmptyCollectorSlot()
+    val isLocked = !isEmptySlot && slot?.isLocked == true
+    val liveActive by viewModel.liveActivePadIndices.collectAsState()
+    val isTriggered = !isEmptySlot && idx in liveActive
+    val padLabel = remember(slot) { slot?.kitPad?.name?.uppercase() ?: "---" }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .onGloballyPositioned { coords -> padPosInRoot = coords.positionInRoot() }
-                            .background(cellBg)
-                            .border(if (isLocked || isTriggered) 2.dp else 1.dp, padBorder)
+    val padBorder = when {
+        isEmptySlot -> dim.copy(alpha = 0.45f)
+        isTriggered || isLocked -> padPrimary
+        isPrism -> padPrimary.copy(alpha = 0.72f)
+        else -> dim
+    }
+    val cellBg = when {
+        isTriggered -> padPrimary
+        isLocked -> padPrimary.copy(alpha = 0.18f)
+        else -> bg
+    }
+    val cellHeaderFg = when {
+        isEmptySlot -> dim
+        isTriggered -> bg
+        else -> padPrimary
+    }
+    val cellNameFg = when {
+        isEmptySlot -> dim.copy(alpha = 0.7f)
+        isTriggered -> bg
+        isPrism && !isLocked -> themeFg
+        else -> padPrimary
+    }
+    val cellDim = if (isTriggered) {
+        bg.copy(alpha = 0.85f)
+    } else if (isPrism) {
+        padPrimary.copy(alpha = 0.72f)
+    } else {
+        dim
+    }
+
+    val currentHaptics by rememberUpdatedState(hapticsEnabled)
+    val dragEnabledState by rememberUpdatedState(enableDragDrop && !isEmptySlot)
+    val padLabelState by rememberUpdatedState(padLabel)
+    val tabAtGesture = activeTab
+    val onDragMoveState by rememberUpdatedState(onPadDragMove)
+    val onDragEndState by rememberUpdatedState(onPadDragEnd)
+    val onDragCancelState by rememberUpdatedState(onPadDragCancel)
+    val onTouchDown by rememberUpdatedState {
+        if (!isEmptySlot && currentHaptics) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        viewModel.previewActivePad(idx)
+    }
+    val onTouchUp by rememberUpdatedState { viewModel.releasePreviewPad(idx, tabAtGesture) }
+    val onHoldLock by rememberUpdatedState {
+        if (!isEmptySlot) {
+            if (currentHaptics) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            viewModel.toggleActivePadLock(idx)
+        }
+    }
+    var padPosInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords -> padPosInRoot = coords.positionInRoot() }
+            .background(cellBg)
+            .border(if (isLocked || isTriggered) 2.dp else 1.dp, padBorder)
                             .pointerInput(idx, tabAtGesture, enableDragDrop) {
                                 val dragSlopPx = viewConfig.touchSlop * 1.5f
                                 val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
@@ -475,7 +535,7 @@ internal fun AsciiPadMatrix(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "%02d".format(Locale.ROOT, idx + 1),
+                                    text = PAD_NUMBERS[idx],
                                     color = cellHeaderFg,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = if (compactPad) 9.sp else 11.sp,
@@ -496,7 +556,7 @@ internal fun AsciiPadMatrix(
                                 text = when {
                                     slot?.collectorMemoryDeferred == true -> "[ON DISK]"
                                     isEmptySlot -> "[EMPTY]"
-                                    else -> slot?.kitPad?.name?.uppercase() ?: "---"
+                                    else -> padLabel
                                 },
                                 color = cellNameFg,
                                 fontFamily = FontFamily.Monospace,
@@ -506,10 +566,5 @@ internal fun AsciiPadMatrix(
                             )
                         }
                     }
-                }
-            }
-        }
-        }
-    }
 }
 

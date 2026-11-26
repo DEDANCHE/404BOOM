@@ -463,21 +463,36 @@ internal fun AsciiExportBankModal(
                 )
             }
 
-            val estBytes = state.estimatedExportBytes()
-            val estMb = estBytes / (1024.0 * 1024.0)
-            val padCount = state.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
-            val fmtTag = state.exportWavFormats.joinToString("+") {
-                when (it) {
-                    WavBitFormat.PCM_16BIT -> "16b"
-                    WavBitFormat.PCM_24BIT -> "24b"
-                    else -> "32f"
+            val estSummary = remember(
+                state.activePads,
+                state.exportWavFormats,
+                state.exportStereo,
+                state.exportAsZip,
+                state.lastExportBank,
+                hasWavSelection
+            ) {
+                val estBytes = state.estimatedExportBytes()
+                val estMb = estBytes / (1024.0 * 1024.0)
+                val padCount = state.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+                val normFormats = WavBitFormat.normalizeExports(state.exportWavFormats)
+                val fmtTag = normFormats.joinToString("+") {
+                    when (it) {
+                        WavBitFormat.PCM_16BIT -> "16b"
+                        WavBitFormat.PCM_24BIT -> "24b/96k"
+                        else -> "32f/96k"
+                    }
+                }.ifEmpty { "USB" }
+                val chTag = if (state.exportStereo) "STEREO" else "MONO"
+                val pkgTag = if (!hasWavSelection) "USB" else if (state.exportAsZip) "ZIP" else "DIR"
+                val lastTag = state.lastExportBank?.let { " • LAST:[$it]" } ?: ""
+                if (estBytes == 0L) {
+                    "EST: USB .SMP • %s • %dP%s".format(Locale.ROOT, chTag, padCount, lastTag)
+                } else {
+                    "EST: ~%.2f MB • %s • %s • %s • %dP%s".format(Locale.ROOT, estMb, fmtTag, chTag, pkgTag, padCount, lastTag)
                 }
-            }.ifEmpty { "USB" }
-            val chTag = if (state.exportStereo) "STEREO" else "MONO"
-            val pkgTag = if (!hasWavSelection) "USB" else if (state.exportAsZip) "ZIP" else "DIR"
-            val lastTag = state.lastExportBank?.let { " • LAST:[$it]" } ?: ""
+            }
             Text(
-                text = "EST: ~%.2f MB • %s • %s • %s • %dP%s".format(Locale.ROOT, estMb, fmtTag, chTag, pkgTag, padCount, lastTag),
+                text = estSummary,
                 color = accent,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -492,8 +507,8 @@ internal fun AsciiExportBankModal(
                 fontWeight = FontWeight.Bold
             )
 
-            val triggerBankExport: (Char) -> Unit = { bank ->
-                viewModel.recordLastExportBank(bank)
+            val triggerBankExport: (Char, Boolean) -> Unit = { bank, recordBank ->
+                if (recordBank) viewModel.recordLastExportBank(bank)
                 onDismiss()
                 val doUsb = !localSd && state.exportUsb404Banks
                 val doWav = hasWavSelection
@@ -514,7 +529,7 @@ internal fun AsciiExportBankModal(
                                 .size(50.dp)
                                 .border(if (isLastBank) 2.dp else 1.dp, bankColor)
                                 .clickable {
-                                    triggerBankExport(bank)
+                                    triggerBankExport(bank, true)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -578,7 +593,7 @@ internal fun AsciiExportBankModal(
                         } else {
                             state.lastExportBank ?: 'A'
                         }
-                        triggerBankExport(targetBank)
+                        triggerBankExport(targetBank, state.activeTab != 20)
                     }
                     .padding(horizontal = 16.dp, vertical = 7.dp)
             )

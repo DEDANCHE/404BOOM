@@ -86,7 +86,7 @@ internal object PresetVaultZipBackup {
             "Vault backup exceeds total size limit"
         }
 
-        ZipOutputStream(openOutput()).use { zip ->
+        ZipOutputStream(openOutput().buffered(64 * 1024)).use { zip ->
             zip.putNextEntry(ZipEntry("vault_index.json"))
             zip.write(indexBytes)
             zip.closeEntry()

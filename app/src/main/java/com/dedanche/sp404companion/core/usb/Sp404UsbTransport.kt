@@ -400,8 +400,7 @@ internal class Sp404UsbTransport(
         while (offset < data.size) {
             checkActive()
             val len = minOf(16384, data.size - offset)
-            val slice = if (offset == 0 && len == data.size) data else data.copyOfRange(offset, offset + len)
-            val sent = conn.bulkTransfer(epOut, slice, slice.size, 2500)
+            val sent = conn.bulkTransfer(epOut, data, offset, len, 2500)
             if (sent !in 1..len) throw IllegalStateException("USB bulk write failed ($sent/$len)")
             offset += sent
         }

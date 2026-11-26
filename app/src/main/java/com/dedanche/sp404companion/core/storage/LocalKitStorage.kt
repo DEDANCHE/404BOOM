@@ -246,7 +246,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     }
                     for ((bank, entry) in state.batchQueue.toSortedMap()) {
                         val pads = serializePads("batch_$bank", entry.pads.map { PadSlotUi(it.padIndex, it) },
-                            nextPads, newFiles, batch = true)
+                            nextPads, newFiles)
                         queue.put(serializeBatchBank(entry, pads))
                     }
                     put("batchQueue", queue)
@@ -277,7 +277,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     val basePcmName = if (file.name.endsWith(".f32")) "${file.name.removeSuffix(".f32")}.pcm" else file.name
                     if ((archived != null && recoveryJournal.versionedAudio.matches(file.name) && file !in live &&
                             basePcmName !in retained && basePcmName !in archived) ||
-                        (file.name.startsWith(".audio_") && file.name.endsWith(".tmp")) ||
+                        (file.name.startsWith(".audio_") && (file.name.endsWith(".tmp") || file.name.endsWith(".rollback"))) ||
                         file.name.endsWith(".pcm.tmp")) {
                         file.delete()
                     }
@@ -339,8 +339,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         pads: List<PadSlotUi>,
         nextPads: MutableMap<String, SavedPad>,
         newFiles: MutableList<File>,
-        collector: Boolean = false,
-        batch: Boolean = false
+        collector: Boolean = false
     ): JSONArray = JSONArray().apply {
         for (slot in pads) {
             val pad = slot.kitPad

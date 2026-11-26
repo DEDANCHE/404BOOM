@@ -195,4 +195,41 @@ class VaultRoundTripTest {
         wav.put("data".toByteArray()).putInt(size)
         assertNull(WavFileDecoder.decodeOrNull(wav.array()))
     }
+
+    @Test fun exportMetadataEstimateAndRollbackCleanupWork() {
+        val dir = temp.newFolder("export-meta")
+        val storage = LocalKitStorage(dir)
+        val pads = List(16) { i ->
+            PadSlotUi(i, KitPad(i, "pad$i", ShortArray(1000)))
+        }
+        val state = GeneratorUiState(
+            drumPads = pads,
+            exportUsb404Banks = false,
+            lastExportBank = 'D',
+            exportWavFormats = setOf(com.dedanche.sp404companion.core.usb.WavBitFormat.PCM_16BIT),
+            exportStereo = false
+        )
+        assertEquals(16L * (1000L * 2L + 44L), state.estimatedExportBytes())
+        // 24-bit exports at 96 kHz (2x frames)
+        val state24 = state.copy(
+            exportWavFormats = setOf(com.dedanche.sp404companion.core.usb.WavBitFormat.PCM_24BIT),
+            exportStereo = true
+        )
+        assertEquals(16L * (1000L * 2L * 2L * 3L + 44L), state24.estimatedExportBytes())
+        // USB-only (no WAV formats) estimates 0 WAV bytes
+        assertEquals(0L, state.copy(exportWavFormats = emptySet()).estimatedExportBytes())
+
+        // Create an orphan .rollback file in kit audio dir and verify save() cleans it up
+        val audioDir = File(dir, "kit_audio")
+        audioDir.mkdirs()
+        val orphanRollback = File(audioDir, ".audio_deadbeef.f32..audio_deadbeef.pcm.tmp.rollback")
+        orphanRollback.writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertTrue(orphanRollback.exists())
+
+        storage.save(state)
+        assertFalse(orphanRollback.exists())
+        val loaded = requireNotNull(LocalKitStorage(dir).load())
+        assertFalse(loaded.exportUsb404Banks)
+        assertEquals('D', loaded.lastExportBank)
+    }
 }

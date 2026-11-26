@@ -98,6 +98,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
     }
 
     private fun readIndex(): List<SavedUserKit> {
+        cachedIndex?.let { return it }
         if (!indexFile.exists()) {
             cachedIndex = emptyList()
             return emptyList()

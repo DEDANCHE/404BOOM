@@ -22,7 +22,7 @@ internal object VaPatchGenerator {
         }
         val seed = (random.nextLong() and 0x7FFFFFFF).toInt()
         if (targetFlavor == KitFlavor.SHATTA) {
-            val base = when (voice) {
+            val rawBase = when (voice) {
                 DrumVoice.KICK -> randomKickPatch(KitFlavor.DANCEHALL_90S, seed, random)
                 DrumVoice.SNARE -> randomSnarePatch(KitFlavor.DANCEHALL_90S, seed, random)
                 DrumVoice.CLAP -> randomClapPatch(KitFlavor.DANCEHALL_90S, seed, random)
@@ -35,12 +35,13 @@ internal object VaPatchGenerator {
                 DrumVoice.CYMBAL -> randomCymbalPatch(KitFlavor.DANCEHALL_90S, seed, random)
                 DrumVoice.PERC -> randomPercPatch(KitFlavor.DANCEHALL_90S, seed, random)
             }
+            val base = enrichPatch(voice, rawBase, KitFlavor.DANCEHALL_90S, random)
             val shattaDriveChar = when (random.nextInt(3)) {
                 0 -> DriveCharacter.TUBE_ASYMMETRIC
                 1 -> DriveCharacter.TAPE_WARMTH
                 else -> DriveCharacter.WAVEFOLD
             }
-            val shattaPatch = when (voice) {
+            return when (voice) {
                 DrumVoice.KICK -> base.copy(
                     pitchHz = CaribbeanVoicing.range(43.0, 66.0, random),
                     decayMs = CaribbeanVoicing.range(95.0, 235.0, random),
@@ -65,8 +66,7 @@ internal object VaPatchGenerator {
                     drive = CaribbeanVoicing.range(0.06, 0.38, random),
                     driveCharacter = shattaDriveChar
                 )
-            }.copy(seed = seed, velocityTone = 0.4f, velocityAttack = 0.3f)
-            return enrichPatch(voice, shattaPatch, KitFlavor.DANCEHALL_90S, random)
+            }.copy(seed = seed, velocityTone = 0.4f, velocityAttack = 0.3f).validated()
         }
         val rawPatch = when (voice) {
             DrumVoice.KICK -> randomKickPatch(targetFlavor, seed, random)

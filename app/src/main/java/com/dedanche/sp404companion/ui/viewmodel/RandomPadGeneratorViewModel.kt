@@ -6,10 +6,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dedanche.sp404companion.core.audio.*
-import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
-import com.dedanche.sp404companion.core.storage.RestoredAppSnapshot
 import com.dedanche.sp404companion.core.storage.SavedUserKit
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
@@ -71,10 +69,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val previewPlayer = PadPreviewPlayer(viewModelScope, app)
     val previewPeakLevel: StateFlow<Float> = previewPlayer.peakLevel
     val previewPerformance = previewPlayer.settings
-
-    fun setPreviewPerformance(live808: Boolean? = null, legato: Boolean? = null, hold: Boolean? = null) {
-        previewPlayer.setPerformance(live808, legato, hold)
-    }
 
     fun releasePreviewPad(padIndex: Int, tab: Int = _state.value.activeTab) {
         previewPlayer.noteOff(tab * 16 + padIndex)
@@ -154,6 +148,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var reshapeJob: Job? = null
     private val _liveGrooveStep = MutableStateFlow(-1)
     val liveGrooveStep: StateFlow<Int> = _liveGrooveStep.asStateFlow()
+    private val _liveActivePadIndices = MutableStateFlow<Set<Int>>(emptySet())
+    val liveActivePadIndices: StateFlow<Set<Int>> = _liveActivePadIndices.asStateFlow()
+    private val _liveTriggerStatus = MutableStateFlow<Pair<String, String>?>(null)
+    val liveTriggerStatus: StateFlow<Pair<String, String>?> = _liveTriggerStatus.asStateFlow()
 
     internal fun updateLiveGrooveStep(step: Int) {
         _liveGrooveStep.value = step
@@ -470,7 +468,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setTab(tabIndex: Int) {
-        refreshUsbStatus()
+        viewModelScope.launch(Dispatchers.IO) { refreshUsbStatus() }
         val requested = tabIndex.coerceIn(0, EngineTab.MAX_TAB_ID)
         val next = if (requested in VALID_ENGINE_TABS || requested == EngineTab.OPTIONS_TAB_ID || requested == EngineTab.COLLECTOR_TAB_ID) requested else 0
         if (next in VALID_ENGINE_TABS) {
@@ -510,9 +508,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 else -> current.statusMessage
             }
+            _liveActivePadIndices.value = emptySet()
+            _liveTriggerStatus.value = null
             current.copy(
                 activeTab = next,
-                activePadIndices = emptySet(),
                 grooveBpmOverride = null,
                 customGrooveSteps = null,
                 statusMessage = msg
@@ -914,11 +913,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             added = true
+            clearPadUndoForTab(20, targetIdx)
             current.copy(
                 activeTab = 20,
                 collectorBanks = banks,
                 activeCollectorBankIndex = targetIdx,
                 selectedPadIndex = 0,
+                lastDroppedCollectorSlots = current.lastDroppedCollectorSlots - targetIdx,
                 statusMessage = statusMessage
             )
         }
@@ -955,17 +956,18 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         lateinit var job: Job
         job = viewModelScope.launch {
             try {
-                _state.update {
-                    it.copy(
-                        selectedPadIndex = if (fromSequencer) it.selectedPadIndex else padIndex,
-                        activePadIndices = it.activePadIndices + padIndex,
-                        statusMessage = if (it.isExporting || fromSequencer) it.statusMessage else "TRIG %02d: %s".format(Locale.ROOT, padIndex + 1, padName.uppercase())
-                    )
+                _liveActivePadIndices.update { it + padIndex }
+                if (!fromSequencer) {
+                    val cur = _state.value
+                    if (cur.selectedPadIndex != padIndex) {
+                        _state.update { it.copy(selectedPadIndex = padIndex) }
+                    }
+                    if (!cur.isExporting) {
+                        _liveTriggerStatus.value = cur.statusMessage to "TRIG %02d: %s".format(Locale.ROOT, padIndex + 1, padName.uppercase())
+                    }
                 }
                 delay(115)
-                _state.update { st ->
-                    st.copy(activePadIndices = st.activePadIndices - padIndex)
-                }
+                _liveActivePadIndices.update { it - padIndex }
             } finally {
                 if (padFlashJobs[padIndex] === job) padFlashJobs.remove(padIndex)
             }
@@ -991,12 +993,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val options = pad.voice?.articulations() ?: return
         tweakSelectedPad(articulation = options[(options.indexOf(pad.articulation).coerceAtLeast(0) + 1) % options.size])
     }
-
-    fun togglePadTweak() {
-        _state.update { it.copy(showPadTweak = !it.showPadTweak) }
-    }
-
-
 
     internal fun tryBeginExport(statusMessage: String): Boolean {
         var started = false
@@ -1056,12 +1052,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val padUndoOriginals = HashMap<Pair<Int, Int>, KitPad>()
-    private val padAbEdited = HashMap<Pair<Int, Int>, KitPad>()
+    private val padUndoOriginals = HashMap<PadUndoKey, KitPad>()
+    private val padAbEdited = HashMap<PadUndoKey, KitPad>()
 
-    internal fun clearPadUndoForTab(tab: Int) {
-        val removedOrig = padUndoOriginals.keys.removeAll { it.first == tab }
-        val removedAb = padAbEdited.keys.removeAll { it.first == tab }
+    internal fun clearPadUndoForTab(tab: Int, collectorBankIdx: Int? = null, padIdx: Int? = null) {
+        val matches: (PadUndoKey) -> Boolean = { k ->
+            k.tab == tab &&
+                (collectorBankIdx == null || k.collectorBankIndex == collectorBankIdx) &&
+                (padIdx == null || k.padIndex == padIdx)
+        }
+        val removedOrig = padUndoOriginals.keys.removeAll(matches)
+        val removedAb = padAbEdited.keys.removeAll(matches)
         if (removedOrig || removedAb) {
             _state.update {
                 it.copy(
@@ -1079,7 +1080,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val tab = snap.activeTab
         val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
-        val key = tab to padIdx
+        val key = PadUndoKey(tab, collectorBankIdx, padIdx)
         val orig = padUndoOriginals[key] ?: return
         val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
         tweakJob?.cancel()
@@ -1108,7 +1109,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val tab = snap.activeTab
         val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
-        val key = tab to padIdx
+        val key = PadUndoKey(tab, collectorBankIdx, padIdx)
         val orig = padUndoOriginals.remove(key) ?: return
         padAbEdited.remove(key)
         val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
@@ -1199,7 +1200,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (applied && recordUndo) {
             val prev = previousPadForUndo
             if (prev != null && prev.pcm.isNotEmpty()) {
-                val key = tab to padIdx
+                val key = PadUndoKey(tab, collectorBankIdx, padIdx)
                 if (key !in padUndoOriginals) {
                     padUndoOriginals[key] = prev.deepCopyAudio()
                 }
@@ -1434,23 +1435,42 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val checkCancel: () -> Unit = { ensureActive() }
             val activeSet = setOf(padIdx)
             val generatedKit = when (tab) {
-                1 -> Sub808KitGenerator.generateRandom808Kit(snap.resolved808Genre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                2 -> FmDrumSynth.generateRandomFmKit(snap.resolvedFmGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                3 -> ModalDrumSynth.generateRandomModalKit(snap.resolvedModalGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                4 -> ChipDrumSynth.generateRandomChipKit(snap.resolvedChipGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                5 -> AdditiveDrumSynth.generateRandomAdditiveKit(snap.resolvedAdditiveGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                7 -> HandPercSynth.generateRandomPercKit(snap.resolvedPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                1 -> Sub808KitGenerator.generateRandom808Kit(
+                    if (snap.selected808Genre != Sub808Genre.ANY) snap.selected808Genre else snap.resolved808Genre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                2 -> FmDrumSynth.generateRandomFmKit(
+                    if (snap.selectedFmGenre != FmDrumGenre.ANY) snap.selectedFmGenre else snap.resolvedFmGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                3 -> ModalDrumSynth.generateRandomModalKit(
+                    if (snap.selectedModalGenre != ModalDrumGenre.ANY) snap.selectedModalGenre else snap.resolvedModalGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                4 -> ChipDrumSynth.generateRandomChipKit(
+                    if (snap.selectedChipGenre != ChipDrumGenre.ANY) snap.selectedChipGenre else snap.resolvedChipGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                5 -> AdditiveDrumSynth.generateRandomAdditiveKit(
+                    if (snap.selectedAdditiveGenre != AdditiveDrumGenre.ANY) snap.selectedAdditiveGenre else snap.resolvedAdditiveGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                7 -> HandPercSynth.generateRandomPercKit(
+                    if (snap.selectedPercGenre != HandPercGenre.ANY) snap.selectedPercGenre else snap.resolvedPercGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
                 21 -> {
+                    val sfxGenre = if (snap.selectedSfx2Genre != Sfx2Genre.ANY) snap.selectedSfx2Genre else snap.resolvedSfx2Genre
                     val curVoice = originalSlot.kitPad.sfx2Patch?.voice
                     if (curVoice != null) {
-                        val p = Sfx2Synth.randomPatch(curVoice, snap.resolvedSfx2Genre, rng)
+                        val p = Sfx2Synth.randomPatch(curVoice, sfxGenre, rng)
                         val pcm = Sfx2Synth.render(p, velocity = 127, checkCancelled = checkCancel)
                         List(16) { i ->
                             if (i == padIdx) KitPad(i, curVoice.defaultLabel, pcm, sfx2Patch = p)
                             else KitPad(i, "", ShortArray(0))
                         }
                     } else {
-                        Sfx2Synth.generateRandomSfx2Kit(snap.resolvedSfx2Genre, rng, activeSet, checkCancel).second
+                        Sfx2Synth.generateRandomSfx2Kit(sfxGenre, rng, activeSet, checkCancel).second
                     }
                 }
                 CuicaBank.TAB -> CuicaBank.generate(rng, emptySet(), checkCancel)
@@ -1459,10 +1479,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
                 DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.COWBELL_AGOGO.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
                 DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
-                12 -> MembraneDrumSynth.generateRandomMembraneKit(snap.resolvedMembraneGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                17 -> AfricanPercSynth.generateRandomAfricanPercKit(snap.resolvedAfricanPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                18 -> AsianPercSynth.generateRandomAsianPercKit(snap.resolvedAsianPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                MalletBarSynth.TAB -> MalletBarSynth.generateRandomMalletKit(snap.resolvedMalletGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                12 -> MembraneDrumSynth.generateRandomMembraneKit(
+                    if (snap.selectedMembraneGenre != MembraneDrumGenre.ANY) snap.selectedMembraneGenre else snap.resolvedMembraneGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                17 -> AfricanPercSynth.generateRandomAfricanPercKit(
+                    if (snap.selectedAfricanPercGenre != AfricanPercGenre.ANY) snap.selectedAfricanPercGenre else snap.resolvedAfricanPercGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                18 -> AsianPercSynth.generateRandomAsianPercKit(
+                    if (snap.selectedAsianPercGenre != AsianPercGenre.ANY) snap.selectedAsianPercGenre else snap.resolvedAsianPercGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
+                MalletBarSynth.TAB -> MalletBarSynth.generateRandomMalletKit(
+                    if (snap.selectedMalletGenre != MalletGenre.ANY) snap.selectedMalletGenre else snap.resolvedMalletGenre,
+                    snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                )
                 else -> {
                     val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
                     KitGenerator.generateRandomKit(flavor, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
@@ -1556,7 +1588,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun morphWithPrevHistory() = morphWithPrevHistoryImpl()
     fun writeVaultBackupToUri(uri: Uri?) = writeVaultBackupToUriImpl(uri)
     fun restoreVaultFromUri(uri: Uri?) = restoreVaultFromUriImpl(uri)
-    fun buildActiveKitShareCode(): String = buildActiveKitShareCodeImpl()
     internal fun buildActiveKitShareCode(current: GeneratorUiState): String = buildActiveKitShareCodeImpl(current)
     fun prepareActiveKitPack(): String? = prepareActiveKitPackImpl()
     fun writeActiveKitPackToUri(uri: Uri?) = writeActiveKitPackToUriImpl(uri)
@@ -1566,7 +1597,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         favoritesOnly: Boolean = _state.value.vaultFavoritesOnly
     ) = setVaultFilterImpl(query, favoritesOnly)
     fun toggleVaultFavorite(kitId: String) = toggleVaultFavoriteImpl(kitId)
-    fun updateVaultKitTags(kitId: String, rawTags: String) = updateVaultKitTagsImpl(kitId, rawTags)
     fun loadKitFromVault(kit: SavedUserKit) = loadKitFromVaultImpl(kit)
     fun deleteKitFromVault(kitId: String) = deleteKitFromVaultImpl(kitId)
     fun importKitShareCode(rawCode: String): Boolean = importKitShareCodeImpl(rawCode)
@@ -1716,6 +1746,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             rollActiveKit()
             return
         }
+        clearPadUndoForTab(tab)
         reshapeJob?.cancel()
         val seedHex = when (tab) {
             0 -> current.drumSeedHex; 1 -> current.sub808SeedHex; 2 -> current.fmSeedHex

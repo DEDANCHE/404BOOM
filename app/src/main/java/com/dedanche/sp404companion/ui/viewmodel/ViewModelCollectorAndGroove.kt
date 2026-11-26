@@ -5,32 +5,19 @@ import android.hardware.usb.UsbDevice
 import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
-import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
-import com.dedanche.sp404companion.core.storage.PadPatchStorage
-import com.dedanche.sp404companion.core.storage.SavedUserKit
-import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
-import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
-import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
-import com.dedanche.sp404companion.core.usb.WavBitFormat
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.OutputStream
 import java.util.Locale
-import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 /** Groove sequencer, hardware USB MIDI/inspector, `[PADS]` collector management, Pad Blender, and sample auto-chop extracted from [RandomPadGeneratorViewModel]. */
 internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: GeneratorUiState = _state.value): GroovePattern {
@@ -388,6 +375,7 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
     if (sourceSlot.isEmptyCollectorSlot()) return
 
     _state.update { current ->
+        if (current.isExporting) return@update current
         val currentTab = current.activeTab
         if (currentTab !in VALID_ENGINE_TABS) return@update current
         val src = current.activePads.getOrNull(sourcePadIndex) ?: return@update current
@@ -436,6 +424,7 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
         unlockedState.copy(
             collectorBanks = banks,
             activeCollectorBankIndex = targetBankIdx,
+            lastDroppedCollectorSlots = current.lastDroppedCollectorSlots + (targetBankIdx to targetPadIdx),
             statusMessage = "ADD $srcName -> [PADS] B${targetBankIdx + 1} #%02d (%02d/16$bankNote) [SRC UNLOCKED]".format(
                 Locale.ROOT,
                 targetPadIdx + 1,
@@ -565,9 +554,12 @@ internal fun RandomPadGeneratorViewModel.cleanCollectorBanks(
         }.toSortedMap()
 
         val nextActive = current.activeCollectorBankIndex.coerceIn(0, updatedBanks.lastIndex)
+        eligible.forEach { bankIdx -> clearPadUndoForTab(20, bankIdx) }
+        val nextDropped = current.lastDroppedCollectorSlots.filterKeys { it !in eligible && it <= updatedBanks.lastIndex }
         current.copy(
             collectorBanks = updatedBanks,
             activeCollectorBankIndex = nextActive,
+            lastDroppedCollectorSlots = nextDropped,
             batchQueue = nextQueue,
             statusMessage = statusOverride ?: current.statusMessage
         )
@@ -638,6 +630,7 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
             )
         }
         if (committed) {
+            clearPadUndoForTab(20, bankIdx, slotIdx)
             previewPlayer.playPad(blended, token = slotIdx, allowLive = false)
             persistAsync()
         }

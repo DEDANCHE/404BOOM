@@ -659,11 +659,12 @@ internal fun AsciiBatchQueueModal(
                 }
             }
 
+            val queueEntries = remember(state.batchQueue) { state.batchQueue.values.toList() }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (state.batchQueue.isEmpty()) {
+                if (queueEntries.isEmpty()) {
                     item {
                         Text(
                             text = "(QUEUE EMPTY — TAP [+A]..[+J] TO STAGE ACTIVE KIT)",
@@ -674,7 +675,7 @@ internal fun AsciiBatchQueueModal(
                         )
                     }
                 } else {
-                    items(state.batchQueue.values.toList(), key = { it.bankChar }) { entry ->
+                    items(queueEntries, key = { it.bankChar }) { entry ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

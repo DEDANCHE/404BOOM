@@ -82,12 +82,12 @@ internal fun AsciiPadTweakBar(
     val slot = state.activePads.getOrNull(idx)
     val kitPad = slot?.kitPad
     val hasPad = kitPad != null && !slot.isEmptyCollectorSlot()
-    val padName = if (hasPad) kitPad?.name?.uppercase() ?: "---" else "EMPTY"
-    val telemetry = if (hasPad) kitPad?.telemetrySummary() ?: "---" else "EMPTY SLOT"
-    val tweakVals = if (hasPad) {
-        kitPad?.tweakDisplayValues() ?: TweakDisplayValues("---", "---", "---", "---", "---", "---")
-    } else {
-        TweakDisplayValues("---", "---", "---", "---", "---", "---")
+    val (padName, telemetry, tweakVals) = remember(kitPad, hasPad) {
+        if (hasPad && kitPad != null) {
+            Triple(kitPad.name.uppercase(), kitPad.telemetrySummary(), kitPad.tweakDisplayValues())
+        } else {
+            Triple("EMPTY", "EMPTY SLOT", TweakDisplayValues("---", "---", "---", "---", "---", "---"))
+        }
     }
     val isChoke = hasPad && (kitPad?.muteGroup ?: 0) > 0
     Column(

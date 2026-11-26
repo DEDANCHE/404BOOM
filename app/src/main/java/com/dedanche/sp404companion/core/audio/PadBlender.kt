@@ -88,13 +88,17 @@ object PadBlender {
         val blendedName = name?.takeIf { it.isNotBlank() }
             ?: "${transientSource.name.take(8)}+${bodySource.name.take(8)}".take(18)
 
+        for (i in monoFloat.indices) {
+            val v = monoFloat[i]
+            monoFloat[i] = if (v.isFinite()) v.coerceIn(-1f, 1f) else 0f
+        }
         val result = KitPad(
             padIndex = padIndex,
             name = blendedName,
             pcm = monoShorts,
             stereoPcm = stereoShorts,
             muteGroup = bodySource.muteGroup.takeIf { it > 0 } ?: transientSource.muteGroup
-        ).withFloatAudio(FloatArray(monoFloat.size) { i -> monoFloat[i].takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f })
+        ).withFloatAudio(monoFloat)
         return if (stereoFloat != null) result.withStereoFloatAudio(stereoFloat) else result
     }
 

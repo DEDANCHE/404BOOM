@@ -12,9 +12,7 @@ import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 
@@ -229,10 +227,10 @@ internal class Sp404SafFolderExporter(
                     }
                 }
                 val cleanGenre = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.genreLabel)
-                    .replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "KIT" }
+                    .replace(SAFE_SEGMENT_REGEX, "").take(12).ifEmpty { "KIT" }
                 val cleanEngine = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.engineTag)
-                    .replace(Regex("[^A-Za-z0-9_-]"), "").take(8).ifEmpty { "KIT" }
-                val cleanSeed = entry.seedHex.replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "0000" }
+                    .replace(SAFE_SEGMENT_REGEX, "").take(8).ifEmpty { "KIT" }
+                val cleanSeed = entry.seedHex.replace(SAFE_SEGMENT_REGEX, "").take(12).ifEmpty { "0000" }
                 val prjPrefix = "PRJ%02d".format(Locale.ROOT, projectNum1Based)
                 val folder = "${prjPrefix}_BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
                 val token = java.util.UUID.randomUUID().toString()
@@ -447,7 +445,13 @@ internal class Sp404SafFolderExporter(
                     null
                 }
             }
-            val parsed = bytes?.let { Sp404UsbProtocol.parseRfwvSmp(it, remainingPcmBytes) }
+            val parsed = bytes?.let {
+                try {
+                    Sp404UsbProtocol.parseRfwvSmp(it, remainingPcmBytes)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            }
             if (parsed == null) {
                 if (fileUri != null) rejectedPads.add(padIdx + 1)
                 KitPad(padIndex = padIdx, name = "---", pcm = ShortArray(0))
@@ -470,4 +474,7 @@ internal class Sp404SafFolderExporter(
         return Sp404UsbBankExporter.PulledSmpBank(pads, rejectedPads)
     }
 
+    companion object {
+        private val SAFE_SEGMENT_REGEX = Regex("[^A-Za-z0-9_-]")
+    }
 }

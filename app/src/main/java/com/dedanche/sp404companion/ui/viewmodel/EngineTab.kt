@@ -38,7 +38,5 @@ enum class EngineTab(val tabId: Int, val tag: String) {
         private val byId: Map<Int, EngineTab> = entries.associateBy { it.tabId }
 
         fun fromTabId(tabId: Int): EngineTab? = byId[tabId]
-        fun isEngineTab(tabId: Int): Boolean = tabId in byId
-        fun isPadGridTab(tabId: Int): Boolean = tabId in byId || tabId == COLLECTOR_TAB_ID
     }
 }

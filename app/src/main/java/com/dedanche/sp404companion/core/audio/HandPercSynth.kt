@@ -8,8 +8,6 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
-import kotlin.math.tanh
 import kotlin.random.Random
 
 

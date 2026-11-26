@@ -173,7 +173,15 @@ internal class Sp404LocalZipExporter(
             val uri = Uri.parse(record.getString("uri"))
             val actual = withContext(zipRecoveryDispatcher) {
                 appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)
-            } ?: return
+            }
+            if (actual == null) {
+                zipPublicationLock.withLock {
+                    if (exportPrefs.getString(key, null) != value) return
+                    clearZipPublication(key, unverified = true)
+                }
+                releaseZipPermissions(uri, record.getInt("newPermissions"))
+                return
+            }
             val expectedHash = record.getString("hash")
             if (expectedHash.isEmpty() && actual == EMPTY_SHA256) {
                 runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
