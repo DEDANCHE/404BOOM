@@ -102,7 +102,7 @@ class AudioEngineRegressionTest {
 
     @Test fun hardVelocityPreservesCachedAudioInsteadOfRenderingAgain() {
         val cached = ShortArray(4800) { if (it % 2 == 0) 1000 else -1000 }
-        val pad = KitPad(0, "cached", cached, drumPatch = DrumPatch.default(DrumVoice.KICK))
+        val pad = KitPad(0, "cached", cached, drumPatch = DrumPatch.default(DrumVoice.KICK), preserveRenderedAudio = true)
         val output = KitShaper.shapeKit(listOf(pad), KitDynamicsMode.HARD_127, TailLimitMode.FULL, 1)[0].pcm
         assertEquals(cached.size, output.size)
         for (i in 1 until output.size) assertTrue("Cached waveform was replaced", output[i].toInt() * output[i-1].toInt() < 0)

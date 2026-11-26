@@ -365,7 +365,10 @@ internal object LatVoiceRenderer {
                     if (skinDroopEnv > 1e-5) skinDroopEnv *= skinDroopStep
                 }
             }
-            val result = tail.finish(pcm, frames)
+            val result = if (FloatRenderCapture.nativeOnly()) {
+                FloatRenderCapture.finishNative(frames)
+                ShortArray(0)
+            } else tail.finish(pcm, frames)
             checked()
             return result
         }

@@ -296,10 +296,10 @@ object KitShaper {
             checkCancelled()
             val pcm = ShortArray(preview.size) { i ->
                 (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-            }
+            }.also { if (it.isNotEmpty()) { it[0] = 0; it[it.lastIndex] = 0 } }
             val mono = if (channels == 2) ShortArray(pcm.size / 2) {
                 ((pcm[it * 2].toInt() + pcm[it * 2 + 1].toInt()) / 2).toShort()
-            } else pcm
+            }.also { if (it.isNotEmpty()) { it[0] = 0; it[it.lastIndex] = 0 } } else pcm
             return pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
         }
         val stereo = pad.stereoPcm

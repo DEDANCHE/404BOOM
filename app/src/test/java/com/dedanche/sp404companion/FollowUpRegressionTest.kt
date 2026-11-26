@@ -59,7 +59,7 @@ class FollowUpRegressionTest {
         val kit = requireNotNull(save(storage))
         val restored = requireNotNull(storage.loadKitPads(kit)).map { it.kitPad }
         val (exported, channels) = KitShaper.resolvePadFloatForExport(restored[0], restored,
-            KitShapingConfig(KitDynamicsMode.WARM, TailLimitMode.entries.first { it.maxSeconds != null }), false)
+            KitShapingConfig(KitDynamicsMode.WARM, TailLimitMode.entries.first { it.maxSeconds != null }), false, sampleRate = OfflineRenderRate.STANDARD)
         assertEquals(1, channels)
         assertArrayEquals(FloatArray(pcm.size) { pcm[it] / 32768f }, exported, 0f)
         val index = java.io.File(dir, "vault_index.json")
