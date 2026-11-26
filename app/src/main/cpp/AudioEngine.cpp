@@ -75,6 +75,13 @@ public:
             ->setDataCallback(callbacksBridge)->setErrorCallback(callbacksBridge);
         if(device>0)builder.setDeviceId(device);
         auto result=builder.openStream(stream);
+        if(result==oboe::Result::OK && stream && stream->getSampleRate()!=rate) {
+            // Exclusive mode opened at a non-48kHz native rate; reopen in Shared mode so Oboe SRC locks to 48 kHz.
+            close();
+            builder.setSharingMode(oboe::SharingMode::Shared)
+                ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium);
+            result=builder.openStream(stream);
+        }
         if(result!=oboe::Result::OK){builder.setSharingMode(oboe::SharingMode::Shared);result=builder.openStream(stream);}
         if(result!=oboe::Result::OK && device>0){
             builder.setDeviceId(oboe::kUnspecified);

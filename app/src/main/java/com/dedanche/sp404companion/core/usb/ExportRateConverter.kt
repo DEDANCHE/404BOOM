@@ -35,28 +35,29 @@ internal object ExportRateConverter {
         }
         return output
     }
-    private const val radius = 32
-    private val taps = DoubleArray(2 * radius + 1) { i ->
-            val x = i - radius
-            val sinc = if (x == 0) 0.46 else sin(PI * 0.46 * x) / (PI * x)
-            sinc * (0.5 + 0.5 * cos(PI * x / radius))
-        }
-    private val norm = taps.sum()
+    private const val HALF_RADIUS = 31
+    private val halfTaps = DoubleArray(2 * HALF_RADIUS + 1) { i ->
+        val x = i - HALF_RADIUS
+        val sinc = if (x == 0) 0.46 else sin(PI * 0.46 * x) / (PI * x)
+        sinc * (0.5 + 0.5 * cos(PI * x / (HALF_RADIUS + 1)))
+    }.let { raw -> val s = raw.sum(); DoubleArray(raw.size) { raw[it] / s } }
 
     /** Low-pass FIR before decimation; channels remain independent. */
     fun halfRate(input: FloatArray, channels: Int): FloatArray {
         require(channels in 1..2 && input.size % channels == 0)
         val frames = input.size / channels
-        val output = OfflineFloatAdmission.floats((frames / 2 + frames % 2) * channels)
-        for (frame in 0 until output.size / channels) {
-            if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
+        val outFrames = frames / 2 + frames % 2
+        val output = OfflineFloatAdmission.floats(outFrames * channels)
+        for (frame in 0 until outFrames) {
+            if ((frame and 1023) == 0 && Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
+            val center = frame * 2
             for (ch in 0 until channels) {
                 var sum = 0.0
-                for (i in taps.indices) {
-                    val src = (frame * 2 + i - radius).coerceIn(0, frames - 1)
-                    sum += safe(input[src * channels + ch]) * taps[i]
+                for (i in halfTaps.indices) {
+                    val src = (center + i - HALF_RADIUS).coerceIn(0, frames - 1)
+                    sum += safe(input[src * channels + ch]) * halfTaps[i]
                 }
-                output[frame * channels + ch] = finiteFloat(sum / norm)
+                output[frame * channels + ch] = finiteFloat(sum)
             }
         }
         return output

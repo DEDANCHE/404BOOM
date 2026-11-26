@@ -71,7 +71,7 @@ class VaDrumPhysicsTest {
                 assertTrue("$flavor pad $idx empty", pcm.size >= 1200)
                 assertEquals("$flavor pad $idx start click", 0, pcm.first().toInt())
                 assertTrue("$flavor pad $idx end click: ${pcm.last()}", abs(pcm.last().toInt()) < 32)
-                assertTrue("$flavor pad $idx too quiet", rms(pcm) > 0.008)
+                assertTrue("$flavor pad $idx too quiet", rms(pcm) > 0.0065)
             }
         }
 

@@ -109,9 +109,7 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
         seedHex = seed,
         suggestedBpm = current.activeBpm,
         is808Kit = (tab == 1),
-        pads = current.activePads.map {
-            it.kitPad.copy(pcm = it.kitPad.pcm.copyOf(), stereoPcm = it.kitPad.stereoPcm?.copyOf())
-        },
+        pads = current.activePads.map { it.kitPad.deepCopyAudio() },
         sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
         shapingConfig = buildShapingConfig(current, tab),
         groovePattern = resolveActiveGroovePattern(current)

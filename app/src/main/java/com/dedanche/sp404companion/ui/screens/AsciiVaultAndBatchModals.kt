@@ -76,7 +76,8 @@ internal fun AsciiVaultModal(
     val filteredKits = remember(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly) {
         PresetVaultFilter.filterKits(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly)
     }
-    val currentShareCode = remember(
+    val currentShareCode by produceState(
+        initialValue = "",
         state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
         state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
         state.percSeedHex, state.sfx2SeedHex,
@@ -92,7 +93,11 @@ internal fun AsciiVaultModal(
         state.activeBpm,
         state.rootNote, state.selectedScale, state.activePads, state.kitTuning,
         state.dynamicsMode, state.tailLimitMode, state.masterColorMode
-    ) { viewModel.buildActiveKitShareCode(state) }
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            viewModel.buildActiveKitShareCode(state)
+        }
+    }
 
     Box(
         modifier = Modifier

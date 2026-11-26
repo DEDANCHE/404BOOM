@@ -376,28 +376,30 @@ data class GeneratorUiState(
 
     val isEngineTab: Boolean get() = activeTab in RandomPadGeneratorViewModel.VALID_ENGINE_TABS
 
+    fun padsForTab(tab: Int): List<PadSlotUi> = when (tab) {
+        1 -> sub808Pads
+        2 -> fmPads
+        3 -> modalPads
+        4 -> chipPads
+        5 -> additivePads
+        7 -> percPads
+        21 -> sfx2Pads
+        CuicaBank.TAB -> cuicaPads
+        ClavesGuiroBank.TAB -> clavesGuiroPads
+        DrumHitBank.BASS_DRUM.tab -> bassDrumPads
+        DrumHitBank.SNARE_DRUM.tab -> snareDrumPads
+        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoPads
+        DrumHitBank.HI_HAT.tab -> hiHatPads
+        12 -> membranePads
+        17 -> africanPercPads
+        18 -> asianPercPads
+        MalletBarSynth.TAB -> malletPads
+        20 -> currentCollectorBank
+        else -> drumPads
+    }
+
     val activePads: List<PadSlotUi>
-        get() = when (activeTab) {
-            1 -> sub808Pads
-            2 -> fmPads
-            3 -> modalPads
-            4 -> chipPads
-            5 -> additivePads
-            7 -> percPads
-            21 -> sfx2Pads
-            CuicaBank.TAB -> cuicaPads
-            ClavesGuiroBank.TAB -> clavesGuiroPads
-            DrumHitBank.BASS_DRUM.tab -> bassDrumPads
-            DrumHitBank.SNARE_DRUM.tab -> snareDrumPads
-            DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoPads
-            DrumHitBank.HI_HAT.tab -> hiHatPads
-            12 -> membranePads
-            17 -> africanPercPads
-            18 -> asianPercPads
-            MalletBarSynth.TAB -> malletPads
-            20 -> currentCollectorBank
-            else -> drumPads
-        }
+        get() = padsForTab(activeTab)
     val canPrevActive: Boolean
         get() = when (activeTab) {
             1 -> canPrev808Kit

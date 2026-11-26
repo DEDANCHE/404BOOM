@@ -321,6 +321,7 @@ internal object ModalVoiceRenderer {
         ) + 0.18
         val lastEvent = maxOf(
             sourceSeconds,
+            if (patch.caribbeanChacha && patch.voice == DrumVoice.SHAKER) decaySec else 0.0,
             if (patch.voice == DrumVoice.CLAP) 0.035 else 0.0,
             if (patch.exciter == ModalExciter.BOW_FRICTION) 0.06 else 0.0,
             when (patch.articulation) {
@@ -582,7 +583,7 @@ internal object ModalVoiceRenderer {
                 if (i % noiseStride == 0) heldWhite = if (t < sourceSeconds) random.nextSignedDouble() else 0.0
                 val white = if (t < sourceSeconds) heldWhite else 0.0
                 val exciterSig = if (chacha != null) {
-                    val duration = patch.decayMs.coerceAtLeast(1f) * 0.001
+                    val duration = decaySec.coerceAtLeast(0.001)
                     val arch = sin(PI * (t / duration).coerceIn(0.0, 1.0))
                     chacha.step(if (t < duration) 2200.0 * (0.15 + 0.85 * arch) else 0.0, chachaRandom)
                     val grain = chacha.value * exp(-t / duration)

@@ -228,8 +228,10 @@ internal class Sp404SafFolderExporter(
                         }
                     }
                 }
-                val cleanGenre = entry.genreLabel.replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "KIT" }
-                val cleanEngine = entry.engineTag.replace(Regex("[^A-Za-z0-9_-]"), "").take(8).ifEmpty { "KIT" }
+                val cleanGenre = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.genreLabel)
+                    .replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "KIT" }
+                val cleanEngine = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.engineTag)
+                    .replace(Regex("[^A-Za-z0-9_-]"), "").take(8).ifEmpty { "KIT" }
                 val cleanSeed = entry.seedHex.replace(Regex("[^A-Za-z0-9_-]"), "").take(12).ifEmpty { "0000" }
                 val prjPrefix = "PRJ%02d".format(Locale.ROOT, projectNum1Based)
                 val folder = "${prjPrefix}_BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"

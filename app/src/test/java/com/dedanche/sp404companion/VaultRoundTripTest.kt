@@ -68,10 +68,15 @@ class VaultRoundTripTest {
         }
         assertTrue(runCatching { dest.importVaultFromZip(missingStereo.toByteArray().inputStream()) }.isFailure)
         // Simulate failure precisely at publication of a complete replacement.
-        val blocked = File(dir, "vault_index.json.tmp")
-        assertTrue(blocked.mkdir())
-        assertTrue(runCatching { dest.importVaultFromZip(backup.inputStream()) }.isFailure)
-        assertTrue(blocked.delete())
+        com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = { tmp, target ->
+            if (target.name == "vault_index.json") throw java.io.IOException("simulated vault publish failure")
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        try {
+            assertTrue(runCatching { dest.importVaultFromZip(backup.inputStream()) }.isFailure)
+        } finally {
+            com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = null
+        }
         val reopened = PresetVaultStorage(dir)
         val restored = requireNotNull(reopened.loadKitPads(reopened.listKits().single()))
         assertEquals(kit.id, reopened.listKits().single().id)
@@ -110,10 +115,17 @@ class VaultRoundTripTest {
                 else KitPad(i, "empty", shortArrayOf()))
         }
         storage.save(GeneratorUiState(drumPads = pads, collectorBanks = listOf(pads)))
-        assertTrue(File(dir, "sp404_ascii_state.json.tmp").mkdir())
-        val edited = pads.toMutableList()
-        edited[0] = PadSlotUi(0, KitPad(0, "new", shortArrayOf(7)))
-        storage.save(GeneratorUiState(drumPads = edited, collectorBanks = emptyList()))
+        com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = { tmp, target ->
+            if (target.name == "sp404_ascii_state.json") throw java.io.IOException("simulated session publish failure")
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        try {
+            val edited = pads.toMutableList()
+            edited[0] = PadSlotUi(0, KitPad(0, "new", shortArrayOf(7)))
+            storage.save(GeneratorUiState(drumPads = edited, collectorBanks = emptyList()))
+        } finally {
+            com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = null
+        }
         val restored = requireNotNull(LocalKitStorage(dir).load())
         assertEquals("old", restored.drumPads[0].kitPad.name)
         assertArrayEquals(stereo, restored.drumPads[0].kitPad.stereoPcm)
@@ -126,18 +138,24 @@ class VaultRoundTripTest {
         val kit = requireNotNull(vault.saveKit("test", "VA", "CUSTOM", seedHex = "0404", rootNote = 36,
             scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 100, shareCode = "",
             pads = List(16) { PadSlotUi(it, KitPad(it, "pad", shortArrayOf(9))) }))
-        val blocker = File(dir, "vault_index.json.tmp")
-        assertTrue(blocker.mkdir())
-        assertTrue(vault.deleteKit(kit.id).isFailure)
+        com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = { tmp, target ->
+            if (target.name == "vault_index.json") throw java.io.IOException("simulated delete publish failure")
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        try {
+            assertTrue(vault.deleteKit(kit.id).isFailure)
+        } finally {
+            com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = null
+        }
         val reopened = PresetVaultStorage(dir)
         assertArrayEquals(shortArrayOf(9), requireNotNull(reopened.loadKitPads(kit))[0].kitPad.pcm)
-        assertTrue(blocker.delete())
         assertTrue(reopened.deleteKit(kit.id).isSuccess)
         assertTrue(PresetVaultStorage(dir).listKits().isEmpty())
     }
 
     @Test fun zipUsesMatchingLimitsAndRefusesOversizedExportBeforeWriting() {
-        val vault = PresetVaultStorage(temp.newFolder("large-source"))
+        val sourceDir = temp.newFolder("large-source")
+        val vault = PresetVaultStorage(sourceDir)
         fun save(frames: Int) = requireNotNull(vault.saveKit("test", "VA", "CUSTOM", seedHex = "0404",
             rootNote = 36, scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 100, shareCode = "",
             pads = List(16) { i ->
@@ -151,7 +169,14 @@ class VaultRoundTripTest {
         val restored = PresetVaultStorage(temp.newFolder("large-target"))
         assertEquals(1, restored.importVaultFromZip(output.toByteArray().inputStream()))
         assertEquals(frames * 2, restored.loadKitPads(kit)?.first()?.kitPad?.stereoPcm?.size)
-        save((1 shl 21) + 1)
+        // Storage itself refuses saving an oversized stereo PCM array directly.
+        assertTrue(runCatching { save((1 shl 21) + 1) }.isFailure)
+        // Also verify exportVaultToZip refuses an oversized on-disk entry before opening the output stream.
+        val oversizedFrames = (1 shl 21) + 1
+        val kitRoot = File(sourceDir, kit.id)
+        val kitAudioDir = if (kit.audioRevision.isNotEmpty()) File(kitRoot, kit.audioRevision) else kitRoot
+        File(kitAudioDir, "pad_00.pcm").writeBytes(ByteArray(oversizedFrames * 2))
+        File(kitAudioDir, "pad_00_stereo.pcm").writeBytes(ByteArray(oversizedFrames * 4))
         val rejected = ByteArrayOutputStream()
         assertTrue(runCatching { vault.exportVaultToZip(rejected) }.isFailure)
         assertEquals(0, rejected.size())

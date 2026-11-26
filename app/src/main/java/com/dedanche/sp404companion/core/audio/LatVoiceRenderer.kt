@@ -26,7 +26,7 @@ internal object LatVoiceRenderer {
         val p = patch.validated()
         if (velocity <= 0 || p.level <= 0f) {
             checked()
-            return ShortArray(SAMPLE_RATE / 10)
+            return FloatRenderCapture.silence(SAMPLE_RATE / 10)
         }
         return LatSession(p, velocity, checked).execute()
     }
@@ -325,7 +325,7 @@ internal object LatVoiceRenderer {
             maximumSeconds = 16.0
         )
         val totalOut = tail.maxFrames
-        val pcm = ShortArray(totalOut)
+        val pcm = FloatRenderCapture.shadow(totalOut)
         var frames = totalOut
 
         val postChain = PostChainProcessor(
@@ -355,8 +355,9 @@ internal object LatVoiceRenderer {
                     val shaped = toneSvf.process(raw)
                     val attackFade = if (sampleIdx < attackTicks) 0.5 * (1.0 - cos(PI * sampleIdx / attackTicks)) else 1.0
                     if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * tail.fade(outIdx))) {
-                        pcm[outIdx] = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                        if (tail.shouldStop(outIdx, pcm[outIdx]) && !modalCanReturn) {
+                        val s16 = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                        if (pcm.isNotEmpty()) pcm[outIdx] = s16
+                        if (tail.shouldStop(outIdx, s16) && !modalCanReturn) {
                             frames = outIdx + 1
                             break@renderLoop
                         }
@@ -573,7 +574,7 @@ internal object LatVoiceRenderer {
                         beadGrainSign = if (beadRng.nextUnitDouble() < 0.5) 1.0 else -1.0
                     }
                 } else if (chacha != null) {
-                    chacha.step(beadRate * renderRate * (0.15 + 0.85 * strokeArch)) { beadRng.nextUnitDouble() }
+                    chacha.step(beadRate * renderRate * (0.15 + 0.85 * strokeArch), beadRng)
                 } else {
                     beadAccum += beadRate
                     if (beadAccum >= nextBeadInterval) {

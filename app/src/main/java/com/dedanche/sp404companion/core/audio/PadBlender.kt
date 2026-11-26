@@ -58,8 +58,7 @@ object PadBlender {
             val outL = blendMonoFloat(tL, bL, config)
             val outR = blendMonoFloat(tR, bR, config)
             val (rawColoredL, rawColoredR) = MasterColorProcessor.processStereoFloat(outL, outR, config.colorMode, DrumSynth.SAMPLE_RATE)
-            val coloredL = limitChannel(rawColoredL)
-            val coloredR = limitChannel(rawColoredR)
+            val (coloredL, coloredR) = limitStereoChannels(rawColoredL, rawColoredR)
             val stereo = ShortArray(outFrames * 2)
             stereoFloat = FloatArray(outFrames * 2)
             monoFloat = FloatArray(outFrames)
@@ -154,11 +153,39 @@ object PadBlender {
         return limitChannel(MasterColorProcessor.processFloat(input, colorMode, DrumSynth.SAMPLE_RATE))
     }
 
-    private fun limitChannel(colored: FloatArray): FloatArray {
-        if (colored.isEmpty()) return colored
-        return FloatArray(colored.size) { index ->
-            if (index == 0 || index == colored.lastIndex) 0f
-            else SynthAudioCommon.softLimit(colored[index].toDouble()).toFloat()
+    private fun limitStereoChannels(rawL: FloatArray, rawR: FloatArray): Pair<FloatArray, FloatArray> {
+        val len = minOf(rawL.size, rawR.size)
+        if (len == 0) return FloatArray(0) to FloatArray(0)
+        val outL = FloatArray(len)
+        val outR = FloatArray(len)
+        val fade = minOf(16, len / 2)
+        for (i in 0 until len) {
+            val l = if (rawL[i].isFinite()) rawL[i].toDouble() else 0.0
+            val r = if (rawR[i].isFinite()) rawR[i].toDouble() else 0.0
+            val peak = maxOf(kotlin.math.abs(l), kotlin.math.abs(r))
+            val gain = if (peak > 1e-12) SynthAudioCommon.softLimit(peak) / peak else 1.0
+            val env = edgeEnvelope(i, len, fade)
+            outL[i] = (l * gain * env).toFloat()
+            outR[i] = (r * gain * env).toFloat()
         }
+        return outL to outR
+    }
+
+    private fun limitChannel(colored: FloatArray): FloatArray {
+        val len = colored.size
+        if (len == 0) return colored
+        val fade = minOf(16, len / 2)
+        return FloatArray(len) { index ->
+            val v = if (colored[index].isFinite()) colored[index].toDouble() else 0.0
+            (SynthAudioCommon.softLimit(v) * edgeEnvelope(index, len, fade)).toFloat()
+        }
+    }
+
+    private fun edgeEnvelope(index: Int, length: Int, fade: Int): Double {
+        if (index == 0 || index == length - 1) return 0.0
+        if (fade <= 1) return 1.0
+        val fromStart = if (index < fade) index.toDouble() / fade else 1.0
+        val fromEnd = if (index >= length - fade) (length - 1 - index).toDouble() / fade else 1.0
+        return minOf(fromStart, fromEnd)
     }
 }

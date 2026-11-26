@@ -17,6 +17,7 @@ internal class LocalKitRecoveryJournal(
     private val kitDir: File
 ) {
     val versionedPcm = Regex("audio_[0-9a-f-]{36}(_stereo)?[.]pcm")
+    val versionedAudio = Regex("audio_[0-9a-f-]{36}(_stereo)?[.](pcm|f32)")
     private val recoveryArchiveName = Regex("sp404_ascii_recovery_[A-Za-z0-9_-]{43}[.]json")
 
     private fun recoveryArchives(): Array<File>? =

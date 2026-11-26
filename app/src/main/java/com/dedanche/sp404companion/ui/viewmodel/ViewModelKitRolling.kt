@@ -31,10 +31,16 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-/** Kit rolling (19 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
+/** Kit rolling (18 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
 internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
     tweakJob?.cancel()
-    val targetTab = _state.value.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
+    val st = _state.value
+    val targetTab = st.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
+    val currentPads = st.padsForTab(targetTab)
+    if (currentPads.size == 16 && currentPads.all { it.isLocked }) {
+        _state.update { it.copy(statusMessage = "ALL 16 PADS LOCKED — UNLOCK A PAD TO ROLL") }
+        return
+    }
     when (targetTab) {
         1 -> roll808Kit(initial = false)
         2 -> rollFmKit(initial = false)

@@ -50,6 +50,7 @@ internal class Sp404LocalZipExporter(
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         private val zipRecoveryDispatcher = Dispatchers.IO.limitedParallelism(4)
         private val SAFE_GENRE_REGEX = Regex("[^A-Za-z0-9_-]")
+        private const val EMPTY_SHA256 = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
     }
 
     fun encodePadWav(
@@ -59,16 +60,49 @@ internal class Sp404LocalZipExporter(
         exportStereo: Boolean,
         shapingConfig: KitShapingConfig?
     ): ByteArray = OfflineFloatAdmission.run {
+        require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
         if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
             val (pcmData, channels) = pad.resolvedPcm(exportStereo)
             return@run Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
         }
         val (floatPcm, channels) = KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
-        require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
         val output = if (fmt == WavBitFormat.PCM_24BIT) {
             floatPcm
         } else ExportRateConverter.halfRate(floatPcm, channels)
         return@run Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
+    }
+
+    /** Renders 96 kHz float audio once when exporting multiple formats (e.g. 16-bit + 24-bit) for the same pad. */
+    fun encodePadWavs(
+        pad: KitPad,
+        padsInKit: List<KitPad>,
+        activeFormats: List<WavBitFormat>,
+        exportStereo: Boolean,
+        shapingConfig: KitShapingConfig?
+    ): Map<WavBitFormat, ByteArray> = OfflineFloatAdmission.run {
+        for (fmt in activeFormats) require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
+        if (activeFormats.size == 1) {
+            val fmt = activeFormats[0]
+            return@run mapOf(fmt to encodePadWav(pad, padsInKit, fmt, exportStereo, shapingConfig))
+        }
+        val needsHighRate = activeFormats.any { it == WavBitFormat.PCM_24BIT } ||
+            !((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))
+        val rendered96 = if (needsHighRate) {
+            KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
+        } else null
+        buildMap(activeFormats.size) {
+            for (fmt in activeFormats) {
+                val wav = if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
+                    val (pcmData, channels) = pad.resolvedPcm(exportStereo)
+                    Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
+                } else {
+                    val (floatPcm, channels) = checkNotNull(rendered96)
+                    val output = if (fmt == WavBitFormat.PCM_24BIT) floatPcm else ExportRateConverter.halfRate(floatPcm, channels)
+                    Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
+                }
+                put(fmt, wav)
+            }
+        }
     }
 
     fun buildKitReadme(
@@ -140,9 +174,18 @@ internal class Sp404LocalZipExporter(
             val actual = withContext(zipRecoveryDispatcher) {
                 appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)
             } ?: return
-            zipPublicationLock.withLock {
-                if (exportPrefs.getString(key, null) != value) return
-                clearZipPublication(key, unverified = actual != record.getString("hash"))
+            val expectedHash = record.getString("hash")
+            if (expectedHash.isEmpty() && actual == EMPTY_SHA256) {
+                runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
+                zipPublicationLock.withLock {
+                    if (exportPrefs.getString(key, null) != value) return
+                    clearZipPublication(key, unverified = false)
+                }
+            } else {
+                zipPublicationLock.withLock {
+                    if (exportPrefs.getString(key, null) != value) return
+                    clearZipPublication(key, unverified = actual != expectedHash)
+                }
             }
             releaseZipPermissions(uri, record.getInt("newPermissions"))
         } catch (cancelled: CancellationException) {
@@ -318,23 +361,22 @@ internal class Sp404LocalZipExporter(
             masterManifest.appendLine("========================================================================")
 
             entries.forEach { entry ->
-                val cleanGenre = entry.genreLabel.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "KIT" }
-                val cleanEngine = entry.engineTag.replace(SAFE_GENRE_REGEX, "").take(8).ifEmpty { "KIT" }
+                val cleanGenre = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.genreLabel)
+                    .replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "KIT" }
+                val cleanEngine = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.engineTag)
+                    .replace(SAFE_GENRE_REGEX, "").take(8).ifEmpty { "KIT" }
                 val cleanSeed = entry.seedHex.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "0000" }
                 val baseFolder = "BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
 
-
-                for (fmt in activeFormats) {
-                    val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
-                    entry.pads.forEachIndexed { idx, pad ->
-                        if (pad.pcm.isEmpty()) return@forEachIndexed
+                entry.pads.forEachIndexed { idx, pad ->
+                    if (pad.pcm.isEmpty()) return@forEachIndexed
+                    val wavsByFmt = encodePadWavs(pad, entry.pads, activeFormats, exportStereo, entry.shapingConfig)
+                    for (fmt in activeFormats) {
+                        val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
                         val fileName = Sp404UsbBankExporter.formatExportWavName(entry.engineTag, pad, idx, seq++)
-                        val wavName = "$folder/$fileName"
-                        zip.putNextEntry(ZipEntry(wavName))
-                        OfflineFloatAdmission.run {
-                            zip.write(encodePadWav(pad, entry.pads, fmt, exportStereo, entry.shapingConfig))
-                        }
+                        zip.putNextEntry(ZipEntry("$folder/$fileName"))
+                        zip.write(checkNotNull(wavsByFmt[fmt]))
                         zip.closeEntry()
                     }
                 }
@@ -374,16 +416,14 @@ internal class Sp404LocalZipExporter(
         var seq = reserveExportSequenceStart(totalFiles)
 
         ZipOutputStream(outputStream).use { zip ->
-            for (fmt in activeFormats) {
-                val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
-                pads.forEachIndexed { idx, pad ->
-                    if (pad.pcm.isEmpty()) return@forEachIndexed
+            pads.forEachIndexed { idx, pad ->
+                if (pad.pcm.isEmpty()) return@forEachIndexed
+                val wavsByFmt = encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)
+                for (fmt in activeFormats) {
+                    val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
                     val fileName = Sp404UsbBankExporter.formatExportWavName(engineTag, pad, idx, seq++)
-                    val wavName = "$prefixDir$fileName"
-                    zip.putNextEntry(ZipEntry(wavName))
-                    OfflineFloatAdmission.run {
-                        zip.write(encodePadWav(pad, pads, fmt, exportStereo, shapingConfig))
-                    }
+                    zip.putNextEntry(ZipEntry("$prefixDir$fileName"))
+                    zip.write(checkNotNull(wavsByFmt[fmt]))
                     zip.closeEntry()
                 }
             }

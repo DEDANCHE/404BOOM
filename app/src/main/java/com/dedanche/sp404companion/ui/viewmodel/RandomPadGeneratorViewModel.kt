@@ -62,7 +62,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val MAX_HISTORY = 3
         @Volatile private var closingSessionWriter: Job? = null
-        internal val VALID_ENGINE_TABS = setOf(0, 1, 2, 3, 4, 5, 7, 12, 17, 18, 21, MalletBarSynth.TAB, CuicaBank.TAB, ClavesGuiroBank.TAB, DrumHitBank.BASS_DRUM.tab, DrumHitBank.SNARE_DRUM.tab, DrumHitBank.COWBELL_AGOGO.tab, DrumHitBank.HI_HAT.tab)
+        internal val VALID_ENGINE_TABS = EngineTab.VALID_IDS
     }
 
     internal val exporter = Sp404UsbBankExporter(app)
@@ -148,6 +148,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             MalletBarSynth.TAB -> malletRollJob?.cancel()
             else -> drumRollJob?.cancel()
         }
+    }
+
+    internal var tabRestoreWaitJob: Job? = null
+    internal var reshapeJob: Job? = null
+    private val _liveGrooveStep = MutableStateFlow(-1)
+    val liveGrooveStep: StateFlow<Int> = _liveGrooveStep.asStateFlow()
+
+    internal fun updateLiveGrooveStep(step: Int) {
+        _liveGrooveStep.value = step
+    }
+
+    fun cancelPendingKitFileExport(reason: String) {
+        pendingKitFileExport = null
+        _state.update { it.copy(statusMessage = reason) }
     }
 
     internal val drumHistory = EngineHistory<KitFlavor>(MAX_HISTORY)
@@ -455,8 +469,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTab(tabIndex: Int) {
         refreshUsbStatus()
-        val requested = tabIndex.coerceIn(0, MalletBarSynth.TAB)
-        val next = if (requested in VALID_ENGINE_TABS || requested == 19 || requested == 20) requested else 0
+        val requested = tabIndex.coerceIn(0, EngineTab.MAX_TAB_ID)
+        val next = if (requested in VALID_ENGINE_TABS || requested == EngineTab.OPTIONS_TAB_ID || requested == EngineTab.COLLECTOR_TAB_ID) requested else 0
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
         }
@@ -502,10 +516,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = msg
             )
         }
+        tabRestoreWaitJob?.cancel()
         val pendingStartup = startupRestoreJob
         val pendingRestore = deferredRestoreJob
         if (pendingStartup?.isActive == true || (next != 0 && pendingRestore?.isActive == true)) {
-            viewModelScope.launch(Dispatchers.Main.immediate) {
+            tabRestoreWaitJob = viewModelScope.launch(Dispatchers.Main.immediate) {
                 pendingStartup?.join()
                 deferredRestoreJob?.join()
                 if (_state.value.activeTab == next) rollIfMissingForTab(next)
@@ -1577,23 +1592,73 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        val needsReroll = when (effectiveTab) {
-            21 -> tailLimitMode != prevTail || dynamicsMode != prevDynamics
-            CuicaBank.TAB, ClavesGuiroBank.TAB ->
-                masterColorMode != prevColor ||
-                    tailLimitMode != prevTail ||
-                    dynamicsMode != prevDynamics
-            else ->
-                masterColorMode != prevColor ||
-                    tailLimitMode != prevTail ||
-                    dynamicsMode != prevDynamics ||
-                    clampedRoot != prevRoot ||
-                    selectedScale != prevScale
-        }
-        if (needsReroll && _state.value.activeTab != 20) {
+        val shapingChanged = masterColorMode != prevColor || tailLimitMode != prevTail || dynamicsMode != prevDynamics
+        val tuningChanged = clampedRoot != prevRoot || selectedScale != prevScale
+        val needsTuningReroll = tuningChanged && effectiveTab !in setOf(21, CuicaBank.TAB, ClavesGuiroBank.TAB, EngineTab.COLLECTOR_TAB_ID)
+        if (needsTuningReroll && _state.value.activeTab != EngineTab.COLLECTOR_TAB_ID) {
             rollActiveKit()
+        } else if (shapingChanged && effectiveTab != EngineTab.COLLECTOR_TAB_ID) {
+            reshapeActiveKitInPlace(effectiveTab)
         } else {
             persistAsync()
+        }
+    }
+
+    private fun reshapeActiveKitInPlace(tab: Int) {
+        val current = _state.value
+        val existing = current.padsForTab(tab)
+        if (existing.size != 16 || existing.none { KitShaper.hasPatch(it.kitPad) }) {
+            rollActiveKit()
+            return
+        }
+        reshapeJob?.cancel()
+        val seedHex = when (tab) {
+            0 -> current.drumSeedHex; 1 -> current.sub808SeedHex; 2 -> current.fmSeedHex
+            3 -> current.modalSeedHex; 4 -> current.chipSeedHex; 5 -> current.additiveSeedHex
+            7 -> current.percSeedHex; 12 -> current.membraneSeedHex; 17 -> current.africanPercSeedHex
+            18 -> current.asianPercSeedHex; 21 -> current.sfx2SeedHex
+            CuicaBank.TAB -> current.cuicaSeedHex; ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
+            DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex; DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
+            DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
+            MalletBarSynth.TAB -> current.malletSeedHex
+            else -> "4040"
+        }
+        val seedInt = seedHex.toLongOrNull(16)?.toInt() ?: 404
+        val dyn = current.dynamicsMode
+        val tail = current.tailLimitMode
+        val color = current.masterColorMode
+        _state.update { it.copy(statusMessage = "RESHAPING ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} (${color.label})...") }
+        reshapeJob = viewModelScope.launch(Dispatchers.Default) {
+            val checkCancelled: () -> Unit = { coroutineContext.ensureActive() }
+            val shaped = KitShaper.shapeKit(existing.map { it.kitPad }, dyn, tail, seedInt, color, checkCancelled = checkCancelled)
+            val updatedSlots = existing.mapIndexed { idx, slot -> slot.copy(kitPad = shaped[idx]) }
+            withContext(Dispatchers.Main.immediate) {
+                _state.update { st ->
+                    val next = when (tab) {
+                        0 -> st.copy(drumPads = updatedSlots)
+                        1 -> st.copy(sub808Pads = updatedSlots)
+                        2 -> st.copy(fmPads = updatedSlots)
+                        3 -> st.copy(modalPads = updatedSlots)
+                        4 -> st.copy(chipPads = updatedSlots)
+                        5 -> st.copy(additivePads = updatedSlots)
+                        7 -> st.copy(percPads = updatedSlots)
+                        12 -> st.copy(membranePads = updatedSlots)
+                        17 -> st.copy(africanPercPads = updatedSlots)
+                        18 -> st.copy(asianPercPads = updatedSlots)
+                        21 -> st.copy(sfx2Pads = updatedSlots)
+                        CuicaBank.TAB -> st.copy(cuicaPads = updatedSlots)
+                        ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedSlots)
+                        DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedSlots)
+                        DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedSlots)
+                        DrumHitBank.COWBELL_AGOGO.tab -> st.copy(cowbellAgogoPads = updatedSlots)
+                        DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
+                        MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
+                        else -> st
+                    }
+                    next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
+                }
+                persistAsync()
+            }
         }
     }
 
@@ -1601,6 +1666,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         closingSessionWriter = sessionWriter
         persistRequests.close()
         sessionClosing.complete(Unit)
+        tabRestoreWaitJob?.cancel()
+        reshapeJob?.cancel()
         grooveJob?.cancel()
         drumRollJob?.cancel()
         sub808RollJob?.cancel()

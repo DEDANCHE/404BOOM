@@ -152,9 +152,13 @@ class Sp404UsbBankExporter(context: Context) {
                 key == flashReceiptKey(target)) continue
             val previousDevice = key.removePrefix(prefix).removeSuffix(suffix)
             if (previousDevice.startsWith("serial:")) continue
-            val record = JSONObject(value)
-            val candidate = receipt.copy(attempts = mutableMapOf(), confirmed = mutableSetOf())
-            restoreFlashAttempts(target, candidate, record)
+            val parsed = runCatching {
+                val rec = JSONObject(value)
+                val cand = receipt.copy(attempts = mutableMapOf(), confirmed = mutableSetOf())
+                restoreFlashAttempts(target, cand, rec)
+                rec to cand
+            }.getOrNull() ?: continue
+            val (record, candidate) = parsed
             val matches = hasFlashOwner(session, candidate) ||
                 (!candidate.ownerRecorded && candidate.attempts.values.any { statFileSize(session, it.stagingPath) != null })
             if (!matches) continue
@@ -1053,6 +1057,8 @@ class Sp404UsbBankExporter(context: Context) {
                     requirePublishedMetadata = true)
                 requireActiveFlashProject(session, targetProj0)
                 committedPads.add(padOffset)
+                receipt.confirmed.add(padOffset)
+                saveFlashReceipt(target, receipt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

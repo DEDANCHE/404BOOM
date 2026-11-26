@@ -60,8 +60,8 @@ internal object CaribbeanGrooves {
         if (!isCaribbean(pattern)) return result
         for (hit in performance(pattern)) {
             val step = ((hit.tick * count + 960) / 1920).coerceIn(0, count - 1)
-            // Native scheduling is causal: shift signed offsets by six ticks.
-            result[step * 16 + hit.pad] = if (step == 0) hit.tick else (hit.tick - step * (1920 / count) + 6).coerceIn(0, 12)
+            // Native scheduling is causal: shift signed offsets uniformly by six ticks across all steps.
+            result[step * 16 + hit.pad] = (hit.tick - step * (1920 / count) + 6).coerceIn(0, 12)
         }
         return result
     }

@@ -44,6 +44,10 @@ data class BatchBankEntry(
 object PresetVaultFilter {
     private val GENRE_SPLIT_REGEX = Regex("[^A-Z0-9]+")
     private val TAG_CLEAN_REGEX = Regex("[^A-Z0-9_-]")
+    private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+
+    internal fun stripDiacritics(text: String): String =
+        DIACRITICS_REGEX.replace(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD), "")
 
     fun buildDefaultTags(
         engineTag: String,
@@ -53,8 +57,8 @@ object PresetVaultFilter {
         extraTags: List<String> = emptyList()
     ): List<String> {
         val raw = mutableListOf<String>()
-        raw.add(engineTag.uppercase(Locale.ROOT))
-        genreShort.uppercase(Locale.ROOT)
+        raw.add(stripDiacritics(engineTag).uppercase(Locale.ROOT))
+        stripDiacritics(genreShort).uppercase(Locale.ROOT)
             .split(GENRE_SPLIT_REGEX)
             .filter { it.length >= 2 }
             .take(2)
@@ -62,7 +66,7 @@ object PresetVaultFilter {
         raw.add("${bpm}BPM")
         raw.add(scale.name.substringBefore('_').uppercase(Locale.ROOT))
         extraTags.forEach { token ->
-            val clean = token.trim().uppercase(Locale.ROOT).replace(TAG_CLEAN_REGEX, "").take(16)
+            val clean = stripDiacritics(token.trim()).uppercase(Locale.ROOT).replace(TAG_CLEAN_REGEX, "").take(16)
             if (clean.isNotEmpty()) raw.add(clean)
         }
         return raw.distinct().take(8)

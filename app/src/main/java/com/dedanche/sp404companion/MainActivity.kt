@@ -200,10 +200,16 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(viewModel) {
                 viewModel.kitFilePicker.collect { asZip ->
-                    if (asZip) {
-                        viewModel.preparedLocalZipFilename()?.let { createZipLauncher.launch(it) }
-                    } else {
-                        openUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
+                    runCatching {
+                        if (asZip) {
+                            val name = viewModel.preparedLocalZipFilename()
+                                ?: error("No ZIP filename prepared")
+                            createZipLauncher.launch(name)
+                        } else {
+                            openUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
+                        }
+                    }.onFailure { err ->
+                        viewModel.cancelPendingKitFileExport("FILE PICKER UNAVAILABLE: ${err.message ?: "ERROR"}")
                     }
                 }
             }

@@ -34,7 +34,7 @@ inline double morph(double p, double dt, double mix) {
     const double sawMix = 2*mix-1;
     const double saw = 1 - 2*p + blep(p, dt);
     const double gainComp = 1.0 + (pi * 0.5 - 1.0) * sawMix;
-    return (tri * (1-sawMix) + saw * sawMix) * gainComp;
+    return tri * (1 - sawMix) + saw * sawMix * gainComp;
 }
 
 inline double flushDenormal(double v) { return std::abs(v) < 1e-18 ? 0.0 : v; }
@@ -168,9 +168,16 @@ public:
         patch.p[4]=static_cast<float>(clamp(patch.p[4],-48.0,60.0));
         patch.p[6]=static_cast<float>(clamp(patch.p[6],0.0,4.0));
         patch.p[7]=static_cast<float>(clamp(patch.p[7],20.0,20000.0));
+        patch.p[8]=static_cast<float>(clamp(patch.p[8],0.0,1.0));
+        patch.p[9]=static_cast<float>(clamp(patch.p[9],0.0,1.0));
+        patch.p[10]=static_cast<float>(clamp(patch.p[10],0.0,1.0));
         patch.p[12]=static_cast<float>(clamp(patch.p[12],0.0,1.5));
         patch.p[13]=static_cast<float>(clamp(patch.p[13],0.5,8.0));
+        patch.p[17]=static_cast<float>(clamp(patch.p[17],0.0,1.0));
         patch.p[20]=static_cast<float>(clamp(patch.p[20],-1.0,1.0));
+        patch.p[22]=static_cast<float>(clamp(patch.p[22],0.0,30.0));
+        patch.p[23]=static_cast<float>(clamp(patch.p[23],0.0,1.0));
+        patch.p[24]=static_cast<float>(clamp(patch.p[24],0.0,1.0));
         patch.p[26]=static_cast<float>(clamp(patch.p[26],-1.0,1.0));
         patch.p[27]=static_cast<float>(clamp(patch.p[27],-60.0,72.0));
         patch.p[28]=static_cast<float>(clamp(patch.p[28],0.0,4.0));
@@ -308,12 +315,13 @@ public:
                     sp12Phase += sp12Step;
                     if(sp12Phase >= 1.0) {
                         sp12Phase -= std::floor(sp12Phase);
-                        sp12Hold = std::round(preWarm * 2048.0) / 2048.0;
+                        const double q = clamp(std::round(preWarm * 2048.0) / 2048.0, -1.0, 1.0);
+                        sp12Hold = clamp(q + 0.0012 * q * std::abs(q), -1.0, 1.0);
                     }
                     const double st1 = sp12Lp1.low(sp12Hold);
                     const double recon = sp12Lp2.low(std::tanh(st1 * 1.12) * 0.90);
                     sp12LowLp = flushDenormal(sp12LowLp + lowAlpha * (recon - sp12LowLp));
-                    const double blend = clamp((env - 0.04) / 0.12, 0.0, 1.0);
+                    const double blend = clamp((env - 0.02) / 0.08, 0.0, 1.0);
                     driven = driven + ((recon + sp12LowLp * 0.14) - driven) * blend;
                 } else {
                     driven=std::round(driven*128.0)/128.0;

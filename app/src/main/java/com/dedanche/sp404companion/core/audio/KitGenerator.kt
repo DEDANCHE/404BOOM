@@ -51,6 +51,18 @@ data class KitPad(
         return if (st.size >= 2) st to 2 else pcm to 1
     }
 
+    /** Deep-copies PCM arrays while preserving attached 32-bit float audio sidecars. */
+    fun deepCopyAudio(padIndex: Int = this.padIndex): KitPad {
+        val copiedPcm = pcm.copyOf()
+        val copiedStereo = stereoPcm?.copyOf()
+        var result = copy(padIndex = padIndex, pcm = copiedPcm, stereoPcm = copiedStereo)
+        storedMonoFloat()?.let { result = result.withFloatAudio(it.copyOf()) }
+        if (copiedStereo != null) {
+            storedStereoFloat()?.let { result = result.withStereoFloatAudio(it.copyOf()) }
+        }
+        return result
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is KitPad) return false

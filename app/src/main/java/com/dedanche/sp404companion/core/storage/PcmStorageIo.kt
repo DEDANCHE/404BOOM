@@ -12,6 +12,9 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 internal object PcmStorageIo {
+    @Volatile
+    internal var writeAtomicPublishHookForTesting: ((File, File) -> Unit)? = null
+
     fun writeAtomicBytes(file: File, bytes: ByteArray, publish: (File, File) -> Unit = ::replaceFile) {
         val tmp = Files.createTempFile(file.absoluteFile.parentFile.toPath(), ".${file.name}.", ".tmp").toFile()
         try {
@@ -20,7 +23,8 @@ internal object PcmStorageIo {
                 fos.flush()
                 fos.fd.sync()
             }
-            publish(tmp, file)
+            val hook = writeAtomicPublishHookForTesting
+            if (hook != null) hook(tmp, file) else publish(tmp, file)
         } catch (t: Throwable) {
             if (tmp.isFile) tmp.delete()
             throw t
@@ -131,7 +135,8 @@ internal object PcmStorageIo {
     @Synchronized
     fun writeFloatAudio(pcm: File, samples: FloatArray) {
         recoverPcm(pcm)
-        require(samples.size <= 2 * 1024 * 1024 && pcm.length() == samples.size * 2L)
+        val maxFloats = if (pcm.name.endsWith("_stereo.pcm")) 4 * 1024 * 1024 else 2 * 1024 * 1024
+        require(samples.size <= maxFloats && pcm.length() == samples.size * 2L)
         require(samples.all { it.isFinite() && it in -1f..1f })
         val buf = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         samples.forEach { buf.putFloat(it) }
@@ -143,8 +148,9 @@ internal object PcmStorageIo {
         recoverPcm(pcm)
         val file = floatFile(pcm)
         if (!file.exists()) return null
-        check(pcm.isFile && pcm.length() % 2L == 0L && file.length() == pcm.length() * 2L && file.length() <= 8L * 1024 * 1024)
-        val bytes = checkNotNull(file.inputStream().use { readBoundedBytes(it, 8 * 1024 * 1024) })
+        val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) 16 * 1024 * 1024 else 8 * 1024 * 1024
+        check(pcm.isFile && pcm.length() % 2L == 0L && file.length() == pcm.length() * 2L && file.length() <= maxBytes.toLong())
+        val bytes = checkNotNull(file.inputStream().use { readBoundedBytes(it, maxBytes) })
         check(bytes.size.toLong() == pcm.length() * 2L && bytes.size % 4 == 0)
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         return FloatArray(buf.remaining() / 4) { buf.float.also { check(it.isFinite() && it in -1f..1f) } }

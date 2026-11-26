@@ -192,10 +192,14 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
             }
         }
         launch {
+            var lastSentClockBpm = -1
             previewPlayer.grooveEvent.collect { event ->
                 val st = _state.value
                 if (!st.isGroovePlaying) return@collect
-                if (st.midiClockSyncEnabled) midiTrigger.updateMidiClockBpm(event.bpm)
+                if (st.midiClockSyncEnabled && event.bpm != lastSentClockBpm) {
+                    midiTrigger.updateMidiClockBpm(event.bpm)
+                    lastSentClockBpm = event.bpm
+                }
                 val step = event.step
                 val mask = event.mask
                 val pads = (0 until 16).filter { mask and (1 shl it) != 0 }
@@ -203,7 +207,7 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
                     pads.forEach { pad -> midiTrigger.triggerPad(pad, bank) }
                 }
                 pads.forEach { pad -> flashPad(pad, fromSequencer = true) }
-                _state.update { it.copy(currentGrooveStep = step) }
+                updateLiveGrooveStep(step)
             }
         }
     }
@@ -411,10 +415,7 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
         val targetPadIdx = targetBank.indexOfFirst { it.isFreeCollectorSlot() }
         if (targetPadIdx < 0) return@update current
 
-        val copiedPad = src.kitPad.copy(
-            padIndex = targetPadIdx,
-            pcm = src.kitPad.pcm.copyOf()
-        )
+        val copiedPad = src.kitPad.deepCopyAudio(padIndex = targetPadIdx)
         targetBank[targetPadIdx] = PadSlotUi(
             index = targetPadIdx,
             kitPad = copiedPad,

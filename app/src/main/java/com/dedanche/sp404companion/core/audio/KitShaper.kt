@@ -320,8 +320,9 @@ object KitShaper {
                 pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
             check(channels == 1 || channels == 2)
             checkCancelled()
-            val preview = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, channels)
+            val rawPreview = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, channels)
             checkCancelled()
+            val preview = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(rawPreview) else rawPreview
             val pcm = ShortArray(preview.size) { i ->
                 (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }.also { PreviewEdgeFade.apply(it, channels, OfflineRenderRate.STANDARD) }

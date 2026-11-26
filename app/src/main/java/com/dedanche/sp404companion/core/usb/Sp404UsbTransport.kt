@@ -313,7 +313,9 @@ internal class Sp404UsbTransport(
     suspend fun closeRemoteFileHandle(session: UsbSession, handle: Int, path: String) {
         withContext(NonCancellable) {
             if (session.fileRepliesReliable && !session.fileReplyPending) {
-                closeWrittenFileChecked(session, handle, "close file handle for $path", timeoutMs = 5000L)
+                runCatching {
+                    closeWrittenFileChecked(session, handle, "close file handle for $path", timeoutMs = 5000L)
+                }
             } else {
                 runCatching {
                     session.writeMutex.withLock {
