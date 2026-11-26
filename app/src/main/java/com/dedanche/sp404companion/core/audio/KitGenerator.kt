@@ -202,7 +202,16 @@ object KitGenerator {
             return CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
                 checked()
                 val patch = VaPatchGenerator.caribbeanPatch(spec, random, rootNote)
-                KitPad(index, spec.name, if (index in activePadIndices) DrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), drumPatch = patch)
+                val tag = when {
+                    patch.vintageMode == VintageMode.VINTAGE_12BIT -> "12b"
+                    patch.bridgeMix > 0.45f -> "Warm"
+                    patch.drive > 0.24f -> "Raw"
+                    patch.decayMs < spec.decay * 0.82f -> "Dry"
+                    patch.decayMs > spec.decay * 1.18f -> "Long"
+                    else -> ""
+                }
+                val label = if (tag.isNotEmpty()) "${spec.name} $tag" else spec.name
+                KitPad(index, label, if (index in activePadIndices) DrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), drumPatch = patch)
             }
         }
         val pads = mutableListOf<KitPad>()

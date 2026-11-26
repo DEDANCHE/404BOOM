@@ -35,26 +35,38 @@ internal object VaPatchGenerator {
                 DrumVoice.CYMBAL -> randomCymbalPatch(KitFlavor.DANCEHALL_90S, seed, random)
                 DrumVoice.PERC -> randomPercPatch(KitFlavor.DANCEHALL_90S, seed, random)
             }
-            return when (voice) {
+            val shattaDriveChar = when (random.nextInt(3)) {
+                0 -> DriveCharacter.TUBE_ASYMMETRIC
+                1 -> DriveCharacter.TAPE_WARMTH
+                else -> DriveCharacter.WAVEFOLD
+            }
+            val shattaPatch = when (voice) {
                 DrumVoice.KICK -> base.copy(
-                    pitchHz = CaribbeanVoicing.range(46.0, 62.0, random),
-                    decayMs = CaribbeanVoicing.range(115.0, 185.0, random),
-                    sweep = CaribbeanVoicing.range(0.76, 0.94, random),
-                    drive = CaribbeanVoicing.range(0.26, 0.50, random),
-                    transientPunch = CaribbeanVoicing.range(0.46, 0.72, random),
-                    pitchDecayMs = CaribbeanVoicing.range(11.0, 20.0, random)
+                    pitchHz = CaribbeanVoicing.range(43.0, 66.0, random),
+                    decayMs = CaribbeanVoicing.range(95.0, 235.0, random),
+                    sweep = CaribbeanVoicing.range(0.65, 0.96, random),
+                    drive = CaribbeanVoicing.range(0.18, 0.62, random),
+                    driveCharacter = shattaDriveChar,
+                    bridgeMix = CaribbeanVoicing.range(0.0, 0.65, random),
+                    transientPunch = CaribbeanVoicing.range(0.35, 0.82, random),
+                    pitchDecayMs = CaribbeanVoicing.range(9.0, 26.0, random),
+                    vintageMode = if (random.nextInt(3) == 0) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
                 )
                 DrumVoice.SNARE, DrumVoice.CLAP -> base.copy(
-                    decayMs = CaribbeanVoicing.range(55.0, 96.0, random),
-                    toneHz = CaribbeanVoicing.range(6800.0, 10800.0, random),
-                    transientPunch = CaribbeanVoicing.range(0.35, 0.62, random),
-                    drive = CaribbeanVoicing.range(0.14, 0.34, random)
+                    decayMs = CaribbeanVoicing.range(45.0, 125.0, random),
+                    toneHz = CaribbeanVoicing.range(5200.0, 12200.0, random),
+                    transientPunch = CaribbeanVoicing.range(0.28, 0.76, random),
+                    drive = CaribbeanVoicing.range(0.10, 0.44, random),
+                    driveCharacter = shattaDriveChar,
+                    vintageMode = if (random.nextBoolean()) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT
                 )
                 else -> base.copy(
-                    decayMs = base.decayMs.coerceAtMost(CaribbeanVoicing.range(95.0, 155.0, random)),
-                    drive = CaribbeanVoicing.range(0.10, 0.28, random)
+                    decayMs = base.decayMs.coerceAtMost(CaribbeanVoicing.range(75.0, 190.0, random)),
+                    drive = CaribbeanVoicing.range(0.06, 0.38, random),
+                    driveCharacter = shattaDriveChar
                 )
-            }.copy(seed = seed, velocityTone = 0.4f, velocityAttack = 0.3f).validated()
+            }.copy(seed = seed, velocityTone = 0.4f, velocityAttack = 0.3f)
+            return enrichPatch(voice, shattaPatch, KitFlavor.DANCEHALL_90S, random)
         }
         val rawPatch = when (voice) {
             DrumVoice.KICK -> randomKickPatch(targetFlavor, seed, random)
@@ -78,16 +90,31 @@ internal object VaPatchGenerator {
         val rootMult = if (voice != DrumVoice.SHAKER) CaribbeanVoicing.rootMultiplier(rootNote) else 1f
         val basePitch = if (voice == DrumVoice.SHAKER) spec.hz * 5f else spec.hz * rootMult
         val baseTone = when (spec.kind) { 0 -> when (spec.stroke) { 1 -> 6200f; 2 -> 2200f; else -> 3500f }; 1 -> 6200f; else -> 11000f }
-        val baseNoise = when (spec.kind) { 0 -> if (spec.stroke == 1) .22f else if (spec.stroke == 2) .05f else .08f; 1 -> .12f; else -> .9f }
+        val baseNoise = when (spec.kind) { 0 -> if (spec.stroke == 1) .24f else if (spec.stroke == 2) .06f else .10f; 1 -> .14f; else -> .88f }
+        val driveChar = when (random.nextInt(3)) {
+            0 -> DriveCharacter.TAPE_WARMTH
+            1 -> DriveCharacter.TUBE_ASYMMETRIC
+            else -> DriveCharacter.CLEAN
+        }
+        val percMode = if (voice == DrumVoice.PERC) {
+            if (random.nextInt(3) == 0) PercMode.AGOGO else PercMode.WOODBLOCK
+        } else PercMode.CONGA
         return DrumPatch.default(voice).copy(
-            pitchHz = CaribbeanVoicing.semiJitter(basePitch, 1.3, random),
-            decayMs = CaribbeanVoicing.jitter(spec.decay, 0.22, random),
-            sweep = if (spec.stroke == 3) CaribbeanVoicing.range(0.50, 0.80, random) else CaribbeanVoicing.range(0.10, 0.28, random),
-            noise = (baseNoise + CaribbeanVoicing.range(-0.05, 0.08, random)).coerceIn(0.02f, 0.98f),
-            toneHz = CaribbeanVoicing.jitter(baseTone, 0.20, random),
-            resonance = CaribbeanVoicing.range(0.7, 2.2, random),
-            transientPunch = if (spec.stroke == 1) CaribbeanVoicing.range(0.38, 0.68, random) else CaribbeanVoicing.range(0.15, 0.40, random),
-            drive = CaribbeanVoicing.range(0.04, 0.20, random),
+            pitchHz = CaribbeanVoicing.semiJitter(basePitch, 3.2, random),
+            decayMs = CaribbeanVoicing.jitter(spec.decay, 0.38, random),
+            sweep = if (spec.stroke == 3) CaribbeanVoicing.range(0.42, 0.88, random) else CaribbeanVoicing.range(0.06, 0.42, random),
+            pitchDecayMs = CaribbeanVoicing.range(12.0, 46.0, random),
+            attackMs = CaribbeanVoicing.range(0.15, 2.2, random),
+            noise = (baseNoise + CaribbeanVoicing.range(-0.08, 0.16, random)).coerceIn(0.02f, 0.98f),
+            toneHz = CaribbeanVoicing.jitter(baseTone, 0.36, random),
+            resonance = CaribbeanVoicing.range(0.55, 3.4, random),
+            transientPunch = if (spec.stroke == 1) CaribbeanVoicing.range(0.32, 0.84, random) else CaribbeanVoicing.range(0.10, 0.56, random),
+            drive = CaribbeanVoicing.range(0.04, 0.36, random),
+            driveCharacter = driveChar,
+            bridgeMix = if (spec.kind == 0) CaribbeanVoicing.range(0.0, 0.72, random) else 0f,
+            percMode = percMode,
+            analogDrift = CaribbeanVoicing.range(0.06, 0.36, random),
+            vintageMode = if (random.nextInt(3) == 0) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
             velocityTone = 0.45f,
             velocityAttack = 0.35f,
             articulation = articulation,

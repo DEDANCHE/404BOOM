@@ -1463,7 +1463,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 17 -> AfricanPercSynth.generateRandomAfricanPercKit(snap.resolvedAfricanPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 18 -> AsianPercSynth.generateRandomAsianPercKit(snap.resolvedAsianPercGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
                 MalletBarSynth.TAB -> MalletBarSynth.generateRandomMalletKit(snap.resolvedMalletGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
-                else -> KitGenerator.generateRandomKit(snap.resolvedDrumGenre, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                else -> {
+                    val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
+                    KitGenerator.generateRandomKit(flavor, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
+                }
             }
             val rawPad = generatedKit.getOrNull(padIdx) ?: return@launch
             ensureActive()
