@@ -56,6 +56,11 @@ public:
         if(stream){stream->requestStop();stream->close();stream.reset();}
         tuner.reset();
     }
+    size_t sampleBytesUsed() const {
+        size_t used = 0;
+        for (const auto& entry : samples) used += entry.second->pcm.capacity() * sizeof(float);
+        return used;
+    }
     void service() {
         collect();
         if(suspended || !restart.exchange(false,std::memory_order_acq_rel))return;
@@ -74,23 +79,27 @@ public:
             ->setContentType(oboe::ContentType::Music)
             ->setDataCallback(callbacksBridge)->setErrorCallback(callbacksBridge);
         if(device>0)builder.setDeviceId(device);
-        auto result=builder.openStream(stream);
-        if(result==oboe::Result::OK && stream && stream->getSampleRate()!=rate) {
-            // Exclusive mode opened at a non-48kHz native rate; reopen in Shared mode so Oboe SRC locks to 48 kHz.
+        auto openValidated = [&]() {
             close();
-            builder.setSharingMode(oboe::SharingMode::Shared)
-                ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium);
-            result=builder.openStream(stream);
-        }
-        if(result!=oboe::Result::OK){builder.setSharingMode(oboe::SharingMode::Shared);result=builder.openStream(stream);}
-        if(result!=oboe::Result::OK && device>0){
-            builder.setDeviceId(oboe::kUnspecified);
+            auto status = builder.openStream(stream);
+            if (status == oboe::Result::OK && (!stream || stream->getSampleRate() != rate)) {
+                close();
+                return oboe::Result::ErrorInvalidRate;
+            }
+            return status;
+        };
+        auto result = openValidated();
+        if (result != oboe::Result::OK) {
             builder.setSharingMode(oboe::SharingMode::Shared);
-            result=builder.openStream(stream);
+            result = openValidated();
+        }
+        if (result != oboe::Result::OK && device > 0) {
+            builder.setDeviceId(oboe::kUnspecified);
+            result = openValidated();
         }
         if(result==oboe::Result::OK) {
             const int32_t burst = stream->getFramesPerBurst();
-            if (burst > 0) stream->setBufferSizeInFrames(burst * 2);
+            if (burst > 0) stream->setBufferSizeInFrames(burst * 4);
             try {
                 tuner=std::make_unique<oboe::LatencyTuner>(*stream);
                 result=stream->requestStart();
@@ -224,6 +233,11 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
     auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;
     jsize size=env->GetArrayLength(pcm);if(size<=0 || size>rate*30)return 0;
     try {
+        std::lock_guard<std::mutex> lock(e.control);
+        e.collect();
+        constexpr size_t budget = 32u * 1024u * 1024u;
+        const size_t used = e.sampleBytesUsed();
+        if (used > budget || static_cast<size_t>(size) > (budget - used) / sizeof(float)) return 0;
         std::vector<float> samples(static_cast<size_t>(size));
         jshort chunk[4096];
         jsize offset=0;
@@ -234,7 +248,6 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
             for(jsize i=0;i<count;i++) samples[static_cast<size_t>(offset+i)]=chunk[i]/32768.0f;
             offset+=count;
         }
-        std::lock_guard<std::mutex> lock(e.control);
         return static_cast<jlong>(e.put(std::move(samples)));
     } catch (const std::bad_alloc&) {
         return 0;

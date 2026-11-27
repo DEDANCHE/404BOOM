@@ -1343,6 +1343,59 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val pitchNorm = (kotlin.math.ln(p.fundamentalHz.toDouble() / 65.41) / kotlin.math.ln(16.0)).coerceIn(0.0, 1.0).toFloat()
         val regDecay = 1.24f - 0.56f * pitchNorm
         val nextPatch = when (next) {
+            MalletInstrument.CELESTA -> p.copy(
+                instrument = next,
+                decayMs = 950f * regDecay,
+                malletHardness = 0.35f + pitchNorm * 0.08f,
+                strikePosition = 0.42f - pitchNorm * 0.06f,
+                resonatorMix = 0.45f - pitchNorm * 0.08f,
+                resonatorQ = 5f - pitchNorm * 0.6f,
+                buzzAmount = 0f,
+                buzzThreshold = 0.16f,
+                woodDamping = 0.25f,
+                toneHz = 9200f + pitchNorm * 2400f,
+                drive = 0.05f
+            )
+            MalletInstrument.KALIMBA -> p.copy(
+                instrument = next,
+                decayMs = 1250f * regDecay,
+                malletHardness = 0.52f + pitchNorm * 0.08f,
+                strikePosition = 0.22f + pitchNorm * 0.06f,
+                resonatorMix = (0.46f - pitchNorm * 0.10f).coerceAtLeast(0.08f),
+                resonatorQ = (4.2f - pitchNorm * 0.7f).coerceAtLeast(1.8f),
+                buzzAmount = 0f,
+                buzzThreshold = 0.16f,
+                woodDamping = 0.28f,
+                toneHz = 10800f + pitchNorm * 2000f,
+                drive = 0.05f
+            )
+            MalletInstrument.MUSIC_BOX -> p.copy(
+                instrument = next,
+                decayMs = 1450f * regDecay,
+                malletHardness = 0.68f + pitchNorm * 0.06f,
+                strikePosition = 0.16f + pitchNorm * 0.05f,
+                resonatorMix = (0.42f - pitchNorm * 0.08f).coerceAtLeast(0.08f),
+                resonatorQ = (4.5f - pitchNorm * 0.5f).coerceAtLeast(1.8f),
+                buzzAmount = 0f,
+                buzzThreshold = 0.16f,
+                woodDamping = 0.22f,
+                toneHz = 12800f + pitchNorm * 1800f,
+                drive = 0.04f
+            )
+            MalletInstrument.VIBRAPHONE -> p.copy(
+                instrument = next,
+                decayMs = 2400f * regDecay,
+                malletHardness = 0.42f + pitchNorm * 0.08f,
+                strikePosition = 0.38f - pitchNorm * 0.06f,
+                resonatorMix = (0.58f - pitchNorm * 0.12f).coerceAtLeast(0.10f),
+                resonatorQ = (5.8f - pitchNorm * 0.8f).coerceAtLeast(2.0f),
+                resonatorDetune = 1.018f,
+                buzzAmount = 0f,
+                buzzThreshold = 0.16f,
+                woodDamping = 0.22f,
+                toneHz = 9600f + pitchNorm * 1800f,
+                drive = 0.05f
+            )
             MalletInstrument.MARIMBA -> p.copy(
                 instrument = next, malletHardness = 0.36f + pitchNorm * 0.14f, strikePosition = 0.40f - pitchNorm * 0.09f,
                 resonatorMix = 0.44f - pitchNorm * 0.12f, resonatorQ = 4.5f - pitchNorm * 0.9f,
@@ -1350,10 +1403,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 toneHz = 7600f + pitchNorm * 2600f, decayMs = 165f * regDecay
             )
             MalletInstrument.XYLOPHONE -> p.copy(
-                instrument = next, malletHardness = 0.88f + pitchNorm * 0.08f, strikePosition = 0.28f - pitchNorm * 0.07f,
-                resonatorMix = (0.16f - pitchNorm * 0.07f).coerceAtLeast(0.08f), resonatorQ = 2.2f - pitchNorm * 0.4f,
-                buzzAmount = 0f, buzzThreshold = 0.14f, woodDamping = 0.20f,
-                toneHz = 13200f + pitchNorm * 2800f, decayMs = 52f * regDecay
+                instrument = next, malletHardness = 0.88f + pitchNorm * 0.08f, strikePosition = 0.27f - pitchNorm * 0.06f,
+                resonatorMix = (0.22f - pitchNorm * 0.12f).coerceAtLeast(0.08f), resonatorQ = 2.7f - pitchNorm * 0.6f,
+                buzzAmount = 0f, buzzThreshold = 0.14f, woodDamping = 0.22f,
+                toneHz = 13800f + pitchNorm * 2600f, decayMs = 56f * regDecay
             )
             MalletInstrument.BALAFON -> p.copy(
                 instrument = next, malletHardness = 0.62f + pitchNorm * 0.12f, strikePosition = 0.31f - pitchNorm * 0.08f,
@@ -1362,7 +1415,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 toneHz = 10200f + pitchNorm * 2200f, decayMs = 102f * regDecay
             )
         }.validated()
-        val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
+        val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF|CEL|KAL|MUB|VIB)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
         kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT -> ${next.label.uppercase()}"
     }
 

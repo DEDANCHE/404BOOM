@@ -461,3 +461,93 @@ Fresh compilation of production core/audio Kotlin excluding Android-dependent Au
 - Investigate PRC velocity response using fixed-window RMS, energy and spectral evolution; distinguish tail-duration effects from actual nonmonotonic response before changing voicing.
 - Extend velocity sweeps across seeds and rates, check monotonic response, clipping, finite output and articulation; compare against V10 baseline.
 - Acoustic reference WAV comparison remains open. Android build excluded; physical USB/SAF and Vault JSON/ZIP remain deferred. No V11 DSP change or test is claimed here.
+
+
+## MLT V2 — extension approuvée le 2026-11-27 (à implémenter)
+Base de reprise : 404BOOM-pass22c1.zip. La validation générale 22C.2a reste bloquée et la passe 23 reste ouverte. Cette extension ne vaut pas validation de ces passes.
+
+### Ordre impératif
+- [ ] MLT-00 : inventorier les chemins MLT, enums, sérialisation, UI, générateur de kits et tests. Préparer un noyau modal opt-in, sans changer les rendus historiques. Nombre de modes variable, excitation spécifique, coefficients pré-calculés, garde de bande, budget mémoire et annulation. Réutiliser les briques LAT/AFR/MDL/VA si compatibles, sans modifier leurs presets.
+- [x] MLT-01 : Célesta (CEL) — clôture DSP numérique, référence 01R. 6–8 modes initiaux, lame métallique accordée, marteau feutré à contact dépendant de la vélocité, résonateur individuel, damper et bruit mécanique. Styles Concert, Soft, Bright, Dreamy, Vintage, Dark, Muted.
+- [ ] MLT-02 : Kalimba (KAL) — prochaine phase active. 4–8 modes initiaux, lamelle encastrée pincée, déplacement initial, relâchement du pouce, caisse, vibrations sympathiques et buzz Mbira. Styles Classic, Warm, Bright, Hollow, Deep, Mbira, Muted.
+- [ ] MLT-03 : Music Box (MUB). Réutiliser le modèle de lamelle, excitation par picot, peigne, boîtier, désaccordage et bruit mécanique seedés. Styles Classic, Antique, Toy, Crystal, Dark, Broken, Muted.
+- [ ] MLT-04 : Agogô (AGG). 8–12 modes initiaux par cloche, profils LOW/HIGH distincts, doublets, frappe, couplage et mute. Styles Low, High, Samba, Afro, Bright, Deep, Muted.
+- [ ] MLT-05 : Cowbell (CWB). Plaques couplées, 8–12 modes initiaux, frappe bord/corps et mute; branche électronique à deux oscillateurs carrés bandlimités (540/800 Hz comme point de départ), enveloppes et filtre. Styles Acoustic, Latin, Deep, Muted, 808, Phonk, Industrial.
+- [ ] MLT-06 : intégration progressive dès chaque instrument puis contrôle global UI, presets, vault, ANY, 16 pads, accordage, articulations, BPM, export. Ajouter les identifiants sans réordonner les anciens; gérer explicitement les changements de distribution ANY.
+- [ ] MLT-07 : reprendre la calibration acoustique du Célesta (références Mustel, acquisition WAV bloquée par DNS), puis calibrage acoustique par références documentées et licenciées, optimisation CPU/mémoire, réglage des niveaux sans annuler la vélocité.
+- [ ] MLT-08 : validation Android et intégration complète du Célesta, régressions, compilation Android/JNI, validation appareil et export SP-404MKII, nettoyage et archive consolidée.
+
+### Contrats et validation
+Conserver [MLT], les 22 styles concrets historiques (dont deux mixtes) et ANY. Ajouter 35 styles : cible 57 styles concrets et 8 instruments, hors ANY. Préserver les seeds et presets explicites; documenter toute évolution du wildcard. Les ratios et nombres de modes proposés sont des hypothèses à calibrer, pas des mesures. Les rapports théoriques de lamelle uniforme encastrée (1:6,267:17,55:34,39) et de barre libre (1:2,756:5,404:8,933) ne sont pas universels. Paramètres spécifiques par famille; éviter les contrôles sans effet. Prévoir des queues longues bornées par budget et extinction mesurée. Float32 interne, 96 kHz offline, 48 kHz monitoring, export existant inchangé. Pas de samples dans le moteur.
+
+Fragmenter compilation et exécution, conserver les binaires intermédiaires et logs. Tester les vrais moteurs, chaque style et fréquence séparément, 16 pads, vélocités et seeds, articulations compatibles, valeurs extrêmes. Mesurer F0 si pertinente, modes, T60, attaque, RMS, crête, DC, clipping, NaN/Inf, aliasing avec référence suréchantillonnée, déterminisme, mémoire, CPU et annulation. Vérifier les rendus historiques contre baseline. Ne pas déclarer une fidélité acoustique ou matérielle sans preuve. En cas de blocage, consigner commande et erreur, ne pas répéter indéfiniment. Regrouper les corrections par instrument, pas les tests. Aucun code implémenté par cette mise à jour documentaire.
+
+### MLT-01 update
+Celesta renderer and seven styles implemented; targeted 14-render smoke tests passed. Full integration and acoustic validation pending. See validation/mlt/MLT-01.md. Next instrument: Kalimba.
+
+## MLT-01B update
+Beam mode shapes and felt contact pulse revised; 14 targeted renders pass peak checks. Body, mechanical noise and acoustic calibration pending.
+
+### MLT-01C
+Three body modes, revised modal damping and seeded mechanical transient implemented. 42 targeted peak checks passed. Acoustic calibration and Android integration pending. Kalimba deferred. See validation/mlt/MLT-01C.md.
+
+## MLT-01D
+Velocity response updated; 168 targeted PCM16 renders completed. FFT, acoustic calibration, Float32 and Android build pending.
+
+## MLT-01E — partial spectral audit
+Four Concert FFTs and Float32 renders completed; tail length parity, T60 and acoustic calibration remain open. See validation/mlt/MLT-01E.md.
+# MLT-01F — format parity
+Celesta uses unquantized post-chain magnitude for the shared quiet-stop detector. Both output formats use the same exact frame count and 5 ms end fade; no secondary format-dependent tail scan. Other renderers retain their existing defaults. The old FloatRenderCapture.magnitude already reads captured float frames, so the zero fallback alone was not the root cause: quantized versus unquantized thresholds and secondary trimming were divergent.
+Targeted compilation and parity tests: 7 styles x 2 velocities x 2 rates, C5, 28 pairs. See logs. Reproduce with run-celesta.sh build and kotlin -classpath /tmp/404boom-celesta-build/test.jar com.dedanche.sp404companion.core.audio.CelestaParityTestKt 48000 (repeat 96000).
+No acoustic calibration, modal T60 measurement or full Android build in this pass.
+
+## MLT-01G
+308 isolated metallic-mode T60 measurements PASS (max error 0.133%); 28 format parity comparisons PASS. See validation/mlt/MLT-01G.md. Acoustic calibration and full Android build pending.
+
+## MLT-01H — partial
+Reference candidate identified; network DNS blocked. WAV spectral comparison utility added and smoke-tested on synthetic audio. No DSP calibration or new Kotlin compilation.
+
+## MLT-01I — reference decay estimator
+18 synthetic T60 cases and 2 rejection tests pass. Real Mustel WAV acquisition still blocked by DNS; no DSP coefficients changed. See validation/mlt/MLT-01I.md.
+
+## MLT-01J — caisse et mécanique
+210 mesures T60 PASS (max 0.245239%), 28 comparaisons PCM16/Float32 PASS, compilation ciblée PASS. Bruit mécanique interpolé sur grille 24 kHz. Calibration réelle, comparaison inter-fréquences, registres et Android restent ouverts. Voir validation/mlt/MLT-01J.md.
+
+## MLT-01K
+189 renders, 63 deterministic comparisons PASS. See validation/mlt/MLT-01K.md and CSV. Rate waveform discrepancy remains diagnostic; no production changes.
+
+## MLT-01L
+Targeted compilation and 63 filtered/aligned comparisons PASS; max residual RMS 5.44%, all lags +1 sample. See validation/mlt/MLT-01L.md. Production DSP unchanged. Next: isolate residual filter/contact errors and register balance.
+
+## MLT-01M — Contact force
+Analytic bin-integrated hammer excitation; targeted build PASS; 245 renders; aligned maximum RMS error 1.9565%. Raw error 13.0184%. See validation/mlt/MLT-01M.md. Filter phase, register calibration and real recordings remain open.
+
+## MLT-01N — Dynamics
+168 Float32 renders passed; see validation/mlt/MLT-01N.md and CSV. Phase and acoustic calibration remain open.
+# MLT-01O
+Celesta only: bounded register gain (0–4 dB), velocity dependent, applied before post-chain output; ratios stored once. Empirical voicing, not acoustic calibration. No waveform normalization. Targeted Kotlin build PASS; 168 dynamics renders, 189 stability renders, 56 parity renders PASS. Maximum register spread 3.5485 dB (previous 6.3661); rate RMS difference 0.01011 dB; dynamics peak 0.29780522; aligned RMS error 1.95652%. Phase correction deferred: existing alignment accounts for one-sample delay; no shared filter change. Android build and real recordings not validated.
+
+## MLT-01P — Range validation
+854/854 Float32 renders passed (C2–C7, 7 styles, 48/96 kHz). Targeted build passed. See validation/mlt/MLT-01P.md. No production DSP changes. Remaining: extreme parameters, pitch, heap, Android and acoustic reference.
+
+## MLT-01Q — Pitch validation
+122 Concert renders, MIDI 36–96, 48/96 kHz, resonator mix disabled to isolate bar pitch. Positive zero crossings 200–500 ms, maximum error 1.627 cents, tolerance 5 cents. Targeted Kotlin compilation passed. Extreme parameters, allocation profiling, Android build and acoustic reference remain pending. No production DSP changes.
+
+### MLT-01R — Robustesse
+96 rendus extrêmes Float32 validés, compilation Kotlin ciblée PASS. Voir validation/mlt/MLT-01R.md et CSV. Clôture numérique ciblée possible; Android et calibration acoustique restent ouverts.
+
+## MLT-01 — Clôture DSP numérique (2026-11-27)
+
+Statut courant : TERMINÉ (périmètre numérique ciblé). Référence : MLT-01R. Les entrées précédentes sont historiques et ne constituent plus la liste des tâches actives.
+
+- Sept styles CEL conservés, moteur indépendant, marteau à contact intégré analytiquement, résonateurs métalliques, caisse et mécanique, compensation de registre bornée.
+- Validation ciblée : 308 mesures T60 métalliques (erreur max 0,133 %), 210 mesures caisse/mécanique (0,245239 %), 854 rendus de tessiture C2–C7, 122 mesures d’accordage Concert sans caisse (1,627 cent max), 96 rendus extrêmes Float32. Voir les rapports et CSV validation/mlt/MLT-01*.
+- Parité PCM16/Float32 et cohérence 48/96 kHz validées sur les cas testés. Erreur temporelle résiduelle alignée 1,95652 % ; pas de modification des filtres communs.
+- MLT-07 : calibration réelle des modes, niveaux et décroissances, référence Mustel à acquérir ; compensation actuelle empirique. Profilage sur appareil à compléter.
+- MLT-06/08 : intégration globale, régressions historiques, Android/JNI, appareil, export SP-404MKII ; non validés par les compilations Kotlin ciblées.
+- Réouvrir le DSP CEL seulement sur défaut reproductible ou données acoustiques nouvelles.
+
+### Prochaine phase : MLT-02 — Kalimba
+Moteur physique indépendant : lamelle encastrée pincée, déplacement initial, relâchement du pouce, caisse, vibrations sympathiques et buzz Mbira. Sept styles : Classic, Warm, Bright, Hollow, Deep, Mbira, Muted. Regrouper implémentation et corrections, fragmenter les tests en conservant les binaires. Préserver les identifiants historiques et le moteur CEL. Puis MLT-03 Music Box, MLT-04 Agogô, MLT-05 Cowbell, MLT-06 intégration, MLT-07 calibration, MLT-08 validation finale. Cible inchangée : 57 styles concrets + ANY.
+
+Cette clôture est documentaire : aucun code DSP modifié ni nouveau test exécuté.

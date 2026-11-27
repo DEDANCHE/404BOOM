@@ -35,7 +35,10 @@ internal class PercussionRenderTail(
     }
 
     fun shouldStop(frame: Int, sample: Short): Boolean {
-        val magnitude = FloatRenderCapture.magnitude(frame, sample)
+        return shouldStopMagnitude(frame, FloatRenderCapture.magnitude(frame, sample))
+    }
+
+    fun shouldStopMagnitude(frame: Int, magnitude: Double): Boolean {
         peak = maxOf(peak, magnitude)
         quiet = if (magnitude <= maxOf(0.8, peak * .0002511886)) quiet + 1 else 0
         return frame >= minimumFrames && quiet >= quietHold

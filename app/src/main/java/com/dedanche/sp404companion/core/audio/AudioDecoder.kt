@@ -249,42 +249,9 @@ object AudioDecoder {
         }
     }
 
-    internal fun resampleLinear(
-        input: ShortArray,
-        channels: Int,
-        srcRate: Int,
-        dstRate: Int,
-        checkCancelled: () -> Unit = {}
-    ): ShortArray {
-        val ch = channels.coerceAtLeast(1)
-        val sRate = srcRate.coerceAtLeast(1)
-        val dRate = dstRate.coerceAtLeast(1)
-        val srcFrames = input.size / ch
-        if (srcFrames <= 0) return ShortArray(0)
-        val maxDstFrames = (Int.MAX_VALUE / ch).toLong().coerceAtLeast(1L)
-        val dstFrames = (srcFrames.toLong() * dRate / sRate).coerceIn(1L, maxDstFrames).toInt()
-        if (sRate > dRate) {
-            return downsampleFiltered(input, ch, srcFrames, dstFrames, sRate.toDouble() / dRate, checkCancelled)
-        }
-        val output = ShortArray(dstFrames * ch)
-        val ratio = sRate.toDouble() / dRate.toDouble()
-
-        for (dstF in 0 until dstFrames) {
-            if (dstF % 4096 == 0) checkCancelled()
-            val srcPos = dstF * ratio
-            val srcF0 = srcPos.toInt().coerceIn(0, srcFrames - 1)
-            val srcF1 = (srcF0 + 1).coerceAtMost(srcFrames - 1)
-            val frac = (srcPos - srcF0).toFloat().coerceIn(0f, 1f)
-
-            for (c in 0 until ch) {
-                val s0 = input[srcF0 * ch + c].toFloat()
-                val s1 = input[srcF1 * ch + c].toFloat()
-                val interpolated = s0 + frac * (s1 - s0)
-                output[dstF * ch + c] = interpolated.roundToInt().coerceIn(-32768, 32767).toShort()
-            }
-        }
-        return output
-    }
+    internal fun resampleLinear(input: ShortArray, channels: Int, srcRate: Int, dstRate: Int,
+        checkCancelled: () -> Unit = {}): ShortArray =
+        PcmResampler.resample(input, channels, srcRate, dstRate, checkCancelled)
 
     internal fun generatePeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {
         val ch = channels.coerceAtLeast(1)
@@ -307,46 +274,6 @@ object AudioDecoder {
             peaks[p] = (maxVal / 32768f).coerceIn(0f, 1f)
         }
         return peaks
-    }
-
-    private fun downsampleFiltered(
-        input: ShortArray, channels: Int, sourceFrames: Int, targetFrames: Int, ratio: Double,
-        checkCancelled: () -> Unit
-    ): ShortArray {
-        val cutoff = 0.94 / ratio
-        val radius = (24 * ratio).roundToInt().coerceIn(24, 256)
-        val phases = 256
-        val kernels = Array(phases) { phase ->
-            val fractional = phase.toDouble() / phases
-            val weights = DoubleArray(2 * radius + 1) { tap ->
-                val distance = tap - radius - fractional
-                if (abs(distance) >= radius) 0.0 else {
-                    val angle = Math.PI * distance
-                    val sinc = if (angle == 0.0) cutoff else kotlin.math.sin(angle * cutoff) / angle
-                    sinc * (0.5 + 0.5 * kotlin.math.cos(angle / radius))
-                }
-            }
-            val sum = weights.sum()
-            for (tap in weights.indices) weights[tap] /= sum
-            weights
-        }
-        return ShortArray(targetFrames * channels).also { output ->
-            for (frame in 0 until targetFrames) {
-                if (frame % 1024 == 0) checkCancelled()
-                val position = frame * ratio
-                val center = position.toInt()
-                val phase = ((position - center) * phases).toInt().coerceIn(0, phases - 1)
-                val weights = kernels[phase]
-                for (channel in 0 until channels) {
-                    var value = 0.0
-                    for (tap in weights.indices) {
-                        val source = (center + tap - radius).coerceIn(0, sourceFrames - 1)
-                        value += input[source * channels + channel] * weights[tap]
-                    }
-                    output[frame * channels + channel] = value.roundToInt().coerceIn(-32768, 32767).toShort()
-                }
-            }
-        }
     }
 
     fun normalizePcm(pcm: ShortArray, checkCancelled: () -> Unit = {}): ShortArray {
@@ -398,8 +325,8 @@ object AudioDecoder {
         if (srcFrames <= 0) return ShortArray(0)
         val maxDstFrames = minOf((Int.MAX_VALUE / ch).toLong(), (16_000_000L / ch)).coerceAtLeast(1L)
         val dstFrames = (srcFrames / ratio).roundToLong().coerceIn(1L, maxDstFrames).toInt()
-        if (ratio > 1.0) return downsampleFiltered(pcm, ch, srcFrames, dstFrames, ratio, checkCancelled)
-        val shifted = ShortArray(dstFrames * ch)
+        if (ratio > 1.0) return PcmResampler.downsampleFiltered(pcm, ch, srcFrames, dstFrames, ratio, checkCancelled)
+        val shifted = OfflineFloatAdmission.shorts(dstFrames * ch)
 
         for (dstF in 0 until dstFrames) {
             if (dstF % 4096 == 0) checkCancelled()

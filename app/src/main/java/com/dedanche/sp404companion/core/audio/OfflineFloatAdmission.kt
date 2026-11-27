@@ -2,31 +2,84 @@ package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Semaphore
+import java.lang.ref.ReferenceQueue
+import java.lang.ref.WeakReference
 
 /** Bounds concurrent high-memory offline pad pipelines (reentrant on the same thread).
- * Also tracks selected allocations cumulatively; not a byte-accurate heap budget. Never use in audio callbacks.
+ * Also tracks selected allocations cumulatively; tracked arrays remain charged until GC clears their weak references; not a byte-accurate heap budget. Never use in audio callbacks.
  */
 internal object OfflineFloatAdmission {
     // Conservative cumulative allocation allowance per outer operation, not a heap measurement.
-    private const val MAX_BYTES = 256L * 1024 * 1024
+    private val MAX_BYTES = minOf(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 2)
+    private var chargedBytes = 0L
+    private val budgetLock = Any()
     private val maxConcurrent = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
     private val permits = Semaphore(maxConcurrent, true)
     private class Scope(var bytes: Long = 0, var depth: Int = 0)
+    private val queue = ReferenceQueue<Any>()
+    private class Allocation(value: Any, val bytes: Long, queue: ReferenceQueue<Any>) : WeakReference<Any>(value, queue)
+    private val live = HashSet<Allocation>()
+    private var liveBytes = 0L
+    private fun reap() {
+        while (true) {
+            val ref = queue.poll() as? Allocation ?: break
+            if (live.remove(ref)) liveBytes -= ref.bytes
+        }
+    }
+    private fun ensureCapacityLocked(bytes: Long) {
+        reap()
+        if (bytes <= MAX_BYTES - chargedBytes - liveBytes) return
+        if (liveBytes > 0L) {
+            // Reclaim dead weak-referenced IO/temp arrays before rejecting an offline operation.
+            System.gc()
+            System.runFinalization()
+            reap()
+        }
+        check(bytes <= MAX_BYTES - chargedBytes - liveBytes) { "Shared offline allocation allowance exceeded" }
+    }
+    private fun <T : Any> allocate(size: Int, width: Int, factory: () -> T): T {
+        require(size >= 0)
+        RenderCancellation.checkpoint(0)
+        val bytes = size.toLong() * width
+        synchronized(budgetLock) {
+            ensureCapacityLocked(bytes)
+            liveBytes += bytes
+        }
+        try {
+            val value = factory()
+            synchronized(budgetLock) { live.add(Allocation(value, bytes, queue)) }
+            return value
+        } catch (t: Throwable) {
+            synchronized(budgetLock) { liveBytes -= bytes }
+            throw t
+        }
+    }
+    internal fun retainedBytes(): Long = synchronized(budgetLock) { reap(); liveBytes }
     private val scope = ThreadLocal<Scope>()
     internal fun charge(elements: Int, bytesPerElement: Int) {
         require(elements >= 0 && bytesPerElement > 0)
         val current = scope.get() ?: return
         val bytes = elements.toLong() * bytesPerElement
-        check(bytes <= MAX_BYTES - current.bytes) { "Offline allocation allowance exceeded" }
-        current.bytes += bytes
+        synchronized(budgetLock) {
+            ensureCapacityLocked(bytes)
+            chargedBytes += bytes
+            current.bytes += bytes
+        }
     }
-    fun floats(size: Int): FloatArray { charge(size, 4); return FloatArray(size) }
-    fun floats(size: Int, init: (Int) -> Float): FloatArray { charge(size, 4); return FloatArray(size, init) }
-    fun doubles(size: Int): DoubleArray { charge(size, 8); return DoubleArray(size) }
-    fun ints(size: Int): IntArray { charge(size, 4); return IntArray(size) }
-    fun bytes(size: Int): ByteArray { charge(size, 1); return ByteArray(size) }
-    fun shorts(size: Int): ShortArray { charge(size, 2); return ShortArray(size) }
-    fun copy(input: FloatArray, size: Int): FloatArray { charge(size, 4); return input.copyOf(size) }
+    fun floats(size: Int) = allocate(size, 4) { FloatArray(size) }
+    fun floats(size: Int, init: (Int) -> Float) = allocate(size, 4) { FloatArray(size) { RenderCancellation.checkpoint(it); init(it) } }
+    fun doubles(size: Int) = allocate(size, 8) { DoubleArray(size) }
+    fun ints(size: Int) = allocate(size, 4) { IntArray(size) }
+    fun bytes(size: Int) = allocate(size, 1) { ByteArray(size) }
+    fun shorts(size: Int) = allocate(size, 2) { ShortArray(size) }
+    fun copy(input: FloatArray, size: Int) = allocate(size, 4) {
+        FloatArray(size) { RenderCancellation.checkpoint(it); if (it < input.size) input[it] else 0f }
+    }
+    internal fun budgetBytes(): Long = MAX_BYTES
+    internal fun chargedBytes(): Long = synchronized(budgetLock) { chargedBytes }
+    internal fun concurrencyLimit(): Int = maxConcurrent
+    fun shorts(size: Int, init: (Int) -> Short) = allocate(size, 2) { ShortArray(size) { RenderCancellation.checkpoint(it); init(it) } }
+    fun doubles(size: Int, init: (Int) -> Double) = allocate(size, 8) { DoubleArray(size) { RenderCancellation.checkpoint(it); init(it) } }
     internal fun isHeldByCurrentThread(): Boolean = (scope.get()?.depth ?: 0) > 0
     fun <T> run(block: () -> T): T {
         val existing = scope.get()
@@ -44,6 +97,7 @@ internal object OfflineFloatAdmission {
         } finally {
             active.depth--
             if (outer) {
+                synchronized(budgetLock) { chargedBytes -= active.bytes }
                 scope.remove()
                 permits.release()
             }

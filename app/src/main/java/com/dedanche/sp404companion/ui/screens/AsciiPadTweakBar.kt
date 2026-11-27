@@ -320,18 +320,23 @@ internal fun AsciiPadTweakBar(
                 )
                 val buzzActive = malletPatch.buzzAmount > 0.02f
                 val artActive = malletPatch.articulation != MalletArticulation.SINGLE
-                Text(
-                    text = "[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
-                    color = if (buzzActive) accent else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, if (buzzActive) accent else dim)
-                        .clickable(enabled = canTweak, onClick = onCycleMalletBuzz)
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                )
+                if (malletPatch.instrument != MalletInstrument.CELESTA &&
+                    malletPatch.instrument != MalletInstrument.MUSIC_BOX &&
+                    malletPatch.instrument != MalletInstrument.VIBRAPHONE
+                ) {
+                    Text(
+                        text = "[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
+                        color = if (buzzActive) accent else fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, if (buzzActive) accent else dim)
+                            .clickable(enabled = canTweak, onClick = onCycleMalletBuzz)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
                 Text(
                     text = "[ART: ${malletPatch.articulation.shortLabel}]",
                     color = if (artActive) accent else fg,

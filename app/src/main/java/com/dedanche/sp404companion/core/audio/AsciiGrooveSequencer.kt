@@ -283,6 +283,98 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val VIBRAPHONE_GROOVE = GroovePattern(
+        name = "VIBES CHORD",
+        swingPercent = 56,
+        steps = listOf(
+            listOf(0, 4, 7),    // 1 Lush jazz triad bloom
+            emptyList(),        // 2
+            emptyList(),        // 3
+            listOf(9),          // 4 6th passing tone
+            emptyList(),        // 5
+            emptyList(),        // 6
+            listOf(2, 5, 9),    // 7 Minor 7th upper voicing
+            emptyList(),        // 8
+            emptyList(),        // 9
+            listOf(11),         // 10 Top bell accent
+            emptyList(),        // 11
+            emptyList(),        // 12
+            listOf(4, 7, 11),   // 13 Dominant turn
+            emptyList(),        // 14
+            emptyList(),        // 15
+            emptyList()         // 16 Breathe
+        )
+    )
+
+    private val MUSIC_BOX_GROOVE = GroovePattern(
+        name = "MUSIC BOX",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(0),          // 1 Low cylinder root
+            listOf(4),          // 2 5th
+            listOf(7),          // 3 Octave
+            listOf(11),         // 4 Upper 5th
+            listOf(9),          // 5 Upper 3rd
+            listOf(7),          // 6 Octave
+            listOf(2),          // 7 3rd
+            listOf(4),          // 8 5th
+            listOf(7),          // 9 Octave
+            listOf(12),         // 10 High root
+            listOf(9),          // 11 Upper 3rd
+            listOf(7),          // 12 Octave
+            listOf(4),          // 13 5th
+            listOf(2),          // 14 3rd
+            listOf(0),          // 15 Root
+            emptyList()         // 16 Breathe
+        )
+    )
+
+    private val KALIMBA_GROOVE = GroovePattern(
+        name = "KALIMBA PLUCK",
+        swingPercent = 54,
+        steps = listOf(
+            listOf(0),          // 1 Low root thumb pluck
+            listOf(4),          // 2 5th
+            listOf(7),          // 3 Octave
+            emptyList(),        // 4
+            listOf(2),          // 5 3rd
+            listOf(7),          // 6 Octave
+            listOf(9),          // 7 Upper 3rd
+            emptyList(),        // 8
+            listOf(4),          // 9 5th
+            listOf(11),         // 10 Upper 5th
+            listOf(7),          // 11 Octave
+            emptyList(),        // 12
+            listOf(5),          // 13 6th
+            listOf(9),          // 14 Upper 3rd
+            listOf(4),          // 15 5th
+            emptyList()         // 16 Breathe
+        )
+    )
+
+    private val CELESTA_ARPEGGIO_GROOVE = GroovePattern(
+        name = "CELESTA ARP",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(0),          // 1 Root low chime (8th-note spacing lets bell tail bloom)
+            emptyList(),        // 2
+            listOf(4),          // 3 5th
+            emptyList(),        // 4
+            listOf(7),          // 5 Octave
+            emptyList(),        // 6
+            listOf(9),          // 7 Upper 3rd
+            emptyList(),        // 8
+            listOf(11),         // 9 Upper 5th
+            emptyList(),        // 10
+            listOf(9),          // 11 Upper 3rd
+            emptyList(),        // 12
+            listOf(7),          // 13 Octave
+            emptyList(),        // 14
+            listOf(4),          // 15 5th
+            emptyList()         // 16 Breathe
+        )
+    )
+
     private val MALLET_MELODY_GROOVE = GroovePattern(
         name = "MALLET MELODY",
         swingPercent = 52,
@@ -552,6 +644,14 @@ object AsciiGrooveSequencer {
         if (activeTab == MalletBarSynth.TAB) return when (malletGenre) {
             MalletGenre.MARIMBA_ROLLS, MalletGenre.ORCHESTRAL_XYLO_ROLLS -> MALLET_ROLL_GROOVE
             MalletGenre.AFRO_GROOVE_BALAFON -> MALLET_AFRO_BALAFON_GROOVE
+            MalletGenre.CEL_CONCERT, MalletGenre.CEL_SOFT, MalletGenre.CEL_BRIGHT,
+            MalletGenre.CEL_DREAMY, MalletGenre.CEL_VINTAGE -> CELESTA_ARPEGGIO_GROOVE
+            MalletGenre.KAL_CLASSIC, MalletGenre.KAL_WARM, MalletGenre.KAL_BRIGHT,
+            MalletGenre.KAL_DEEP, MalletGenre.KAL_MBIRA -> KALIMBA_GROOVE
+            MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL,
+            MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> MUSIC_BOX_GROOVE
+            MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL,
+            MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> VIBRAPHONE_GROOVE
             else -> MALLET_MELODY_GROOVE
         }
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(

@@ -445,7 +445,7 @@ class Mixer {
     Live808 bass;
     MacroFilterState macroFilter;
     float limiterGain=1;
-    static constexpr int fadeLength=240;
+    static constexpr int fadeLength=480;
     void retire(Voice& v) {if(v.sample)v.sample->refs.fetch_sub(1,std::memory_order_release);v={};}
     void discard(Command& c) {
         if(c.sample)c.sample->refs.fetch_sub(1,std::memory_order_release);
@@ -589,10 +589,18 @@ public:
             if(!std::isfinite(x))x=0.f;
             x=macroFilter.process(x);
             if(!std::isfinite(x)){x=0.f;macroFilter.svf.z1=0;macroFilter.svf.z2=0;}
-            // Gain-only emergency limiter: no universal attack fade or per-sample waveshaper.
-            float wanted=std::abs(x)>.95f?.95f/std::abs(x):1;
-            limiterGain=wanted<limiterGain?wanted:limiterGain+(1-limiterGain)*.0002f;
-            x*=limiterGain;blockPeak=std::max(blockPeak,std::abs(x));
+            // Smooth-attack bus limiter + C1 soft-knee ceiling above 0.82 (prevents hard-clipping cracks on polyphonic sustain).
+            const float preAbs=std::abs(x);
+            const float wanted=preAbs>0.82f?0.82f/preAbs:1.0f;
+            const float coeff=wanted<limiterGain?0.014f:0.00025f;
+            limiterGain+=(wanted-limiterGain)*coeff;
+            x*=limiterGain;
+            const float postAbs=std::abs(x);
+            if(postAbs>0.82f) {
+                const float limited=0.82f+0.16f*std::tanh((postAbs-0.82f)/0.16f);
+                x=std::copysign(limited,x);
+            }
+            blockPeak=std::max(blockPeak,std::abs(x));
             for(int ch=0;ch<channels;ch++)out[static_cast<size_t>(i)*channels+ch]=x;
         }
         if(pendingHead>0) {

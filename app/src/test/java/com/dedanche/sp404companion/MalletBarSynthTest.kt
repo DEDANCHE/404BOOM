@@ -294,4 +294,236 @@ class MalletBarSynthTest {
             )
         }
     }
+
+    @Test
+    fun celestaProfilesVelocityRollArticulationStorageAndTweakWorkCleanly() {
+        // 1. Validate decay ceiling (4000 ms for CELESTA vs 1800 ms for wooden bars)
+        val longCel = MalletBarPatch(
+            instrument = MalletInstrument.CELESTA,
+            fundamentalHz = 523.25f,
+            decayMs = 3600f
+        ).validated()
+        assertEquals(3600f, longCel.decayMs, 1e-3f)
+
+        // 2. Monotonic velocity response across 1, 32, 64, 96, 127 without clipping
+        val base = longCel.copy(decayMs = 1100f, seed = 101)
+        val vels = listOf(1, 32, 64, 96, 127)
+        val peakRms = vels.map { v ->
+            val pcm = MalletBarSynth.render(base, velocity = v)
+            assertEquals("CEL vel=$v start click", 0, pcm.first().toInt())
+            assertTrue("CEL vel=$v end click: ${pcm.last()}", abs(pcm.last().toInt()) < 32)
+            assertTrue("CEL vel=$v should not rail", pcm.maxOf { abs(it.toInt()) } < 32000)
+            rms(pcm, 0, minOf(pcm.size, (0.35 * sr).toInt()))
+        }
+        for (i in 1 until peakRms.size) {
+            assertTrue("Celesta velocity must increase RMS monotonically: ${peakRms[i - 1]} -> ${peakRms[i]}", peakRms[i] > peakRms[i - 1])
+        }
+
+        // 3. ROLL crescendo avoids clipping even on long CEL_DREAMY decay; DEAD_STROKE damps faster than SINGLE
+        val dreamyKit = MalletBarSynth.generateRandomMalletKit(
+            genre = MalletGenre.CEL_DREAMY,
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = Random(303),
+            activePadIndices = emptySet()
+        )
+        val singlePatch = dreamyKit[4].malletPatch!!
+        val rollPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.ROLL), velocity = 127)
+        assertTrue("CEL_DREAMY ROLL should stay below full scale: ${rollPcm.maxOf { abs(it.toInt()) }}", rollPcm.maxOf { abs(it.toInt()) } < 32500)
+        assertTrue("CEL_DREAMY ROLL should sustain past 120 ms", rms(rollPcm, (0.12 * sr).toInt(), (0.24 * sr).toInt()) > 0.025)
+
+        val singlePcm = MalletBarSynth.render(singlePatch, velocity = 127)
+        val deadPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.DEAD_STROKE), velocity = 127)
+        assertTrue("CEL DEAD_STROKE should decay faster than SINGLE", rms(deadPcm, (0.20 * sr).toInt(), (0.45 * sr).toInt()) < rms(singlePcm, (0.20 * sr).toInt(), (0.45 * sr).toInt()) * 0.45)
+
+        // 4. PadPatchStorage JSON round-trip & PadTweakEngine keep buzz at 0% on Celesta
+        val pad = dreamyKit[4]
+        val encoded = PadPatchStorage.encode(pad)
+        assertNotNull("CELESTA patch should encode cleanly", encoded)
+        assertEquals(singlePatch, PadPatchStorage.restore(pad.copy(malletPatch = null), encoded).malletPatch)
+
+        val tweaked = PadTweakEngine.applyPadTweak(pad, 2f, 1.1f, 1.05f, 0.1f, 0.2f, 0.3f, null, null) {}
+        assertTrue("PIT+ should update CELESTA fundamentalHz", tweaked.malletPatch!!.fundamentalHz > singlePatch.fundamentalHz * 1.1f)
+        val mutated = PadTweakEngine.mutatePad(pad, tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(55), newSeed = 999) {}
+        assertEquals("Mutating CELESTA must keep buzzAmount at 0f", 0f, mutated.malletPatch!!.buzzAmount, 1e-5f)
+
+        // 5. Resonator coupling strengthens fundamental (mode 0 phase-aligned with bodyModes) & arpeggio groove spacing
+        val dryCel = MalletBarSynth.render(base.copy(resonatorMix = 0f), velocity = 127)
+        val resCel = MalletBarSynth.render(base.copy(resonatorMix = 0.65f, resonatorQ = 5f), velocity = 127)
+        assertTrue("Resonator box should reinforce CELESTA sustain without cancellation", rms(resCel, (0.08 * sr).toInt(), (0.35 * sr).toInt()) > rms(dryCel, (0.08 * sr).toInt(), (0.35 * sr).toInt()))
+
+        val celGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = MalletBarSynth.TAB,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            malletGenre = MalletGenre.CEL_CONCERT
+        )
+        assertEquals("CELESTA ARP", celGroove.name)
+    }
+
+    @Test
+    fun kalimbaProfilesMbiraBuzzArticulationAndTweakWorkCleanly() {
+        // 1. Validate decay ceiling & cantilever brightness across Warm vs Bright
+        val base = MalletBarPatch(
+            instrument = MalletInstrument.KALIMBA,
+            fundamentalHz = 293.66f,
+            decayMs = 2400f,
+            malletHardness = 0.55f,
+            resonatorMix = 0.48f,
+            seed = 777
+        ).validated()
+        assertEquals(2400f, base.decayMs, 1e-4f)
+
+        val warm = MalletBarSynth.render(base.copy(malletHardness = 0.22f, toneHz = 6800f), velocity = 90)
+        val bright = MalletBarSynth.render(base.copy(malletHardness = 0.85f, toneHz = 15200f), velocity = 127)
+        val warmHi = bandEnergy(warm, 1400.0, 4800.0, 0, (0.045 * sr).toInt())
+        val brightHi = bandEnergy(bright, 1400.0, 4800.0, 0, (0.045 * sr).toInt())
+        assertTrue("Bright thumbnail pluck should have stronger 6x cantilever sparkle: bright=$brightHi warm=$warmHi", brightHi > warmHi * 1.4)
+
+        // 2. Mbira bottle-cap/shell buzz boosts 1.8-4.8 kHz over clean Kalimba
+        val dryMbira = MalletBarSynth.render(base.copy(buzzAmount = 0f), velocity = 127)
+        val buzzMbira = MalletBarSynth.render(base.copy(buzzAmount = 0.72f, buzzThreshold = 0.09f), velocity = 127)
+        val dryBand = bandEnergy(dryMbira, 1800.0, 4800.0, (0.015 * sr).toInt(), (0.14 * sr).toInt())
+        val buzzBand = bandEnergy(buzzMbira, 1800.0, 4800.0, (0.015 * sr).toInt(), (0.14 * sr).toInt())
+        assertTrue("KAL_MBIRA buzz should boost 1.8-4.8 kHz: buzz=$buzzBand dry=$dryBand", buzzBand > dryBand * 1.35)
+
+        // 3. Kit generation, ROLL, DEAD_STROKE, round-trip & groove
+        val kit = MalletBarSynth.generateRandomMalletKit(
+            genre = MalletGenre.KAL_CLASSIC,
+            rootNote = 60,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = Random(88)
+        )
+        assertEquals(16, kit.size)
+        val singlePatch = kit[4].malletPatch!!
+        val singlePcm = MalletBarSynth.render(singlePatch, velocity = 127)
+        val deadPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.DEAD_STROKE), velocity = 127)
+        val rollPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.ROLL), velocity = 127)
+        assertTrue("KAL DEAD_STROKE should decay faster than SINGLE", rms(deadPcm, (0.18 * sr).toInt(), (0.42 * sr).toInt()) < rms(singlePcm, (0.18 * sr).toInt(), (0.42 * sr).toInt()) * 0.45)
+        assertTrue("KAL ROLL should sustain past 140 ms", rms(rollPcm, (0.14 * sr).toInt(), (0.26 * sr).toInt()) > 0.020)
+
+        val encoded = PadPatchStorage.encode(kit[4])
+        assertNotNull("KALIMBA patch should encode cleanly", encoded)
+        assertEquals(singlePatch, PadPatchStorage.restore(kit[4].copy(malletPatch = null), encoded).malletPatch)
+
+        val kalGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = MalletBarSynth.TAB,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            malletGenre = MalletGenre.KAL_CLASSIC
+        )
+        assertEquals("KALIMBA PLUCK", kalGroove.name)
+    }
+
+    @Test
+    fun musicBoxProfilesBrokenDetuneArticulationAndTweakWorkCleanly() {
+        // 1. Validate decay ceiling & crystal vs dark steel comb brightness
+        val base = MalletBarPatch(
+            instrument = MalletInstrument.MUSIC_BOX,
+            fundamentalHz = 880.0f,
+            decayMs = 2200f,
+            malletHardness = 0.68f,
+            resonatorMix = 0.42f,
+            seed = 909
+        ).validated()
+        assertEquals(2200f, base.decayMs, 1e-4f)
+
+        val dark = MalletBarSynth.render(base.copy(malletHardness = 0.34f, toneHz = 4400f), velocity = 90)
+        val crystal = MalletBarSynth.render(base.copy(malletHardness = 0.86f, toneHz = 16500f), velocity = 127)
+        val darkHi = bandEnergy(dark, 3000.0, 9000.0, 0, (0.045 * sr).toInt())
+        val crystalHi = bandEnergy(crystal, 3000.0, 9000.0, 0, (0.045 * sr).toInt())
+        assertTrue("Crystal music box should have brighter 6x steel sparkle: crystal=$crystalHi dark=$darkHi", crystalHi > darkHi * 1.5)
+
+        // 2. Kit generation across MUB_BROKEN & MUB_CLASSIC, ROLL, DEAD_STROKE, round-trip & groove
+        val kit = MalletBarSynth.generateRandomMalletKit(
+            genre = MalletGenre.MUB_CLASSIC,
+            rootNote = 67,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = Random(91)
+        )
+        assertEquals(16, kit.size)
+        val singlePatch = kit[4].malletPatch!!
+        val singlePcm = MalletBarSynth.render(singlePatch, velocity = 127)
+        val deadPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.DEAD_STROKE), velocity = 127)
+        val rollPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.ROLL), velocity = 127)
+        assertTrue("MUB DEAD_STROKE should decay faster than SINGLE", rms(deadPcm, (0.16 * sr).toInt(), (0.40 * sr).toInt()) < rms(singlePcm, (0.16 * sr).toInt(), (0.40 * sr).toInt()) * 0.45)
+        assertTrue("MUB ROLL should sustain past 140 ms", rms(rollPcm, (0.14 * sr).toInt(), (0.26 * sr).toInt()) > 0.018)
+
+        val encoded = PadPatchStorage.encode(kit[4])
+        assertNotNull("MUSIC_BOX patch should encode cleanly", encoded)
+        assertEquals(singlePatch, PadPatchStorage.restore(kit[4].copy(malletPatch = null), encoded).malletPatch)
+
+        val mutated = PadTweakEngine.mutatePad(kit[4], tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(77), newSeed = 1234) {}
+        assertEquals("Mutating MUSIC_BOX must keep buzzAmount at 0f", 0f, mutated.malletPatch!!.buzzAmount, 1e-5f)
+
+        val mubGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = MalletBarSynth.TAB,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            malletGenre = MalletGenre.MUB_CLASSIC
+        )
+        assertEquals("MUSIC BOX", mubGroove.name)
+    }
+
+    @Test
+    fun vibraphoneProfilesMotorTremoloArticulationAndTweakWorkCleanly() {
+        val base = MalletBarPatch(
+            instrument = MalletInstrument.VIBRAPHONE,
+            fundamentalHz = 440.0f,
+            decayMs = 2600f,
+            malletHardness = 0.36f,
+            resonatorMix = 0.62f,
+            resonatorQ = 6.0f,
+            resonatorDetune = 1.024f,
+            seed = 612
+        ).validated()
+        assertEquals(2600f, base.decayMs, 1e-4f)
+
+        val dark = MalletBarSynth.render(base.copy(malletHardness = 0.18f, toneHz = 3900f), velocity = 88)
+        val bright = MalletBarSynth.render(base.copy(malletHardness = 0.78f, toneHz = 14200f), velocity = 127)
+        val darkHi = bandEnergy(dark, 1400.0, 5200.0, 0, (0.045 * sr).toInt())
+        val brightHi = bandEnergy(bright, 1400.0, 5200.0, 0, (0.045 * sr).toInt())
+        assertTrue("Bright rattan vibes should have stronger 4x shimmer: bright=$brightHi dark=$darkHi", brightHi > darkHi * 1.5)
+
+        val kit = MalletBarSynth.generateRandomMalletKit(
+            genre = MalletGenre.VIB_JAZZ,
+            rootNote = 53,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = Random(61)
+        )
+        assertEquals(16, kit.size)
+        val singlePatch = kit[4].malletPatch!!
+        val singlePcm = MalletBarSynth.render(singlePatch, velocity = 127)
+        val deadPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.DEAD_STROKE), velocity = 127)
+        val rollPcm = MalletBarSynth.render(singlePatch.copy(articulation = MalletArticulation.ROLL), velocity = 127)
+        assertTrue("VIB DEAD_STROKE should decay faster than SINGLE", rms(deadPcm, (0.20 * sr).toInt(), (0.45 * sr).toInt()) < rms(singlePcm, (0.20 * sr).toInt(), (0.45 * sr).toInt()) * 0.45)
+        assertTrue("VIB ROLL should sustain past 150 ms", rms(rollPcm, (0.15 * sr).toInt(), (0.28 * sr).toInt()) > 0.020)
+
+        val encoded = PadPatchStorage.encode(kit[4])
+        assertNotNull("VIBRAPHONE patch should encode cleanly", encoded)
+        assertEquals(singlePatch, PadPatchStorage.restore(kit[4].copy(malletPatch = null), encoded).malletPatch)
+
+        val mutated = PadTweakEngine.mutatePad(kit[4], tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(33), newSeed = 5678) {}
+        assertEquals("Mutating VIBRAPHONE must keep buzzAmount at 0f", 0f, mutated.malletPatch!!.buzzAmount, 1e-5f)
+
+        val vibGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = MalletBarSynth.TAB,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            malletGenre = MalletGenre.VIB_JAZZ
+        )
+        assertEquals("VIBES CHORD", vibGroove.name)
+    }
 }

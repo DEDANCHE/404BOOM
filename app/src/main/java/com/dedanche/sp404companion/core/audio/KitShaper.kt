@@ -305,10 +305,12 @@ object KitShaper {
         val recipe = checkNotNull(pad.renderRecipe)
         check(hasPatch(pad))
         checkCancelled()
-        return shapePad(pad.copy(pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled)
+        return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled)
     }
 
-    private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
+    private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run { shapePadAdmitted(pad, recipe, checkCancelled) }
+
+    private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
         val (vel, tailLimit, masterColor) = recipe
         val procedural = hasPatch(pad)
         // Procedural kits use the same native float shaping chain as HD export.
@@ -323,10 +325,10 @@ object KitShaper {
             val rawPreview = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, channels)
             checkCancelled()
             val preview = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(rawPreview) else rawPreview
-            val pcm = ShortArray(preview.size) { i ->
+            val pcm = OfflineFloatAdmission.shorts(preview.size) { i ->
                 (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }.also { PreviewEdgeFade.apply(it, channels, OfflineRenderRate.STANDARD) }
-            val mono = if (channels == 2) ShortArray(pcm.size / 2) {
+            val mono = if (channels == 2) OfflineFloatAdmission.shorts(pcm.size / 2) {
                 ((pcm[it * 2].toInt() + pcm[it * 2 + 1].toInt()) / 2).toShort()
             } else pcm
             pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
@@ -337,15 +339,15 @@ object KitShaper {
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
-            val left = applyVoiceSpectralPolish(applyTailLimit(ShortArray(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
-            val right = applyVoiceSpectralPolish(applyTailLimit(ShortArray(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
-            val interleaved = ShortArray(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
+            val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
+            val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
+            val interleaved = OfflineFloatAdmission.shorts(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
             val colored = if (pad.sfx2Patch != null) interleaved else MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate)
             val velocity = vel.coerceIn(1, 127) / 127.0
             val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
             val rawShaped = KitHeadroom.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
             val shaped = if (pad.isWorldPercussion()) reservePercussionHeadroom(rawShaped) else rawShaped
-            val mono = ShortArray(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
+            val mono = OfflineFloatAdmission.shorts(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
             return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = recipe.takeIf { procedural })
         }
         val useCachedPcm = vel == 127 && pad.pcm.isNotEmpty() &&
@@ -430,7 +432,7 @@ object KitShaper {
 
     private fun applyVoiceSpectralPolish(pcm: ShortArray, pad: KitPad, sampleRate: Int): ShortArray {
         val (hpHz, airGain) = voicePolishSettings(pad, pcm.size) ?: return pcm
-        val out = ShortArray(pcm.size)
+        val out = OfflineFloatAdmission.shorts(pcm.size)
         polishSamples(pcm.size, sampleRate, hpHz, airGain, { pcm[it].toDouble() / 32767.0 }) { index, value ->
             out[index] = (value * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
         }
@@ -490,7 +492,7 @@ object KitShaper {
 
     private fun scalePcmLinear(pcm: ShortArray, gain: Double): ShortArray {
         if (kotlin.math.abs(gain - 1.0) < 1e-5) return pcm
-        val out = ShortArray(pcm.size)
+        val out = OfflineFloatAdmission.shorts(pcm.size)
         for (i in pcm.indices) {
             out[i] = (pcm[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
         }
@@ -567,7 +569,7 @@ object KitShaper {
                     fromNote = pad.sub808Patch.glideFromNote,
                     checkCancelled = checkCancelled
                 )
-                else -> ShortArray(0)
+                else -> OfflineFloatAdmission.shorts(0)
             }
         }
         return FloatRenderCapture.direct(render)

@@ -1,6 +1,8 @@
 package com.dedanche.sp404companion.core.storage
 
 import java.io.File
+import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
+import com.dedanche.sp404companion.core.audio.RenderCancellation
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -119,8 +121,8 @@ internal object PcmStorageIo {
     @Synchronized
     fun writeShortArrayLE(file: File, pcm: ShortArray) {
         require(pcm.size <= 4 * 1024 * 1024) { "PCM exceeds storage limit" }
-        val buf = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in pcm) buf.putShort(s)
+        val buf = ByteBuffer.wrap(OfflineFloatAdmission.bytes(pcm.size * 2)).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in pcm.indices) { RenderCancellation.checkpoint(i); buf.putShort(pcm[i]) }
         // Only invalidate after the replacement has been fully staged and synced.
         writeAtomicBytes(file, buf.array()) { tmp, target -> publishPcm(tmp, target) }
     }
@@ -130,9 +132,9 @@ internal object PcmStorageIo {
         if (!file.exists()) return null
         val bytes = file.inputStream().use { readBoundedBytes(it, 8 * 1024 * 1024) } ?: return null
         if (bytes.size % 2 != 0) return null
-        val out = ShortArray(bytes.size / 2)
+        val out = OfflineFloatAdmission.shorts(bytes.size / 2)
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in out.indices) out[i] = buf.short
+        for (i in out.indices) { RenderCancellation.checkpoint(i); out[i] = buf.short }
         return out
     }
 
@@ -144,8 +146,8 @@ internal object PcmStorageIo {
         val maxFloats = if (pcm.name.endsWith("_stereo.pcm")) 4 * 1024 * 1024 else 2 * 1024 * 1024
         require(samples.size <= maxFloats && pcm.length() == samples.size * 2L)
         require(samples.all { it.isFinite() && it in -1f..1f })
-        val buf = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        samples.forEach { buf.putFloat(it) }
+        val buf = ByteBuffer.wrap(OfflineFloatAdmission.bytes(samples.size * 4)).order(ByteOrder.LITTLE_ENDIAN)
+        samples.forEachIndexed { i, value -> RenderCancellation.checkpoint(i); buf.putFloat(value) }
         writeAtomicBytes(floatFile(pcm), buf.array())
     }
 
@@ -159,7 +161,7 @@ internal object PcmStorageIo {
         val bytes = checkNotNull(file.inputStream().use { readBoundedBytes(it, maxBytes) })
         check(bytes.size.toLong() == pcm.length() * 2L && bytes.size % 4 == 0)
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        return FloatArray(buf.remaining() / 4) { buf.float.also { check(it.isFinite() && it in -1f..1f) } }
+        return OfflineFloatAdmission.floats(buf.remaining() / 4) { buf.float.also { check(it.isFinite() && it in -1f..1f) } }
     }
 
     fun stereoFile(mono: File): File = File(parentDirOf(mono), "${mono.nameWithoutExtension}_stereo.pcm")
@@ -174,10 +176,11 @@ internal object PcmStorageIo {
 
     fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
         require(maxBytes >= 0)
-        val buffer = ByteArray(8192)
-        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 65536).coerceAtLeast(32))
+        val buffer = OfflineFloatAdmission.bytes(8192)
+        val out = com.dedanche.sp404companion.core.audio.TrackedByteOutput(maxBytes)
         var total = 0
         while (true) {
+            RenderCancellation.checkpoint(0)
             val read = input.read(buffer)
             if (read < 0) break
             if (read == 0) {
