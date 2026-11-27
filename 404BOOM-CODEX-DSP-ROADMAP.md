@@ -368,7 +368,7 @@ Blend 6 contrôles, PCM Vault 64, slicer 6 (extraction des fonctions pures et fi
 ProtocolAudit.kt exécuté contre le jar de production P3 export : 166159 contrôles (septets signés et flags, RFWV mono/stéréo, intégrité MD5 d'en-tête, troncature, budget PCM, entrées aléatoires des parseurs). Aucun changement du protocole. USB physique, SAF, Vault JSON/ZIP et références acoustiques non certifiés. SFX2 et compilation Android exclus.
 
 ### P3 — clôture de la passe hôte / registre de recette restante
-SFX2 et compilation Android exclus. Vault JSON/ZIP reporté sur décision utilisateur (org.json indisponible). Réexécution des jars hôte avec dépendances précompilées : logs final-*.log et final-*.err. SAF réel et USB physique nécessitent un appareil ; références acoustiques licenciées absentes ; aliasing par voix, performances globales répétées et critères acoustiques P1/P2 non certifiés. Clôture administrative de la passe hôte uniquement, pas de certification intégrale P3. Aucun changement de production.
+SFX2 et compilation Android exclus. Vault JSON/ZIP reporté sur décision utilisateur (org.json indisponible). Réexécution des jars hôte avec dépendances précompilées : journaux de validation hôte. SAF réel et USB physique nécessitent un appareil ; références acoustiques licenciées absentes ; aliasing par voix, performances globales répétées et critères acoustiques P1/P2 non certifiés. Clôture administrative de la passe hôte uniquement, pas de certification intégrale P3. Aucun changement de production.
 
 ## Source audit pass 1
 See validation/source-audit/REPORT.md. Bounded PCM reads and stream progress/overflow fixes; seven Kotlin checks and native mixer suite passed. Full review remains open.
