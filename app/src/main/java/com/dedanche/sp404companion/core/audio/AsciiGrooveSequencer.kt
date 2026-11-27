@@ -288,7 +288,7 @@ object AsciiGrooveSequencer {
         val byPitchClass = pads.groupBy { (_, midi) -> Math.floorMod(midi, 12) }
         fun voicing(root: Int, vararg intervals: Int): List<Int> {
             val anchor = byPitchClass[Math.floorMod(root, 12)]?.minOf { it.second } ?: return emptyList()
-            return intervals.mapNotNull { interval ->
+            return intervals.asIterable().mapNotNull { interval ->
                 val target = anchor + interval
                 byPitchClass[Math.floorMod(target, 12)]
                     ?.minByOrNull { (_, midi) -> kotlin.math.abs(midi - target) }

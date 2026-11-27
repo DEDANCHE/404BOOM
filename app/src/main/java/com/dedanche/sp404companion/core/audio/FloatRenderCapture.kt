@@ -181,12 +181,12 @@ internal object FloatRenderCapture {
         }
     }
 
-    fun finishNative(frames: Int, exactLength: Boolean = false) {
+    fun finishNative(frames: Int, exactLength: Boolean = false, fadeEnd: Boolean = exactLength) {
         val buf = checkNotNull(threadBuffer.get())
         check(!buf.finalized) { "Native render already finalized" }
         check(buf.size == frames) { "Incomplete native float capture" }
         val length = if (exactLength) frames else checkNotNull(tailLength(frames))
-        finalizeWithTrim(length, exactLength || length != frames)
+        finalizeWithTrim(length, fadeEnd || length != frames)
         buf.finalized = true
     }
 

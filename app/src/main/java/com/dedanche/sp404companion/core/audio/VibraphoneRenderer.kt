@@ -114,7 +114,7 @@ internal object VibraphoneRenderer {
         val rng = kotlin.random.Random(p.seed xor 0x6A09E667)
         val frameHz = 240.0 + rng.nextDouble(-20.0, 20.0)
         return listOf(
-            ModalIdiophoneCore.Mode(tubeHz, (p.resonatorQ / (PI * tubeHz) * ln(1000.0)).coerceIn(0.018, 0.55), 0.34 * p.resonatorMix * regAtten),
+            ModalIdiophoneCore.Mode(tubeHz, (p.resonatorQ / (PI * tubeHz) * ln(1000.0)).coerceAtMost(0.55), 0.34 * p.resonatorMix * regAtten),
             ModalIdiophoneCore.Mode(frameHz, 0.042, 0.045 * p.resonatorMix)
         )
     }
@@ -192,7 +192,10 @@ internal object VibraphoneRenderer {
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
-        val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply { outputHeadroom = 0.80 }
+        val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
+            outputHeadroom = 0.80
+            limitOutputPeak = true
+        }
         val registerGain = 10.0.pow(regNorm * (0.45 + 1.15 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
