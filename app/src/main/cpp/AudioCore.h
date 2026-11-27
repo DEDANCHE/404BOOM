@@ -364,6 +364,7 @@ struct Sample {
     bool retired=false; // control thread only
 };
 struct GrooveBank {
+    uint64_t requestId=0;
     std::array<Sample*,16> samples{};
     std::array<int,16> groups{};
     std::array<uint16_t,16> masks{};
@@ -377,7 +378,7 @@ struct GrooveBank {
     bool legato=false;
     std::atomic<bool> finished{false};
 };
-enum class Kind { Play, Stop, Groove, StopGroove, BassOn, BassOff, MacroFilter };
+enum class Kind { Play, Stop, Groove, StopGroove, StopGrooveForReload, BassOn, BassOff, MacroFilter };
 struct Command {
     Kind kind=Kind::Stop;
     uint64_t frame=0, order=0;
@@ -446,6 +447,9 @@ class Mixer {
     MacroFilterState macroFilter;
     float limiterGain=1;
     static constexpr int fadeLength=480;
+    void fadeVoices() {
+        for(auto& v:voices)if(v.sample && v.fade==0)v.fade=fadeLength;
+    }
     void retire(Voice& v) {if(v.sample)v.sample->refs.fetch_sub(1,std::memory_order_release);v={};}
     void discard(Command& c) {
         if(c.sample)c.sample->refs.fetch_sub(1,std::memory_order_release);
@@ -489,8 +493,9 @@ class Mixer {
             case Kind::BassOff:bass.off(c.token);break;
             case Kind::MacroFilter:macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);break;
             case Kind::Stop:
-                for(auto& v:voices)if(v.sample)v.fade=v.fade>0?std::min(v.fade,fadeLength):fadeLength;
+                fadeVoices();
                 bass.off();break;
+            case Kind::StopGrooveForReload:fadeVoices();[[fallthrough]];
             case Kind::StopGroove:stopGroove();bass.off();break;
             case Kind::Groove:
                 if(c.order<=appliedGrooveStop){discard(c);break;}
@@ -510,7 +515,18 @@ class Mixer {
 public:
     std::atomic<uint64_t> clock{0}, overflow{0};
     std::atomic<int> currentStep{-1};
-    struct GrooveEvent {uint64_t frame=0;uint32_t step=0,mask=0,bpm=0;};
+    struct GrooveEvent {
+        uint64_t frame=0;
+        uint32_t step=0,mask=0,bpm=0;
+        uint64_t requestId=0;
+        std::array<uint64_t,2> packedVelocities{};
+
+        void addHit(int pad,float gain) {
+            const auto velocity=static_cast<uint64_t>(std::lround(std::clamp(gain,0.f,1.f)*127.f));
+            mask|=1u<<pad;
+            packedVelocities[pad/8]|=velocity<<((pad%8)*8);
+        }
+    };
     SpscQueue<GrooveEvent,128> grooveEvents;
     std::atomic<uint64_t> grooveEventDrops{0};
     std::atomic<float> peak{0};
@@ -521,8 +537,9 @@ public:
             releaseOrder.store(c.order,std::memory_order_release);
             return true;
         }
-        if(c.kind==Kind::StopGroove) {
-            requestedGrooveStop.store(c.order,std::memory_order_release);
+        if(c.kind==Kind::StopGroove || c.kind==Kind::StopGrooveForReload) {
+            // Low bit requests a fade to release samples pinned by the previous groove.
+            requestedGrooveStop.store((c.order<<1)|(c.kind==Kind::StopGrooveForReload),std::memory_order_release);
             bassRelease[0].store(c.order,std::memory_order_release);
             releaseOrder.store(c.order,std::memory_order_release);
             return true;
@@ -538,10 +555,12 @@ public:
             while(at>0 && (pending[at-1].frame>c.frame || (pending[at-1].frame==c.frame && pending[at-1].order>c.order))){pending[at]=pending[at-1];--at;}
             pending[at]=c;
         }
-        const auto stopOrder=requestedGrooveStop.load(std::memory_order_acquire);
+        const auto stopRequest=requestedGrooveStop.load(std::memory_order_acquire);
+        const auto stopOrder=stopRequest>>1;
         if(stopOrder!=appliedGrooveStop) {
             appliedGrooveStop=stopOrder;
             stopGroove();
+            if(stopRequest&1u)fadeVoices();
             bass.off();
         }
         applyReleases();
@@ -554,7 +573,8 @@ public:
             if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
                 if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;delayed=0;delayedStep.fill(0);step%=groove->subdivisions;}
                 const uint16_t mask=groove->masks[step];
-                uint16_t triggered=0;
+                GrooveEvent event{frame,static_cast<uint32_t>(step),0,
+                    static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200))),groove->requestId};
                 // One articulation wins per choke family on a simultaneous step.
                 for(int pad=0;pad<16;pad++)if(mask&(1u<<pad)) {
                     int group=groove->groups[pad];bool superseded=false;
@@ -562,17 +582,16 @@ public:
                     if(superseded)continue;
                     const auto ticks=groove->delays[step*16+pad];
                     if(ticks>0){delayed|=static_cast<uint16_t>(1u<<pad);delayedStep[pad]=step;due[pad]=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));continue;}
+                    const auto gain=groove->gains[step*16+pad];
                     if(groove->isBass[pad]) {
-                        bass.on(groove->bass[pad],groove->notes[pad],groove->gains[step*16+pad],groove->legato,false,pad);
-                        triggered|=static_cast<uint16_t>(1u<<pad);
+                        bass.on(groove->bass[pad],groove->notes[pad],gain,groove->legato,false,pad);
+                        event.addHit(pad,gain);
                     } else if(auto* sample=groove->samples[pad]) {
                         sample->refs.fetch_add(1,std::memory_order_relaxed);
-                        if(start(sample,group,groove->gains[step*16+pad]))triggered|=static_cast<uint16_t>(1u<<pad);
+                        if(start(sample,group,gain))event.addHit(pad,gain);
                     }
                 }
                 currentStep.store(step,std::memory_order_relaxed);
-                const GrooveEvent event{frame,static_cast<uint32_t>(step),triggered,
-                    static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))};
                 if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
                 double offset=groove->subdivisions==12?0:(clamp(groove->swing,50,68)-50)/100;
                 nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*(groove->subdivisions/4.0))*(1+(step%2==0?offset:-offset));step=(step+1)%groove->subdivisions;
@@ -580,10 +599,16 @@ public:
             if(groove && delayed) for(int pad=0;pad<16;pad++) if((delayed&(1u<<pad)) && frame>=due[pad]) {
                 delayed &= static_cast<uint16_t>(~(1u<<pad));
                 const int dStep=delayedStep[pad];
+                const auto gain=groove->gains[dStep*16+pad];
                 bool played=false;
-                if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],groove->gains[dStep*16+pad],groove->legato,false,pad);played=true;}
-                else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],groove->gains[dStep*16+pad]);}
-                if(played && !grooveEvents.push(GrooveEvent{frame,static_cast<uint32_t>(dStep),static_cast<uint32_t>(1u<<pad),static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200)))}))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
+                if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],gain,groove->legato,false,pad);played=true;}
+                else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],gain);}
+                if(played) {
+                    GrooveEvent event{frame,static_cast<uint32_t>(dStep),0,
+                        static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200))),groove->requestId};
+                    event.addHit(pad,gain);
+                    if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
+                }
             }
             float x=bass.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
             if(!std::isfinite(x))x=0.f;

@@ -11,12 +11,14 @@ import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Comp
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.log2
 import kotlin.math.roundToInt
 
 /** Groove sequencer, hardware USB MIDI/inspector, `[PADS]` collector management, Pad Blender, and sample auto-chop extracted from [RandomPadGeneratorViewModel]. */
@@ -34,7 +36,13 @@ internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: Gene
             africanPercGenre = st.resolvedAfricanPercGenre,
             asianPercGenre = st.resolvedAsianPercGenre,
             sub808Genre = st.resolved808Genre,
-            malletGenre = st.resolvedMalletGenre
+            malletGenre = st.resolvedMalletGenre,
+            malletNotes = if (st.activeTab == MalletBarSynth.TAB) st.activePads.map { slot ->
+                slot.kitPad.malletPatch?.fundamentalHz?.takeIf { it.isFinite() && it > 0 }?.let { hz ->
+                    (69.0 + 12.0 * log2(hz.toDouble() / 440.0)).roundToInt()
+                }
+            } else null,
+            malletRootNote = st.rootNote
         )
     val steps = st.customGrooveSteps ?: base.steps
     val swing = st.grooveSwingOverride ?: base.swingPercent
@@ -158,6 +166,8 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
     }
     _state.update { it.copy(isGroovePlaying = true, currentGrooveStep = -1) }
     grooveJob = viewModelScope.launch {
+        val session = coroutineContext[Job]
+        var revision = 0L
         launch {
             var previousPads: List<PadSlotUi>? = null
             var previousPattern: GroovePattern? = null
@@ -171,7 +181,18 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
                 }
                 val pattern = resolveActiveGroovePattern(st)
                 if (st.activePads !== previousPads || pattern != previousPattern || st.activeBpm != previousBpm || st.masterColorMode != previousColor) {
-                    previewPlayer.updateGroove(st.activePads.map { it.kitPad }, pattern, st.activeBpm, allowLive = st.masterColorMode == MasterColorMode.CLEAN)
+                    val installRevision = ++revision
+                    previewPlayer.updateGroove(
+                        st.activePads.map { it.kitPad }, pattern, st.activeBpm,
+                        allowLive = st.masterColorMode == MasterColorMode.CLEAN
+                    ) { message ->
+                        viewModelScope.launch {
+                            if (grooveJob === session && revision == installRevision) {
+                                stopGroove()
+                                _state.update { it.copy(statusMessage = "ERR: $message") }
+                            }
+                        }
+                    }
                     previousPads = st.activePads
                     previousPattern = pattern
                     previousBpm = st.activeBpm
@@ -192,7 +213,7 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
                 val mask = event.mask
                 val pads = (0 until 16).filter { mask and (1 shl it) != 0 }
                 st.midiLiveTarget.bankIndex?.let { bank ->
-                    pads.forEach { pad -> midiTrigger.triggerPad(pad, bank) }
+                    pads.forEach { pad -> midiTrigger.triggerPad(pad, bank, event.velocityAt(pad)) }
                 }
                 pads.forEach { pad -> flashPad(pad, fromSequencer = true) }
                 updateLiveGrooveStep(step)

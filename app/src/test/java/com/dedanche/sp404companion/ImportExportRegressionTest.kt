@@ -5,6 +5,7 @@ import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
+import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -16,6 +17,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImportExportRegressionTest {
+    @Test fun riffImportUsesDeclaredSizeAndRejectsIncompleteContainers() {
+        val wav = Sp404UsbProtocol.pcmToWav(shortArrayOf(2000, -2000), WavBitFormat.PCM_16BIT)
+        val trailing = ByteArrayInputStream(wav + byteArrayOf(42))
+        assertArrayEquals(wav, WavFileDecoder.readRiff(trailing, wav.size) {})
+        assertEquals(42, trailing.read())
+        assertThrows(IllegalArgumentException::class.java) {
+            WavFileDecoder.readRiff(ByteArrayInputStream(wav.copyOf(wav.size - 1)), wav.size) {}
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WavFileDecoder.readRiff(ByteArrayInputStream(wav), wav.size - 1) {}
+        }
+    }
+
     @Test fun midiRetainsFullBarAndMatchesNativeSwing() {
         val steps = List(16) { if (it == 1) listOf(0) else emptyList() }
         val pattern = GroovePattern("Swing", 60, steps)

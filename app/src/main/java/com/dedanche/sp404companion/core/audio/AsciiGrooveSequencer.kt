@@ -283,28 +283,40 @@ object AsciiGrooveSequencer {
         )
     )
 
-    private val VIBRAPHONE_GROOVE = GroovePattern(
-        name = "VIBES CHORD",
-        swingPercent = 56,
-        steps = listOf(
-            listOf(0, 4, 7),    // 1 Lush jazz triad bloom
-            emptyList(),        // 2
-            emptyList(),        // 3
-            listOf(9),          // 4 6th passing tone
-            emptyList(),        // 5
-            emptyList(),        // 6
-            listOf(2, 5, 9),    // 7 Minor 7th upper voicing
-            emptyList(),        // 8
-            emptyList(),        // 9
-            listOf(11),         // 10 Top bell accent
-            emptyList(),        // 11
-            emptyList(),        // 12
-            listOf(4, 7, 11),   // 13 Dominant turn
-            emptyList(),        // 14
-            emptyList(),        // 15
-            emptyList()         // 16 Breathe
-        )
-    )
+    private fun vibraphoneGroove(notes: List<Int?>, rootNote: Int): GroovePattern {
+        val pads = notes.take(16).mapIndexedNotNull { index, note -> note?.let { index to it } }
+        val byPitchClass = pads.groupBy { (_, midi) -> Math.floorMod(midi, 12) }
+        fun voicing(root: Int, vararg intervals: Int): List<Int> {
+            val anchor = byPitchClass[Math.floorMod(root, 12)]?.minOf { it.second } ?: return emptyList()
+            return intervals.mapNotNull { interval ->
+                val target = anchor + interval
+                byPitchClass[Math.floorMod(target, 12)]
+                    ?.minByOrNull { (_, midi) -> kotlin.math.abs(midi - target) }
+                    ?.first
+            }
+        }
+        fun triad(root: Int, preferMajor: Boolean = false): List<Int> {
+            val minor = voicing(root, 0, 3, 7)
+            val major = voicing(root, 0, 4, 7)
+            return if (major.size > minor.size || preferMajor && major.size == minor.size) major else minor
+        }
+
+        val tonic = triad(rootNote).ifEmpty { pads.firstOrNull()?.let { listOf(it.first) }.orEmpty() }
+        val upper = (listOf(5, 2, 7, 0) + (0..11)).distinct().firstNotNullOfOrNull { offset ->
+            voicing(rootNote + offset, 0, 3, 7, 10).takeIf { it.size == 4 }
+        } ?: triad(rootNote + 5).ifEmpty { tonic }
+        val dominant = triad(rootNote + 7, preferMajor = true).ifEmpty { tonic }
+        return GroovePattern("VIBES CHORD", 56, List(16) { step ->
+            when (step) {
+                0 -> tonic
+                3 -> listOf(9).filter { notes.getOrNull(it) != null }
+                6 -> upper
+                9 -> listOf(11).filter { notes.getOrNull(it) != null }
+                12 -> dominant
+                else -> emptyList()
+            }
+        })
+    }
 
     private val MUSIC_BOX_GROOVE = GroovePattern(
         name = "MUSIC BOX",
@@ -623,7 +635,9 @@ object AsciiGrooveSequencer {
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
         asianPercGenre: AsianPercGenre = AsianPercGenre.ANY,
         sub808Genre: Sub808Genre = Sub808Genre.ANY,
-        malletGenre: MalletGenre = MalletGenre.ANY
+        malletGenre: MalletGenre = MalletGenre.ANY,
+        malletNotes: List<Int?>? = null,
+        malletRootNote: Int = 60
     ): GroovePattern {
         if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
         if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
@@ -651,7 +665,10 @@ object AsciiGrooveSequencer {
             MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL,
             MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> MUSIC_BOX_GROOVE
             MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL,
-            MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> VIBRAPHONE_GROOVE
+            MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> vibraphoneGroove(
+                malletNotes ?: MusicalScale.NATURAL_MINOR.generateNotes(malletRootNote),
+                malletRootNote
+            )
             else -> MALLET_MELODY_GROOVE
         }
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(

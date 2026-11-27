@@ -20,6 +20,41 @@ enum class ChopMode(val label: String) {
  */
 object WavFileDecoder {
 
+    internal fun readRiff(input: java.io.InputStream, maxBytes: Int, checkCancelled: () -> Unit): ByteArray? {
+        fun fill(bytes: ByteArray, start: Int): Boolean {
+            var offset = start
+            while (offset < bytes.size) {
+                checkCancelled()
+                val count = input.read(bytes, offset, minOf(bytes.size - offset, 64 * 1024))
+                if (count < 0) return false
+                if (count == 0) {
+                    val byte = input.read()
+                    if (byte < 0) return false
+                    bytes[offset++] = byte.toByte()
+                } else {
+                    offset += count
+                }
+            }
+            return true
+        }
+
+        val header = ByteArray(12)
+        if (!fill(header, 0) ||
+            String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+            String(header, 8, 4, Charsets.US_ASCII) != "WAVE"
+        ) return null
+
+        val declared = (ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(4).toLong() and 0xFFFFFFFFL) + 8
+        require(declared in header.size.toLong()..maxBytes.toLong()) {
+            if (declared > maxBytes) "WAV exceeds import size limit" else "Incomplete WAV file"
+        }
+        // Read the declared RIFF container into one buffer, ignoring bytes beyond it.
+        val bytes = OfflineFloatAdmission.bytes(declared.toInt())
+        header.copyInto(bytes)
+        require(fill(bytes, header.size) && completeRiff(bytes)) { "Incomplete WAV file" }
+        return bytes
+    }
+
     internal fun resampleFloat(input: FloatArray, channels: Int, sourceRate: Int, targetRate: Int, checkCancelled: () -> Unit = {}, maxOutputFrames: Int = 12_582_912): FloatArray {
         require(channels in 1..2 && input.size % channels == 0 && sourceRate > 0 && targetRate > 0)
         require(maxOutputFrames > 0)

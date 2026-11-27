@@ -39,27 +39,9 @@ object AudioDecoder {
         try {
             // Fast, bit-exact RIFF/WAVE path (handles 8/16/24-bit PCM and 32-bit IEEE float WAVs directly)
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                val header = ByteArray(12)
-                var readHeader = 0
-                while (readHeader < 12) {
-                    val n = stream.read(header, readHeader, 12 - readHeader)
-                    if (n <= 0) break
-                    readHeader += n
-                }
-                if (readHeader == 12 &&
-                    String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                    String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
-                ) {
-                    val rest = com.dedanche.sp404companion.core.storage.PcmStorageIo.readBoundedBytes(
-                        stream,
-                        48 * 1024 * 1024 - 12
-                    )
-                    require(rest != null) { "WAV exceeds import size limit" }
-                    val allBytes = ByteArray(12 + rest.size)
-                    System.arraycopy(header, 0, allBytes, 0, 12)
-                    System.arraycopy(rest, 0, allBytes, 12, rest.size)
-                    require(WavFileDecoder.completeRiff(allBytes)) { "Incomplete WAV file" }
-                    WavFileDecoder.decodeOrNull(allBytes, contextForCancellation::ensureActive)?.let { wavDecoded ->
+                val checkCancelled = contextForCancellation::ensureActive
+                WavFileDecoder.readRiff(stream, 48 * 1024 * 1024, checkCancelled)?.let { bytes ->
+                    WavFileDecoder.decodeOrNull(bytes, checkCancelled)?.let { wavDecoded ->
                         return@withContext Result.success(wavDecoded)
                     }
                 }
