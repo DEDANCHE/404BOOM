@@ -746,7 +746,9 @@ internal object PadTweakEngine {
                         strikePosition = orig.strikePosition + delta(0.08),
                         resonatorMix = orig.resonatorMix + delta(0.14),
                         resonatorQ = orig.resonatorQ * drift(0.88, 1.14),
-                        resonatorDetune = orig.resonatorDetune + delta(0.012),
+                        resonatorDetune = if (orig.instrument == MalletInstrument.VIBRAPHONE) {
+                            VibraphoneRenderer.mutateMotorTag(orig.resonatorDetune, delta(0.012))
+                        } else orig.resonatorDetune + delta(0.012),
                         woodDamping = orig.woodDamping + delta(0.08),
                         buzzAmount = nextBuzz,
                         buzzThreshold = if (hasBuzz) orig.buzzThreshold + delta(0.025) else orig.buzzThreshold,

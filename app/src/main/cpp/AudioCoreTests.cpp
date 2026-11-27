@@ -15,17 +15,33 @@ using namespace boom;
 int main() {
     {
         Mixer m; Sample s; s.pcm.assign(1000,.1f); s.refs=1;
-        GrooveBank b; b.samples[0]=&s; b.masks[0]=1; b.delays[0]=6;
+        GrooveBank b; b.requestId=42; b.samples[12]=&s; b.masks[0]=1u<<12; b.delays[12]=6; b.gains[12]=101.f/127.f;
         Command c; c.kind=Kind::Groove; c.bank=&b; CHECK(m.enqueue(c));
         std::array<float,400> out{}; tracking=true; m.render(out.data(),400); tracking=false;
-        for(int i=0;i<300;i++) CHECK(out[i]==0); CHECK(out[300]>.09f);
-        Mixer::GrooveEvent e; CHECK(m.grooveEvents.pop(e)); CHECK(e.mask==0); CHECK(m.grooveEvents.pop(e)); CHECK(e.frame==300 && e.mask==1); m.reset();
+        for(int i=0;i<300;i++) CHECK(out[i]==0); CHECK(out[300]>.07f);
+        Mixer::GrooveEvent e; CHECK(m.grooveEvents.pop(e)); CHECK(e.mask==0); CHECK(m.grooveEvents.pop(e));
+        CHECK(e.frame==300 && e.mask==(1u<<12) && e.requestId==42);
+        CHECK(e.packedVelocities[0]==0 && e.packedVelocities[1]==(uint64_t{101}<<32)); m.reset();
     }
     {
         Mixer m; Sample s; s.pcm.assign(1000,.1f); s.refs=1;
         GrooveBank b; b.samples[0]=&s; b.masks[0]=1; b.gains[0]=.5f;
         Command c; c.kind=Kind::Groove; c.bank=&b; CHECK(m.enqueue(c));
-        std::array<float,32> out{}; m.render(out.data(),32); CHECK(out[0]>.045f && out[0]<.055f); m.reset();
+        std::array<float,32> out{}; m.render(out.data(),32); CHECK(out[0]>.045f && out[0]<.055f);
+        Mixer::GrooveEvent e; CHECK(m.grooveEvents.pop(e)); CHECK(e.mask==1 && e.packedVelocities[0]==64); m.reset();
+    }
+    {
+        Mixer mixer; Sample sample; sample.pcm.assign(2048,.1f); sample.refs=1;
+        GrooveBank bank; bank.samples[0]=&sample; bank.masks[0]=1;
+        Command command; command.kind=Kind::Groove; command.bank=&bank;
+        CHECK(mixer.enqueue(command));
+        std::array<float,512> out{};
+        mixer.render(out.data(),1);
+        CHECK(sample.refs==2);
+        command={}; command.kind=Kind::StopGrooveForReload;
+        CHECK(mixer.enqueue(command));
+        mixer.render(out.data(),out.size());
+        CHECK(bank.finished && sample.refs==1 && out[0]>.09f && out.back()==0);
     }
     {
         Mixer m;Sample s;s.pcm.assign(1000,.1f);s.refs=1;

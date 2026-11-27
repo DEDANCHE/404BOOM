@@ -263,6 +263,13 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     auto* ep=ptr(h);if(!ep || kind<0 || kind>2)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
     c.kind=kind==0?Kind::Stop:kind==1?Kind::StopGroove:Kind::BassOff;c.token=token;return e.mixer.enqueue(c);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_stopGrooveForReload(JNIEnv*,jobject,jlong h) {
+    auto* ep=ptr(h);if(!ep)return;
+    std::lock_guard<std::mutex> lock(ep->control);
+    Command command;
+    command.kind=Kind::StopGrooveForReload;
+    ep->mixer.enqueue(command);
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_note(JNIEnv* env,jobject,jlong h,jfloatArray values,jint note,jint token,jfloat velocity,jboolean legato,jboolean held,jlong frame) {
     auto* ep=ptr(h);if(!ep || !values || !std::isfinite(velocity))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);if(env->GetArrayLength(values)!=40)return false;
     Command c;c.kind=Kind::BassOn;env->GetFloatArrayRegion(values,0,40,c.bass.p.data());if(env->ExceptionCheck())return false;
@@ -275,8 +282,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     Command c;c.kind=Kind::MacroFilter;c.macroMode=mode;c.macroCutoff=cutoffHz;c.macroQ=resonanceQ;
     return e.mixer.enqueue(c);
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jfloatArray bassValues,jintArray notes,jboolean legato,jintArray velocities,jintArray delays) {
-    auto* ep=ptr(h);if(!ep || !ids || !groups || !masks || !bassValues || !notes || !velocities || !delays || !std::isfinite(bpm) || !std::isfinite(swing))return false;
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlong requestId,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jfloatArray bassValues,jintArray notes,jboolean legato,jintArray velocities,jintArray delays) {
+    auto* ep=ptr(h);if(!ep || requestId<=0 || !ids || !groups || !masks || !bassValues || !notes || !velocities || !delays || !std::isfinite(bpm) || !std::isfinite(swing))return false;
     auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     const int subdivisions=env->GetArrayLength(masks);
     if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || (subdivisions!=12 && subdivisions!=16) || env->GetArrayLength(notes)!=16 || env->GetArrayLength(bassValues)!=640 || env->GetArrayLength(velocities)!=subdivisions*16 || env->GetArrayLength(delays)!=subdivisions*16)return false;
@@ -297,6 +304,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     }
     try {
         auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->subdivisions=subdivisions;bank->legato=legato;
+        bank->requestId=static_cast<uint64_t>(requestId);
         for(int i=0;i<subdivisions*16;i++){bank->gains[i]=vs[i]/127.f;bank->delays[i]=ds[i];}
         for(int i=0;i<16;i++) {
             bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);bank->notes[i]=ns[i];bank->isBass[i]=ns[i]>=0;
@@ -313,16 +321,22 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_Na
     JNIEnv* env,jobject,jlong h,jlongArray out) {
     auto* ep=ptr(h);
     if(!ep || !out)return 0;
-    std::array<jlong,128*2> data{};
-    const auto capacity=std::min<size_t>(data.size()/2,env->GetArrayLength(out)/2);
+    // Each event is frame, packed step/mask/tempo, request ID, then two 8-pad velocity words.
+    constexpr size_t words=5;
+    std::array<jlong,128*words> data{};
+    const auto capacity=std::min<size_t>(data.size()/words,env->GetArrayLength(out)/words);
     Mixer::GrooveEvent event;
     size_t count=0;
     while(count<capacity && ep->mixer.grooveEvents.pop(event)) {
-        data[count*2]=static_cast<jlong>(event.frame);
-        data[count*2+1]=static_cast<jlong>((event.bpm<<20)|(event.mask<<4)|event.step);
+        const auto at=count*words;
+        data[at]=static_cast<jlong>(event.frame);
+        data[at+1]=static_cast<jlong>((event.bpm<<20)|(event.mask<<4)|event.step);
+        data[at+2]=static_cast<jlong>(event.requestId);
+        data[at+3]=static_cast<jlong>(event.packedVelocities[0]);
+        data[at+4]=static_cast<jlong>(event.packedVelocities[1]);
         ++count;
     }
-    if(count)env->SetLongArrayRegion(out,0,count*2,data.data());
+    if(count)env->SetLongArrayRegion(out,0,count*words,data.data());
     return static_cast<jint>(count);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_grooveEventDrops(

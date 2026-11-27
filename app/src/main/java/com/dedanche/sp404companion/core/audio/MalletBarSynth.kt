@@ -509,30 +509,15 @@ object MalletBarSynth {
         return if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
     }
 
-    /**
-     * Generates 16 strictly ascending scale notes across the instrument's full concert range (`minMidi..maxMidi`),
-     * shifting `baseMidi` down by full octaves when needed (e.g. pentatonic scales on Xylophone) so top pads
-     * never collapse onto repeated clamped notes.
-     */
+    /** Preserve the tonic on pad 1 whenever there is room for 16 ascending notes in the instrument's range. */
     private fun generateMalletNotes(scale: MusicalScale, baseMidi: Int, minMidi: Int, maxMidi: Int): List<Int> {
-        val iv = scale.intervals
         val count = 16
-        val topOct = (count - 1) / iv.size
-        val topStep = (count - 1) % iv.size
-        val topSpan = topOct * 12 + iv[topStep]
-        var start = baseMidi
-        while (start + topSpan > maxMidi && start - 12 >= minMidi) {
-            start -= 12
-        }
-        // Final safety: never allow top pads to collide on MIDI 96 even on wide scales + high roots
-        while (start + topSpan > 96 && start - 12 >= 36) {
-            start -= 12
-        }
-        return List(count) { idx ->
-            val oct = idx / iv.size
-            val step = idx % iv.size
-            (start + oct * 12 + iv[step]).coerceIn(36, 96)
-        }
+        val notes = (minMidi..maxMidi).filter { Math.floorMod(it - baseMidi, 12) in scale.intervals }
+        check(notes.size >= count) { "Mallet range must fit a full kit in ${scale.label}" }
+        val starts = notes.subList(0, notes.size - count + 1)
+        val tonic = starts.indexOfLast { it <= baseMidi && Math.floorMod(it - baseMidi, 12) == 0 }
+        val start = if (tonic >= 0) tonic else starts.indexOfLast { it <= baseMidi }.coerceAtLeast(0)
+        return notes.subList(start, start + count)
     }
 
     private class MalletBarSession(

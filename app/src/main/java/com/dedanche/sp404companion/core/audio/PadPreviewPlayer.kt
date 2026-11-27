@@ -41,6 +41,12 @@ enum class LiveMacroFilterPreset(
 
 /** A serialized control worker feeds a bounded native queue. The callback performs no JVM work. */
 class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, context: Context? = null) {
+    private companion object {
+        const val GROOVE_EVENT_WORDS = 5
+        val GROOVE_RETRY_DELAY_NS = TimeUnit.MILLISECONDS.toNanos(40)
+        val GROOVE_RETRY_LIMIT_NS = TimeUnit.SECONDS.toNanos(2)
+    }
+
     private val application = context?.applicationContext as? Application
     private val manager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "404BOOM audio control").apply { isDaemon = true } }
@@ -59,15 +65,46 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private data class CachedSample(val id: Long, val bytes: Long)
     private var cacheBytes = 0L
     private val cache = LinkedHashMap<PcmCacheKey, CachedSample>(16, .75f, true)
-    private data class Request(val pads: List<KitPad>, val pattern: GroovePattern, val bpm: Int)
+    private class NativeSampleLoadException : IllegalStateException("Audio sample exceeds engine limits")
+    private class Request(
+        val id: Long,
+        val pads: List<KitPad>,
+        val pattern: GroovePattern,
+        val bpm: Int,
+        val onFailure: (String) -> Unit
+    ) {
+        var retryStartedNs: Long? = null
+        var nextAttemptNs: Long? = null
+        var reclaiming = false
+
+        fun clearRetry() {
+            retryStartedNs = null
+            nextAttemptNs = null
+            reclaiming = false
+        }
+    }
+    private var nextGrooveId = 0L
     private var requestedGroove: Request? = null
     private var needsGrooveInstall = false
     private var performance = PreviewPerformance()
     private val _peakLevel = MutableStateFlow(0f)
     val peakLevel: StateFlow<Float> = _peakLevel.asStateFlow()
-    data class PlayedGrooveStep(val frame: Long, val step: Int, val mask: Int, val bpm: Int)
+    data class PlayedGrooveStep(
+        val frame: Long,
+        val step: Int,
+        val mask: Int,
+        val bpm: Int,
+        private val velocitiesLow: Long = 0L,
+        private val velocitiesHigh: Long = 0L
+    ) {
+        fun velocityAt(pad: Int): Int {
+            require(pad in 0..15)
+            val packed = if (pad < 8) velocitiesLow else velocitiesHigh
+            return ((packed ushr ((pad % 8) * 8)) and 0x7f).toInt()
+        }
+    }
     private val grooveEvents = Channel<PlayedGrooveStep>(128)
-    private val nativeGrooveEvents = LongArray(256)
+    private val nativeGrooveEvents = LongArray(128 * GROOVE_EVENT_WORDS)
     private var droppedGrooveEvents = 0L
     val grooveEvent = grooveEvents.receiveAsFlow()
     private val _performance = MutableStateFlow(performance)
@@ -120,13 +157,15 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
                 val peak = NativeAudio.peak(handle).let { if (it.isFinite()) it else 0f }
                 _peakLevel.value = max(peak, _peakLevel.value * .89f).coerceIn(0f, 1f)
                 val count = NativeAudio.drainGrooveEvents(handle, nativeGrooveEvents)
-                if (requestedGroove != null) {
-                    for (i in 0 until count.coerceIn(0, nativeGrooveEvents.size / 2)) {
-                        val word = nativeGrooveEvents[i * 2 + 1]
-                        val event = PlayedGrooveStep(nativeGrooveEvents[i * 2], (word and 15).toInt(),
-                            ((word ushr 4) and 0xffff).toInt(), (word ushr 20).toInt())
-                        if (grooveEvents.trySend(event).isFailure) droppedGrooveEvents++
-                    }
+                val requestId = requestedGroove?.id
+                for (i in 0 until count.coerceIn(0, nativeGrooveEvents.size / GROOVE_EVENT_WORDS)) {
+                    val at = i * GROOVE_EVENT_WORDS
+                    if (nativeGrooveEvents[at + 2] != requestId) continue
+                    val word = nativeGrooveEvents[at + 1]
+                    val event = PlayedGrooveStep(nativeGrooveEvents[at], (word and 15).toInt(),
+                        ((word ushr 4) and 0xffff).toInt(), (word ushr 20).toInt(),
+                        nativeGrooveEvents[at + 3], nativeGrooveEvents[at + 4])
+                    if (grooveEvents.trySend(event).isFailure) droppedGrooveEvents++
                 }
                 if (++poll % 100 == 0) {
                     applyDevice()
@@ -140,10 +179,15 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         }, 0, 10, TimeUnit.MILLISECONDS)
     }
 
-    private fun submit(block: () -> Unit) {
+    private fun submit(onUnavailable: (() -> Unit)? = null, block: () -> Unit) {
         if (released.get()) return
         try {
-            worker.execute { if (!released.get() && handle != 0L) runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") } }
+            worker.execute {
+                if (!released.get()) {
+                    if (handle == 0L) onUnavailable?.invoke()
+                    else runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") }
+                }
+            }
         } catch (_: RejectedExecutionException) {
             // Shutdown raced with submit(); ignore safely.
         }
@@ -170,7 +214,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
         }
         val id = NativeAudio.load(handle, loadPcm)
-        require(id != 0L) { "Audio sample exceeds engine limits" }
+        if (id == 0L) throw NativeSampleLoadException()
         cache[key] = CachedSample(id, bytes); cacheBytes += bytes
         return id
     }
@@ -201,10 +245,18 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             accepted(NativeAudio.command(handle, 0, -1)); needsGrooveInstall = requestedGroove != null
         }
     }
-    fun updateGroove(pads: List<KitPad>, pattern: GroovePattern, bpm: Int, allowLive: Boolean = true) {
-        submit {
-            requestedGroove = Request(if (allowLive) pads else pads.map { it.copy(sub808Patch = null) }, pattern, bpm)
+    fun updateGroove(
+        pads: List<KitPad>,
+        pattern: GroovePattern,
+        bpm: Int,
+        allowLive: Boolean = true,
+        onFailure: (String) -> Unit = {}
+    ) {
+        submit(onUnavailable = { onFailure("Audio engine unavailable") }) {
+            requestedGroove = Request(++nextGrooveId, if (allowLive) pads else pads.map { it.copy(sub808Patch = null) },
+                pattern, bpm, onFailure)
             needsGrooveInstall = true
+            while (grooveEvents.tryReceive().isSuccess) Unit
         }
     }
     private fun installGroove() {
@@ -212,6 +264,8 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             needsGrooveInstall = false
             return
         }
+        val now = System.nanoTime()
+        if (request.nextAttemptNs?.let { now - it < 0 } == true) return
         val ids = LongArray(16); val groups = IntArray(16); val notes = IntArray(16) { -1 }; val values = FloatArray(640)
         try {
             val pads = request.pads.take(16)
@@ -228,25 +282,62 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
                 } else if (pad.pcm.isNotEmpty()) ids[i] = sample(pad.pcm, reserved = sampleKeys)
             }
             val masks = CaribbeanGrooves.previewMasks(request.pattern)
-            needsGrooveInstall = !NativeAudio.groove(handle, ids, groups, masks, request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes, performance.legato, CaribbeanGrooves.previewVelocities(request.pattern), CaribbeanGrooves.previewDelays(request.pattern))
-            if (needsGrooveInstall) publishError("Audio command queue full; groove update deferred")
-        } catch (t: Throwable) {
-            needsGrooveInstall = false
-            publishError(t.message ?: "Groove sample load failed")
+            val installed = NativeAudio.groove(handle, request.id, ids, groups, masks,
+                request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes,
+                performance.legato, CaribbeanGrooves.previewVelocities(request.pattern),
+                CaribbeanGrooves.previewDelays(request.pattern))
+            if (installed) {
+                request.clearRetry()
+                needsGrooveInstall = false
+            } else {
+                deferGrooveInstall(request, "Audio command queue full; groove installation failed")
+            }
+        } catch (_: NativeSampleLoadException) {
+            if (!request.reclaiming) {
+                request.reclaiming = true
+                NativeAudio.stopGrooveForReload(handle)
+            }
+            deferGrooveInstall(request, "Groove samples could not be loaded into the audio engine")
+        } catch (e: Exception) {
+            failGrooveInstall(request, e.message ?: "Groove sample load failed")
+        } catch (_: OutOfMemoryError) {
+            failGrooveInstall(request, "Not enough memory to install the groove")
         }
     }
-    fun stopGroove() = submit {
+
+    private fun deferGrooveInstall(request: Request, message: String) {
+        val now = System.nanoTime()
+        val started = request.retryStartedNs ?: now.also { request.retryStartedNs = it }
+        if (now - started >= GROOVE_RETRY_LIMIT_NS) {
+            failGrooveInstall(request, message)
+        } else {
+            request.nextAttemptNs = now + GROOVE_RETRY_DELAY_NS
+        }
+    }
+
+    private fun failGrooveInstall(request: Request, message: String) {
+        clearGroove()
+        publishError(message)
+        request.onFailure(message)
+    }
+
+    private fun clearGroove() {
         requestedGroove = null
         needsGrooveInstall = false
         accepted(NativeAudio.command(handle, 1, -1))
         NativeAudio.drainGrooveEvents(handle, nativeGrooveEvents)
         while (grooveEvents.tryReceive().isSuccess) Unit
     }
+    fun stopGroove() = submit { clearGroove() }
     fun releaseAll() { submit { accepted(NativeAudio.command(handle, 0, -1)) } }
     private fun setForeground(value: Boolean) {
         submit {
             foreground = value; NativeAudio.suspend(handle, !value)
-            if (value) { serviceRetry = 0; needsGrooveInstall = requestedGroove != null }
+            if (value) {
+                serviceRetry = 0
+                requestedGroove?.clearRetry()
+                needsGrooveInstall = requestedGroove != null
+            }
             else {
                 _peakLevel.value = 0f
                 while (grooveEvents.tryReceive().isSuccess) Unit

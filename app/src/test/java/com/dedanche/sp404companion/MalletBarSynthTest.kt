@@ -189,8 +189,12 @@ class MalletBarSynthTest {
                     activePadIndices = emptySet()
                 )
                 val freqs = kit.map { it.malletPatch!!.fundamentalHz }
-                val pad0Midi = Math.round(69.0 + 12.0 * kotlin.math.log2(freqs[0].toDouble() / 440.0)).toInt()
-                assertEquals("$genre root=$root pad 0 pitch class mismatch", Math.floorMod(root, 12), Math.floorMod(pad0Midi, 12))
+                val notes = freqs.map { (69 + 12 * log2(it / 440.0)).roundToInt() }
+                assertTrue("$genre root=$root must use the selected scale", notes.all {
+                    Math.floorMod(it - root, 12) in MusicalScale.MINOR_PENTATONIC.intervals
+                })
+                if (genre.name.startsWith("MUB_")) assertTrue(notes.all { it in 55..96 })
+                if (genre == MalletGenre.MUB_CLASSIC && root == 42) assertEquals(59, notes.first())
                 for (i in 1 until freqs.size) {
                     assertTrue("$genre root=$root pad $i should strictly ascend: ${freqs[i - 1]} -> ${freqs[i]}", freqs[i] > freqs[i - 1] * 1.04f)
                 }
@@ -515,6 +519,13 @@ class MalletBarSynthTest {
         val mutated = PadTweakEngine.mutatePad(kit[4], tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(33), newSeed = 5678) {}
         assertEquals("Mutating VIBRAPHONE must keep buzzAmount at 0f", 0f, mutated.malletPatch!!.buzzAmount, 1e-5f)
 
+        val motorOff = kit[4].copy(malletPatch = singlePatch.copy(resonatorDetune = 1.0f))
+        val mutatedMotorOff = PadTweakEngine.mutatePad(
+            motorOff, MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(1), newSeed = 1
+        ) {}
+        assertEquals(1.0f, mutatedMotorOff.malletPatch!!.resonatorDetune, 0.0f)
+
+        val midiNotes = kit.map { (69 + 12 * log2(it.malletPatch!!.fundamentalHz / 440.0)).roundToInt() }
         val vibGroove = AsciiGrooveSequencer.patternForTab(
             activeTab = MalletBarSynth.TAB,
             drumGenre = KitFlavor.BOOM_BAP,
@@ -522,8 +533,14 @@ class MalletBarSynthTest {
             modalGenre = ModalDrumGenre.ANY,
             chipGenre = ChipDrumGenre.ANY,
             additiveGenre = AdditiveDrumGenre.ANY,
-            malletGenre = MalletGenre.VIB_JAZZ
+            malletGenre = MalletGenre.VIB_JAZZ,
+            malletNotes = midiNotes,
+            malletRootNote = 53
         )
         assertEquals("VIBES CHORD", vibGroove.name)
+        fun pitchClasses(step: Int) = vibGroove.steps[step].map { midiNotes[it] % 12 }.toSet()
+        assertEquals(setOf(5, 8, 0), pitchClasses(0))
+        assertEquals(setOf(10, 1, 5, 8), pitchClasses(6))
+        assertEquals(setOf(0, 3, 7), pitchClasses(12))
     }
 }

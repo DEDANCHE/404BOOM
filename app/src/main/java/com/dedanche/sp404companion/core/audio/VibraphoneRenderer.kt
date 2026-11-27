@@ -9,6 +9,10 @@ import kotlin.math.*
  * tremolo (`motorHz`), and 7 styles (Concert, Jazz, Soul, MotorOff, Bright, Dark, Muted).
  */
 internal object VibraphoneRenderer {
+    private const val MOTOR_ON_TAG = 1.005f
+
+    internal fun mutateMotorTag(current: Float, offset: Float): Float =
+        if (current < MOTOR_ON_TAG) current else (current + offset).coerceAtLeast(MOTOR_ON_TAG)
     fun patch(
         style: MalletGenre,
         hz: Float,
@@ -161,7 +165,7 @@ internal object VibraphoneRenderer {
 
         // Motorized butterfly-valve tremolo decoded from resonatorDetune tag (0 Hz when motor off / dead stroke)
         val motorDelta = (p.resonatorDetune - 1.0f).coerceAtLeast(0f)
-        val motorHz = if (dead || motorDelta < 0.005f) 0.0 else (motorDelta * 180.0).coerceIn(2.2, 8.5)
+        val motorHz = if (dead || p.resonatorDetune < MOTOR_ON_TAG) 0.0 else (motorDelta * 180.0).coerceIn(2.2, 8.5)
         val motorInc = motorHz / sr
         val motorDepth = if (motorHz > 0.0) (0.38 + 0.34 * p.resonatorMix).coerceIn(0.25, 0.72) else 0.0
         var motorPhase = ((p.seed and 63) / 63.0 - 0.5) * 0.14
