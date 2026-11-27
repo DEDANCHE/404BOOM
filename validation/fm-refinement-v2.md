@@ -1,2 +1,0 @@
-# FM V2
-Shared dual-slope envelope for index guard and oscillator. Feedback history uses taps at 1/96000 and 2/96000 seconds at supported internal rates 96/192/384 kHz. Preserves original feedback at 96 kHz; changes tone at higher rates. Standalone Kotlin support test: 6002 checks passed. Full renderer and APK not compiled; spectral validation pending. Remaining: algorithm-specific spectral guards, voice transients, metallic percussion, velocity, CPU profiling.

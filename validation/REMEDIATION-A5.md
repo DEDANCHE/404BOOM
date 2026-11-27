@@ -1,3 +1,0 @@
-# A5 — WAV allocation accounting
-WAV byte buffers, 24-bit quantization arrays, limiter queue and dither history now participate in the cumulative admission allowance. Direct WAV encoding enters admission; local ZIP writing retains admission until each WAV entry is written. Existing staged ZIP streaming retained.
-Validation: actual Kotlin protocol/mastering/rate converter/admission sources compiled; six budget/recovery checks, 24 WAV cases, five invalid inputs, DC and anti-alias checks passed. Android ZIP integration not compiled. Cumulative allowance is not live heap accounting; external retained arrays, concurrent non-admitted work and ZIP library allocations remain outside it. No GitHub push.

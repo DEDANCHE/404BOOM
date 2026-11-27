@@ -1,3 +1,0 @@
-8 recovery checks passed
-64 checks passed (16 mono/stereo pad pairs)
-11 checks passed

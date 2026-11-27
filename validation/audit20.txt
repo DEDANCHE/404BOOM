@@ -1,1 +1,0 @@
-Four static source checks passed: finite peak, event bounds, positive rate, pre-resample duration bound. Android compilation and runtime not performed.

@@ -1,1 +1,0 @@
-ADD: three new genres appended, traditional pad layout via CaribbeanVoicing, dedicated spectral parameters and Shatta shaping, BPM and groove routing. Existing canonical-layout test excludes traditional layouts. Isolated groove regression passed 10 cases. Full ADD/Android compilation and acoustic verification not performed; wrapper JAR absent.

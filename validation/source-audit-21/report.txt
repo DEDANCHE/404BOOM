@@ -1,1 +1,0 @@
-Shutdown cleanup moved to finally; clears groove reference and peak. Bounded queue experiment rejected because dropping critical note-off/lifecycle commands is unsafe. Static verification only; Android runtime not tested.

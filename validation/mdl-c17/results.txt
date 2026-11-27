@@ -1,4 +1,0 @@
-48000: 22500 stable pole pairs; uncapped maximum relative decay error 5.63368907e-10; capped 160
-48000: 30000 interpolated matrices stable; maximum radius 0.999998714931
-96000: 22500 stable pole pairs; uncapped maximum relative decay error 1.38761536e-09; capped 147
-96000: 30000 interpolated matrices stable; maximum radius 0.999999406954

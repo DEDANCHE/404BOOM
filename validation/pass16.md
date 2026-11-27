@@ -1,3 +1,0 @@
-# Pass 16
-Added cooperative interruption checkpoints every 1024 processing ticks in ten offline synthesis loops (VA, FM, additive, modal, African, membrane, Latin, hand percussion, mallet and SFX2). Fixed delayed clack gap reading uninitialized capture capacity when delay exceeds source length. Updated obsolete float export comment.
-Validation: Pass16Test compiled and passed with CaptureMathStub. Full Android build not run; wrapper JAR missing. Remaining: global memory accounting including cache and returned buffers, remaining loops, coefficient audit, CPU profiling, full engine spectral tests, APK and USB hardware validation.

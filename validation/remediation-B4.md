@@ -1,2 +1,0 @@
-# B4 partial — CHP
-Replaced single-step interpolation with centered aperture integration across multiple staircase steps. Preserves plateaus; box averaging is not a brickwall anti-alias filter. Corrected DAC documentation. No change to 808: isolated check confirmed existing descending saw BLEP sign. ADD spectral validation and 808 saturation refinement remain open. Isolated Kotlin harness uses actual support files and a shim containing copied polyBlep; not full engine tests. 32784 checks at 48/96/192/384 kHz. Android build and CPU benchmark not performed.

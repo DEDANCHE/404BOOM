@@ -1,1 +1,0 @@
-Removed dedicated historical SFX recovery, share tag and obsolete state comment. Generic audio import remains. SFX2 unchanged. APK not compiled. Remaining: DSP rate audit, memory/CPU, spectral tests, Android and USB validation.

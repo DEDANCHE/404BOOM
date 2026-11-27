@@ -1,1 +1,0 @@
-10 seeds (17–26), 4320 pads, 0 rail samples, 0 silent pads, maximum absolute DC 3.610 PCM units. Crest factor and zero-crossing rate recorded; no FFT or velocity response test. Host incremental compilation with baseline and 17B patch JARs; Android and listening validation pending.

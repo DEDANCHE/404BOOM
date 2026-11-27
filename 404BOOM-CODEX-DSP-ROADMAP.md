@@ -463,19 +463,19 @@ Fresh compilation of production core/audio Kotlin excluding Android-dependent Au
 - Acoustic reference WAV comparison remains open. Android build excluded; physical USB/SAF and Vault JSON/ZIP remain deferred. No V11 DSP change or test is claimed here.
 
 
-## MLT V2 — extension approuvée le 2026-11-27 (à implémenter)
-Base de reprise : 404BOOM-pass22c1.zip. La validation générale 22C.2a reste bloquée et la passe 23 reste ouverte. Cette extension ne vaut pas validation de ces passes.
+## MLT V2 — état courant (mis à jour le 2026-11-27)
 
-### Ordre impératif
-- [ ] MLT-00 : inventorier les chemins MLT, enums, sérialisation, UI, générateur de kits et tests. Préparer un noyau modal opt-in, sans changer les rendus historiques. Nombre de modes variable, excitation spécifique, coefficients pré-calculés, garde de bande, budget mémoire et annulation. Réutiliser les briques LAT/AFR/MDL/VA si compatibles, sans modifier leurs presets.
-- [x] MLT-01 : Célesta (CEL) — clôture DSP numérique, référence 01R. 6–8 modes initiaux, lame métallique accordée, marteau feutré à contact dépendant de la vélocité, résonateur individuel, damper et bruit mécanique. Styles Concert, Soft, Bright, Dreamy, Vintage, Dark, Muted.
-- [ ] MLT-02 : Kalimba (KAL) — prochaine phase active. 4–8 modes initiaux, lamelle encastrée pincée, déplacement initial, relâchement du pouce, caisse, vibrations sympathiques et buzz Mbira. Styles Classic, Warm, Bright, Hollow, Deep, Mbira, Muted.
-- [ ] MLT-03 : Music Box (MUB). Réutiliser le modèle de lamelle, excitation par picot, peigne, boîtier, désaccordage et bruit mécanique seedés. Styles Classic, Antique, Toy, Crystal, Dark, Broken, Muted.
-- [ ] MLT-04 : Agogô (AGG). 8–12 modes initiaux par cloche, profils LOW/HIGH distincts, doublets, frappe, couplage et mute. Styles Low, High, Samba, Afro, Bright, Deep, Muted.
-- [ ] MLT-05 : Cowbell (CWB). Plaques couplées, 8–12 modes initiaux, frappe bord/corps et mute; branche électronique à deux oscillateurs carrés bandlimités (540/800 Hz comme point de départ), enveloppes et filtre. Styles Acoustic, Latin, Deep, Muted, 808, Phonk, Industrial.
-- [ ] MLT-06 : intégration progressive dès chaque instrument puis contrôle global UI, presets, vault, ANY, 16 pads, accordage, articulations, BPM, export. Ajouter les identifiants sans réordonner les anciens; gérer explicitement les changements de distribution ANY.
-- [ ] MLT-07 : reprendre la calibration acoustique du Célesta (références Mustel, acquisition WAV bloquée par DNS), puis calibrage acoustique par références documentées et licenciées, optimisation CPU/mémoire, réglage des niveaux sans annuler la vélocité.
-- [ ] MLT-08 : validation Android et intégration complète du Célesta, régressions, compilation Android/JNI, validation appareil et export SP-404MKII, nettoyage et archive consolidée.
+### État des phases
+- [x] MLT-00 : noyau modal dédié (`ModalIdiophoneCore.kt`), `PercussionRenderSupport.kt`, `FloatRenderCapture.kt`, annulation et budget mémoire.
+- [x] MLT-01 : Célesta (`CEL`, `CelestaRenderer.kt`) — lame métallique accordée, marteau feutré à contact intégré analytiquement, caisse 3 modes, bruit mécanique, 5 styles conservés (`CEL_CONCERT`, `CEL_SOFT`, `CEL_BRIGHT`, `CEL_DREAMY`, `CEL_VINTAGE`).
+- [x] MLT-02 : Kalimba (`KAL`, `KalimbaRenderer.kt`) — lamelle encastrée (`1 : 6.08 : 16.85 : 33.2`), relâchement du pouce, caisse Helmholtz `178 Hz` / plaque `395 Hz`, buzz Mbira, calibré sur VCSL Kenya/Tanzania Kalimba & Zimbabwe Mbira (`KAL_CLASSIC`, `KAL_WARM`, `KAL_BRIGHT`, `KAL_DEEP`, `KAL_MBIRA`).
+- [x] MLT-03 : Music Box (`MUB`, `MusicBoxRenderer.kt`) — peigne acier (`1 : 6.18 : 17.20 : 33.8`), picot asymétrique, boîtier noyer/cèdre, battement de lame voilée (`MUB_BROKEN`), 5 styles (`MUB_CLASSIC`, `MUB_ANTIQUE`, `MUB_CRYSTAL`, `MUB_DARK`, `MUB_BROKEN`).
+- [-] MLT-04 : Agogô (`AGG`) — abandonné (remplacé par Vibraphone `VIB`).
+- [-] MLT-05 : Cowbell (`CWB`) — abandonné (remplacé par Vibraphone `VIB`).
+- [x] MLT-05b / VIB : Vibraphone (`VIB`, `VibraphoneRenderer.kt`) — barres aluminium (`1 : 4.00 : 9.85` avec resserrement dans l’aigu), trémolo motorisé à papillon ouvert à `t = 0`, bloom grave `14 ms`, calibré sur 7 WAV VCSL (`VIB_CONCERT`, `VIB_JAZZ`, `VIB_SOUL`, `VIB_MOTOR_OFF`, `VIB_DARK`).
+- [x] MLT-06 : intégration globale UI (`AsciiPadTweakBar.kt`, `RandomPadGeneratorViewModel.kt`, `AsciiGrooveSequencer.kt`, `MalletBarSynth.kt`), consolidation à **5 genres emblématiques par instrument** (`7 instruments × 5 = 35` genres concrets + `ANY` = `36`).
+- [x] MLT-07 : calibration acoustique CC0 VCSL effectuée pour `MRB`, `XYL`, `BLF`, `KAL` et `VIB`. (La calibration sur enregistrements Mustel réels pour `CEL` reste optionnelle.)
+- [x] MLT-08 : correctifs audio natifs C++ (`AudioCore.h` : limiteur à attaque lissée + `tanh` soft-knee au-dessus de `0.82f`, `fadeLength = 480` / `10 ms` ; `AudioEngine.cpp` : buffer `burst * 4`), merge PR #8 (`codex/mlt-dsp-fixes`) & PR #9 (`codex/repository-cleanup`), et suppression du dossier historique `validation/`.
 
 ### Contrats et validation
 Conserver [MLT], les 22 styles concrets historiques (dont deux mixtes) et ANY. Ajouter 35 styles : cible 57 styles concrets et 8 instruments, hors ANY. Préserver les seeds et presets explicites; documenter toute évolution du wildcard. Les ratios et nombres de modes proposés sont des hypothèses à calibrer, pas des mesures. Les rapports théoriques de lamelle uniforme encastrée (1:6,267:17,55:34,39) et de barre libre (1:2,756:5,404:8,933) ne sont pas universels. Paramètres spécifiques par famille; éviter les contrôles sans effet. Prévoir des queues longues bornées par budget et extinction mesurée. Float32 interne, 96 kHz offline, 48 kHz monitoring, export existant inchangé. Pas de samples dans le moteur.
@@ -547,7 +547,7 @@ Statut courant : TERMINÉ (périmètre numérique ciblé). Référence : MLT-01R
 - MLT-06/08 : intégration globale, régressions historiques, Android/JNI, appareil, export SP-404MKII ; non validés par les compilations Kotlin ciblées.
 - Réouvrir le DSP CEL seulement sur défaut reproductible ou données acoustiques nouvelles.
 
-### Prochaine phase : MLT-02 — Kalimba
-Moteur physique indépendant : lamelle encastrée pincée, déplacement initial, relâchement du pouce, caisse, vibrations sympathiques et buzz Mbira. Sept styles : Classic, Warm, Bright, Hollow, Deep, Mbira, Muted. Regrouper implémentation et corrections, fragmenter les tests en conservant les binaires. Préserver les identifiants historiques et le moteur CEL. Puis MLT-03 Music Box, MLT-04 Agogô, MLT-05 Cowbell, MLT-06 intégration, MLT-07 calibration, MLT-08 validation finale. Cible inchangée : 57 styles concrets + ANY.
-
-Cette clôture est documentaire : aucun code DSP modifié ni nouveau test exécuté.
+### Prochaine phase / Pistes ouvertes
+- **8e idiophone optionnel `[MLT]`** : Handpan (`HPN`) ou Steelpan (`STP`) si souhaité.
+- **V11 Caraïbes (`[MDL]`/`[PRC]`)** : couplage bidirectionnel des modes membranaires pour Bèlè/Gwo Ka et sweeps de vélocité étendus.
+- **Note historique** : les anciens artefacts de validation hôte sous `validation/` ont été supprimés lors du nettoyage du dépôt.

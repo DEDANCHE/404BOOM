@@ -1,1 +1,0 @@
-SH1: dedicated 808 patch, 99 BPM, manual drum groove and automatic 808 bass groove. Static groove checks only; Android compilation and audio rendering pending. Other seven planned engines not yet implemented. Existing enum entries retain order; wildcard selection may change because a genre is added.

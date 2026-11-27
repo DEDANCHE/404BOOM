@@ -1,7 +1,0 @@
-warning: language version 2.0 is experimental, there are no backwards compatibility guarantees for new language and library features
-PASS 1 EQUAL_8
-PASS 1 SINGLE_PAD
-PASS 2 EQUAL_8
-PASS 2 SINGLE_PAD
-PASS legacy
-PASS pitch

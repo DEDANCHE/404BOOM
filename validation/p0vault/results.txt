@@ -1,1 +1,0 @@
-64 checks passed (16 mono/stereo pad pairs)

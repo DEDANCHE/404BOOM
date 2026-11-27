@@ -1,1 +1,0 @@
-Run from repository root: `kotlinc app/src/main/java/com/dedanche/sp404companion/core/audio/CollisionGrain.kt validation/car5/Check.kt -include-runtime -d /tmp/car5.jar && java -jar /tmp/car5.jar`. Tests compare overlapping signed impulses with direct analytical sums. No full renderer compilation or acoustic validation.

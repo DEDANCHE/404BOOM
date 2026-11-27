@@ -1,2 +1,0 @@
-# Pass 18 — WAV export validation
-Strict WAV channel and sample-rate validation, including byte-rate overflow. Compiled actual protocol, mastering, cancellation and rate converter on JVM. Pass18ExportTest: 24 WAV cases, five invalid inputs, stereo DC preservation and 1 kHz passband / 30 kHz stopband checks passed. No stubs used. Remaining: full 12-engine spectral/temporal tests, global memory accounting, coefficient audit and CPU profiling, Android build (wrapper JAR missing), USB hardware validation. No GitHub changes.
