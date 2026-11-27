@@ -151,23 +151,35 @@ internal object PadTweakEngine {
                     kp.copy(name = updatedName, modalPatch = p, pcm = ShortArray(0))
                 }
                 kp.chipPatch != null -> {
-                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.chipPatch.baseHz / 440.0)).roundToInt()
-                    val notePrefix = listOf("DPCM ", "TriKick ", "PulseKick ").firstOrNull {
+                    val orig = kp.chipPatch
+                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.baseHz / 440.0)).roundToInt()
+                    val notePrefix = listOf("Shatta DPCM ", "Shatta TriKick ", "Shatta PulseKick ", "DPCM ", "TriKick ", "PulseKick ").firstOrNull {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
-                    val noiseOnly = kp.chipPatch.waveform.isNoiseOnly
-                    val p = kp.chipPatch.copy(
-                        articulation = articulation ?: kp.chipPatch.articulation,
-                        baseHz = if (noiseOnly) kp.chipPatch.baseHz else kp.chipPatch.baseHz * pitchRatio,
-                        decayMs = kp.chipPatch.decayMs * decayMult,
-                        pitchDecayMs = kp.chipPatch.pitchDecayMs * subDecayMult,
-                        toneHz = kp.chipPatch.toneHz * toneMult,
-                        lfsrRateHz = kp.chipPatch.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f),
-                        filterEnvSemi = kp.chipPatch.filterEnvSemi + toneTilt * 10f,
-                        drive = kp.chipPatch.drive + driveDelta,
-                        transientPunch = kp.chipPatch.transientPunch + punchDelta,
-                        pitchSweepSemi = kp.chipPatch.pitchSweepSemi + punchDelta * 14f,
-                        resonance = kp.chipPatch.resonance + resDelta
+                    val noiseOnly = orig.waveform.isNoiseOnly
+                    val nextSweep = if (punchDelta != 0f && (kotlin.math.abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM)) {
+                        val sw = orig.pitchSweepSemi + punchDelta * 14f
+                        when {
+                            orig.pitchSweepSemi > 0f -> sw.coerceAtLeast(0f)
+                            orig.pitchSweepSemi < 0f -> sw.coerceAtMost(0f)
+                            else -> sw.coerceAtLeast(0f)
+                        }
+                    } else orig.pitchSweepSemi
+                    val resEnvBoost = if (resDelta != 0f && (orig.sidNonlinearFilter || kotlin.math.abs(orig.filterEnvSemi) > 0.1f)) {
+                        resDelta * 3.0f
+                    } else 0f
+                    val p = orig.copy(
+                        articulation = articulation ?: orig.articulation,
+                        baseHz = orig.baseHz * pitchRatio,
+                        decayMs = orig.decayMs * decayMult,
+                        pitchDecayMs = orig.pitchDecayMs * subDecayMult,
+                        toneHz = orig.toneHz * toneMult,
+                        lfsrRateHz = orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f),
+                        filterEnvSemi = orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
+                        drive = orig.drive + driveDelta,
+                        transientPunch = orig.transientPunch + punchDelta,
+                        pitchSweepSemi = nextSweep,
+                        resonance = orig.resonance + resDelta
                     ).validated()
                     val updatedName = if (notePrefix != null && pitchRatio != 1f) {
                         val updatedMidi = (69.0 + 12.0 * kotlin.math.log2(p.baseHz / 440.0)).roundToInt()
@@ -299,13 +311,16 @@ internal object PadTweakEngine {
                 }
                 kp.malletPatch != null -> {
                     val orig = kp.malletPatch
+                    val toneTilt = if (toneMult != 1f && toneMult > 0f) kotlin.math.ln(toneMult.toDouble()).toFloat() else 0f
                     val p = orig.copy(
                         fundamentalHz = orig.fundamentalHz * pitchRatio,
                         decayMs = orig.decayMs * decayMult,
                         toneHz = orig.toneHz * toneMult,
+                        woodDamping = orig.woodDamping - toneTilt * 0.16f,
                         drive = orig.drive + driveDelta,
                         malletHardness = orig.malletHardness + punchDelta,
-                        resonatorMix = orig.resonatorMix + resDelta * 0.30f
+                        resonatorMix = orig.resonatorMix + resDelta * 0.30f,
+                        resonatorQ = orig.resonatorQ + resDelta * 1.4f
                     ).validated()
                     val newName = if (pitchDeltaSemis != 0f) {
                         val oldMidi = (69.0 + 12.0 * kotlin.math.log2(orig.fundamentalHz / 440.0)).roundToInt()
@@ -472,19 +487,43 @@ internal object PadTweakEngine {
                     kp.copy(modalPatch = p, pcm = ShortArray(0))
                 }
                 kp.chipPatch != null -> {
-                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(kp.chipPatch.baseHz / 440.0)).roundToInt()
-                    val namedNote = listOf("DPCM ", "TriKick ", "PulseKick ").any {
+                    val orig = kp.chipPatch
+                    val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.baseHz / 440.0)).roundToInt()
+                    val namedNote = listOf("Shatta DPCM ", "Shatta TriKick ", "Shatta PulseKick ", "DPCM ", "TriKick ", "PulseKick ").any {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
-                    val p = kp.chipPatch.copy(
-                        baseHz = if (namedNote || kp.chipPatch.waveform.isNoiseOnly) kp.chipPatch.baseHz else kp.chipPatch.baseHz * drift(0.94, 1.06),
-                        decayMs = kp.chipPatch.decayMs * drift(0.86, 1.16),
-                        pitchSweepSemi = kp.chipPatch.pitchSweepSemi + rng.nextDouble(-3.5, 3.5).toFloat(),
-                        lfsrRateHz = kp.chipPatch.lfsrRateHz * drift(0.86, 1.16),
-                        ringModRatio = kp.chipPatch.ringModRatio * drift(0.92, 1.08),
-                        filterEnvSemi = kp.chipPatch.filterEnvSemi + rng.nextDouble(-4.0, 4.0).toFloat(),
-                        toneHz = kp.chipPatch.toneHz * drift(0.86, 1.16),
-                        drive = kp.chipPatch.drive + delta(0.08),
+                    val nextSweep = if (kotlin.math.abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM) {
+                        val sw = orig.pitchSweepSemi + rng.nextDouble(-3.5, 3.5).toFloat()
+                        when {
+                            orig.pitchSweepSemi > 0f -> sw.coerceAtLeast(0f)
+                            orig.pitchSweepSemi < 0f -> sw.coerceAtMost(0f)
+                            else -> sw.coerceAtLeast(0f)
+                        }
+                    } else orig.pitchSweepSemi
+                    val nextNoise = if (orig.noiseMix > 0.01f || orig.waveform == ChipWaveform.HYBRID_TRI_LFSR) {
+                        (orig.noiseMix + delta(0.10)).coerceIn(0.05f, 0.95f)
+                    } else orig.noiseMix
+                    val nextDutyEnd = if (orig.dutyCycleEnd > 0f) {
+                        (orig.dutyCycleEnd + delta(0.12)).coerceIn(0.10f, 0.85f)
+                    } else orig.dutyCycleEnd
+                    val validArts = orig.voice.articulations()
+                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) {
+                        validArts[rng.nextInt(validArts.size)]
+                    } else orig.articulation
+                    val p = orig.copy(
+                        baseHz = if (namedNote || orig.waveform.isNoiseOnly) orig.baseHz else orig.baseHz * drift(0.94, 1.06),
+                        decayMs = orig.decayMs * drift(0.86, 1.16),
+                        pitchSweepSemi = nextSweep,
+                        dutyCycleEnd = nextDutyEnd,
+                        noiseMix = nextNoise,
+                        lfsrRateHz = orig.lfsrRateHz * drift(0.86, 1.16),
+                        ringModRatio = orig.ringModRatio * drift(0.92, 1.08),
+                        filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-4.0, 4.0).toFloat(),
+                        toneHz = orig.toneHz * drift(0.86, 1.16),
+                        resonance = orig.resonance + delta(0.45),
+                        drive = orig.drive + delta(0.08),
+                        transientPunch = orig.transientPunch + delta(0.14),
+                        articulation = nextArt,
                         seed = newSeed
                     ).validated()
                     kp.copy(chipPatch = p, pcm = ShortArray(0))
@@ -696,17 +735,24 @@ internal object PadTweakEngine {
                 }
                 kp.malletPatch != null -> {
                     val orig = kp.malletPatch
+                    val hasBuzz = orig.buzzAmount > 0.02f
+                    val nextBuzz = if (hasBuzz) (orig.buzzAmount + delta(0.18)).coerceIn(0.14f, 0.96f) else 0f
+                    val nextDriveChar = if (rng.nextInt(5) == 0) {
+                        DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)]
+                    } else orig.driveCharacter
                     val p = orig.copy(
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         malletHardness = orig.malletHardness + delta(0.14),
                         strikePosition = orig.strikePosition + delta(0.08),
                         resonatorMix = orig.resonatorMix + delta(0.14),
+                        resonatorQ = orig.resonatorQ * drift(0.88, 1.14),
                         resonatorDetune = orig.resonatorDetune + delta(0.012),
-                        buzzAmount = if (orig.instrument == MalletInstrument.BALAFON || orig.buzzAmount > 0.02f) {
-                            orig.buzzAmount + delta(0.18)
-                        } else orig.buzzAmount,
+                        woodDamping = orig.woodDamping + delta(0.08),
+                        buzzAmount = nextBuzz,
+                        buzzThreshold = if (hasBuzz) orig.buzzThreshold + delta(0.025) else orig.buzzThreshold,
                         toneHz = orig.toneHz * drift(0.86, 1.16),
                         drive = orig.drive + delta(0.08),
+                        driveCharacter = nextDriveChar,
                         seed = newSeed
                     ).validated()
                     kp.copy(malletPatch = p, pcm = ShortArray(0))

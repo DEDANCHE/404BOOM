@@ -283,6 +283,75 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val MALLET_MELODY_GROOVE = GroovePattern(
+        name = "MALLET MELODY",
+        swingPercent = 52,
+        steps = listOf(
+            listOf(0),          // 1 Root low bar
+            emptyList(),        // 2
+            listOf(2),          // 3 3rd
+            emptyList(),        // 4
+            listOf(4),          // 5 5th
+            emptyList(),        // 6
+            listOf(7),          // 7 Octave
+            listOf(5),          // 8 Step back
+            listOf(3),          // 9 4th
+            emptyList(),        // 10
+            listOf(7),          // 11 Octave
+            emptyList(),        // 12
+            listOf(9),          // 13 Upper 3rd
+            emptyList(),        // 14
+            listOf(11),         // 15 Upper 5th
+            listOf(7)           // 16 Resolve
+        )
+    )
+
+    private val MALLET_ROLL_GROOVE = GroovePattern(
+        name = "MALLET ROLLS",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(0),          // 1 Low roll (quarter-note space so 4-stroke roll breathes)
+            emptyList(),
+            emptyList(),
+            emptyList(),
+            listOf(4),          // 5 Mid roll
+            emptyList(),
+            emptyList(),
+            emptyList(),
+            listOf(7),          // 9 Octave roll
+            emptyList(),
+            emptyList(),
+            emptyList(),
+            listOf(11),         // 13 Upper roll
+            emptyList(),
+            emptyList(),
+            emptyList()
+        )
+    )
+
+    private val MALLET_AFRO_BALAFON_GROOVE = GroovePattern(
+        name = "AFRO BALAFON",
+        swingPercent = 56,
+        steps = listOf(
+            listOf(0),          // 1 Low single
+            emptyList(),
+            listOf(10),         // 3 Dead-stroke pluck
+            listOf(2),          // 4 Low-mid single
+            emptyList(),
+            listOf(4),          // 6 Mid single
+            listOf(11),         // 7 Dead-stroke pluck
+            emptyList(),
+            listOf(1),          // 9 Low single
+            emptyList(),
+            listOf(12),         // 11 Dead-stroke pluck
+            listOf(5),          // 12 Mid single
+            listOf(13),         // 13 Roll accent (4-step clearance)
+            emptyList(),
+            emptyList(),
+            emptyList()
+        )
+    )
+
     private val CHORD_CHOP_GROOVE = GroovePattern(
         name = "CRD CHOP",
         swingPercent = 56,
@@ -461,7 +530,8 @@ object AsciiGrooveSequencer {
         membraneGenre: MembraneDrumGenre = MembraneDrumGenre.ANY,
         africanPercGenre: AfricanPercGenre = AfricanPercGenre.ANY,
         asianPercGenre: AsianPercGenre = AsianPercGenre.ANY,
-        sub808Genre: Sub808Genre = Sub808Genre.ANY
+        sub808Genre: Sub808Genre = Sub808Genre.ANY,
+        malletGenre: MalletGenre = MalletGenre.ANY
     ): GroovePattern {
         if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
         if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
@@ -479,7 +549,11 @@ object AsciiGrooveSequencer {
             }
             else -> SUB808_MELODIC_GROOVE
         }
-        if (activeTab == MalletBarSynth.TAB) return SUB808_MELODIC_GROOVE.copy(name = "MALLET MELODY")
+        if (activeTab == MalletBarSynth.TAB) return when (malletGenre) {
+            MalletGenre.MARIMBA_ROLLS, MalletGenre.ORCHESTRAL_XYLO_ROLLS -> MALLET_ROLL_GROOVE
+            MalletGenre.AFRO_GROOVE_BALAFON -> MALLET_AFRO_BALAFON_GROOVE
+            else -> MALLET_MELODY_GROOVE
+        }
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
             name = "SFX FX",
             swingPercent = 50

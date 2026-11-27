@@ -685,7 +685,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             4 -> {
                 val g = runCatching { ChipDrumGenre.valueOf(decoded.genreName) }.getOrElse { ChipDrumGenre.ANY }
                 val resG = ChipDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
-                val rawPads = ChipDrumSynth.generateRandomChipKit(resG, decoded.rootNote, decoded.scale, seededRandom, checkCancelled = checkCancelled)
+                val rawPads = ChipDrumSynth.generateRandomChipKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
                 val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                 val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 withContext(Dispatchers.Main.immediate) {

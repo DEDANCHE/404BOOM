@@ -3,9 +3,11 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import com.dedanche.sp404companion.ui.viewmodel.PadTweakEngine
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -187,6 +189,8 @@ class MalletBarSynthTest {
                     activePadIndices = emptySet()
                 )
                 val freqs = kit.map { it.malletPatch!!.fundamentalHz }
+                val pad0Midi = Math.round(69.0 + 12.0 * kotlin.math.log2(freqs[0].toDouble() / 440.0)).toInt()
+                assertEquals("$genre root=$root pad 0 pitch class mismatch", Math.floorMod(root, 12), Math.floorMod(pad0Midi, 12))
                 for (i in 1 until freqs.size) {
                     assertTrue("$genre root=$root pad $i should strictly ascend: ${freqs[i - 1]} -> ${freqs[i]}", freqs[i] > freqs[i - 1] * 1.04f)
                 }
@@ -222,6 +226,72 @@ class MalletBarSynthTest {
             assertEquals(setOf(WavBitFormat.PCM_16BIT), restored.exportWavFormats)
         } finally {
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun malletTweakMutatePatchStorageAndGroovePatternsWorkCleanly() {
+        // 1. PadPatchStorage JSON round-trip preserves all MalletBarPatch fields
+        val balafonPatch = MalletBarPatch(
+            instrument = MalletInstrument.BALAFON,
+            fundamentalHz = 293.66f,
+            decayMs = 148f,
+            malletHardness = 0.64f,
+            strikePosition = 0.29f,
+            resonatorMix = 0.44f,
+            resonatorQ = 3.6f,
+            resonatorDetune = 1.008f,
+            buzzAmount = 0.72f,
+            buzzThreshold = 0.09f,
+            woodDamping = 0.27f,
+            toneHz = 9800f,
+            resonance = 1.05f,
+            drive = 0.18f,
+            driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+            vintageMode = VintageMode.VINTAGE_12BIT,
+            articulation = MalletArticulation.ROLL,
+            level = 0.90f,
+            seed = 777
+        ).validated()
+        val pad = KitPad(5, "BLF D4 R", ShortArray(0), malletPatch = balafonPatch)
+        val encoded = PadPatchStorage.encode(pad)
+        assertNotNull("MalletBarPatch should encode to JSON", encoded)
+        val restored = PadPatchStorage.restore(pad.copy(malletPatch = null), encoded)
+        assertEquals("MalletBarPatch round-trip mismatch", balafonPatch, restored.malletPatch)
+
+        // 2. PadTweakEngine preserves " R" / " D" suffix on pitch tweak and couples TON->woodDamping, RES->resonatorQ
+        val pitched = PadTweakEngine.applyPadTweak(pad, 2f, 1f, 1.15f, 0f, 0f, 0.5f, null, null) {}
+        assertEquals("BLF E4 R", pitched.name)
+        assertTrue("TON+ should reduce woodDamping", pitched.malletPatch!!.woodDamping < balafonPatch.woodDamping)
+        assertTrue("RES+ should raise resonatorQ", pitched.malletPatch!!.resonatorQ > balafonPatch.resonatorQ)
+
+        // 3. PadTweakEngine.mutatePad preserves buzz floor on buzzing pads and never resurrects buzz when set to 0%
+        var lowBuzzPad = pad.copy(malletPatch = balafonPatch.copy(buzzAmount = 0.16f))
+        val rng = Random(42)
+        repeat(12) {
+            lowBuzzPad = PadTweakEngine.mutatePad(lowBuzzPad, tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = rng, newSeed = 100 + it) {}
+            assertTrue("Mutating buzzing mallet must preserve >= 0.14f buzz floor", lowBuzzPad.malletPatch!!.buzzAmount >= 0.14f)
+        }
+        val mutedBuzzBalafon = pad.copy(malletPatch = balafonPatch.copy(buzzAmount = 0f))
+        val mutatedMuted = PadTweakEngine.mutatePad(mutedBuzzBalafon, tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(99), newSeed = 500) {}
+        assertEquals("Mutating a 0%-buzz Balafon must not resurrect buzz", 0f, mutatedMuted.malletPatch!!.buzzAmount, 1e-5f)
+
+        // 4. Dedicated Mallet groove patterns keep ROLL steps properly spaced (no adjacent-step roll collisions)
+        val rollGroove = AsciiGrooveSequencer.patternForTab(
+            activeTab = MalletBarSynth.TAB,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.ANY,
+            modalGenre = ModalDrumGenre.ANY,
+            chipGenre = ChipDrumGenre.ANY,
+            additiveGenre = AdditiveDrumGenre.ANY,
+            malletGenre = MalletGenre.MARIMBA_ROLLS
+        )
+        assertEquals("MALLET ROLLS", rollGroove.name)
+        for (i in 0 until rollGroove.steps.size - 1) {
+            assertFalse(
+                "MALLET_ROLL_GROOVE must not fire consecutive 16th rolls at step $i",
+                rollGroove.steps[i].isNotEmpty() && rollGroove.steps[i + 1].isNotEmpty()
+            )
         }
     }
 }

@@ -100,7 +100,7 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
             genreLabel = genreLabel,
             seedHex = seed,
             suggestedBpm = current.activeBpm,
-            is808Kit = (tab == 1),
+            is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
             pads = padsSnapshot.map { it.kitPad.deepCopyAudio() },
             sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
             shapingConfig = shaping,
@@ -240,7 +240,7 @@ internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
                 genreLabel = kit.genreShort,
                 seedHex = kit.seedHex,
                 suggestedBpm = kit.suggestedBpm,
-                is808Kit = kit.engineTag.equals("808", ignoreCase = true),
+                is808Kit = kit.engineTag.equals("808", ignoreCase = true) || kit.engineTag.equals("MLT", ignoreCase = true),
                 pads = pads.map { it.kitPad },
                 groovePattern = resolveActiveGroovePattern(current)
             )
@@ -1017,7 +1017,7 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
                 pads = pads.map { it.kitPad },
                 mode = current.exportTarget,
                 busFxMode = current.busFxMode,
-                is808Kit = (tab == 1),
+                is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
                 suggestedBpm = bpm,
                 genreTag = genreTag,
                 exportStereo = current.exportStereo,

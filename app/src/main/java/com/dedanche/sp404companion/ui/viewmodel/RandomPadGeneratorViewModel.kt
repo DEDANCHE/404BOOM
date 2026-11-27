@@ -993,6 +993,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             tweakSelectedPad(handPercArticulation = nextArt)
             return
         }
+        pad.malletPatch?.let {
+            cycleSelectedPadMalletArticulation()
+            return
+        }
         val options = pad.voice?.articulations() ?: return
         tweakSelectedPad(articulation = options[(options.indexOf(pad.articulation).coerceAtLeast(0) + 1) % options.size])
     }
@@ -1336,10 +1340,27 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val p = kp.malletPatch ?: return@transformSelectedPadPatch null
         val list = MalletInstrument.entries
         val next = list[(list.indexOf(p.instrument) + 1) % list.size]
+        val pitchNorm = (kotlin.math.ln(p.fundamentalHz.toDouble() / 65.41) / kotlin.math.ln(16.0)).coerceIn(0.0, 1.0).toFloat()
+        val regDecay = 1.24f - 0.56f * pitchNorm
         val nextPatch = when (next) {
-            MalletInstrument.MARIMBA -> p.copy(instrument = next, malletHardness = 0.36f, resonatorMix = 0.42f, resonatorQ = 4.3f, buzzAmount = 0f, woodDamping = 0.30f, decayMs = p.decayMs.coerceIn(120f, 220f))
-            MalletInstrument.XYLOPHONE -> p.copy(instrument = next, malletHardness = 0.90f, resonatorMix = 0.15f, resonatorQ = 2.1f, buzzAmount = 0f, woodDamping = 0.20f, decayMs = p.decayMs.coerceIn(36f, 68f))
-            MalletInstrument.BALAFON -> p.copy(instrument = next, malletHardness = 0.64f, resonatorMix = 0.38f, resonatorQ = 3.0f, buzzAmount = 0.72f, woodDamping = 0.28f, decayMs = p.decayMs.coerceIn(72f, 130f))
+            MalletInstrument.MARIMBA -> p.copy(
+                instrument = next, malletHardness = 0.36f + pitchNorm * 0.14f, strikePosition = 0.40f - pitchNorm * 0.09f,
+                resonatorMix = 0.44f - pitchNorm * 0.12f, resonatorQ = 4.5f - pitchNorm * 0.9f,
+                buzzAmount = 0f, buzzThreshold = 0.16f, woodDamping = 0.30f,
+                toneHz = 7600f + pitchNorm * 2600f, decayMs = 165f * regDecay
+            )
+            MalletInstrument.XYLOPHONE -> p.copy(
+                instrument = next, malletHardness = 0.88f + pitchNorm * 0.08f, strikePosition = 0.28f - pitchNorm * 0.07f,
+                resonatorMix = (0.16f - pitchNorm * 0.07f).coerceAtLeast(0.08f), resonatorQ = 2.2f - pitchNorm * 0.4f,
+                buzzAmount = 0f, buzzThreshold = 0.14f, woodDamping = 0.20f,
+                toneHz = 13200f + pitchNorm * 2800f, decayMs = 52f * regDecay
+            )
+            MalletInstrument.BALAFON -> p.copy(
+                instrument = next, malletHardness = 0.62f + pitchNorm * 0.12f, strikePosition = 0.31f - pitchNorm * 0.08f,
+                resonatorMix = 0.38f - pitchNorm * 0.10f, resonatorQ = 3.2f - pitchNorm * 0.5f,
+                buzzAmount = 0.72f - pitchNorm * 0.18f, buzzThreshold = 0.09f, woodDamping = 0.28f,
+                toneHz = 10200f + pitchNorm * 2200f, decayMs = 102f * regDecay
+            )
         }.validated()
         val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
         kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT -> ${next.label.uppercase()}"
@@ -1351,7 +1372,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val steps = listOf(0.0f, 0.35f, 0.72f)
         val curIdx = steps.indices.minByOrNull { abs(steps[it] - p.buzzAmount) } ?: 0
         val next = steps[(curIdx + 1) % steps.size]
-        val nextPatch = p.copy(buzzAmount = next).validated()
+        val nextThreshold = when {
+            next >= 0.60f -> 0.09f
+            next > 0.02f -> 0.11f
+            else -> p.buzzThreshold
+        }
+        val nextPatch = p.copy(buzzAmount = next, buzzThreshold = nextThreshold).validated()
         kp.copy(malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT BUZZ -> ${(next * 100f).roundToInt()}%"
     }
 
@@ -1422,6 +1448,42 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             else -> "BAL"
         }
         kp.copy(additivePatch = nextPatch, pcm = ShortArray(0)) to "ADD HARM -> $label"
+    }
+
+    /** Cycles [ChipWaveform] on the selected pad if it uses `[CHP]`. */
+    fun cycleSelectedPadChipWaveform() = transformSelectedPadPatch { kp ->
+        val p = kp.chipPatch ?: return@transformSelectedPadPatch null
+        val waves = ChipWaveform.entries
+        val nextWave = waves[(waves.indexOf(p.waveform) + 1) % waves.size]
+        val nextNoise = if (nextWave == ChipWaveform.HYBRID_TRI_LFSR && p.noiseMix < 0.25f) 0.55f else p.noiseMix
+        val nextPatch = p.copy(
+            waveform = nextWave,
+            noiseMix = nextNoise,
+            lfsr7Bit = (nextWave == ChipWaveform.LFSR_7BIT)
+        ).validated()
+        kp.copy(chipPatch = nextPatch, pcm = ShortArray(0)) to "CHP WAVE -> ${nextWave.label.uppercase()}"
+    }
+
+    /** Cycles tracker DAC bit depth (3/4/6/8-bit) on the selected pad if it uses `[CHP]`. */
+    fun cycleSelectedPadChipBitDepth() = transformSelectedPadPatch { kp ->
+        val p = kp.chipPatch ?: return@transformSelectedPadPatch null
+        val depths = listOf(3, 4, 6, 8)
+        val curIdx = depths.indexOf(p.bitDepth)
+        val nextDepth = depths[(if (curIdx >= 0) curIdx + 1 else 1) % depths.size]
+        val nextPatch = p.copy(bitDepth = nextDepth).validated()
+        kp.copy(chipPatch = nextPatch, pcm = ShortArray(0)) to "CHP DAC -> ${nextDepth}-BIT"
+    }
+
+    /** Cycles hardware frame clock / C64 SID 6581 nonlinear filter mode on the selected pad if it uses `[CHP]`. */
+    fun cycleSelectedPadChipClockMode() = transformSelectedPadPatch { kp ->
+        val p = kp.chipPatch ?: return@transformSelectedPadPatch null
+        val nextPatch = when {
+            p.sidNonlinearFilter -> p.copy(tickRateHz = 60f, sidNonlinearFilter = false)
+            p.tickRateHz <= 0.5f -> p.copy(tickRateHz = 60f, sidNonlinearFilter = true, resonance = maxOf(p.resonance, 2.4f))
+            p.tickRateHz >= 100f -> p.copy(tickRateHz = 0f, sidNonlinearFilter = false)
+            else -> p.copy(tickRateHz = 120f, sidNonlinearFilter = false)
+        }.validated()
+        kp.copy(chipPatch = nextPatch, pcm = ShortArray(0)) to "CHP CLK -> ${chipClockModeTag(nextPatch)}"
     }
 
 
@@ -1797,6 +1859,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             rollActiveKit()
             return
         }
+        cancelRollForTab(tab)
+        tweakJob?.cancel()
         clearPadUndoForTab(tab)
         reshapeJob?.cancel()
         val seedHex = when (tab) {
@@ -1817,10 +1881,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(statusMessage = "RESHAPING ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} (${color.label})...") }
         reshapeJob = viewModelScope.launch(Dispatchers.Default) {
             val checkCancelled: () -> Unit = { coroutineContext.ensureActive() }
-            val shaped = KitShaper.shapeKit(existing.map { it.kitPad }, dyn, tail, seedInt, color, checkCancelled = checkCancelled)
-            val updatedSlots = existing.mapIndexed { idx, slot -> slot.copy(kitPad = shaped[idx]) }
+            val sourcePads = existing.map { slot ->
+                val kp = slot.kitPad
+                if (KitShaper.hasPatch(kp)) kp.copy(preserveRenderedAudio = false) else kp
+            }
+            val shaped = KitShaper.shapeKit(sourcePads, dyn, tail, seedInt, color, checkCancelled = checkCancelled)
             withContext(Dispatchers.Main.immediate) {
+                var mergedSlots: List<PadSlotUi> = emptyList()
                 _state.update { st ->
+                    val live = st.padsForTab(tab)
+                    val updatedSlots = existing.mapIndexed { idx, slot ->
+                        val locked = live.getOrNull(idx)?.isLocked ?: slot.isLocked
+                        slot.copy(kitPad = shaped[idx], isLocked = locked)
+                    }
+                    mergedSlots = updatedSlots
                     val next = when (tab) {
                         0 -> st.copy(drumPads = updatedSlots)
                         1 -> st.copy(sub808Pads = updatedSlots)
@@ -1844,6 +1918,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
                 }
+                if (mergedSlots.size == 16) updateHistoryForTab(tab, mergedSlots)
                 persistAsync()
             }
         }

@@ -293,7 +293,7 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val rng = Random(seed xor 0x5A17)
-        val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng) }
+        val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng, isMelodic = it.malletPatch != null) }
         return AudioRenderWorkers.mapIndexed(pads) { index, pad ->
             checkCancelled()
             if (pad.padIndex !in activePadIndices) return@mapIndexed pad
@@ -395,6 +395,7 @@ object KitShaper {
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice
+            ?: pad.chipPatch?.voice
             ?: pad.additivePatch?.voice
             ?: return null
         return when (voice) {
@@ -477,12 +478,14 @@ object KitShaper {
         }
     }
 
-    private fun pickVelocityForPad(padIndex: Int, mode: KitDynamicsMode, rng: Random): Int = when (mode) {
+    private fun pickVelocityForPad(padIndex: Int, mode: KitDynamicsMode, rng: Random, isMelodic: Boolean = false): Int = when (mode) {
         KitDynamicsMode.HARD_127 -> 127
-        KitDynamicsMode.DYNAMIC -> {
-            if (padIndex == 0 || padIndex == 2 || padIndex == 3) rng.nextInt(118, 128) else rng.nextInt(85, 115)
+        KitDynamicsMode.DYNAMIC -> when {
+            isMelodic -> rng.nextInt(96, 125)
+            padIndex == 0 || padIndex == 2 || padIndex == 3 -> rng.nextInt(118, 128)
+            else -> rng.nextInt(85, 115)
         }
-        KitDynamicsMode.WARM -> rng.nextInt(70, 101)
+        KitDynamicsMode.WARM -> if (isMelodic) rng.nextInt(76, 105) else rng.nextInt(70, 101)
     }
 
     private fun scalePcmLinear(pcm: ShortArray, gain: Double): ShortArray {

@@ -72,6 +72,9 @@ internal fun AsciiPadTweakBar(
     onCycleAddMode: () -> Unit = {},
     onCycleAddFormant: () -> Unit = {},
     onCycleAddOddEven: () -> Unit = {},
+    onCycleChipWaveform: () -> Unit = {},
+    onCycleChipBitDepth: () -> Unit = {},
+    onCycleChipClockMode: () -> Unit = {},
     onCycleMalletInstrument: () -> Unit = {},
     onCycleMalletBuzz: () -> Unit = {},
     onCycleMalletArticulation: () -> Unit = {},
@@ -247,6 +250,53 @@ internal fun AsciiPadTweakBar(
                 )
             }
         }
+        val chipPatch = kitPad?.chipPatch
+        if (chipPatch != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[WAVE: ${chipWaveformTag(chipPatch.waveform)}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .clickable(enabled = canTweak, onClick = onCycleChipWaveform)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[DAC: ${chipPatch.bitDepth}B]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = canTweak, onClick = onCycleChipBitDepth)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[CLK: ${chipClockModeTag(chipPatch)}]",
+                    color = if (chipPatch.sidNonlinearFilter) accent else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, if (chipPatch.sidNonlinearFilter) accent else dim)
+                        .clickable(enabled = canTweak, onClick = onCycleChipClockMode)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
         val malletPatch = kitPad?.malletPatch
         if (malletPatch != null) {
             Row(
@@ -268,27 +318,29 @@ internal fun AsciiPadTweakBar(
                         .clickable(enabled = canTweak, onClick = onCycleMalletInstrument)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
+                val buzzActive = malletPatch.buzzAmount > 0.02f
+                val artActive = malletPatch.articulation != MalletArticulation.SINGLE
                 Text(
                     text = "[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
-                    color = fg,
+                    color = if (buzzActive) accent else fg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier
-                        .border(1.dp, dim)
+                        .border(1.dp, if (buzzActive) accent else dim)
                         .clickable(enabled = canTweak, onClick = onCycleMalletBuzz)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
                 Text(
                     text = "[ART: ${malletPatch.articulation.shortLabel}]",
-                    color = fg,
+                    color = if (artActive) accent else fg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier
-                        .border(1.dp, dim)
+                        .border(1.dp, if (artActive) accent else dim)
                         .clickable(enabled = canTweak, onClick = onCycleMalletArticulation)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )

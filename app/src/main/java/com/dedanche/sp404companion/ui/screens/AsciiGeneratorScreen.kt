@@ -590,6 +590,18 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadAddOddEven()
                         },
+                        onCycleChipWaveform = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChipWaveform()
+                        },
+                        onCycleChipBitDepth = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChipBitDepth()
+                        },
+                        onCycleChipClockMode = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadChipClockMode()
+                        },
                         onCycleMalletInstrument = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletInstrument()

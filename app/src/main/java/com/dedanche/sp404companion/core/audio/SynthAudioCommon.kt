@@ -375,20 +375,24 @@ class ResonantSvf(
     private fun clampOut(v: Double): Double =
         if (v >= -4.0 && v <= 4.0) v else if (v > 4.0) 4.0 else if (v < -4.0) -4.0 else 0.0
 
-    fun process(v0: Double): Double {
-        val input = if (v0.isFinite()) v0 else 0.0
-        val v3 = input - ic2eq
-        val v1 = a1 * ic1eq + a2 * v3
-        val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        val raw1 = 2.0 * v1 - ic1eq
-        val raw2 = 2.0 * v2 - ic2eq
+    private fun updateStates(raw1: Double, raw2: Double) {
         if (sidNonlinear) {
-            ic1eq = clampState(tanh(raw1 * (if (raw1 >= 0.0) 0.78 else 0.66)) / 0.72)
+            // Strictly passive asymmetric MOS 6581 FET saturation: unity slope at 0, earlier positive clipping
+            val g1 = if (raw1 >= 0.0) 0.86 else 0.58
+            ic1eq = clampState(tanh(raw1 * g1) / g1)
             ic2eq = clampState(tanh(raw2 * 0.68) / 0.68)
         } else {
             ic1eq = clampState(raw1)
             ic2eq = clampState(raw2)
         }
+    }
+
+    fun process(v0: Double): Double {
+        val input = if (v0.isFinite()) v0 else 0.0
+        val v3 = input - ic2eq
+        val v1 = a1 * ic1eq + a2 * v3
+        val v2 = ic2eq + a2 * ic1eq + a3 * v3
+        updateStates(2.0 * v1 - ic1eq, 2.0 * v2 - ic2eq)
         return clampOut(v2) // Lowpass output with safety bound
     }
 
@@ -397,15 +401,7 @@ class ResonantSvf(
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        val raw1 = 2.0 * v1 - ic1eq
-        val raw2 = 2.0 * v2 - ic2eq
-        if (sidNonlinear) {
-            ic1eq = clampState(tanh(raw1 * (if (raw1 >= 0.0) 0.78 else 0.66)) / 0.72)
-            ic2eq = clampState(tanh(raw2 * 0.68) / 0.68)
-        } else {
-            ic1eq = clampState(raw1)
-            ic2eq = clampState(raw2)
-        }
+        updateStates(2.0 * v1 - ic1eq, 2.0 * v2 - ic2eq)
         // Normalize bandpass gain by k = 1 / Q so resonant center gain stays at 0 dB (unity)
         return clampOut(k * v1)
     }
@@ -415,15 +411,7 @@ class ResonantSvf(
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
-        val raw1 = 2.0 * v1 - ic1eq
-        val raw2 = 2.0 * v2 - ic2eq
-        if (sidNonlinear) {
-            ic1eq = clampState(tanh(raw1 * (if (raw1 >= 0.0) 0.78 else 0.66)) / 0.72)
-            ic2eq = clampState(tanh(raw2 * 0.68) / 0.68)
-        } else {
-            ic1eq = clampState(raw1)
-            ic2eq = clampState(raw2)
-        }
+        updateStates(2.0 * v1 - ic1eq, 2.0 * v2 - ic2eq)
         return clampOut(input - k * v1 - v2) // Highpass output with safety bound
     }
 }
@@ -923,8 +911,9 @@ object SynthAudioCommon {
 
         // 24 dB/oct Linkwitz-Riley sub crossover keeps bass <= 120 Hz strictly phase-locked center
         val subCrossover = CleanSubCrossover(120.0, sampleRate)
-        val ap1Coeff = 0.42
-        val ap2Coeff = -0.34
+        val rateScale = (sampleRate / 48000).coerceAtLeast(1)
+        val ap1Coeff = allPassAtRenderRate(0.42, rateScale)
+        val ap2Coeff = allPassAtRenderRate(-0.34, rateScale)
         val haasDelay = (0.0065 * sampleRate).roundToInt().coerceIn(32, 768)
         val haasBuf = DoubleArray(haasDelay)
         var haasIdx = 0
@@ -945,7 +934,7 @@ object SynthAudioCommon {
         var ap2Y1 = 0.0
 
         val out = OfflineFloatAdmission.floats(mono.size * 2)
-        val tailFade = minOf(32, mono.size / 4)
+        val tailFade = minOf(32 * rateScale, mono.size / 4)
         for (i in mono.indices) {
             val s = if (mono[i].isFinite()) mono[i].toDouble() else 0.0
             subCrossover.split(s)

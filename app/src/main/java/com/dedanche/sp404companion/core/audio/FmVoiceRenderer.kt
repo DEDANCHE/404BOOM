@@ -287,24 +287,33 @@ internal object FmVoiceRenderer {
 
         val isShaker = patch.voice == DrumVoice.SHAKER
         val isTom = patch.voice == DrumVoice.TOM
+        val isCymbal = patch.voice == DrumVoice.CYMBAL
+        val isRide = isCymbal && patch.articulation == VoiceArticulation.RIDE
         val shakerPeakSec = (noiseDecaySec * 0.30).coerceAtLeast(0.010)
-        val hatFmHpf = if (isHat || patch.voice == DrumVoice.CYMBAL || isShaker) {
+        val hatFmHpf = if (isHat || isCymbal || isShaker) {
             val hpfHz = when {
                 isShaker -> 3200.0
-                patch.voice == DrumVoice.CYMBAL -> 2800.0
-                else -> 3600.0
+                isCymbal -> 2400.0
+                else -> 4800.0
             }
-            ResonantSvf(hpfHz, 0.85, renderRate)
+            ResonantSvf(hpfHz, if (isShaker) 0.80 else 0.72, renderRate)
         } else null
-        val hatFmHpf2 = if (isHat) ResonantSvf(3800.0, 0.95, renderRate) else null
-        val hatBronzeBpf = when {
-            isHat -> ResonantSvf(7600.0, 1.35, renderRate)
-            patch.voice == DrumVoice.CYMBAL -> ResonantSvf(5600.0, 1.15, renderRate)
+        val hatFmHpf2 = when {
+            isHat -> ResonantSvf(5400.0, 0.72, renderRate)
+            isRide -> ResonantSvf(2200.0, 0.70, renderRate)
+            isCymbal -> ResonantSvf(3200.0, 0.70, renderRate)
             else -> null
         }
-        val hatAirHpf = if (isHat || patch.voice == DrumVoice.CYMBAL || isShaker) ResonantSvf(7400.0, 1.0, renderRate) else null
-        // 6-oscillator Chladni bronze cross-FM network for authentic FM hats
-        val hatClusterPhases = if (isHat) DoubleArray(6) { random.nextUnitDouble() * TWO_PI } else null
+        val hatBronzeBpf = when {
+            isHat -> ResonantSvf(9400.0, 0.95, renderRate)
+            isCymbal -> ResonantSvf(8200.0, 0.85, renderRate)
+            else -> null
+        }
+        val cymWashBpf = if (isCymbal) ResonantSvf(4200.0, 0.75, renderRate) else null
+        val hatAirHpf = if (isHat || isCymbal || isShaker) ResonantSvf(8800.0, 0.80, renderRate) else null
+        // 6-oscillator Chladni bronze cross-FM network for authentic FM hats & B20 cymbals
+        val hatClusterPhases = if (isHat || isCymbal) DoubleArray(6) { random.nextUnitDouble() * TWO_PI } else null
+        val hatStickHz = if (isHat) 4200.0 else if (isRide) 3400.0 else 2900.0
         val clapBpf1 = if (isClap) ResonantSvf((carrierHz * 3.6).coerceIn(950.0, 1900.0), 1.65, renderRate) else null
         val clapBpf2 = if (isClap) ResonantSvf((carrierHz * 7.8).coerceIn(2200.0, 3800.0), 1.45, renderRate) else null
         val cowbellHpf = if (isCowbell) ResonantSvf((carrierHz * 0.82).coerceIn(340.0, 560.0), 0.80, renderRate) else null
@@ -503,9 +512,13 @@ internal object FmVoiceRenderer {
                 }
             }
             if (hatClusterPhases != null) {
-                val hatBaseHz = maxOf(instHz, 640.0)
+                val hatBaseHz = if (isCymbal) {
+                    (instHz * 1.95).coerceIn(1350.0, 2600.0)
+                } else {
+                    (instHz * 2.65).coerceIn(2100.0, 3500.0)
+                }
                 hatBaseInc = TWO_PI * hatBaseHz / renderRate
-                hatClusterGuard = ((renderRate * 0.36 - hatBaseHz * 3.241) / (renderRate * 0.08)).coerceIn(0.0, 1.0)
+                hatClusterGuard = ((renderRate * 0.38 - hatBaseHz * 3.482) / (renderRate * 0.08)).coerceIn(0.0, 1.0)
             }
             guardedModulation = false
             anyCarrierGuarded = false
@@ -669,39 +682,47 @@ internal object FmVoiceRenderer {
             }
             fmSignal *= chordNorm
 
-            // 6-Oscillator Chladni Bronze Cross-FM Network for CLOSED_HAT / OPEN_HAT
+            // 6-Oscillator Chladni Bronze Cross-FM Network for CLOSED_HAT / OPEN_HAT / CYMBAL
             if (hatClusterPhases != null) {
                 val baseInc = hatBaseInc
-                val rShift1 = ((mod1Ratio - 3.0) * 0.04).coerceIn(-0.08, 0.12)
-                val rShift2 = ((mod2Ratio - 6.5) * 0.03).coerceIn(-0.10, 0.14)
+                val rShift1 = ((mod1Ratio - 3.0) * 0.035).coerceIn(-0.07, 0.10)
+                val rShift2 = ((mod2Ratio - 6.5) * 0.025).coerceIn(-0.08, 0.11)
                 val c0 = wrapPhase(hatClusterPhases[0] + baseInc * 1.000)
-                val c1 = wrapPhase(hatClusterPhases[1] + baseInc * (1.342 + rShift1 * 0.5))
-                val c2 = wrapPhase(hatClusterPhases[2] + baseInc * (1.665 + rShift1))
-                val c3 = wrapPhase(hatClusterPhases[3] + baseInc * (2.138 + rShift2 * 0.6))
-                val c4 = wrapPhase(hatClusterPhases[4] + baseInc * (2.664 + rShift2))
-                val c5 = wrapPhase(hatClusterPhases[5] + baseInc * 3.241)
+                val c1 = wrapPhase(hatClusterPhases[1] + baseInc * ((if (isCymbal) 1.291 else 1.342) + rShift1 * 0.5))
+                val c2 = wrapPhase(hatClusterPhases[2] + baseInc * ((if (isCymbal) 1.637 else 1.665) + rShift1))
+                val c3 = wrapPhase(hatClusterPhases[3] + baseInc * ((if (isCymbal) 2.089 else 2.138) + rShift2 * 0.6))
+                val c4 = wrapPhase(hatClusterPhases[4] + baseInc * ((if (isCymbal) 2.713 else 2.664) + rShift2))
+                val c5 = wrapPhase(hatClusterPhases[5] + baseInc * (if (isCymbal) 3.482 else 3.241))
                 hatClusterPhases[0] = c0; hatClusterPhases[1] = c1; hatClusterPhases[2] = c2
                 hatClusterPhases[3] = c3; hatClusterPhases[4] = c4; hatClusterPhases[5] = c5
-                val pm = fbPrev1[0] * modBloom * (effMod2Idx * guards2[0] * mod2Env * 0.24 + effFeedback * feedbackGuards[0] * fbEnv * 0.42).coerceAtMost(2.5)
+                // Micro-phase diffusion dissolves static metallic ringing into silky B20 bronze shimmer
+                val diffJitter = random.nextSignedDouble() * (if (isCymbal) 0.11 else 0.07) * (0.35 + 0.65 * mod2Env)
+                val pm = fbPrev1[0] * modBloom * (effMod2Idx * guards2[0] * mod2Env * 0.18 + effFeedback * feedbackGuards[0] * fbEnv * 0.30).coerceAtMost(1.8)
                 val s0 = SynthAudioCommon.fastSinRad(c0 + pm)
-                val s1 = SynthAudioCommon.fastSinRad(c1 - pm * 0.85)
+                val s1 = SynthAudioCommon.fastSinRad(c1 - pm * 0.80)
                 val cluster = (
-                    s0 + s1 +
-                        SynthAudioCommon.fastSinRad(c2 + s0 * 1.35 + pm * 0.65) +
-                        SynthAudioCommon.fastSinRad(c3 - s1 * 1.15) +
-                        SynthAudioCommon.fastSinRad(c4 + s0 * 0.95 - s1 * 0.75) +
-                        SynthAudioCommon.fastSinRad(c5 - s0 * 1.10 + pm * 0.45)
-                    ) * (1.0 / 6.0) * voiceFmEnv
-                val openShimmer = if (patch.voice == DrumVoice.OPEN_HAT) (1.0 + 0.16 * SynthAudioCommon.fastSinRad(TWO_PI * 7.4 * t)) else 1.0
-                val clusterMix = 0.56 * hatClusterGuard
-                fmSignal = (fmSignal * (1.0 - 0.44 * hatClusterGuard) + cluster * clusterMix) * openShimmer
+                    s0 * 0.85 + s1 * 0.90 +
+                        SynthAudioCommon.fastSinRad(c2 + s0 * 1.05 + pm * 0.50) +
+                        SynthAudioCommon.fastSinRad(c3 - s1 * 0.92 + diffJitter) +
+                        SynthAudioCommon.fastSinRad(c4 + s0 * 0.82 - s1 * 0.68) +
+                        SynthAudioCommon.fastSinRad(c5 - s0 * 0.88 + pm * 0.38 - diffJitter)
+                    ) * (1.0 / 5.75) * voiceFmEnv
+                val plateBloom = if (isCymbal && !isRide) (0.45 + 0.55 * (1.0 - exp(-t / 0.010))) else 1.0
+                val clusterMix = (if (isCymbal) 0.58 else 0.62) * hatClusterGuard
+                fmSignal = (fmSignal * (1.0 - (if (isCymbal) 0.46 else 0.50) * hatClusterGuard) + cluster * clusterMix * plateBloom)
             }
 
             if (hatFmHpf != null) {
                 val hp1 = hatFmHpf.processHighPass(fmSignal)
                 val hp2 = hatFmHpf2?.processHighPass(hp1) ?: hp1
                 val bronze = hatBronzeBpf?.processBandPass(hp2) ?: 0.0
-                fmSignal = hp2 * 1.18 + bronze * 0.42
+                fmSignal = if (isCymbal) {
+                    hp2 * 0.72 + bronze * 0.34
+                } else if (isHat) {
+                    hp2 * 0.80 + bronze * 0.30
+                } else {
+                    hp2 * 1.05
+                }
             } else if (cowbellBpf != null) {
                 // Phase-coherent secondary trapezoidal cowbell mouth mode (1.4815x, classic 540/800 Hz pair)
                 val bellMouth2 = SynthAudioCommon.fastSinRad(cowbellMode2Phase + 0.32 * mod1Env * SynthAudioCommon.fastSinRad(op3Phases[0])) *
@@ -779,9 +800,20 @@ internal object FmVoiceRenderer {
                     val shellRattleMod = (1.0 - 0.42 * snareImpactEnv) * (1.0 + 0.24 * SynthAudioCommon.fastSinRad(op1Phases[0]))
                     val wireAir = snareWireAirHpf!!.processHighPass(hpNoise) * 0.24
                     (snareWireBpf.processBandPass(hpNoise) * 0.56 + hpNoise * 0.42 + wireAir) * shellRattleMod
+                } else if (cymWashBpf != null) {
+                    val washBody = cymWashBpf.processBandPass(hpNoise) * 0.46
+                    val washAir = hatAirHpf!!.processHighPass(hpNoise) * 0.52
+                    val crashSwell = if (!isRide) (0.52 + 0.48 * (1.0 - exp(-t / 0.008))) else 1.0
+                    (hpNoise * 0.54 + washBody + washAir) * crashSwell
                 } else if (hatAirHpf != null) {
-                    hpNoise * 0.78 + hatAirHpf.processHighPass(hpNoise) * 0.32
+                    hpNoise * 0.68 + hatAirHpf.processHighPass(hpNoise) * 0.48
                 } else hpNoise
+            } else 0.0
+
+            val hatStickTap = if ((isHat || isCymbal) && patch.articulation != VoiceArticulation.PEDAL && t < 0.0016) {
+                val win = 0.5 * (1.0 + cos(PI * t / 0.0016))
+                val tapGain = if (isRide) 0.16 else if (isCymbal) 0.11 else 0.13
+                SynthAudioCommon.fastSinRad(TWO_PI * hatStickHz * t) * win * tapGain * dynamic
             } else 0.0
 
             val stickSnap = if (isSnare && t < 0.0022) {
@@ -805,6 +837,8 @@ internal object FmVoiceRenderer {
                 (clapBpf1!!.processBandPass(combined) * 0.95 + clapBpf2!!.processBandPass(combined) * 0.62) + combined * 0.18
             } else if (isShaker) {
                 fmSignal * (1.0 - noiseMix * 0.65) * 0.68 + noiseSig * noiseMix * 1.15
+            } else if (isHat || isCymbal) {
+                fmSignal * (1.0 - noiseMix * 0.58) + noiseSig * noiseMix * 1.28 + hatStickTap
             } else {
                 fmSignal * (1.0 - noiseMix * 0.55) + noiseSig * noiseMix + stickSnap + kickClick + cowbellStickTap
             }

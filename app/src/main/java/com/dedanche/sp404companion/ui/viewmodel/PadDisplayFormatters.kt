@@ -77,13 +77,23 @@ fun KitPad.telemetrySummary(): String = when {
             modalPatch.toneHz / 1000f
         )
     }
-    chipPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
-        Locale.ROOT,
-        (if (chipPatch.waveform.isNoiseOnly) chipPatch.lfsrRateHz else chipPatch.baseHz).roundToInt(),
-        chipPatch.decayMs.roundToInt(),
-        chipPatch.toneHz / 1000f,
-        (chipPatch.drive * 100f).roundToInt()
-    )
+    chipPatch != null -> {
+        val wfTag = chipWaveformTag(chipPatch.waveform)
+        val extra = when {
+            chipPatch.sidNonlinearFilter -> " 6581"
+            chipPatch.arpSemitones.size > 1 -> " ARP"
+            else -> ""
+        }
+        "%s %dB%s | %dHZ | %dMS | %.1fK".format(
+            Locale.ROOT,
+            wfTag,
+            chipPatch.bitDepth,
+            extra,
+            (if (chipPatch.waveform.isNoiseOnly) chipPatch.lfsrRateHz else chipPatch.baseHz).roundToInt(),
+            chipPatch.decayMs.roundToInt(),
+            chipPatch.toneHz / 1000f
+        )
+    }
     additivePatch != null -> {
         val modeTag = when (additivePatch.spectralMode) {
             AdditiveSpectralMode.HARMONIC_ORGAN -> "ORG"
@@ -148,20 +158,19 @@ fun KitPad.telemetrySummary(): String = when {
             asianPercPatch.decayMs.roundToInt()
         )
     }
-    malletPatch != null -> if (malletPatch.buzzAmount > 0.02f) {
-        "%s | %.0fHZ | BUZ %d%% | %dMS".format(
+    malletPatch != null -> {
+        val artTag = when (malletPatch.articulation) {
+            MalletArticulation.SINGLE -> "1H"
+            MalletArticulation.DEAD_STROKE -> "DD"
+            MalletArticulation.ROLL -> "RL"
+        }
+        "%s/%s | %.0fHZ | STK %d%% | Q%.1f | %dMS".format(
             Locale.ROOT,
             malletPatch.instrument.shortLabel,
+            artTag,
             malletPatch.fundamentalHz,
-            (malletPatch.buzzAmount * 100f).roundToInt(),
-            malletPatch.decayMs.roundToInt()
-        )
-    } else {
-        "%s | %.0fHZ | HRD %d%% | %dMS".format(
-            Locale.ROOT,
-            malletPatch.instrument.shortLabel,
-            malletPatch.fundamentalHz,
-            (malletPatch.malletHardness * 100f).roundToInt(),
+            (malletPatch.strikePosition * 100f).roundToInt(),
+            malletPatch.resonatorQ,
             malletPatch.decayMs.roundToInt()
         )
     }
@@ -274,7 +283,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         res = "%.1f".format(Locale.ROOT, asianPercPatch.resonanceQ)
     )
     malletPatch != null -> TweakDisplayValues(
-        pit = "%.0fHz".format(Locale.ROOT, malletPatch.fundamentalHz),
+        pit = formatCompactHz(malletPatch.fundamentalHz),
         dec = formatCompactMs(malletPatch.decayMs),
         ton = formatCompactHz(malletPatch.toneHz),
         drv = "%d%%".format(Locale.ROOT, (malletPatch.drive * 100f).roundToInt()),
@@ -289,5 +298,25 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pnc = "---",
         res = "---"
     )
+}
+
+internal fun chipWaveformTag(waveform: ChipWaveform): String = when (waveform) {
+    ChipWaveform.PULSE_12_5 -> "P12"
+    ChipWaveform.PULSE_25 -> "P25"
+    ChipWaveform.PULSE_50 -> "P50"
+    ChipWaveform.PULSE_75 -> "P75"
+    ChipWaveform.TRIANGLE_4BIT -> "TRI"
+    ChipWaveform.LFSR_15BIT -> "L15"
+    ChipWaveform.LFSR_7BIT -> "L07"
+    ChipWaveform.HYBRID_TRI_LFSR -> "HYB"
+    ChipWaveform.SID_RING_MOD -> "SID"
+    ChipWaveform.DPCM_1BIT -> "DMC"
+}
+
+internal fun chipClockModeTag(patch: ChipDrumPatch): String = when {
+    patch.sidNonlinearFilter -> "6581"
+    patch.tickRateHz <= 0.5f -> "CONT"
+    patch.tickRateHz >= 100f -> "120HZ"
+    else -> "60HZ"
 }
 

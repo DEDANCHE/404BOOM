@@ -664,17 +664,26 @@ internal fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean =
 
 internal fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
     malletRollJob?.cancel()
+    tweakJob?.cancel()
+    clearPadUndoForTab(MalletBarSynth.TAB)
     malletRollJob = viewModelScope.launch(Dispatchers.Default) {
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
-
         val unlocked = if (initial || current.malletPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.malletPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
+        if (unlocked.isEmpty()) {
+            withContext(Dispatchers.Main.immediate) {
+                if (_state.value.activeTab == MalletBarSynth.TAB) {
+                    _state.update { it.copy(statusMessage = "ALL 16 MLT PADS LOCKED") }
+                }
+            }
+            return@launch
+        }
+        val seedInt = Random.nextInt(0x1000, 0x10000)
+        val seedHex = "%04X".format(Locale.ROOT, seedInt)
+        val seededRandom = Random(seedInt)
         val resolvedGenre = MalletBarSynth.resolveGenre(current.selectedMalletGenre, Random(seedInt xor 0x404B00))
         val rawGenerated = MalletBarSynth.generateRandomMalletKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }

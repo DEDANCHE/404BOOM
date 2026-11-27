@@ -1,6 +1,8 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.PadPatchStorage
+import com.dedanche.sp404companion.ui.viewmodel.PadTweakEngine
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CancellationException
@@ -180,5 +182,146 @@ class ChipDrumPhysicsTest {
         val closedHatRate = sidKit[4].chipPatch!!.lfsrRateHz
         val openHatRate = sidKit[6].chipPatch!!.lfsrRateHz
         assertEquals("Open Hat LFSR clock divider should track Closed Hat * 0.96", closedHatRate * 0.96f, openHatRate, 1.0f)
+    }
+
+    @Test fun cymbalShimmerPitchPatchStorageRoundTripAndChipTweakGuardsWork() {
+        // 1. CYMBAL metallic shimmer responds audibly to baseHz and genres differentiate Pad 16
+        val cymLow = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.CYMBAL,
+                baseHz = 520f,
+                decayMs = 260f,
+                waveform = ChipWaveform.LFSR_15BIT,
+                lfsrRateHz = 28000f,
+                seed = 808
+            ).validated()
+        )
+        val cymHigh = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.CYMBAL,
+                baseHz = 980f,
+                decayMs = 260f,
+                waveform = ChipWaveform.LFSR_15BIT,
+                lfsrRateHz = 28000f,
+                seed = 808
+            ).validated()
+        )
+        assertFalse("CYMBAL baseHz should audibly tune metallic shimmer", cymLow.contentEquals(cymHigh))
+
+        val dmgKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.GAMEBOY_DMG, 36, MusicalScale.NATURAL_MINOR, Random(1989), emptySet())
+        val jukeKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.FOOTWORK_8BIT, 36, MusicalScale.NATURAL_MINOR, Random(1989), emptySet())
+        assertEquals(ChipWaveform.LFSR_7BIT, dmgKit[15].chipPatch!!.waveform)
+        assertEquals(VoiceArticulation.RIDE, jukeKit[15].chipPatch!!.articulation)
+
+        // 2. PadPatchStorage JSON round-trip preserves all ChipDrumPatch fields including arpSemitones
+        val complexPatch = ChipDrumPatch(
+            voice = DrumVoice.PERC,
+            baseHz = 329.63f,
+            decayMs = 145f,
+            waveform = ChipWaveform.SID_RING_MOD,
+            pitchSweepSemi = 18f,
+            pitchDecayMs = 28f,
+            tickRateHz = 120f,
+            arpSemitones = intArrayOf(0, 3, 7, 12),
+            arpTickDiv = 2,
+            arpMode = 1,
+            nonLinearDac = false,
+            dutyCycleEnd = 0.75f,
+            noiseMix = 0.35f,
+            lfsrRateHz = 19200f,
+            lfsr7Bit = true,
+            bitDepth = 3,
+            toneHz = 5400f,
+            resonance = 3.2f,
+            filterEnvSemi = 22f,
+            drive = 0.44f,
+            driveCharacter = DriveCharacter.WAVEFOLD,
+            attackMs = 1.2f,
+            transientPunch = 0.35f,
+            level = 0.88f,
+            seed = 6581,
+            ringModRatio = 1.618f,
+            articulation = VoiceArticulation.SLAP,
+            sidNonlinearFilter = true
+        ).validated()
+        val pad = KitPad(10, "SID Arp", ShortArray(0), chipPatch = complexPatch)
+        val encoded = PadPatchStorage.encode(pad)
+        assertNotNull("Chip patch should encode to JSON", encoded)
+        val restored = PadPatchStorage.restore(pad.copy(chipPatch = null), encoded)
+        assertEquals("ChipDrumPatch round-trip mismatch", complexPatch, restored.chipPatch)
+
+        // 3. PadTweakEngine guards: Shatta kick note sync, no sign-flip on PNC-, no spurious sweep on hats
+        val shattaKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SHATTA, 36, MusicalScale.NATURAL_MINOR, Random(404), emptySet())
+        val shattaKick = shattaKit[0]
+        assertTrue("Expected Shatta kick label to start with Shatta ", shattaKick.name.startsWith("Shatta "))
+        val pitchedKick = PadTweakEngine.applyPadTweak(shattaKick, 2f, 1f, 1f, 0f, 0f, 0f, null, null) {}
+        assertNotEquals("Pitch-tweaking a Shatta chip kick should update its note suffix", shattaKick.name, pitchedKick.name)
+        assertTrue("Updated Shatta kick should keep Shatta prefix", pitchedKick.name.startsWith("Shatta "))
+
+        val kickLowSweep = shattaKick.copy(chipPatch = shattaKick.chipPatch!!.copy(pitchSweepSemi = 4f))
+        val pulledDown = PadTweakEngine.applyPadTweak(kickLowSweep, 0f, 1f, 1f, 0f, -0.8f, 0f, null, null) {}
+        assertTrue("PNC- must not sign-flip positive kick sweep: ${pulledDown.chipPatch!!.pitchSweepSemi}", pulledDown.chipPatch!!.pitchSweepSemi >= 0f)
+
+        val hatPad = shattaKit[4].copy(chipPatch = shattaKit[4].chipPatch!!.copy(pitchSweepSemi = 0f))
+        val tweakedHat = PadTweakEngine.applyPadTweak(hatPad, 0f, 1f, 1f, 0f, 0.5f, 0f, null, null) {}
+        assertEquals("PNC+ must not inject pitchSweepSemi into zero-sweep hats", 0f, tweakedHat.chipPatch!!.pitchSweepSemi, 1e-4f)
+        val mutatedHat = PadTweakEngine.mutatePad(hatPad, tab = 4, canChangeArticulation = false, rng = Random(77), newSeed = 777) {}
+        assertEquals("mutatePad must not inject pitchSweepSemi into zero-sweep hats", 0f, mutatedHat.chipPatch!!.pitchSweepSemi, 1e-4f)
+
+        // 4. Second-pass checks: pitch-tracking cymbal shimmer, passive 6581 high-Q stability, noiseOnly baseHz pitch sync
+        val cymDrop = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.CYMBAL,
+                baseHz = 620f,
+                decayMs = 260f,
+                waveform = ChipWaveform.LFSR_15BIT,
+                pitchSweepSemi = -12f,
+                pitchDecayMs = 110f,
+                lfsrRateHz = 28000f,
+                seed = 808
+            ).validated()
+        )
+        assertFalse("CYMBAL pitchSweepSemi should audibly sweep metallic shimmer", cymLow.contentEquals(cymDrop))
+
+        val sidHighQ = ChipDrumSynth.render(
+            ChipDrumPatch(
+                voice = DrumVoice.KICK,
+                baseHz = 55f,
+                decayMs = 200f,
+                waveform = ChipWaveform.TRIANGLE_4BIT,
+                toneHz = 2200f,
+                resonance = 4.2f,
+                filterEnvSemi = 24f,
+                sidNonlinearFilter = true,
+                seed = 6581
+            ).validated()
+        )
+        val sidDc = abs(sidHighQ.sumOf { it.toLong() }.toDouble() / sidHighQ.size)
+        assertTrue("Passive 6581 SVF should keep DC offset low (< 1.5%): $sidDc", sidDc < 32767.0 * 0.015)
+        assertTrue("Passive 6581 SVF should end cleanly: ${sidHighQ.last()}", abs(sidHighQ.last().toInt()) < 32)
+
+        val cymPad = dmgKit[15]
+        val pitchedCym = PadTweakEngine.applyPadTweak(cymPad, 3f, 1f, 1f, 0f, 0f, 0f, null, null) {}
+        assertTrue("PIT+ on noiseOnly cymbal should move both baseHz and lfsrRateHz", pitchedCym.chipPatch!!.baseHz > cymPad.chipPatch!!.baseHz * 1.15f)
+        assertTrue("PIT+ on noiseOnly cymbal should also raise lfsrRateHz", pitchedCym.chipPatch!!.lfsrRateHz > cymPad.chipPatch!!.lfsrRateHz * 1.15f)
+
+        // 5. Third-pass checks: logarithmic YM2149/SN76489 PSG envelope vs linear 2A03 DAC + square-only PSG toms
+        val psgBase = ChipDrumPatch(
+            voice = DrumVoice.TOM,
+            baseHz = 130f,
+            decayMs = 210f,
+            waveform = ChipWaveform.PULSE_50,
+            tickRateHz = 60f,
+            bitDepth = 4,
+            seed = 2149
+        ).validated()
+        val linearDacPcm = ChipDrumSynth.render(psgBase.copy(nonLinearDac = true))
+        val logPsgPcm = ChipDrumSynth.render(psgBase.copy(nonLinearDac = false))
+        assertFalse("Logarithmic PSG envelope should differ from linear 2A03 envelope", linearDacPcm.contentEquals(logPsgPcm))
+        assertEquals("Log PSG start click", 0, logPsgPcm.first().toInt())
+        assertTrue("Log PSG end click: ${logPsgPcm.last()}", abs(logPsgPcm.last().toInt()) < 32)
+        val ymKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.YM2149_ATARI, 36, MusicalScale.NATURAL_MINOR, Random(2149), emptySet())
+        assertEquals(ChipWaveform.PULSE_50, ymKit[9].chipPatch!!.waveform)
+        assertTrue("YM2149 square-only tom should disable fake PWM duty sweep", ymKit[9].chipPatch!!.dutyCycleEnd < 0f)
     }
 }
