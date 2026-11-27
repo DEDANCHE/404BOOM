@@ -19,6 +19,54 @@ import kotlin.random.Random
 class MalletBarSynthTest {
     private val sr = MalletBarSynth.SAMPLE_RATE
 
+    @Test
+    fun extremeKalimbaHasPeakMarginAndPcmMatchesTheSharedFloatMaster() {
+        val patch = MalletBarPatch(
+            instrument = MalletInstrument.KALIMBA, fundamentalHz = 3520f, decayMs = 4000f,
+            malletHardness = 1f, strikePosition = .08f, drive = 1f, buzzAmount = 1f,
+            resonatorQ = 12f, resonatorMix = 1f, toneHz = 18000f, resonance = 6f,
+            level = 1f, seed = 17, articulation = MalletArticulation.ROLL
+        )
+        val high = OfflineRenderRate.at(96000) { FloatRenderCapture.direct { MalletBarSynth.render(patch) } }
+        val low = FloatRenderCapture.direct { MalletBarSynth.render(patch) }
+        val expected = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, 1)
+        expected[0] = 0f
+        expected[expected.lastIndex] = 0f
+        assertTrue(high.all { it.isFinite() && abs(it) <= .999f })
+        val expectedGain = .999f / maxOf(.999f, expected.maxOf { abs(it) })
+        assertTrue(low.contentEquals(FloatArray(expected.size) { expected[it] * expectedGain }))
+        assertArrayEquals(ShortArray(low.size) { (low[it] * 32767f).roundToInt().toShort() }, MalletBarSynth.render(patch))
+    }
+
+    @Test
+    fun musicBoxProfileSurvivesDecayAndDriveEditsAndLegacyRestore() {
+        val legacy = MalletBarPatch(instrument = MalletInstrument.MUSIC_BOX, decayMs = 1750f, drive = .09f)
+        val pad = KitPad(0, "Antique", ShortArray(0), malletPatch = legacy)
+        val json = org.json.JSONObject(PadPatchStorage.encode(pad)!!)
+        json.getJSONObject("data").getJSONObject("malletPatch").remove("musicBoxProfile")
+        val restored = PadPatchStorage.restore(pad.copy(malletPatch = null), json.toString()).malletPatch!!
+        assertEquals(MusicBoxProfile.ANTIQUE, restored.musicBoxProfile)
+        val edited = restored.copy(decayMs = 900f, drive = .4f).validated()
+        assertEquals(MusicBoxRenderer.boxModes(restored), MusicBoxRenderer.boxModes(edited))
+
+        val antique = MalletBarSynth.generateRandomMalletKit(
+            MalletGenre.MUB_ANTIQUE, random = Random(17), activePadIndices = emptySet()
+        )
+        assertTrue(antique.all { it.malletPatch?.musicBoxProfile == MusicBoxProfile.ANTIQUE })
+    }
+
+    @Test
+    fun decayReportsT60AndVibraphoneTubeQStillControlsHighNotes() {
+        val wood = MalletBarPatch(decayMs = 300f).validated()
+        assertEquals(300f * ln(1000f), wood.decayT60Ms, .001f)
+        assertEquals(5500f, wood.copy(decayMs = 1800f).validated().decayT60Ms, .01f)
+        val vibe = wood.copy(instrument = MalletInstrument.VIBRAPHONE, fundamentalHz = 3520f)
+        assertEquals(300f, vibe.decayT60Ms, .001f)
+        val lowQ = VibraphoneRenderer.tubeModes(vibe.copy(resonatorQ = 1.5f)).first().t60
+        val highQ = VibraphoneRenderer.tubeModes(vibe.copy(resonatorQ = 12f)).first().t60
+        assertEquals(8.0, highQ / lowQ, 1e-6)
+    }
+
     private fun rms(pcm: ShortArray, start: Int = 0, end: Int = pcm.size): Double {
         val lo = start.coerceIn(0, pcm.size)
         val hi = end.coerceIn(lo, pcm.size)

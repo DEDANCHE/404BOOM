@@ -500,6 +500,7 @@ class PostChainProcessor(
     private val applyVintageQuantize: Boolean = true
 ) {
     internal var outputHeadroom: Double = 1.0
+    internal var limitOutputPeak = false
     private val saturator = FixedDriveSaturator(drive, driveCharacter)
     private val renderRate = sampleRate * oversample
     private val vintageActive = applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT
@@ -652,6 +653,7 @@ class PostChainProcessor(
         }
         if (emitted) {
             outputSample *= outputHeadroom
+            if (limitOutputPeak) outputSample = SynthAudioCommon.softLimit(outputSample, ceiling = 0.999, knee = 0.97)
             FloatRenderCapture.record(outputSample)
         }
         return emitted

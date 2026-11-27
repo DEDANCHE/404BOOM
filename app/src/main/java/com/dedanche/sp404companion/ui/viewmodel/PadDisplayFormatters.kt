@@ -171,7 +171,7 @@ fun KitPad.telemetrySummary(): String = when {
             malletPatch.fundamentalHz,
             (malletPatch.strikePosition * 100f).roundToInt(),
             malletPatch.resonatorQ,
-            malletPatch.decayMs.roundToInt()
+            malletPatch.decayT60Ms.roundToInt()
         )
     }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000) / DrumSynth.SAMPLE_RATE)
@@ -284,7 +284,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
     )
     malletPatch != null -> TweakDisplayValues(
         pit = formatCompactHz(malletPatch.fundamentalHz),
-        dec = formatCompactMs(malletPatch.decayMs),
+        dec = formatCompactMs(malletPatch.decayT60Ms),
         ton = formatCompactHz(malletPatch.toneHz),
         drv = "%d%%".format(Locale.ROOT, (malletPatch.drive * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (malletPatch.malletHardness * 100f).roundToInt()),

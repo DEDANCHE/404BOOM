@@ -1372,6 +1372,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             MalletInstrument.MUSIC_BOX -> p.copy(
                 instrument = next,
                 decayMs = 1450f * regDecay,
+                musicBoxProfile = MusicBoxProfile.STANDARD,
                 malletHardness = 0.68f + pitchNorm * 0.06f,
                 strikePosition = 0.16f + pitchNorm * 0.05f,
                 resonatorMix = (0.42f - pitchNorm * 0.08f).coerceAtLeast(0.08f),

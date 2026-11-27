@@ -94,7 +94,8 @@ internal object PadPatchStorage {
             field.isAccessible = true
             val value = runCatching { field.get(obj) }.getOrNull()
             if (value == null) {
-                val allowedNull = obj is Sub808Patch && field.name in sub808NullableFields
+                val allowedNull = (obj is Sub808Patch && field.name in sub808NullableFields) ||
+                    (obj is MalletBarPatch && field.name == "musicBoxProfile")
                 if (!allowedNull) return false
             } else if (value is Float && !value.isFinite()) {
                 return false

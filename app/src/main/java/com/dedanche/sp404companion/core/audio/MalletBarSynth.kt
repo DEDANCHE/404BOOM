@@ -28,6 +28,8 @@ enum class MalletInstrument(val shortLabel: String, val label: String) {
     VIBRAPHONE("VIB", "Vibraphone")
 }
 
+enum class MusicBoxProfile { STANDARD, ANTIQUE, BROKEN, TOY }
+
 enum class MalletArticulation(val shortLabel: String, val label: String) {
     SINGLE("1HIT", "Single Hit"),
     DEAD_STROKE("DEAD", "Dead Stroke"),
@@ -126,11 +128,24 @@ data class MalletBarPatch(
     val filter: AntiAliasFilter = AntiAliasFilter.BUTTERWORTH_IIR,
     val articulation: MalletArticulation = MalletArticulation.SINGLE,
     val level: Float = 0.89f,
-    val seed: Int = 404
+    val seed: Int = 404,
+    val musicBoxProfile: MusicBoxProfile? = null
 ) {
+    // Preserve the on-disk units of wooden patches while reporting a common T60.
+    val decayT60Ms: Float
+        get() = if (instrument.usesWoodDecay()) decayMs * WOOD_T60_FACTOR else decayMs
+
+    internal val resolvedMusicBoxProfile: MusicBoxProfile
+        get() = musicBoxProfile ?: when {
+            resonatorDetune > 1.02f -> MusicBoxProfile.TOY
+            drive >= 0.12f -> MusicBoxProfile.BROKEN
+            drive in 0.08f..0.11f && decayMs >= 1400f -> MusicBoxProfile.ANTIQUE
+            else -> MusicBoxProfile.STANDARD
+        }
+
     fun validated(): MalletBarPatch = copy(
         fundamentalHz = fundamentalHz.bounded(261.63f, 55f, 3520f),
-        decayMs = decayMs.bounded(185f, 24f, if (instrument == MalletInstrument.CELESTA || instrument == MalletInstrument.KALIMBA || instrument == MalletInstrument.MUSIC_BOX || instrument == MalletInstrument.VIBRAPHONE) 4000f else 1800f),
+        decayMs = decayMs.bounded(185f, 24f, if (instrument.usesWoodDecay()) 5500f / WOOD_T60_FACTOR else 4000f),
         malletHardness = malletHardness.bounded(0.36f, 0.05f, 1f),
         strikePosition = strikePosition.bounded(0.36f, 0.08f, 0.50f),
         resonatorMix = resonatorMix.bounded(0.42f, 0f, 1f),
@@ -143,9 +158,15 @@ data class MalletBarPatch(
         resonance = resonance.bounded(0.90f, 0.5f, 6f),
         drive = drive.bounded(0.08f, 0f, 1f),
         level = level.bounded(0.89f, 0f, 1f),
-        seed = if (seed == 0) 404 else seed
+        seed = if (seed == 0) 404 else seed,
+        musicBoxProfile = resolvedMusicBoxProfile.takeIf { instrument == MalletInstrument.MUSIC_BOX }
     )
 }
+
+private val WOOD_T60_FACTOR = kotlin.math.ln(1000.0).toFloat()
+
+private fun MalletInstrument.usesWoodDecay(): Boolean =
+    this == MalletInstrument.MARIMBA || this == MalletInstrument.XYLOPHONE || this == MalletInstrument.BALAFON
 
 /**
  * Pure Kotlin Physical-Modeling Mallet Synthesizer (`[MLT]`):
@@ -175,19 +196,65 @@ object MalletBarSynth {
         return concrete[random.nextInt(concrete.size)]
     }
 
-    fun render(patch: MalletBarPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
+    fun render(patch: MalletBarPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =
+        OfflineFloatAdmission.run { renderAdmitted(patch, velocity, checkCancelled) }
+
+    private fun renderAdmitted(patch: MalletBarPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val p = patch.validated()
         if (velocity <= 0 || p.level <= 0f) return FloatRenderCapture.silence(offlineRate / 10)
-        return when (p.instrument) {
+        val rate = offlineRate
+        if (rate == OfflineRenderRate.HIGH && FloatRenderCapture.nativeOnly()) {
+            return renderMaster(p, velocity, checked)
+        }
+        // One master clock keeps seeded excitation and tail detection consistent.
+        val master = OfflineRenderRate.at(OfflineRenderRate.HIGH) {
+            FloatRenderCapture.direct { renderMaster(p, velocity, checked) }
+        }
+        checked()
+        val samples = if (rate == OfflineRenderRate.HIGH) master else
+            com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(master, 1)
+        checked()
+        samples[0] = 0f
+        samples[samples.lastIndex] = 0f
+        if (rate != OfflineRenderRate.HIGH) {
+            // Resampling can create a new peak. Reduce the whole waveform if needed.
+            var peak = 0.999f
+            for (i in samples.indices) {
+                if ((i and 1023) == 0) checked()
+                peak = maxOf(peak, kotlin.math.abs(samples[i]))
+            }
+            if (peak > 0.999f) {
+                val gain = 0.999f / peak
+                for (i in samples.indices) {
+                    if ((i and 1023) == 0) checked()
+                    samples[i] *= gain
+                }
+            }
+        }
+        if (FloatRenderCapture.nativeOnly()) {
+            for (i in samples.indices) {
+                if ((i and 1023) == 0) checked()
+                FloatRenderCapture.record(samples[i].toDouble())
+            }
+            FloatRenderCapture.finishNative(samples.size, exactLength = true, fadeEnd = false)
+            return ShortArray(0)
+        }
+        return OfflineFloatAdmission.shorts(samples.size) { i ->
+            if ((i and 1023) == 0) checked()
+            (samples[i] * 32767f).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun renderMaster(p: MalletBarPatch, velocity: Int, checked: () -> Unit): ShortArray =
+        when (p.instrument) {
             MalletInstrument.CELESTA -> CelestaRenderer.render(p, velocity, offlineRate, checked)
             MalletInstrument.KALIMBA -> KalimbaRenderer.render(p, velocity, offlineRate, checked)
             MalletInstrument.MUSIC_BOX -> MusicBoxRenderer.render(p, velocity, offlineRate, checked)
             MalletInstrument.VIBRAPHONE -> VibraphoneRenderer.render(p, velocity, offlineRate, checked)
             else -> MalletBarSession(p, velocity, checked).execute()
         }
-    }
 
     fun generateRandomMalletKit(
         genre: MalletGenre = MalletGenre.ANY,
@@ -817,7 +884,10 @@ object MalletBarSynth {
             oversample = oversample,
             subProtect = p.fundamentalHz < 130f,
             applyVintageQuantize = true
-        ).apply { outputHeadroom = 0.80 }
+        ).apply {
+            outputHeadroom = 0.80
+            limitOutputPeak = true
+        }
 
         init {
             val detuneSpread = when (p.instrument) {

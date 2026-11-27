@@ -40,6 +40,11 @@ internal object MusicBoxRenderer {
         }
         return MalletBarPatch(
             instrument = MalletInstrument.MUSIC_BOX,
+            musicBoxProfile = when (style) {
+                MalletGenre.MUB_ANTIQUE -> MusicBoxProfile.ANTIQUE
+                MalletGenre.MUB_BROKEN -> MusicBoxProfile.BROKEN
+                else -> MusicBoxProfile.STANDARD
+            },
             fundamentalHz = (hz * detune).coerceIn(55f, 3520f),
             decayMs = v[0] * registerDecay * decayScale,
             malletHardness = v[1] + regNorm * 0.06f + hardnessOffset,
@@ -97,7 +102,7 @@ internal object MusicBoxRenderer {
 
         // Adjacent comb-tooth sympathetic shimmer (widens into warped-tooth beating on MUB_BROKEN)
         if (!dead && p.decayMs >= 420f) {
-            val isBroken = p.drive >= 0.12f
+            val isBroken = p.resolvedMusicBoxProfile == MusicBoxProfile.BROKEN
             val haloAmt = ((p.decayMs - 420f) / 2400f).coerceIn(0.04f, 0.22f) * p.resonatorMix
             val sympRatio = if (isBroken) 1.0038 else 1.0011
             val sympGain = (if (isBroken) 0.26 else 0.13) * haloAmt
@@ -108,8 +113,8 @@ internal object MusicBoxRenderer {
 
     internal fun boxModes(p: MalletBarPatch): List<ModalIdiophoneCore.Mode> {
         val rng = kotlin.random.Random(p.seed xor 0x6A09E667)
-        val isToy = p.resonatorDetune > 1.02f
-        val isAntique = !isToy && p.drive in 0.08f..0.11f && p.decayMs >= 1400f
+        val isToy = p.resolvedMusicBoxProfile == MusicBoxProfile.TOY
+        val isAntique = p.resolvedMusicBoxProfile == MusicBoxProfile.ANTIQUE
         val woodBoxHz = when {
             isToy -> 580.0
             isAntique -> 295.0
@@ -206,7 +211,10 @@ internal object MusicBoxRenderer {
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
-        val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply { outputHeadroom = 0.80 }
+        val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
+            outputHeadroom = 0.80
+            limitOutputPeak = true
+        }
         val registerGain = 10.0.pow(regNorm * (0.3 + 0.9 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
