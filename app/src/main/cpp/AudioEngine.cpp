@@ -32,7 +32,6 @@ class Engine final {
     };
     std::shared_ptr<CallbackBridge> callbacksBridge;
     std::shared_ptr<oboe::AudioStream> stream;
-    std::unique_ptr<oboe::LatencyTuner> tuner;
     std::unordered_map<uint64_t,std::unique_ptr<Sample>> samples;
     std::vector<std::unique_ptr<GrooveBank>> banks;
     uint64_t nextId=1;
@@ -54,7 +53,6 @@ public:
     }
     void close() {
         if(stream){stream->requestStop();stream->close();stream.reset();}
-        tuner.reset();
     }
     size_t sampleBytesUsed() const {
         size_t used = 0;
@@ -99,16 +97,8 @@ public:
         }
         if(result==oboe::Result::OK) {
             const int32_t burst = stream->getFramesPerBurst();
-            if (burst > 0) stream->setBufferSizeInFrames(burst * 4);
-            try {
-                tuner=std::make_unique<oboe::LatencyTuner>(*stream);
-                result=stream->requestStart();
-            } catch (const std::bad_alloc&) {
-                close();
-                restart.store(true,std::memory_order_release);
-                error=-1;
-                return;
-            }
+            if (burst > 0) stream->setBufferSizeInFrames(std::max<int32_t>(burst * 8, 768));
+            result=stream->requestStart();
         }
         error=static_cast<int>(result);
         if(result!=oboe::Result::OK){close();restart.store(true,std::memory_order_release);}
@@ -144,7 +134,6 @@ public:
             const size_t bytes=static_cast<size_t>(frames)*static_cast<size_t>(channels)*static_cast<size_t>(std::max<int32_t>(1,s->getBytesPerSample()));
             std::memset(data,0,bytes);
         }
-        if(tuner)tuner->tune();
         const int64_t ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();
         int64_t previous=maxCallbackNs.load(std::memory_order_relaxed);
         if(ns>previous)maxCallbackNs.store(ns,std::memory_order_relaxed);
