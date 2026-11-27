@@ -66,6 +66,7 @@ internal object AdditiveCaribbean {
         )
         else -> p.copy(
             decayMs = (p.decayMs * CaribbeanVoicing.range(0.75, 1.05, random)).coerceAtMost(155f),
+            noiseDecayMs = p.noiseDecayMs.coerceAtMost(140f),
             highPartialDecayExp = CaribbeanVoicing.range(2.0, 3.0, random),
             transientPunch = CaribbeanVoicing.range(0.26, 0.50, random)
         )

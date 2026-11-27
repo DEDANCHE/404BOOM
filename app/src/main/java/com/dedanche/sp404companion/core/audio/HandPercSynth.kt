@@ -697,15 +697,21 @@ object HandPercSynth {
         }
 
         val decayScale = when (targetGenre) {
+            HandPercGenre.MERENGUE_BACHATA -> 0.82f
             HandPercGenre.BOSSA_NOVA, HandPercGenre.FLAMENCO_CAJON -> 0.85f
             HandPercGenre.BAILE_FUNK_RIO, HandPercGenre.SON_JAROCHO_MEX -> 0.90f
-            HandPercGenre.MARACATU_NORDESTE, HandPercGenre.SAMBA_BATUCADA, HandPercGenre.BOMBA_PLENA_PR -> 1.16f
+            HandPercGenre.CUMBIA_COLOMBIA -> 1.08f
+            HandPercGenre.LATIN_JAZZ_70S -> 1.12f
+            HandPercGenre.SAMBA_BATUCADA, HandPercGenre.BOMBA_PLENA_PR -> 1.16f
+            HandPercGenre.MARACATU_NORDESTE -> 1.25f
             HandPercGenre.REGGAETON_PERREO -> 0.92f
             else -> 1.0f
         }
         val toneScale = when (targetGenre) {
             HandPercGenre.BOSSA_NOVA, HandPercGenre.LATIN_JAZZ_70S -> 0.84f
-            HandPercGenre.MERENGUE_BACHATA, HandPercGenre.TIMBA_TIMBALES, HandPercGenre.BAILE_FUNK_RIO, HandPercGenre.FLAMENCO_CAJON -> 1.14f
+            HandPercGenre.MARACATU_NORDESTE -> 0.86f
+            HandPercGenre.MERENGUE_BACHATA -> 1.20f
+            HandPercGenre.TIMBA_TIMBALES, HandPercGenre.BAILE_FUNK_RIO, HandPercGenre.FLAMENCO_CAJON -> 1.14f
             else -> 1.0f
         }
 
@@ -760,6 +766,8 @@ object HandPercSynth {
                 makePatch(HandPercBody.CAJON, HandPercArticulation.OPEN, rootBassHz, 190f, rootBassHz * 0.95f, 0.72f, 1.8f, 0.34f, toneHz = 3200f)
             HandPercGenre.MARACATU_NORDESTE ->
                 makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 265f, rootBassHz, 0.68f, 3.8f, 0.30f, toneHz = 2400f)
+            HandPercGenre.REGGAETON_PERREO ->
+                makePatch(HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, rootBassHz, 165f, rootBassHz, 0.56f, 4.5f, 0.52f, toneHz = 4200f)
             else -> makePatch(HandPercBody.CONGA, HandPercArticulation.OPEN, rootBassHz, 185f, rootBassHz, 0.58f, 3.0f, 0.35f, toneHz = 3900f)
         }
         val p0Name = when (targetGenre) {

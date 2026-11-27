@@ -88,6 +88,30 @@ enum class AsciiTheme(
         bgHex = 0xFF120B07,
         dimHex = 0xFF9E6E47,
         accentHex = 0xFFFFC18A
+    ),
+    RASTA(
+        label = "RASTA",
+        fgHex = 0xFFF7F2D4,
+        bgHex = 0xFF070A06,
+        dimHex = 0xFF9FB88A,
+        accentHex = 0xFFFFD600,
+        padPaletteHex = listOf(
+            0xFFE53935,
+            0xFFFFD600,
+            0xFF00C853
+        )
+    ),
+    BLEU_BLANC_ROUGE(
+        label = "BLEU BLANC ROUGE",
+        fgHex = 0xFFF5F7FF,
+        bgHex = 0xFF050814,
+        dimHex = 0xFF8FA3CC,
+        accentHex = 0xFF2979FF,
+        padPaletteHex = listOf(
+            0xFF1E6BFF,
+            0xFFF5F7FF,
+            0xFFFF2E43
+        )
     )
 }
 

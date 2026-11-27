@@ -55,14 +55,12 @@ object AudioDecoder {
                         48 * 1024 * 1024 - 12
                     )
                     require(rest != null) { "WAV exceeds import size limit" }
-                    if (rest != null) {
-                        val allBytes = ByteArray(12 + rest.size)
-                        System.arraycopy(header, 0, allBytes, 0, 12)
-                        System.arraycopy(rest, 0, allBytes, 12, rest.size)
-                        require(WavFileDecoder.completeRiff(allBytes)) { "Incomplete WAV file" }
-                        WavFileDecoder.decodeOrNull(allBytes, contextForCancellation::ensureActive)?.let { wavDecoded ->
-                            return@withContext Result.success(wavDecoded)
-                        }
+                    val allBytes = ByteArray(12 + rest.size)
+                    System.arraycopy(header, 0, allBytes, 0, 12)
+                    System.arraycopy(rest, 0, allBytes, 12, rest.size)
+                    require(WavFileDecoder.completeRiff(allBytes)) { "Incomplete WAV file" }
+                    WavFileDecoder.decodeOrNull(allBytes, contextForCancellation::ensureActive)?.let { wavDecoded ->
+                        return@withContext Result.success(wavDecoded)
                     }
                 }
             }

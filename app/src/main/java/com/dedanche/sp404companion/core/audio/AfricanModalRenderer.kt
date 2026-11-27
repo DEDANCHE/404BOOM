@@ -303,8 +303,7 @@ internal object AfricanModalRenderer {
         private val clapBurstEnv = DoubleArray(4)
         private val clapBurstStarted = BooleanArray(4)
         private val clapBurstStep = exp(-dt / 0.0045)
-        private val pitchControlStride = renderRate / 6000
-        private val pitchStrideMask = pitchControlStride - 1
+        private val pitchControlStride = (renderRate / 6000).coerceAtLeast(1)
         private val outputGain = config.outputGain
         private val invOutputGain = 1.0 / outputGain.coerceAtLeast(1e-6)
         private val isMirlitonBody = patch.geometry == ModalGeometry.BAR_MARIMBA || patch.geometry == ModalGeometry.PLATE_METAL
@@ -374,7 +373,7 @@ internal object AfricanModalRenderer {
 
         private fun updatePitch(i: Int) {
             instHz = (baseHz * africanPitch.nextRatio()).coerceIn(24.0, 14000.0)
-            if ((i and pitchStrideMask) != 0 || bendSemi == 0.0) return
+            if (i % pitchControlStride != 0 || bendSemi == 0.0) return
             val stepThresh = (instHz * 0.002).coerceIn(0.05, 0.35)
             if (abs(instHz - lastUpdatedHz) <= stepThresh) return
             val rampSamples = if (i == 0) 0 else pitchControlStride

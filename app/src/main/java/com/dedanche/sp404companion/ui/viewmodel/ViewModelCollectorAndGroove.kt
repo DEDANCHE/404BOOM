@@ -527,7 +527,9 @@ internal fun RandomPadGeneratorViewModel.cleanCollectorBanks(
 ) {
     if (bankIndices.isEmpty()) return
     tweakJob?.cancel()
+    var clearedBanks: Set<Int> = emptySet()
     _state.update { current ->
+        clearedBanks = emptySet()
         val eligible = if (exported == null) bankIndices else exported.mapNotNull { (index, pads) ->
             val bank = current.collectorBanks.getOrNull(index)
             index.takeIf { bank != null && bank.none { it.collectorRecovery != null } && bank.map { it.kitPad } == pads }
@@ -554,7 +556,7 @@ internal fun RandomPadGeneratorViewModel.cleanCollectorBanks(
         }.toSortedMap()
 
         val nextActive = current.activeCollectorBankIndex.coerceIn(0, updatedBanks.lastIndex)
-        eligible.forEach { bankIdx -> clearPadUndoForTab(20, bankIdx) }
+        clearedBanks = eligible
         val nextDropped = current.lastDroppedCollectorSlots.filterKeys { it !in eligible && it <= updatedBanks.lastIndex }
         current.copy(
             collectorBanks = updatedBanks,
@@ -564,6 +566,7 @@ internal fun RandomPadGeneratorViewModel.cleanCollectorBanks(
             statusMessage = statusOverride ?: current.statusMessage
         )
     }
+    clearedBanks.forEach { bankIdx -> clearPadUndoForTab(20, bankIdx) }
     persistAsync()
 }
 

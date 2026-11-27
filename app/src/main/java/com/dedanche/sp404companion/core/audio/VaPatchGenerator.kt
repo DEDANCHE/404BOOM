@@ -17,8 +17,11 @@ internal object VaPatchGenerator {
         if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
             val specs = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE)
             val kind = when (voice) { DrumVoice.SHAKER, DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2; DrumVoice.RIMSHOT, DrumVoice.COWBELL, DrumVoice.CLAP -> 1; else -> 0 }
-            val candidates = specs.filter { it.kind == kind }.ifEmpty { specs.filter { it.kind == 1 } }
-            return caribbeanPatch(candidates.random(random), random).copy(voice = voice).validated()
+            val candidates = specs.filter { it.kind == kind }
+            if (candidates.isNotEmpty()) {
+                return caribbeanPatch(candidates.random(random), random).copy(voice = voice).validated()
+            }
+            return randomPatch(voice, KitFlavor.DANCEHALL_90S, random)
         }
         val seed = (random.nextLong() and 0x7FFFFFFF).toInt()
         if (targetFlavor == KitFlavor.SHATTA) {
@@ -817,15 +820,30 @@ internal object VaPatchGenerator {
         velocityAttack = 0.22f,
         seed = seed
     )
-    KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> DrumPatch(
+    KitFlavor.UK_GARAGE -> DrumPatch(
         voice = voice,
-        pitchHz = random.nextDouble(215.0, 285.0).toFloat(),
-        decayMs = random.nextDouble(80.0, 125.0).toFloat(),
-        sweep = random.nextDouble(0.18, 0.32).toFloat(),
-        noise = random.nextDouble(0.62, 0.82).toFloat(),
-        toneHz = random.nextDouble(8500.0, 13000.0).toFloat(),
-        drive = random.nextDouble(0.15, 0.30).toFloat(),
-        snareSnappy = random.nextDouble(0.78, 0.95).toFloat(),
+        pitchHz = random.nextDouble(230.0, 300.0).toFloat(),
+        decayMs = random.nextDouble(65.0, 105.0).toFloat(),
+        sweep = random.nextDouble(0.14, 0.26).toFloat(),
+        noise = random.nextDouble(0.52, 0.70).toFloat(),
+        toneHz = random.nextDouble(8500.0, 12500.0).toFloat(),
+        drive = random.nextDouble(0.12, 0.24).toFloat(),
+        snareSnappy = random.nextDouble(0.65, 0.82).toFloat(),
+        attackMs = random.nextDouble(0.2, 0.4).toFloat(),
+        velocityTone = 0.48f,
+        velocityAttack = 0.22f,
+        seed = seed
+    )
+    KitFlavor.JERSEY_CLUB -> DrumPatch(
+        voice = voice,
+        pitchHz = random.nextDouble(190.0, 240.0).toFloat(),
+        decayMs = random.nextDouble(95.0, 145.0).toFloat(),
+        sweep = random.nextDouble(0.22, 0.36).toFloat(),
+        noise = random.nextDouble(0.75, 0.92).toFloat(),
+        toneHz = random.nextDouble(9500.0, 13800.0).toFloat(),
+        drive = random.nextDouble(0.28, 0.50).toFloat(),
+        snareSnappy = random.nextDouble(0.80, 0.96).toFloat(),
+        transientPunch = random.nextDouble(0.40, 0.70).toFloat(),
         attackMs = random.nextDouble(0.2, 0.5).toFloat(),
         velocityTone = 0.48f,
         velocityAttack = 0.22f,
@@ -1304,15 +1322,17 @@ internal object VaPatchGenerator {
     DrumPatch(
         voice = voice,
         pitchHz = when (targetFlavor) {
-            KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.UK_GARAGE, KitFlavor.RAGE_HYPER, KitFlavor.FOOTWORK_JUKE, KitFlavor.BAILE_FUNK, KitFlavor.GABBER_HARD -> random.nextDouble(355.0, 520.0).toFloat()
+            KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.UK_GARAGE, KitFlavor.RAGE_HYPER, KitFlavor.FOOTWORK_JUKE, KitFlavor.BAILE_FUNK, KitFlavor.GABBER_HARD -> random.nextDouble(355.0, 520.0).toFloat()
             KitFlavor.MINIMAL_MICRO -> random.nextDouble(410.0, 620.0).toFloat()
+            KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(260.0, 380.0).toFloat()
             else -> random.nextDouble(290.0, 455.0).toFloat()
         },
         decayMs = when (targetFlavor) {
             KitFlavor.FOOTWORK_JUKE, KitFlavor.MINIMAL_MICRO -> random.nextDouble(11.0, 24.0).toFloat()
+            KitFlavor.DRILL_UK_SLIDE -> random.nextDouble(14.0, 24.0).toFloat()
             KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON -> random.nextDouble(16.0, 31.0).toFloat()
-            KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.DISCO_BOOGIE -> random.nextDouble(22.0, 45.0).toFloat()
-            KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM -> random.nextDouble(26.0, 56.0).toFloat()
+            KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.DISCO_BOOGIE, KitFlavor.WEST_COAST, KitFlavor.SYNTH_FUNK_LINN -> random.nextDouble(22.0, 45.0).toFloat()
+            KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM -> random.nextDouble(26.0, 56.0).toFloat()
             else -> random.nextDouble(20.0, 50.0).toFloat()
         },
         noise = when {
@@ -1321,16 +1341,16 @@ internal object VaPatchGenerator {
             else -> random.nextDouble(0.20, 0.44).toFloat()
         },
         toneHz = when (targetFlavor) {
-            KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL -> random.nextDouble(8400.0, 12800.0).toFloat()
-            KitFlavor.PHONK_DRIFT, KitFlavor.SYNTHWAVE_80S, KitFlavor.DISCO_BOOGIE -> random.nextDouble(10800.0, 15200.0).toFloat()
-            KitFlavor.RAGE_HYPER, KitFlavor.GABBER_HARD -> random.nextDouble(14500.0, 18000.0).toFloat()
+            KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG -> random.nextDouble(8400.0, 12800.0).toFloat()
+            KitFlavor.PHONK_DRIFT, KitFlavor.SYNTHWAVE_80S, KitFlavor.DISCO_BOOGIE, KitFlavor.WEST_COAST, KitFlavor.SYNTH_FUNK_LINN -> random.nextDouble(10800.0, 15200.0).toFloat()
+            KitFlavor.RAGE_HYPER, KitFlavor.GABBER_HARD, KitFlavor.DRILL_UK_SLIDE, KitFlavor.ACID_RAVE, KitFlavor.BREAKCORE_IDM -> random.nextDouble(14500.0, 18000.0).toFloat()
             else -> random.nextDouble(12800.0, 17800.0).toFloat()
         },
         drive = when (targetFlavor) {
-            KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER, KitFlavor.TECHNO_CLUB, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM -> random.nextDouble(0.22, 0.52).toFloat()
+            KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM, KitFlavor.BREAKCORE_IDM -> random.nextDouble(0.22, 0.52).toFloat()
             else -> random.nextDouble(0.05, 0.25).toFloat()
         },
-        driveCharacter = if (hatArche == 1 && targetFlavor in setOf(KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM, KitFlavor.RAGE_HYPER)) DriveCharacter.WAVEFOLD else DriveCharacter.TAPE_WARMTH,
+        driveCharacter = if (hatArche == 1 && targetFlavor in setOf(KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM, KitFlavor.RAGE_HYPER, KitFlavor.BREAKCORE_IDM)) DriveCharacter.WAVEFOLD else DriveCharacter.TAPE_WARMTH,
         resonance = when (hatArche) {
             2 -> random.nextDouble(1.8, 3.6).toFloat()
             else -> random.nextDouble(0.8, 1.8).toFloat()
@@ -1630,12 +1650,16 @@ internal object VaPatchGenerator {
                 ) random.nextDouble(10.0, 22.0).toFloat() else 0f
                 val fDec = random.nextDouble(20.0, 52.0).toFloat()
                 val res = if (fEnv > 0f) random.nextDouble(1.1, 2.4).toFloat() else rawPatch.resonance
-                val cleanDriveChar = if (rawPatch.driveCharacter == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else rawPatch.driveCharacter
-                val cleanVintage = if (rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
+                val allowExtreme = targetFlavor in setOf(
+                    KitFlavor.RAGE_HYPER, KitFlavor.GABBER_HARD, KitFlavor.BREAKCORE_IDM,
+                    KitFlavor.PHONK_DRIFT, KitFlavor.INDUSTRIAL_EBM
+                )
+                val cleanDriveChar = if (!allowExtreme && rawPatch.driveCharacter == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else rawPatch.driveCharacter
+                val cleanVintage = if (!allowExtreme && rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
                 rawPatch.copy(
                     noise = rawPatch.noise.coerceAtMost(0.035f),
-                    toneHz = rawPatch.toneHz.coerceAtMost(4200f),
-                    drive = rawPatch.drive.coerceAtMost(0.76f),
+                    toneHz = rawPatch.toneHz.coerceAtMost(if (allowExtreme) 7500f else 4200f),
+                    drive = rawPatch.drive.coerceAtMost(if (allowExtreme) 0.94f else 0.76f),
                     driveCharacter = cleanDriveChar,
                     vintageMode = cleanVintage,
                     bridgeMix = bridge,
@@ -1656,11 +1680,15 @@ internal object VaPatchGenerator {
                 val fEnv = if (targetFlavor in setOf(KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER, KitFlavor.DNB_JUNGLE, KitFlavor.ACID_RAVE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM) || random.nextInt(4) == 0) {
                     random.nextDouble(8.0, 18.0).toFloat()
                 } else 0f
-                val cleanDriveChar = if (rawPatch.driveCharacter == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else rawPatch.driveCharacter
-                val cleanVintage = if (rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
+                val allowExtreme = targetFlavor in setOf(
+                    KitFlavor.RAGE_HYPER, KitFlavor.GABBER_HARD, KitFlavor.BREAKCORE_IDM,
+                    KitFlavor.PHONK_DRIFT, KitFlavor.INDUSTRIAL_EBM
+                )
+                val cleanDriveChar = if (!allowExtreme && rawPatch.driveCharacter == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else rawPatch.driveCharacter
+                val cleanVintage = if (!allowExtreme && rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
                 rawPatch.copy(
-                    noise = rawPatch.noise.coerceAtMost(0.80f),
-                    toneHz = rawPatch.toneHz.coerceAtMost(12800f),
+                    noise = rawPatch.noise.coerceAtMost(if (allowExtreme) 0.92f else 0.80f),
+                    toneHz = rawPatch.toneHz.coerceAtMost(if (allowExtreme) 16000f else 12800f),
                     driveCharacter = cleanDriveChar,
                     vintageMode = cleanVintage,
                     bridgeMix = bridge,

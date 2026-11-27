@@ -135,7 +135,7 @@ object Sub808KitGenerator {
         val rootLow = kitRoot.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val halfStepHigh = (rootLow + 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val fifthLow = scale.fifthNote(kitRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-        val seventhLow = scaleNotes.getOrElse(6) { kitRoot + 10 }.coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+        val seventhLow = (kitRoot + scale.intervals.last()).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val rootHigh = scale.octaveNote(kitRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val isDarkSlideGenre = targetGenre in setOf(
             Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER,

@@ -256,6 +256,9 @@ object AfricanPercSynth {
         val bellLoHz = percussionScaleHz(upperOctMidi + 7, subMidi, scale, 400f, 820f)
         val bellHiHz = percussionScaleHz(upperOctMidi + 14, subMidi, scale, maxOf(620f, bellLoHz * 1.20f), 1640f)
 
+        val isTuareg = g == AfricanPercGenre.DESERT_TUAREG_TINDE
+        val isKpatsa = g == AfricanPercGenre.GHANA_KPATSA_EWE
+        val isAfroHouse = g == AfricanPercGenre.AFRO_HOUSE_TRIBAL
         val vintage = VintageMode.CLEAN_16BIT
         val driveChar = when (g) {
             AfricanPercGenre.AMAPIANO_LOG, AfricanPercGenre.AFRO_HOUSE_TRIBAL, AfricanPercGenre.SOUTH_AFRICA_GQOM -> DriveCharacter.TUBE_ASYMMETRIC
@@ -275,7 +278,6 @@ object AfricanPercSynth {
         val isGqom = g == AfricanPercGenre.SOUTH_AFRICA_GQOM
         val isAfrobeat = g == AfricanPercGenre.AFROBEAT_LAGOS || g == AfricanPercGenre.GHANA_KPATSA_EWE
         val isFuji = g == AfricanPercGenre.NIGERIA_FUJI_BATA
-        val isTuareg = g == AfricanPercGenre.DESERT_TUAREG_TINDE
         val isEthio = g == AfricanPercGenre.ETHIO_GROOVE
         val isSoukous = g == AfricanPercGenre.CONGOLESE_SOUKOUS
         val isNyabinghi = g == AfricanPercGenre.NYABINGHI_ROOTS
@@ -406,14 +408,14 @@ object AfricanPercSynth {
                     isAmapiano || isSoukous -> AfricanPercVoice.LOG_DRUM
                     else -> AfricanPercVoice.DUNUN_BASS
                 },
-                fundamentalHz = vary(bassHz, if (isAmapiano) 0.004f else if (isSoukous) 0.012f else 0.025f),
-                decayMs = vary(if (isGqom) 580f else if (isAmapiano) 510f else if (isSoukous) 285f else if (isNyabinghi || isGnawa || isTuareg) 490f else 420f, 0.14f),
-                pitchBendSemi = vary(if (isGqom) 15.0f else if (isAmapiano) 13.5f else if (isSabar || isFuji) 12.5f else if (isSoukous) 7.5f else 11f, 0.14f),
-                pitchBendMs = vary(if (isGqom) 72f else if (isAmapiano) 62f else if (isSoukous) 34f else 48f, 0.15f),
+                fundamentalHz = vary(if (isKpatsa) bassHz * 1.18f else bassHz, if (isAmapiano) 0.004f else if (isSoukous) 0.012f else 0.025f),
+                decayMs = vary(if (isGqom) 580f else if (isAfroHouse) 260f else if (isAmapiano) 510f else if (isSoukous) 285f else if (isTuareg) 240f else if (isKpatsa) 305f else if (isNyabinghi || isGnawa) 490f else 420f, 0.14f),
+                pitchBendSemi = vary(if (isGqom) 15.0f else if (isAfroHouse) 7.5f else if (isAmapiano) 13.5f else if (isSabar || isFuji) 12.5f else if (isTuareg) 4.5f else if (isSoukous) 7.5f else 11f, 0.14f),
+                pitchBendMs = vary(if (isGqom) 72f else if (isAmapiano && !isAfroHouse) 62f else if (isSoukous || isAfroHouse) 34f else 48f, 0.15f),
                 cavityHz = vary((bassHz * 1.12f).coerceIn(48f, 120f), 0.08f),
-                cavityMix = vary(if (isTuareg) 0.72f else if (isAmapiano) 0.48f else if (isSoukous) 0.52f else 0.62f, 0.12f),
+                cavityMix = vary(if (isTuareg) 0.72f else if (isKpatsa) 0.32f else if (isAfrobeat) 0.56f else if (isAmapiano) 0.48f else if (isSoukous) 0.52f else 0.62f, 0.12f),
                 buzzAmount = if (isGnawa) vary(0.28f, 0.2f) else 0.12f,
-                cutoffHz = vary(if (isGqom) 1750f else if (isAmapiano) 2100f else if (isTuareg) 2250f else if (isSoukous) 3400f else 2800f, 0.15f),
+                cutoffHz = vary(if (isGqom) 1750f else if (isAfroHouse || isSoukous) 3400f else if (isAmapiano) 2100f else if (isTuareg) 3600f else if (isAfrobeat && !isKpatsa) 6200f else 2800f, 0.15f),
                 drive = vary(driveBase, 0.12f),
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -487,14 +489,14 @@ object AfricanPercSynth {
             )),
             Triple(slapLabel5, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else AfricanPercVoice.DJEMBE_SLAP,
-                fundamentalHz = vary(percussionScaleHz(upperFifthMidi, subMidi, scale, 250f, 460f), 0.04f),
-                decayMs = vary(if (isAmapiano) 115f else if (isSabar) 125f else 155f, 0.15f),
+                fundamentalHz = vary(percussionScaleHz(upperFifthMidi, subMidi, scale, 250f, 460f) * if (isKpatsa) 1.18f else 1.0f, 0.04f),
+                decayMs = vary(if (isAfroHouse) 120f else if (isAmapiano) 115f else if (isSabar || isKpatsa) 125f else 155f, 0.15f),
                 pitchBendSemi = vary(if (isSabar) 9.5f else 7f, 0.16f),
                 pitchBendMs = vary(18f, 0.15f),
                 cavityHz = vary(128f, 0.10f),
-                cavityMix = vary(0.25f, 0.15f),
+                cavityMix = vary(if (isKpatsa) 0.20f else 0.25f, 0.15f),
                 buzzAmount = if (isSabar) vary(0.36f, 0.15f) else 0.18f,
-                cutoffHz = vary(if (isSabar) 10800f else 8800f, 0.12f),
+                cutoffHz = vary(if (isSabar) 10800f else if (isAfroHouse) 9800f else 8800f, 0.12f),
                 resonanceQ = vary(1.8f, 0.15f),
                 drive = vary(driveBase + 0.08f, 0.12f),
                 driveCharacter = driveChar,

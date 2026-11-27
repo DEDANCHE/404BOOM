@@ -325,7 +325,8 @@ internal object FmVoiceRenderer {
         val resCombFeedback = if (isRim) 0.38 else 0.28
         val resCombLpAlpha = 1.0 - exp(-TWO_PI * resCombLpCutoff / renderRate)
         val resCombLpDelay = (1.0 - resCombLpAlpha) / resCombLpAlpha
-        val resCombDelay = (renderRate / carrierHz.coerceIn(280.0, 2400.0) - resCombLpDelay).coerceIn(16.0, 720.0)
+        val resCombDelay = (renderRate / carrierHz.coerceIn(280.0, 2400.0) - resCombLpDelay)
+            .coerceIn(16.0, 720.0 * (renderRate / 96000.0))
         val resCombInt = resCombDelay.toInt()
         val resCombFrac = resCombDelay - resCombInt
         val resCombTap2 = (resCombInt * (if (isCowbell) 0.675 else 0.7071)).toInt().coerceIn(8, (resCombInt - 1).coerceAtLeast(8))
@@ -587,11 +588,11 @@ internal object FmVoiceRenderer {
             val voiceFmEnv = when (patch.voice) {
                 DrumVoice.OPEN_HAT -> openHatFastEnv * 0.30 + carrierEnv * 0.70
                 DrumVoice.COWBELL -> cowbellFastEnv * 0.42 + carrierEnv * 0.58
-                DrumVoice.SHAKER -> {
+                DrumVoice.SHAKER -> if (patch.articulation == VoiceArticulation.STANDARD) {
                     val x = t / shakerPeakSec
                     val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
                     swell.coerceIn(0.0, 1.0)
-                }
+                } else carrierEnv
                 else -> carrierEnv
             }
             for (v in 0 until chordCount) {
@@ -763,14 +764,15 @@ internal object FmVoiceRenderer {
                 val tailFollow = if (t >= clapBurstStart[3]) 0.55 * noiseEnv else 0.0
                 clapBurstGate = (bursts + tailFollow).coerceIn(0.0, 1.0)
                 minOf(bursts + if (t >= clapBurstStart[3]) 0.50 * noiseEnv else 0.0, 1.15)
-            } else if (isShaker) {
+            } else if (isShaker && patch.articulation == VoiceArticulation.STANDARD) {
                 val x = t / shakerPeakSec
                 val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
                 swell.coerceIn(0.0, 1.0)
             } else noiseEnv
 
+            val noiseOversampleGain = sqrt(oversample / 2.0)
             val noiseSig = if (noiseMix > 0.0) {
-                val white = if (nEnv > 1e-5) random.nextSignedDouble() * nEnv else 0.0
+                val white = if (nEnv > 1e-5) random.nextSignedDouble() * nEnv * noiseOversampleGain else 0.0
                 lowNoise += hpAlpha * (white - lowNoise)
                 val hpNoise = white - lowNoise
                 if (snareWireBpf != null) {

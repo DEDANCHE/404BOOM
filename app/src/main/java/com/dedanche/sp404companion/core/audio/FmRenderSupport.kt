@@ -16,6 +16,7 @@ internal fun normalizedFmChordSteps(steps: List<Int>): List<Int> = steps.take(4)
 internal object FmPitchRatio {
     private val ratios = DoubleArray(92 * 16 + 1) { 2.0.pow((it / 16.0 - 36.0) / 12.0) }
     fun at(semitones: Double): Double {
+        if (!semitones.isFinite()) return 1.0
         val position = (semitones.coerceIn(-36.0, 56.0) + 36.0) * 16.0
         val index = position.toInt().coerceAtMost(ratios.lastIndex - 1)
         return ratios[index] + (ratios[index + 1] - ratios[index]) * (position - index)

@@ -884,9 +884,8 @@ object SynthAudioCommon {
             }
         }
 
-        val isFx = pad.sfx2Patch != null
         val isMallet = pad.malletPatch != null
-        val isLowAnchor = !isFx && !isMallet && (
+        val isLowAnchor = !isMallet && (
             pad.sub808Patch != null ||
                 pad.padIndex in 0..1 ||
                 pad.voice == DrumVoice.KICK
@@ -902,17 +901,14 @@ object SynthAudioCommon {
         val pan = when {
             isLowAnchor -> 0.0
             isMallet -> ((pad.padIndex.coerceIn(0, 15) / 15.0) * 2.0 - 1.0) * 0.34
-            isFx -> ((pad.padIndex % 5) - 2) * 0.08
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val width = when {
-            isFx -> 0.52
             isLowAnchor -> 0.0
             isMallet -> 0.24
             else -> if (worldPercussion) 0.12 else 0.32
         }
         val roomMix = when {
-            isFx -> 0.16
             isLowAnchor -> 0.0
             isMallet -> 0.06
             worldPercussion -> 0.04

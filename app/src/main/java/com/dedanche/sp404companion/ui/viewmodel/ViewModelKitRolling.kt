@@ -705,25 +705,25 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
     clearPadUndoForTab(tab)
     when (tab) {
         1 -> sub808History.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "PREV 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selected808Genre = if (it.selected808Genre == Sub808Genre.ANY) Sub808Genre.ANY else e.genre, resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "PREV 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         2 -> fmHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedFmGenre = e.genre, fmSeedHex = e.seedHex, fmPads = e.pads, canPrevFmKit = prev, canNextFmKit = next, statusMessage = "PREV FM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedFmGenre = if (it.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.ANY else e.genre, resolvedFmGenre = e.genre, fmSeedHex = e.seedHex, fmPads = e.pads, canPrevFmKit = prev, canNextFmKit = next, statusMessage = "PREV FM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         3 -> modalHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedModalGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "PREV MDL: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedModalGenre = if (it.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.ANY else e.genre, resolvedModalGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "PREV MDL: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         4 -> chipHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedChipGenre = e.genre, chipSeedHex = e.seedHex, chipPads = e.pads, canPrevChipKit = prev, canNextChipKit = next, statusMessage = "PREV CHP: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedChipGenre = if (it.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.ANY else e.genre, resolvedChipGenre = e.genre, chipSeedHex = e.seedHex, chipPads = e.pads, canPrevChipKit = prev, canNextChipKit = next, statusMessage = "PREV CHP: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         5 -> additiveHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedAdditiveGenre = e.genre, additiveSeedHex = e.seedHex, additivePads = e.pads, canPrevAdditiveKit = prev, canNextAdditiveKit = next, statusMessage = "PREV ADD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedAdditiveGenre = if (it.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.ANY else e.genre, resolvedAdditiveGenre = e.genre, additiveSeedHex = e.seedHex, additivePads = e.pads, canPrevAdditiveKit = prev, canNextAdditiveKit = next, statusMessage = "PREV ADD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         7 -> percHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedPercGenre = if (it.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.ANY else e.genre, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         21 -> sfx2History.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSfx2Genre = if (it.selectedSfx2Genre == Sfx2Genre.ANY) Sfx2Genre.ANY else e.genre, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         CuicaBank.TAB -> cuicaHistory.stepPrev()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, cuicaSeedHex = e.seedHex, cuicaPads = e.pads, canPrevCuicaKit = prev, canNextCuicaKit = next, statusMessage = "PREV CUI: #${e.seedHex}") }
@@ -744,19 +744,19 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HI_HAT.tab to KitTuning(e.rootNote, e.scale)), hiHatSeedHex = e.seedHex, hiHatPads = e.pads, canPrevHiHatKit = prev, canNextHiHatKit = next, statusMessage = "PREV HH: #${e.seedHex}") }
         }
         12 -> membraneHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         17 -> africanPercHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedAfricanPercGenre = e.genre, africanPercSeedHex = e.seedHex, africanPercPads = e.pads, canPrevAfricanPercKit = prev, canNextAfricanPercKit = next, statusMessage = "PREV AFR: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedAfricanPercGenre = if (it.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.ANY else e.genre, resolvedAfricanPercGenre = e.genre, africanPercSeedHex = e.seedHex, africanPercPads = e.pads, canPrevAfricanPercKit = prev, canNextAfricanPercKit = next, statusMessage = "PREV AFR: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         18 -> asianPercHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedAsianPercGenre = e.genre, asianPercSeedHex = e.seedHex, asianPercPads = e.pads, canPrevAsianPercKit = prev, canNextAsianPercKit = next, statusMessage = "PREV ASI: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedAsianPercGenre = if (it.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.ANY else e.genre, resolvedAsianPercGenre = e.genre, asianPercSeedHex = e.seedHex, asianPercPads = e.pads, canPrevAsianPercKit = prev, canNextAsianPercKit = next, statusMessage = "PREV ASI: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         MalletBarSynth.TAB -> malletHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedMalletGenre = e.genre, malletSeedHex = e.seedHex, malletPads = e.pads, canPrevMalletKit = prev, canNextMalletKit = next, statusMessage = "PREV MLT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMalletGenre = if (it.selectedMalletGenre == MalletGenre.ANY) MalletGenre.ANY else e.genre, resolvedMalletGenre = e.genre, malletSeedHex = e.seedHex, malletPads = e.pads, canPrevMalletKit = prev, canNextMalletKit = next, statusMessage = "PREV MLT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         else -> drumHistory.stepPrev()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "PREV VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "PREV VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
     }
     persistAsync()
@@ -769,25 +769,25 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
     clearPadUndoForTab(tab)
     when (tab) {
         1 -> sub808History.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "NEXT 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selected808Genre = if (it.selected808Genre == Sub808Genre.ANY) Sub808Genre.ANY else e.genre, resolved808Genre = e.genre, sub808SeedHex = e.seedHex, sub808Pads = e.pads, canPrev808Kit = prev, canNext808Kit = next, statusMessage = "NEXT 808: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         2 -> fmHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedFmGenre = e.genre, fmSeedHex = e.seedHex, fmPads = e.pads, canPrevFmKit = prev, canNextFmKit = next, statusMessage = "NEXT FM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedFmGenre = if (it.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.ANY else e.genre, resolvedFmGenre = e.genre, fmSeedHex = e.seedHex, fmPads = e.pads, canPrevFmKit = prev, canNextFmKit = next, statusMessage = "NEXT FM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         3 -> modalHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedModalGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "NEXT MDL: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedModalGenre = if (it.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.ANY else e.genre, resolvedModalGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "NEXT MDL: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         4 -> chipHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedChipGenre = e.genre, chipSeedHex = e.seedHex, chipPads = e.pads, canPrevChipKit = prev, canNextChipKit = next, statusMessage = "NEXT CHP: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedChipGenre = if (it.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.ANY else e.genre, resolvedChipGenre = e.genre, chipSeedHex = e.seedHex, chipPads = e.pads, canPrevChipKit = prev, canNextChipKit = next, statusMessage = "NEXT CHP: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         5 -> additiveHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedAdditiveGenre = e.genre, additiveSeedHex = e.seedHex, additivePads = e.pads, canPrevAdditiveKit = prev, canNextAdditiveKit = next, statusMessage = "NEXT ADD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedAdditiveGenre = if (it.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.ANY else e.genre, resolvedAdditiveGenre = e.genre, additiveSeedHex = e.seedHex, additivePads = e.pads, canPrevAdditiveKit = prev, canNextAdditiveKit = next, statusMessage = "NEXT ADD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         7 -> percHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedPercGenre = if (it.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.ANY else e.genre, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         21 -> sfx2History.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSfx2Genre = if (it.selectedSfx2Genre == Sfx2Genre.ANY) Sfx2Genre.ANY else e.genre, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         CuicaBank.TAB -> cuicaHistory.stepNext()?.let { (e, prev, next) ->
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, cuicaSeedHex = e.seedHex, cuicaPads = e.pads, canPrevCuicaKit = prev, canNextCuicaKit = next, statusMessage = "NEXT CUI: #${e.seedHex}") }
@@ -808,19 +808,19 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HI_HAT.tab to KitTuning(e.rootNote, e.scale)), hiHatSeedHex = e.seedHex, hiHatPads = e.pads, canPrevHiHatKit = prev, canNextHiHatKit = next, statusMessage = "NEXT HH: #${e.seedHex}") }
         }
         12 -> membraneHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         17 -> africanPercHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedAfricanPercGenre = e.genre, africanPercSeedHex = e.seedHex, africanPercPads = e.pads, canPrevAfricanPercKit = prev, canNextAfricanPercKit = next, statusMessage = "NEXT AFR: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedAfricanPercGenre = if (it.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.ANY else e.genre, resolvedAfricanPercGenre = e.genre, africanPercSeedHex = e.seedHex, africanPercPads = e.pads, canPrevAfricanPercKit = prev, canNextAfricanPercKit = next, statusMessage = "NEXT AFR: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         18 -> asianPercHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedAsianPercGenre = e.genre, asianPercSeedHex = e.seedHex, asianPercPads = e.pads, canPrevAsianPercKit = prev, canNextAsianPercKit = next, statusMessage = "NEXT ASI: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedAsianPercGenre = if (it.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.ANY else e.genre, resolvedAsianPercGenre = e.genre, asianPercSeedHex = e.seedHex, asianPercPads = e.pads, canPrevAsianPercKit = prev, canNextAsianPercKit = next, statusMessage = "NEXT ASI: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         MalletBarSynth.TAB -> malletHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedMalletGenre = e.genre, malletSeedHex = e.seedHex, malletPads = e.pads, canPrevMalletKit = prev, canNextMalletKit = next, statusMessage = "NEXT MLT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMalletGenre = if (it.selectedMalletGenre == MalletGenre.ANY) MalletGenre.ANY else e.genre, resolvedMalletGenre = e.genre, malletSeedHex = e.seedHex, malletPads = e.pads, canPrevMalletKit = prev, canNextMalletKit = next, statusMessage = "NEXT MLT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
         else -> drumHistory.stepNext()?.let { (e, prev, next) ->
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "NEXT VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "NEXT VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         }
     }
     persistAsync()

@@ -267,32 +267,31 @@ object MalletBarSynth {
                     val isGuate = targetGenre == MalletGenre.GUATEMALAN_CHIRMIA
                     val isRoll = targetGenre == MalletGenre.MARIMBA_ROLLS
                     val buzz = when {
-                        isGuate -> ((0.44f - regNorm * 0.14f) + random.nextDouble(-0.03, 0.03).toFloat()).coerceIn(0.22f, 0.56f)
-                        isTrop -> ((0.18f - regNorm * 0.09f) + random.nextDouble(-0.02, 0.02).toFloat()).coerceIn(0.05f, 0.22f)
+                        isGuate -> ((0.48f - regNorm * 0.14f) + random.nextDouble(-0.03, 0.03).toFloat()).coerceIn(0.24f, 0.60f)
                         else -> 0f
                     }
                     val baseDecay = when {
-                        isDark -> 245f
-                        isBass && !isDub -> 215f
-                        isDub -> 195f
+                        isDark -> 340f
+                        isDub -> 260f
+                        isBass -> 215f
                         isRoll -> 175f
                         isLofi -> 145f
                         isGlass -> 142f
                         isGuate -> 130f
                         isChamber -> 122f
-                        isTrop -> 115f
+                        isTrop -> 105f
                         else -> 155f
                     }
                     val baseHard = when {
                         isDark -> 0.14f
                         isGlass -> 0.84f
+                        isTrop -> 0.62f
                         isGuate -> 0.56f
-                        isTrop -> 0.54f
                         isChamber -> 0.50f
                         isLofi -> 0.30f
                         isDub -> 0.28f
                         isRoll -> 0.26f
-                        isBass -> 0.24f
+                        isBass -> 0.30f
                         else -> 0.36f
                     }
                     MalletBarPatch(
@@ -308,16 +307,16 @@ object MalletBarSynth {
                             isRoll -> 0.48f
                             isGuate -> 0.40f
                             isGlass -> 0.36f
-                            isTrop -> 0.34f
+                            isTrop -> 0.28f
                             isChamber -> 0.24f
                             else -> 0.42f
                         }) - regNorm * 0.12f,
                         resonatorQ = (when {
-                            isDub -> 5.8f
+                            isDub -> 6.8f
                             isDark -> 5.6f
                             isBass -> 5.0f
-                            isGuate -> 3.8f
-                            isTrop -> 3.5f
+                            isGuate -> 4.2f
+                            isTrop -> 3.3f
                             isChamber -> 3.2f
                             else -> 4.3f
                         }) - regNorm * 0.9f,
@@ -326,16 +325,16 @@ object MalletBarSynth {
                         buzzThreshold = if (isGuate) 0.12f else 0.17f,
                         woodDamping = (when {
                             isGlass -> 0.16f
-                            isDark -> 0.42f
+                            isDark -> 0.52f
                             isTrop || isGuate -> 0.26f
                             isBass -> 0.36f
                             else -> 0.30f
                         }) + random.nextDouble(-0.03, 0.03).toFloat(),
                         toneHz = (when {
-                            isDark -> 3200f
+                            isDark -> 2400f
                             isLofi -> 4200f
                             isDub -> 3800f
-                            isBass -> 4600f
+                            isBass -> 5600f
                             isGlass -> 14800f
                             isChamber -> 11200f
                             isTrop || isGuate -> 10400f
@@ -343,13 +342,13 @@ object MalletBarSynth {
                         }) + regNorm * 2400f,
                         resonance = if (isTrop || isGuate || isGlass) 1.02f else 0.88f,
                         drive = when {
+                            isDub -> 0.34f
                             isLofi -> 0.28f
-                            isDub -> 0.24f
                             isTrop || isGuate -> 0.14f
                             else -> 0.07f
                         },
                         driveCharacter = if (isLofi) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.TAPE_WARMTH,
-                        vintageMode = vintage,
+                        vintageMode = if (isDub) VintageMode.VINTAGE_12BIT else vintage,
                         articulation = articulation,
                         level = if (isBass || isDark || isDub) 0.91f else 0.89f,
                         seed = random.nextInt(1, Int.MAX_VALUE)
@@ -362,10 +361,10 @@ object MalletBarSynth {
                     MalletBarPatch(
                         instrument = MalletInstrument.XYLOPHONE,
                         fundamentalHz = hz,
-                        decayMs = ((if (isRag) 64f else if (isLofi) 62f else if (isXyloRoll) 58f else 52f) * registerDecay * kitDecayScale),
-                        malletHardness = ((if (isRag) 0.78f else if (isLofi) 0.80f else if (isXyloRoll) 0.84f else 0.90f) + regNorm * 0.08f + kitHardnessOffset),
+                        decayMs = ((if (isXyloRoll) 68f else if (isRag) 64f else if (isLofi) 62f else 48f) * registerDecay * kitDecayScale),
+                        malletHardness = ((if (isXyloRoll) 0.76f else if (isRag) 0.78f else if (isLofi) 0.80f else 0.92f) + regNorm * 0.08f + kitHardnessOffset),
                         strikePosition = ((if (isRag) 0.32f else 0.28f) - regNorm * 0.07f + random.nextDouble(-0.02, 0.02).toFloat()),
-                        resonatorMix = ((if (isRag) 0.25f else 0.18f) - regNorm * 0.07f).coerceAtLeast(0.08f),
+                        resonatorMix = ((if (isXyloRoll) 0.26f else if (isRag) 0.25f else 0.15f) - regNorm * 0.07f).coerceAtLeast(0.08f),
                         resonatorQ = (if (isRag) 2.6f else 2.2f) - regNorm * 0.4f,
                         resonatorDetune = 1.0f + random.nextDouble(-0.005, 0.005).toFloat(),
                         buzzAmount = 0f,
@@ -385,11 +384,13 @@ object MalletBarSynth {
                     val isGyil = targetGenre == MalletGenre.GHANAIAN_GYIL
                     val isTimbila = targetGenre == MalletGenre.CHOPI_TIMBILA
                     val isTape = targetGenre == MalletGenre.CASSETTE_BALAFON
+                    val isAfroGroove = targetGenre == MalletGenre.AFRO_GROOVE_BALAFON
                     // Larger low/mid calabashes carry richer mirliton buzz; small high gourds bark drier
                     val baseBuzz = (when {
                         isGyil -> 0.84f
                         isTimbila -> 0.78f
                         isTape -> 0.68f
+                        isAfroGroove -> 0.54f
                         isDry -> 0.28f
                         else -> 0.72f
                     }) * (1.12f - 0.28f * regNorm)
@@ -400,10 +401,12 @@ object MalletBarSynth {
                             isGyil -> 138f
                             isTimbila -> 112f
                             isTape -> 94f
+                            isAfroGroove -> 82f
                             isDry -> 76f
                             else -> 98f
                         }) * registerDecay * kitDecayScale),
                         malletHardness = ((when {
+                            isAfroGroove -> 0.72f
                             isDry -> 0.70f
                             isTimbila -> 0.68f
                             isGyil -> 0.56f
@@ -414,6 +417,7 @@ object MalletBarSynth {
                         resonatorMix = (when {
                             isGyil -> 0.46f
                             isTimbila -> 0.44f
+                            isAfroGroove -> 0.30f
                             isDry -> 0.28f
                             else -> 0.38f
                         }) - regNorm * 0.10f,
@@ -427,11 +431,13 @@ object MalletBarSynth {
                             isGyil -> 8400f
                             isDry -> 9000f
                             isTimbila -> 11400f
+                            isAfroGroove -> 12200f
                             else -> 10800f
                         }) + regNorm * 2200f,
                         resonance = 1.05f,
                         drive = when {
                             isTape -> 0.30f
+                            isAfroGroove -> 0.20f
                             isGyil || isTimbila -> 0.16f
                             else -> 0.13f
                         },

@@ -637,9 +637,15 @@ object ChipDrumSynth {
             baseHz = subKickBaseHz,
             decayMs = if (targetGenre == ChipDrumGenre.FOOTWORK_8BIT) 125f else random.nextDouble(145.0, 260.0).toFloat(),
             waveform = when (targetGenre) {
-                ChipDrumGenre.YM2149_ATARI -> ChipWaveform.PULSE_50
+                ChipDrumGenre.YM2149_ATARI, ChipDrumGenre.DANCEHALL_90S -> ChipWaveform.PULSE_50
+                ChipDrumGenre.GAMEBOY_DMG -> ChipWaveform.PULSE_25
                 ChipDrumGenre.CHIP_PHONK -> ChipWaveform.DPCM_1BIT
                 else -> ChipWaveform.TRIANGLE_4BIT
+            },
+            dutyCycleEnd = when (targetGenre) {
+                ChipDrumGenre.DANCEHALL_90S -> 0.25f
+                ChipDrumGenre.GAMEBOY_DMG -> 0.125f
+                else -> 0.50f
             },
             pitchSweepSemi = random.nextDouble(18.0, 28.0).toFloat(),
             pitchDecayMs = random.nextDouble(18.0, 32.0).toFloat(),
@@ -671,7 +677,7 @@ object ChipDrumSynth {
             dutyCycleEnd = 0.50f,
             pitchSweepSemi = if (targetGenre in setOf(ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.HYPER_CHIP, ChipDrumGenre.DANCEHALL_90S)) 36f else 26f,
             pitchDecayMs = random.nextDouble(14.0, 26.0).toFloat(),
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             bitDepth = 4,
             toneHz = 8500f,
             resonance = if (useSidResonance) 2.6f else 1.0f,
@@ -691,7 +697,7 @@ object ChipDrumSynth {
             waveform = ChipWaveform.HYBRID_TRI_LFSR,
             pitchSweepSemi = 12f,
             pitchDecayMs = 14f,
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             noiseMix = random.nextDouble(0.55, 0.80).toFloat(),
             lfsrRateHz = when (targetGenre) {
                 ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.MEGA_DRIVE_PSG -> 11500f
@@ -715,7 +721,7 @@ object ChipDrumSynth {
             baseHz = 320f,
             decayMs = random.nextDouble(120.0, 195.0).toFloat(),
             waveform = if (targetGenre == ChipDrumGenre.FOOTWORK_8BIT) ChipWaveform.LFSR_7BIT else ChipWaveform.LFSR_15BIT,
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             lfsrRateHz = random.nextDouble(12000.0, 22000.0).toFloat(),
             lfsr7Bit = (targetGenre == ChipDrumGenre.FOOTWORK_8BIT),
             bitDepth = 4,
@@ -734,7 +740,7 @@ object ChipDrumSynth {
             baseHz = 440f,
             decayMs = random.nextDouble(22.0, 44.0).toFloat(),
             waveform = if (targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI)) ChipWaveform.LFSR_7BIT else ChipWaveform.LFSR_15BIT,
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             lfsrRateHz = random.nextDouble(24000.0, 44000.0).toFloat(),
             lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
             bitDepth = 4,
@@ -774,7 +780,7 @@ object ChipDrumSynth {
             waveform = ChipWaveform.LFSR_7BIT,
             lfsrRateHz = if (targetGenre == ChipDrumGenre.MEGA_DRIVE_PSG) 3600f else random.nextDouble(4800.0, 9600.0).toFloat(),
             lfsr7Bit = true,
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             bitDepth = 4,
             toneHz = 12000f,
             drive = 0.16f,
@@ -791,13 +797,13 @@ object ChipDrumSynth {
             waveform = when (targetGenre) {
                 ChipDrumGenre.NES_2A03 -> ChipWaveform.TRIANGLE_4BIT
                 ChipDrumGenre.CHIP_PHONK -> ChipWaveform.DPCM_1BIT
-                ChipDrumGenre.SID_C64 -> ChipWaveform.PULSE_25
+                ChipDrumGenre.SID_C64, ChipDrumGenre.DANCEHALL_90S -> ChipWaveform.PULSE_25
                 else -> ChipWaveform.PULSE_50
             },
             dutyCycleEnd = 0.25f,
             pitchSweepSemi = if (targetGenre == ChipDrumGenre.ARCADE_ZAP) 20f else 14f,
             pitchDecayMs = 28f,
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             bitDepth = 4,
             toneHz = if (useSidResonance) 3600f else 4800f,
             resonance = if (useSidResonance) 2.8f else 1.1f,
@@ -869,11 +875,11 @@ object ChipDrumSynth {
                 voice = DrumVoice.COWBELL,
                 baseHz = random.nextDouble(520.0, 610.0).toFloat(),
                 decayMs = random.nextDouble(115.0, 210.0).toFloat(),
-                waveform = ChipWaveform.SID_RING_MOD,
+                waveform = if (targetGenre == ChipDrumGenre.DANCEHALL_90S) ChipWaveform.PULSE_50 else ChipWaveform.SID_RING_MOD,
                 ringModRatio = 1.4815f,
-                pitchSweepSemi = if (targetGenre in setOf(ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.HYPER_CHIP, ChipDrumGenre.DANCEHALL_90S)) 4f else 0f,
+                pitchSweepSemi = if (targetGenre in setOf(ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.HYPER_CHIP)) 4f else 0f,
                 pitchDecayMs = 16f,
-                tickRateHz = tickRate,
+                tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
                 bitDepth = 4,
                 toneHz = 11500f,
                 resonance = if (useSidResonance) 2.2f else 1.1f,
@@ -939,7 +945,7 @@ object ChipDrumSynth {
             } else {
                 ChipWaveform.LFSR_15BIT
             },
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             lfsrRateHz = random.nextDouble(18000.0, 36000.0).toFloat(),
             lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
             bitDepth = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 3 else 4,
@@ -972,12 +978,13 @@ object ChipDrumSynth {
             waveform = when (targetGenre) {
                 ChipDrumGenre.SID_C64, ChipDrumGenre.HYPER_CHIP -> ChipWaveform.SID_RING_MOD
                 ChipDrumGenre.NES_2A03, ChipDrumGenre.FOOTWORK_8BIT -> ChipWaveform.TRIANGLE_4BIT
+                ChipDrumGenre.MEGA_DRIVE_PSG -> ChipWaveform.PULSE_12_5
                 else -> ChipWaveform.PULSE_25
             },
             dutyCycleEnd = 0.75f,
-            pitchSweepSemi = random.nextDouble(4.0, 12.0).toFloat(),
+            pitchSweepSemi = if (targetGenre == ChipDrumGenre.ARCADE_ZAP) 18f else random.nextDouble(4.0, 12.0).toFloat(),
             pitchDecayMs = random.nextDouble(12.0, 28.0).toFloat(),
-            tickRateHz = tickRate,
+            tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             ringModRatio = 1.732f,
             bitDepth = 4,
             toneHz = 9500f,
@@ -1010,7 +1017,7 @@ object ChipDrumSynth {
                 decayMs = 310f,
                 waveform = ChipWaveform.LFSR_15BIT,
                 lfsrRateHz = 26000f,
-                tickRateHz = tickRate,
+                tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
                 bitDepth = 3,
                 toneHz = 14800f,
                 drive = 0.28f,
@@ -1025,7 +1032,7 @@ object ChipDrumSynth {
                 decayMs = 340f,
                 waveform = ChipWaveform.LFSR_15BIT,
                 lfsrRateHz = 28000f,
-                tickRateHz = tickRate,
+                tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
                 bitDepth = 4,
                 toneHz = 15500f,
                 drive = 0.14f,
@@ -1061,7 +1068,11 @@ object ChipDrumSynth {
                 val p = pad.chipPatch!!
                 val shaped = when (p.voice) {
                     DrumVoice.KICK -> p.copy(waveform = ChipWaveform.TRIANGLE_4BIT, decayMs = if (i == 0) 240f else 115f, pitchSweepSemi = 24f, pitchDecayMs = 22f, tickRateHz = 120f, drive = .28f, transientPunch = .55f)
-                    DrumVoice.SNARE, DrumVoice.CLAP -> p.copy(decayMs = 95f, noiseMix = .65f, transientPunch = .65f)
+                    DrumVoice.SNARE, DrumVoice.CLAP -> p.copy(
+                        decayMs = (p.decayMs * .72f).coerceIn(48f, 95f),
+                        noiseMix = .65f,
+                        transientPunch = .65f
+                    )
                     else -> p.copy(decayMs = (p.decayMs * .65f).coerceAtLeast(20f), transientPunch = .4f)
                 }.validated()
                 pads[i] = pad.copy(name = "Shatta ${pad.name}", chipPatch = shaped)

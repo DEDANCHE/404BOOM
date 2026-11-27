@@ -46,6 +46,8 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
     }
 
     private var cachedIndex: List<SavedUserKit>? = null
+    private var cachedIndexLastModified: Long = -1L
+    private var cachedIndexLength: Long = -1L
 
     fun listKits(): List<SavedUserKit> = synchronized(ioLock) {
         runCatching { readIndex() }.getOrElse { cachedIndex.orEmpty() }
@@ -98,11 +100,15 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
     }
 
     private fun readIndex(): List<SavedUserKit> {
-        cachedIndex?.let { return it }
         if (!indexFile.exists()) {
             cachedIndex = emptyList()
+            cachedIndexLastModified = -1L
+            cachedIndexLength = -1L
             return emptyList()
         }
+        val lm = indexFile.lastModified()
+        val len = indexFile.length()
+        cachedIndex?.let { if (lm == cachedIndexLastModified && len == cachedIndexLength) return it }
         return runCatching {
             val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
             val out = ArrayList<SavedUserKit>(arr.length())
@@ -120,6 +126,8 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
             }
             val sorted = out.sortedByDescending { it.createdAtMs }
             cachedIndex = sorted
+            cachedIndexLastModified = indexFile.lastModified()
+            cachedIndexLength = indexFile.length()
             sorted
         }.getOrElse { throw IllegalStateException("Vault index is unreadable", it) }
     }
@@ -266,9 +274,10 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                     stereoPcm = stereo,
                     muteGroup = current.padMuteGroups.getOrElse(i) { 0 }
                 )
-                PcmStorageIo.readFloatAudio(pcmFile)?.let { pad = pad.withFloatAudio(it) }
+                runCatching { PcmStorageIo.readFloatAudio(pcmFile) }.getOrNull()?.let { pad = pad.withFloatAudio(it) }
                 if (stereo != null) {
-                    PcmStorageIo.readFloatAudio(PcmStorageIo.stereoFile(pcmFile))?.let { pad = pad.withStereoFloatAudio(it) }
+                    runCatching { PcmStorageIo.readFloatAudio(PcmStorageIo.stereoFile(pcmFile)) }.getOrNull()
+                        ?.let { pad = pad.withStereoFloatAudio(it) }
                 }
                 out.add(
                     PadSlotUi(
@@ -357,6 +366,8 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         PcmStorageIo.writeAtomicText(indexFile, arr.toString())
         onReplaced()
         cachedIndex = kits
+        cachedIndexLastModified = indexFile.lastModified()
+        cachedIndexLength = indexFile.length()
         PcmStorageIo.syncDirectory(vaultDir)
         vaultDir.absoluteFile.parentFile?.let(PcmStorageIo::syncDirectory)
     }

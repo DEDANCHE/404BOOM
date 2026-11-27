@@ -220,7 +220,7 @@ class VaultRoundTripTest {
         assertEquals(0L, state.copy(exportWavFormats = emptySet()).estimatedExportBytes())
 
         // Create an orphan .rollback file in kit audio dir and verify save() cleans it up
-        val audioDir = File(dir, "kit_audio")
+        val audioDir = File(dir, "current_kit")
         audioDir.mkdirs()
         val orphanRollback = File(audioDir, ".audio_deadbeef.f32..audio_deadbeef.pcm.tmp.rollback")
         orphanRollback.writeBytes(byteArrayOf(1, 2, 3, 4))

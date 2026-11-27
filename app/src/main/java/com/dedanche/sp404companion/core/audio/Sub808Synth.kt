@@ -187,7 +187,9 @@ object Sub808Synth {
                     subOsc = random.nextDouble(0.25, 0.55).toFloat(),
                     secondHarmonic = random.nextDouble(0.06, 0.18).toFloat(),
                     thirdHarmonic = 0f,
-                    noiseGrit = random.nextDouble(0.14, 0.28).toFloat(), // Warm analog tape texture without hiss
+                    noiseGrit = random.nextDouble(0.22, 0.38).toFloat(), // Warm analog tape texture without hiss
+                    lfoRate = random.nextDouble(0.8, 2.2).toFloat(),
+                    lfoDepth = random.nextDouble(0.18, 0.35).toFloat(),
                     clickType = Sub808Click.NONE,
                     clickLevel = 0f,
                     phaseStartDeg = 0f,
@@ -234,10 +236,10 @@ object Sub808Synth {
                     subOsc = random.nextDouble(0.20, 0.45).toFloat(),
                     secondHarmonic = random.nextDouble(0.35, 0.58).toFloat(),
                     thirdHarmonic = random.nextDouble(0.30, 0.52).toFloat(),
-                    lfoRate = random.nextDouble(3.2, 6.5).toFloat(), // Pulsating chorused Reese
-                    lfoDepth = random.nextDouble(0.45, 0.80).toFloat(),
-                    detuneCents = random.nextDouble(14.0, 26.0).toFloat(),
-                    filterEnvSemi = random.nextDouble(8.0, 18.0).toFloat(),
+                    lfoRate = random.nextDouble(1.8, 4.0).toFloat(), // Raw analog Detroit Reese
+                    lfoDepth = random.nextDouble(0.55, 0.85).toFloat(),
+                    detuneCents = random.nextDouble(18.0, 32.0).toFloat(),
+                    filterEnvSemi = random.nextDouble(10.0, 22.0).toFloat(),
                     glideCurve = GlideCurve.EXPONENTIAL,
                     glideMs = random.nextDouble(40.0, 100.0).toFloat(),
                     clickType = Sub808Click.NONE,
@@ -535,50 +537,53 @@ object Sub808Synth {
             }
             Sub808Genre.SHATTA -> Sub808Patch(
                 rootNote = note,
-                attackMs = random.nextDouble(1.5, 4.0).toFloat(),
+                attackMs = random.nextDouble(0.8, 2.5).toFloat(),
                 decayMs = random.nextDouble(420.0, 850.0).toFloat(),
                 sustainLevel = random.nextDouble(0.72, 0.90).toFloat(),
                 releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
-                punchSemi = random.nextDouble(2.0, 6.0).toFloat(),
+                punchSemi = random.nextDouble(4.0, 9.0).toFloat(),
                 punchDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
-                drive = random.nextDouble(0.18, 0.32).toFloat(),
-                driveCharacter = DriveCharacter.TAPE_WARMTH,
-                toneHz = random.nextDouble(200.0, 380.0).toFloat(),
-                subOsc = 0f,
-                secondHarmonic = random.nextDouble(0.12, 0.22).toFloat(),
-                thirdHarmonic = random.nextDouble(0.02, 0.06).toFloat(),
-                clickType = Sub808Click.NONE,
+                drive = random.nextDouble(0.35, 0.58).toFloat(),
+                driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                toneHz = random.nextDouble(480.0, 950.0).toFloat(),
+                subOsc = random.nextDouble(0.30, 0.55).toFloat(),
+                secondHarmonic = random.nextDouble(0.14, 0.26).toFloat(),
+                thirdHarmonic = random.nextDouble(0.06, 0.14).toFloat(),
+                clickType = Sub808Click.TOP_KICK,
+                clickLevel = random.nextDouble(0.22, 0.38).toFloat(),
                 subProtect = true
             )
             Sub808Genre.BELE -> Sub808Patch(
                 rootNote = note,
                 attackMs = random.nextDouble(1.5, 4.0).toFloat(),
-                decayMs = random.nextDouble(180.0, 340.0).toFloat(),
+                decayMs = random.nextDouble(160.0, 280.0).toFloat(),
                 sustainLevel = random.nextDouble(0.25, 0.45).toFloat(),
                 releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
                 punchSemi = random.nextDouble(1.0, 3.0).toFloat(),
                 punchDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
                 drive = random.nextDouble(0.06, 0.14).toFloat(),
                 driveCharacter = DriveCharacter.TAPE_WARMTH,
-                toneHz = random.nextDouble(240.0, 460.0).toFloat(),
+                toneHz = random.nextDouble(280.0, 520.0).toFloat(),
+                resonance = random.nextDouble(1.6, 2.4).toFloat(),
                 subOsc = 0f,
                 secondHarmonic = random.nextDouble(0.12, 0.22).toFloat(),
                 thirdHarmonic = random.nextDouble(0.02, 0.06).toFloat(),
-                clickType = Sub808Click.NONE,
+                clickType = Sub808Click.WOOD_THUD,
+                clickLevel = random.nextDouble(0.20, 0.35).toFloat(),
                 subProtect = true
             )
             Sub808Genre.GWO_KA -> Sub808Patch(
                 rootNote = note,
                 attackMs = random.nextDouble(1.5, 4.0).toFloat(),
-                decayMs = random.nextDouble(260.0, 520.0).toFloat(),
+                decayMs = random.nextDouble(320.0, 580.0).toFloat(),
                 sustainLevel = random.nextDouble(0.40, 0.65).toFloat(),
                 releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
-                punchSemi = random.nextDouble(4.0, 8.0).toFloat(),
+                punchSemi = random.nextDouble(7.0, 12.0).toFloat(),
                 punchDecayMs = random.nextDouble(18.0, 35.0).toFloat(),
                 drive = random.nextDouble(0.18, 0.32).toFloat(),
                 driveCharacter = DriveCharacter.TAPE_WARMTH,
-                toneHz = random.nextDouble(240.0, 460.0).toFloat(),
-                subOsc = 0f,
+                toneHz = random.nextDouble(220.0, 420.0).toFloat(),
+                subOsc = random.nextDouble(0.25, 0.45).toFloat(),
                 secondHarmonic = random.nextDouble(0.12, 0.22).toFloat(),
                 thirdHarmonic = random.nextDouble(0.02, 0.06).toFloat(),
                 clickType = Sub808Click.NONE,
@@ -657,22 +662,23 @@ object Sub808Synth {
             Sub808Genre.FOOTWORK_JUKE -> {
                 Sub808Patch(
                     rootNote = note,
-                    attackMs = random.nextDouble(0.5, 1.5).toFloat(),
-                    decayMs = random.nextDouble(180.0, 360.0).toFloat(), // Rapid 160 BPM syncopation
-                    sustainLevel = random.nextDouble(0.15, 0.38).toFloat(),
+                    attackMs = random.nextDouble(0.4, 1.2).toFloat(),
+                    decayMs = random.nextDouble(220.0, 420.0).toFloat(), // Rapid 160 BPM syncopation
+                    sustainLevel = random.nextDouble(0.25, 0.45).toFloat(),
                     releaseMs = random.nextDouble(35.0, 80.0).toFloat(),
                     punchSemi = random.nextDouble(16.0, 24.0).toFloat(),
                     punchDecayMs = random.nextDouble(8.0, 16.0).toFloat(),
                     phaseStartDeg = 0f,
-                    drive = random.nextDouble(0.35, 0.65).toFloat(),
+                    drive = random.nextDouble(0.45, 0.75).toFloat(),
                     driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
                     toneHz = random.nextDouble(2200.0, 5200.0).toFloat(),
+                    waveShapeMix = random.nextDouble(0.22, 0.42).toFloat(),
                     secondHarmonic = random.nextDouble(0.20, 0.40).toFloat(),
                     thirdHarmonic = random.nextDouble(0.12, 0.28).toFloat(),
                     glideCurve = GlideCurve.EXPONENTIAL,
                     glideMs = random.nextDouble(25.0, 60.0).toFloat(),
-                    clickType = Sub808Click.TOP_KICK,
-                    clickLevel = random.nextDouble(0.18, 0.35).toFloat(),
+                    clickType = Sub808Click.ANALOG_TICK,
+                    clickLevel = random.nextDouble(0.25, 0.45).toFloat(),
                     transientPunch = random.nextDouble(0.45, 0.78).toFloat(),
                     subProtect = true
                 )
@@ -769,7 +775,12 @@ object Sub808Synth {
             else -> rawPatch
         }
         // Fresh patches use clean resolution; explicit saved vintage choices remain renderable.
-        return enriched.copy(genre = targetGenre, ladderFilter = targetGenre == Sub808Genre.ACID_303, vintageMode = VintageMode.CLEAN_16BIT).validated()
+        return enriched.copy(
+            genre = targetGenre,
+            ladderFilter = targetGenre == Sub808Genre.ACID_303,
+            tempoBpm = targetGenre.suggestedBpm().toFloat(),
+            vintageMode = VintageMode.CLEAN_16BIT
+        ).validated()
     }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =

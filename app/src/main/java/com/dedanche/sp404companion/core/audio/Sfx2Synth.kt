@@ -94,9 +94,9 @@ data class Sfx2Patch(
         brightness = brightness.bounded(0.62f, 0.1f, 1f),
         resonanceQ = resonanceQ.bounded(2.4f, 0.7f, 10f),
         spaceMix = 0f,
-        drive = 0f,
-        driveCharacter = DriveCharacter.CLEAN,
-        vintageMode = VintageMode.CLEAN_16BIT,
+        drive = drive.bounded(0f, 0f, 0.65f),
+        driveCharacter = driveCharacter,
+        vintageMode = vintageMode,
         level = level.bounded(0.88f, 0f, 1f),
         seed = if (seed == 0) 4042 else seed
     )
@@ -205,9 +205,12 @@ object Sfx2Synth {
         val g = resolveGenre(genre, random)
         val seed = random.nextInt(1, Int.MAX_VALUE)
         val durScale = when (g) {
-            Sfx2Genre.CINEMATIC_FX, Sfx2Genre.HORROR_DARK -> 1.16f
-            Sfx2Genre.SOUND_SYSTEM -> 1.08f
+            Sfx2Genre.CINEMATIC_FX -> 1.32f
+            Sfx2Genre.DUB_STREET -> 1.22f
+            Sfx2Genre.HORROR_DARK -> 1.16f
+            Sfx2Genre.SOUND_SYSTEM -> 1.06f
             Sfx2Genre.ARCADE_RETRO -> 0.88f
+            Sfx2Genre.CLASSIC_FX -> 0.90f
             Sfx2Genre.CARTOON_ARCADE -> 0.92f
             else -> 1.0f
         }
@@ -215,7 +218,8 @@ object Sfx2Synth {
             Sfx2Genre.HORROR_DARK -> 0.82f
             Sfx2Genre.CARTOON_ARCADE -> 1.15f
             Sfx2Genre.CINEMATIC_FX -> 0.94f
-            Sfx2Genre.SOUND_SYSTEM -> 0.92f
+            Sfx2Genre.SOUND_SYSTEM -> 0.86f
+            Sfx2Genre.DUB_STREET -> 0.88f
             else -> 1.0f
         }
         val formantGenreScale = when (g) {
@@ -227,12 +231,17 @@ object Sfx2Synth {
         val brightScale = when (g) {
             Sfx2Genre.LOFI_VINYL -> 0.72f
             Sfx2Genre.HORROR_DARK -> 0.80f
+            Sfx2Genre.DUB_STREET -> 0.85f
             Sfx2Genre.ARCADE_RETRO, Sfx2Genre.CARTOON_ARCADE -> 1.10f
             else -> 1.0f
         }
         val modScale = when (g) {
             Sfx2Genre.ARCADE_RETRO, Sfx2Genre.CARTOON_ARCADE -> 1.14f
-            Sfx2Genre.HORROR_DARK, Sfx2Genre.CINEMATIC_FX -> 0.86f
+            Sfx2Genre.CLASSIC_FX -> 1.10f
+            Sfx2Genre.SOUND_SYSTEM -> 1.05f
+            Sfx2Genre.HORROR_DARK -> 0.86f
+            Sfx2Genre.DUB_STREET -> 0.72f
+            Sfx2Genre.CINEMATIC_FX -> 0.68f
             else -> 1.0f
         }
         fun r(min: Float, max: Float): Float = min + random.nextFloat() * (max - min)
@@ -280,7 +289,11 @@ object Sfx2Synth {
             baseHz = if (keepExactPitch) base.baseHz else base.baseHz * pitchScale,
             modRateHz = base.modRateHz * modScale,
             formantShift = base.formantShift * formantGenreScale,
-            brightness = (base.brightness * brightScale).coerceIn(0.15f, 1f)
+            brightness = (base.brightness * brightScale).coerceIn(0.15f, 1f),
+            resonanceQ = if (g == Sfx2Genre.SOUND_SYSTEM) base.resonanceQ * 1.25f else base.resonanceQ,
+            drive = if (g == Sfx2Genre.LOFI_VINYL) 0.18f else base.drive,
+            driveCharacter = if (g == Sfx2Genre.LOFI_VINYL) DriveCharacter.TAPE_WARMTH else base.driveCharacter,
+            vintageMode = if (g == Sfx2Genre.LOFI_VINYL) VintageMode.VINTAGE_12BIT else base.vintageMode
         ).validated()
     }
 
@@ -325,7 +338,7 @@ object Sfx2Synth {
         private val oversample = 2
         private val renderRate = SAMPLE_RATE * oversample
         private val dt = 1.0 / renderRate
-        private val rateScale = renderRate / 96000
+        private val rateScale = (renderRate / 96000).coerceAtLeast(1)
         private val alpha0_005 = smoothingAtRenderRate(0.005, rateScale)
         private val alpha0_006 = smoothingAtRenderRate(0.006, rateScale)
         private val alpha0_008 = smoothingAtRenderRate(0.008, rateScale)

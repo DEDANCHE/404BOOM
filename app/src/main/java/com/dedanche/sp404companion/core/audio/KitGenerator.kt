@@ -250,7 +250,7 @@ object KitGenerator {
             KitFlavor.BREAKCORE_IDM -> Sub808Genre.DNB_ROLLER
             KitFlavor.DISCO_BOOGIE -> Sub808Genre.NEO_SOUL
             KitFlavor.DRILL_UK_SLIDE -> Sub808Genre.TRAP_DRILL
-            KitFlavor.DUBSTEP_BROSTEP -> Sub808Genre.RAGE_HYPER
+            KitFlavor.DUBSTEP_BROSTEP -> Sub808Genre.DETROIT_REESE
             KitFlavor.GABBER_HARD -> Sub808Genre.RAGE_HYPER
             KitFlavor.INDUSTRIAL_EBM -> Sub808Genre.TECHNO_RUMBLE
             KitFlavor.MINIMAL_MICRO -> Sub808Genre.UK_GARAGE
@@ -294,7 +294,16 @@ object KitGenerator {
         }
 
         // Pad 0: Randomized Root 808 / Bass
-        val p808Root = Sub808Synth.randomPatch(genre808, rootNote, random)
+        val p808Base = Sub808Synth.randomPatch(genre808, rootNote, random)
+        val p808Root = when (targetFlavor) {
+            KitFlavor.MINIMAL_MICRO -> p808Base.copy(organDrawbars = false, decayMs = 190f, toneHz = 380f, drive = 0.09f, clickType = Sub808Click.WOOD_THUD)
+            KitFlavor.TECH_HOUSE_GROOVE -> p808Base.copy(organDrawbars = false, waveShapeMix = 0.24f, filterEnvSemi = 16f, decayMs = 320f, driveCharacter = DriveCharacter.TUBE_ASYMMETRIC)
+            KitFlavor.SYNTHWAVE_80S -> p808Base.copy(attackMs = 2.0f, waveShapeMix = 0.78f, detuneCents = 12f, filterEnvSemi = 22f, filterDecayMs = 110f)
+            KitFlavor.DISCO_BOOGIE -> p808Base.copy(attackMs = 3.5f, decayMs = 420f, toneHz = 1050f, secondHarmonic = 0.34f, clickType = Sub808Click.WOOD_THUD)
+            KitFlavor.GABBER_HARD -> p808Base.copy(decayMs = 480f, drive = 0.90f, driveCharacter = DriveCharacter.WAVEFOLD, punchSemi = 20f, punchDecayMs = 36f)
+            KitFlavor.DUBSTEP_BROSTEP -> p808Base.copy(lfoRate = 3.2f, lfoDepth = 0.78f, filterEnvSemi = 24f)
+            else -> p808Base
+        }.validated()
         pads.add(KitPad(0, "$subPrefix ${Sub808Synth.noteName(rootNote)}", if (0 in activePadIndices) Sub808Synth.render(p808Root, overrideNote = rootNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Root))
 
         // Pad 1: Genre-tailored Slide / Octave Bass

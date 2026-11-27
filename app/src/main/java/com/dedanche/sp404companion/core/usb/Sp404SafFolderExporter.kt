@@ -99,9 +99,8 @@ internal class Sp404SafFolderExporter(
             }
 
             var writtenFiles = 0
-
-            for (fmt in activeFormats) {
-                val targetDirUri = if (multiFmt) {
+            val formatDirs = activeFormats.associateWith { fmt ->
+                if (multiFmt) {
                     DocumentsContract.createDocument(
                         resolver,
                         kitFolderUri,
@@ -111,17 +110,25 @@ internal class Sp404SafFolderExporter(
                 } else {
                     kitFolderUri
                 }
-
-                pads.forEachIndexed { idx, pad ->
-                    kotlin.coroutines.coroutineContext.ensureActive()
-                    if (pad.pcm.isEmpty()) return@forEachIndexed
-                    val fileName = Sp404UsbBankExporter.formatExportWavName(engineTag, pad, idx, seq++)
-                    val wav = zipExporter.encodePadWav(pad, pads, fmt, exportStereo, shapingConfig)
+            }
+            val activePadCount = pads.count { it.pcm.isNotEmpty() }
+            var padOrd = 0
+            pads.forEachIndexed { idx, pad ->
+                kotlin.coroutines.coroutineContext.ensureActive()
+                if (pad.pcm.isEmpty()) return@forEachIndexed
+                val encodedByFmt = zipExporter.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)
+                activeFormats.forEachIndexed { fmtIdx, fmt ->
+                    val wav = encodedByFmt[fmt] ?: return@forEachIndexed
+                    val fileName = Sp404UsbBankExporter.formatExportWavName(
+                        engineTag, pad, idx, seq + fmtIdx * activePadCount + padOrd
+                    )
                     val relativeName = if (multiFmt) "${fmt.folderName}/$fileName" else fileName
-                    writeFile(targetDirUri, "audio/wav", fileName, wav, relativeName)
+                    writeFile(formatDirs.getValue(fmt), "audio/wav", fileName, wav, relativeName)
                     writtenFiles++
                 }
+                padOrd++
             }
+            seq += activeFormats.size * activePadCount
 
             val readme = zipExporter.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo,
                 groovePattern, swingOverride)
@@ -299,7 +306,9 @@ internal class Sp404SafFolderExporter(
             val size = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
             buildList {
                 while (it.moveToNext()) {
-                    add(LocalDocument(it.getString(id), it.getString(name),
+                    val docId = it.getString(id) ?: continue
+                    val docName = it.getString(name) ?: continue
+                    add(LocalDocument(docId, docName,
                         it.getString(mime) == DocumentsContract.Document.MIME_TYPE_DIR,
                         if (size < 0 || it.isNull(size)) null else it.getLong(size)))
                 }

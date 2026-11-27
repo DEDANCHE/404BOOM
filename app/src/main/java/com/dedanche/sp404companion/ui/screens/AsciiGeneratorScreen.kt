@@ -126,6 +126,7 @@ fun AsciiGeneratorScreen(
     val density = LocalDensity.current
     val dropInflatePx = remember(density) { with(density) { 12.dp.toPx() } }
     val latestHapticsEnabled by rememberUpdatedState(state.hapticsEnabled)
+    val latestHaptics by rememberUpdatedState(haptics)
     val handlePadDragMove: (Int, Long, String, Offset) -> Unit = remember {
         { padIdx, pointerId, label, rootPos ->
             val cur = activeDrag
@@ -141,7 +142,7 @@ fun AsciiGeneratorScreen(
                 val hit = dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(rootPos) == true
                 activeDrag = null
                 if (hit) {
-                    if (latestHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (latestHapticsEnabled) latestHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.dropPadToCollector(padIdx)
                 }
             }

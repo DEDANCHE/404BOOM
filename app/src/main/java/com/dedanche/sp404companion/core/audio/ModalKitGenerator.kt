@@ -22,7 +22,11 @@ internal object ModalKitGenerator {
             activePadIndices = emptySet()
         )
         val matching = kit.mapNotNull { it.modalPatch }.filter { it.voice == voice }
-        return if (matching.isNotEmpty()) matching[random.nextInt(matching.size)] else kit.first().modalPatch!!
+        if (matching.isNotEmpty()) return matching[random.nextInt(matching.size)]
+        if (targetGenre == ModalDrumGenre.BELE || targetGenre == ModalDrumGenre.GWO_KA) {
+            return randomPatch(voice, ModalDrumGenre.DANCEHALL_90S, rootNote, scale, random)
+        }
+        return kit.first().modalPatch!!.copy(voice = voice).validated()
     }
 
     /**
@@ -43,7 +47,8 @@ internal object ModalKitGenerator {
             return CaribbeanModalProfiles.patches(targetGenre, random, rootNote).mapIndexed { index, (name, raw) ->
                 checked()
                 val patch = raw.validated()
-                KitPad(index, name, if (index in activePadIndices) ModalDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = 0, modalPatch = patch)
+                val mg = if (patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT) ChokeGroups.HATS else 0
+                KitPad(index, name, if (index in activePadIndices) ModalDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = mg, modalPatch = patch)
             }
         }
         val pads = ArrayList<KitPad>(16)
@@ -85,13 +90,15 @@ internal object ModalKitGenerator {
                 else -> ModalGeometry.MEMBRANE_CIRCULAR
             },
             exciter = ModalExciter.MALLET_IMPULSE,
-            resonanceQ = random.nextDouble(16.0, 34.0).toFloat(),
+            resonanceQ = if (targetGenre == ModalDrumGenre.ACOUSTIC_JAZZ_KIT) random.nextDouble(32.0, 46.0).toFloat() else random.nextDouble(16.0, 34.0).toFloat(),
             damping = when (targetGenre) {
-                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.BOOM_BAP -> random.nextDouble(0.66, 0.88).toFloat()
+                ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> random.nextDouble(0.28, 0.44).toFloat()
+                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.BOOM_BAP, ModalDrumGenre.DUB_ROOTS -> random.nextDouble(0.68, 0.88).toFloat()
                 ModalDrumGenre.TRAP -> random.nextDouble(0.64, 0.84).toFloat()
                 else -> random.nextDouble(0.56, 0.84).toFloat()
             },
             malletHardness = when (targetGenre) {
+                ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(0.72, 0.92).toFloat()
                 ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.CELTIC_BODHRAN -> random.nextDouble(0.18, 0.38).toFloat()
                 ModalDrumGenre.BOOM_BAP -> random.nextDouble(0.24, 0.46).toFloat()
                 ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS, ModalDrumGenre.TRAP -> random.nextDouble(0.42, 0.70).toFloat()
@@ -101,8 +108,16 @@ internal object ModalKitGenerator {
             pitchBendMs = if (targetGenre == ModalDrumGenre.TRAP) random.nextDouble(14.0, 26.0).toFloat() else random.nextDouble(16.0, 36.0).toFloat(),
             strikePosition = random.nextDouble(0.32, 0.49).toFloat(),
             stiffness = random.nextDouble(0.004, 0.020).toFloat(),
-            shellRoomMix = random.nextDouble(0.04, 0.14).toFloat(),
-            waveguideMix = if (targetGenre == ModalDrumGenre.CELTIC_BODHRAN) random.nextDouble(0.04, 0.10).toFloat() else 0f,
+            shellRoomMix = when (targetGenre) {
+                ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(0.28, 0.42).toFloat()
+                else -> random.nextDouble(0.04, 0.14).toFloat()
+            },
+            waveguideMix = when (targetGenre) {
+                ModalDrumGenre.DUB_ROOTS -> random.nextDouble(0.20, 0.34).toFloat()
+                ModalDrumGenre.CELTIC_BODHRAN -> random.nextDouble(0.04, 0.10).toFloat()
+                else -> 0f
+            },
+            waveguideFeedback = if (targetGenre == ModalDrumGenre.DUB_ROOTS) 0.90f else 0.85f,
             waveguideDamp = 0.78f,
             toneHz = if (targetGenre in setOf(ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.BOOM_BAP)) random.nextDouble(1100.0, 2050.0).toFloat() else random.nextDouble(1450.0, 2600.0).toFloat(),
             drive = random.nextDouble(0.10, 0.28).toFloat(),
@@ -483,13 +498,21 @@ internal object ModalKitGenerator {
                 if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 95f else 360f,
                 if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 180f else 660f
             ),
-            decayMs = if (targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.CRYSTAL_GLASS_BOW)) random.nextDouble(230.0, 440.0).toFloat() else random.nextDouble(115.0, 210.0).toFloat(),
-            geometry = if (targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.MINIMAL_GLITCH_PHYS)) ModalGeometry.TUBE_HOLLOW else ModalGeometry.BAR_MARIMBA,
+            decayMs = when {
+                targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.CRYSTAL_GLASS_BOW) -> random.nextDouble(230.0, 440.0).toFloat()
+                targetGenre == ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(45.0, 85.0).toFloat()
+                else -> random.nextDouble(115.0, 210.0).toFloat()
+            },
+            geometry = when {
+                targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.MINIMAL_GLITCH_PHYS) -> ModalGeometry.TUBE_HOLLOW
+                targetGenre == ModalDrumGenre.CARIBBEAN_STEEL -> ModalGeometry.PLATE_METAL
+                else -> ModalGeometry.BAR_MARIMBA
+            },
             exciter = ModalExciter.MALLET_IMPULSE,
             waveguideMix = if (isPluckLog) random.nextDouble(0.28, 0.46).toFloat() else 0f,
             waveguideFeedback = random.nextDouble(0.88, 0.945).toFloat(),
             waveguideDamp = random.nextDouble(0.18, 0.42).toFloat(),
-            resonanceQ = random.nextDouble(30.0, 68.0).toFloat(),
+            resonanceQ = if (targetGenre == ModalDrumGenre.JAPANESE_TAIKO) random.nextDouble(70.0, 105.0).toFloat() else random.nextDouble(30.0, 68.0).toFloat(),
             damping = random.nextDouble(0.30, 0.54).toFloat(),
             malletHardness = random.nextDouble(0.62, 0.92).toFloat(),
             pitchBendSemi = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(5.0, 9.0).toFloat() else 0f,
@@ -522,15 +545,23 @@ internal object ModalKitGenerator {
                 else -> random.nextDouble(460.0, 760.0).toFloat()
             },
             decayMs = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.CRYSTAL_GLASS_BOW)) random.nextDouble(420.0, 780.0).toFloat() else random.nextDouble(160.0, 340.0).toFloat(),
-            geometry = if (isIndustrialPipe) ModalGeometry.PLATE_METAL else ModalGeometry.BELL_BRONZE,
+            geometry = if (isIndustrialPipe || targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) ModalGeometry.PLATE_METAL else ModalGeometry.BELL_BRONZE,
             exciter = if ((targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.CRYSTAL_GLASS_BOW)) && random.nextBoolean()) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
-            resonanceQ = random.nextDouble(42.0, 98.0).toFloat(),
-            damping = random.nextDouble(0.14, 0.34).toFloat(),
-            malletHardness = random.nextDouble(0.68, 0.94).toFloat(),
+            resonanceQ = when (targetGenre) {
+                ModalDrumGenre.GAMELAN_BRONZE -> random.nextDouble(75.0, 115.0).toFloat()
+                ModalDrumGenre.CARIBBEAN_STEEL -> random.nextDouble(56.0, 88.0).toFloat()
+                else -> random.nextDouble(42.0, 98.0).toFloat()
+            },
+            damping = when (targetGenre) {
+                ModalDrumGenre.GAMELAN_BRONZE -> random.nextDouble(0.08, 0.20).toFloat()
+                ModalDrumGenre.CARIBBEAN_STEEL -> random.nextDouble(0.16, 0.28).toFloat()
+                else -> random.nextDouble(0.14, 0.34).toFloat()
+            },
+            malletHardness = if (targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) random.nextDouble(0.35, 0.55).toFloat() else random.nextDouble(0.68, 0.94).toFloat(),
             waveguideMix = if (isIndustrialPipe) random.nextDouble(0.32, 0.52).toFloat() else 0f,
             waveguideFeedback = 0.975f,
             strikePosition = random.nextDouble(0.14, 0.32).toFloat(),
-            stiffness = if (isIndustrialPipe) random.nextDouble(0.022, 0.048).toFloat() else random.nextDouble(0.008, 0.022).toFloat(),
+            stiffness = if (isIndustrialPipe || targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) random.nextDouble(0.028, 0.065).toFloat() else random.nextDouble(0.008, 0.022).toFloat(),
             shellRoomMix = random.nextDouble(0.18, 0.34).toFloat(),
             toneHz = random.nextDouble(9500.0, 14500.0).toFloat(),
             drive = if (isIndustrialPipe) random.nextDouble(0.26, 0.44).toFloat() else random.nextDouble(0.10, 0.24).toFloat(),
@@ -688,13 +719,13 @@ internal object ModalKitGenerator {
             voice = DrumVoice.CYMBAL,
             fundamentalHz = random.nextDouble(480.0, 880.0).toFloat(),
             decayMs = if (isLongRide) random.nextDouble(400.0, 680.0).toFloat() else random.nextDouble(260.0, 460.0).toFloat(),
-            geometry = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.CRYSTAL_GLASS_BOW)) {
+            geometry = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.ACOUSTIC_JAZZ_KIT)) {
                 ModalGeometry.BELL_BRONZE
             } else {
                 ModalGeometry.PLATE_METAL
             },
             exciter = ModalExciter.BRUSH_BURST,
-            resonanceQ = random.nextDouble(32.0, 64.0).toFloat(),
+            resonanceQ = if (targetGenre == ModalDrumGenre.ACOUSTIC_JAZZ_KIT) random.nextDouble(58.0, 85.0).toFloat() else random.nextDouble(32.0, 64.0).toFloat(),
             damping = random.nextDouble(0.18, 0.34).toFloat(),
             malletHardness = random.nextDouble(0.64, 0.88).toFloat(),
             wireMix = random.nextDouble(0.24, 0.42).toFloat(),

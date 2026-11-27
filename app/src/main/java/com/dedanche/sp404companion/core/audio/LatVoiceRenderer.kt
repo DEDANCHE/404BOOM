@@ -63,7 +63,7 @@ internal object LatVoiceRenderer {
         val renderRate = outputRate * oversample
         val dt = 1.0 / renderRate
         // Preserve the seeded excitation clock across offline output rates.
-        val noiseStride = outputRate / 48000
+        val noiseStride = (outputRate / 48000).coerceAtLeast(1)
         var heldWhite = 0.0
 
         val artDecayMult = when (p.articulation) {

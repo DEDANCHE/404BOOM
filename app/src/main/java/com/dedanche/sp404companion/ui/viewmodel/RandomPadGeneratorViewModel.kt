@@ -887,8 +887,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     internal fun placeSlotsIntoCollectorBank(slots: List<PadSlotUi>, statusMessage: String): Boolean {
         var added = false
+        var clearedBankIdx = -1
         _state.update { current ->
             added = false
+            clearedBankIdx = -1
             collectorGrowthError()?.let { return@update current.copy(statusMessage = it) }
             val bytes = slots.take(16).sumOf { LocalKitStorage.collectorPadPcmBytes(it.kitPad) }
             if (bytes > collectorPcmAvailable(current)) {
@@ -913,7 +915,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             added = true
-            clearPadUndoForTab(20, targetIdx)
+            clearedBankIdx = targetIdx
             current.copy(
                 activeTab = 20,
                 collectorBanks = banks,
@@ -923,6 +925,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = statusMessage
             )
         }
+        if (clearedBankIdx >= 0) clearPadUndoForTab(20, clearedBankIdx)
         if (added) persistAsync()
         return added
     }
@@ -1052,6 +1055,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val padUndoLock = Any()
     private val padUndoOriginals = HashMap<PadUndoKey, KitPad>()
     private val padAbEdited = HashMap<PadUndoKey, KitPad>()
 
@@ -1061,15 +1065,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 (collectorBankIdx == null || k.collectorBankIndex == collectorBankIdx) &&
                 (padIdx == null || k.padIndex == padIdx)
         }
-        val removedOrig = padUndoOriginals.keys.removeAll(matches)
-        val removedAb = padAbEdited.keys.removeAll(matches)
-        if (removedOrig || removedAb) {
-            _state.update {
-                it.copy(
-                    padUndoKeys = padUndoOriginals.keys.toSet(),
-                    padAbOriginalKeys = padAbEdited.keys.toSet()
-                )
+        val snapshot = synchronized(padUndoLock) {
+            val removedOrig = padUndoOriginals.keys.removeAll(matches)
+            val removedAb = padAbEdited.keys.removeAll(matches)
+            if (removedOrig || removedAb) {
+                padUndoOriginals.keys.toSet() to padAbEdited.keys.toSet()
+            } else {
+                null
             }
+        } ?: return
+        _state.update {
+            it.copy(
+                padUndoKeys = snapshot.first,
+                padAbOriginalKeys = snapshot.second
+            )
         }
     }
 
@@ -1081,26 +1090,35 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val key = PadUndoKey(tab, collectorBankIdx, padIdx)
-        val orig = padUndoOriginals[key] ?: return
         val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
         tweakJob?.cancel()
-        val currentlyComparingA = key in padAbEdited
-        val targetPad: KitPad
-        val msg: String
-        if (currentlyComparingA) {
-            targetPad = padAbEdited.remove(key) ?: return
-            msg = "A/B [B: EDITED] PAD %02d".format(Locale.ROOT, padIdx + 1)
-        } else {
-            padAbEdited[key] = currentSlot.kitPad.deepCopyAudio()
-            targetPad = orig.deepCopyAudio()
-            msg = "A/B [A: ORIGINAL] PAD %02d".format(Locale.ROOT, padIdx + 1)
+        val (targetPad, msg, abKeysSnapshot, prevAbEntry) = synchronized(padUndoLock) {
+            val orig = padUndoOriginals[key] ?: return
+            val currentlyComparingA = key in padAbEdited
+            if (currentlyComparingA) {
+                val removed = padAbEdited.remove(key) ?: return
+                Quad(removed, "A/B [B: EDITED] PAD %02d".format(Locale.ROOT, padIdx + 1), padAbEdited.keys.toSet(), removed)
+            } else {
+                val saved = currentSlot.kitPad.deepCopyAudio()
+                padAbEdited[key] = saved
+                Quad(orig.deepCopyAudio(), "A/B [A: ORIGINAL] PAD %02d".format(Locale.ROOT, padIdx + 1), padAbEdited.keys.toSet(), null)
+            }
         }
-        val applied = commitSinglePadEdit(tab, collectorBankIdx, padIdx, currentSlot, targetPad, msg, recordUndo = false)
+        val applied = commitSinglePadEdit(
+            tab, collectorBankIdx, padIdx, currentSlot, targetPad, msg,
+            recordUndo = false,
+            padAbKeysOverride = abKeysSnapshot
+        )
         if (applied) {
-            _state.update { it.copy(padAbOriginalKeys = padAbEdited.keys.toSet()) }
             previewPlayer.playPad(targetPad, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+        } else {
+            synchronized(padUndoLock) {
+                if (prevAbEntry != null) padAbEdited[key] = prevAbEntry else padAbEdited.remove(key)
+            }
         }
     }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     /** Restores the selected pad to its pre-edit snapshot and clears its undo entry. */
     fun undoSelectedPadEdit() {
@@ -1110,22 +1128,29 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val key = PadUndoKey(tab, collectorBankIdx, padIdx)
-        val orig = padUndoOriginals.remove(key) ?: return
-        padAbEdited.remove(key)
         val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
         tweakJob?.cancel()
+        val (orig, prevAb, undoSnapshot, abSnapshot) = synchronized(padUndoLock) {
+            val removedOrig = padUndoOriginals.remove(key) ?: return
+            val removedAb = padAbEdited.remove(key)
+            Quad(removedOrig, removedAb, padUndoOriginals.keys.toSet(), padAbEdited.keys.toSet())
+        }
         val restored = orig.deepCopyAudio()
         val msg = "UNDO PAD %02d: %s".format(Locale.ROOT, padIdx + 1, restored.name.uppercase(Locale.ROOT))
-        val applied = commitSinglePadEdit(tab, collectorBankIdx, padIdx, currentSlot, restored, msg, recordUndo = false)
+        val applied = commitSinglePadEdit(
+            tab, collectorBankIdx, padIdx, currentSlot, restored, msg,
+            recordUndo = false,
+            padUndoKeysOverride = undoSnapshot,
+            padAbKeysOverride = abSnapshot
+        )
         if (applied) {
-            _state.update {
-                it.copy(
-                    padUndoKeys = padUndoOriginals.keys.toSet(),
-                    padAbOriginalKeys = padAbEdited.keys.toSet()
-                )
-            }
             previewPlayer.playPad(restored, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
             persistAsync()
+        } else {
+            synchronized(padUndoLock) {
+                padUndoOriginals[key] = orig
+                if (prevAb != null) padAbEdited[key] = prevAb
+            }
         }
     }
 
@@ -1149,7 +1174,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         expectedSlot: PadSlotUi?,
         newPad: KitPad,
         statusMessage: String,
-        recordUndo: Boolean = true
+        recordUndo: Boolean = true,
+        padUndoKeysOverride: Set<PadUndoKey>? = null,
+        padAbKeysOverride: Set<PadUndoKey>? = null
     ): Boolean {
         var applied = false
         var updatedListForHistory: List<PadSlotUi>? = null
@@ -1192,6 +1219,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     candidate
                 }
                 else -> st.copy(drumPads = updatedPads, statusMessage = statusMessage)
+            }.let { updated ->
+                if (padUndoKeysOverride != null || padAbKeysOverride != null) {
+                    updated.copy(
+                        padUndoKeys = padUndoKeysOverride ?: updated.padUndoKeys,
+                        padAbOriginalKeys = padAbKeysOverride ?: updated.padAbOriginalKeys
+                    )
+                } else {
+                    updated
+                }
             }
             applied = true
             if (tab != 20) updatedListForHistory = updatedPads
@@ -1201,14 +1237,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val prev = previousPadForUndo
             if (prev != null && prev.pcm.isNotEmpty()) {
                 val key = PadUndoKey(tab, collectorBankIdx, padIdx)
-                if (key !in padUndoOriginals) {
-                    padUndoOriginals[key] = prev.deepCopyAudio()
+                val snapshot = synchronized(padUndoLock) {
+                    if (key !in padUndoOriginals) {
+                        padUndoOriginals[key] = prev.deepCopyAudio()
+                    }
+                    padAbEdited.remove(key)
+                    padUndoOriginals.keys.toSet() to padAbEdited.keys.toSet()
                 }
-                padAbEdited.remove(key)
                 _state.update {
                     it.copy(
-                        padUndoKeys = padUndoOriginals.keys.toSet(),
-                        padAbOriginalKeys = padAbEdited.keys.toSet()
+                        padUndoKeys = snapshot.first,
+                        padAbOriginalKeys = snapshot.second
                     )
                 }
             }
@@ -1433,7 +1472,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         tweakJob = viewModelScope.launch(Dispatchers.Default) {
             val rng = Random(System.nanoTime())
             val checkCancel: () -> Unit = { ensureActive() }
-            val activeSet = setOf(padIdx)
+            val activeSet = emptySet<Int>()
             val generatedKit = when (tab) {
                 1 -> Sub808KitGenerator.generateRandom808Kit(
                     if (snap.selected808Genre != Sub808Genre.ANY) snap.selected808Genre else snap.resolved808Genre,
@@ -1475,10 +1514,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 CuicaBank.TAB -> CuicaBank.generate(rng, emptySet(), checkCancel)
                 ClavesGuiroBank.TAB -> ClavesGuiroBank.generate(rng, emptySet(), checkCancel)
-                DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
-                DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
-                DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.COWBELL_AGOGO.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
-                DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.generate(snap.rootNote, snap.selectedScale, rng, checkCancel)
+                DrumHitBank.BASS_DRUM.tab -> {
+                    val t = snap.kitTuning[tab]
+                    DrumHitBank.BASS_DRUM.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
+                }
+                DrumHitBank.SNARE_DRUM.tab -> {
+                    val t = snap.kitTuning[tab]
+                    DrumHitBank.SNARE_DRUM.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
+                }
+                DrumHitBank.COWBELL_AGOGO.tab -> {
+                    val t = snap.kitTuning[tab]
+                    DrumHitBank.COWBELL_AGOGO.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
+                }
+                DrumHitBank.HI_HAT.tab -> {
+                    val t = snap.kitTuning[tab]
+                    DrumHitBank.HI_HAT.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
+                }
                 12 -> MembraneDrumSynth.generateRandomMembraneKit(
                     if (snap.selectedMembraneGenre != MembraneDrumGenre.ANY) snap.selectedMembraneGenre else snap.resolvedMembraneGenre,
                     snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel

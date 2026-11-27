@@ -445,13 +445,14 @@ object AsianPercSynth {
             )),
             Triple(pad1Name, 0, AsianPercPatch(
                 voiceType = pad1Voice,
-                fundamentalHz = pad1Hz,
+                fundamentalHz = if (isOkinawa) pad1Hz * 1.35f else pad1Hz,
                 decayMs = vary(when {
                     isSamul -> 95f
                     isOpera -> 115f
                     isBhangra -> 175f
+                    isOkinawa -> 185f
                     isKabuki -> 240f
-                    isOkinawa || isVietnam -> 285f
+                    isVietnam -> 285f
                     isCarnatic -> 340f
                     else -> 360f
                 }, 0.14f),
@@ -459,22 +460,25 @@ object AsianPercSynth {
                     isZen || isSamul -> 0f
                     isKabuki -> vary(-7.0f, 0.16f)
                     isBhangra -> vary(8.5f, 0.16f)
+                    isOkinawa -> vary(3.2f, 0.16f)
                     isVietnam -> vary(4.5f, 0.16f)
                     isCarnatic -> vary(5.5f, 0.16f)
                     else -> vary(7.5f, 0.16f)
                 },
-                pitchGlideMs = vary(if (isCarnatic || isKabuki) 58f else if (isOpera || isBhangra) 22f else 38f, 0.16f),
+                pitchGlideMs = vary(if (isCarnatic || isKabuki) 58f else if (isOpera || isBhangra || isOkinawa) 22f else 38f, 0.16f),
                 barrelResonance = vary(when {
                     isCarnatic -> 0.86f
                     isZen -> 0.76f
+                    isOkinawa -> 0.30f
                     isOpera || isBhangra -> 0.36f
                     isSamul -> 0.42f
                     else -> 0.56f
                 }, 0.10f),
-                brightness = vary(if (isSamul || isOpera || isBhangra) 0.88f else if (isCarnatic) 0.50f else 0.62f, 0.10f),
+                brightness = vary(if (isSamul || isOpera || isBhangra || isOkinawa) 0.86f else if (isCarnatic) 0.50f else 0.62f, 0.10f),
                 cutoffHz = vary(when {
                     isSamul -> 9200f
                     isOpera || isBhangra -> 7800f
+                    isOkinawa -> 6800f
                     isCarnatic -> 2650f
                     else -> 3800f
                 } * lofiCutScale, 0.12f),
@@ -571,10 +575,10 @@ object AsianPercSynth {
                 voiceType = AsianPercVoice.MOKUGYO_WOOD,
                 pitchGlideSemi = 0f,
                 fundamentalHz = tuned(percussionScaleHz(bonangLoMidi, subMidi, scale, 280f, 620f)),
-                decayMs = vary(if (isVietnam) 190f else 135f, 0.14f),
-                barrelResonance = vary(0.72f, 0.12f),
-                brightness = vary(0.72f, 0.12f),
-                cutoffHz = vary(5400f, 0.12f),
+                decayMs = vary(if (isVietnam) 190f else if (isPiphat) 115f else 135f, 0.14f),
+                barrelResonance = vary(if (isPiphat) 0.65f else 0.72f, 0.12f),
+                brightness = vary(if (isPiphat) 0.90f else 0.72f, 0.12f),
+                cutoffHz = vary((if (isPiphat) 10200f else 5400f) * lofiCutScale, 0.12f),
                 resonanceQ = vary(2.8f, 0.15f),
                 drive = 0.14f,
                 driveCharacter = driveChar,
@@ -585,9 +589,9 @@ object AsianPercSynth {
                 voiceType = if (isZen) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.HYOSHIGI_CLACK,
                 pitchGlideSemi = 0f,
                 fundamentalHz = tuned(percussionScaleHz(bonangHiMidi + 7, subMidi, scale, if (isZen) 480f else 880f, if (isZen) 840f else 1560f)),
-                decayMs = vary(95f, 0.15f),
+                decayMs = vary(if (isOkinawa) 68f else 95f, 0.15f),
                 brightness = 0.95f,
-                cutoffHz = vary(10400f, 0.08f),
+                cutoffHz = vary(10400f * lofiCutScale, 0.08f),
                 resonanceQ = vary(2.4f, 0.15f),
                 drive = 0.18f,
                 driveCharacter = driveChar,
@@ -650,34 +654,34 @@ object AsianPercSynth {
             )),
             // Pads 12..15: Gamelan Bronze, Lithophone, Bamboo & Singing Bowls (Scale-Tuned)
             Triple(pad12Name, 0, AsianPercPatch(
-                voiceType = if (isVietnam) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
+                voiceType = if (isVietnam || isPiphat) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
                 fundamentalHz = bonangLoHz,
                 pitchGlideSemi = 0f,
-                decayMs = vary(if (isBalinese) 540f else if (isTibetan || isZen) 1450f else 680f, 0.14f),
-                ombakBeatHz = if (isVietnam) 0f else vary(ombakRate, 0.16f),
-                barrelResonance = vary(if (isVietnam) 0.58f else 0.30f, 0.10f),
+                decayMs = vary(if (isPiphat) 145f else if (isBalinese) 540f else if (isTibetan || isZen) 1450f else 680f, 0.14f),
+                ombakBeatHz = if (isVietnam || isPiphat) 0f else vary(ombakRate, 0.16f),
+                barrelResonance = vary(if (isVietnam || isPiphat) 0.62f else 0.30f, 0.10f),
                 brightness = vary(when {
-                    isVietnam -> 0.85f
+                    isVietnam || isPiphat -> 0.88f
                     isTibetan || isZen -> 0.58f
                     else -> 0.74f
                 }, 0.10f),
-                cutoffHz = vary(if (isTibetan || isZen) 6800f else 8200f, 0.10f),
-                resonanceQ = vary(if (isVietnam) 2.4f else 1.6f, 0.15f),
+                cutoffHz = vary((if (isPiphat) 10400f else if (isTibetan || isZen) 6800f else 8200f) * lofiCutScale, 0.10f),
+                resonanceQ = vary(if (isVietnam || isPiphat) 2.5f else 1.6f, 0.15f),
                 drive = 0.15f,
                 driveCharacter = driveChar,
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
             Triple(pad13Name, 0, AsianPercPatch(
-                voiceType = if (isVietnam) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
+                voiceType = if (isVietnam || isPiphat) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
                 fundamentalHz = bonangHiHz,
                 pitchGlideSemi = 0f,
-                decayMs = vary(if (isBalinese) 480f else if (isTibetan || isZen) 1300f else 580f, 0.14f),
-                ombakBeatHz = if (isVietnam) 0f else vary(ombakRate * 1.1f, 0.16f),
-                barrelResonance = vary(if (isVietnam) 0.54f else 0.28f, 0.10f),
-                brightness = vary(if (isTibetan || isZen) 0.62f else 0.78f, 0.10f),
-                cutoffHz = vary(if (isTibetan || isZen) 7600f else 9200f, 0.10f),
-                resonanceQ = vary(if (isVietnam) 2.3f else 1.6f, 0.15f),
+                decayMs = vary(if (isPiphat) 120f else if (isBalinese) 480f else if (isTibetan || isZen) 1300f else 580f, 0.14f),
+                ombakBeatHz = if (isVietnam || isPiphat) 0f else vary(ombakRate * 1.1f, 0.16f),
+                barrelResonance = vary(if (isVietnam || isPiphat) 0.58f else 0.28f, 0.10f),
+                brightness = vary(if (isPiphat) 0.90f else if (isTibetan || isZen) 0.62f else 0.78f, 0.10f),
+                cutoffHz = vary((if (isPiphat) 10800f else if (isTibetan || isZen) 7600f else 9200f) * lofiCutScale, 0.10f),
+                resonanceQ = vary(if (isVietnam || isPiphat) 2.4f else 1.6f, 0.15f),
                 drive = 0.15f,
                 driveCharacter = driveChar,
                 vintageMode = vintage,
@@ -687,11 +691,11 @@ object AsianPercSynth {
                 voiceType = if (isVietnam) AsianPercVoice.MOKUGYO_WOOD else AsianPercVoice.GAMELAN_BRONZE,
                 fundamentalHz = percussionScaleHz(kenongMidi, subMidi, scale, 150f, 340f),
                 pitchGlideSemi = 0f,
-                decayMs = vary(if (isVietnam) 290f else if (isZen || isTibetan) 1550f else 980f, 0.14f),
-                ombakBeatHz = if (isVietnam) 0f else vary(ombakRate * 0.85f, 0.16f),
+                decayMs = vary(if (isVietnam) 290f else if (isPiphat) 380f else if (isZen || isTibetan) 1550f else 980f, 0.14f),
+                ombakBeatHz = if (isVietnam) 0f else if (isPiphat) 1.6f else vary(ombakRate * 0.85f, 0.16f),
                 barrelResonance = vary(if (isVietnam) 0.74f else 0.34f, 0.10f),
                 brightness = vary(if (isVietnam) 0.76f else if (isZen || isTibetan) 0.54f else 0.62f, 0.12f),
-                cutoffHz = vary(if (isVietnam) 5800f else 6200f, 0.10f),
+                cutoffHz = vary((if (isVietnam) 5800f else 6200f) * lofiCutScale, 0.10f),
                 resonanceQ = vary(if (isVietnam) 2.6f else 1.5f, 0.15f),
                 drive = 0.16f,
                 driveCharacter = driveChar,
@@ -701,13 +705,13 @@ object AsianPercSynth {
             Triple(pad15Name, 0, AsianPercPatch(
                 voiceType = AsianPercVoice.GAMELAN_BRONZE,
                 fundamentalHz = percussionScaleHz(gongAgengMidi, subMidi, scale, 65f, 155f),
-                decayMs = vary(if (isTibetan) 1950f else 1550f, 0.14f),
-                ombakBeatHz = vary(ombakRate * 0.65f, 0.16f),
+                decayMs = vary(if (isPiphat) 520f else if (isTibetan) 1950f else 1550f, 0.14f),
+                ombakBeatHz = if (isPiphat) 1.4f else vary(ombakRate * 0.65f, 0.16f),
                 pitchGlideSemi = vary(-1.2f, 0.20f),
                 pitchGlideMs = vary(280f, 0.15f),
                 barrelResonance = vary(0.42f, 0.12f),
                 brightness = vary(if (isTibetan || isZen) 0.50f else 0.56f, 0.12f),
-                cutoffHz = vary(5200f, 0.10f),
+                cutoffHz = vary(5200f * lofiCutScale, 0.10f),
                 resonanceQ = vary(1.5f, 0.15f),
                 drive = 0.22f,
                 driveCharacter = driveChar,
