@@ -138,8 +138,8 @@ internal object MegaDrivePsgKit {
         }
 
         val velocityAttenuation = (127 - velocity.coerceIn(1, 127)) / 22
-        val toneMix = if (patch.hasPsgBlend) 1f - patch.noiseMix else 1f
-        val noiseMix = if (patch.hasPsgBlend) patch.noiseMix else 1f
+        val toneMix = if (patch.hasRegisterNoiseBlend) 1f - patch.noiseMix else 1f
+        val noiseMix = if (patch.hasRegisterNoiseBlend) patch.noiseMix else 1f
         val dominantLevel = maxOf(toneMix, noiseMix)
         val toneAttenuation = velocityAttenuation + attenuationSteps(toneMix / dominantLevel)
         val noiseAttenuation = velocityAttenuation + attenuationSteps(noiseMix / dominantLevel)
@@ -248,8 +248,8 @@ internal object MegaDrivePsgKit {
                     previousIndex = nextIndex
                 }
                 val body = when {
-                    patch.hasPsgBlend && patch.voice == DrumVoice.KICK -> duration * 0.42
-                    patch.hasPsgBlend && patch.voice == DrumVoice.RIMSHOT -> duration * 0.34
+                    patch.hasRegisterNoiseBlend && patch.voice == DrumVoice.KICK -> duration * 0.42
+                    patch.hasRegisterNoiseBlend && patch.voice == DrumVoice.RIMSHOT -> duration * 0.34
                     else -> duration
                 }
                 val attenuation = if (patch.waveform == periodic) 1 else 0

@@ -387,6 +387,18 @@ class ResonantSvf(
         }
     }
 
+    internal fun processModes(input: Double, modes: Int): Double {
+        val v3 = input - ic2eq
+        val v1 = a1 * ic1eq + a2 * v3
+        val v2 = ic2eq + a2 * ic1eq + a3 * v3
+        updateStates(2.0 * v1 - ic1eq, 2.0 * v2 - ic2eq)
+        var result = 0.0
+        if (modes and 1 != 0) result += v2
+        if (modes and 2 != 0) result += v1
+        if (modes and 4 != 0) result += input - k * v1 - v2
+        return clampOut(result)
+    }
+
     fun process(v0: Double): Double {
         val input = if (v0.isFinite()) v0 else 0.0
         val v3 = input - ic2eq
