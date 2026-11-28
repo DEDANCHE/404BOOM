@@ -136,6 +136,8 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 fun ChipDrumPatch.validated(): ChipDrumPatch {
     require(!dmgApu || (nesProgramVersion == 0 && DmgChipKit.supports(waveform)))
     require(!megaDrivePsg || (!dmgApu && nesProgramVersion == 0 && MegaDrivePsgKit.supports(waveform)))
+    require(!sid6581 || (!dmgApu && !megaDrivePsg && nesProgramVersion == 0 && Sid6581Kit.supports(waveform)))
+    require(sidProgramVersion == 0 || usesRefinedSid)
     require(nesProgramVersion == 0 ||
         (nesProgramVersion in NesChipKit.VERSION_1..NesChipKit.CURRENT_VERSION && NesChipKit.supports(waveform)))
     requireFinite(
@@ -149,7 +151,7 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         else -> 28f
     }
     return copy(
-        baseHz = baseHz.coerceIn(minimumPitch, 12000f),
+        baseHz = baseHz.coerceIn(minimumPitch, if (sid6581) Sid6581.frequencyHz(65535).toFloat() else 12000f),
         decayMs = decayMs.coerceIn(20f, 1200f),
         pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 42f),
         pitchDecayMs = pitchDecayMs.coerceIn(2f, 300f),
@@ -159,14 +161,17 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         lfsrRateHz = when {
             dmgApu -> DmgChipKit.noiseClockHz(lfsrRateHz)
             megaDrivePsg -> MegaDrivePsgKit.noiseClockHz(lfsrRateHz)
+            sid6581 -> Sid6581Kit.noiseClockHz(lfsrRateHz.coerceIn(300f, if (usesRefinedSid) Sid6581.MAX_NOISE_HZ else 48000f))
             else -> lfsrRateHz.coerceIn(300f, 48000f)
         },
         arpSemitones = arpSemitones.take(64).map { it.coerceIn(-24, 36) }.toIntArray().let { if (it.isEmpty()) intArrayOf(0) else it },
         arpTickDiv = arpTickDiv.coerceIn(1, 4),
         arpMode = arpMode.coerceIn(0, 2),
         bitDepth = bitDepth.coerceIn(3, 8),
-        toneHz = toneHz.coerceIn(500f, 18000f),
-        resonance = resonance.coerceIn(0.5f, 8f),
+        toneHz = if (sid6581) {
+            Sid6581.cutoffHz(Sid6581.cutoffWord(toneHz.toDouble(), usesRefinedSid), usesRefinedSid)
+        } else toneHz.coerceIn(500f, 18000f),
+        resonance = if (sid6581) Sid6581Kit.resonanceQ(resonance) else resonance.coerceIn(0.5f, 8f),
         filterEnvSemi = filterEnvSemi.coerceIn(-36f, 48f),
         drive = drive.coerceIn(0f, 1f),
         attackMs = attackMs.coerceIn(0.1f, 30f),

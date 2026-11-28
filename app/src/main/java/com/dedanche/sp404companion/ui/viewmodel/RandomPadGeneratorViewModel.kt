@@ -1510,17 +1510,20 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val waves = when {
             p.dmgApu -> ChipWaveform.entries.filter(DmgChipKit::supports)
             p.megaDrivePsg -> ChipWaveform.entries.filter(MegaDrivePsgKit::supports)
+            p.sid6581 -> ChipWaveform.entries.filter(Sid6581Kit::supports)
             p.nesProgramVersion != 0 -> ChipWaveform.entries.filter(NesChipKit::supports)
             else -> ChipWaveform.entries
         }
         val nextWave = waves[(waves.indexOf(p.waveform) + 1) % waves.size]
-        val nextNoise = if (!p.megaDrivePsg && nextWave == ChipWaveform.HYBRID_TRI_LFSR && p.noiseMix < 0.25f) 0.55f else p.noiseMix
+        val nextNoise = if (!p.megaDrivePsg && !p.sid6581 &&
+            nextWave == ChipWaveform.HYBRID_TRI_LFSR && p.noiseMix < 0.25f
+        ) 0.55f else p.noiseMix
         val nextPatch = p.copy(
             waveform = nextWave,
             noiseMix = nextNoise,
             lfsr7Bit = (nextWave == ChipWaveform.LFSR_7BIT)
         ).validated()
-        val label = if (p.dmgApu || p.megaDrivePsg) chipWaveformTag(nextPatch) else nextWave.label.uppercase()
+        val label = if (p.dmgApu || p.megaDrivePsg || p.sid6581) chipWaveformTag(nextPatch) else nextWave.label.uppercase()
         kp.copy(chipPatch = nextPatch, pcm = ShortArray(0)) to "CHP WAVE -> $label"
     }
 

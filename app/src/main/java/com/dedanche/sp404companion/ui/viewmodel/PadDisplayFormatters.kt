@@ -88,6 +88,7 @@ fun KitPad.telemetrySummary(): String = when {
             val chip = when {
                 chipPatch.dmgApu -> "DMG"
                 chipPatch.megaDrivePsg -> "MD PSG"
+                chipPatch.sid6581 -> "SID PAL"
                 else -> "NTSC"
             }
             "%s %s | %dHZ | %dMS".format(
@@ -242,11 +243,11 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pit = formatCompactHz(chipPitchControlHz(chipPatch), fine = chipPatch.megaDrivePsg && chipPatch.waveform.isNoiseOnly),
         dec = formatCompactMs(chipPatch.decayMs),
         ton = formatCompactHz(
-            if (chipPatch.usesRegisterChip && chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR)
+            if (chipPatch.usesRegisterChip && !chipPatch.sid6581 && chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR)
                 chipNoiseClockHz(chipPatch) else chipPatch.toneHz,
-            fine = chipPatch.hasPsgBlend
+            fine = chipPatch.hasRegisterNoiseBlend
         ),
-        drv = "%d%%".format(Locale.ROOT, ((if (chipPatch.hasPsgBlend) chipPatch.noiseMix else chipPatch.drive) * 100f).roundToInt()),
+        drv = "%d%%".format(Locale.ROOT, ((if (chipPatch.hasRegisterNoiseBlend) chipPatch.noiseMix else chipPatch.drive) * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (chipPatch.transientPunch * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, chipPatch.resonance)
     )
@@ -327,6 +328,7 @@ private fun chipNoiseClockHz(patch: ChipDrumPatch): Float = when {
 private fun chipPitchControlHz(patch: ChipDrumPatch): Float = when {
     patch.waveform.isNoiseOnly -> chipNoiseClockHz(patch)
     patch.megaDrivePsg -> MegaDrivePsgKit.toneClockHz(patch.baseHz)
+    patch.sid6581 -> Sid6581.frequencyHz(Sid6581.frequencyWord(patch.baseHz.toDouble())).toFloat()
     else -> patch.baseHz
 }
 
@@ -337,6 +339,9 @@ internal fun chipWaveformTag(patch: ChipDrumPatch): String = when {
     patch.megaDrivePsg && patch.waveform == ChipWaveform.LFSR_7BIT -> "PER"
     patch.megaDrivePsg && patch.waveform == ChipWaveform.LFSR_15BIT -> "WHT"
     patch.megaDrivePsg && patch.waveform == ChipWaveform.PULSE_50 -> "SQ"
+    patch.sid6581 && patch.waveform == ChipWaveform.TRIANGLE_4BIT -> "TRI12"
+    patch.sid6581 && patch.waveform == ChipWaveform.LFSR_15BIT -> "N23"
+    patch.sid6581 && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "TRI+N"
     else -> chipWaveformTag(patch.waveform)
 }
 

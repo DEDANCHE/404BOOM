@@ -37,7 +37,8 @@ enum class ChipDrumGenre(
     SHATTA("Shatta 8-Bit", "Shatta", "Deep triangle kicks and short digital percussion"),
     BELE("Bèlè 8-Bit", "Bèlè", "Tanbou and tibwa PSG voices"),
     GWO_KA("Gwo Ka 8-Bit", "Gwo Ka", "Boula, makè and chacha PSG voices"),
-    NES_NTSC("NES 2A03 NTSC", "NES NTSC", "Register-driven triangle, pulse, noise and DMC percussion")
+    NES_NTSC("NES 2A03 NTSC", "NES NTSC", "Register-driven triangle, pulse, noise and DMC percussion"),
+    SID_6581_PAL("C64 SID 6581 PAL", "SID PAL", "PAL SID pulse, triangle, ring, sync and filtered noise percussion")
 }
 
 data class ChipDrumPatch(
@@ -71,10 +72,16 @@ data class ChipDrumPatch(
     val sidNonlinearFilter: Boolean = false, // MOS 6581 asymmetric integrator saturation in resonant filter
     val nesProgramVersion: Int = 0,
     val dmgApu: Boolean = false,
-    val megaDrivePsg: Boolean = false
+    val megaDrivePsg: Boolean = false,
+    val sid6581: Boolean = false,
+    val sidProgramVersion: Int = 0
 ) {
-    internal val usesRegisterChip: Boolean get() = nesProgramVersion != 0 || dmgApu || megaDrivePsg
-    internal val hasPsgBlend: Boolean get() = megaDrivePsg && waveform == ChipWaveform.HYBRID_TRI_LFSR
+    internal val usesRegisterChip: Boolean get() = nesProgramVersion != 0 || dmgApu || megaDrivePsg || sid6581
+    internal val usesRefinedSid: Boolean
+        get() = sid6581 && sidProgramVersion in Sid6581.REFINED_PROGRAM..Sid6581.CYCLE_TIMED_PROGRAM
+    internal val usesCycleTimedSid: Boolean get() = sid6581 && sidProgramVersion == Sid6581.CYCLE_TIMED_PROGRAM
+    internal val hasRegisterNoiseBlend: Boolean
+        get() = (megaDrivePsg || sid6581) && waveform == ChipWaveform.HYBRID_TRI_LFSR
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -106,7 +113,8 @@ data class ChipDrumPatch(
             seed == other.seed &&
             ringModRatio == other.ringModRatio &&
             sidNonlinearFilter == other.sidNonlinearFilter && articulation == other.articulation &&
-            nesProgramVersion == other.nesProgramVersion && dmgApu == other.dmgApu && megaDrivePsg == other.megaDrivePsg
+            nesProgramVersion == other.nesProgramVersion && dmgApu == other.dmgApu &&
+            megaDrivePsg == other.megaDrivePsg && sid6581 == other.sid6581 && sidProgramVersion == other.sidProgramVersion
     }
 
     override fun hashCode(): Int {
@@ -141,6 +149,8 @@ data class ChipDrumPatch(
         if (nesProgramVersion != 0) result = 31 * result + nesProgramVersion
         if (dmgApu) result = 31 * result + dmgApu.hashCode()
         if (megaDrivePsg) result = 31 * result + megaDrivePsg.hashCode()
+        if (sid6581) result = 31 * result + sid6581.hashCode()
+        if (sidProgramVersion != 0) result = 31 * result + sidProgramVersion
         return result
     }
 }
@@ -171,7 +181,9 @@ object ChipDrumSynth {
 
     fun resolveGenre(genre: ChipDrumGenre, random: Random = Random.Default): ChipDrumGenre {
         if (genre != ChipDrumGenre.ANY) return genre
-        val candidates = ChipDrumGenre.entries.filter { it != ChipDrumGenre.ANY && it != ChipDrumGenre.NES_NTSC }
+        val candidates = ChipDrumGenre.entries.filter {
+            it != ChipDrumGenre.ANY && it != ChipDrumGenre.NES_NTSC && it != ChipDrumGenre.SID_6581_PAL
+        }
         return candidates[random.nextInt(candidates.size)]
     }
 
@@ -183,6 +195,7 @@ object ChipDrumSynth {
         checked()
         if (patch.dmgApu) return DmgChipKit.render(patch.validated(), velocity, checked)
         if (patch.megaDrivePsg) return MegaDrivePsgKit.render(patch.validated(), velocity, checked)
+        if (patch.sid6581) return Sid6581Kit.render(patch.validated(), velocity, checked)
         if (patch.nesProgramVersion != 0) {
             return NesChipKit.render(patch.validated(), velocity, checked)
         }
@@ -678,6 +691,7 @@ object ChipDrumSynth {
             ChipDrumGenre.NES_NTSC -> NesChipKit.patches(rootNote, scale, random)
             ChipDrumGenre.GAMEBOY_DMG -> DmgChipKit.patches(rootNote, scale, random)
             ChipDrumGenre.MEGA_DRIVE_PSG -> MegaDrivePsgKit.patches(rootNote, scale, random)
+            ChipDrumGenre.SID_6581_PAL -> Sid6581Kit.patches(rootNote, scale, random)
             else -> null
         }
         if (registerPads != null) {
@@ -1117,7 +1131,7 @@ object ChipDrumSynth {
             ChipDrumGenre.NES_2A03 -> "DPCM Ghost"
             ChipDrumGenre.CHIP_PHONK -> "Phonk Ghost"
             ChipDrumGenre.DANCEHALL_90S -> "Sleng Ghost Snr"
-            ChipDrumGenre.SID_C64 -> "SID Ghost Snr"
+            ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL -> "SID Ghost Snr"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Ghost"
             ChipDrumGenre.HYPER_CHIP -> "Hyper Ghost"
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Ghost"
@@ -1155,7 +1169,7 @@ object ChipDrumSynth {
         ).validated()
         val shakerLabel = when (targetGenre) {
             ChipDrumGenre.YM2149_ATARI -> "YM Shaker"
-            ChipDrumGenre.SID_C64 -> "SID Shaker"
+            ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL -> "SID Shaker"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Shaker"
             ChipDrumGenre.CHIP_PHONK -> "3Bit Shaker"
             ChipDrumGenre.DANCEHALL_90S -> "MT-40 Shaker"
@@ -1193,7 +1207,7 @@ object ChipDrumSynth {
             seed = nextSeed()
         ).validated()
         val blockLabel = when (targetGenre) {
-            ChipDrumGenre.SID_C64, ChipDrumGenre.HYPER_CHIP -> "SID Ring Perc"
+            ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.HYPER_CHIP -> "SID Ring Perc"
             ChipDrumGenre.NES_2A03 -> "NES Clave"
             ChipDrumGenre.ARCADE_ZAP -> "Coin Block"
             ChipDrumGenre.CHIP_PHONK -> "8Bit Block"
@@ -1251,7 +1265,7 @@ object ChipDrumSynth {
         ).validated()
         val cymLabel = when (targetGenre) {
             ChipDrumGenre.CHIP_PHONK -> "3Bit Crash"
-            ChipDrumGenre.SID_C64 -> "SID Crash"
+            ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL -> "SID Crash"
             ChipDrumGenre.YM2149_ATARI -> "YM Crash"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Crash"
             ChipDrumGenre.HYPER_CHIP -> "Hyper Crash"

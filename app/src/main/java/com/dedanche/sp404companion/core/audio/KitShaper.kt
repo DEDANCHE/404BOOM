@@ -140,7 +140,7 @@ fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
     ChipDrumGenre.GAMEBOY_DMG -> 125
     ChipDrumGenre.NES_2A03, ChipDrumGenre.NES_NTSC -> 130
     ChipDrumGenre.YM2149_ATARI -> 120
-    ChipDrumGenre.SID_C64 -> 118
+    ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL -> 118
     ChipDrumGenre.CHIP_PHONK -> 132
     ChipDrumGenre.HYPER_CHIP -> 154
     ChipDrumGenre.FOOTWORK_8BIT -> 160
@@ -393,7 +393,9 @@ object KitShaper {
     }
 
     private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
-        if (size < 64 || pad.sub808Patch != null || pad.chipPatch?.dmgApu == true || pad.chipPatch?.megaDrivePsg == true) return null
+        if (size < 64 || pad.sub808Patch != null ||
+            pad.chipPatch?.let { it.dmgApu || it.megaDrivePsg || it.sid6581 } == true
+        ) return null
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice

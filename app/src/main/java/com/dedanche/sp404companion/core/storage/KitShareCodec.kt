@@ -47,7 +47,8 @@ object KitShareCodec {
     private fun isRegisterGenre(engineTag: String, genreName: String): Boolean =
         engineTag == "CHP" && (genreName.equals(ChipDrumGenre.NES_NTSC.name, ignoreCase = true) ||
             genreName.equals(ChipDrumGenre.GAMEBOY_DMG.name, ignoreCase = true) ||
-            genreName.equals(ChipDrumGenre.MEGA_DRIVE_PSG.name, ignoreCase = true))
+            genreName.equals(ChipDrumGenre.MEGA_DRIVE_PSG.name, ignoreCase = true) ||
+            genreName.equals(ChipDrumGenre.SID_6581_PAL.name, ignoreCase = true))
 
     internal fun supportsSnapshot(engineTag: String, genreName: String, pads: List<PadSlotUi>): Boolean =
         engineTag in snapshotEngines && (engineTag != "CHP" || isRegisterGenre(engineTag, genreName) ||
