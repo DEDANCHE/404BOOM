@@ -1509,24 +1509,25 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val p = kp.chipPatch ?: return@transformSelectedPadPatch null
         val waves = when {
             p.dmgApu -> ChipWaveform.entries.filter(DmgChipKit::supports)
+            p.megaDrivePsg -> ChipWaveform.entries.filter(MegaDrivePsgKit::supports)
             p.nesProgramVersion != 0 -> ChipWaveform.entries.filter(NesChipKit::supports)
             else -> ChipWaveform.entries
         }
         val nextWave = waves[(waves.indexOf(p.waveform) + 1) % waves.size]
-        val nextNoise = if (nextWave == ChipWaveform.HYBRID_TRI_LFSR && p.noiseMix < 0.25f) 0.55f else p.noiseMix
+        val nextNoise = if (!p.megaDrivePsg && nextWave == ChipWaveform.HYBRID_TRI_LFSR && p.noiseMix < 0.25f) 0.55f else p.noiseMix
         val nextPatch = p.copy(
             waveform = nextWave,
             noiseMix = nextNoise,
             lfsr7Bit = (nextWave == ChipWaveform.LFSR_7BIT)
         ).validated()
-        val label = if (p.dmgApu) chipWaveformTag(nextPatch) else nextWave.label.uppercase()
+        val label = if (p.dmgApu || p.megaDrivePsg) chipWaveformTag(nextPatch) else nextWave.label.uppercase()
         kp.copy(chipPatch = nextPatch, pcm = ShortArray(0)) to "CHP WAVE -> $label"
     }
 
     /** Cycles tracker DAC bit depth (3/4/6/8-bit) on the selected pad if it uses `[CHP]`. */
     fun cycleSelectedPadChipBitDepth() = transformSelectedPadPatch { kp ->
         val p = kp.chipPatch ?: return@transformSelectedPadPatch null
-        if (p.nesProgramVersion != 0 || p.dmgApu) return@transformSelectedPadPatch null
+        if (p.usesRegisterChip) return@transformSelectedPadPatch null
         val depths = listOf(3, 4, 6, 8)
         val curIdx = depths.indexOf(p.bitDepth)
         val nextDepth = depths[(if (curIdx >= 0) curIdx + 1 else 1) % depths.size]
@@ -1538,7 +1539,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun cycleSelectedPadChipClockMode() = transformSelectedPadPatch { kp ->
         val p = kp.chipPatch ?: return@transformSelectedPadPatch null
         val nextPatch = when {
-            p.nesProgramVersion != 0 || p.dmgApu -> return@transformSelectedPadPatch null
+            p.usesRegisterChip -> return@transformSelectedPadPatch null
             p.sidNonlinearFilter -> p.copy(tickRateHz = 60f, sidNonlinearFilter = false)
             p.tickRateHz <= 0.5f -> p.copy(tickRateHz = 60f, sidNonlinearFilter = true, resonance = maxOf(p.resonance, 2.4f))
             p.tickRateHz >= 100f -> p.copy(tickRateHz = 0f, sidNonlinearFilter = false)

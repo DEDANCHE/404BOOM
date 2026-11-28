@@ -84,10 +84,14 @@ fun KitPad.telemetrySummary(): String = when {
             chipPatch.arpSemitones.size > 1 -> " ARP"
             else -> ""
         }
-        if (chipPatch.nesProgramVersion != 0 || chipPatch.dmgApu) {
+        if (chipPatch.usesRegisterChip) {
+            val chip = when {
+                chipPatch.dmgApu -> "DMG"
+                chipPatch.megaDrivePsg -> "MD PSG"
+                else -> "NTSC"
+            }
             "%s %s | %dHZ | %dMS".format(
-                Locale.ROOT, wfTag, if (chipPatch.dmgApu) "DMG" else "NTSC",
-                (if (chipPatch.waveform.isNoiseOnly) chipNoiseClockHz(chipPatch) else chipPatch.baseHz).roundToInt(),
+                Locale.ROOT, wfTag, chip, chipPitchControlHz(chipPatch).roundToInt(),
                 chipPatch.decayMs.roundToInt()
             )
         } else "%s %dB%s | %dHZ | %dMS | %.1fK".format(
@@ -192,8 +196,11 @@ data class TweakDisplayValues(
     val res: String
 )
 
-private fun formatCompactHz(hz: Float): String =
-    if (hz >= 1000f) "%.1fk".format(Locale.ROOT, hz / 1000f) else "%d".format(Locale.ROOT, hz.roundToInt())
+private fun formatCompactHz(hz: Float, fine: Boolean = false): String = when {
+    fine && hz in 1000f..<10_000f -> "%.2fk".format(Locale.ROOT, hz / 1000f)
+    hz >= 1000f -> "%.1fk".format(Locale.ROOT, hz / 1000f)
+    else -> "%d".format(Locale.ROOT, hz.roundToInt())
+}
 
 private fun formatCompactMs(ms: Float): String =
     if (ms >= 1000f) "%.1fs".format(Locale.ROOT, ms / 1000f) else "%d".format(Locale.ROOT, ms.roundToInt())
@@ -232,11 +239,14 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         res = "Q%d".format(Locale.ROOT, modalPatch.resonanceQ.roundToInt())
     )
     chipPatch != null -> TweakDisplayValues(
-        pit = formatCompactHz(if (chipPatch.waveform.isNoiseOnly) chipNoiseClockHz(chipPatch) else chipPatch.baseHz),
+        pit = formatCompactHz(chipPitchControlHz(chipPatch), fine = chipPatch.megaDrivePsg && chipPatch.waveform.isNoiseOnly),
         dec = formatCompactMs(chipPatch.decayMs),
-        ton = formatCompactHz(if ((chipPatch.nesProgramVersion != 0 || chipPatch.dmgApu) &&
-            chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR) chipNoiseClockHz(chipPatch) else chipPatch.toneHz),
-        drv = "%d%%".format(Locale.ROOT, (chipPatch.drive * 100f).roundToInt()),
+        ton = formatCompactHz(
+            if (chipPatch.usesRegisterChip && chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR)
+                chipNoiseClockHz(chipPatch) else chipPatch.toneHz,
+            fine = chipPatch.hasPsgBlend
+        ),
+        drv = "%d%%".format(Locale.ROOT, ((if (chipPatch.hasPsgBlend) chipPatch.noiseMix else chipPatch.drive) * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (chipPatch.transientPunch * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, chipPatch.resonance)
     )
@@ -309,13 +319,24 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
 
 private fun chipNoiseClockHz(patch: ChipDrumPatch): Float = when {
     patch.dmgApu -> DmgChipKit.noiseClockHz(patch.lfsrRateHz)
+    patch.megaDrivePsg -> MegaDrivePsgKit.noiseClockHz(patch.lfsrRateHz)
     patch.nesProgramVersion != 0 -> NesChipKit.noiseClockHz(patch.lfsrRateHz)
     else -> patch.lfsrRateHz
+}
+
+private fun chipPitchControlHz(patch: ChipDrumPatch): Float = when {
+    patch.waveform.isNoiseOnly -> chipNoiseClockHz(patch)
+    patch.megaDrivePsg -> MegaDrivePsgKit.toneClockHz(patch.baseHz)
+    else -> patch.baseHz
 }
 
 internal fun chipWaveformTag(patch: ChipDrumPatch): String = when {
     patch.dmgApu && patch.waveform == ChipWaveform.TRIANGLE_4BIT -> "WAV"
     patch.dmgApu && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "W+N"
+    patch.megaDrivePsg && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "SQ+N"
+    patch.megaDrivePsg && patch.waveform == ChipWaveform.LFSR_7BIT -> "PER"
+    patch.megaDrivePsg && patch.waveform == ChipWaveform.LFSR_15BIT -> "WHT"
+    patch.megaDrivePsg && patch.waveform == ChipWaveform.PULSE_50 -> "SQ"
     else -> chipWaveformTag(patch.waveform)
 }
 

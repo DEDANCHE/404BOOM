@@ -135,6 +135,7 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
     require(!dmgApu || (nesProgramVersion == 0 && DmgChipKit.supports(waveform)))
+    require(!megaDrivePsg || (!dmgApu && nesProgramVersion == 0 && MegaDrivePsgKit.supports(waveform)))
     require(nesProgramVersion == 0 ||
         (nesProgramVersion in NesChipKit.VERSION_1..NesChipKit.CURRENT_VERSION && NesChipKit.supports(waveform)))
     requireFinite(
@@ -142,15 +143,24 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         noiseMix, lfsrRateHz, toneHz, resonance, filterEnvSemi, drive, attackMs, transientPunch, level,
         ringModRatio
     )
+    val minimumPitch = when {
+        dmgApu -> DmgChipKit.minimumPitch(waveform)
+        megaDrivePsg && !waveform.isNoiseOnly -> MegaDrivePsgKit.MIN_TONE_HZ
+        else -> 28f
+    }
     return copy(
-        baseHz = baseHz.coerceIn(if (dmgApu) DmgChipKit.minimumPitch(waveform) else 28f, 12000f),
+        baseHz = baseHz.coerceIn(minimumPitch, 12000f),
         decayMs = decayMs.coerceIn(20f, 1200f),
         pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 42f),
         pitchDecayMs = pitchDecayMs.coerceIn(2f, 300f),
         tickRateHz = tickRateHz.coerceIn(0f, 240f),
         dutyCycleEnd = if (dutyCycleEnd < 0f) -1f else dutyCycleEnd.coerceIn(0.05f, 0.95f),
         noiseMix = noiseMix.coerceIn(0f, 1f),
-        lfsrRateHz = if (dmgApu) DmgChipKit.noiseClockHz(lfsrRateHz) else lfsrRateHz.coerceIn(300f, 48000f),
+        lfsrRateHz = when {
+            dmgApu -> DmgChipKit.noiseClockHz(lfsrRateHz)
+            megaDrivePsg -> MegaDrivePsgKit.noiseClockHz(lfsrRateHz)
+            else -> lfsrRateHz.coerceIn(300f, 48000f)
+        },
         arpSemitones = arpSemitones.take(64).map { it.coerceIn(-24, 36) }.toIntArray().let { if (it.isEmpty()) intArrayOf(0) else it },
         arpTickDiv = arpTickDiv.coerceIn(1, 4),
         arpMode = arpMode.coerceIn(0, 2),

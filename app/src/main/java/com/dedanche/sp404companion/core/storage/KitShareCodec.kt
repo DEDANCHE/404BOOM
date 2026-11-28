@@ -46,11 +46,12 @@ object KitShareCodec {
 
     private fun isRegisterGenre(engineTag: String, genreName: String): Boolean =
         engineTag == "CHP" && (genreName.equals(ChipDrumGenre.NES_NTSC.name, ignoreCase = true) ||
-            genreName.equals(ChipDrumGenre.GAMEBOY_DMG.name, ignoreCase = true))
+            genreName.equals(ChipDrumGenre.GAMEBOY_DMG.name, ignoreCase = true) ||
+            genreName.equals(ChipDrumGenre.MEGA_DRIVE_PSG.name, ignoreCase = true))
 
     internal fun supportsSnapshot(engineTag: String, genreName: String, pads: List<PadSlotUi>): Boolean =
         engineTag in snapshotEngines && (engineTag != "CHP" || isRegisterGenre(engineTag, genreName) ||
-            pads.any { it.kitPad.chipPatch?.let { patch -> patch.nesProgramVersion > 0 || patch.dmgApu } == true })
+            pads.any { it.kitPad.chipPatch?.usesRegisterChip == true })
 
     internal fun isPortableCode(engineTag: String, code: String): Boolean {
         val tag = engineTag.uppercase(Locale.ROOT)

@@ -393,7 +393,7 @@ object KitShaper {
     }
 
     private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
-        if (size < 64 || pad.sub808Patch != null || pad.chipPatch?.dmgApu == true) return null
+        if (size < 64 || pad.sub808Patch != null || pad.chipPatch?.dmgApu == true || pad.chipPatch?.megaDrivePsg == true) return null
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice

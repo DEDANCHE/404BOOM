@@ -157,7 +157,7 @@ internal object PadTweakEngine {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
                     val noiseOnly = orig.waveform.isNoiseOnly
-                    val registerApu = orig.nesProgramVersion != 0 || orig.dmgApu
+                    val registerApu = orig.usesRegisterChip
                     val clockSteps = when {
                         noiseOnly -> pitchDeltaSemis.roundToInt()
                         orig.waveform == ChipWaveform.HYBRID_TRI_LFSR -> toneMult.compareTo(1f)
@@ -166,6 +166,7 @@ internal object PadTweakEngine {
                     val noiseRate = when {
                         registerApu && clockSteps == 0 -> orig.lfsrRateHz
                         orig.dmgApu -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         else -> orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f)
                     }
@@ -187,8 +188,9 @@ internal object PadTweakEngine {
                         pitchDecayMs = orig.pitchDecayMs * subDecayMult,
                         toneHz = if (registerApu) orig.toneHz else orig.toneHz * toneMult,
                         lfsrRateHz = noiseRate,
+                        noiseMix = if (orig.hasPsgBlend) orig.noiseMix + driveDelta else orig.noiseMix,
                         filterEnvSemi = if (registerApu) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
-                        drive = orig.drive + driveDelta,
+                        drive = if (orig.hasPsgBlend) orig.drive else orig.drive + driveDelta,
                         transientPunch = orig.transientPunch + punchDelta,
                         pitchSweepSemi = nextSweep,
                         resonance = orig.resonance + resDelta
@@ -498,7 +500,7 @@ internal object PadTweakEngine {
                     ).validated()
                     kp.copy(modalPatch = p, pcm = ShortArray(0))
                 }
-                kp.chipPatch?.dmgApu == true -> {
+                kp.chipPatch?.let { it.dmgApu || it.megaDrivePsg } == true -> {
                     val orig = checkNotNull(kp.chipPatch)
                     val noiseOnly = orig.waveform.isNoiseOnly
                     val hasNoise = noiseOnly || orig.waveform == ChipWaveform.HYBRID_TRI_LFSR
@@ -507,8 +509,12 @@ internal object PadTweakEngine {
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         pitchSweepSemi = orig.pitchSweepSemi * drift(0.88, 1.12),
                         pitchDecayMs = if (orig.pitchSweepSemi == 0f) orig.pitchDecayMs else orig.pitchDecayMs * drift(0.88, 1.12),
-                        lfsrRateHz = if (hasNoise) DmgChipKit.stepNoiseClock(orig.lfsrRateHz, if (rng.nextBoolean()) 1 else -1)
-                            else orig.lfsrRateHz,
+                        lfsrRateHz = if (hasNoise) {
+                            val direction = if (rng.nextBoolean()) 1 else -1
+                            if (orig.megaDrivePsg) MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, direction)
+                            else DmgChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
+                        } else orig.lfsrRateHz,
+                        noiseMix = if (orig.hasPsgBlend) orig.noiseMix + delta(0.06) else orig.noiseMix,
                         seed = newSeed
                     ).validated()
                     kp.copy(chipPatch = p, pcm = ShortArray(0))
