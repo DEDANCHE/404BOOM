@@ -29,7 +29,7 @@ enum class ChipDrumGenre(
     CHIP_PHONK("Chip Phonk 8-Bit", "Chip Phonk", "Lo-fi crushed cowbells, DPCM ghosts, 3-bit shakers & crash"),
     DANCEHALL_90S("90s Dancehall Casio / 8-Bit", "90s Dancehall", "Sleng Teng MT-40 square drums, digital sirens, ghosts & yard bells"),
     FOOTWORK_8BIT("Footwork 8-Bit Juke", "8-Bit Juke", "Tight triangle subs, razor 7-bit claps, juke ghosts & claves"),
-    GAMEBOY_DMG("Game Boy DMG-01", "Game Boy", "25% pulse kicks, 7-bit LFSR shakers, DMG ghosts & blocks"),
+    GAMEBOY_DMG("Game Boy DMG-01", "Game Boy", "DMG register-driven pulse, wave-table and noise percussion"),
     HYPER_CHIP("Hyperpop Bit-Crush", "Hyper Chip", "Extreme laser sweeps, SID ring perc, hyper ghosts & cowbells"),
     NES_2A03("NES / Famicom 2A03", "NES 2A03", "4-bit triangle kicks, DPCM ghosts, NES claves & 15-bit shakers"),
     MEGA_DRIVE_PSG("Sega Master / SN76489", "SN76489", "SN76489 square drums, periodic LFSR shakers & SN7 bongos"),
@@ -69,7 +69,8 @@ data class ChipDrumPatch(
     val ringModRatio: Float = 1.4142f,  // 0.25..8.0 tunable SID ring-modulation ratio
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
     val sidNonlinearFilter: Boolean = false, // MOS 6581 asymmetric integrator saturation in resonant filter
-    val nesProgramVersion: Int = 0
+    val nesProgramVersion: Int = 0,
+    val dmgApu: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -101,7 +102,7 @@ data class ChipDrumPatch(
             seed == other.seed &&
             ringModRatio == other.ringModRatio &&
             sidNonlinearFilter == other.sidNonlinearFilter && articulation == other.articulation &&
-            nesProgramVersion == other.nesProgramVersion
+            nesProgramVersion == other.nesProgramVersion && dmgApu == other.dmgApu
     }
 
     override fun hashCode(): Int {
@@ -134,6 +135,7 @@ data class ChipDrumPatch(
         result = 31 * result + sidNonlinearFilter.hashCode()
         result = 31 * result + articulation.hashCode()
         if (nesProgramVersion != 0) result = 31 * result + nesProgramVersion
+        if (dmgApu) result = 31 * result + dmgApu.hashCode()
         return result
     }
 }
@@ -174,6 +176,7 @@ object ChipDrumSynth {
     fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = chipCancellation(checkCancelled)
         checked()
+        if (patch.dmgApu) return DmgChipKit.render(patch.validated(), velocity, checked)
         if (patch.nesProgramVersion != 0) {
             return NesChipKit.render(patch.validated(), velocity, checked)
         }
@@ -665,9 +668,13 @@ object ChipDrumSynth {
         val checked = chipCancellation(checkCancelled)
         checked()
         val targetGenre = resolveGenre(genre, random)
-        if (targetGenre == ChipDrumGenre.NES_NTSC) {
-            val pads = NesChipKit.patches(rootNote, scale, random)
-            return AudioRenderWorkers.mapIndexed(pads) { index, pad ->
+        val registerPads = when (targetGenre) {
+            ChipDrumGenre.NES_NTSC -> NesChipKit.patches(rootNote, scale, random)
+            ChipDrumGenre.GAMEBOY_DMG -> DmgChipKit.patches(rootNote, scale, random)
+            else -> null
+        }
+        if (registerPads != null) {
+            return AudioRenderWorkers.mapIndexed(registerPads) { index, pad ->
                 checked()
                 if (index in activePadIndices) pad.copy(pcm = render(pad.chipPatch!!, checkCancelled = checked))
                 else pad
@@ -744,13 +751,13 @@ object ChipDrumSynth {
             },
             waveform = when (targetGenre) {
                 ChipDrumGenre.YM2149_ATARI, ChipDrumGenre.DANCEHALL_90S, ChipDrumGenre.MEGA_DRIVE_PSG -> ChipWaveform.PULSE_50
-                ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.ARCADE_ZAP -> ChipWaveform.PULSE_25
+                ChipDrumGenre.ARCADE_ZAP -> ChipWaveform.PULSE_25
                 ChipDrumGenre.CHIP_PHONK -> ChipWaveform.DPCM_1BIT
                 else -> ChipWaveform.TRIANGLE_4BIT
             },
             dutyCycleEnd = when (targetGenre) {
                 ChipDrumGenre.DANCEHALL_90S, ChipDrumGenre.MEGA_DRIVE_PSG -> 0.25f
-                ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.ARCADE_ZAP -> 0.125f
+                ChipDrumGenre.ARCADE_ZAP -> 0.125f
                 else -> 0.50f
             },
             pitchSweepSemi = when (targetGenre) {
@@ -833,11 +840,11 @@ object ChipDrumSynth {
             tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             noiseMix = random.nextDouble(0.58, 0.82).toFloat(),
             lfsrRateHz = when (targetGenre) {
-                ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.MEGA_DRIVE_PSG -> 11500f
+                ChipDrumGenre.MEGA_DRIVE_PSG -> 11500f
                 ChipDrumGenre.DANCEHALL_90S -> 18500f
                 else -> 16500f
             },
-            lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
+            lfsr7Bit = targetGenre == ChipDrumGenre.YM2149_ATARI,
             bitDepth = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 3 else 4,
             toneHz = when (targetGenre) {
                 ChipDrumGenre.SID_C64 -> 5200f
@@ -880,10 +887,10 @@ object ChipDrumSynth {
             voice = DrumVoice.CLOSED_HAT,
             baseHz = 440f,
             decayMs = random.nextDouble(22.0, 44.0).toFloat(),
-            waveform = if (targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI)) ChipWaveform.LFSR_7BIT else ChipWaveform.LFSR_15BIT,
+            waveform = if (targetGenre == ChipDrumGenre.YM2149_ATARI) ChipWaveform.LFSR_7BIT else ChipWaveform.LFSR_15BIT,
             tickRateHz = if (targetGenre == ChipDrumGenre.YM2149_ATARI) 120f else tickRate,
             lfsrRateHz = random.nextDouble(24000.0, 44000.0).toFloat(),
-            lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
+            lfsr7Bit = targetGenre == ChipDrumGenre.YM2149_ATARI,
             bitDepth = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 3 else 4,
             toneHz = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 12000f else 16000f,
             resonance = if (useSidResonance) 2.2f else 1.0f,
@@ -1050,7 +1057,6 @@ object ChipDrumSynth {
         } else {
             val bellWave = when (targetGenre) {
                 ChipDrumGenre.SID_C64, ChipDrumGenre.HYPER_CHIP, ChipDrumGenre.ARCADE_ZAP, ChipDrumGenre.FOOTWORK_8BIT -> ChipWaveform.SID_RING_MOD
-                ChipDrumGenre.GAMEBOY_DMG -> ChipWaveform.PULSE_25
                 else -> ChipWaveform.PULSE_50
             }
             ChipDrumPatch(
@@ -1077,7 +1083,6 @@ object ChipDrumSynth {
             ChipDrumGenre.CHIP_PHONK -> "8Bit Cowbell"
             ChipDrumGenre.SID_C64 -> "SID Cowbell"
             ChipDrumGenre.NES_2A03 -> "NES Clank"
-            ChipDrumGenre.GAMEBOY_DMG -> "DMG Bell"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Cowbell"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Bell"
             ChipDrumGenre.DANCEHALL_90S -> "Yard Cowbell"
@@ -1100,7 +1105,7 @@ object ChipDrumSynth {
             noiseMix = random.nextDouble(0.45, 0.72).toFloat(),
             drive = (snare.drive * 0.72f).coerceIn(0f, 0.8f),
             articulation = if (targetGenre in setOf(
-                    ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.SID_C64, ChipDrumGenre.YM2149_ATARI
+                    ChipDrumGenre.SID_C64, ChipDrumGenre.YM2149_ATARI
                 )
             ) VoiceArticulation.MUTED else VoiceArticulation.SLAP,
             seed = nextSeed()
@@ -1109,21 +1114,20 @@ object ChipDrumSynth {
             ChipDrumGenre.NES_2A03 -> "DPCM Ghost"
             ChipDrumGenre.CHIP_PHONK -> "Phonk Ghost"
             ChipDrumGenre.DANCEHALL_90S -> "Sleng Ghost Snr"
-            ChipDrumGenre.GAMEBOY_DMG -> "DMG Ghost Snr"
             ChipDrumGenre.SID_C64 -> "SID Ghost Snr"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Ghost"
             ChipDrumGenre.HYPER_CHIP -> "Hyper Ghost"
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Ghost"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Ghost Snr"
             ChipDrumGenre.YM2149_ATARI -> "YM Ghost Snr"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "8Bit Ghost Snr"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC, ChipDrumGenre.GAMEBOY_DMG -> "8Bit Ghost Snr"
         }
 
         val shaker = ChipDrumPatch(
             voice = DrumVoice.SHAKER,
             baseHz = random.nextDouble(1200.0, 2200.0).toFloat(),
             decayMs = random.nextDouble(58.0, 118.0).toFloat(),
-            waveform = if (targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI)) {
+            waveform = if (targetGenre == ChipDrumGenre.YM2149_ATARI) {
                 ChipWaveform.LFSR_7BIT
             } else {
                 ChipWaveform.LFSR_15BIT
@@ -1133,7 +1137,7 @@ object ChipDrumSynth {
                 ChipDrumGenre.DANCEHALL_90S -> random.nextDouble(16000.0, 24000.0).toFloat()
                 else -> random.nextDouble(18000.0, 36000.0).toFloat()
             },
-            lfsr7Bit = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI),
+            lfsr7Bit = targetGenre == ChipDrumGenre.YM2149_ATARI,
             bitDepth = if (targetGenre == ChipDrumGenre.CHIP_PHONK) 3 else 4,
             toneHz = if (targetGenre == ChipDrumGenre.SID_C64) 6400f else random.nextDouble(11500.0, 16200.0).toFloat(),
             resonance = if (useSidResonance) 2.2f else 1.0f,
@@ -1147,7 +1151,6 @@ object ChipDrumSynth {
             seed = nextSeed()
         ).validated()
         val shakerLabel = when (targetGenre) {
-            ChipDrumGenre.GAMEBOY_DMG -> "DMG Shaker"
             ChipDrumGenre.YM2149_ATARI -> "YM Shaker"
             ChipDrumGenre.SID_C64 -> "SID Shaker"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Shaker"
@@ -1157,7 +1160,7 @@ object ChipDrumSynth {
             ChipDrumGenre.HYPER_CHIP -> "Hyper Shaker"
             ChipDrumGenre.NES_2A03 -> "NES Shaker"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Shaker"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "LFSR Shaker"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC, ChipDrumGenre.GAMEBOY_DMG -> "LFSR Shaker"
         }
 
         val chipBlockMidi = scale.octaveNote(subKickMidi, 3)
@@ -1189,18 +1192,17 @@ object ChipDrumSynth {
         val blockLabel = when (targetGenre) {
             ChipDrumGenre.SID_C64, ChipDrumGenre.HYPER_CHIP -> "SID Ring Perc"
             ChipDrumGenre.NES_2A03 -> "NES Clave"
-            ChipDrumGenre.GAMEBOY_DMG -> "DMG Block"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Bongo"
             ChipDrumGenre.ARCADE_ZAP -> "Coin Block"
             ChipDrumGenre.CHIP_PHONK -> "8Bit Block"
             ChipDrumGenre.DANCEHALL_90S -> "Sleng Perc"
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Clave"
             ChipDrumGenre.YM2149_ATARI -> "YM Woodblock"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "8Bit Wood"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC, ChipDrumGenre.GAMEBOY_DMG -> "8Bit Wood"
         }
 
         // Pad 16: Console-Authentic 8-Bit Crash / Ride Cymbal (canonical Pad 16; arpSemitones stays size 1)
-        val is7BitCym = targetGenre in setOf(ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.YM2149_ATARI)
+        val is7BitCym = targetGenre == ChipDrumGenre.YM2149_ATARI
         val cymPatch = ChipDrumPatch(
             voice = DrumVoice.CYMBAL,
             baseHz = when (targetGenre) {
@@ -1248,7 +1250,6 @@ object ChipDrumSynth {
         val cymLabel = when (targetGenre) {
             ChipDrumGenre.CHIP_PHONK -> "3Bit Crash"
             ChipDrumGenre.SID_C64 -> "SID Crash"
-            ChipDrumGenre.GAMEBOY_DMG -> "DMG Crash"
             ChipDrumGenre.YM2149_ATARI -> "YM Crash"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Crash"
             ChipDrumGenre.ARCADE_ZAP -> "Arcade Crash"
@@ -1256,7 +1257,7 @@ object ChipDrumSynth {
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Ride"
             ChipDrumGenre.DANCEHALL_90S -> "MT-40 Crash"
             ChipDrumGenre.NES_2A03 -> "NES Crash"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "LFSR Crash"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC, ChipDrumGenre.GAMEBOY_DMG -> "LFSR Crash"
         }
         val pad15Pair = cymPatch to cymLabel
 
