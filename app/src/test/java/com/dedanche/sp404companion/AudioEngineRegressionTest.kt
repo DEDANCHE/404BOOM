@@ -217,7 +217,7 @@ class AudioEngineRegressionTest {
         assertEquals(96, Sub808Genre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, FmDrumGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, ModalDrumGenre.DANCEHALL_90S.suggestedBpm())
-        assertEquals(96, ChipDrumGenre.DANCEHALL_90S.suggestedBpm())
+        assertEquals(96, ChipDrumGenre.DMG_DANCEHALL.suggestedBpm())
         assertEquals(96, AdditiveDrumGenre.DANCEHALL_90S.suggestedBpm())
 
         val rng = Random(1994)
@@ -230,7 +230,7 @@ class AudioEngineRegressionTest {
             drumGenre = KitFlavor.DANCEHALL_90S,
             fmGenre = FmDrumGenre.DANCEHALL_90S,
             modalGenre = ModalDrumGenre.DANCEHALL_90S,
-            chipGenre = ChipDrumGenre.DANCEHALL_90S,
+            chipGenre = ChipDrumGenre.DMG_DANCEHALL,
             additiveGenre = AdditiveDrumGenre.DANCEHALL_90S
         )
         assertEquals("90s DANCEHALL", tabPattern.name)
@@ -240,7 +240,7 @@ class AudioEngineRegressionTest {
             Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 12)),
             FmDrumSynth.generateRandomFmKit(FmDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 7, 14)),
-            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
+            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.DMG_DANCEHALL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
             AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14))
         )
         kits.forEach { kit ->

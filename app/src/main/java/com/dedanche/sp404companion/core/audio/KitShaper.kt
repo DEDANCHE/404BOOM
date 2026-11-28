@@ -138,19 +138,11 @@ fun ModalDrumGenre.suggestedBpm(): Int = when (this) {
 
 fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
     ChipDrumGenre.GAMEBOY_DMG -> 125
-    ChipDrumGenre.NES_2A03, ChipDrumGenre.NES_NTSC -> 130
-    ChipDrumGenre.YM2149_ATARI -> 120
-    ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL -> 118
-    ChipDrumGenre.CHIP_PHONK -> 132
-    ChipDrumGenre.HYPER_CHIP -> 154
-    ChipDrumGenre.FOOTWORK_8BIT -> 160
+    ChipDrumGenre.NES_NTSC -> 130
+    ChipDrumGenre.SID_6581_PAL -> 118
     ChipDrumGenre.MEGA_DRIVE_PSG -> 128
-    ChipDrumGenre.ARCADE_ZAP -> 135
-    ChipDrumGenre.DANCEHALL_90S -> 96
-    ChipDrumGenre.SHATTA -> 99
-    ChipDrumGenre.BELE -> 100
-    ChipDrumGenre.GWO_KA -> 110
     ChipDrumGenre.ANY -> 128
+    else -> checkNotNull(registerStyle?.bpm)
 }
 
 fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {

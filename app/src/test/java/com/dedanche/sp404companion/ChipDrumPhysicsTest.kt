@@ -168,20 +168,19 @@ class ChipDrumPhysicsTest {
         assertTrue("Rimshot end click: ${rimPcm.last()}", abs(rimPcm.last().toInt()) < 32)
         assertTrue("Rimshot RMS too low", rms(rimPcm) > 0.015)
 
-        // 3. SID_C64 kit enables sidNonlinearFilter on core drums & matches Open Hat LFSR divider to Closed Hat
+        // The hardware kit keeps both hats in one choke group with distinct noise clocks.
         val sidKit = ChipDrumSynth.generateRandomChipKit(
-            genre = ChipDrumGenre.SID_C64,
+            genre = ChipDrumGenre.SID_6581_PAL,
             rootNote = 36,
             scale = MusicalScale.NATURAL_MINOR,
             random = Random(6581),
             activePadIndices = emptySet()
         )
-        assertTrue("SID_C64 kick1 should enable 6581 sidNonlinearFilter", sidKit[0].chipPatch!!.sidNonlinearFilter)
-        assertTrue("SID_C64 snare should enable 6581 sidNonlinearFilter", sidKit[2].chipPatch!!.sidNonlinearFilter)
-        assertTrue("SID_C64 clap should enable 6581 sidNonlinearFilter", sidKit[3].chipPatch!!.sidNonlinearFilter)
+        assertTrue(sidKit.all { it.chipPatch?.sid6581 == true })
         val closedHatRate = sidKit[4].chipPatch!!.lfsrRateHz
         val openHatRate = sidKit[6].chipPatch!!.lfsrRateHz
-        assertEquals("Open Hat LFSR clock divider should track Closed Hat * 0.96", closedHatRate * 0.96f, openHatRate, 1.0f)
+        assertTrue(closedHatRate > openHatRate)
+        assertEquals(listOf(4, 5, 6), sidKit.filter { it.muteGroup == 1 }.map { it.padIndex })
     }
 
     @Test fun cymbalShimmerPitchPatchStorageRoundTripAndChipTweakGuardsWork() {
@@ -208,8 +207,8 @@ class ChipDrumPhysicsTest {
         )
         assertFalse("CYMBAL baseHz should audibly tune metallic shimmer", cymLow.contentEquals(cymHigh))
 
-        val jukeKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.FOOTWORK_8BIT, 36, MusicalScale.NATURAL_MINOR, Random(1989), emptySet())
-        assertEquals(VoiceArticulation.RIDE, jukeKit[15].chipPatch!!.articulation)
+        val boomBapKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_BOOM_BAP, 36, MusicalScale.NATURAL_MINOR, Random(1989), emptySet())
+        assertEquals(VoiceArticulation.RIDE, boomBapKit[15].chipPatch!!.articulation)
 
         // 2. PadPatchStorage JSON round-trip preserves all ChipDrumPatch fields including arpSemitones
         val complexPatch = ChipDrumPatch(
@@ -248,19 +247,18 @@ class ChipDrumPhysicsTest {
         val restored = PadPatchStorage.restore(pad.copy(chipPatch = null), encoded)
         assertEquals("ChipDrumPatch round-trip mismatch", complexPatch, restored.chipPatch)
 
-        // 3. PadTweakEngine guards: Shatta kick note sync, no sign-flip on PNC-, no spurious sweep on hats
-        val shattaKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SHATTA, 36, MusicalScale.NATURAL_MINOR, Random(404), emptySet())
-        val shattaKick = shattaKit[0]
-        assertTrue("Expected Shatta kick label to start with Shatta ", shattaKick.name.startsWith("Shatta "))
-        val pitchedKick = PadTweakEngine.applyPadTweak(shattaKick, 2f, 1f, 1f, 0f, 0f, 0f, null, null) {}
-        assertNotEquals("Pitch-tweaking a Shatta chip kick should update its note suffix", shattaKick.name, pitchedKick.name)
-        assertTrue("Updated Shatta kick should keep Shatta prefix", pitchedKick.name.startsWith("Shatta "))
+        // Pad tweaks preserve the style name and keep pitch sweeps within their intended direction.
+        val dancehallKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.DMG_DANCEHALL, 36, MusicalScale.NATURAL_MINOR, Random(404), emptySet())
+        val kick = dancehallKit[0]
+        val pitchedKick = PadTweakEngine.applyPadTweak(kick, 2f, 1f, 1f, 0f, 0f, 0f, null, null) {}
+        assertEquals(kick.name, pitchedKick.name)
+        assertTrue(pitchedKick.chipPatch!!.baseHz > kick.chipPatch!!.baseHz)
 
-        val kickLowSweep = shattaKick.copy(chipPatch = shattaKick.chipPatch!!.copy(pitchSweepSemi = 4f))
+        val kickLowSweep = kick.copy(chipPatch = kick.chipPatch!!.copy(pitchSweepSemi = 4f))
         val pulledDown = PadTweakEngine.applyPadTweak(kickLowSweep, 0f, 1f, 1f, 0f, -0.8f, 0f, null, null) {}
         assertTrue("PNC- must not sign-flip positive kick sweep: ${pulledDown.chipPatch!!.pitchSweepSemi}", pulledDown.chipPatch!!.pitchSweepSemi >= 0f)
 
-        val hatPad = shattaKit[4].copy(chipPatch = shattaKit[4].chipPatch!!.copy(pitchSweepSemi = 0f))
+        val hatPad = dancehallKit[4].copy(chipPatch = dancehallKit[4].chipPatch!!.copy(pitchSweepSemi = 0f))
         val tweakedHat = PadTweakEngine.applyPadTweak(hatPad, 0f, 1f, 1f, 0f, 0.5f, 0f, null, null) {}
         assertEquals("PNC+ must not inject pitchSweepSemi into zero-sweep hats", 0f, tweakedHat.chipPatch!!.pitchSweepSemi, 1e-4f)
         val mutatedHat = PadTweakEngine.mutatePad(hatPad, tab = 4, canChangeArticulation = false, rng = Random(77), newSeed = 777) {}
@@ -321,8 +319,8 @@ class ChipDrumPhysicsTest {
         assertFalse("Logarithmic PSG envelope should differ from linear 2A03 envelope", linearDacPcm.contentEquals(logPsgPcm))
         assertEquals("Log PSG start click", 0, logPsgPcm.first().toInt())
         assertTrue("Log PSG end click: ${logPsgPcm.last()}", abs(logPsgPcm.last().toInt()) < 32)
-        val ymKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.YM2149_ATARI, 36, MusicalScale.NATURAL_MINOR, Random(2149), emptySet())
-        assertEquals(ChipWaveform.PULSE_50, ymKit[9].chipPatch!!.waveform)
-        assertTrue("YM2149 square-only tom should disable fake PWM duty sweep", ymKit[9].chipPatch!!.dutyCycleEnd < 0f)
+        val psgKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.PSG_BOOM_BAP, 36, MusicalScale.NATURAL_MINOR, Random(2149), emptySet())
+        assertEquals(ChipWaveform.PULSE_50, psgKit[9].chipPatch!!.waveform)
+        assertTrue(psgKit[9].chipPatch!!.dutyCycleEnd < 0f)
     }
 }

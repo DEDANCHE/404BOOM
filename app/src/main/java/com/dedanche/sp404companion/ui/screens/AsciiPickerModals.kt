@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
 import android.hardware.usb.UsbDevice
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -131,6 +132,8 @@ internal fun AsciiGenrePickerModal(
     onDismiss: () -> Unit
 ) {
     val isPrism = prismColors.isNotEmpty()
+    var chipFamily by remember { mutableStateOf<ChipDrumGenre?>(null) }
+    BackHandler(enabled = state.isChipTab && chipFamily != null) { chipFamily = null }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -149,7 +152,7 @@ internal fun AsciiGenrePickerModal(
                         1 -> "+-- SELECT 808 BASS GENRE --+"
                         2 -> "+-- SELECT FM DRUM GENRE --+"
                         3 -> "+-- SELECT MODAL STYLE --+"
-                        4 -> "+-- SELECT CHIPTUNE STYLE --+"
+                        4 -> chipFamily?.let { "[STYLE] ${it.shortLabel.uppercase()}" } ?: "[CHIP]"
                         5 -> "+-- SELECT ADDITIVE STYLE --+"
                         7 -> "+-- SELECT LATIN PERC STYLE --+"
                         21 -> "+-- SELECT SFX STYLE --+"
@@ -163,12 +166,22 @@ internal fun AsciiGenrePickerModal(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { onDismiss() }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (state.isChipTab && chipFamily != null) {
+                        Text(
+                            text = "[<]",
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.clickable { chipFamily = null }
+                        )
+                    }
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.clickable { onDismiss() }
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(8.dp))
             LazyColumn(
@@ -211,15 +224,30 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectModalGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    4 -> items(viewModel.availableChipGenres) { genre ->
-                        val selected = genre == state.selectedChipGenre
+                    4 -> items(
+                        if (chipFamily == null) viewModel.availableChipGenres.filter { it.registerStyle == RegisterChipStyle.ORIGINAL }
+                        else viewModel.availableChipGenres.filter { it.registerFamily == chipFamily },
+                        key = { it.name }
+                    ) { genre ->
+                        val choosingChip = chipFamily == null
+                        val selected = if (choosingChip) genre == state.selectedChipGenre.registerFamily
+                            else genre == state.selectedChipGenre
+                        val label = if (choosingChip) genre.label else checkNotNull(genre.registerStyle).label
+                        val marker = if (selected) "(*)" else if (choosingChip) "[>]" else "( )"
                         Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            text = "$marker ${label.uppercase()}",
                             color = if (selected) bg else fg,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectChipGenre(genre); onDismiss() }.padding(8.dp)
+                                .clickable {
+                                    if (choosingChip) {
+                                        chipFamily = genre
+                                    } else {
+                                        viewModel.selectChipGenre(genre)
+                                        onDismiss()
+                                    }
+                                }.padding(8.dp)
                         )
                     }
                     5 -> items(viewModel.availableAdditiveGenres) { genre ->

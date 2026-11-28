@@ -772,6 +772,7 @@ fun AsciiGeneratorScreen(
                                     title = when {
                                         isPads -> "BANK"
                                         isCuica || isClavesGuiro -> "KIT"
+                                        isChip -> "CHIP"
                                         else -> "GENRE"
                                     },
                                     subtitle = activeGenreLabel,
@@ -884,6 +885,7 @@ fun AsciiGeneratorScreen(
                                     title = when {
                                         isPads -> "BANK"
                                         isCuica || isClavesGuiro -> "KIT"
+                                        isChip -> "CHIP"
                                         else -> "GENRE"
                                     },
                                     subtitle = activeGenreLabel,

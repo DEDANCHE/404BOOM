@@ -195,7 +195,7 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
     }
     val tuning = current.kitTuning[current.activeTab] ?: KitTuning(current.rootNote, current.selectedScale)
     val shaping = buildShapingConfig(current, current.activeTab) ?: KitShapingConfig()
-    if (KitShareCodec.supportsSnapshot(tag, genreName, current.activePads)) {
+    if (KitShareCodec.supportsSnapshot(tag)) {
         return KitShareCodec.encodeSnapshot(tag, genreName, tuning.rootNote, tuning.scale,
             current.activeBpm, seed, current.activePads, shaping)
     }

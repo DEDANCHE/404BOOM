@@ -713,14 +713,11 @@ object AsciiGrooveSequencer {
                 ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.MINIMAL_GLITCH_PHYS -> FOUR_FLOOR_GROOVE
                 else -> AFRO_DEMBOW_GROOVE
             }
-            4 -> when (chipGenre) {
-                ChipDrumGenre.SHATTA -> SHATTA_GROOVE
-                ChipDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
-                ChipDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
-                ChipDrumGenre.FOOTWORK_8BIT -> DNB_BREAK_GROOVE
-                ChipDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
-                ChipDrumGenre.SID_C64, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.ARCADE_ZAP -> FOUR_FLOOR_GROOVE
-                else -> TRAP_DRILL_GROOVE
+            4 -> when (chipGenre.registerStyle) {
+                RegisterChipStyle.ARCADE -> FOUR_FLOOR_GROOVE
+                RegisterChipStyle.DANCEHALL -> DANCEHALL_90S_GROOVE
+                RegisterChipStyle.BOOM_BAP -> BOOM_BAP_GROOVE
+                else -> if (chipGenre == ChipDrumGenre.SID_6581_PAL) FOUR_FLOOR_GROOVE else TRAP_DRILL_GROOVE
             }
             5 -> when (additiveGenre) {
                 AdditiveDrumGenre.SHATTA -> SHATTA_GROOVE

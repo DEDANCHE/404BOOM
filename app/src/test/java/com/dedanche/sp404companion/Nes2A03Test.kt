@@ -56,27 +56,17 @@ class Nes2A03Test {
     }
 
     @Test
-    fun legacyNesSeedAndWildcardKeepTheirExistingRenders() {
-        val share = checkNotNull(KitShareCodec.decode("SP404K2|CHP|NES_2A03|C2|NATURAL_MINOR|130|102A|0002|HARD_127|FULL|CLEAN"))
-        val genre = ChipDrumGenre.valueOf(share.genreName)
-        val kit = ChipDrumSynth.generateRandomChipKit(
-            genre, share.rootNote, share.scale, Random(share.seedHex.toInt(16)), setOf(0, 1, 2)
-        )
-        assertEquals(listOf("TriKick C2", "DPCM Punch Kk", "LFSR Snare"), kit.take(3).map { it.name })
-        assertEquals(listOf(44583, 31595, 28078), kit.take(3).map { it.pcm.size })
-        assertEquals(listOf(1264255890, -1440799301, 2103662219), kit.take(3).map { it.pcm.contentHashCode() })
-        assertEquals(2, share.lockMask)
-        val edited = PadSlotUi(1, kit[1].copy(chipPatch = kit[1].chipPatch!!.copy(baseHz = 81f)), isLocked = true)
-        val oldPatch = JSONObject(checkNotNull(PadPatchStorage.encode(edited.kitPad)))
+    fun wildcardSelectsOnlyRegisterKitsAndStandalonePatchesStillDecode() {
+        val edited = KitPad(1, "Saved pulse", ShortArray(0), chipPatch = ChipDrumPatch(DrumVoice.KICK, 81f, 100f))
+        val oldPatch = JSONObject(checkNotNull(PadPatchStorage.encode(edited)))
         oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("nesProgramVersion")
         assertEquals(
-            edited.kitPad.chipPatch,
-            PadPatchStorage.restore(edited.kitPad.copy(chipPatch = null), oldPatch.toString()).chipPatch
+            edited.chipPatch,
+            PadPatchStorage.restore(edited.copy(chipPatch = null), oldPatch.toString()).chipPatch
         )
-        assertEquals(
-            listOf("ARCADE_ZAP", "MEGA_DRIVE_PSG", "GWO_KA", "HYPER_CHIP", "GAMEBOY_DMG", "CHIP_PHONK", "SID_C64", "SID_C64"),
-            (0..7).map { ChipDrumSynth.resolveGenre(ChipDrumGenre.ANY, Random(it)).name }
-        )
+        val rolls = (0..31).map { ChipDrumSynth.resolveGenre(ChipDrumGenre.ANY, Random(it)) }
+        assertTrue(rolls.all { it.registerFamily != null })
+        assertTrue(rolls.toSet().size > 4)
     }
 
     @Test
@@ -151,22 +141,21 @@ class Nes2A03Test {
 
     @Test
     fun ntscShareEvenWithAllLegacyPadsLockedRequiresTheExactSnapshot() {
-        val legacy = ChipDrumGenre.NES_2A03.name
+        val legacy = "NES_2A03"
         val ntsc = ChipDrumGenre.NES_NTSC.name
         val source = ChipDrumSynth.generateRandomChipKit(
-            ChipDrumGenre.NES_2A03, 36, MusicalScale.NATURAL_MINOR, Random(0x102A), emptySet()
-        )
+            ChipDrumGenre.NES_NTSC, 36, MusicalScale.NATURAL_MINOR, Random(0x102A), emptySet()
+        ).map { it.copy(chipPatch = it.chipPatch!!.copy(nesProgramVersion = 0)) }
         val config = KitShapingConfig(seed = 0x102A)
         val shaped = KitShaper.shapeKit(source, config.dynamics, config.tailLimit, config.seed, config.masterColor)
         val slots = shaped.map { PadSlotUi(it.padIndex, it, isLocked = true) }
-        assertFalse(KitShareCodec.supportsSnapshot("CHP", legacy, slots))
-        assertTrue(KitShareCodec.supportsSnapshot("CHP", ntsc, slots))
+        assertTrue(KitShareCodec.supportsSnapshot("CHP"))
 
         val header = "|CHP|$ntsc|C2|NATURAL_MINOR|130|102A|FFFF"
         for (code in listOf("SP404K1$header", "SP404K2$header|HARD_127|FULL|CLEAN")) {
             val historical = code.replace(ntsc, legacy)
-            assertNotNull(KitShareCodec.decode(historical))
-            assertTrue(KitShareCodec.isPortableCode("CHP", historical))
+            assertNull(KitShareCodec.decode(historical))
+            assertFalse(KitShareCodec.isPortableCode("CHP", historical))
             assertNull(KitShareCodec.decode(code))
             assertFalse(KitShareCodec.isPortableCode("CHP", code))
         }

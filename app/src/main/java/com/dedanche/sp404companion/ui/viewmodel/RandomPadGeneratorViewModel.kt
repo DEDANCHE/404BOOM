@@ -207,7 +207,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val available808Genres: List<Sub808Genre> = Sub808Genre.entries.toList()
     val availableFmGenres: List<FmDrumGenre> = FmDrumGenre.entries.toList()
     val availableModalGenres: List<ModalDrumGenre> = ModalDrumGenre.entries.toList()
-    val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
+    val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.filter { it.registerFamily != null }
     val availableAdditiveGenres: List<AdditiveDrumGenre> = AdditiveDrumGenre.entries.toList()
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
     val availableSfx2Genres: List<Sfx2Genre> = Sfx2Genre.entries.toList()
