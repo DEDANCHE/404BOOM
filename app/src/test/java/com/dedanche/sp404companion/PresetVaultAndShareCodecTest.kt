@@ -80,7 +80,7 @@ class PresetVaultAndShareCodecTest {
         val subPcm = Sub808Synth.render(Sub808Synth.randomPatch(Sub808Genre.DETROIT_REESE, 36, rng).validated())
         val fmPcm = FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
         val mdlPcm = ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.TABLA_INDIAN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
-        val chpPcm = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
+        val chpPcm = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_6581_PAL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
         val addPcm = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0))[0].pcm
 
         for (pcm in listOf(drumPcm, subPcm, fmPcm, mdlPcm, chpPcm, addPcm)) {

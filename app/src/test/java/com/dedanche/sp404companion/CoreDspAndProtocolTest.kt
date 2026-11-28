@@ -74,7 +74,7 @@ class CoreDspAndProtocolTest {
             KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, 36, MusicalScale.NATURAL_MINOR, rng),
             FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, 36, MusicalScale.NATURAL_MINOR, rng),
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.CARIBBEAN_STEEL, 36, MusicalScale.NATURAL_MINOR, rng),
-            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.HYPER_CHIP, 36, MusicalScale.NATURAL_MINOR, rng),
+            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.PSG_ARCADE, 36, MusicalScale.NATURAL_MINOR, rng),
             AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, rng)
         )
         for (kit in kits) {
@@ -617,7 +617,7 @@ class CoreDspAndProtocolTest {
             Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DETROIT_REESE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 12)),
             FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11)),
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.TABLA_INDIAN, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 8, 9)),
-            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_C64, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11))
+            ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_6581_PAL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 11))
         )
         for (kit in kits) {
             for (pad in kit) {
@@ -774,7 +774,7 @@ class CoreDspAndProtocolTest {
         assertEquals(DrumVoice.CYMBAL, mdlUpperKit[15].modalPatch?.voice)
 
         val chpUpperKit = ChipDrumSynth.generateRandomChipKit(
-            ChipDrumGenre.HYPER_CHIP, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+            ChipDrumGenre.PSG_ARCADE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
         )
         for (idx in 12..15) {
             val chipPatch = chpUpperKit[idx].chipPatch
