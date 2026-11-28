@@ -157,6 +157,13 @@ internal object PadTweakEngine {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
                     val noiseOnly = orig.waveform.isNoiseOnly
+                    val nes = orig.nesProgramVersion != 0
+                    val noiseRate = when {
+                        nes && noiseOnly -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, pitchDeltaSemis.roundToInt())
+                        nes && orig.waveform == ChipWaveform.HYBRID_TRI_LFSR ->
+                            NesChipKit.stepNoiseClock(orig.lfsrRateHz, toneMult.compareTo(1f))
+                        else -> orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f)
+                    }
                     val nextSweep = if (punchDelta != 0f && (kotlin.math.abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM)) {
                         val sw = orig.pitchSweepSemi + punchDelta * 14f
                         when {
@@ -170,12 +177,12 @@ internal object PadTweakEngine {
                     } else 0f
                     val p = orig.copy(
                         articulation = articulation ?: orig.articulation,
-                        baseHz = orig.baseHz * pitchRatio,
+                        baseHz = if (nes && noiseOnly) orig.baseHz else orig.baseHz * pitchRatio,
                         decayMs = orig.decayMs * decayMult,
                         pitchDecayMs = orig.pitchDecayMs * subDecayMult,
-                        toneHz = orig.toneHz * toneMult,
-                        lfsrRateHz = orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f),
-                        filterEnvSemi = orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
+                        toneHz = if (nes) orig.toneHz else orig.toneHz * toneMult,
+                        lfsrRateHz = noiseRate,
+                        filterEnvSemi = if (nes) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
                         drive = orig.drive + driveDelta,
                         transientPunch = orig.transientPunch + punchDelta,
                         pitchSweepSemi = nextSweep,

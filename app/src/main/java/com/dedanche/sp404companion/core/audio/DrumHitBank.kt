@@ -99,7 +99,7 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
             addSource("FM", FmDrumGenre.entries, FmDrumSynth::generateRandomFmKit)
             addSource("MDL", ModalDrumGenre.entries, ModalDrumSynth::generateRandomModalKit)
             addSource("ADD", AdditiveDrumGenre.entries, AdditiveDrumSynth::generateRandomAdditiveKit)
-            addSource("CHP", ChipDrumGenre.entries, ChipDrumSynth::generateRandomChipKit)
+            addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.NES_NTSC }, ChipDrumSynth::generateRandomChipKit)
         }
         if (group == Group.DEFAULT) {
             addSource("PRC", MembraneDrumGenre.entries, MembraneDrumSynth::generateRandomMembraneKit)

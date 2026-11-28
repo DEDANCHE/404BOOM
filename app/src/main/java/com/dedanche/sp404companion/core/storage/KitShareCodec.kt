@@ -1,5 +1,6 @@
 package com.dedanche.sp404companion.core.storage
 
+import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
@@ -41,12 +42,24 @@ object KitShareCodec {
         "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX2",
         "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT"
     )
-    private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH")
+    private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH", "CHP")
 
-    internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
+    private fun isVersionedNes(engineTag: String, genreName: String): Boolean =
+        engineTag == "CHP" && genreName.equals(ChipDrumGenre.NES_NTSC.name, ignoreCase = true)
 
-    internal fun isPortableCode(engineTag: String, code: String): Boolean =
-        code.isNotBlank() && (!supportsSnapshot(engineTag.uppercase(Locale.ROOT)) || code.startsWith("$SNAPSHOT_PREFIX|"))
+    internal fun supportsSnapshot(engineTag: String, genreName: String, pads: List<PadSlotUi>): Boolean =
+        engineTag in snapshotEngines && (engineTag != "CHP" || isVersionedNes(engineTag, genreName) ||
+            pads.any { (it.kitPad.chipPatch?.nesProgramVersion ?: 0) > 0 })
+
+    internal fun isPortableCode(engineTag: String, code: String): Boolean {
+        val tag = engineTag.uppercase(Locale.ROOT)
+        return when {
+            code.isBlank() -> false
+            tag !in snapshotEngines || code.startsWith("$SNAPSHOT_PREFIX|") -> true
+            tag == "CHP" -> !isVersionedNes(tag, code.split('|', limit = 4).getOrNull(2).orEmpty().trim())
+            else -> false
+        }
+    }
 
     internal fun encodeSnapshot(
         engineTag: String,
@@ -62,6 +75,7 @@ object KitShareCodec {
         val snapshot = JSONArray()
         for (slot in pads) {
             val pad = slot.kitPad
+            if (engineTag == "CHP" && pad.chipPatch == null) return ""
             if (pad.renderRecipe == null || pad.pcm.isEmpty() || pad.stereoPcm != null) return ""
             if (pad.name.isBlank() || pad.name.length > 128 || pad.muteGroup !in 0..16) return ""
             val patch = PadPatchStorage.encode(pad) ?: return ""
@@ -118,6 +132,7 @@ object KitShareCodec {
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
         val genreName = parts[2]
+        if (!exact && isVersionedNes(engineTag, genreName)) return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
         val bpm = parts[5].toIntOrNull()?.coerceIn(40, 200) ?: 120
@@ -138,6 +153,7 @@ object KitShareCodec {
             }.getOrNull() ?: return null
         } else null
         val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask) ?: return null) else null
+        if (engineTag == "CHP" && padSnapshot?.any { it.slot.kitPad.chipPatch == null } == true) return null
         return DecodedKitShareCode(
             engineTag = engineTag,
             genreName = genreName,
