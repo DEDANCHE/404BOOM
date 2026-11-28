@@ -162,7 +162,7 @@ internal object CelestaRenderer {
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
-            outputHeadroom = 0.80
+            outputHeadroom = 0.74
             limitOutputPeak = true
         }
         // Bounded register voicing, stronger for soft strikes; no peak normalization.

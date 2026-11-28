@@ -386,7 +386,9 @@ object KitShaper {
 
     private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
         if (size < 64 || pad.sub808Patch != null ||
-            pad.chipPatch?.let { it.dmgApu || it.megaDrivePsg || it.sid6581 } == true
+            pad.chipPatch?.let {
+                it.dmgApu || it.megaDrivePsg || it.sid6581 || it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
+            } == true
         ) return null
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice

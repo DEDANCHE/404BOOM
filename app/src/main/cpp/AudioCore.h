@@ -614,15 +614,15 @@ public:
             if(!std::isfinite(x))x=0.f;
             x=macroFilter.process(x);
             if(!std::isfinite(x)){x=0.f;macroFilter.svf.z1=0;macroFilter.svf.z2=0;}
-            // Smooth-attack bus limiter + C1 soft-knee ceiling above 0.82 (prevents hard-clipping cracks on polyphonic sustain).
+            // Smooth-attack bus limiter + C1 soft-knee ceiling above 0.70 (prevents polyphonic sustain saturation on phone speakers).
             const float preAbs=std::abs(x);
-            const float wanted=preAbs>0.82f?0.82f/preAbs:1.0f;
-            const float coeff=wanted<limiterGain?0.014f:0.00025f;
+            const float wanted=preAbs>0.70f?0.70f/preAbs:1.0f;
+            const float coeff=wanted<limiterGain?0.030f:0.00025f;
             limiterGain+=(wanted-limiterGain)*coeff;
             x*=limiterGain;
             const float postAbs=std::abs(x);
-            if(postAbs>0.82f) {
-                const float limited=0.82f+0.16f*std::tanh((postAbs-0.82f)/0.16f);
+            if(postAbs>0.70f) {
+                const float limited=0.70f+0.20f*std::tanh((postAbs-0.70f)/0.20f);
                 x=std::copysign(limited,x);
             }
             blockPeak=std::max(blockPeak,std::abs(x));

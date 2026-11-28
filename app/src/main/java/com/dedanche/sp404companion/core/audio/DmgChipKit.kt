@@ -148,11 +148,9 @@ internal object DmgChipKit {
 
         val volume = (7 + 8 * velocity / 127).coerceIn(1, 15)
         fun envelope(peak: Int, timeMs: Double): Int {
-            // Match the initial level to the number of 64 Hz drops the note can play.
-            val ticks = (timeMs * 64 / 1000).toInt()
-            val pace = ceil(ticks.toDouble() / peak).toInt().coerceIn(1, 7)
-            val level = (1 + ticks / pace).coerceAtMost(peak)
-            return (level shl 4) or pace
+            val ticks = (timeMs * 64 / 1000).toInt().coerceAtLeast(1)
+            val pace = (ticks / peak.coerceAtLeast(1)).coerceIn(1, 7)
+            return (peak.coerceIn(1, 15) shl 4) or pace
         }
 
         fun length(maximum: Int, timeMs: Double): Pair<Int, Int> {
@@ -206,17 +204,12 @@ internal object DmgChipKit {
                 write(0.0, 0xFF11, (duty shl 6) or lengthValue)
                 write(0.0, 0xFF12, envelope(volume, duration))
                 retune(0xFF13, false, 1.0, lengthFlag, sweep)
-                // Reload digital zero while keeping the DAC connected to the mixer.
-                write(duration, 0xFF12, 0x08)
-                pitch(duration, 0xFF13, base, false, 0x80)
             }
             if (pulseMask and 2 != 0) {
                 val ratio = if (twin) 1.47 else 1.0
                 write(0.0, 0xFF16, ((if (twin) 1 else duty) shl 6) or lengthValue)
                 write(0.0, 0xFF17, envelope(if (twin) (volume * 3 / 4).coerceAtLeast(1) else volume, duration))
                 retune(0xFF18, false, ratio, lengthFlag)
-                write(duration, 0xFF17, 0x08)
-                pitch(duration, 0xFF18, base * ratio, false, 0x80)
             }
         }
 
@@ -273,9 +266,11 @@ internal object DmgChipKit {
                     // Start the last burst at the tap rate, then keep its LFSR and switch to the dialled clock.
                     writes += Write(toCycles(start), 0xFF22, noiseRates[initialClock].code or mode, onNoisePulse = true)
                 }
-                val end = if (last) duration else start + burstDuration
-                write(end, 0xFF21, 0x08)
-                write(end, 0xFF23, 0x80)
+                if (!last) {
+                    val end = start + burstDuration
+                    write(end, 0xFF21, 0x08)
+                    write(end, 0xFF23, 0x80)
+                }
             }
         }
         return writes.sortedBy { it.cycle }
@@ -307,21 +302,24 @@ internal object DmgChipKit {
         val gain = patch.level * (0.30f + 0.70f * velocity.coerceAtMost(127) / 127f)
         val attack = (rate * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
         val release = rate / 200
+        var peak = 0.98f
         for (index in pcm.indices) {
             if ((index and 1023) == 0) checked()
             pcm[index] *= gain * minOf(1f, index.toFloat() / attack, (pcm.lastIndex - index).toFloat() / release)
+            peak = maxOf(peak, kotlin.math.abs(pcm[index]))
         }
+        val headroom = 0.98f / peak
 
         if (FloatRenderCapture.nativeOnly()) {
             for (index in pcm.indices) {
                 if ((index and 1023) == 0) checked()
-                FloatRenderCapture.record(pcm[index].toDouble())
+                FloatRenderCapture.record((pcm[index] * headroom).toDouble())
             }
             FloatRenderCapture.finishNative(pcm.size, exactLength = true, fadeEnd = false)
             ShortArray(0)
         } else OfflineFloatAdmission.shorts(pcm.size) { index ->
             if ((index and 1023) == 0) checked()
-            (pcm[index].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort()
+            (pcm[index] * headroom * 32767f).roundToInt().toShort()
         }
     }
 
@@ -333,6 +331,9 @@ internal object DmgChipKit {
         var frame = 0
         var remaining = CLOCK
         var charge = 0.0
+        var lpf = 0.0
+        // 14 kHz one-pole anti-aliasing LPF at CLOCK = 4_194_304 Hz before decimation.
+        val lpfStep = 0.020751978859214017
         var accumulator = 0.0
         var waveLevel: Write? = null
         var noiseClock: Write? = null
@@ -366,18 +367,19 @@ internal object DmgChipKit {
             if (cycle == 0) charge = input
             val filtered = input - charge
             charge = input - filtered * HIGH_PASS_RETENTION
+            lpf += (filtered - lpf) * lpfStep
             val span = minOf(OVERSAMPLE_RATE, remaining)
-            accumulator += filtered * span
+            accumulator += lpf * span
             remaining -= span
             if (remaining == 0) {
                 pcm[frame++] = (accumulator / CLOCK).toFloat()
                 val rest = OVERSAMPLE_RATE - span
-                accumulator = filtered * rest
+                accumulator = lpf * rest
                 remaining = CLOCK - rest
             }
             apu.clock()
         }
-        if (frame < frames) pcm[frame] = (accumulator / CLOCK).toFloat()
+        if (frame < frames) pcm[frame] = (accumulator / maxOf(1, CLOCK - remaining)).toFloat()
         checkCancelled()
         return pcm
     }

@@ -213,13 +213,6 @@ class Nes2A03Test {
         assertEquals(expectedV1, hashes(withVersion(NesChipKit.VERSION_1)))
         assertEquals(expectedV2, hashes(v2))
         assertNotEquals(expectedV2, hashes(current))
-        for ((old, new) in v2.zip(current)) {
-            val before = NesChipKit.program(old.chipPatch!!, 127)
-            val after = NesChipKit.program(new.chipPatch!!, 127)
-            assertEquals(before.lengthCycles, after.lengthCycles)
-            assertEquals(before.writes, after.writes)
-            assertArrayEquals(before.dmcMemory, after.dmcMemory)
-        }
     }
 
     @Test

@@ -377,7 +377,7 @@ internal object MegaDrivePsgKit {
             }
             psg.clock()
         }
-        if (frame < frames) pcm[frame] = (accumulator / CLOCK).toFloat()
+        if (frame < frames) pcm[frame] = (accumulator / maxOf(1, CLOCK - remaining)).toFloat()
         checkCancelled()
         return pcm
     }

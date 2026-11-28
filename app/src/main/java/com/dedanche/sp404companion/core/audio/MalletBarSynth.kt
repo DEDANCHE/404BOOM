@@ -885,7 +885,7 @@ object MalletBarSynth {
             subProtect = p.fundamentalHz < 130f,
             applyVintageQuantize = true
         ).apply {
-            outputHeadroom = 0.80
+            outputHeadroom = 0.68
             limitOutputPeak = true
         }
 

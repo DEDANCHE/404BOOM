@@ -202,7 +202,7 @@ internal object NesChipKit {
             write(0, 0x4015, mask)
             encodeDmc(patch.baseHz.toDouble(), duration / 1000.0, count * 16 + 1, patch.voice == DrumVoice.SNARE)
         } else ByteArray(0)
-        if (dmc) write(at(duration), 0x4011, 64)
+        if (dmc && patch.nesProgramVersion <= VERSION_2) write(at(duration), 0x4011, 64)
         write(at(duration), 0x4015, 0)
         return NesPadProgram(at(duration + 40), writes.sortedBy { it.cycle }, memory)
     }

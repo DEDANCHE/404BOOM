@@ -193,7 +193,7 @@ internal object VibraphoneRenderer {
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
-            outputHeadroom = 0.80
+            outputHeadroom = 0.58
             limitOutputPeak = true
         }
         val registerGain = 10.0.pow(regNorm * (0.45 + 1.15 * (1.0 - vel)) / 20.0)

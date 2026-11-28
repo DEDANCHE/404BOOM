@@ -79,11 +79,6 @@ fun KitPad.telemetrySummary(): String = when {
     }
     chipPatch != null -> {
         val wfTag = chipWaveformTag(chipPatch)
-        val extra = when {
-            chipPatch.sidNonlinearFilter -> " 6581"
-            chipPatch.arpSemitones.size > 1 -> " ARP"
-            else -> ""
-        }
         if (chipPatch.usesRegisterChip) {
             val chip = when {
                 chipPatch.dmgApu -> "DMG"
@@ -95,15 +90,22 @@ fun KitPad.telemetrySummary(): String = when {
                 Locale.ROOT, wfTag, chip, chipPitchControlHz(chipPatch).roundToInt(),
                 chipPatch.decayMs.roundToInt()
             )
-        } else "%s %dB%s | %dHZ | %dMS | %.1fK".format(
-            Locale.ROOT,
-            wfTag,
-            chipPatch.bitDepth,
-            extra,
-            (if (chipPatch.waveform.isNoiseOnly) chipPatch.lfsrRateHz else chipPatch.baseHz).roundToInt(),
-            chipPatch.decayMs.roundToInt(),
-            chipPatch.toneHz / 1000f
-        )
+        } else {
+            val extra = when {
+                chipPatch.sidNonlinearFilter -> " 6581"
+                chipPatch.arpSemitones.size > 1 -> " ARP"
+                else -> ""
+            }
+            "%s %dB%s | %dHZ | %dMS | %.1fK".format(
+                Locale.ROOT,
+                wfTag,
+                chipPatch.bitDepth,
+                extra,
+                (if (chipPatch.waveform.isNoiseOnly) chipPatch.lfsrRateHz else chipPatch.baseHz).roundToInt(),
+                chipPatch.decayMs.roundToInt(),
+                chipPatch.toneHz / 1000f
+            )
+        }
     }
     additivePatch != null -> {
         val modeTag = when (additivePatch.spectralMode) {

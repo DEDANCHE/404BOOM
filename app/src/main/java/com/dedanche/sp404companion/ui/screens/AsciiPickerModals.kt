@@ -225,14 +225,18 @@ internal fun AsciiGenrePickerModal(
                         )
                     }
                     4 -> items(
-                        if (chipFamily == null) viewModel.availableChipGenres.filter { it.registerStyle == RegisterChipStyle.ORIGINAL }
+                        if (chipFamily == null) listOf(ChipDrumGenre.ANY) + viewModel.availableChipGenres.filter { it.registerStyle == RegisterChipStyle.ORIGINAL }
                         else viewModel.availableChipGenres.filter { it.registerFamily == chipFamily },
                         key = { it.name }
                     ) { genre ->
-                        val choosingChip = chipFamily == null
-                        val selected = if (choosingChip) genre == state.selectedChipGenre.registerFamily
-                            else genre == state.selectedChipGenre
-                        val label = if (choosingChip) genre.label else checkNotNull(genre.registerStyle).label
+                        val isAny = genre == ChipDrumGenre.ANY
+                        val choosingChip = chipFamily == null && !isAny
+                        val selected = when {
+                            isAny -> state.selectedChipGenre == ChipDrumGenre.ANY
+                            choosingChip -> genre == state.selectedChipGenre.registerFamily
+                            else -> genre == state.selectedChipGenre
+                        }
+                        val label = if (isAny || choosingChip) genre.label else checkNotNull(genre.registerStyle).label
                         val marker = if (selected) "(*)" else if (choosingChip) "[>]" else "( )"
                         Text(
                             text = "$marker ${label.uppercase()}",

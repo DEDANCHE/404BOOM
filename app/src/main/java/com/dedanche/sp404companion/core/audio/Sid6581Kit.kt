@@ -296,28 +296,33 @@ internal object Sid6581Kit {
         }
     }
 
-    fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray {
+    fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray = OfflineFloatAdmission.run {
+        val checked = chipCancellation(checkCancelled)
+        checked()
         val rate = OfflineRenderRate.current
-        if (velocity <= 0 || patch.level <= 0f) return FloatRenderCapture.silence(rate / 10)
-        val source = sample(patch, program(patch, velocity), checkCancelled)
+        if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
+        val source = sample(patch, program(patch, velocity), checked)
         val master = ExportRateConverter.halfRate(source, 1)
         val pcm = if (rate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
         val fade = rate / 200
         val fadeIn = rate / 5000
+        var peak = 0.98f
         for (i in pcm.indices) {
-            if (i and 1023 == 0) checkCancelled()
+            if (i and 1023 == 0) checked()
             pcm[i] *= patch.level * minOf(1f, i.toFloat() / fadeIn, (pcm.lastIndex - i).toFloat() / fade)
+            peak = maxOf(peak, kotlin.math.abs(pcm[i]))
         }
-        return if (FloatRenderCapture.nativeOnly()) {
+        val headroom = 0.98f / peak
+        if (FloatRenderCapture.nativeOnly()) {
             for (i in pcm.indices) {
-                if (i and 1023 == 0) checkCancelled()
-                FloatRenderCapture.record(pcm[i].toDouble())
+                if (i and 1023 == 0) checked()
+                FloatRenderCapture.record((pcm[i] * headroom).toDouble())
             }
             FloatRenderCapture.finishNative(pcm.size, exactLength = true, fadeEnd = false)
             ShortArray(0)
         } else OfflineFloatAdmission.shorts(pcm.size) { i ->
-            if (i and 1023 == 0) checkCancelled()
-            (pcm[i].coerceIn(-1f, 1f) * 32767).roundToInt().toShort()
+            if (i and 1023 == 0) checked()
+            (pcm[i] * headroom * 32767f).roundToInt().toShort()
         }
     }
 
@@ -349,8 +354,9 @@ internal object Sid6581Kit {
         var voice3Sum = 0.0
         var dc = 0.0
         var boardOut = 0.0
-        fun writeSample() {
-            val out = sid.mix(voice1Sum / CLOCK, voice2Sum / CLOCK, voice3Sum / CLOCK)
+        fun writeSample(units: Int = CLOCK) {
+            val denom = maxOf(1, units).toDouble()
+            val out = sid.mix(voice1Sum / denom, voice2Sum / denom, voice3Sum / denom)
             if (refined) boardOut += (out - boardOut) * boardLowPass else boardOut = out
             val ac = boardOut - dc
             dc = boardOut - ac * dcRetention
@@ -375,7 +381,7 @@ internal object Sid6581Kit {
             voice3Sum += voice3 * span
             remaining -= span
             if (remaining == 0) {
-                writeSample()
+                writeSample(CLOCK)
                 val carry = RENDER_RATE - span
                 remaining = CLOCK - carry
                 voice1Sum = voice1 * carry
@@ -383,7 +389,7 @@ internal object Sid6581Kit {
                 voice3Sum = voice3 * carry
             }
         }
-        if (frame < frames) writeSample()
+        if (frame < frames) writeSample(CLOCK - remaining)
         return pcm
     }
 }

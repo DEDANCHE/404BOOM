@@ -501,7 +501,7 @@ internal object PadTweakEngine {
                     ).validated()
                     kp.copy(modalPatch = p, pcm = ShortArray(0))
                 }
-                kp.chipPatch?.let { it.dmgApu || it.megaDrivePsg || it.sid6581 } == true -> {
+                kp.chipPatch?.usesRegisterChip == true -> {
                     val orig = checkNotNull(kp.chipPatch)
                     val noiseOnly = orig.waveform.isNoiseOnly
                     val hasNoise = noiseOnly || orig.waveform == ChipWaveform.HYBRID_TRI_LFSR
@@ -515,6 +515,7 @@ internal object PadTweakEngine {
                             when {
                                 orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.sid6581 -> orig.lfsrRateHz * if (direction > 0) 1.059463f else 0.943874f
+                                orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 else -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
                             }
                         } else orig.lfsrRateHz,

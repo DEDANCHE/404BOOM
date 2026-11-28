@@ -84,12 +84,17 @@ internal object NesPadRenderer {
     }
 
     // Filter on the chip clock before sampling, so high-rate noise does not fold into the audio band.
-    private class OutputCircuit(includeLegacy440HzHighPass: Boolean) {
+    private class OutputCircuit(private val includeLegacy440HzHighPass: Boolean) {
         private val hpf90 = OnePole(90.0)
         private val hpf440 = if (includeLegacy440HzHighPass) OnePole(440.0) else null
         private val lpf14k = OnePole(14_000.0)
+        private var initialized = false
 
         fun process(input: Double): Double {
+            if (!initialized) {
+                initialized = true
+                if (!includeLegacy440HzHighPass) hpf90.prime(input)
+            }
             val first = input - hpf90.lowPass(input)
             val second = hpf440?.let { first - it.lowPass(first) } ?: first
             return lpf14k.lowPass(second)
@@ -99,6 +104,10 @@ internal object NesPadRenderer {
     private class OnePole(frequency: Double) {
         private val step = 1.0 - StrictMath.exp(-2.0 * PI * frequency / Nes2A03.CLOCK_HZ)
         private var state = 0.0
+
+        fun prime(input: Double) {
+            state = input
+        }
 
         fun lowPass(input: Double): Double {
             state += (input - state) * step
