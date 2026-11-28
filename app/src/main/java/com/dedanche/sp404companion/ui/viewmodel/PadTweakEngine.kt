@@ -157,11 +157,16 @@ internal object PadTweakEngine {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
                     val noiseOnly = orig.waveform.isNoiseOnly
-                    val nes = orig.nesProgramVersion != 0
+                    val registerApu = orig.nesProgramVersion != 0 || orig.dmgApu
+                    val clockSteps = when {
+                        noiseOnly -> pitchDeltaSemis.roundToInt()
+                        orig.waveform == ChipWaveform.HYBRID_TRI_LFSR -> toneMult.compareTo(1f)
+                        else -> 0
+                    }
                     val noiseRate = when {
-                        nes && noiseOnly -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, pitchDeltaSemis.roundToInt())
-                        nes && orig.waveform == ChipWaveform.HYBRID_TRI_LFSR ->
-                            NesChipKit.stepNoiseClock(orig.lfsrRateHz, toneMult.compareTo(1f))
+                        registerApu && clockSteps == 0 -> orig.lfsrRateHz
+                        orig.dmgApu -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         else -> orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f)
                     }
                     val nextSweep = if (punchDelta != 0f && (kotlin.math.abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM)) {
@@ -177,12 +182,12 @@ internal object PadTweakEngine {
                     } else 0f
                     val p = orig.copy(
                         articulation = articulation ?: orig.articulation,
-                        baseHz = if (nes && noiseOnly) orig.baseHz else orig.baseHz * pitchRatio,
+                        baseHz = if (registerApu && noiseOnly) orig.baseHz else orig.baseHz * pitchRatio,
                         decayMs = orig.decayMs * decayMult,
                         pitchDecayMs = orig.pitchDecayMs * subDecayMult,
-                        toneHz = if (nes) orig.toneHz else orig.toneHz * toneMult,
+                        toneHz = if (registerApu) orig.toneHz else orig.toneHz * toneMult,
                         lfsrRateHz = noiseRate,
-                        filterEnvSemi = if (nes) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
+                        filterEnvSemi = if (registerApu) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
                         drive = orig.drive + driveDelta,
                         transientPunch = orig.transientPunch + punchDelta,
                         pitchSweepSemi = nextSweep,
@@ -492,6 +497,21 @@ internal object PadTweakEngine {
                         seed = newSeed
                     ).validated()
                     kp.copy(modalPatch = p, pcm = ShortArray(0))
+                }
+                kp.chipPatch?.dmgApu == true -> {
+                    val orig = checkNotNull(kp.chipPatch)
+                    val noiseOnly = orig.waveform.isNoiseOnly
+                    val hasNoise = noiseOnly || orig.waveform == ChipWaveform.HYBRID_TRI_LFSR
+                    val p = orig.copy(
+                        baseHz = if (noiseOnly) orig.baseHz else orig.baseHz * drift(0.96, 1.04),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        pitchSweepSemi = orig.pitchSweepSemi * drift(0.88, 1.12),
+                        pitchDecayMs = if (orig.pitchSweepSemi == 0f) orig.pitchDecayMs else orig.pitchDecayMs * drift(0.88, 1.12),
+                        lfsrRateHz = if (hasNoise) DmgChipKit.stepNoiseClock(orig.lfsrRateHz, if (rng.nextBoolean()) 1 else -1)
+                            else orig.lfsrRateHz,
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(chipPatch = p, pcm = ShortArray(0))
                 }
                 kp.chipPatch != null -> {
                     val orig = kp.chipPatch

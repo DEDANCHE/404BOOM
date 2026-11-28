@@ -44,19 +44,20 @@ object KitShareCodec {
     )
     private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH", "CHP")
 
-    private fun isVersionedNes(engineTag: String, genreName: String): Boolean =
-        engineTag == "CHP" && genreName.equals(ChipDrumGenre.NES_NTSC.name, ignoreCase = true)
+    private fun isRegisterGenre(engineTag: String, genreName: String): Boolean =
+        engineTag == "CHP" && (genreName.equals(ChipDrumGenre.NES_NTSC.name, ignoreCase = true) ||
+            genreName.equals(ChipDrumGenre.GAMEBOY_DMG.name, ignoreCase = true))
 
     internal fun supportsSnapshot(engineTag: String, genreName: String, pads: List<PadSlotUi>): Boolean =
-        engineTag in snapshotEngines && (engineTag != "CHP" || isVersionedNes(engineTag, genreName) ||
-            pads.any { (it.kitPad.chipPatch?.nesProgramVersion ?: 0) > 0 })
+        engineTag in snapshotEngines && (engineTag != "CHP" || isRegisterGenre(engineTag, genreName) ||
+            pads.any { it.kitPad.chipPatch?.let { patch -> patch.nesProgramVersion > 0 || patch.dmgApu } == true })
 
     internal fun isPortableCode(engineTag: String, code: String): Boolean {
         val tag = engineTag.uppercase(Locale.ROOT)
         return when {
             code.isBlank() -> false
             tag !in snapshotEngines || code.startsWith("$SNAPSHOT_PREFIX|") -> true
-            tag == "CHP" -> !isVersionedNes(tag, code.split('|', limit = 4).getOrNull(2).orEmpty().trim())
+            tag == "CHP" -> !isRegisterGenre(tag, code.split('|', limit = 4).getOrNull(2).orEmpty().trim())
             else -> false
         }
     }
@@ -132,7 +133,7 @@ object KitShareCodec {
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
         val genreName = parts[2]
-        if (!exact && isVersionedNes(engineTag, genreName)) return null
+        if (!exact && isRegisterGenre(engineTag, genreName)) return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
         val bpm = parts[5].toIntOrNull()?.coerceIn(40, 200) ?: 120

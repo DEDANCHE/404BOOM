@@ -208,9 +208,7 @@ class ChipDrumPhysicsTest {
         )
         assertFalse("CYMBAL baseHz should audibly tune metallic shimmer", cymLow.contentEquals(cymHigh))
 
-        val dmgKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.GAMEBOY_DMG, 36, MusicalScale.NATURAL_MINOR, Random(1989), emptySet())
         val jukeKit = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.FOOTWORK_8BIT, 36, MusicalScale.NATURAL_MINOR, Random(1989), emptySet())
-        assertEquals(ChipWaveform.LFSR_7BIT, dmgKit[15].chipPatch!!.waveform)
         assertEquals(VoiceArticulation.RIDE, jukeKit[15].chipPatch!!.articulation)
 
         // 2. PadPatchStorage JSON round-trip preserves all ChipDrumPatch fields including arpSemitones
@@ -300,7 +298,10 @@ class ChipDrumPhysicsTest {
         assertTrue("Passive 6581 SVF should keep DC offset low (< 1.5%): $sidDc", sidDc < 32767.0 * 0.015)
         assertTrue("Passive 6581 SVF should end cleanly: ${sidHighQ.last()}", abs(sidHighQ.last().toInt()) < 32)
 
-        val cymPad = dmgKit[15]
+        val cymPad = KitPad(15, "Legacy cymbal", cymLow, chipPatch = ChipDrumPatch(
+            voice = DrumVoice.CYMBAL, baseHz = 520f, decayMs = 260f,
+            waveform = ChipWaveform.LFSR_15BIT, lfsrRateHz = 28_000f
+        ).validated())
         val pitchedCym = PadTweakEngine.applyPadTweak(cymPad, 3f, 1f, 1f, 0f, 0f, 0f, null, null) {}
         assertTrue("PIT+ on noiseOnly cymbal should move both baseHz and lfsrRateHz", pitchedCym.chipPatch!!.baseHz > cymPad.chipPatch!!.baseHz * 1.15f)
         assertTrue("PIT+ on noiseOnly cymbal should also raise lfsrRateHz", pitchedCym.chipPatch!!.lfsrRateHz > cymPad.chipPatch!!.lfsrRateHz * 1.15f)
