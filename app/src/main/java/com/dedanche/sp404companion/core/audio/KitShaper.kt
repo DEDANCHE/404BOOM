@@ -138,7 +138,7 @@ fun ModalDrumGenre.suggestedBpm(): Int = when (this) {
 
 fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
     ChipDrumGenre.GAMEBOY_DMG -> 125
-    ChipDrumGenre.NES_2A03 -> 130
+    ChipDrumGenre.NES_2A03, ChipDrumGenre.NES_NTSC -> 130
     ChipDrumGenre.YM2149_ATARI -> 120
     ChipDrumGenre.SID_C64 -> 118
     ChipDrumGenre.CHIP_PHONK -> 132

@@ -195,7 +195,7 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
     }
     val tuning = current.kitTuning[current.activeTab] ?: KitTuning(current.rootNote, current.selectedScale)
     val shaping = buildShapingConfig(current, current.activeTab) ?: KitShapingConfig()
-    if (KitShareCodec.supportsSnapshot(tag)) {
+    if (KitShareCodec.supportsSnapshot(tag, genreName, current.activePads)) {
         return KitShareCodec.encodeSnapshot(tag, genreName, tuning.rootNote, tuning.scale,
             current.activeBpm, seed, current.activePads, shaping)
     }
@@ -685,9 +685,11 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             4 -> {
                 val g = runCatching { ChipDrumGenre.valueOf(decoded.genreName) }.getOrElse { ChipDrumGenre.ANY }
                 val resG = ChipDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
-                val rawPads = ChipDrumSynth.generateRandomChipKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
-                val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                val slots = exactPads ?: run {
+                    val rawPads = ChipDrumSynth.generateRandomChipKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                }
                 withContext(Dispatchers.Main.immediate) {
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = chipHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)

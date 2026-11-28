@@ -134,6 +134,8 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 }
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
+    require(nesProgramVersion == 0 ||
+        (nesProgramVersion in NesChipKit.VERSION_1..NesChipKit.CURRENT_VERSION && NesChipKit.supports(waveform)))
     requireFinite(
         baseHz, decayMs, pitchSweepSemi, pitchDecayMs, tickRateHz, dutyCycleEnd,
         noiseMix, lfsrRateHz, toneHz, resonance, filterEnvSemi, drive, attackMs, transientPunch, level,

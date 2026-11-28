@@ -84,7 +84,13 @@ fun KitPad.telemetrySummary(): String = when {
             chipPatch.arpSemitones.size > 1 -> " ARP"
             else -> ""
         }
-        "%s %dB%s | %dHZ | %dMS | %.1fK".format(
+        if (chipPatch.nesProgramVersion != 0) {
+            "%s NTSC | %dHZ | %dMS".format(
+                Locale.ROOT, wfTag,
+                (if (chipPatch.waveform.isNoiseOnly) NesChipKit.noiseClockHz(chipPatch.lfsrRateHz) else chipPatch.baseHz).roundToInt(),
+                chipPatch.decayMs.roundToInt()
+            )
+        } else "%s %dB%s | %dHZ | %dMS | %.1fK".format(
             Locale.ROOT,
             wfTag,
             chipPatch.bitDepth,
@@ -226,9 +232,14 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         res = "Q%d".format(Locale.ROOT, modalPatch.resonanceQ.roundToInt())
     )
     chipPatch != null -> TweakDisplayValues(
-        pit = formatCompactHz(if (chipPatch.waveform.isNoiseOnly) chipPatch.lfsrRateHz else chipPatch.baseHz),
+        pit = formatCompactHz(when {
+            !chipPatch.waveform.isNoiseOnly -> chipPatch.baseHz
+            chipPatch.nesProgramVersion != 0 -> NesChipKit.noiseClockHz(chipPatch.lfsrRateHz)
+            else -> chipPatch.lfsrRateHz
+        }),
         dec = formatCompactMs(chipPatch.decayMs),
-        ton = formatCompactHz(chipPatch.toneHz),
+        ton = formatCompactHz(if (chipPatch.nesProgramVersion != 0 && chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR)
+            NesChipKit.noiseClockHz(chipPatch.lfsrRateHz) else chipPatch.toneHz),
         drv = "%d%%".format(Locale.ROOT, (chipPatch.drive * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (chipPatch.transientPunch * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, chipPatch.resonance)

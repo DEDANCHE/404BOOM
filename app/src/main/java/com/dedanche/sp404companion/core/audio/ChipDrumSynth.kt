@@ -36,7 +36,8 @@ enum class ChipDrumGenre(
     YM2149_ATARI("YM2149 / Atari ST PSG", "YM2149", "Buzzy square drums, YM ghosts, 7-bit shakers & woodblocks"),
     SHATTA("Shatta 8-Bit", "Shatta", "Deep triangle kicks and short digital percussion"),
     BELE("Bèlè 8-Bit", "Bèlè", "Tanbou and tibwa PSG voices"),
-    GWO_KA("Gwo Ka 8-Bit", "Gwo Ka", "Boula, makè and chacha PSG voices")
+    GWO_KA("Gwo Ka 8-Bit", "Gwo Ka", "Boula, makè and chacha PSG voices"),
+    NES_NTSC("NES 2A03 NTSC", "NES NTSC", "Register-driven triangle, pulse, noise and DMC percussion")
 }
 
 data class ChipDrumPatch(
@@ -67,7 +68,8 @@ data class ChipDrumPatch(
     val seed: Int = 404,
     val ringModRatio: Float = 1.4142f,  // 0.25..8.0 tunable SID ring-modulation ratio
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
-    val sidNonlinearFilter: Boolean = false // MOS 6581 asymmetric integrator saturation in resonant filter
+    val sidNonlinearFilter: Boolean = false, // MOS 6581 asymmetric integrator saturation in resonant filter
+    val nesProgramVersion: Int = 0
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -98,7 +100,8 @@ data class ChipDrumPatch(
             level == other.level &&
             seed == other.seed &&
             ringModRatio == other.ringModRatio &&
-            sidNonlinearFilter == other.sidNonlinearFilter && articulation == other.articulation
+            sidNonlinearFilter == other.sidNonlinearFilter && articulation == other.articulation &&
+            nesProgramVersion == other.nesProgramVersion
     }
 
     override fun hashCode(): Int {
@@ -130,6 +133,7 @@ data class ChipDrumPatch(
         result = 31 * result + ringModRatio.hashCode()
         result = 31 * result + sidNonlinearFilter.hashCode()
         result = 31 * result + articulation.hashCode()
+        if (nesProgramVersion != 0) result = 31 * result + nesProgramVersion
         return result
     }
 }
@@ -160,7 +164,7 @@ object ChipDrumSynth {
 
     fun resolveGenre(genre: ChipDrumGenre, random: Random = Random.Default): ChipDrumGenre {
         if (genre != ChipDrumGenre.ANY) return genre
-        val candidates = ChipDrumGenre.entries.filter { it != ChipDrumGenre.ANY }
+        val candidates = ChipDrumGenre.entries.filter { it != ChipDrumGenre.ANY && it != ChipDrumGenre.NES_NTSC }
         return candidates[random.nextInt(candidates.size)]
     }
 
@@ -170,6 +174,9 @@ object ChipDrumSynth {
     fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = chipCancellation(checkCancelled)
         checked()
+        if (patch.nesProgramVersion != 0) {
+            return NesChipKit.render(patch.validated(), velocity, checked)
+        }
         if (velocity <= 0 || patch.level <= 0f) {
             checked()
             return FloatRenderCapture.silence(offlineRate / 10)
@@ -658,6 +665,14 @@ object ChipDrumSynth {
         val checked = chipCancellation(checkCancelled)
         checked()
         val targetGenre = resolveGenre(genre, random)
+        if (targetGenre == ChipDrumGenre.NES_NTSC) {
+            val pads = NesChipKit.patches(rootNote, scale, random)
+            return AudioRenderWorkers.mapIndexed(pads) { index, pad ->
+                checked()
+                if (index in activePadIndices) pad.copy(pcm = render(pad.chipPatch!!, checkCancelled = checked))
+                else pad
+            }
+        }
         if (targetGenre == ChipDrumGenre.BELE || targetGenre == ChipDrumGenre.GWO_KA) {
             val kitTuneMult = CaribbeanVoicing.semiJitter(CaribbeanVoicing.rootMultiplier(rootNote), 0.8, random)
             val caribbeanPads = CaribbeanVoicing.specs(targetGenre == ChipDrumGenre.BELE).mapIndexed { index, spec ->
@@ -1101,7 +1116,7 @@ object ChipDrumSynth {
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Ghost"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Ghost Snr"
             ChipDrumGenre.YM2149_ATARI -> "YM Ghost Snr"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "8Bit Ghost Snr"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "8Bit Ghost Snr"
         }
 
         val shaker = ChipDrumPatch(
@@ -1142,7 +1157,7 @@ object ChipDrumSynth {
             ChipDrumGenre.HYPER_CHIP -> "Hyper Shaker"
             ChipDrumGenre.NES_2A03 -> "NES Shaker"
             ChipDrumGenre.MEGA_DRIVE_PSG -> "SN7 Shaker"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "LFSR Shaker"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "LFSR Shaker"
         }
 
         val chipBlockMidi = scale.octaveNote(subKickMidi, 3)
@@ -1181,7 +1196,7 @@ object ChipDrumSynth {
             ChipDrumGenre.DANCEHALL_90S -> "Sleng Perc"
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Clave"
             ChipDrumGenre.YM2149_ATARI -> "YM Woodblock"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "8Bit Wood"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "8Bit Wood"
         }
 
         // Pad 16: Console-Authentic 8-Bit Crash / Ride Cymbal (canonical Pad 16; arpSemitones stays size 1)
@@ -1241,7 +1256,7 @@ object ChipDrumSynth {
             ChipDrumGenre.FOOTWORK_8BIT -> "Juke Ride"
             ChipDrumGenre.DANCEHALL_90S -> "MT-40 Crash"
             ChipDrumGenre.NES_2A03 -> "NES Crash"
-            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA -> "LFSR Crash"
+            ChipDrumGenre.ANY, ChipDrumGenre.SHATTA, ChipDrumGenre.BELE, ChipDrumGenre.GWO_KA, ChipDrumGenre.NES_NTSC -> "LFSR Crash"
         }
         val pad15Pair = cymPatch to cymLabel
 
