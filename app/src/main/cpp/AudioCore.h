@@ -51,6 +51,11 @@ struct Svf {
         double v3=x-z2, v1=a1*z1+a2*v3, v2=z2+a2*z1+a3*v3;
         z1=flushDenormal(2*v1-z1); z2=flushDenormal(2*v2-z2); return v2;
     }
+    double band(double x) {
+        const double v3=x-z2, v1=a1*z1+a2*v3, v2=z2+a2*z1+a3*v3;
+        z1=flushDenormal(2*v1-z1); z2=flushDenormal(2*v2-z2);
+        return v1*k;
+    }
     double high(double x) {
         double v3=x-z2, v1=a1*z1+a2*v3, v2=z2+a2*z1+a3*v3;
         z1=flushDenormal(2*v1-z1); z2=flushDenormal(2*v2-z2); return x-k*v1-v2;
@@ -360,6 +365,16 @@ public:
 struct Sample {
     uint64_t id=0;
     std::vector<float> pcm;
+    static constexpr int attackLayers=6;
+    std::vector<float> attacks;
+    size_t attackFrames=0;
+    Svf tubeFilter;
+    float motorHz=0, motorDepth=0;
+    double motorCos=1, motorSin=0;
+    bool vibraphone=false;
+    bool fm=false;
+    int hat=0; // 1 open, 2 closed, 3 pedal
+    std::array<unsigned,3> nextStrike{}; // audio callback only
     std::atomic<int> refs{0};
     bool retired=false; // control thread only
 };
@@ -378,7 +393,7 @@ struct GrooveBank {
     bool legato=false;
     std::atomic<bool> finished{false};
 };
-enum class Kind { Play, Stop, Groove, StopGroove, StopGrooveForReload, BassOn, BassOff, MacroFilter };
+enum class Kind { Play, Stop, Groove, StopGroove, StopGrooveForReload, BassOn, BassOff, MacroFilter, MalletPedal };
 struct Command {
     Kind kind=Kind::Stop;
     uint64_t frame=0, order=0;
@@ -409,7 +424,17 @@ public:
 };
 
 class Mixer {
-    struct Voice {Sample* sample=nullptr;size_t pos=0;int group=0, fade=0;float gain=1;uint64_t born=0;};
+    static constexpr int fadeLength=480;
+    struct Voice {
+        Sample* sample=nullptr;
+        size_t pos=0, attackOffset=0;
+        int group=0, fade=0, fadeSpan=fadeLength;
+        float gain=1, damperGain=1;
+        uint64_t born=0;
+        bool damped=false;
+        Svf tubeFilter;
+        double motorX=1, motorY=0;
+    };
     std::array<Voice,16> voices{};
     std::array<Voice,16> tails{};
     std::array<Command,256> pending{};
@@ -446,7 +471,9 @@ class Mixer {
     Live808 bass;
     MacroFilterState macroFilter;
     float limiterGain=1;
-    static constexpr int fadeLength=480;
+    float malletBusGain=1;
+    bool pedalOpen=true;
+    float fmBusGain=1;
     void fadeVoices() {
         for(auto& v:voices)if(v.sample && v.fade==0)v.fade=fadeLength;
     }
@@ -457,7 +484,10 @@ class Mixer {
     }
     bool start(Sample* s,int group,float gain) {
         if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return false;}
-        if(group>0) for(auto& v:voices)if(v.sample && v.group==group && v.fade==0)v.fade=fadeLength;
+        if(group>0) for(auto& v:voices)if(v.sample && v.group==group && v.fade==0) {
+            v.fadeSpan=v.sample->hat==1 && s->hat>=2 ? (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
+            v.fade=v.fadeSpan;
+        }
         Voice* chosen=nullptr;
         for(auto& v:voices)if(!v.sample){chosen=&v;break;}
         if(!chosen) {
@@ -475,7 +505,21 @@ class Mixer {
             }
             *tail=*chosen;tail->fade=tail->fade>0?tail->fade:fadeLength;*chosen={};
         }
-        *chosen={s,0,group,0,gain,frame};
+        chosen->sample=s;
+        chosen->group=group;
+        chosen->gain=gain;
+        chosen->born=frame;
+        if(s->attackFrames>0) {
+            const unsigned layer=gain<0.50f?0:gain<0.78f?1:2;
+            chosen->attackOffset=(layer*2+(s->nextStrike[layer]++ & 1u))*s->attackFrames;
+        }
+        chosen->damped=s->vibraphone && !pedalOpen;
+        if(s->motorDepth>0.f) {
+            chosen->tubeFilter=s->tubeFilter;
+            const double phase=2.0*pi*wrap(static_cast<double>(frame)*s->motorHz/rate);
+            chosen->motorX=std::cos(phase);
+            chosen->motorY=std::sin(phase);
+        }
         return true;
     }
     void stopGroove() {
@@ -492,6 +536,13 @@ class Mixer {
                 break;
             case Kind::BassOff:bass.off(c.token);break;
             case Kind::MacroFilter:macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);break;
+            case Kind::MalletPedal:
+                pedalOpen=c.held;
+                if(!pedalOpen) {
+                    for(auto& v:voices)if(v.sample && v.sample->vibraphone)v.damped=true;
+                    for(auto& v:tails)if(v.sample && v.sample->vibraphone)v.damped=true;
+                }
+                break;
             case Kind::Stop:
                 fadeVoices();
                 bass.off();break;
@@ -507,8 +558,32 @@ class Mixer {
     float readVoice(Voice& v) {
         if(!v.sample)return 0;
         if(v.pos>=v.sample->pcm.size()){retire(v);return 0;}
-        float x=v.sample->pcm[v.pos++]*v.gain;
-        if(v.fade>0) {x*=static_cast<float>(v.fade)/fadeLength;if(--v.fade==0){retire(v);return x;}}
+        const auto& sample=*v.sample;
+        const size_t pos=v.pos++;
+        float x=sample.pcm[pos];
+        if(pos<sample.attackFrames) {
+            const size_t blendFrames=std::min<size_t>(768,sample.attackFrames);
+            const size_t start=sample.attackFrames-blendFrames;
+            const float t=pos<start?0.f:static_cast<float>(pos-start+1)/blendFrames;
+            const float blend=t*t*(3.f-2.f*t);
+            const float attack=sample.attacks[v.attackOffset+pos];
+            x=attack+(x-attack)*blend;
+        }
+        if(sample.motorDepth>0.f) {
+            const double paddle=0.5*(1.0-v.motorX);
+            x-=static_cast<float>(sample.motorDepth*paddle*v.tubeFilter.band(x));
+            const double nextX=v.motorX*sample.motorCos-v.motorY*sample.motorSin;
+            v.motorY=v.motorX*sample.motorSin+v.motorY*sample.motorCos;
+            v.motorX=nextX;
+        }
+        if(v.damped) {
+            // Felt closes gradually. Leave the initial contact audible on a closed-pedal strike.
+            if(pos>=rate/150) v.damperGain*=0.99856f;
+            x*=v.damperGain;
+            if(v.damperGain<0.0001f) { retire(v); return 0; }
+        }
+        x*=v.gain;
+        if(v.fade>0) {x*=static_cast<float>(v.fade)/v.fadeSpan;if(--v.fade==0){retire(v);return x;}}
         if(v.pos>=v.sample->pcm.size())retire(v);
         return x;
     }
@@ -571,14 +646,26 @@ public:
                 apply(pending[pendingHead++]);
             }
             if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
-                if(nextGroove){groove->finished.store(true,std::memory_order_release);groove=nextGroove;nextGroove=nullptr;delayed=0;delayedStep.fill(0);step%=groove->subdivisions;}
+                if(nextGroove) {
+                    const bool sameRequest=nextGroove->requestId==groove->requestId && groove->requestId!=0;
+                    groove->finished.store(true,std::memory_order_release);
+                    groove=nextGroove;nextGroove=nullptr;
+                    if(!sameRequest){delayed=0;delayedStep.fill(0);}
+                    step%=groove->subdivisions;
+                }
                 const uint16_t mask=groove->masks[step];
                 GrooveEvent event{frame,static_cast<uint32_t>(step),0,
                     static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200))),groove->requestId};
                 // One articulation wins per choke family on a simultaneous step.
                 for(int pad=0;pad<16;pad++)if(mask&(1u<<pad)) {
                     int group=groove->groups[pad];bool superseded=false;
-                    if(group>0)for(int other=pad+1;other<16;other++)if((mask&(1u<<other))&&groove->groups[other]==group)superseded=true;
+                    if(group>0) for(int other=0;other<16;other++) {
+                        if(other==pad || !(mask&(1u<<other)) || groove->groups[other]!=group)continue;
+                        const auto* a=groove->samples[pad];
+                        const auto* b=groove->samples[other];
+                        const int priorityA=a?a->hat:0, priorityB=b?b->hat:0;
+                        superseded|=priorityA==priorityB ? other>pad : priorityB>priorityA;
+                    }
                     if(superseded)continue;
                     const auto ticks=groove->delays[step*16+pad];
                     if(ticks>0){delayed|=static_cast<uint16_t>(1u<<pad);delayedStep[pad]=step;due[pad]=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));continue;}
@@ -610,7 +697,33 @@ public:
                     if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
                 }
             }
-            float x=bass.tick();for(auto& v:voices)x+=readVoice(v);for(auto& v:tails)x+=readVoice(v);
+            float x=bass.tick(), mallets=0.f, fm=0.f;
+            for(auto& v:voices) {
+                if(v.sample && v.sample->fm)fm+=readVoice(v);
+                else if(v.sample && v.sample->attackFrames>0)mallets+=readVoice(v);
+                else x+=readVoice(v);
+            }
+            for(auto& v:tails) {
+                if(v.sample && v.sample->fm)fm+=readVoice(v);
+                else if(v.sample && v.sample->attackFrames>0)mallets+=readVoice(v);
+                else x+=readVoice(v);
+            }
+            // Reserve space for other engines before the main bus. Attacks use a smooth knee.
+            const float malletAbs=std::abs(mallets);
+            const float wantedMallet=malletAbs>0.46f?0.46f/malletAbs:1.f;
+            malletBusGain+=(wantedMallet-malletBusGain)*(wantedMallet<malletBusGain?0.08f:0.0008f);
+            mallets*=malletBusGain;
+            const float postMalletAbs=std::abs(mallets);
+            if(postMalletAbs>0.46f) {
+                mallets=std::copysign(0.46f+0.13f*std::tanh((postMalletAbs-0.46f)/0.13f),mallets);
+            }
+            const float fmAbs=std::abs(fm);
+            const float wantedFm=fmAbs>.60f?.60f/fmAbs:1.f;
+            fmBusGain+=(wantedFm-fmBusGain)*(wantedFm<fmBusGain?.08f:.0012f);
+            fm*=fmBusGain;
+            const float postFm=std::abs(fm);
+            if(postFm>.60f)fm=std::copysign(.60f+.08f*std::tanh((postFm-.60f)/.08f),fm);
+            x+=mallets+fm;
             if(!std::isfinite(x))x=0.f;
             x=macroFilter.process(x);
             if(!std::isfinite(x)){x=0.f;macroFilter.svf.z1=0;macroFilter.svf.z2=0;}
@@ -639,7 +752,7 @@ public:
         stopGroove();GrooveEvent event;while(grooveEvents.pop(event)){}
         for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
         Command c;while(commands.pop(c))discard(c);for(size_t i=0;i<pendingCount;i++)discard(pending[i]);pendingCount=0;
-        bass=Live808{};macroFilter=MacroFilterState{};limiterGain=1;
+        bass=Live808{};macroFilter=MacroFilterState{};limiterGain=1;malletBusGain=1;fmBusGain=1;
     }
 };
 }

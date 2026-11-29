@@ -412,7 +412,7 @@ object KitShaper {
         return out
     }
 
-    private fun applyVoiceSpectralPolishFloat(pcm: FloatArray, pad: KitPad, sampleRate: Int): FloatArray {
+    internal fun applyVoiceSpectralPolishFloat(pcm: FloatArray, pad: KitPad, sampleRate: Int): FloatArray {
         val (hpHz, airGain) = voicePolishSettings(pad, pcm.size) ?: return pcm
         val out = OfflineFloatAdmission.floats(pcm.size)
         polishSamples(pcm.size, sampleRate, hpHz, airGain, { pcm[it].toDouble() }) { index, value ->
@@ -436,10 +436,13 @@ object KitShaper {
             return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
         }
         if (pad.sfx2Patch != null) return -16.5f
-        if (pad.malletPatch != null) return -15.0f
+        pad.malletPatch?.let {
+            return if (!it.refined) -15.0f else if (it.instrument == MalletInstrument.VIBRAPHONE) -20.0f else -18.0f
+        }
         if (pad.percPatch != null) {
             return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
         }
+        pad.fmPatch?.takeIf { it.refined }?.let { return it.previewHeadroom.targetDbfs }
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice
@@ -594,7 +597,7 @@ object KitShaper {
         var vel = recipe?.velocity ?: 127
         if (recipe == null) {
             for (p in padsInKit) {
-                val drawn = pickVelocityForPad(p.padIndex, cfg.dynamics, rng)
+                val drawn = pickVelocityForPad(p.padIndex, cfg.dynamics, rng, isMelodic = p.malletPatch != null)
                 if (p.padIndex == pad.padIndex) {
                     vel = drawn
                     break
@@ -622,6 +625,21 @@ object KitShaper {
         )
         val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
+        pad.fmPatch?.takeIf { it.refined }?.let { fm ->
+            val ceiling = fm.previewHeadroom.peak
+            var peak = ceiling
+            for (i in scaled.indices) {
+                if ((i and 1023) == 0) checkCancelled()
+                peak = maxOf(peak, kotlin.math.abs(scaled[i]))
+            }
+            if (peak > ceiling) {
+                val gain = ceiling / peak
+                for (i in scaled.indices) {
+                    if ((i and 1023) == 0) checkCancelled()
+                    scaled[i] *= gain
+                }
+            }
+        }
         val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled) else scaled
         val result = if (!exportStereo || monoFloat.isEmpty()) monoFloat to 1 else {
             val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat, sampleRate)

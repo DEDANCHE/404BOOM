@@ -602,6 +602,8 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadChipClockMode()
                         },
+                        onCycleFm = viewModel::cycleSelectedPadFm,
+                        onToggleFmGroove = viewModel::toggleGroovePlay,
                         onCycleMalletInstrument = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletInstrument()
@@ -610,6 +612,11 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletBuzz()
                         },
+                        onCycleMalletStrike = viewModel::cycleSelectedPadMalletStrike,
+                        onCycleMalletMotor = viewModel::cycleSelectedPadMalletMotor,
+                        onCycleMalletTubeTuning = viewModel::cycleSelectedPadMalletTubeTuning,
+                        malletPedalOpen = audioPerformance.malletPedalOpen,
+                        onToggleMalletPedal = viewModel::toggleMalletPedal,
                         onCycleMalletArticulation = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletArticulation()

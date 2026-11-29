@@ -181,6 +181,125 @@ int main() {
         m.render(out.data(),256); for(float x:out) CHECK(std::isfinite(x));
         m.reset();
     }
+    {
+        Mixer mixer;
+        Sample mallet;
+        mallet.pcm.assign(4000,.1f);
+        mallet.attackFrames=1024;
+        for(int layer=1;layer<=6;layer++)mallet.attacks.insert(mallet.attacks.end(),1024,layer*.04f);
+        std::array<float,4000> out{};
+        const std::array<float,5> gains{.4f,.4f,.65f,1.f,1.f};
+        const std::array<float,5> values{.016f,.032f,.078f,.20f,.24f};
+        for(size_t i=0;i<gains.size();i++) {
+            mallet.refs=1;
+            Command hit;hit.kind=Kind::Play;hit.sample=&mallet;hit.gain=gains[i];CHECK(mixer.enqueue(hit));
+            tracking=true;mixer.render(out.data(),out.size());tracking=false;
+            CHECK(std::abs(out[0]-values[i])<1e-6f);
+            CHECK(std::abs(out[1024]-.1f*gains[i])<1e-6f);
+            CHECK(std::abs(out[1024]-out[1023])<1e-6f);
+            CHECK(mallet.refs==0);
+        }
+        for(int voice=0;voice<16;voice++) {
+            mallet.refs.fetch_add(1);
+            Command hit;hit.kind=Kind::Play;hit.sample=&mallet;CHECK(mixer.enqueue(hit));
+        }
+        tracking=true;mixer.render(out.data(),out.size());tracking=false;
+        CHECK(mixer.peak<=.591f && mixer.peak>.46f);
+        CHECK(mallet.refs==0);
+    }
+    {
+        Mixer mixer;
+        Sample vibe;
+        vibe.vibraphone=true;
+        vibe.pcm.assign(16000,.2f);
+        vibe.refs=1;
+        Command hit;hit.kind=Kind::Play;hit.sample=&vibe;CHECK(mixer.enqueue(hit));
+        std::array<float,8200> out{};
+        mixer.render(out.data(),1000);
+        CHECK(out[999]>.19f);
+        Command pedal;pedal.kind=Kind::MalletPedal;pedal.held=false;CHECK(mixer.enqueue(pedal));
+        tracking=true;mixer.render(out.data(),out.size());tracking=false;
+        CHECK(out[0]>.19f && out[1500]<.025f && out.back()==0.f);
+        CHECK(vibe.refs==0);
+    }
+    {
+        Sample vibe;
+        vibe.vibraphone=true;
+        vibe.motorHz=4.f; vibe.motorDepth=.7f;
+        vibe.tubeFilter.set(480.0,2.4,rate);
+        vibe.motorCos=std::cos(2.0*pi*vibe.motorHz/rate);
+        vibe.motorSin=std::sin(2.0*pi*vibe.motorHz/rate);
+        for(int i=0;i<2000;i++)vibe.pcm.push_back(.2f*std::sin(2.0*pi*i/100.0));
+        auto energyAfter=[&](uint64_t start) {
+            Mixer mixer;
+            vibe.refs=1;
+            Command hit;hit.kind=Kind::Play;hit.sample=&vibe;hit.frame=start;CHECK(mixer.enqueue(hit));
+            std::vector<float> out(start+2000);
+            tracking=true;mixer.render(out.data(),out.size());tracking=false;
+            double energy=0;
+            for(size_t i=start+500;i<start+1000;i++)energy+=out[i]*out[i];
+            CHECK(vibe.refs==0);
+            return energy;
+        };
+        CHECK(energyAfter(0)>energyAfter(6000)*4.0);
+    }
+    {
+        Mixer mixer;
+        Sample openHat, pedalHat;
+        openHat.fm=true; openHat.hat=1; openHat.pcm.assign(3000,.20f);
+        pedalHat.fm=true; pedalHat.hat=3; pedalHat.pcm.assign(3000,0.f);
+        Command play;play.kind=Kind::Play;play.group=3;play.sample=&openHat;openHat.refs=1;
+        CHECK(mixer.enqueue(play));
+        std::array<float,1000> out{};
+        mixer.render(out.data(),100);
+        CHECK(std::abs(out[99]-.2f)<1e-6f);
+        play.sample=&pedalHat;pedalHat.refs=1;CHECK(mixer.enqueue(play));
+        tracking=true;mixer.render(out.data(),out.size());tracking=false;
+        CHECK(std::abs(out[0]-.2f)<1e-6f && out[300]>.03f && out[384]==0.f);
+        mixer.reset();
+
+        GrooveBank bank;
+        bank.samples[5]=&pedalHat;bank.groups[5]=3;
+        bank.samples[6]=&openHat;bank.groups[6]=3;
+        bank.masks[0]=(1u<<5)|(1u<<6);
+        Command groove;groove.kind=Kind::Groove;groove.bank=&bank;CHECK(mixer.enqueue(groove));
+        mixer.render(out.data(),64);
+        Mixer::GrooveEvent event;
+        CHECK(mixer.grooveEvents.pop(event) && event.mask==(1u<<5));
+        mixer.reset();
+        CHECK(openHat.refs==0 && pedalHat.refs==0);
+    }
+    {
+        Mixer mixer;
+        Sample fm;fm.fm=true;fm.attackFrames=512;fm.pcm.assign(1200,.24f);
+        for(int layer=1;layer<=6;layer++)fm.attacks.insert(fm.attacks.end(),512,layer*.04f);
+        std::array<float,1200> out{};
+        for(int voice=0;voice<16;voice++) {
+            fm.refs.fetch_add(1);
+            Command hit;hit.kind=Kind::Play;hit.sample=&fm;CHECK(mixer.enqueue(hit));
+        }
+        tracking=true;mixer.render(out.data(),out.size());tracking=false;
+        CHECK(mixer.peak<=.681f && mixer.peak>.60f);
+        CHECK(fm.refs==0);
+    }
+    {
+        Mixer mixer;
+        Sample provisional,layers;
+        provisional.pcm.assign(32,.1f);
+        layers.pcm.assign(32,.3f);
+        GrooveBank oldBank,newBank;
+        oldBank.requestId=7; newBank.requestId=7;
+        oldBank.samples[0]=&provisional; newBank.samples[0]=&layers;
+        oldBank.masks[0]=1; newBank.masks[0]=1;
+        oldBank.delays[0]=150; newBank.delays[0]=150;
+        Command groove;groove.kind=Kind::Groove;groove.bank=&oldBank;CHECK(mixer.enqueue(groove));
+        std::array<float,7600> out{};
+        mixer.render(out.data(),1);
+        groove.bank=&newBank;CHECK(mixer.enqueue(groove));
+        tracking=true;mixer.render(out.data(),out.size());tracking=false;
+        CHECK(oldBank.finished && out[7498]==0.f && std::abs(out[7499]-.3f)<1e-6f);
+        mixer.reset();CHECK(provisional.refs==0 && layers.refs==0);
+    }
     CHECK(allocations==0);
-    std::puts("PASS: frame offsets, arbitrary buffers, choke isolation, steal fades, swing, SPSC concurrency, live 808 pitch/gates, zero callback allocations");
+    std::puts("PASS: frame offsets, arbitrary buffers, choke isolation, steal fades, swing, SPSC concurrency, live 808 pitch/gates, MLT and FM layers/headroom, vibraphone pedal, FM hat choke, zero callback allocations");
 }

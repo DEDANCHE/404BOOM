@@ -57,6 +57,18 @@ fun Sub808Patch.validated(): Sub808Patch {
 }
 
 fun FmDrumPatch.validated(): FmDrumPatch {
+    require(renderVersion in 0..FmDrumSynth.REFINED_VERSION)
+    require(filterStages in 0..2)
+    requireFinite(op4FixedHz, metalBaseHz)
+    fun operatorShape(shape: FmOperatorShape?): FmOperatorShape? = shape?.let {
+        requireNotNull(it.waveform)
+        requireFinite(it.attackMs, it.endLevel)
+        it.copy(attackMs = it.attackMs.coerceIn(0f, 90f), endLevel = it.endLevel.coerceIn(0f, 1f))
+    }
+    fun snareGain(value: Float?): Float? = value?.let {
+        requireFinite(it)
+        it.coerceIn(0f, 1.6f)
+    }
     requireFinite(
         carrierHz, decayMs, mod1Ratio, mod1Index, mod1DecayMs, mod2Ratio, mod2Index, mod2DecayMs,
         feedback, pitchSweepSemi, pitchDecayMs, noiseMix, noiseDecayMs, noiseHpHz, toneHz,
@@ -97,7 +109,15 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         mod2FixedHz = mod2FixedHz.coerceIn(0f, 16000f),
         chordSemitones = normalizedFmChordSteps(chordSemitones),
         opDetuneCents = opDetuneCents.coerceIn(0f, 35f),
-        transientIndexBoost = transientIndexBoost.coerceIn(0f, 1f)
+        transientIndexBoost = transientIndexBoost.coerceIn(0f, 1f),
+        operator1 = operatorShape(operator1),
+        operator2 = operatorShape(operator2),
+        operator3 = operatorShape(operator3),
+        operator4 = operatorShape(operator4),
+        op4FixedHz = op4FixedHz.coerceIn(0f, 16000f),
+        metalBaseHz = metalBaseHz.coerceIn(0f, 3500f),
+        snareShellGain = snareGain(snareShellGain),
+        snareWireGain = snareGain(snareWireGain)
     )
 }
 

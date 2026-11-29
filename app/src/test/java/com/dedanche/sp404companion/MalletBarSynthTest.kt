@@ -20,6 +20,96 @@ class MalletBarSynthTest {
     private val sr = MalletBarSynth.SAMPLE_RATE
 
     @Test
+    fun exactMalletSnapshotRestoresEditedPadsAndTheirRenderVersion() {
+        val seed = 0x0B47
+        val kit = MalletBarSynth.generateRandomMalletKit(
+            MalletGenre.VIB_JAZZ, random = Random(seed), activePadIndices = emptySet()
+        ).map { pad ->
+            val patch = requireNotNull(pad.malletPatch)
+            pad.copy(malletPatch = patch.copy(decayMs = 220f))
+        }.toMutableList()
+        val edited = requireNotNull(kit[3].malletPatch).copy(strikePosition = .19f, vibMotorHz = 5.2f, vibMotorDepth = .34f)
+        kit[3] = kit[3].copy(name = "VIB Editing", muteGroup = 2, malletPatch = edited)
+        val cfg = KitShapingConfig(seed = seed)
+        val shaped = KitShaper.shapeKit(kit, cfg.dynamics, cfg.tailLimit, seed, cfg.masterColor)
+        val slots = shaped.map { PadSlotUi(it.padIndex, it, isLocked = it.padIndex == 3) }
+        val code = KitShareCodec.encodeSnapshot("MLT", MalletGenre.VIB_JAZZ.name, 53, MusicalScale.DORIAN, 118, "0B47", slots, cfg)
+        assertTrue(code.startsWith("SP404K3|MLT|"))
+        val snapshot = requireNotNull(KitShareCodec.decode(code)?.padSnapshot)
+        assertEquals(16, snapshot.size)
+        for (entry in snapshot) {
+            val source = shaped[entry.slot.index]
+            assertEquals(source.malletPatch, entry.slot.kitPad.malletPatch)
+            assertEquals(source.renderRecipe, entry.slot.kitPad.renderRecipe)
+            assertEquals(source.name, entry.slot.kitPad.name)
+            assertEquals(source.muteGroup, entry.slot.kitPad.muteGroup)
+            val rebuilt = KitShaper.recreatePad(entry.slot.kitPad) {}
+            assertArrayEquals(source.pcm, rebuilt.pcm)
+            assertEquals(entry.pcmChecksum, rebuilt.pcm.contentHashCode())
+        }
+        assertTrue(snapshot[3].slot.isLocked)
+        assertEquals(edited, snapshot[3].slot.kitPad.malletPatch)
+        val live = requireNotNull(MalletPreviewSample.build(shaped[3].copy(preserveRenderedAudio = true)))
+        assertEquals(5.2f, live.motorHz, 0f)
+        assertEquals(.34f, live.motorDepth, 0f)
+        assertEquals(6 * live.attackFrames, live.attacks.size)
+        assertTrue(live.attackFrames <= 3072)
+        assertFalse(live.attacks.sliceArray(0 until live.attackFrames).contentEquals(
+            live.attacks.sliceArray(live.attackFrames until 2 * live.attackFrames)
+        ))
+        val k2 = KitShareCodec.encode("MLT", MalletGenre.VIB_JAZZ.name, 53, MusicalScale.DORIAN, 118, "0B47", slots)
+        assertTrue(KitShareCodec.isPortableCode("MLT", k2))
+        assertNull(KitShareCodec.decode(k2)?.padSnapshot)
+        val legacy = MalletBarSynth.generateLegacyMalletKit(MalletGenre.VIB_JAZZ, 53, MusicalScale.DORIAN, Random(seed), {})
+        assertTrue(legacy.all { it.malletPatch?.renderVersion == 0 && it.malletPatch.vibMotorHz == null })
+    }
+
+    @Test
+    fun coupledResonancesTransferEnergyAndKeepIndependentDamping() {
+        val coupled = CoupledMalletModes(192000, 240.0, .48, 243.0, .061, 3.4)
+        val dry = CoupledMalletModes(192000, 240.0, .48, 243.0, .061, 0.0)
+        var transfer = 0.0
+        for (tick in 0 until 96000) {
+            val kick = if (tick == 0 || tick == 9600) 1.0 else 0.0
+            coupled.step(kick)
+            dry.step(kick)
+            assertTrue(coupled.bar.isFinite() && coupled.tube.isFinite())
+            transfer = max(transfer, abs(coupled.tube))
+        }
+        assertEquals(0.0, dry.tube, 0.0)
+        assertTrue(transfer in 0.03..1.0)
+        assertTrue(abs(coupled.bar) < .01 && abs(coupled.tube) < .01)
+    }
+
+    @Test
+    fun modernMalletsShareCabinetButKeepPositionAndMotorIndependent() {
+        val kit = MalletBarSynth.generateRandomMalletKit(
+            MalletGenre.KAL_CLASSIC, random = Random(181), activePadIndices = emptySet()
+        ).map { requireNotNull(it.malletPatch) }
+        assertEquals(1, kit.map { it.cabinetSeed }.distinct().size)
+        assertEquals(16, kit.map { it.seed }.distinct().size)
+        assertEquals(KalimbaRenderer.bodyModes(kit.first()).drop(1).map { it.hz },
+            KalimbaRenderer.bodyModes(kit.last()).drop(1).map { it.hz })
+        for (instrument in listOf(MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX)) {
+            val patch = kit[4].copy(instrument = instrument, strikePosition = .12f)
+            val soft = MalletBarSynth.renderPreviewAttack(patch, 46, 3072)
+            val hard = MalletBarSynth.renderPreviewAttack(patch, 120, 3072)
+            val shifted = MalletBarSynth.renderPreviewAttack(patch.copy(strikePosition = .43f), 120, 3072)
+            assertEquals(3072, hard.size)
+            assertFalse(hard.contentEquals(soft))
+            assertFalse(hard.contentEquals(shifted))
+            assertTrue(rms(hard, 0, hard.size) > rms(soft, 0, soft.size))
+        }
+        val vibe = kit[0].copy(instrument = MalletInstrument.VIBRAPHONE, vibMotorHz = 4.2f, vibMotorDepth = .32f)
+        assertEquals(4.2f, vibe.copy(resonatorDetune = .96f).motorHz, 0f)
+        assertEquals(.32f, vibe.motorDepth, 0f)
+        assertEquals(0f, vibe.copy(vibMotorHz = 0f).motorHz, 0f)
+        assertEquals(0f, vibe.copy(articulation = MalletArticulation.DEAD_STROKE).motorHz, 0f)
+        assertTrue(VibraphoneRenderer.tubeModes(vibe.copy(resonatorDetune = .96f)).first().hz <
+            VibraphoneRenderer.tubeModes(vibe).first().hz)
+    }
+
+    @Test
     fun extremeKalimbaHasPeakMarginAndPcmMatchesTheSharedFloatMaster() {
         val patch = MalletBarPatch(
             instrument = MalletInstrument.KALIMBA, fundamentalHz = 3520f, decayMs = 4000f,
@@ -567,11 +657,11 @@ class MalletBarSynthTest {
         val mutated = PadTweakEngine.mutatePad(kit[4], tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(33), newSeed = 5678) {}
         assertEquals("Mutating VIBRAPHONE must keep buzzAmount at 0f", 0f, mutated.malletPatch!!.buzzAmount, 1e-5f)
 
-        val motorOff = kit[4].copy(malletPatch = singlePatch.copy(resonatorDetune = 1.0f))
+        val motorOff = kit[4].copy(malletPatch = singlePatch.copy(vibMotorHz = 0f))
         val mutatedMotorOff = PadTweakEngine.mutatePad(
             motorOff, MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(1), newSeed = 1
         ) {}
-        assertEquals(1.0f, mutatedMotorOff.malletPatch!!.resonatorDetune, 0.0f)
+        assertEquals(0f, mutatedMotorOff.malletPatch!!.motorHz, 0f)
 
         val midiNotes = kit.map { (69 + 12 * log2(it.malletPatch!!.fundamentalHz / 440.0)).roundToInt() }
         val vibGroove = AsciiGrooveSequencer.patternForTab(

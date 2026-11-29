@@ -1,0 +1,75 @@
+package com.dedanche.sp404companion.core.audio
+
+import com.dedanche.sp404companion.core.usb.ExportRateConverter
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Velocity and alternate strikes, with a single tail owned by the native sample. */
+internal class FmPreviewSample private constructor(val attacks: ShortArray, val frames: Int) {
+    companion object {
+        const val VARIANTS = 6
+        private val velocities = intArrayOf(46, 82, 120)
+
+        fun patch(pad: KitPad): FmDrumPatch? =
+            pad.fmPatch?.takeIf { it.refined && pad.renderRecipe != null && pad.stereoPcm == null }
+
+        fun attackFrames(pcmFrames: Int): Int = (pcmFrames / 2).coerceAtMost(3072)
+
+        fun choke(patch: FmDrumPatch): Int = when {
+            patch.voice == DrumVoice.OPEN_HAT -> 1
+            patch.voice != DrumVoice.CLOSED_HAT -> 0
+            patch.articulation == VoiceArticulation.PEDAL -> 3
+            else -> 2
+        }
+
+        fun build(pad: KitPad, checkCancelled: () -> Unit = {}): FmPreviewSample? {
+            val patch = patch(pad) ?: return null
+            val frames = attackFrames(pad.pcm.size)
+            if (frames < 32) return null
+            val recipe = checkNotNull(pad.renderRecipe)
+            var power = 0.0
+            for (i in 0 until frames) {
+                val x = pad.pcm[i] / 32768.0
+                power += x * x
+            }
+            val baseline = sqrt(power / frames)
+            val attacks = ShortArray(frames * VARIANTS)
+            for ((layer, velocity) in velocities.withIndex()) {
+                for (alternate in 0..1) {
+                    checkCancelled()
+                    val direction = if (alternate == 0) -1f else 1f
+                    val strike = patch.copy(
+                        level = 1f,
+                        seed = if (alternate == 0) patch.seed else patch.seed xor 0x6A09E667,
+                        mod1Index = patch.mod1Index * (1f + direction * .045f),
+                        mod2Index = patch.mod2Index * (1f - direction * .035f),
+                        phaseStartDeg = if (patch.voice == DrumVoice.KICK) patch.phaseStartDeg
+                            else (patch.phaseStartDeg + direction * 4f + 360f) % 360f
+                    )
+                    val rate = OfflineRenderRate.HIGH
+                    val raw = FmVoiceRenderer.renderPreviewAttack(strike, velocity, frames, rate, checkCancelled)
+                    val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, rate)
+                    val master = MasterColorProcessor.processFloat(polished, recipe.masterColor, rate, checkCancelled)
+                    val colored = ExportRateConverter.halfRate(master, 1)
+                    val count = minOf(frames, colored.size)
+                    var energy = 0.0
+                    var peak = 0f
+                    for (i in 0 until count) {
+                        val x = colored[i]
+                        energy += x.toDouble() * x
+                        peak = maxOf(peak, kotlin.math.abs(x))
+                    }
+                    val gain = minOf(
+                        (baseline / sqrt(energy / maxOf(1, count)).coerceAtLeast(1e-5)).coerceAtMost(4.0),
+                        patch.previewHeadroom.peak / peak.coerceAtLeast(1e-5f).toDouble()
+                    )
+                    val offset = (layer * 2 + alternate) * frames
+                    for (i in 0 until count) {
+                        attacks[offset + i] = (colored[i] * gain * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    }
+                }
+            }
+            return FmPreviewSample(attacks, frames)
+        }
+    }
+}

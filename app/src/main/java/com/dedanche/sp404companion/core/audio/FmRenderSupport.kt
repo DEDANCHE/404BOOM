@@ -1,7 +1,9 @@
 package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.CancellationException
+import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 internal fun fmCancellation(callback: () -> Unit): () -> Unit = {
     if (Thread.currentThread().isInterrupted) throw CancellationException("Superseded FM render")
@@ -47,6 +49,22 @@ internal class FmFeedbackHistory(voices: Int, private val stride: Int) {
         samples[voice][c] = value
         cursor[voice] = (c + 1) % size
     }
+}
+
+internal class FmOperatorEnvelope(shape: FmOperatorShape?, dt: Double) {
+    private val endLevel = shape?.endLevel?.toDouble() ?: 0.0
+    private val attackSec = (shape?.attackMs ?: 0f) * .001
+    private val attackStep = if (attackSec > 0.0) exp(-dt * 3.0 / attackSec) else 0.0
+    private var attack = if (attackSec > 0.0) 1.0 else 0.0
+
+    fun advance() { attack *= attackStep }
+
+    fun modulation(decay: Double): Double = if (endLevel == 0.0 && attack == 0.0) decay
+        else (1.0 - attack) * (endLevel + (1.0 - endLevel) * decay)
+
+    // A carrier always goes silent. Its end level sets the energy in the slower decay.
+    fun carrier(decay: Double): Double = if (endLevel == 0.0 && attack == 0.0) decay
+        else (1.0 - attack) * ((1.0 - endLevel) * decay + endLevel * sqrt(decay))
 }
 
 /** Keep the fast branch faster than the patch-controlled decay. */

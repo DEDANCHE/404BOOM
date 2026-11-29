@@ -28,6 +28,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -417,11 +418,11 @@ private fun AsciiPadCell(
     val onDragMoveState by rememberUpdatedState(onPadDragMove)
     val onDragEndState by rememberUpdatedState(onPadDragEnd)
     val onDragCancelState by rememberUpdatedState(onPadDragCancel)
-    val onTouchDown by rememberUpdatedState {
+    val onTouchDown by rememberUpdatedState { velocity: Int ->
         if (!isEmptySlot && currentHaptics) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
-        viewModel.previewActivePad(idx)
+        viewModel.previewActivePad(idx, velocity = velocity)
     }
     val onTouchUp by rememberUpdatedState { viewModel.releasePreviewPad(idx, tabAtGesture) }
     val onHoldLock by rememberUpdatedState {
@@ -460,7 +461,11 @@ private fun AsciiPadCell(
                                                         activePointers.add(pid)
                                                         releasedPointers.remove(pid)
                                                         downPositions[pid] = change.position
-                                                        onTouchDown()
+                                                        val pressure = change.pressure
+                                                        val velocity = if (change.type == PointerType.Stylus && pressure.isFinite() && pressure > 0f) {
+                                                            (pressure.coerceAtMost(1f) * 127f).roundToInt().coerceAtLeast(1)
+                                                        } else 127
+                                                        onTouchDown(velocity)
                                                         holdTimers[pid] = launch {
                                                             delay(400L)
                                                             if (holdTimers.containsKey(pid) && pid !in draggingPointers) {

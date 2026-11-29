@@ -9,7 +9,7 @@ import kotlin.math.*
  * tremolo (`motorHz`), and 7 styles (Concert, Jazz, Soul, MotorOff, Bright, Dark, Muted).
  */
 internal object VibraphoneRenderer {
-    private const val MOTOR_ON_TAG = 1.005f
+    internal const val MOTOR_ON_TAG = 1.005f
 
     internal fun mutateMotorTag(current: Float, offset: Float): Float =
         if (current < MOTOR_ON_TAG) current else (current + offset).coerceAtLeast(MOTOR_ON_TAG)
@@ -109,9 +109,10 @@ internal object VibraphoneRenderer {
     }
 
     internal fun tubeModes(p: MalletBarPatch): List<ModalIdiophoneCore.Mode> {
-        val tubeHz = p.fundamentalHz.toDouble().coerceIn(85.0, 2400.0)
+        val tubeHz = if (p.refined) p.fundamentalHz * p.resonatorDetune.toDouble()
+        else p.fundamentalHz.toDouble().coerceIn(85.0, 2400.0)
         val regAtten = (1.0 - (ln(p.fundamentalHz / 174.61) / ln(2.0)).coerceIn(0.0, 2.5) * 0.24).coerceIn(0.40, 1.0)
-        val rng = kotlin.random.Random(p.seed xor 0x6A09E667)
+        val rng = kotlin.random.Random(p.cabinetSeed xor 0x6A09E667)
         val frameHz = 240.0 + rng.nextDouble(-20.0, 20.0)
         return listOf(
             ModalIdiophoneCore.Mode(tubeHz, (p.resonatorQ / (PI * tubeHz) * ln(1000.0)).coerceAtMost(0.55), 0.34 * p.resonatorMix * regAtten),
@@ -159,16 +160,24 @@ internal object VibraphoneRenderer {
         val dead = p.articulation == MalletArticulation.DEAD_STROKE
         val t60 = (p.decayMs / 1000.0 * if (dead) 0.18 else 1.0).coerceAtLeast(0.030)
 
-        val bank = ModalIdiophoneCore(sr, barModes(p, hard))
-        val tube = ModalIdiophoneCore(sr, tubeModes(p))
+        val bars = barModes(p, hard)
+        val tubes = tubeModes(p)
+        val barMode = bars.first()
+        val tubeMode = tubes.first()
+        val coupled = if (p.refined && p.resonatorMix > 0f) CoupledMalletModes(
+            sr, barMode.hz, barMode.t60, tubeMode.hz, tubeMode.t60,
+            barMode.hz * (0.002 + 0.014 * p.resonatorMix)
+        ) else null
+        val bank = ModalIdiophoneCore(sr, if (coupled == null) bars else bars.drop(1))
+        val tube = ModalIdiophoneCore(sr, if (coupled == null) tubes else tubes.drop(1))
         val mech = ModalIdiophoneCore(sr, cordMalletModes(p))
 
         // Motorized butterfly-valve tremolo decoded from resonatorDetune tag (0 Hz when motor off / dead stroke)
         val motorDelta = (p.resonatorDetune - 1.0f).coerceAtLeast(0f)
-        val motorHz = if (dead || p.resonatorDetune < MOTOR_ON_TAG) 0.0 else (motorDelta * 180.0).coerceIn(2.2, 8.5)
+        val motorHz = if (p.refined) p.motorHz.toDouble() else if (dead || p.resonatorDetune < MOTOR_ON_TAG) 0.0 else (motorDelta * 180.0).coerceIn(2.2, 8.5)
         val motorInc = motorHz / sr
-        val motorDepth = if (motorHz > 0.0) (0.38 + 0.34 * p.resonatorMix).coerceIn(0.25, 0.72) else 0.0
-        var motorPhase = ((p.seed and 63) / 63.0 - 0.5) * 0.14
+        val motorDepth = if (p.refined) p.motorDepth.toDouble() else if (motorHz > 0.0) (0.38 + 0.34 * p.resonatorMix).coerceIn(0.25, 0.72) else 0.0
+        var motorPhase = ((p.cabinetSeed and 63) / 63.0 - 0.5) * 0.14
         if (motorPhase < 0.0) motorPhase += 1.0
 
         val bloomSamples = (((0.014 - 0.0045 * regNorm).coerceIn(0.0028, 0.014)) * sr).coerceAtLeast(1.0)
@@ -191,7 +200,8 @@ internal object VibraphoneRenderer {
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
-        val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
+        val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
+        val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(frames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
             outputHeadroom = 0.58
             limitOutputPeak = true
@@ -199,9 +209,9 @@ internal object VibraphoneRenderer {
         val registerGain = 10.0.pow(regNorm * (0.45 + 1.15 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
-        var used = tail.maxFrames
+        var used = frames
         var strikeIdx = 0
-        for (i in 0 until tail.maxFrames * 2) {
+        for (i in 0 until frames * 2) {
             RenderCancellation.checkpoint(i)
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
@@ -214,8 +224,9 @@ internal object VibraphoneRenderer {
             val actionPulse = if (k in 0 until contact) excitation * (0.42 + 0.58 * actionScale * noisePulses[strikeIdx][k]) * rollBright[strikeIdx] else 0.0
 
             val barBloom = if (i < bloomSamples) 0.5 * (1.0 - cos(PI * (i / bloomSamples))) else 1.0
-            val barOut = bank.step(excitation) * barBloom
-            val tubeOut = tube.step(excitation) * barBloom
+            coupled?.step(excitation)
+            val barOut = (bank.step(excitation) + (coupled?.bar ?: 0.0) * barMode.gain) * barBloom
+            val tubeOut = (tube.step(excitation) + (coupled?.tube ?: 0.0) * tubeMode.gain * 2.5) * barBloom
             val mechOut = mech.step(actionPulse) * (if (dead) 1.30 else 1.0)
 
             val raw = if (motorDepth > 0.0) {
@@ -224,7 +235,7 @@ internal object VibraphoneRenderer {
                 val paddle = 0.5 * (1.0 - cos(2.0 * PI * motorPhase))
                 val tubeMod = 1.0 - motorDepth * paddle
                 // Bar-to-tube acoustic radiation keeps tremolo audible (~3-5 dB) throughout the 2.5 s sustain
-                val barMod = 1.0 - (motorDepth * 0.48) * paddle
+                val barMod = 1.0 - (motorDepth * if (p.refined) 0.20 else 0.48) * paddle
                 barOut * barMod + tubeOut * tubeMod + mechOut
             } else {
                 barOut + tubeOut + mechOut
@@ -238,7 +249,7 @@ internal object VibraphoneRenderer {
         }
         checked()
         return if (FloatRenderCapture.nativeOnly()) {
-            FloatRenderCapture.finishNative(used, exactLength = true)
+            FloatRenderCapture.finishNative(used, exactLength = true, fadeEnd = !MalletBarSynth.prefixOnly())
             ShortArray(0)
         } else {
             val result = if (used == out.size) out else OfflineFloatAdmission.shorts(used).also { out.copyInto(it, endIndex = used) }

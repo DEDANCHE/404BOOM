@@ -425,7 +425,7 @@ internal object PadTweakEngine {
                     val namedNote = listOf("FMKick ", "FMLog ").any { kp.name == it + Sub808Synth.noteName(nominalMidi) }
                     val validArts = orig.voice.articulations()
                     val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
-                    val nextWf = if (rng.nextInt(4) == 0) FmOperatorWaveform.entries[rng.nextInt(FmOperatorWaveform.entries.size)] else orig.operatorWaveform
+                    val nextWf = if (rng.nextInt(4) == 0) FmOperatorWaveform.entries[rng.nextInt(FmOperatorWaveform.entries.size)] else orig.operatorShape(2).waveform
                     val nextAlg = if (orig.voice != DrumVoice.KICK && rng.nextInt(5) == 0) FmAlgorithm.entries[rng.nextInt(FmAlgorithm.entries.size)] else orig.algorithm
                     val nextMod1Ratio = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
                         orig.mod1Ratio * drift(0.82, 1.24)
@@ -437,7 +437,8 @@ internal object PadTweakEngine {
                         carrierHz = if (namedNote) orig.carrierHz else orig.carrierHz * drift(0.94, 1.06),
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         algorithm = nextAlg,
-                        operatorWaveform = nextWf,
+                        operatorWaveform = if (orig.refined) orig.operatorWaveform else nextWf,
+                        operator2 = if (orig.refined) orig.operatorShape(2).copy(waveform = nextWf) else orig.operator2,
                         mod1Ratio = nextMod1Ratio,
                         mod1Index = orig.mod1Index * drift(0.80, 1.24),
                         mod1DecayMs = orig.mod1DecayMs * drift(0.84, 1.18),
@@ -785,9 +786,10 @@ internal object PadTweakEngine {
                         strikePosition = orig.strikePosition + delta(0.08),
                         resonatorMix = orig.resonatorMix + delta(0.14),
                         resonatorQ = orig.resonatorQ * drift(0.88, 1.14),
-                        resonatorDetune = if (orig.instrument == MalletInstrument.VIBRAPHONE) {
+                        resonatorDetune = if (orig.instrument == MalletInstrument.VIBRAPHONE && !orig.refined) {
                             VibraphoneRenderer.mutateMotorTag(orig.resonatorDetune, delta(0.012))
                         } else orig.resonatorDetune + delta(0.012),
+                        vibMotorHz = orig.vibMotorHz?.let { if (it == 0f) it else (it + delta(0.9)).coerceAtLeast(1f) },
                         woodDamping = orig.woodDamping + delta(0.08),
                         buzzAmount = nextBuzz,
                         buzzThreshold = if (hasBuzz) orig.buzzThreshold + delta(0.025) else orig.buzzThreshold,
