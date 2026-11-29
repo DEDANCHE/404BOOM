@@ -139,40 +139,40 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
 
     val slots: List<MixSlot> = when (template) {
         MixtapeTemplate.TRAP_DRILL -> listOf(
-            MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, checkCancelled = cc) },
-            MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, checkCancelled = cc) },
+            MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('D', "SFX", "Street FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.DUB_STREET, r, emptySet(), cc).second }
         )
         MixtapeTemplate.BOOMBAP_LOFI -> listOf(
-            MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
-            MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
+            MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('D', "SFX", "Warm FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.LOFI_VINYL, r, emptySet(), cc).second }
         )
         MixtapeTemplate.AFRO_AMAPIANO -> listOf(
-            MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, checkCancelled = cc) },
-            MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r, checkCancelled = cc) },
-            MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, checkCancelled = cc) }
+            MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
         )
         MixtapeTemplate.CLUB_RAVE -> listOf(
-            MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, checkCancelled = cc) },
-            MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, checkCancelled = cc) },
+            MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('D', "SFX", "Arcade FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.ARCADE_RETRO, r, emptySet(), cc).second }
         )
         MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
-            MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, checkCancelled = cc) },
-            MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, checkCancelled = cc) },
+            MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('D', "SFX", "Heavy FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.SOUND_SYSTEM, r, emptySet(), cc).second }
         )
         MixtapeTemplate.CINEMA_WORLD -> listOf(
-            MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, checkCancelled = cc) },
-            MixSlot('B', "PRC", "Frame Mem", false) { r, rn, sc, cc -> MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, checkCancelled = cc) },
-            MixSlot('D', "AFR", "West African", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, rn, sc, r, checkCancelled = cc) }
+            MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('B', "PRC", "Frame Mem", false) { r, rn, sc, cc -> MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+            MixSlot('D', "AFR", "West African", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
         )
     }
 

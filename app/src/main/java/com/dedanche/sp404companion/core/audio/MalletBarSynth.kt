@@ -202,12 +202,14 @@ object MalletBarSynth {
     }
     internal fun prefixOnly(): Boolean = previewFrames.get() != null
 
-    internal fun renderPreviewAttack(patch: MalletBarPatch, velocity: Int, frames: Int): ShortArray {
+    internal fun renderPreviewAttack(
+        patch: MalletBarPatch, velocity: Int, frames: Int, checkCancelled: () -> Unit = {}
+    ): ShortArray {
         require(frames in 1..4096)
         val previous = previewFrames.get()
         previewFrames.set(frames)
         return try {
-            OfflineRenderRate.at(SAMPLE_RATE) { render(patch, velocity) }
+            OfflineRenderRate.at(SAMPLE_RATE) { render(patch, velocity, checkCancelled) }
         } finally {
             if (previous == null) previewFrames.remove() else previewFrames.set(previous)
         }

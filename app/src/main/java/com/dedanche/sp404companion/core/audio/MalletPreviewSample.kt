@@ -6,12 +6,14 @@ import kotlin.math.sqrt
 /** A short set of playable strikes followed by one shared release at 48 kHz. */
 internal class MalletPreviewSample private constructor(
     val pcm: ShortArray,
-    val attacks: ShortArray,
+    override val attacks: ShortArray,
     val attackFrames: Int,
     val tubeHz: Float,
     val motorHz: Float,
     val motorDepth: Float
-) {
+) : PreparedPadPreview {
+    override val bytes: Long get() = super.bytes + pcm.size * 2L
+
     companion object {
         private const val strikeFrames = 3072
         private const val variants = 6
@@ -23,14 +25,16 @@ internal class MalletPreviewSample private constructor(
         fun extraFrames(size: Int, patch: MalletBarPatch?): Int =
             if (patch == null) 0 else (size / 2).coerceAtMost(strikeFrames) * variants
 
-        fun build(pad: KitPad): MalletPreviewSample? {
+        fun build(pad: KitPad, checkCancelled: () -> Unit = {}): MalletPreviewSample? {
             val p = patch(pad) ?: return null
+            if (pad.pcm.size < 64) return null
+            checkCancelled()
             val recipe = checkNotNull(pad.renderRecipe)
             val vibe = p.instrument == MalletInstrument.VIBRAPHONE
             val dry = if (vibe) p.copy(vibMotorHz = 0f) else p
             val pcm = if (p.motorDepth > 0f) {
                 // Keep the stored/exported strike for offline use. Live playback applies the running motor.
-                KitShaper.recreatePad(pad.copy(malletPatch = dry)) {}.pcm
+                KitShaper.recreatePad(pad.copy(malletPatch = dry), checkCancelled).pcm
             } else pad.pcm
             val frames = minOf(pad.pcm.size / 2, pcm.size / 2, strikeFrames)
             if (frames < 32) return null
@@ -43,7 +47,8 @@ internal class MalletPreviewSample private constructor(
                         malletHardness = dry.malletHardness + direction * 0.035f,
                         strikePosition = dry.strikePosition + direction * 0.021f
                     )
-                    val rendered = MalletBarSynth.renderPreviewAttack(strike, velocity, frames)
+                    checkCancelled()
+                    val rendered = MalletBarSynth.renderPreviewAttack(strike, velocity, frames, checkCancelled)
                     val colored = MasterColorProcessor.process(rendered, recipe.masterColor)
                     val gain = (reference / rms(colored, frames).coerceAtLeast(1.0)).coerceIn(0.12, 4.0)
                     val offset = (layer * 2 + alternate) * frames

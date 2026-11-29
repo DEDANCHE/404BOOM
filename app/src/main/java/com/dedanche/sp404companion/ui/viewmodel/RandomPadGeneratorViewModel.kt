@@ -69,8 +69,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val storage = LocalKitStorage(app)
     internal val vaultStorage = PresetVaultStorage(app)
     internal val previewPlayer = PadPreviewPlayer(viewModelScope, app)
-    val previewPeakLevel: StateFlow<Float> = previewPlayer.peakLevel
+    val previewPeakBars: StateFlow<Int> = previewPlayer.peakBars
     val previewPerformance = previewPlayer.settings
+
+    internal fun setPreviewForeground(value: Boolean) = previewPlayer.setForeground(value)
 
     fun releasePreviewPad(padIndex: Int, tab: Int = _state.value.activeTab) {
         previewPlayer.noteOff(tab * 16 + padIndex)
@@ -150,8 +152,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var reshapeJob: Job? = null
     private val _liveGrooveStep = MutableStateFlow(-1)
     val liveGrooveStep: StateFlow<Int> = _liveGrooveStep.asStateFlow()
-    private val _liveActivePadIndices = MutableStateFlow<Set<Int>>(emptySet())
-    val liveActivePadIndices: StateFlow<Set<Int>> = _liveActivePadIndices.asStateFlow()
+    private val livePadActivity = List(16) { MutableStateFlow(false) }
+    private val livePadActivityFlows = livePadActivity.map { it.asStateFlow() }
+    internal fun livePadActivity(index: Int): StateFlow<Boolean> = livePadActivityFlows[index]
     private val _liveTriggerStatus = MutableStateFlow<Pair<String, String>?>(null)
     val liveTriggerStatus: StateFlow<Pair<String, String>?> = _liveTriggerStatus.asStateFlow()
 
@@ -252,9 +255,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            state.map { current -> current.fmPads.takeIf { current.activeTab == 2 } }
+            state.map { current ->
+                when (current.activeTab) {
+                    2 -> current.fmPads
+                    MalletBarSynth.TAB -> current.malletPads
+                    else -> null
+                }
+            }
                 .distinctUntilChanged { previous, next -> previous === next }
-                .collect { pads -> previewPlayer.prepareFmKit(pads.orEmpty().map { it.kitPad }) }
+                .collect { pads -> previewPlayer.prepareKit(pads.orEmpty().map { it.kitPad }) }
         }
         refreshUsbStatus()
         startupRestoreJob = sessionIoScope.launch {
@@ -515,7 +524,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 else -> current.statusMessage
             }
-            _liveActivePadIndices.value = emptySet()
+            livePadActivity.forEach { it.value = false }
             _liveTriggerStatus.value = null
             current.copy(
                 activeTab = next,
@@ -966,11 +975,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun flashPad(padIndex: Int, fromSequencer: Boolean, padName: String = "") {
+        val activity = livePadActivity.getOrNull(padIndex) ?: return
         padFlashJobs[padIndex]?.cancel()
         lateinit var job: Job
         job = viewModelScope.launch {
             try {
-                _liveActivePadIndices.update { it + padIndex }
+                activity.value = true
                 if (!fromSequencer) {
                     val cur = _state.value
                     if (cur.selectedPadIndex != padIndex) {
@@ -981,7 +991,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 delay(115)
-                _liveActivePadIndices.update { it - padIndex }
+                activity.value = false
             } finally {
                 if (padFlashJobs[padIndex] === job) padFlashJobs.remove(padIndex)
             }

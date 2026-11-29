@@ -5,7 +5,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Velocity and alternate strikes, with a single tail owned by the native sample. */
-internal class FmPreviewSample private constructor(val attacks: ShortArray, val frames: Int) {
+internal class FmPreviewSample private constructor(
+    override val attacks: ShortArray,
+    val frames: Int
+) : PreparedPadPreview {
     companion object {
         const val VARIANTS = 6
         private val velocities = intArrayOf(46, 82, 120)

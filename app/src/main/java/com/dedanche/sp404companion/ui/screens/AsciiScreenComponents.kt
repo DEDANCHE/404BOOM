@@ -188,15 +188,14 @@ internal fun AsciiStatusText(
     )
 }
 
-/** Isolates 100 Hz preview peak meter updates so the root screen does not recompose during playback. */
+/** Keeps peak meter updates local to the meter during playback. */
 @Composable
 internal fun AsciiOledPeakMeter(
-    peakLevelFlow: StateFlow<Float>,
+    peakBars: StateFlow<Int>,
     fg: Color,
     accent: Color
 ) {
-    val peakLevel by peakLevelFlow.collectAsState()
-    val vuBars = (peakLevel * 8f).toInt().coerceIn(0, 8)
+    val vuBars by peakBars.collectAsState()
     if (vuBars <= 0) return
     val vuAscii = remember(vuBars) {
         buildString(10) {

@@ -377,8 +377,8 @@ private fun AsciiPadCell(
 ) {
     val isEmptySlot = slot == null || slot.isEmptyCollectorSlot()
     val isLocked = !isEmptySlot && slot?.isLocked == true
-    val liveActive by viewModel.liveActivePadIndices.collectAsState()
-    val isTriggered = !isEmptySlot && idx in liveActive
+    val liveActive by viewModel.livePadActivity(idx).collectAsState()
+    val isTriggered = !isEmptySlot && liveActive
     val padLabel = remember(slot) { slot?.kitPad?.name?.uppercase() ?: "---" }
 
     val padBorder = when {

@@ -261,6 +261,16 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshUsbStatus()
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.setPreviewForeground(true)
+    }
+
+    override fun onStop() {
+        viewModel.setPreviewForeground(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         runCatching { unregisterReceiver(usbReceiver) }
         super.onDestroy()
