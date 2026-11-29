@@ -39,7 +39,7 @@ fun KitPad.telemetrySummary(): String = when {
             FmAlgorithm.Y_BRANCH_3_TO_12 -> "YBR"
             FmAlgorithm.RING_MOD_12_3 -> "RNG"
         }
-        val wfTag = when (fmPatch.operatorWaveform) {
+        val wfTag = when (if (fmPatch.refined) fmPatch.operatorShape(1).waveform else fmPatch.operatorWaveform) {
             FmOperatorWaveform.SINE -> "SIN"
             FmOperatorWaveform.HALF_SINE -> "HLF"
             FmOperatorWaveform.ABS_SINE -> "ABS"

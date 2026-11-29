@@ -56,7 +56,9 @@ public:
     }
     size_t sampleBytesUsed() const {
         size_t used = 0;
-        for (const auto& entry : samples) used += entry.second->pcm.capacity() * sizeof(float);
+        for (const auto& entry : samples) {
+            used += (entry.second->pcm.capacity()+entry.second->attacks.capacity()) * sizeof(float);
+        }
         return used;
     }
     void service() {
@@ -142,8 +144,8 @@ public:
         return oboe::DataCallbackResult::Continue;
     }
     void handleErrorAfterClose(oboe::AudioStream*,oboe::Result) {restart.store(true,std::memory_order_release);}
-    uint64_t put(std::vector<float>&& pcm) {
-        auto sample=std::make_unique<Sample>();sample->id=nextId++;sample->pcm=std::move(pcm);
+    uint64_t put(std::unique_ptr<Sample> sample) {
+        sample->id=nextId++;
         uint64_t id=sample->id;samples.emplace(id,std::move(sample));return id;
     }
     Sample* find(uint64_t id) {auto it=samples.find(id);return it==samples.end()?nullptr:it->second.get();}
@@ -218,29 +220,74 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_device(JNIEnv*,jobject,jlong h,jint device) {
     auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.setDevice(device);
 }
-extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_load(JNIEnv* env,jobject,jlong h,jshortArray pcm) {
+static bool copyPcm(JNIEnv* env,jshortArray source,std::vector<float>& target,jsize size) {
+    target.resize(static_cast<size_t>(size));
+    jshort chunk[4096];
+    for (jsize offset=0;offset<size;) {
+        const jsize count=std::min<jsize>(4096,size-offset);
+        env->GetShortArrayRegion(source,offset,count,chunk);
+        if(env->ExceptionCheck())return false;
+        for(jsize i=0;i<count;i++)target[static_cast<size_t>(offset+i)]=chunk[i]/32768.f;
+        offset+=count;
+    }
+    return true;
+}
+
+static jlong loadSample(JNIEnv* env,jlong h,jshortArray pcm,jshortArray attacks,jint frames,
+                        jfloat tubeHz,jfloat motorHz,jfloat motorDepth,bool fm=false,jint hat=0) {
     auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;
-    jsize size=env->GetArrayLength(pcm);if(size<=0 || size>rate*30)return 0;
+    const jsize size=env->GetArrayLength(pcm);
+    if(size<=0 || size>rate*30)return 0;
+    if(attacks && (frames<32 || frames>4096 || frames>size/2 ||
+        env->GetArrayLength(attacks)!=frames*Sample::attackLayers))return 0;
+    if(!std::isfinite(tubeHz) || !std::isfinite(motorHz) || !std::isfinite(motorDepth))return 0;
+    const jsize attackSize=attacks?frames*Sample::attackLayers:0;
     try {
         std::lock_guard<std::mutex> lock(e.control);
         e.collect();
         constexpr size_t budget = 32u * 1024u * 1024u;
         const size_t used = e.sampleBytesUsed();
-        if (used > budget || static_cast<size_t>(size) > (budget - used) / sizeof(float)) return 0;
-        std::vector<float> samples(static_cast<size_t>(size));
-        jshort chunk[4096];
-        jsize offset=0;
-        while(offset<size) {
-            const jsize count=std::min<jsize>(4096, size-offset);
-            env->GetShortArrayRegion(pcm,offset,count,chunk);
-            if(env->ExceptionCheck())return 0;
-            for(jsize i=0;i<count;i++) samples[static_cast<size_t>(offset+i)]=chunk[i]/32768.0f;
-            offset+=count;
+        if (used > budget || static_cast<size_t>(size+attackSize) > (budget - used) / sizeof(float)) return 0;
+        auto sample=std::make_unique<Sample>();
+        if(!copyPcm(env,pcm,sample->pcm,size))return 0;
+        if(attacks && !copyPcm(env,attacks,sample->attacks,attackSize))return 0;
+        sample->attackFrames=static_cast<size_t>(frames);
+        sample->vibraphone=tubeHz>0.f;
+        sample->fm=fm;
+        sample->hat=std::clamp(hat,0,3);
+        if(sample->vibraphone && motorHz>0.f && motorDepth>0.f) {
+            sample->tubeFilter.set(tubeHz,2.4,rate);
+            sample->motorHz=std::clamp(motorHz,0.f,8.5f);
+            sample->motorDepth=std::clamp(motorDepth,0.f,0.85f);
+            const double advance=2.0*pi*sample->motorHz/rate;
+            sample->motorCos=std::cos(advance);
+            sample->motorSin=std::sin(advance);
         }
-        return static_cast<jlong>(e.put(std::move(samples)));
+        return static_cast<jlong>(e.put(std::move(sample)));
     } catch (const std::bad_alloc&) {
         return 0;
     }
+}
+extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_load(
+    JNIEnv* env,jobject,jlong h,jshortArray pcm) {
+    return loadSample(env,h,pcm,nullptr,0,0,0,0);
+}
+extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_loadMallet(
+    JNIEnv* env,jobject,jlong h,jshortArray pcm,jshortArray attacks,jint frames,jfloat tubeHz,jfloat motorHz,jfloat motorDepth) {
+    if(!attacks)return 0;
+    return loadSample(env,h,pcm,attacks,frames,tubeHz,motorHz,motorDepth);
+}
+extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_loadFm(
+    JNIEnv* env,jobject,jlong h,jshortArray pcm,jshortArray attacks,jint frames,jint hat) {
+    if(!attacks && frames!=0)return 0;
+    return loadSample(env,h,pcm,attacks,frames,0,0,0,true,hat);
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_malletPedal(
+    JNIEnv*,jobject,jlong h,jboolean open) {
+    auto* e=ptr(h);if(!e)return false;
+    std::lock_guard<std::mutex> lock(e->control);
+    Command command;command.kind=Kind::MalletPedal;command.held=open;
+    return e->mixer.enqueue(command);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_retire(JNIEnv*,jobject,jlong h,jlong id) {
     auto* ep=ptr(h);if(!ep)return;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);e.retire(id);e.collect();

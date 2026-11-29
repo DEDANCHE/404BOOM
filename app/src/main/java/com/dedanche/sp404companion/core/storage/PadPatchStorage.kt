@@ -87,6 +87,8 @@ internal object PadPatchStorage {
     }
 
     private val sub808NullableFields = setOf("glideFromNote", "genre")
+    private val fmNullableFields = setOf("operator1", "operator2", "operator3", "operator4", "snareShellGain", "snareWireGain")
+    private val malletNullableFields = setOf("musicBoxProfile", "vibMotorHz", "vibMotorDepth")
 
     private fun hasValidNonNullProperties(obj: Any): Boolean {
         for (field in obj.javaClass.declaredFields) {
@@ -95,7 +97,8 @@ internal object PadPatchStorage {
             val value = runCatching { field.get(obj) }.getOrNull()
             if (value == null) {
                 val allowedNull = (obj is Sub808Patch && field.name in sub808NullableFields) ||
-                    (obj is MalletBarPatch && field.name == "musicBoxProfile")
+                    (obj is MalletBarPatch && field.name in malletNullableFields) ||
+                    (obj is FmDrumPatch && field.name in fmNullableFields)
                 if (!allowedNull) return false
             } else if (value is Float && !value.isFinite()) {
                 return false

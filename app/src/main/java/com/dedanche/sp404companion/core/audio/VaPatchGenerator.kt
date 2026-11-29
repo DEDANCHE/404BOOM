@@ -1005,7 +1005,6 @@ internal object VaPatchGenerator {
         },
         decayMs = when (targetFlavor) {
             KitFlavor.NEO_SOUL, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(52.0, 96.0).toFloat()
-             -> random.nextDouble(62.0, 112.0).toFloat()
             KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.TECH_HOUSE_GROOVE -> random.nextDouble(75.0, 128.0).toFloat()
             KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.DNB_JUNGLE -> random.nextDouble(85.0, 145.0).toFloat()
             KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON, KitFlavor.DISCO_BOOGIE -> random.nextDouble(95.0, 175.0).toFloat()
@@ -1025,7 +1024,6 @@ internal object VaPatchGenerator {
             else -> random.nextDouble(0.08, 0.28).toFloat()
         },
         driveCharacter = when {
-            targetFlavor in setOf() -> DriveCharacter.WAVEFOLD
             targetFlavor == KitFlavor.INDUSTRIAL_EBM -> DriveCharacter.WAVEFOLD
             clapArche == 2 -> DriveCharacter.TUBE_ASYMMETRIC
             else -> DriveCharacter.TAPE_WARMTH
@@ -1060,12 +1058,10 @@ internal object VaPatchGenerator {
         voice = voice,
         pitchHz = when (targetFlavor) {
             KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.UK_GARAGE, KitFlavor.BAILE_FUNK -> random.nextDouble(355.0, 520.0).toFloat()
-             -> random.nextDouble(410.0, 620.0).toFloat()
             KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS -> random.nextDouble(260.0, 380.0).toFloat()
             else -> random.nextDouble(290.0, 455.0).toFloat()
         },
         decayMs = when (targetFlavor) {
-             -> random.nextDouble(11.0, 24.0).toFloat()
             KitFlavor.DRILL_UK_SLIDE -> random.nextDouble(14.0, 24.0).toFloat()
             KitFlavor.TRAP_DRILL, KitFlavor.DNB_JUNGLE, KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB, KitFlavor.BAILE_FUNK, KitFlavor.DANCEHALL_90S, KitFlavor.REGGAETON -> random.nextDouble(16.0, 31.0).toFloat()
             KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.DISCO_BOOGIE, KitFlavor.WEST_COAST -> random.nextDouble(22.0, 45.0).toFloat()
@@ -1109,7 +1105,6 @@ internal object VaPatchGenerator {
     voice = voice,
     pitchHz = random.nextDouble(300.0, 445.0).toFloat(),
     decayMs = when (targetFlavor) {
-         -> random.nextDouble(115.0, 200.0).toFloat()
         KitFlavor.UK_GARAGE, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON, KitFlavor.DISCO_BOOGIE -> random.nextDouble(145.0, 260.0).toFloat()
         KitFlavor.DNB_JUNGLE -> random.nextDouble(160.0, 290.0).toFloat()
         KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.INDUSTRIAL_EBM -> random.nextDouble(280.0, 500.0).toFloat()
@@ -1293,7 +1288,6 @@ internal object VaPatchGenerator {
             else -> random.nextDouble(5200.0, 6800.0).toFloat()
         },
         decayMs = when (targetFlavor) {
-             -> random.nextDouble(220.0, 390.0).toFloat()
             KitFlavor.DNB_JUNGLE, KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.DISCO_BOOGIE -> random.nextDouble(280.0, 480.0).toFloat()
             else -> random.nextDouble(380.0, 600.0).toFloat()
         },

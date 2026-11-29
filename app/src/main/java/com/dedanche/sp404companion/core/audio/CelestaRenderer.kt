@@ -86,7 +86,7 @@ internal object CelestaRenderer {
     internal fun bodyModes(p: MalletBarPatch): List<ModalIdiophoneCore.Mode> {
         val bodyHz = p.fundamentalHz * p.resonatorDetune.toDouble()
         val regAtten = (1.0 - ((ln(p.fundamentalHz / 261.625) / ln(2.0)).coerceIn(0.0, 2.0)) * 0.28).coerceIn(0.45, 1.0)
-        val rng = kotlin.random.Random(p.seed xor 0x6A09E667)
+        val rng = kotlin.random.Random(p.cabinetSeed xor 0x6A09E667)
         val cabLowHz = 215.0 + rng.nextDouble(-10.0, 10.0)
         val cabMidHz = 595.0 + rng.nextDouble(-18.0, 18.0)
         return listOf(
@@ -160,7 +160,8 @@ internal object CelestaRenderer {
         val noisePulses = Array(if (roll) 4 else 1) { hammerNoise(p.seed, it, contact, sr) }
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
-        val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
+        val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
+        val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(frames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
             outputHeadroom = 0.74
             limitOutputPeak = true
@@ -168,9 +169,9 @@ internal object CelestaRenderer {
         // Bounded register voicing, stronger for soft strikes; no peak normalization.
         val registerGain = 10.0.pow(registerNorm * (0.6 + 1.4 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
-        var used = tail.maxFrames
+        var used = frames
         var strikeIdx = 0
-        for (i in 0 until tail.maxFrames * 2) {
+        for (i in 0 until frames * 2) {
             RenderCancellation.checkpoint(i)
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
@@ -191,7 +192,7 @@ internal object CelestaRenderer {
             }
         }
         checked()
-        return if(FloatRenderCapture.nativeOnly()){FloatRenderCapture.finishNative(used, exactLength = true);ShortArray(0)} else {
+        return if(FloatRenderCapture.nativeOnly()){FloatRenderCapture.finishNative(used, exactLength = true, fadeEnd = !MalletBarSynth.prefixOnly());ShortArray(0)} else {
             val result = if (used == out.size) out else OfflineFloatAdmission.shorts(used).also { out.copyInto(it, endIndex = used) }
             val fade = minOf(rate / 200, used / 4)
             for (i in 0 until fade) { val idx = used - 1 - i; result[idx] = (result[idx] * (i.toDouble() / fade)).roundToInt().toShort() }

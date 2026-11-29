@@ -75,9 +75,16 @@ internal fun AsciiPadTweakBar(
     onCycleChipWaveform: () -> Unit = {},
     onCycleChipBitDepth: () -> Unit = {},
     onCycleChipClockMode: () -> Unit = {},
+    onCycleFm: (FmPadParameter, Int) -> Unit = { _, _ -> },
+    onToggleFmGroove: () -> Unit = {},
     onCycleMalletInstrument: () -> Unit = {},
     onCycleMalletBuzz: () -> Unit = {},
     onCycleMalletArticulation: () -> Unit = {},
+    onCycleMalletStrike: () -> Unit = {},
+    onCycleMalletMotor: (Boolean) -> Unit = {},
+    onCycleMalletTubeTuning: () -> Unit = {},
+    malletPedalOpen: Boolean = true,
+    onToggleMalletPedal: () -> Unit = {},
     onCycleSfx2Voice: () -> Unit = {},
     onCycleSfx2Variant: () -> Unit = {}
 ) {
@@ -304,6 +311,12 @@ internal fun AsciiPadTweakBar(
                 )
             }
         }
+        kitPad?.fmPatch?.let { patch ->
+            FmPadTimbreControls(
+                patch, idx, fg, dim, accent, canTweak,
+                state.isGroovePlaying, onToggleFmGroove, onCycleFm
+            )
+        }
         val malletPatch = kitPad?.malletPatch
         if (malletPatch != null) {
             Row(
@@ -325,6 +338,18 @@ internal fun AsciiPadTweakBar(
                         .clickable(enabled = canTweak, onClick = onCycleMalletInstrument)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
+                PadTimbreControl("[POS ${(malletPatch.strikePosition * 100f).roundToInt()}%]", fg, dim, canTweak, onCycleMalletStrike)
+                if (malletPatch.instrument == MalletInstrument.VIBRAPHONE) {
+                    val hz = malletPatch.motorSettingHz
+                    val speed = if (hz == 0f) "OFF" else "%.1f Hz".format(Locale.ROOT, hz)
+                    PadTimbreControl("[MOTOR $speed]", fg, dim, canTweak, { onCycleMalletMotor(false) })
+                    PadTimbreControl("[DEPTH ${(malletPatch.motorSettingDepth * 100f).roundToInt()}%]", fg, dim, canTweak, { onCycleMalletMotor(true) })
+                    val detune = if (malletPatch.refined) malletPatch.resonatorDetune else 1f
+                    val cents = (1200 * kotlin.math.log2(detune)).roundToInt()
+                    PadTimbreControl("[TUBE ${"%+d".format(Locale.ROOT, cents)}c]", fg, dim, canTweak, onCycleMalletTubeTuning)
+                    val pedal = if (malletPedalOpen) "OPEN" else "DAMP"
+                    PadTimbreControl("[PEDAL $pedal]", accent, accent, true, onToggleMalletPedal)
+                }
                 val buzzActive = malletPatch.buzzAmount > 0.02f
                 val artActive = malletPatch.articulation != MalletArticulation.SINGLE
                 if (malletPatch.instrument != MalletInstrument.CELESTA &&
@@ -523,3 +548,64 @@ private fun TweakStepGroup(
     }
 }
 
+
+@Composable
+private fun FmPadTimbreControls(
+    patch: FmDrumPatch, padIndex: Int, fg: Color, dim: Color, accent: Color,
+    editable: Boolean, groovePlaying: Boolean, onToggleGroove: () -> Unit,
+    onCycle: (FmPadParameter, Int) -> Unit
+) {
+    var operator by remember(padIndex) { mutableStateOf(1) }
+    val shape = patch.operatorShape(operator)
+    val algo = when (patch.algorithm) {
+        FmAlgorithm.SERIAL_3_2_1 -> "SER"
+        FmAlgorithm.PARALLEL_23_1 -> "PAR"
+        FmAlgorithm.DUAL_CARRIER_1_2 -> "DUAL"
+        FmAlgorithm.Y_BRANCH_3_TO_12 -> "Y"
+        FmAlgorithm.RING_MOD_12_3 -> "RING"
+    }
+    val stages = if (patch.refined) patch.filterStages == 2 else patch.resonance > 1.65f || abs(patch.filterEnvSemi) > 8f
+    fun value(v: Float): String = "%.2f".format(Locale.ROOT, v).trimEnd('0').trimEnd('.')
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PadTimbreControl(if (groovePlaying) "[STOP]" else "[PLAY]", accent, accent, true, onToggleGroove)
+        PadTimbreControl("[ALG $algo]", fg, dim, editable, { onCycle(FmPadParameter.ALGORITHM, operator) })
+        PadTimbreControl("[LP ${if (stages) 24 else 12} dB]", fg, dim, editable, { onCycle(FmPadParameter.FILTER, operator) })
+        PadTimbreControl("[OP $operator]", accent, accent, true, { operator = operator % 4 + 1 })
+        val waveform = shape.waveform.label.substringBefore(" (").uppercase(Locale.ROOT)
+        PadTimbreControl("[$waveform]", fg, dim, editable, { onCycle(FmPadParameter.WAVE, operator) })
+        PadTimbreControl("[ATK ${value(shape.attackMs)}ms]", fg, dim, editable, { onCycle(FmPadParameter.ATTACK, operator) })
+        PadTimbreControl("[END ${(shape.endLevel * 100f).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.END, operator) })
+        if (operator > 1) {
+            val ratio = when (operator) { 2 -> patch.mod1Ratio; 3 -> patch.mod2Ratio; else -> patch.op4Ratio }
+            val fixed = when (operator) { 2 -> patch.mod1FixedHz; 3 -> patch.mod2FixedHz; else -> patch.op4FixedHz }
+            val index = when (operator) { 2 -> patch.mod1Index; 3 -> patch.mod2Index; else -> patch.op4Index }
+            PadTimbreControl("[RATIO ×${value(ratio)}]", fg, dim, editable, { onCycle(FmPadParameter.RATIO, operator) })
+            PadTimbreControl("[FIX ${if (fixed > 0f) "${fixed.roundToInt()}Hz" else "OFF"}]", fg, dim, editable, { onCycle(FmPadParameter.FIXED, operator) })
+            PadTimbreControl("[IDX ${value(index)}]", fg, dim, editable, { onCycle(FmPadParameter.INDEX, operator) })
+        }
+        if (patch.voice == DrumVoice.SNARE) {
+            PadTimbreControl("[SHELL ${((patch.snareShellGain ?: .66f) * 100).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.SHELL, operator) })
+            PadTimbreControl("[WIRES ${((patch.snareWireGain ?: 1f) * 100).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.WIRES, operator) })
+        }
+    }
+}
+
+@Composable
+private fun PadTimbreControl(label: String, color: Color, border: Color, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = color,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = Modifier
+            .border(1.dp, border)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    )
+}

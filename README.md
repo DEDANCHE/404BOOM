@@ -59,7 +59,13 @@ Copyright © 2026 DEDANCHE.
 
 SFX2 is the active sound-effects engine.
 
-### `[MLT]` Physical-Modeled Idiophones (V2)
+### `[FM]` Four-Operator Percussion
+
+Each operator has its own waveform, attack and end level. Op 2 through 4 also expose ratio, fixed frequency and modulation index. Use the `ALG` and `LP` controls to choose the routing and filter slope. The `SHELL` and `WIRES` controls balance the snare layers.
+
+Playback uses three velocity layers and two alternating attacks per layer. The hats share a metal profile and the pedal or closed hat damps the open hat. The FM mix bus reserves transient headroom. `SP404K3` preserves every pad patch, render recipe and lock. K1 and K2 use the legacy renderer.
+
+### `[MLT]` Physical-Modeled Idiophones
 `[MLT]` now spans **7 instruments** (`35` concrete styles = `5` iconic genres per instrument + `ANY`):
 - **Marimba (`MRB`)**, **Xylophone (`XYL`)**, **Balafon (`BLF`)** — arch-tuned bars (`1:4:10`, `1:3:6`, `1:3.82:7.55`), tube/calabash resonators, mirliton buzz, calibrated against CC0 VCSL WAV references.
 - **Celesta (`CEL`)** — metal bars, felt-hammer analytic contact excitation, box modes (`CEL_CONCERT`, `CEL_SOFT`, `CEL_BRIGHT`, `CEL_DREAMY`, `CEL_VINTAGE`).
@@ -67,8 +73,10 @@ SFX2 is the active sound-effects engine.
 - **Music Box (`MUB`)** — clamped steel comb (`1:6.18:17.20:33.8`), cylinder pin pluck, walnut/cedar box modes & warped-tooth beating (`MUB_BROKEN`).
 - **Vibraphone (`VIB`)** — aluminum bars (`1:4.00:9.85` with upper-octave taper), motorized butterfly-valve tube tremolo, calibrated against VCSL Vibraphone WAVs.
 
+Live playback uses three velocity layers with two alternating attacks per layer and a shared decay. Use `POS` to change the strike or pluck position. The vibraphone has separate `MOTOR`, `DEPTH`, `TUBE`, and `PEDAL` controls. `SP404K3` shares preserve the patch, render recipe, and lock state for every pad.
+
 ### Native Audio Engine (`Oboe` / C++)
-- `AudioCore.h`: smooth-attack bus limiter + continuous `tanh` soft-knee safety ceiling above `0.82f`, `fadeLength = 480` (`10 ms`).
+- `AudioCore.h`: smooth-attack bus limiter + continuous `tanh` soft knee above `0.70f` and a dedicated mallet bus with a knee at `0.46f`. Choke fades last `10 ms`.
 - `AudioEngine.cpp`: `burst * 4` initial Oboe buffer sizing to prevent UI/GC underrun clicks.
 
 ### Caribbean & Engine Notes

@@ -313,7 +313,7 @@ internal object ModalKitGenerator {
         val hatClosed = ModalDrumPatch(
             voice = DrumVoice.CLOSED_HAT,
             fundamentalHz = if (isWoodShaker) random.nextDouble(580.0, 920.0).toFloat() else random.nextDouble(410.0, 720.0).toFloat(),
-            decayMs = if (targetGenre == ) random.nextDouble(24.0, 48.0).toFloat() else random.nextDouble(40.0, 72.0).toFloat(),
+            decayMs = random.nextDouble(40.0, 72.0).toFloat(),
             geometry = if (isWoodShaker) ModalGeometry.BAR_MARIMBA else pick(ModalGeometry.PLATE_METAL, ModalGeometry.BELL_BRONZE),
             exciter = ModalExciter.BRUSH_BURST,
             resonanceQ = random.nextDouble(22.0, 50.0).toFloat(),
@@ -360,7 +360,7 @@ internal object ModalKitGenerator {
         val rim = ModalDrumPatch(
             voice = DrumVoice.RIMSHOT,
             fundamentalHz = random.nextDouble(330.0, 560.0).toFloat(),
-            decayMs = if (targetGenre == ) random.nextDouble(45.0, 85.0).toFloat() else random.nextDouble(52.0, 115.0).toFloat(),
+            decayMs = random.nextDouble(52.0, 115.0).toFloat(),
             geometry = if (targetGenre in setOf(ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.INDUSTRIAL_PIPE)) ModalGeometry.PLATE_METAL else ModalGeometry.BAR_MARIMBA,
             exciter = if (rimArche == 2) ModalExciter.PLUCK_WAVEGUIDE else ModalExciter.MALLET_IMPULSE,
             waveguideMix = if (rimArche == 2) random.nextDouble(0.20, 0.42).toFloat() else 0f,
@@ -390,11 +390,11 @@ internal object ModalKitGenerator {
         val conga = ModalDrumPatch(
             voice = DrumVoice.PERC,
             fundamentalHz = Sub808Synth.noteToHz(bayanMidi).toFloat(),
-            decayMs = if (targetGenre == ) random.nextDouble(280.0, 520.0).toFloat() else random.nextDouble(135.0, 240.0).toFloat(),
+            decayMs = random.nextDouble(135.0, 240.0).toFloat(),
             geometry = when (targetGenre) {
                 else -> ModalGeometry.MEMBRANE_CIRCULAR
             },
-            exciter = if (targetGenre == ) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            exciter = ModalExciter.MALLET_IMPULSE,
             resonanceQ = random.nextDouble(16.0, 32.0).toFloat(),
             damping = random.nextDouble(0.32, 0.60).toFloat(),
             malletHardness = random.nextDouble(0.38, 0.68).toFloat(),
@@ -423,7 +423,7 @@ internal object ModalKitGenerator {
             voice = DrumVoice.PERC,
             fundamentalHz = Sub808Synth.noteToHz(dayanMidi).toFloat(),
             decayMs = random.nextDouble(150.0, 260.0).toFloat(),
-            geometry = if (targetGenre == ) ModalGeometry.BELL_BRONZE else ModalGeometry.MEMBRANE_CIRCULAR,
+            geometry = ModalGeometry.MEMBRANE_CIRCULAR,
             exciter = if (targetGenre in setOf(ModalDrumGenre.BAILE_ATABAQUE)) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
             resonanceQ = random.nextDouble(18.0, 36.0).toFloat(),
             damping = random.nextDouble(0.26, 0.48).toFloat(),
@@ -459,7 +459,6 @@ internal object ModalKitGenerator {
             ),
             decayMs = when {
                 targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG) -> random.nextDouble(230.0, 440.0).toFloat()
-                targetGenre ==  -> random.nextDouble(45.0, 85.0).toFloat()
                 else -> random.nextDouble(115.0, 210.0).toFloat()
             },
             geometry = when {
@@ -471,7 +470,7 @@ internal object ModalKitGenerator {
             waveguideMix = if (isPluckLog) random.nextDouble(0.28, 0.46).toFloat() else 0f,
             waveguideFeedback = random.nextDouble(0.88, 0.945).toFloat(),
             waveguideDamp = random.nextDouble(0.18, 0.42).toFloat(),
-            resonanceQ = if (targetGenre == ) random.nextDouble(70.0, 105.0).toFloat() else random.nextDouble(30.0, 68.0).toFloat(),
+            resonanceQ = random.nextDouble(30.0, 68.0).toFloat(),
             damping = random.nextDouble(0.30, 0.54).toFloat(),
             malletHardness = random.nextDouble(0.62, 0.92).toFloat(),
             pitchBendSemi = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(5.0, 9.0).toFloat() else 0f,
@@ -498,9 +497,9 @@ internal object ModalKitGenerator {
                 ModalDrumGenre.INDUSTRIAL_PIPE -> random.nextDouble(310.0, 580.0).toFloat()
                 else -> random.nextDouble(460.0, 760.0).toFloat()
             },
-            decayMs = if (targetGenre in setOf()) random.nextDouble(420.0, 780.0).toFloat() else random.nextDouble(160.0, 340.0).toFloat(),
+            decayMs = random.nextDouble(160.0, 340.0).toFloat(),
             geometry = if (isIndustrialPipe || targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) ModalGeometry.PLATE_METAL else ModalGeometry.BELL_BRONZE,
-            exciter = if ((targetGenre in setOf()) && random.nextBoolean()) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            exciter = ModalExciter.MALLET_IMPULSE,
             resonanceQ = when (targetGenre) {
                 ModalDrumGenre.CARIBBEAN_STEEL -> random.nextDouble(56.0, 88.0).toFloat()
                 else -> random.nextDouble(42.0, 98.0).toFloat()
@@ -598,11 +597,7 @@ internal object ModalKitGenerator {
         }
 
         val modalTomTargetMidi = scale.quantizeSemitoneOffset(subKickMidi, 15)
-        val tomExciter = if (targetGenre ==  && random.nextBoolean()) {
-            ModalExciter.PLUCK_WAVEGUIDE
-        } else {
-            ModalExciter.MALLET_IMPULSE
-        }
+        val tomExciter = ModalExciter.MALLET_IMPULSE
         val tom = ModalDrumPatch(
             voice = DrumVoice.TOM,
             fundamentalHz = percussionScaleHz(modalTomTargetMidi, subKickMidi, scale, 125f, 235f),

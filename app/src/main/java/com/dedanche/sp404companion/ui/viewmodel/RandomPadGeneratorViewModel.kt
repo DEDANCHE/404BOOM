@@ -29,6 +29,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -248,6 +250,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             powerMonitor.isPowerDrainWarningActive.collect { warn ->
                 _state.update { it.copy(powerDrainWarning = warn) }
             }
+        }
+        viewModelScope.launch {
+            state.map { current -> current.fmPads.takeIf { current.activeTab == 2 } }
+                .distinctUntilChanged { previous, next -> previous === next }
+                .collect { pads -> previewPlayer.prepareFmKit(pads.orEmpty().map { it.kitPad }) }
         }
         refreshUsbStatus()
         startupRestoreJob = sessionIoScope.launch {
@@ -931,7 +938,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    fun previewActivePad(padIndex: Int, fromSequencer: Boolean = false) {
+    fun previewActivePad(padIndex: Int, fromSequencer: Boolean = false, velocity: Int = 127) {
         val current = _state.value
         val slot = current.activePads.getOrNull(padIndex) ?: return
         if (slot.isEmptyCollectorSlot()) {
@@ -945,7 +952,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        if (!fromSequencer) previewPlayer.playPad(slot.kitPad, current.activeTab * 16 + padIndex, allowLive = current.masterColorMode == MasterColorMode.CLEAN)
+        if (!fromSequencer) previewPlayer.playPad(
+            slot.kitPad, current.activeTab * 16 + padIndex,
+            allowLive = current.masterColorMode == MasterColorMode.CLEAN,
+            velocity = if (slot.kitPad.malletPatch?.refined == true || slot.kitPad.fmPatch?.refined == true) velocity else 127
+        )
 
         current.midiLiveTarget.bankIndex?.let { bankIdx ->
             midiTrigger.triggerPad(padIndex = padIndex, bankIndex = bankIdx)
@@ -1335,7 +1346,88 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Cycles [MalletInstrument] (Marimba / Xylophone / Balafon) on the selected `[MLT]` pad. */
+    internal fun cycleSelectedPadFm(parameter: FmPadParameter, operator: Int) = transformSelectedPadPatch { kp ->
+        val original = kp.fmPatch ?: return@transformSelectedPadPatch null
+        val p = if (original.refined) original else original.copy(
+            renderVersion = FmDrumSynth.REFINED_VERSION,
+            filterStages = if (original.resonance > 1.65f || kotlin.math.abs(original.filterEnvSemi) > 8f) 2 else 1
+        )
+        val shape = p.operatorShape(operator)
+        val next = when (parameter) {
+            FmPadParameter.ALGORITHM -> p.copy(algorithm = FmAlgorithm.entries[(p.algorithm.ordinal + 1) % FmAlgorithm.entries.size])
+            FmPadParameter.FILTER -> p.copy(filterStages = if (p.filterStages == 2) 1 else 2)
+            FmPadParameter.WAVE -> p.withOperatorShape(operator, shape.copy(
+                waveform = FmOperatorWaveform.entries[(shape.waveform.ordinal + 1) % FmOperatorWaveform.entries.size]
+            ))
+            FmPadParameter.ATTACK -> p.withOperatorShape(operator, shape.copy(attackMs = nextTimbreValue(shape.attackMs, 0f, .7f, 3f, 8f, 18f, 36f)))
+            FmPadParameter.END -> p.withOperatorShape(operator, shape.copy(endLevel = nextTimbreValue(shape.endLevel, 0f, .08f, .18f, .35f, .60f)))
+            FmPadParameter.RATIO -> when (operator) {
+                2 -> p.copy(mod1FixedHz = 0f, mod1Ratio = nextFmRatio(p.mod1Ratio))
+                3 -> p.copy(mod2FixedHz = 0f, mod2Ratio = nextFmRatio(p.mod2Ratio))
+                else -> p.copy(op4FixedHz = 0f, op4Ratio = nextFmRatio(p.op4Ratio))
+            }
+            FmPadParameter.FIXED -> when (operator) {
+                2 -> p.copy(mod1FixedHz = nextFmFixedHz(p.mod1FixedHz))
+                3 -> p.copy(mod2FixedHz = nextFmFixedHz(p.mod2FixedHz))
+                else -> p.copy(op4FixedHz = nextFmFixedHz(p.op4FixedHz))
+            }
+            FmPadParameter.INDEX -> when (operator) {
+                2 -> p.copy(mod1Index = nextFmIndex(p.mod1Index))
+                3 -> p.copy(mod2Index = nextFmIndex(p.mod2Index))
+                else -> p.copy(op4Index = nextFmIndex(p.op4Index))
+            }
+            FmPadParameter.SHELL -> p.copy(snareShellGain = nextTimbreValue(p.snareShellGain ?: .66f, 0f, .30f, .55f, .82f, 1.1f, 1.4f))
+            FmPadParameter.WIRES -> p.copy(snareWireGain = nextTimbreValue(p.snareWireGain ?: 1f, 0f, .35f, .65f, .9f, 1.12f, 1.4f))
+        }.validated()
+        kp.copy(fmPatch = next, pcm = ShortArray(0)) to "FM ${parameter.name}"
+    }
+
+    private fun nextFmRatio(value: Float) = nextTimbreValue(value, .5f, 1f, 1.414f, 2f, 2.76f, 3.5f, 5.14f, 7.1f, 10f)
+    private fun nextFmFixedHz(value: Float) = nextTimbreValue(value, 0f, 100f, 220f, 440f, 1000f, 2400f, 6000f)
+    private fun nextFmIndex(value: Float) = nextTimbreValue(value, 0f, .6f, 1.2f, 2.4f, 4f, 7f, 11f)
+
+    fun toggleMalletPedal() = previewPlayer.toggleMalletPedal()
+
+    fun cycleSelectedPadMalletStrike() = transformSelectedPadPatch { kp ->
+        val p = kp.malletPatch ?: return@transformSelectedPadPatch null
+        val strike = nextTimbreValue(p.strikePosition, 0.12f, 0.23f, 0.34f, 0.47f)
+        val patch = p.copy(
+            renderVersion = MalletBarSynth.REFINED_VERSION,
+            strikePosition = strike,
+            vibMotorHz = p.motorSettingHz.takeIf { p.instrument == MalletInstrument.VIBRAPHONE },
+            resonatorDetune = if (!p.refined && p.instrument == MalletInstrument.VIBRAPHONE) 1f else p.resonatorDetune
+        ).validated()
+        kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT POSITION ${(strike * 100).toInt()}%"
+    }
+
+    fun cycleSelectedPadMalletMotor(depth: Boolean) = transformSelectedPadPatch { kp ->
+        val p = kp.malletPatch?.takeIf { it.instrument == MalletInstrument.VIBRAPHONE }
+            ?: return@transformSelectedPadPatch null
+        val patch = p.copy(
+            renderVersion = MalletBarSynth.REFINED_VERSION,
+            resonatorDetune = if (p.refined) p.resonatorDetune else 1f,
+            vibMotorHz = if (depth) p.motorSettingHz else nextTimbreValue(p.motorSettingHz, 0f, 2.4f, 4.2f, 6.2f),
+            vibMotorDepth = if (depth) nextTimbreValue(p.motorSettingDepth, 0.25f, 0.45f, 0.70f) else p.vibMotorDepth
+        ).validated()
+        kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT MOTOR"
+    }
+
+    fun cycleSelectedPadMalletTubeTuning() = transformSelectedPadPatch { kp ->
+        val p = kp.malletPatch?.takeIf { it.instrument == MalletInstrument.VIBRAPHONE }
+            ?: return@transformSelectedPadPatch null
+        val detune = nextTimbreValue(if (p.refined) p.resonatorDetune else 1f, .985f, .993f, 1f, 1.007f, 1.015f)
+        val patch = p.copy(
+            renderVersion = MalletBarSynth.REFINED_VERSION,
+            resonatorDetune = detune,
+            vibMotorHz = p.motorSettingHz
+        ).validated()
+        kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT TUBE TUNING"
+    }
+
+    private fun nextTimbreValue(current: Float, vararg values: Float): Float =
+        values.firstOrNull { it > current + 0.001f } ?: values.first()
+
+    /** Cycles [MalletInstrument] on the selected `[MLT]` pad. */
     fun cycleSelectedPadMalletInstrument() = transformSelectedPadPatch { kp ->
         val p = kp.malletPatch ?: return@transformSelectedPadPatch null
         val list = MalletInstrument.entries
@@ -1390,7 +1482,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 strikePosition = 0.38f - pitchNorm * 0.06f,
                 resonatorMix = (0.58f - pitchNorm * 0.12f).coerceAtLeast(0.10f),
                 resonatorQ = (5.8f - pitchNorm * 0.8f).coerceAtLeast(2.0f),
-                resonatorDetune = 1.018f,
                 buzzAmount = 0f,
                 buzzThreshold = 0.16f,
                 woodDamping = 0.22f,
@@ -1415,7 +1506,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 buzzAmount = 0.72f - pitchNorm * 0.18f, buzzThreshold = 0.09f, woodDamping = 0.28f,
                 toneHz = 10200f + pitchNorm * 2200f, decayMs = 102f * regDecay
             )
-        }.validated()
+        }.copy(
+            renderVersion = MalletBarSynth.REFINED_VERSION,
+            resonatorDetune = 1f,
+            vibMotorHz = 3.24f.takeIf { next == MalletInstrument.VIBRAPHONE },
+            vibMotorDepth = null
+        ).validated()
         val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF|CEL|KAL|MUB|VIB)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
         kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT -> ${next.label.uppercase()}"
     }

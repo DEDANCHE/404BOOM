@@ -17,6 +17,13 @@ enum class FmOperatorWaveform(val label: String) {
     FEEDBACK_SAW("Saw Stack (TX)")
 }
 
+/** The level at the end of the operator decay, relative to its attack peak. */
+data class FmOperatorShape(
+    val waveform: FmOperatorWaveform,
+    val attackMs: Float = 0f,
+    val endLevel: Float = 0f
+)
+
 enum class FmDrumGenre(
     val label: String,
     val shortLabel: String = label,
@@ -85,8 +92,22 @@ data class FmDrumPatch(
     val mod2FixedHz: Float = 0f,
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
     val opDetuneCents: Float = 0f,       // 0..35 cents Yamaha OPN2/DX7 DT1 operator micro-detune
-    val transientIndexBoost: Float = 0f  // 0..1 Elektron Digitone fast 4.5 ms transient knock index boost
-)
+    val transientIndexBoost: Float = 0f,
+    val renderVersion: Int = 0,
+    val filterStages: Int = 0,
+    val operator1: FmOperatorShape? = null,
+    val operator2: FmOperatorShape? = null,
+    val operator3: FmOperatorShape? = null,
+    val operator4: FmOperatorShape? = null,
+    val op4FixedHz: Float = 0f,
+    val ghost: Boolean = false,
+    val metalSeed: Int = 0,
+    val metalBaseHz: Float = 0f,
+    val snareShellGain: Float? = null,
+    val snareWireGain: Float? = null
+) {
+    internal val refined: Boolean get() = renderVersion == FmDrumSynth.REFINED_VERSION
+}
 
 /**
  * Hardware-Modeled 4-Operator `[FM]` Percussion Synthesizer (DX7 / TX81Z / OPN2 / Elektron Digitone).
@@ -100,6 +121,7 @@ data class FmDrumPatch(
  */
 object FmDrumSynth {
     const val SAMPLE_RATE = 48000
+    internal const val REFINED_VERSION = 1
 
     fun resolveGenre(genre: FmDrumGenre, random: Random = Random.Default): FmDrumGenre {
         if (genre != FmDrumGenre.ANY) return genre
@@ -132,5 +154,11 @@ object FmDrumSynth {
         random = random,
         activePadIndices = activePadIndices,
         checkCancelled = checkCancelled
+    )
+
+    internal fun generateLegacyFmKit(
+        genre: FmDrumGenre, rootNote: Int, scale: MusicalScale, random: Random, checkCancelled: () -> Unit
+    ): List<KitPad> = FmKitGenerator.generateRandomFmKit(
+        genre, rootNote, scale, random, emptySet(), renderVersion = 0, checkCancelled = checkCancelled
     )
 }

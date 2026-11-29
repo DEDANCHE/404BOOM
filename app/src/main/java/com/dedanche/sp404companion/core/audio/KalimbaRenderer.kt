@@ -77,7 +77,11 @@ internal object KalimbaRenderer {
             val nyq = ((20500.0 - f) / 2800.0).coerceIn(0.0, 1.0)
             val modeT60 = if (i == 0) t60.coerceAtLeast(0.025)
             else (t60 / (1.0 + i.toDouble().pow(1.95) * (1.35 + p.woodDamping * 2.6))).coerceAtLeast(0.004)
-            out.add(ModalIdiophoneCore.Mode(f, modeT60, baseWeight * pluckRolloff * nyq))
+            val spatial = if (p.refined && i > 0) {
+                // Plucking nearer the clamp changes the signed participation of each bending mode.
+                cos(PI * (i + 0.5) * p.strikePosition)
+            } else 1.0
+            out.add(ModalIdiophoneCore.Mode(f, modeT60, baseWeight * pluckRolloff * nyq * spatial))
         }
 
         // Subtle 2x bridge/clamp nonlinearity when plucked firmly
@@ -95,11 +99,12 @@ internal object KalimbaRenderer {
     }
 
     internal fun bodyModes(p: MalletBarPatch): List<ModalIdiophoneCore.Mode> {
-        val rng = kotlin.random.Random(p.seed xor 0x6A09E667)
+        val rng = kotlin.random.Random(p.cabinetSeed xor 0x6A09E667)
         // VCSL Kalimba soundbox Helmholtz (~175 Hz) and top-plate (~395 Hz) resonances + tuned cavity
         val helmholtzHz = 178.0 + rng.nextDouble(-14.0, 14.0)
         val plateHz = 395.0 + rng.nextDouble(-25.0, 25.0)
-        val cavityHz = (p.fundamentalHz * p.resonatorDetune.toDouble()).coerceIn(90.0, 2200.0)
+        val cavityHz = if (p.refined) (310.0 + rng.nextDouble(-18.0, 18.0)) * p.resonatorDetune
+        else (p.fundamentalHz * p.resonatorDetune.toDouble()).coerceIn(90.0, 2200.0)
         val regAtten = (1.0 - (ln(p.fundamentalHz / 196.0) / ln(2.0)).coerceIn(0.0, 2.5) * 0.22).coerceIn(0.45, 1.0)
         return listOf(
             ModalIdiophoneCore.Mode(cavityHz, (p.resonatorQ / (PI * cavityHz) * ln(1000.0)).coerceIn(0.012, 0.36), 0.24 * p.resonatorMix * regAtten),
@@ -206,7 +211,8 @@ internal object KalimbaRenderer {
         var buzzFlutter = 0.0
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
-        val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(tail.maxFrames)
+        val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
+        val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(frames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
             outputHeadroom = 0.62
             limitOutputPeak = true
@@ -214,9 +220,9 @@ internal object KalimbaRenderer {
         val registerGain = 10.0.pow(regNorm * (0.4 + 1.1 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
-        var used = tail.maxFrames
+        var used = frames
         var strikeIdx = 0
-        for (i in 0 until tail.maxFrames * 2) {
+        for (i in 0 until frames * 2) {
             RenderCancellation.checkpoint(i)
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
@@ -265,7 +271,7 @@ internal object KalimbaRenderer {
         }
         checked()
         return if (FloatRenderCapture.nativeOnly()) {
-            FloatRenderCapture.finishNative(used, exactLength = true)
+            FloatRenderCapture.finishNative(used, exactLength = true, fadeEnd = !MalletBarSynth.prefixOnly())
             ShortArray(0)
         } else {
             val result = if (used == out.size) out else OfflineFloatAdmission.shorts(used).also { out.copyInto(it, endIndex = used) }

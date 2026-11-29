@@ -8,6 +8,12 @@ internal object NativeAudio {
     external fun suspend(handle: Long, pause: Boolean)
     external fun device(handle: Long, deviceId: Int)
     external fun load(handle: Long, pcm: ShortArray): Long
+    external fun loadMallet(
+        handle: Long, pcm: ShortArray, attacks: ShortArray, attackFrames: Int,
+        tubeHz: Float, motorHz: Float, motorDepth: Float
+    ): Long
+    external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int): Long
+    external fun malletPedal(handle: Long, open: Boolean): Boolean
     external fun retire(handle: Long, sampleId: Long)
     external fun play(handle: Long, sampleId: Long, group: Int, frame: Long, gain: Float): Boolean
     external fun command(handle: Long, kind: Int, token: Int): Boolean
@@ -76,5 +82,6 @@ data class PreviewPerformance(
     val bufferFrames: Int = 0,
     val underruns: Long = 0,
     val droppedCommands: Long = 0,
-    val error: String? = null
+    val error: String? = null,
+    val malletPedalOpen: Boolean = true
 )

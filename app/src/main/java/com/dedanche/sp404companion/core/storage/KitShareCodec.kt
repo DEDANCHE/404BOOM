@@ -41,7 +41,7 @@ object KitShareCodec {
         "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX2",
         "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT"
     )
-    private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH", "CHP")
+    private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH", "CHP", "MLT", "FM")
 
     internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 
@@ -50,6 +50,7 @@ object KitShareCodec {
         return when {
             code.isBlank() -> false
             tag !in snapshotEngines || code.startsWith("$SNAPSHOT_PREFIX|") -> true
+            tag == "MLT" || tag == "FM" -> code.startsWith("$PREFIX|$tag|") || code.startsWith("$LEGACY_PREFIX|$tag|")
             else -> false
         }
     }
@@ -69,6 +70,8 @@ object KitShareCodec {
         for (slot in pads) {
             val pad = slot.kitPad
             if (engineTag == "CHP" && pad.chipPatch == null) return ""
+            if (engineTag == "MLT" && pad.malletPatch == null) return ""
+            if (engineTag == "FM" && pad.fmPatch == null) return ""
             if (pad.renderRecipe == null || pad.pcm.isEmpty() || pad.stereoPcm != null) return ""
             if (pad.name.isBlank() || pad.name.length > 128 || pad.muteGroup !in 0..16) return ""
             val patch = PadPatchStorage.encode(pad) ?: return ""
@@ -147,6 +150,8 @@ object KitShareCodec {
         } else null
         val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask) ?: return null) else null
         if (engineTag == "CHP" && padSnapshot?.any { it.slot.kitPad.chipPatch == null } == true) return null
+        if (engineTag == "MLT" && padSnapshot?.any { it.slot.kitPad.malletPatch == null } == true) return null
+        if (engineTag == "FM" && padSnapshot?.any { it.slot.kitPad.fmPatch == null } == true) return null
         return DecodedKitShareCode(
             engineTag = engineTag,
             genreName = genreName,

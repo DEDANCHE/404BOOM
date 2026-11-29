@@ -8,6 +8,12 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +46,7 @@ enum class LiveMacroFilterPreset(
 }
 
 /** A serialized control worker feeds a bounded native queue. The callback performs no JVM work. */
-class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, context: Context? = null) {
+class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = null) {
     private companion object {
         const val GROOVE_EVENT_WORDS = 5
         val GROOVE_RETRY_DELAY_NS = TimeUnit.MILLISECONDS.toNanos(40)
@@ -57,14 +63,19 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private var poll = 0
     private val maxCacheBytes = 32L * 1024 * 1024
     private val maxNativeFrames = DrumSynth.SAMPLE_RATE * 30
-    private class PcmCacheKey(val pcm: ShortArray, val sampleRate: Int) {
+    private class PcmCacheKey(
+        val pcm: ShortArray, val sampleRate: Int, val patch: Any? = null, val recipe: PadRenderRecipe? = null
+    ) {
         override fun equals(other: Any?): Boolean =
-            other is PcmCacheKey && pcm === other.pcm && sampleRate == other.sampleRate
-        override fun hashCode(): Int = 31 * System.identityHashCode(pcm) + sampleRate
+            other is PcmCacheKey && pcm === other.pcm && sampleRate == other.sampleRate && patch == other.patch && recipe == other.recipe
+        override fun hashCode(): Int = 31 * (31 * (31 * System.identityHashCode(pcm) + sampleRate) + patch.hashCode()) + recipe.hashCode()
     }
-    private data class CachedSample(val id: Long, val bytes: Long)
+    private data class CachedSample(val id: Long, val bytes: Long, val hasFmAttacks: Boolean = false)
     private var cacheBytes = 0L
     private val cache = LinkedHashMap<PcmCacheKey, CachedSample>(16, .75f, true)
+    private val fmPreparationSlots = Semaphore(2)
+    private val fmPreparing = LinkedHashMap<PcmCacheKey, Job>()
+    private val fmPrepared = LinkedHashMap<PcmCacheKey, FmPreviewSample>(16, .75f, true)
     private class NativeSampleLoadException : IllegalStateException("Audio sample exceeds engine limits")
     private class Request(
         val id: Long,
@@ -76,6 +87,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
         var retryStartedNs: Long? = null
         var nextAttemptNs: Long? = null
         var reclaiming = false
+        var waitingForFmAttacks = false
 
         fun clearRetry() {
             retryStartedNs = null
@@ -195,29 +207,94 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
     private fun publishError(message: String) { performance = performance.copy(error = message); _performance.value = performance }
     private fun accepted(ok: Boolean) { if (!ok) publishError("Audio command queue full; event skipped") }
     private fun sample(
-        pcm: ShortArray, sampleRate: Int = DrumSynth.SAMPLE_RATE, reserved: Set<PcmCacheKey> = emptySet()
+        pcm: ShortArray, sampleRate: Int = DrumSynth.SAMPLE_RATE, reserved: Set<PcmCacheKey> = emptySet(), pad: KitPad? = null
     ): Long {
         require(sampleRate > 0) { "Invalid sample rate" }
-        val key = PcmCacheKey(pcm, sampleRate)
-        cache[key]?.let { return it.id }
+        val key = pad?.let(::sampleKey) ?: PcmCacheKey(pcm, sampleRate)
+        val fmPatch = key.patch as? FmDrumPatch
+        val fm = if (fmPatch != null) fmPrepared[key] else null
+        val cached = cache[key]
+        if (fmPatch != null && fm == null && cached?.hasFmAttacks != true && pad != null) prepareFm(key, pad)
+        if (cached != null && (fm == null || cached.hasFmAttacks)) return cached.id
         val sourceLimit = ((maxNativeFrames.toLong() * sampleRate + DrumSynth.SAMPLE_RATE - 1) / DrumSynth.SAMPLE_RATE).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         val bounded = if (pcm.size > sourceLimit) pcm.copyOf(sourceLimit) else pcm
         val resampled = if (sampleRate != DrumSynth.SAMPLE_RATE) {
             AudioDecoder.resampleLinear(bounded, 1, sampleRate, DrumSynth.SAMPLE_RATE)
         } else bounded
         val loadPcm = if (resampled.size > maxNativeFrames) resampled.copyOf(maxNativeFrames) else resampled
-        val bytes = loadPcm.size * 4L
-        while (cache.isNotEmpty() && (cacheBytes + bytes > maxCacheBytes || cache.size >= 128)) {
-            val oldest = checkNotNull(cache.entries.firstOrNull { it.key !in reserved }) {
+        val mallet = pad?.let(MalletPreviewSample::build)
+        val bytes = ((mallet?.pcm?.size ?: loadPcm.size) + (mallet?.attacks?.size ?: fm?.attacks?.size ?: 0)) * 4L
+        while (cache.isNotEmpty() && (cacheBytes + bytes - (cached?.bytes ?: 0L) > maxCacheBytes || (cached == null && cache.size >= 128))) {
+            val oldest = checkNotNull(cache.entries.firstOrNull { it.key != key && it.key !in reserved }) {
                 "Groove exceeds audio sample budget"
             }
             NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
         }
-        val id = NativeAudio.load(handle, loadPcm)
-        if (id == 0L) throw NativeSampleLoadException()
-        cache[key] = CachedSample(id, bytes); cacheBytes += bytes
+        val id = when {
+            mallet != null -> NativeAudio.loadMallet(
+                handle, mallet.pcm, mallet.attacks, mallet.attackFrames,
+                mallet.tubeHz, mallet.motorHz, mallet.motorDepth
+            )
+            fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, FmPreviewSample.choke(fmPatch))
+            else -> NativeAudio.load(handle, loadPcm)
+        }
+        if (id == 0L) return cached?.id ?: throw NativeSampleLoadException()
+        if (cached != null) NativeAudio.retire(handle, cached.id)
+        if (fm != null) fmPrepared.remove(key)
+        cache[key] = CachedSample(id, bytes, hasFmAttacks = fm != null)
+        cacheBytes += bytes - (cached?.bytes ?: 0L)
         return id
     }
+    private fun sampleKey(pad: KitPad): PcmCacheKey {
+        val patch = MalletPreviewSample.patch(pad) ?: FmPreviewSample.patch(pad)
+        return PcmCacheKey(pad.pcm, DrumSynth.SAMPLE_RATE, patch, pad.renderRecipe.takeIf { patch != null })
+    }
+
+    internal fun prepareFmKit(pads: List<KitPad>) = submit {
+        val targets = pads.filter { FmPreviewSample.patch(it) != null }.associateBy(::sampleKey)
+        val grooveKeys = requestedGroove?.pads.orEmpty().mapTo(HashSet(), ::sampleKey)
+        val expired = fmPreparing.keys.filter { it !in targets && it !in grooveKeys }
+        for (key in expired) fmPreparing.remove(key)?.cancel()
+        for ((key, pad) in targets) prepareFm(key, pad)
+    }
+
+    private fun prepareFm(key: PcmCacheKey, pad: KitPad) {
+        if (FmPreviewSample.attackFrames(pad.pcm.size) < 32 || cache[key]?.hasFmAttacks == true ||
+            key in fmPrepared || key in fmPreparing || fmPreparing.size >= 32
+        ) return
+        fmPreparing[key] = scope.launch(Dispatchers.Default) {
+            val job = checkNotNull(coroutineContext[Job])
+            val result = fmPreparationSlots.withPermit {
+                runCatching { FmPreviewSample.build(pad) { ensureActive() } }
+            }
+            submit {
+                if (fmPreparing[key] !== job) return@submit
+                fmPreparing.remove(key)
+                result.getOrNull()?.let { sample ->
+                    fmPrepared[key] = sample
+                    while (fmPrepared.size > 32) fmPrepared.remove(fmPrepared.keys.first())
+                }
+                val groove = requestedGroove
+                if (groove?.waitingForFmAttacks == true) {
+                    val keys = groove.pads.map(::sampleKey)
+                    if (keys.none { it in fmPreparing } && keys.any { it in fmPrepared }) needsGrooveInstall = true
+                }
+            }
+        }
+    }
+
+    fun toggleMalletPedal() {
+        submit {
+            val open = !performance.malletPedalOpen
+            val applied = NativeAudio.malletPedal(handle, open)
+            accepted(applied)
+            if (applied) {
+                performance = performance.copy(malletPedalOpen = open)
+                _performance.value = performance
+            }
+        }
+    }
+
     fun play(pcm: ShortArray, muteGroup: Int = 0, sampleRate: Int = DrumSynth.SAMPLE_RATE) {
         if (pcm.isEmpty()) return
         submit {
@@ -225,13 +302,15 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             accepted(NativeAudio.play(handle, sample(pcm, sampleRate), muteGroup, 0, 1f))
         }
     }
-    fun playPad(pad: KitPad, token: Int = pad.padIndex, allowLive: Boolean = true) {
+    fun playPad(pad: KitPad, token: Int = pad.padIndex, allowLive: Boolean = true, velocity: Int = 127) {
         submit {
             if (!foreground) return@submit
             if (performance.live808 && allowLive && pad.sub808Patch != null) {
                 val patch = pad.sub808Patch
                 accepted(NativeAudio.note(handle, patch.liveValues(), patch.rootNote, token, 1f, performance.legato, performance.hold, 0))
-            } else if (pad.pcm.isNotEmpty()) accepted(NativeAudio.play(handle, sample(pad.pcm), pad.muteGroup, 0, 1f))
+            } else if (pad.pcm.isNotEmpty() && velocity > 0) {
+                accepted(NativeAudio.play(handle, sample(pad.pcm, pad = pad), pad.muteGroup, 0, velocity.coerceAtMost(127) / 127f))
+            }
         }
     }
     fun noteOff(token: Int) { submit { if (performance.hold) accepted(NativeAudio.command(handle, 2, token)) } }
@@ -271,15 +350,26 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             val pads = request.pads.take(16)
             val sampleKeys = pads.asSequence()
                 .filter { it.pcm.isNotEmpty() && !(performance.live808 && it.sub808Patch != null) }
-                .map { PcmCacheKey(it.pcm, DrumSynth.SAMPLE_RATE) }.toSet()
-            val bytes = sampleKeys.sumOf { minOf(it.pcm.size, maxNativeFrames) * 4L }
+                .map(::sampleKey).toSet()
+            val bytes = sampleKeys.sumOf { key ->
+                val extra = when (val patch = key.patch) {
+                    is MalletBarPatch -> MalletPreviewSample.extraFrames(key.pcm.size, patch)
+                    is FmDrumPatch -> FmPreviewSample.attackFrames(key.pcm.size) * FmPreviewSample.VARIANTS
+                    else -> 0
+                }
+                (minOf(key.pcm.size, maxNativeFrames) + extra) * 4L
+            }
             require(bytes <= maxCacheBytes) { "Groove exceeds audio sample budget" }
+            var waitingForFmAttacks = false
             pads.forEachIndexed { i, pad ->
                 groups[i] = pad.muteGroup
                 val bass = pad.sub808Patch
                 if (performance.live808 && bass != null) {
                     notes[i] = bass.rootNote; bass.liveValues().copyInto(values, i * 40)
-                } else if (pad.pcm.isNotEmpty()) ids[i] = sample(pad.pcm, reserved = sampleKeys)
+                } else if (pad.pcm.isNotEmpty()) {
+                    ids[i] = sample(pad.pcm, reserved = sampleKeys, pad = pad)
+                    waitingForFmAttacks = waitingForFmAttacks || sampleKey(pad) in fmPreparing
+                }
             }
             val masks = CaribbeanGrooves.previewMasks(request.pattern)
             val installed = NativeAudio.groove(handle, request.id, ids, groups, masks,
@@ -288,6 +378,7 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
                 CaribbeanGrooves.previewDelays(request.pattern))
             if (installed) {
                 request.clearRetry()
+                request.waitingForFmAttacks = waitingForFmAttacks
                 needsGrooveInstall = false
             } else {
                 deferGrooveInstall(request, "Audio command queue full; groove installation failed")
@@ -362,6 +453,9 @@ class PadPreviewPlayer(@Suppress("UNUSED_PARAMETER") scope: CoroutineScope, cont
             } finally {
                 handle = 0L
                 cache.clear()
+                fmPreparing.values.forEach { it.cancel() }
+                fmPreparing.clear()
+                fmPrepared.clear()
                 cacheBytes = 0L
                 requestedGroove = null
                 _peakLevel.value = 0f

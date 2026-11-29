@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -129,8 +130,22 @@ data class MalletBarPatch(
     val articulation: MalletArticulation = MalletArticulation.SINGLE,
     val level: Float = 0.89f,
     val seed: Int = 404,
-    val musicBoxProfile: MusicBoxProfile? = null
+    val musicBoxProfile: MusicBoxProfile? = null,
+    val renderVersion: Int = 0,
+    val bodySeed: Int = 0,
+    val vibMotorHz: Float? = null,
+    val vibMotorDepth: Float? = null
 ) {
+    internal val refined: Boolean get() = renderVersion == MalletBarSynth.REFINED_VERSION
+    internal val cabinetSeed: Int get() = if (refined && bodySeed != 0) bodySeed else seed
+    internal val legacyVibMotorHz: Float get() =
+        if (resonatorDetune < VibraphoneRenderer.MOTOR_ON_TAG) 0f
+        else ((resonatorDetune - 1f) * 180f).coerceIn(2.2f, 8.5f)
+    internal val motorSettingHz: Float get() = if (refined) vibMotorHz ?: 0f else legacyVibMotorHz
+    internal val motorSettingDepth: Float get() = vibMotorDepth ?: (0.38f + 0.34f * resonatorMix)
+    internal val motorHz: Float get() =
+        if (instrument == MalletInstrument.VIBRAPHONE && articulation != MalletArticulation.DEAD_STROKE) motorSettingHz else 0f
+    internal val motorDepth: Float get() = if (motorHz > 0f) motorSettingDepth else 0f
     // Preserve the on-disk units of wooden patches while reporting a common T60.
     val decayT60Ms: Float
         get() = if (instrument.usesWoodDecay()) decayMs * WOOD_T60_FACTOR else decayMs
@@ -159,8 +174,10 @@ data class MalletBarPatch(
         drive = drive.bounded(0.08f, 0f, 1f),
         level = level.bounded(0.89f, 0f, 1f),
         seed = if (seed == 0) 404 else seed,
-        musicBoxProfile = resolvedMusicBoxProfile.takeIf { instrument == MalletInstrument.MUSIC_BOX }
-    )
+        musicBoxProfile = resolvedMusicBoxProfile.takeIf { instrument == MalletInstrument.MUSIC_BOX },
+        vibMotorHz = vibMotorHz?.bounded(0f, 0f, 8.5f)?.takeIf { instrument == MalletInstrument.VIBRAPHONE },
+        vibMotorDepth = vibMotorDepth?.bounded(0.5f, 0f, 0.85f)?.takeIf { instrument == MalletInstrument.VIBRAPHONE }
+    ).also { require(it.renderVersion in 0..MalletBarSynth.REFINED_VERSION) }
 }
 
 private val WOOD_T60_FACTOR = kotlin.math.ln(1000.0).toFloat()
@@ -177,6 +194,24 @@ private fun MalletInstrument.usesWoodDecay(): Boolean =
 object MalletBarSynth {
     const val TAB = 28
     const val SAMPLE_RATE = 48000
+    internal const val REFINED_VERSION = 1
+    private val previewFrames = ThreadLocal<Int>()
+    internal fun frameBudget(rate: Int, fullFrames: Int): Int {
+        val prefix = previewFrames.get() ?: return fullFrames
+        return minOf(fullFrames, (prefix.toLong() * rate / SAMPLE_RATE).toInt().coerceAtLeast(1))
+    }
+    internal fun prefixOnly(): Boolean = previewFrames.get() != null
+
+    internal fun renderPreviewAttack(patch: MalletBarPatch, velocity: Int, frames: Int): ShortArray {
+        require(frames in 1..4096)
+        val previous = previewFrames.get()
+        previewFrames.set(frames)
+        return try {
+            OfflineRenderRate.at(SAMPLE_RATE) { render(patch, velocity) }
+        } finally {
+            if (previous == null) previewFrames.remove() else previewFrames.set(previous)
+        }
+    }
     private val offlineRate get() = OfflineRenderRate.current
     private const val TWO_PI = 2.0 * PI
 
@@ -263,6 +298,15 @@ object MalletBarSynth {
         random: Random = Random.Default,
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
+    ): List<KitPad> = generateMalletKit(genre, rootNote, scale, random, activePadIndices, REFINED_VERSION, checkCancelled)
+
+    internal fun generateLegacyMalletKit(
+        genre: MalletGenre, rootNote: Int, scale: MusicalScale, random: Random, checkCancelled: () -> Unit
+    ): List<KitPad> = generateMalletKit(genre, rootNote, scale, random, emptySet(), 0, checkCancelled)
+
+    private fun generateMalletKit(
+        genre: MalletGenre, rootNote: Int, scale: MusicalScale, random: Random,
+        activePadIndices: Set<Int>, renderVersion: Int, checkCancelled: () -> Unit
     ): List<KitPad> {
         val checked = percussionCancellation(checkCancelled)
         checked()
@@ -322,6 +366,8 @@ object MalletBarSynth {
         val kitHardnessOffset = random.nextDouble(-0.04, 0.04).toFloat()
         val kitDecayScale = random.nextDouble(0.92, 1.08).toFloat()
         val kitBuzzOffset = random.nextDouble(-0.05, 0.07).toFloat()
+        val bodySeed = (kitDecayScale.toRawBits() xor kitHardnessOffset.toRawBits() xor kitBuzzOffset.toRawBits())
+            .let { if (it == 0) 404 else it }
 
         val pads = List(16) { idx ->
             checked()
@@ -553,7 +599,15 @@ object MalletBarSynth {
                         seed = random.nextInt(1, Int.MAX_VALUE)
                     )
                 }
-            }.validated()
+            }.validated().let { initial ->
+                if (renderVersion == 0) initial else initial.copy(
+                    renderVersion = renderVersion,
+                    bodySeed = bodySeed,
+                    vibMotorHz = initial.legacyVibMotorHz.takeIf { instrument == MalletInstrument.VIBRAPHONE },
+                    vibMotorDepth = (0.38f + 0.34f * initial.resonatorMix).takeIf { instrument == MalletInstrument.VIBRAPHONE },
+                    resonatorDetune = if (instrument == MalletInstrument.VIBRAPHONE) 1f else initial.resonatorDetune
+                ).validated()
+            }
             val noteLabel = Sub808Synth.noteName(midi)
             val artSuffix = when (articulation) {
                 MalletArticulation.DEAD_STROKE -> " D"
@@ -904,7 +958,7 @@ object MalletBarSynth {
                 // Chaigne-Doutaut Hertzian contact spectral rolloff: soft mallets low-pass upper modes, hard mallets ring them brightly
                 val fcProduct = modeHz * contactDurSec
                 val hertzRolloff = when {
-                    m == 0 -> 1.0
+                    m == 0 || p.refined -> 1.0
                     isXylo -> exp(-0.22 * fcProduct * fcProduct).coerceIn(0.015, 1.0)
                     isMarimba -> exp(-0.16 * fcProduct * fcProduct).coerceIn(0.015, 1.0)
                     else -> exp(-0.15 * fcProduct * fcProduct).coerceIn(0.020, 1.0)
@@ -915,7 +969,11 @@ object MalletBarSynth {
                     else -> (0.32 + 0.96 * effHardness).pow(m * 0.40) * hertzRolloff
                 }
                 val modalShape = sin(PI * p.strikePosition * (m + 1))
-                val spatial = if (m == 0) 1.0 else (0.32 + 0.68 * abs(modalShape))
+                val spatial = when {
+                    m == 0 -> 1.0
+                    p.refined -> modalShape
+                    else -> 0.32 + 0.68 * abs(modalShape)
+                }
                 val nyqAtten = ((20500.0 - modeHz) / 3000.0).coerceIn(0.0, 1.0)
                 val w = baseWeights[m] * malletTilt * spatial * nyqAtten
                 modeWeight[m] = w
@@ -939,6 +997,36 @@ object MalletBarSynth {
             for (m in 0 until modeCount) modeWeight[m] *= norm
             // Keep perceived loudness balanced when resonator adds in-phase fundamental reinforcement
             modeWeight[0] *= dryFundComp
+        }
+
+        private fun modeT60(step: Double): Double = -ln(1000.0) * dt / ln(step)
+
+        private val contactForce = if (p.refined) malletContactForce(contactDurSec, renderRate) else DoubleArray(0)
+        private val coupled = if (p.refined && effResMix > 0.001) CoupledMalletModes(
+            renderRate, p.fundamentalHz * deadPitchFactor, modeT60(modeDecayStep[0]),
+            resonatorHz, malletTubeT60(resonatorHz, p.resonatorQ.toDouble()),
+            p.fundamentalHz * (if (p.instrument == MalletInstrument.BALAFON) 0.035 else 0.024) * effResMix
+        ) else null
+        private val fundamentalBank = if (p.refined && coupled == null) ModalIdiophoneCore(renderRate, listOf(
+            ModalIdiophoneCore.Mode(modeInc[0] * renderRate * deadPitchFactor, modeT60(modeDecayStep[0]), modeWeight[0])
+        )) else null
+        private val upperBank = if (p.refined) ModalIdiophoneCore(renderRate, buildList {
+            for (mode in 1 until modeCount) add(ModalIdiophoneCore.Mode(
+                modeInc[mode] * renderRate * deadPitchFactor, modeT60(modeDecayStep[mode]), modeWeight[mode]
+            ))
+            if (torsionWeight > 1e-5) add(ModalIdiophoneCore.Mode(
+                torsionInc * renderRate, modeT60(torsionDecayStep), torsionWeight
+            ))
+            if (useSympathetic) add(ModalIdiophoneCore.Mode(
+                sympInc * renderRate, modeT60(modeDecayStep[0]), modeWeight[0] * sympMix
+            ))
+        }) else null
+
+        private fun stepCoupledModes(): Double {
+            val force = contactForce.getOrElse((impactAgeSec * renderRate).roundToInt()) { 0.0 } * rollStrikeScale
+            coupled?.step(force)
+            lastFundOut = if (coupled != null) coupled.bar * modeWeight[0] else fundamentalBank?.step(force) ?: 0.0
+            return lastFundOut + (upperBank?.step(force * rollHandBright) ?: 0.0)
         }
 
         // Smooth click-free mallet-contact ramp state for ROLL re-strikes (zero 1-sample amplitude jumps)
@@ -968,6 +1056,13 @@ object MalletBarSynth {
                 rollTick3 -> { rollHandBright = 0.98; 1.06 }
                 else -> return
             }
+            if (p.refined) {
+                rollStrikeScale = strength
+                clickEnv = (clickEnv * 0.3 + strength * 0.92 * rollHandBright).coerceAtMost(1.25)
+                impactAgeSec = 0.0
+                prevHertz = 0.0
+                return
+            }
             val invRamp = 1.0 / rollRampTicks
             for (m in 0 until modeCount) {
                 val modeBoost = if (m == 0) 1.0 else rollHandBright / (1.0 + m * 0.16)
@@ -989,6 +1084,7 @@ object MalletBarSynth {
         }
 
         private fun stepModes(): Double {
+            if (p.refined) return stepCoupledModes()
             val pitchMult = if (impactPitchEnv > 1e-5) {
                 val pm = 1.0 + impactPitchSemi * 0.05946 * impactPitchEnv
                 impactPitchEnv *= impactPitchStep
@@ -1071,7 +1167,8 @@ object MalletBarSynth {
             resBloomEnv += resBloomAlpha * (1.0 - resBloomEnv)
             // High soprano bars (> C5) radiate directly into air and couple progressively less to small tubes
             val registerGain = (1.12 - 0.55 * pitchNorm * pitchNorm).coerceIn(0.42, 1.12)
-            val primary = resonatorSvf.processBandPass(fundOut + contact * 0.22)
+            val primary = coupled?.let { it.tube * modeWeight[0] * 2.4 }
+                ?: resonatorSvf.processBandPass(fundOut + contact * 0.22)
             // Secondary resonator focuses on upper bar modes (3x on Xylo/Marimba, gourd shell formant on Balafon) without comb-phasing f0
             val upperModes = modesOut - fundOut
             val secondary = secondaryResSvf?.processBandPass(upperModes * 0.85 + fundOut * 0.20 + contact * 0.38) ?: 0.0
@@ -1146,9 +1243,10 @@ object MalletBarSynth {
         }
 
         fun execute(): ShortArray {
-            val out = FloatRenderCapture.shadow(tail.maxFrames)
-            var used = tail.maxFrames
-            val totalTicks = tail.maxFrames * oversample
+            val frames = frameBudget(offlineRate, tail.maxFrames)
+            val out = FloatRenderCapture.shadow(frames)
+            var used = frames
+            val totalTicks = frames * oversample
             for (i in 0 until totalTicks) {
                 RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
@@ -1159,7 +1257,7 @@ object MalletBarSynth {
                 val resonator = stepResonator(fundOut, modesOut, contact)
                 val mirliton = stepMirlitonBuzz(fundOut, resonator)
                 val t = i * dt
-                val modeOnset = if (t < attackSec) 0.5 * (1.0 - cos(PI * (t / attackSec))) else 1.0
+                val modeOnset = if (!p.refined && t < attackSec) 0.5 * (1.0 - cos(PI * (t / attackSec))) else 1.0
                 val contactOnset = if (t < contactClickGuardSec) 0.5 * (1.0 - cos(PI * (t / contactClickGuardSec))) else 1.0
                 val raw = (modesOut + resonator + mirliton) * modeOnset + contact * contactOnset
                 // Subtle warm wood-body saturation (gain-compensated fast tanh) for rosewood/gourd cohesion
@@ -1178,9 +1276,10 @@ object MalletBarSynth {
             }
             checked()
             val result = if (FloatRenderCapture.nativeOnly()) {
-            FloatRenderCapture.finishNative(used)
-            ShortArray(0)
-        } else tail.finish(out, used)
+                if (prefixOnly()) FloatRenderCapture.finishNative(used, exactLength = true, fadeEnd = false)
+                else FloatRenderCapture.finishNative(used)
+                ShortArray(0)
+            } else tail.finish(out, used)
             checked()
             return result
         }
