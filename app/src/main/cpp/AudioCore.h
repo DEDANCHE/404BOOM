@@ -639,6 +639,29 @@ public:
             bass.off();
         }
         applyReleases();
+        // The callback clock keeps running while silent, including the vibraphone motor's phase.
+        const auto hasSample=[](const Voice& v){return v.sample!=nullptr;};
+        if(pendingCount==0 && !groove && !bass.active && macroFilter.mode==0 &&
+           std::none_of(voices.begin(),voices.end(),hasSample) &&
+           std::none_of(tails.begin(),tails.end(),hasSample)) {
+            // Match the per-sample release, including the float fixed point near unity.
+            const auto recover=[count](float gain,float speed) {
+                for(int i=0;i<count;i++) {
+                    const float next=gain+(1.f-gain)*speed;
+                    if(next==gain)break;
+                    gain=next;
+                }
+                return gain;
+            };
+            limiterGain=recover(limiterGain,.00025f);
+            malletBusGain=recover(malletBusGain,.0008f);
+            fmBusGain=recover(fmBusGain,.0012f);
+            std::fill_n(out,static_cast<size_t>(count)*channels,0.f);
+            frame+=count;
+            clock.store(frame,std::memory_order_release);
+            peak.store(0.f,std::memory_order_relaxed);
+            return;
+        }
         float blockPeak=0;
         size_t pendingHead=0;
         for(int i=0;i<count;i++,frame++) {

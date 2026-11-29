@@ -29,6 +29,7 @@ import org.json.JSONObject
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -363,6 +364,7 @@ internal class Sp404LocalZipExporter(
         val totalFiles = entries.sumOf { entry -> entry.pads.count { it.pcm.isNotEmpty() } } * activeFormats.size
         var seq = reserveExportSequenceStart(totalFiles)
         ZipOutputStream(outputStream).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
             val masterManifest = StringBuilder()
             masterManifest.appendLine("SP-404MKII COMPANION — MULTI-BANK BATCH SESSION (PROJECT %02d)".format(Locale.ROOT, projectNum1Based))
             masterManifest.appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
@@ -424,6 +426,7 @@ internal class Sp404LocalZipExporter(
         var seq = reserveExportSequenceStart(totalFiles)
 
         ZipOutputStream(outputStream).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
             pads.forEachIndexed { idx, pad ->
                 if (pad.pcm.isEmpty()) return@forEachIndexed
                 val wavsByFmt = encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)

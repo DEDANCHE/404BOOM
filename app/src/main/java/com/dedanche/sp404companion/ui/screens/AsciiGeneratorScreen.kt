@@ -432,7 +432,7 @@ fun AsciiGeneratorScreen(
                         modifier = Modifier.weight(1f)
                     )
                     AsciiOledPeakMeter(
-                        peakLevelFlow = viewModel.previewPeakLevel,
+                        peakBars = viewModel.previewPeakBars,
                         fg = fg,
                         accent = accent
                     )

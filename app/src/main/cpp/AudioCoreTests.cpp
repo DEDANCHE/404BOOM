@@ -51,6 +51,40 @@ int main() {
         m.render(out.data(),163);CHECK(m.clock==300);m.reset();CHECK(s.refs==0);
     }
     {
+        Mixer idle, reference;
+        Sample hit;
+        hit.pcm.assign(96,.98f);
+        auto playAt=[&](Mixer& mixer, uint64_t frame) {
+            hit.refs.fetch_add(1);
+            Command play; play.kind=Kind::Play; play.sample=&hit; play.frame=frame;
+            CHECK(mixer.enqueue(play));
+        };
+        std::array<float,512> fast{}, full{};
+        playAt(idle,0);
+        playAt(reference,0);
+        idle.render(fast.data(),256,2);
+        reference.render(full.data(),256,2);
+        CHECK(fast==full && hit.refs==0);
+
+        // A distant command keeps the reference on the normal sample loop.
+        Command later; later.kind=Kind::MacroFilter; later.frame=100000;
+        CHECK(reference.enqueue(later));
+        for(int block=0;block<4;block++) {
+            fast.fill(1.f);
+            tracking=true;
+            idle.render(fast.data(),256,2);
+            tracking=false;
+            reference.render(full.data(),256,2);
+            CHECK(fast==full && idle.peak==0.f && idle.clock==reference.clock);
+        }
+        playAt(idle,idle.clock+13);
+        playAt(reference,reference.clock+13);
+        idle.render(fast.data(),256,2);
+        reference.render(full.data(),256,2);
+        CHECK(fast==full && fast[25]==0.f && fast[26]>.7f && hit.refs==0);
+        reference.reset();
+    }
+    {
         Mixer m;Sample bass,hat;bass.pcm.assign(2000,.1f);hat.pcm.assign(2000,0);
         bass.refs=1;Command b;b.kind=Kind::Play;b.sample=&bass;b.group=2;CHECK(m.enqueue(b));
         std::array<float,512> out{};m.render(out.data(),256);
