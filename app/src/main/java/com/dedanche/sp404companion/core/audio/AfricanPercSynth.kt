@@ -67,7 +67,8 @@ data class AfricanPercPatch(
     val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
     val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
     val level: Float = 0.88f,
-    val seed: Int = 1
+    val seed: Int = 1,
+    val referenceCalibrated: Boolean = false
 ) {
     fun validated(): AfricanPercPatch = copy(
         fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 165f).coerceIn(38f, 1800f),
@@ -115,9 +116,9 @@ object AfricanPercSynth {
         val spec = when (voiceType) {
             AfricanPercVoice.DUNUN_BASS -> floatArrayOf(46f, 165f, 380f, 10.5f, 0.62f, 3100f)
             AfricanPercVoice.LOG_DRUM -> floatArrayOf(44f, 185f, 410f, 12.0f, 0.48f, 2500f)
-            AfricanPercVoice.DJEMBE_BASS -> floatArrayOf(56f, 128f, 310f, 9.0f, 0.66f, 3200f)
-            AfricanPercVoice.DJEMBE_OPEN -> floatArrayOf(155f, 320f, 240f, 5.5f, 0.44f, 5600f)
-            AfricanPercVoice.DJEMBE_SLAP -> floatArrayOf(240f, 480f, 145f, 7.5f, 0.24f, 9200f)
+            AfricanPercVoice.DJEMBE_BASS -> floatArrayOf(75f, 112f, 235f, 9.0f, 0.66f, 3200f)
+            AfricanPercVoice.DJEMBE_OPEN -> floatArrayOf(290f, 440f, 240f, 5.5f, 0.44f, 5600f)
+            AfricanPercVoice.DJEMBE_SLAP -> floatArrayOf(290f, 460f, 145f, 7.5f, 0.24f, 9200f)
             AfricanPercVoice.DJEMBE_FLAM -> floatArrayOf(215f, 440f, 185f, 6.5f, 0.30f, 8400f)
             AfricanPercVoice.DJEMBE_MUTE -> floatArrayOf(140f, 290f, 115f, 3.0f, 0.38f, 4200f)
             AfricanPercVoice.TAMA_TALKING -> floatArrayOf(150f, 390f, 290f, 8.5f, 0.34f, 6800f)
@@ -147,7 +148,7 @@ object AfricanPercSynth {
             else -> DriveCharacter.entries[random.nextInt(3)]
         }
         val bendUp = voiceType == AfricanPercVoice.TAMA_TALKING && (g == AfricanPercGenre.NIGERIA_FUJI_BATA || random.nextBoolean())
-        return AfricanPercPatch(
+        val patch = AfricanPercPatch(
             voiceType = voiceType,
             fundamentalHz = hz,
             decayMs = baseDecay * (0.68f + random.nextFloat() * 0.64f),
@@ -168,7 +169,8 @@ object AfricanPercSynth {
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = seed
-        ).validated()
+        )
+        return AfricanPercCalibration.voice(patch).validated()
     }
 
     fun generateRandomAfricanPercKit(
@@ -246,6 +248,8 @@ object AfricanPercSynth {
         }
 
         val bassHz = Sub808Synth.midiToHz(subMidi).toFloat().coerceIn(42f, 88f)
+        val djembeBassMidi = scale.quantizeSemitoneOffset(subMidi, 5)
+        val djembeCavityHz = percussionScaleHz(djembeBassMidi, subMidi, scale, 75f, 112f)
         val fifthMidi = pickScaleMidi(3, 6)
         val octMidi = pickScaleMidi(5, 9)
         val thirdMidi = pickScaleMidi(7, 12)
@@ -460,7 +464,11 @@ object AfricanPercSynth {
             )),
             Triple(if (isAmapiano && !isGqom) "Log Drum 4th" else if (isNyabinghi) "Calabash Bass" else if (isSabar) "Tulli Bass" else "Djembe Bass", if (isAmapiano && !isGqom) ChokeGroups.BASS else ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isAmapiano && !isGqom) AfricanPercVoice.LOG_DRUM else AfricanPercVoice.DJEMBE_BASS,
-                fundamentalHz = vary(percussionScaleHz(scale.quantizeSemitoneOffset(subMidi, 5), subMidi, scale, 56f, 128f), if (isAmapiano) 0.006f else 0.025f),
+                fundamentalHz = if (isAmapiano && !isGqom) {
+                    vary(percussionScaleHz(djembeBassMidi, subMidi, scale, 56f, 128f), 0.006f)
+                } else {
+                    vary(djembeCavityHz, 0.025f)
+                },
                 decayMs = vary(if (isAmapiano) 340f else 165f, 0.14f),
                 pitchBendSemi = vary(if (isAmapiano) 10.5f else 9f, 0.15f),
                 pitchBendMs = vary(36f, 0.15f),
@@ -475,7 +483,11 @@ object AfricanPercSynth {
             // Pads 4..7: Hand Drum / Djembe / Conga Articulations (Choke Group)
             Triple(midLabel4, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else AfricanPercVoice.DJEMBE_OPEN,
-                fundamentalHz = vary(percussionScaleHz(thirdMidi, subMidi, scale, 165f, 310f), 0.04f),
+                fundamentalHz = vary(
+                    if (isEthio) percussionScaleHz(thirdMidi, subMidi, scale, 165f, 310f)
+                    else percussionScaleHz(thirdMidi, subMidi, scale, 290f, 440f),
+                    0.04f
+                ),
                 decayMs = vary(240f, 0.14f),
                 pitchBendSemi = vary(5.5f, 0.18f),
                 pitchBendMs = vary(28f, 0.15f),
@@ -489,7 +501,13 @@ object AfricanPercSynth {
             )),
             Triple(slapLabel5, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = if (isEthio) AfricanPercVoice.KEBERO_SKIN else AfricanPercVoice.DJEMBE_SLAP,
-                fundamentalHz = vary(percussionScaleHz(upperFifthMidi, subMidi, scale, 250f, 460f) * if (isKpatsa) 1.18f else 1.0f, 0.04f),
+                fundamentalHz = vary(
+                    percussionScaleHz(
+                        upperFifthMidi, subMidi, scale,
+                        if (isEthio || isKpatsa || isSabar) 250f else 290f, 460f
+                    ) * if (isKpatsa) 1.18f else 1.0f,
+                    0.04f
+                ),
                 decayMs = vary(if (isAfroHouse) 120f else if (isAmapiano) 115f else if (isSabar || isKpatsa) 125f else 155f, 0.15f),
                 pitchBendSemi = vary(if (isSabar) 9.5f else 7f, 0.16f),
                 pitchBendMs = vary(18f, 0.15f),
@@ -657,7 +675,13 @@ object AfricanPercSynth {
 
         val render: (Int, Triple<String, Int, AfricanPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
             checkCancelled()
-            val patch = rawPatch.validated()
+            // The Shona kit uses the shaker renderer for hosho, a different gourd instrument.
+            val voiced = if (isShona && rawPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) {
+                rawPatch
+            } else {
+                AfricanPercCalibration.voice(rawPatch, djembeCavityHz)
+            }
+            val patch = voiced.validated()
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
         }
@@ -683,6 +707,8 @@ object AfricanPercSynth {
             },
             modeCount = 12,
             decayMs = p.decayMs,
+            referenceCalibrated = p.referenceCalibrated,
+            acousticModes = if (p.referenceCalibrated) AfricanPercCalibration.modalModes(p) else null,
             djembeStroke = when (p.voiceType) {
                 AfricanPercVoice.DJEMBE_BASS -> DjembeStroke.BASS
                 AfricanPercVoice.DJEMBE_OPEN -> DjembeStroke.TONE

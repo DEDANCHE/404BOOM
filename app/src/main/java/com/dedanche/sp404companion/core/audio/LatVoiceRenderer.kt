@@ -19,6 +19,7 @@ internal object LatVoiceRenderer {
     private val CAJON_RATIOS = doubleArrayOf(1.0, 1.460, 2.160, 2.840, 3.620, 4.480)
     private val PANDEIRO_RATIOS = doubleArrayOf(1.0, 1.880, 2.790, 3.920, 5.240, 6.620)
     private val PLATINELA_RATIOS = doubleArrayOf(1.000, 1.372, 1.834, 2.411, 3.120, 4.080)
+    private val CONGA_SLAP_WEIGHTS = doubleArrayOf(0.92, 0.43, 0.32, 0.20, 0.24, 0.18)
 
     fun render(patch: HandPercPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray {
         val checked = latCancellation(checkCancelled)
@@ -55,6 +56,12 @@ internal object LatVoiceRenderer {
         val isMuffled = p.articulation == HandPercArticulation.MUFFLED
         val isHeelToe = p.articulation == HandPercArticulation.HEEL_TOE
         val isScrape = p.articulation == HandPercArticulation.SCRAPE
+        val reference = p.latReferenceVoice
+        val measuredCuica = reference == LatReferenceVoice.CUICA
+        val measuredGuiro = reference == LatReferenceVoice.GUIRO
+        val measuredCabasa = reference == LatReferenceVoice.CABASA
+        val measuredPandeiro = reference == LatReferenceVoice.PANDEIRO
+        val measuredTimbale = reference == LatReferenceVoice.TIMBALE
 
         val oversample = if ((p.driveCharacter == DriveCharacter.WAVEFOLD && p.drive > 0.35f) ||
             isCuica || isCampana || isTimbale
@@ -82,7 +89,7 @@ internal object LatVoiceRenderer {
         val baseHz = p.carrierHz.toDouble() * mufflePitchMult
         val cavHz = p.cavityHz.toDouble()
 
-        val ratios = when {
+        val ratios = reference?.ratios ?: when {
             isCascara -> TIMBALE_CASCARA_RATIOS
             isTimbale -> TIMBALE_HEAD_RATIOS
             p.body == HandPercBody.BONGO -> BONGO_RATIOS
@@ -99,6 +106,7 @@ internal object LatVoiceRenderer {
         val modeAmp = DoubleArray(modeCount)
         val modeDecayStep = DoubleArray(modeCount)
         val modeEnv = DoubleArray(modeCount) { 1.0 }
+        val referenceWeights = if (reference == LatReferenceVoice.CONGA && isSlap) CONGA_SLAP_WEIGHTS else reference?.weights
 
         init {
             val isHandSkin = p.body == HandPercBody.CONGA || p.body == HandPercBody.BONGO || isPandeiro
@@ -110,7 +118,7 @@ internal object LatVoiceRenderer {
                     else -> 1.0
                 }
                 val muffleAtten = if (isMuffled && !isCascara && m >= 1) 0.34 else 1.0
-                val baseW = when {
+                val baseW = referenceWeights?.get(m) ?: when {
                     isShaker -> if (m == 0) 0.10 else 0.22 / (m + 1)
                     isSurdo -> if (m == 0) 1.05 else 0.32 / (m + 0.85)
                     isClave -> if (m == 0) 1.0 else 0.26 / (m * m + 1.0)
@@ -139,7 +147,8 @@ internal object LatVoiceRenderer {
         }
 
         // Paired beating doublets: bottom-head coupling (Surdo), asymmetric wall (Campana), second bar (Clave)
-        val hasDoublet = isSurdo || isCampana || isClave
+        val hasDoublet = isSurdo || reference == LatReferenceVoice.CAMPANA ||
+            (reference == null && (isCampana || isClave))
         val doubletRatio = when {
             isSurdo -> 1.006
             isCampana -> 1.0085
@@ -148,7 +157,7 @@ internal object LatVoiceRenderer {
         }
         val doubletWeight = when {
             isSurdo -> 0.24
-            isCampana -> 0.32
+            isCampana -> if (reference == LatReferenceVoice.CAMPANA) 0.18 else 0.32
             else -> 0.20
         }
         var doubletPhase = phaseRng.nextUnitDouble()
@@ -185,11 +194,23 @@ internal object LatVoiceRenderer {
             ResonantSvf(crackHz, 2.1, renderRate)
         } else null
         val shakerBandSvf = if (isShaker || isScrape || isHeelToe) {
-            ResonantSvf((baseHz * 2.1).coerceIn(1400.0, 11200.0), 1.95, renderRate)
+            val bandHz = when (reference) {
+                LatReferenceVoice.CABASA -> 9600.0
+                LatReferenceVoice.MARACAS -> (baseHz * 2.1).coerceIn(2400.0, 4250.0)
+                else -> (baseHz * 2.1).coerceIn(1400.0, 11200.0)
+            }
+            ResonantSvf(bandHz, if (measuredCabasa) 1.30 else 1.95, renderRate)
         } else null
-        val guiroGourdBpf = if (isScrape) ResonantSvf(1280.0, 2.2, renderRate) else if (p.caribbeanChacha) ResonantSvf(p.carrierHz.toDouble(), 1.8, renderRate) else null
+        val guiroGourdBpf = when {
+            isScrape -> ResonantSvf(if (measuredGuiro) 920.0 else 1280.0, 2.2, renderRate)
+            p.caribbeanChacha -> ResonantSvf(p.carrierHz.toDouble(), 1.8, renderRate)
+            else -> null
+        }
+        val shakerAirMix = if (measuredCabasa) 0.78 else 0.52
+        val guiroGourdMix = if (measuredGuiro) 0.71 else 0.42
         val shakerAirHpf = if (isShaker || isScrape) {
-            ResonantSvf((baseHz * 3.4).coerceIn(3600.0, 12800.0), 0.90, renderRate)
+            val airHz = if (measuredCabasa) 7400.0 else (baseHz * 3.4).coerceIn(3600.0, 12800.0)
+            ResonantSvf(airHz, 0.90, renderRate)
         } else null
         val pandeiroAirHpf = if (isPandeiro) ResonantSvf(9000.0, 0.95, renderRate) else null
         val timbaleShellBpf = if (isTimbale && !isCascara) ResonantSvf((baseHz * 6.4).coerceIn(2200.0, 3900.0), 3.4, renderRate) else null
@@ -203,10 +224,12 @@ internal object LatVoiceRenderer {
         val platinelaBaseHz = 1650.0 + (p.beadDensity * 380.0) + ((p.seed and 15) * 8.0)
 
         // Brazilian Cuica dual sweeping vocal-tract formants (F1 chest + F2 nasal "oo->ee") + clean release
-        val cuicaF1 = if (isCuica) ResonantSvf((baseHz * 2.4).coerceIn(440.0, 1100.0), 2.8, renderRate) else null
-        val cuicaF2 = if (isCuica) ResonantSvf((baseHz * 5.8).coerceIn(1350.0, 2900.0), 2.4, renderRate) else null
-        var lastCuicaF1 = (baseHz * 2.4).coerceIn(440.0, 1100.0)
-        var lastCuicaF2 = (baseHz * 5.8).coerceIn(1350.0, 2900.0)
+        var lastCuicaF1 = if (measuredCuica) (baseHz * 1.55).coerceIn(350.0, 1740.0) else (baseHz * 2.4).coerceIn(440.0, 1100.0)
+        var lastCuicaF2 = if (measuredCuica) (baseHz * 3.20).coerceIn(800.0, 3200.0) else (baseHz * 5.8).coerceIn(1350.0, 2900.0)
+        val cuicaF1 = if (isCuica) ResonantSvf(lastCuicaF1, 2.8, renderRate) else null
+        val cuicaF2 = if (isCuica) ResonantSvf(lastCuicaF2, 2.4, renderRate) else null
+        val cuicaDryMix = if (measuredCuica) 0.52 else 0.30
+        val cuicaUpperMix = if (measuredCuica) 0.30 else 0.54
         var cuicaStickPhase = 0.0
         val cuicaReleaseStep = exp(-8.0 * dt * invDecaySec)
         var cuicaReleaseEnv = 1.0
@@ -214,8 +237,15 @@ internal object LatVoiceRenderer {
         // Pandeiro 6-partial cupped brass platinelas anchored cleanly at 1850.0 Hz + seeded micro-chink chatter
         val jinglePhases = DoubleArray(PLATINELA_RATIOS.size) { if (it == 0) 0.0 else phaseRng.nextUnitDouble() }
         val jingleEnvs = DoubleArray(PLATINELA_RATIOS.size) { 1.0 }
+        val jingleDecayScale = when {
+            measuredPandeiro && isSlap -> 0.40
+            measuredPandeiro && isMuffled -> 0.48
+            measuredPandeiro -> 0.62
+            else -> 1.0
+        }
+        val jingleTau = if (isPandeiro) (0.062 + 0.045 * p.beadDensity) * jingleDecayScale else 0.0
         val jingleSteps = DoubleArray(PLATINELA_RATIOS.size) { idx ->
-            val tau = (0.062 + 0.045 * p.beadDensity) / (1.0 + idx * 0.34)
+            val tau = (0.062 + 0.045 * p.beadDensity) * jingleDecayScale / (1.0 + idx * 0.34)
             exp(-dt / tau)
         }
         val chinkSamples = if (isPandeiro) {
@@ -269,6 +299,13 @@ internal object LatVoiceRenderer {
         val timbalePingInc1 = (((if (isCascara) 2250.0 else 2080.0) + baseHz * 1.15).coerceIn(1900.0, 4400.0)) * dt
         val timbalePingInc2 = (((if (isCascara) 2250.0 else 2080.0) + baseHz * 1.15).coerceIn(1900.0, 4400.0) * 1.60).coerceIn(3000.0, 7200.0) * dt
         val hardImpactInc = (baseHz * (if (isClave) 2.2 else 5.8)).coerceIn(2400.0, 5600.0) * dt
+        val timbaleHoopMix = if (measuredTimbale) 0.50 else 1.0
+        val timbaleFmMix = if (measuredTimbale) 0.09 else 0.20
+        val bellFmMix = when (reference) {
+            LatReferenceVoice.CAMPANA -> 0.23
+            LatReferenceVoice.AGOGO_LOW, LatReferenceVoice.AGOGO_HIGH -> 0.12
+            else -> 0.48
+        }
         val ridgeToothInc = (baseHz * 1.85).coerceIn(1400.0, 5200.0) * dt
         val ridgeToothInc2 = (ridgeToothInc * 2.756).coerceAtMost(0.45)
         var timbalePingPhase1 = 0.0
@@ -289,7 +326,7 @@ internal object LatVoiceRenderer {
         val roomLpAlpha = 1.0 - exp(-TWO_PI * 4800.0 / renderRate)
 
         // Multi-bead Poisson capsule & discrete carved-ridge Guiro/Guira exciter (zero pow/exp in loop)
-        val beadRate = (460.0 + p.beadDensity * 3900.0) / renderRate
+        val beadRate = (460.0 + p.beadDensity * 3900.0) * (if (measuredCabasa) 1.4 else 1.0) / renderRate
         var beadAccum = 0.0
         var nextBeadInterval = 1.0
         val chacha = if (p.caribbeanChacha && isShaker && !isScrape) ChachaCollisions(renderRate.toDouble()) else null
@@ -299,8 +336,12 @@ internal object LatVoiceRenderer {
         var nextRidgeInterval = 1.0
         var ridgeImpulseEnv = 0.0
         val ridgeImpulseStep = exp(-dt / 0.00095)
-        val ridgeBaseRate = (20.0 + p.beadDensity * 30.0) / renderRate
-        val shakerPeakSec = if (isMuffled) 0.008 else maxOf(decaySec * 0.24, 0.012)
+        val ridgeBaseRate = (if (measuredGuiro) 47.0 + p.beadDensity * 38.0 else 20.0 + p.beadDensity * 30.0) / renderRate
+        val shakerPeakSec = when {
+            measuredCabasa -> 0.006
+            isMuffled -> 0.008
+            else -> maxOf(decaySec * 0.24, 0.012)
+        }
         val invShakerPeak = 1.0 / shakerPeakSec
         val shakerExpStep = exp(-1.25 * dt * invShakerPeak)
         var shakerExpEnv = exp(1.25)
@@ -308,7 +349,7 @@ internal object LatVoiceRenderer {
         var hpLow = 0.0
         val hpAlpha = 1.0 - exp(-TWO_PI * 2800.0 / renderRate)
         var grainLp = 0.0
-        val grainLpAlpha = 1.0 - 0.72.pow(96000.0 / renderRate)
+        val grainLpAlpha = 1.0 - (if (measuredCabasa) 0.56 else 0.72).pow(96000.0 / renderRate)
         val attackTicks = renderRate / 3000
 
         val lastStrikeSeconds = when {
@@ -316,7 +357,6 @@ internal object LatVoiceRenderer {
             isShaker && !isScrape -> shakerPeakSec
             else -> 0.0
         }
-        val jingleTau = if (isPandeiro) 0.062 + 0.045 * p.beadDensity else 0.0
         val cavityTau = if (p.cavityMix > 0f) cavityQ / (PI * cavHz) else 0.0
         val tail = PercussionRenderTail(
             SAMPLE_RATE,
@@ -380,8 +420,11 @@ internal object LatVoiceRenderer {
 
         private fun updateControlRate(pitchMult: Double, whoop: Double) {
             if (isCuica) {
-                val f1Target = (baseHz * pitchMult * (1.85 + 1.35 * whoop)).coerceIn(420.0, 1250.0)
-                val f2Target = (baseHz * pitchMult * (4.60 + 2.80 * whoop)).coerceIn(1300.0, 3200.0)
+                val pitchedHz = baseHz * pitchMult
+                val f1Target = if (measuredCuica) (pitchedHz * (1.55 + 0.55 * whoop)).coerceIn(350.0, 1740.0)
+                    else (pitchedHz * (1.85 + 1.35 * whoop)).coerceIn(420.0, 1250.0)
+                val f2Target = if (measuredCuica) (pitchedHz * (3.20 + 1.15 * whoop)).coerceIn(800.0, 3200.0)
+                    else (pitchedHz * (4.60 + 2.80 * whoop)).coerceIn(1300.0, 3200.0)
                 if (abs(f1Target - lastCuicaF1) > maxOf(2.0, lastCuicaF1 * 0.005)) {
                     cuicaF1!!.setCutoff(f1Target)
                     lastCuicaF1 = f1Target
@@ -447,14 +490,14 @@ internal object LatVoiceRenderer {
                     fmModPhase = wrapNorm(fmModPhase + modFreq * dt)
                     val fmIdx = ((if (isSlap) 2.25 else 1.85) * slapEnv + 0.40 * modeEnv[1]) * (0.7 + 0.3 * dynamic)
                     val fmNyq = percussionBandGain(baseHz * pitchMult + modFreq * (1.0 + fmIdx), outputRate)
-                    SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * 0.48 * fmNyq
+                    SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * bellFmMix * fmNyq
                 }
                 isTimbale && !isCascara -> {
                     val modFreq = baseHz * pitchMult * 2.11
                     fmModPhase = wrapNorm(fmModPhase + modFreq * dt)
                     val fmIdx = 0.55 * slapEnv + 0.14 * modeEnv[1]
                     val fmNyq = percussionBandGain(baseHz * pitchMult + modFreq * (1.0 + fmIdx), outputRate)
-                    SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * 0.20 * fmNyq
+                    SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * timbaleFmMix * fmNyq
                 }
                 else -> 0.0
             }
@@ -507,7 +550,7 @@ internal object LatVoiceRenderer {
                 val excited = rawStick + clothWhisper
                 val f1 = cuicaF1!!.processBandPass(excited)
                 val f2 = cuicaF2!!.processBandPass(excited)
-                rawStick * 0.30 + f1 * 0.68 + f2 * 0.54
+                rawStick * cuicaDryMix + f1 * 0.68 + f2 * cuicaUpperMix
             } else 0.0
 
             val slapTransient = if (isShaker || isScrape) {
@@ -604,9 +647,9 @@ internal object LatVoiceRenderer {
             beadGrains.advance()
             ridgeImpulseEnv *= ridgeImpulseStep
             val bodyBand = shakerBandSvf!!.processBandPass(grainLp + toothClick)
-            val gourdBand = if (guiroGourdBpf != null) guiroGourdBpf.processBandPass(grainLp + toothClick) * 0.42 else 0.0
+            val gourdBand = if (guiroGourdBpf != null) guiroGourdBpf.processBandPass(grainLp + toothClick) * guiroGourdMix else 0.0
             val airBand = shakerAirHpf!!.processHighPass(grainLp)
-            return (bodyBand * 0.85 + gourdBand + airBand * 0.52) * (0.95 + p.slapSnap * 0.72)
+            return (bodyBand * 0.85 + gourdBand + airBand * shakerAirMix) * (0.95 + p.slapSnap * 0.72)
         }
 
         private fun stepStrikeTransients(t: Double, white: Double, hpNoise: Double): Double {
@@ -625,7 +668,7 @@ internal object LatVoiceRenderer {
                     SynthAudioCommon.fastSinNorm(timbalePingPhase2) * 0.42) * slapEnv *
                     (if (isCascara) 0.36 else if (isSlap) 0.42 else if (isHeelToe) 0.28 else 0.16)
                 val brassShell = timbaleShellBpf?.processBandPass(hoop + hpNoise * slapEnv * 0.25) ?: 0.0
-                hoop + brassShell * 0.26
+                (hoop + brassShell * 0.26) * timbaleHoopMix
             } else 0.0
 
             // Dry rosewood Clave / folded-steel Campana Hertzian stick impact

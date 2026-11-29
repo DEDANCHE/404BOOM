@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <limits>
 #include <vector>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
 namespace boom {
 constexpr double pi = 3.14159265358979323846;
@@ -425,6 +428,8 @@ public:
 
 class Mixer {
     static constexpr int fadeLength=480;
+    static constexpr unsigned voiceSlots=16;
+    static constexpr uint32_t slotMask=(1u<<voiceSlots)-1;
     struct Voice {
         Sample* sample=nullptr;
         size_t pos=0, attackOffset=0;
@@ -435,8 +440,10 @@ class Mixer {
         Svf tubeFilter;
         double motorX=1, motorY=0;
     };
-    std::array<Voice,16> voices{};
-    std::array<Voice,16> tails{};
+    std::array<Voice,voiceSlots> voices{};
+    std::array<Voice,voiceSlots> tails{};
+    // Only the callback updates these masks. A stolen voice transfers its reservation to a tail.
+    uint32_t activeVoices=0, activeTails=0;
     std::array<Command,256> pending{};
     size_t pendingCount=0;
     SpscQueue<Command,256> commands;
@@ -463,8 +470,10 @@ class Mixer {
     GrooveBank* groove=nullptr;
     GrooveBank* nextGroove=nullptr;
     double nextStep=0;
+    uint64_t nextStepFrame=0;
     std::array<uint64_t,16> due{};
     uint16_t delayed=0;
+    uint64_t nextDelayedFrame=0;
     std::array<int,16> delayedStep{};
     int step=0;
     uint64_t frame=0, order=0;
@@ -474,6 +483,15 @@ class Mixer {
     float malletBusGain=1;
     bool pedalOpen=true;
     float fmBusGain=1;
+    static unsigned firstSetBit(uint32_t bits) {
+#ifdef _MSC_VER
+        unsigned long index;
+        _BitScanForward(&index,bits);
+        return static_cast<unsigned>(index);
+#else
+        return static_cast<unsigned>(__builtin_ctz(bits));
+#endif
+    }
     void fadeVoices() {
         for(auto& v:voices)if(v.sample && v.fade==0)v.fade=fadeLength;
     }
@@ -488,9 +506,13 @@ class Mixer {
             v.fadeSpan=v.sample->hat==1 && s->hat>=2 ? (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
             v.fade=v.fadeSpan;
         }
-        Voice* chosen=nullptr;
-        for(auto& v:voices)if(!v.sample){chosen=&v;break;}
-        if(!chosen) {
+        const uint32_t freeVoices=slotMask & ~activeVoices;
+        Voice* chosen;
+        if(freeVoices) {
+            const unsigned index=firstSetBit(freeVoices);
+            chosen=&voices[index];
+            activeVoices|=1u<<index;
+        } else {
             chosen=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){
                 if((a.fade>0)!=(b.fade>0)) return a.fade>0;
                 const float remA = 1.0f - static_cast<float>(std::min(a.pos, a.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, a.sample->pcm.size()));
@@ -499,11 +521,16 @@ class Mixer {
                 const float bv = b.gain * remB;
                 return av==bv?a.born<b.born:av<bv;
             });
-            Voice* tail=nullptr;for(auto& t:tails)if(!t.sample){tail=&t;break;}
-            if(!tail) { // Under extreme overload, skip the new event instead of cutting a retiring waveform.
+            const uint32_t freeTails=slotMask & ~activeTails;
+            if(!freeTails) { // Under extreme overload, skip the new event instead of cutting a retiring waveform.
                 s->refs.fetch_sub(1,std::memory_order_release);overflow.fetch_add(1,std::memory_order_relaxed);return false;
             }
-            *tail=*chosen;tail->fade=tail->fade>0?tail->fade:fadeLength;*chosen={};
+            const unsigned index=firstSetBit(freeTails);
+            auto& tail=tails[index];
+            tail=*chosen;
+            tail.fade=tail.fade>0?tail.fade:fadeLength;
+            activeTails|=1u<<index;
+            *chosen={};
         }
         chosen->sample=s;
         chosen->group=group;
@@ -550,13 +577,17 @@ class Mixer {
             case Kind::StopGroove:stopGroove();bass.off();break;
             case Kind::Groove:
                 if(c.order<=appliedGrooveStop){discard(c);break;}
-                if(!groove){groove=c.bank;nextStep=static_cast<double>(frame);step=0;}
+                if(!groove){
+                    groove=c.bank;
+                    nextStep=static_cast<double>(frame);
+                    nextStepFrame=static_cast<uint64_t>(std::llround(nextStep));
+                    step=0;
+                }
                 else {if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);nextGroove=c.bank;}
                 break;
         }
     }
     float readVoice(Voice& v) {
-        if(!v.sample)return 0;
         if(v.pos>=v.sample->pcm.size()){retire(v);return 0;}
         const auto& sample=*v.sample;
         const size_t pos=v.pos++;
@@ -586,6 +617,27 @@ class Mixer {
         if(v.fade>0) {x*=static_cast<float>(v.fade)/v.fadeSpan;if(--v.fade==0){retire(v);return x;}}
         if(v.pos>=v.sample->pcm.size())retire(v);
         return x;
+    }
+    void mixActive(std::array<Voice,voiceSlots>& slots,uint32_t& mask,float& dry,float& mallets,float& fm) {
+        // Ascending slot order preserves float summation order within each bus.
+        const auto mixSlot=[&](Voice& voice,uint32_t bit) {
+            if(voice.sample->fm)fm+=readVoice(voice);
+            else if(voice.sample->attackFrames>0)mallets+=readVoice(voice);
+            else dry+=readVoice(voice);
+            if(!voice.sample)mask&=~bit;
+        };
+        if(mask==slotMask) {
+            uint32_t bit=1;
+            for(auto& voice:slots) {
+                mixSlot(voice,bit);
+                bit<<=1;
+            }
+            return;
+        }
+        for(uint32_t active=mask;active;active&=active-1) {
+            const unsigned index=firstSetBit(active);
+            mixSlot(slots[index],1u<<index);
+        }
     }
 public:
     std::atomic<uint64_t> clock{0}, overflow{0};
@@ -640,10 +692,9 @@ public:
         }
         applyReleases();
         // The callback clock keeps running while silent, including the vibraphone motor's phase.
-        const auto hasSample=[](const Voice& v){return v.sample!=nullptr;};
-        if(pendingCount==0 && !groove && !bass.active && macroFilter.mode==0 &&
-           std::none_of(voices.begin(),voices.end(),hasSample) &&
-           std::none_of(tails.begin(),tails.end(),hasSample)) {
+        const auto blockEnd=frame+static_cast<uint64_t>(count);
+        if(pendingCount==0 && !activeVoices && !activeTails && !bass.active && macroFilter.mode==0 &&
+           (!groove || (nextStepFrame>=blockEnd && (!delayed || nextDelayedFrame>=blockEnd)))) {
             // Match the per-sample release, including the float fixed point near unity.
             const auto recover=[count](float gain,float speed) {
                 for(int i=0;i<count;i++) {
@@ -668,7 +719,7 @@ public:
             while(pendingHead<pendingCount && pending[pendingHead].frame<=frame) {
                 apply(pending[pendingHead++]);
             }
-            if(groove && frame>=static_cast<uint64_t>(std::llround(nextStep))) {
+            if(groove && frame>=nextStepFrame) {
                 if(nextGroove) {
                     const bool sameRequest=nextGroove->requestId==groove->requestId && groove->requestId!=0;
                     groove->finished.store(true,std::memory_order_release);
@@ -691,7 +742,14 @@ public:
                     }
                     if(superseded)continue;
                     const auto ticks=groove->delays[step*16+pad];
-                    if(ticks>0){delayed|=static_cast<uint16_t>(1u<<pad);delayedStep[pad]=step;due[pad]=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));continue;}
+                    if(ticks>0) {
+                        const auto at=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(clamp(groove->bpm,60,200)*480)));
+                        if(!delayed || at<nextDelayedFrame)nextDelayedFrame=at;
+                        delayed|=static_cast<uint16_t>(1u<<pad);
+                        delayedStep[pad]=step;
+                        due[pad]=at;
+                        continue;
+                    }
                     const auto gain=groove->gains[step*16+pad];
                     if(groove->isBass[pad]) {
                         bass.on(groove->bass[pad],groove->notes[pad],gain,groove->legato,false,pad);
@@ -704,33 +762,35 @@ public:
                 currentStep.store(step,std::memory_order_relaxed);
                 if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
                 double offset=groove->subdivisions==12?0:(clamp(groove->swing,50,68)-50)/100;
-                nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*(groove->subdivisions/4.0))*(1+(step%2==0?offset:-offset));step=(step+1)%groove->subdivisions;
+                nextStep+=rate*60.0/(clamp(groove->bpm,60,200)*(groove->subdivisions/4.0))*(1+(step%2==0?offset:-offset));
+                nextStepFrame=static_cast<uint64_t>(std::llround(nextStep));
+                step=(step+1)%groove->subdivisions;
             }
-            if(groove && delayed) for(int pad=0;pad<16;pad++) if((delayed&(1u<<pad)) && frame>=due[pad]) {
-                delayed &= static_cast<uint16_t>(~(1u<<pad));
-                const int dStep=delayedStep[pad];
-                const auto gain=groove->gains[dStep*16+pad];
-                bool played=false;
-                if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],gain,groove->legato,false,pad);played=true;}
-                else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],gain);}
-                if(played) {
-                    GrooveEvent event{frame,static_cast<uint32_t>(dStep),0,
-                        static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200))),groove->requestId};
-                    event.addHit(pad,gain);
-                    if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
+            if(groove && delayed && frame>=nextDelayedFrame) {
+                nextDelayedFrame=std::numeric_limits<uint64_t>::max();
+                for(uint32_t waiting=delayed;waiting;waiting&=waiting-1) {
+                    const int pad=firstSetBit(waiting);
+                    if(frame<due[pad]) {
+                        nextDelayedFrame=std::min(nextDelayedFrame,due[pad]);
+                        continue;
+                    }
+                    delayed &= static_cast<uint16_t>(~(1u<<pad));
+                    const int dStep=delayedStep[pad];
+                    const auto gain=groove->gains[dStep*16+pad];
+                    bool played=false;
+                    if(groove->isBass[pad]) {bass.on(groove->bass[pad],groove->notes[pad],gain,groove->legato,false,pad);played=true;}
+                    else if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],gain);}
+                    if(played) {
+                        GrooveEvent event{frame,static_cast<uint32_t>(dStep),0,
+                            static_cast<uint32_t>(std::lround(clamp(groove->bpm,60,200))),groove->requestId};
+                        event.addHit(pad,gain);
+                        if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
+                    }
                 }
             }
             float x=bass.tick(), mallets=0.f, fm=0.f;
-            for(auto& v:voices) {
-                if(v.sample && v.sample->fm)fm+=readVoice(v);
-                else if(v.sample && v.sample->attackFrames>0)mallets+=readVoice(v);
-                else x+=readVoice(v);
-            }
-            for(auto& v:tails) {
-                if(v.sample && v.sample->fm)fm+=readVoice(v);
-                else if(v.sample && v.sample->attackFrames>0)mallets+=readVoice(v);
-                else x+=readVoice(v);
-            }
+            mixActive(voices,activeVoices,x,mallets,fm);
+            mixActive(tails,activeTails,x,mallets,fm);
             // Reserve space for other engines before the main bus. Attacks use a smooth knee.
             const float malletAbs=std::abs(mallets);
             const float wantedMallet=malletAbs>0.46f?0.46f/malletAbs:1.f;
@@ -774,6 +834,7 @@ public:
     void reset() {
         stopGroove();GrooveEvent event;while(grooveEvents.pop(event)){}
         for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
+        activeVoices=activeTails=0;
         Command c;while(commands.pop(c))discard(c);for(size_t i=0;i<pendingCount;i++)discard(pending[i]);pendingCount=0;
         bass=Live808{};macroFilter=MacroFilterState{};limiterGain=1;malletBusGain=1;fmBusGain=1;
     }

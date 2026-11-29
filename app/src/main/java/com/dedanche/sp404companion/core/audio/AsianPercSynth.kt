@@ -64,7 +64,8 @@ data class AsianPercPatch(
     val driveCharacter: DriveCharacter = DriveCharacter.TAPE_WARMTH,
     val vintageMode: VintageMode = VintageMode.CLEAN_16BIT,
     val level: Float = 0.88f,
-    val seed: Int = 1
+    val seed: Int = 1,
+    val referenceVoice: AsianReferenceVoice? = null
 ) {
     val supportsOmbak: Boolean
         get() = voiceType == AsianPercVoice.GAMELAN_BRONZE || voiceType == AsianPercVoice.OPERA_GONG || voiceType == AsianPercVoice.CHAPPA_CYMBAL
@@ -86,7 +87,8 @@ data class AsianPercPatch(
         cutoffHz = (if (cutoffHz.isFinite()) cutoffHz else 6800f).coerceIn(350f, 16000f),
         resonanceQ = (if (resonanceQ.isFinite()) resonanceQ else 1.5f).coerceIn(0.5f, 6.0f),
         drive = (if (drive.isFinite()) drive else 0.22f).coerceIn(0f, 1f),
-        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f)
+        level = (if (level.isFinite()) level else 0.88f).coerceIn(0f, 1f),
+        referenceVoice = referenceVoice?.takeIf { it.engineVoice == voiceType }
     )
 }
 
@@ -722,7 +724,7 @@ object AsianPercSynth {
 
         val render: (Int, Triple<String, Int, AsianPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
             checked()
-            val patch = rawPatch.validated()
+            val patch = AsianPercCalibration.forPad(label, rawPatch, g, subMidi, scale).validated()
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checked) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
         }
@@ -750,6 +752,9 @@ object AsianPercSynth {
         private val oversample = 1 shl oversampleShift
         private val renderRate = SR * oversample
         private val invRenderRate = 1.0 / renderRate
+        private val reference = p.referenceVoice
+        private val measuredOperaGong = reference == AsianReferenceVoice.XIAOLUO || reference == AsianReferenceVoice.DALUO
+        private val measuredGongAgeng = reference == AsianReferenceVoice.GONG_AGENG
         private val decayScale = when (p.voiceType) {
             AsianPercVoice.TAIKO_BARREL -> 0.42
             AsianPercVoice.JANGGU_HEAD -> 0.38
@@ -757,7 +762,7 @@ object AsianPercSynth {
             AsianPercVoice.MOKUGYO_WOOD -> 0.24
             AsianPercVoice.HYOSHIGI_CLACK -> 0.20
             AsianPercVoice.OPERA_GONG -> 0.48
-            AsianPercVoice.GAMELAN_BRONZE -> 0.52
+            AsianPercVoice.GAMELAN_BRONZE -> if (measuredGongAgeng) 1.68 else 0.52
             AsianPercVoice.CHAPPA_CYMBAL -> 0.38
         }
         private val decayTau = p.decayMs * 0.001 * decayScale
@@ -812,7 +817,7 @@ object AsianPercSynth {
             subProtect = p.fundamentalHz < 120f
         ).apply { outputHeadroom = 0.80 }
 
-        private val ratios = when (p.voiceType) {
+        private val ratios = reference?.ratios ?: when (p.voiceType) {
             AsianPercVoice.GAMELAN_BRONZE -> doubleArrayOf(1.000, 1.490, 2.012, 2.675, 3.455, 4.380, 5.440)
             AsianPercVoice.OPERA_GONG -> doubleArrayOf(1.000, 1.412, 2.180, 3.052, 4.124, 5.290, 6.640)
             AsianPercVoice.MOKUGYO_WOOD -> doubleArrayOf(1.000, 1.620, 2.480, 3.740, 5.100, 6.720, 8.450)
@@ -856,7 +861,12 @@ object AsianPercSynth {
                     0.55 + 0.45 * abs(sin(PI * contact * (m + 1)))
                 }
             }
-            brightTilt * strikeWeight / (1.0 + m * 0.36)
+            val referenceWeight = reference?.weights?.get(m)
+            when {
+                referenceWeight == null -> brightTilt * strikeWeight / (1.0 + m * 0.36)
+                reference == AsianReferenceVoice.TAIKO -> brightTilt * referenceWeight * (0.66 + 0.34 * strikeWeight)
+                else -> brightTilt * referenceWeight
+            }
         }
 
         private val gongBloomAmount = if (p.voiceType == AsianPercVoice.GAMELAN_BRONZE && p.fundamentalHz < 220f) {
@@ -887,9 +897,15 @@ object AsianPercSynth {
 
         private val glideTau = (p.pitchGlideMs / 1000.0) * 0.45
         private val glideStep = exp(-1.0 / (renderRate * glideTau.coerceAtLeast(0.002)))
-        private val displacedPitch = 2.0.pow(p.pitchGlideSemi / 12.0)
-        private val pitchTarget = if (p.voiceType == AsianPercVoice.OPERA_GONG) displacedPitch else 1.0
-        private var pitchRatio = if (p.voiceType == AsianPercVoice.OPERA_GONG) 1.0 else displacedPitch
+        private val glideSemi = p.pitchGlideSemi * if (measuredOperaGong) (0.25 + 0.75 * velNorm) else 1.0
+        private val displacedPitch = 2.0.pow(glideSemi / 12.0)
+        private val pitchTarget = if (p.voiceType == AsianPercVoice.OPERA_GONG && !measuredOperaGong) displacedPitch else 1.0
+        private var pitchRatio = when {
+            measuredOperaGong -> 1.0 / displacedPitch // The selected note is the gong's resting pitch.
+            p.voiceType == AsianPercVoice.OPERA_GONG -> 1.0
+            else -> displacedPitch
+        }
+        private val modalGlide = if (measuredOperaGong) doubleArrayOf(1.0, 0.74, 0.46, 0.32, 0.22, 0.14, 0.08) else null
 
         private val impactStep = exp(-1.0 / (renderRate * 0.0040))
         private var impactEnv = 1.0
@@ -915,7 +931,8 @@ object AsianPercSynth {
         private val attack = DoubleArray(atkSamples) { 0.5 * (1.0 - cos(PI * it / atkSamples)) }
 
         // Odaiko / Nagado back-head sympathetic coupling (delayed 3.5 ms across keyaki barrel) & deep gong sub-hum
-        private val useTaikoBackHead = p.voiceType == AsianPercVoice.TAIKO_BARREL
+        private val useTaikoBackHead = p.voiceType == AsianPercVoice.TAIKO_BARREL &&
+            (reference == null || reference == AsianReferenceVoice.TAIKO)
         private val backHeadDelaySamples = (0.0035 * renderRate).roundToInt()
         private var backHeadPhase = 0.0
         private var backHeadEnv = if (useTaikoBackHead) 1.0 else 0.0
@@ -976,7 +993,8 @@ object AsianPercSynth {
                     nextNyq[m] = 0.0
                     continue
                 }
-                val freqA = baseFrequencies[m] * pitchMult
+                val modePitch = if (modalGlide != null) 1.0 + (pitchMult - 1.0) * modalGlide[m] else pitchMult
+                val freqA = baseFrequencies[m] * modePitch
                 var phA = phasesA[m] + freqA * invRenderRate
                 if (phA >= 1.0) phA -= if (phA < 2.0) 1.0 else floor(phA)
                 phasesA[m] = phA
@@ -1050,7 +1068,7 @@ object AsianPercSynth {
                     backHeadEnv *= backHeadStep
                     bh
                 } else 0.0
-                val gongSub = if (gongBloomAmount > 0.0 && modeEnvs[0] > 1e-6) {
+                val gongSub = if (!measuredGongAgeng && gongBloomAmount > 0.0 && modeEnvs[0] > 1e-6) {
                     gongSubPhase += (p.fundamentalHz * 0.5 * pitchMult) * invRenderRate
                     if (gongSubPhase >= 1.0) gongSubPhase -= floor(gongSubPhase)
                     SynthAudioCommon.fastSinNorm(gongSubPhase) * 0.14 * gongBloomAmount * bloomEnv * modeEnvs[0]

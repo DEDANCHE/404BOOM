@@ -1,8 +1,11 @@
 package com.dedanche.sp404companion.core.storage
 
-import java.io.File
 import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
 import com.dedanche.sp404companion.core.audio.RenderCancellation
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -14,18 +17,24 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 internal object PcmStorageIo {
+    private const val SAMPLE_BLOCK_BYTES = 16 * 1024
+    private const val MAX_PCM_SAMPLES = 4 * 1024 * 1024
+
     @Volatile
     internal var writeAtomicPublishHookForTesting: ((File, File) -> Unit)? = null
 
     private fun parentDirOf(file: File): File =
         checkNotNull(file.absoluteFile.parentFile) { "Missing parent directory for ${file.path}" }
 
-    fun writeAtomicBytes(file: File, bytes: ByteArray, publish: (File, File) -> Unit = ::replaceFile) {
+    fun writeAtomicBytes(file: File, bytes: ByteArray, publish: (File, File) -> Unit = ::replaceFile) =
+        writeAtomic(file, publish) { it.write(bytes) }
+
+    private fun writeAtomic(file: File, publish: (File, File) -> Unit, write: (FileOutputStream) -> Unit) {
         val dir = parentDirOf(file)
         val tmp = Files.createTempFile(dir.toPath(), ".${file.name}.", ".tmp").toFile()
         try {
             FileOutputStream(tmp).use { fos ->
-                fos.write(bytes)
+                write(fos)
                 fos.flush()
                 fos.fd.sync()
             }
@@ -120,22 +129,36 @@ internal object PcmStorageIo {
 
     @Synchronized
     fun writeShortArrayLE(file: File, pcm: ShortArray) {
-        require(pcm.size <= 4 * 1024 * 1024) { "PCM exceeds storage limit" }
-        val buf = ByteBuffer.wrap(OfflineFloatAdmission.bytes(pcm.size * 2)).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in pcm.indices) { RenderCancellation.checkpoint(i); buf.putShort(pcm[i]) }
         // Only invalidate after the replacement has been fully staged and synced.
-        writeAtomicBytes(file, buf.array()) { tmp, target -> publishPcm(tmp, target) }
+        writePcm(file, pcm) { tmp, target -> publishPcm(tmp, target) }
+    }
+
+    /** A session generation uses unique files and syncs the directory before publishing its manifest. */
+    @Synchronized
+    fun writeNewSessionPcm(file: File, pcm: ShortArray) {
+        check(!file.exists() && !floatFile(file).exists()) { "Session audio already exists" }
+        writePcm(file, pcm, ::replacePcmAtomically)
+    }
+
+    private fun writePcm(file: File, pcm: ShortArray, publish: (File, File) -> Unit) {
+        require(pcm.size <= MAX_PCM_SAMPLES) { "PCM exceeds storage limit" }
+        writeSampleBlocks(file, pcm.size, Short.SIZE_BYTES, publish) { buffer, offset, count ->
+            buffer.asShortBuffer().put(pcm, offset, count)
+        }
     }
 
     @Synchronized
     fun readShortArrayLE(file: File): ShortArray? {
         if (!file.exists()) return null
-        val bytes = file.inputStream().use { readBoundedBytes(it, 8 * 1024 * 1024) } ?: return null
-        if (bytes.size % 2 != 0) return null
-        val out = OfflineFloatAdmission.shorts(bytes.size / 2)
-        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in out.indices) { RenderCancellation.checkpoint(i); out[i] = buf.short }
-        return out
+        return FileInputStream(file).use { input ->
+            val bytes = input.channel.size()
+            if (bytes < 0 || bytes > MAX_PCM_SAMPLES.toLong() * Short.SIZE_BYTES || bytes % Short.SIZE_BYTES != 0L) return null
+            val out = OfflineFloatAdmission.shorts((bytes / Short.SIZE_BYTES).toInt())
+            val complete = readSampleBlocks(input, out.size, Short.SIZE_BYTES) { buffer, offset, count ->
+                buffer.asShortBuffer().get(out, offset, count)
+            }
+            out.takeIf { complete }
+        }
     }
 
     fun floatFile(pcm: File): File = File(parentDirOf(pcm), "${pcm.nameWithoutExtension}.f32")
@@ -143,26 +166,91 @@ internal object PcmStorageIo {
     @Synchronized
     fun writeFloatAudio(pcm: File, samples: FloatArray) {
         recoverPcm(pcm)
+        writeFloats(pcm, samples)
+    }
+
+    @Synchronized
+    fun writeNewSessionFloat(pcm: File, samples: FloatArray) {
+        check(!floatFile(pcm).exists()) { "Session float audio already exists" }
+        writeFloats(pcm, samples)
+    }
+
+    private fun writeFloats(pcm: File, samples: FloatArray) {
         val maxFloats = if (pcm.name.endsWith("_stereo.pcm")) 4 * 1024 * 1024 else 2 * 1024 * 1024
         require(samples.size <= maxFloats && pcm.length() == samples.size * 2L)
         require(samples.all { it.isFinite() && it in -1f..1f })
-        val buf = ByteBuffer.wrap(OfflineFloatAdmission.bytes(samples.size * 4)).order(ByteOrder.LITTLE_ENDIAN)
-        samples.forEachIndexed { i, value -> RenderCancellation.checkpoint(i); buf.putFloat(value) }
-        writeAtomicBytes(floatFile(pcm), buf.array())
+        writeSampleBlocks(floatFile(pcm), samples.size, Float.SIZE_BYTES, ::replaceFile) { buffer, offset, count ->
+            buffer.asFloatBuffer().put(samples, offset, count)
+        }
     }
 
     @Synchronized
     fun readFloatAudio(pcm: File): FloatArray? {
         recoverPcm(pcm)
+        return readFloats(pcm)
+    }
+
+    /** Versioned session PCM is never replaced in place and has no sidecar rollback. */
+    @Synchronized
+    fun readSessionFloat(pcm: File): FloatArray? = readFloats(pcm)
+
+    private fun readFloats(pcm: File): FloatArray? {
         val file = floatFile(pcm)
         if (!file.exists()) return null
         val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) 16 * 1024 * 1024 else 8 * 1024 * 1024
-        check(pcm.isFile && pcm.length() % 2L == 0L && file.length() == pcm.length() * 2L && file.length() <= maxBytes.toLong())
-        val bytes = checkNotNull(file.inputStream().use { readBoundedBytes(it, maxBytes) })
-        check(bytes.size.toLong() == pcm.length() * 2L && bytes.size % 4 == 0)
-        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        return OfflineFloatAdmission.floats(buf.remaining() / 4) { buf.float.also { check(it.isFinite() && it in -1f..1f) } }
+        val pcmBytes = pcm.length()
+        check(pcm.isFile && pcmBytes % Short.SIZE_BYTES == 0L && pcmBytes <= maxBytes / 2L)
+        return FileInputStream(file).use { input ->
+            val bytes = input.channel.size()
+            check(bytes == pcmBytes * 2 && bytes % Float.SIZE_BYTES == 0L)
+            val out = OfflineFloatAdmission.floats((bytes / Float.SIZE_BYTES).toInt())
+            check(readSampleBlocks(input, out.size, Float.SIZE_BYTES) { buffer, offset, count ->
+                buffer.asFloatBuffer().get(out, offset, count)
+                for (i in offset until offset + count) check(out[i].isFinite() && out[i] in -1f..1f)
+            })
+            out
+        }
     }
+
+    private fun writeSampleBlocks(
+        file: File, sampleCount: Int, sampleBytes: Int, publish: (File, File) -> Unit,
+        fill: (ByteBuffer, Int, Int) -> Unit
+    ) {
+        writeAtomic(file, publish) { output ->
+            val buffer = sampleBuffer(sampleCount, sampleBytes)
+            val blockSamples = SAMPLE_BLOCK_BYTES / sampleBytes
+            for (offset in 0 until sampleCount step blockSamples) {
+                RenderCancellation.checkpoint(offset)
+                val count = minOf(blockSamples, sampleCount - offset)
+                fill(buffer, offset, count)
+                output.write(buffer.array(), 0, count * sampleBytes)
+            }
+        }
+    }
+
+    private fun readSampleBlocks(
+        input: FileInputStream, sampleCount: Int, sampleBytes: Int,
+        decode: (ByteBuffer, Int, Int) -> Unit
+    ): Boolean {
+        val buffer = sampleBuffer(sampleCount, sampleBytes)
+        val data = DataInputStream(input)
+        val blockSamples = SAMPLE_BLOCK_BYTES / sampleBytes
+        for (offset in 0 until sampleCount step blockSamples) {
+            RenderCancellation.checkpoint(offset)
+            val count = minOf(blockSamples, sampleCount - offset)
+            try {
+                data.readFully(buffer.array(), 0, count * sampleBytes)
+            } catch (_: EOFException) {
+                return false
+            }
+            decode(buffer, offset, count)
+        }
+        return data.read() == -1
+    }
+
+    private fun sampleBuffer(sampleCount: Int, sampleBytes: Int): ByteBuffer =
+        ByteBuffer.wrap(OfflineFloatAdmission.bytes(minOf(SAMPLE_BLOCK_BYTES, sampleCount * sampleBytes)))
+            .order(ByteOrder.LITTLE_ENDIAN)
 
     fun stereoFile(mono: File): File = File(parentDirOf(mono), "${mono.nameWithoutExtension}_stereo.pcm")
 

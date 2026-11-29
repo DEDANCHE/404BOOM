@@ -151,6 +151,9 @@ internal object FmVoiceRenderer {
         private val frameLimit: Int? = null
     ) {
         val refined = patch.refined
+        private val hasSecondCarrier = patch.algorithm == FmAlgorithm.DUAL_CARRIER_1_2 ||
+            patch.algorithm == FmAlgorithm.Y_BRANCH_3_TO_12
+        private val usesRingModulation = patch.algorithm == FmAlgorithm.RING_MOD_12_3
         val random = FastAudioRng(patch.seed.toLong() xor 0x3C6EF372FE94F82BUL.toLong())
         val clapRandom = FastAudioRng(patch.seed.toLong() xor 0x13198A2E03707344L)
         val carrierHz = patch.carrierHz.bounded(180f, 28f, 12000f).toDouble()
@@ -647,7 +650,10 @@ internal object FmVoiceRenderer {
                 increments4[v] = TWO_PI * f4 / renderRate
                 val op2Guard = operatorGuard(f2, width2)
                 operator2Guards[v] = op2Guard
-                op2CarrierGuards[v] = op2Guard * FmSpectralGuard.carrier(outputFundamental(f2, wave2), outputGuardCeiling, outputGuardWidth)
+                if (hasSecondCarrier) {
+                    op2CarrierGuards[v] = op2Guard *
+                        FmSpectralGuard.carrier(outputFundamental(f2, wave2), outputGuardCeiling, outputGuardWidth)
+                }
                 guards3[v] = operatorGuard(f3, width3)
                 guards4[v] = operatorGuard(f4, width4) * fmIndexGuard(f3, f4 * modWidth4, index4)
 
@@ -685,13 +691,13 @@ internal object FmVoiceRenderer {
 
                 val cg = FmSpectralGuard.carrier(outputFundamental(f1, wave1), outputGuardCeiling, outputGuardWidth)
                 carrierGuards[v] = cg
-                if (cg < 1.0 || (refined && (patch.algorithm == FmAlgorithm.DUAL_CARRIER_1_2 ||
-                        patch.algorithm == FmAlgorithm.Y_BRANCH_3_TO_12) && op2CarrierGuards[v] < 1.0)
-                ) anyCarrierGuarded = true
+                if (cg < 1.0 || (refined && hasSecondCarrier && op2CarrierGuards[v] < 1.0)) anyCarrierGuarded = true
 
-                val rg = ((nyquistCeilingHz - (f1 + f2 * width2 + f3 * effIndex2 * g2 * 0.35)) / nyquistRampHz).coerceIn(0.0, 1.0)
-                ringGuards[v] = rg
-                if (patch.algorithm == FmAlgorithm.RING_MOD_12_3 && rg < 1.0 && index1 > 0.01) guardedModulation = true
+                if (usesRingModulation) {
+                    val rg = ((nyquistCeilingHz - (f1 + f2 * width2 + f3 * effIndex2 * g2 * 0.35)) / nyquistRampHz).coerceIn(0.0, 1.0)
+                    ringGuards[v] = rg
+                    if (rg < 1.0 && index1 > 0.01) guardedModulation = true
+                }
             }
         }
 

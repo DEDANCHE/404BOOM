@@ -27,7 +27,11 @@ internal object AudioRenderWorkers {
         Thread(task, "404BOOM render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY }
     }.apply { allowCoreThreadTimeOut(true) }
 
-    fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> {
+    fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> =
+        mapIndexed(items, workerCount, transform)
+
+    fun <T, R> mapIndexed(items: List<T>, maxParallelism: Int, transform: (Int, T) -> R): List<R> {
+        require(maxParallelism > 0)
         // Avoid waiting for batch admission while holding the offline memory lock.
         if (inWorker.get() == true || OfflineFloatAdmission.isHeldByCurrentThread()) return items.mapIndexed { i, item ->
             if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
@@ -37,7 +41,7 @@ internal object AudioRenderWorkers {
             Thread.currentThread().interrupt()
             throw CancellationException("Render interrupted")
         }
-        try { return mapAdmitted(items, transform) } finally { admission.release() }
+        try { return mapAdmitted(items, maxParallelism, transform) } finally { admission.release() }
     }
 
     // Future.cancel marks a future done before its running callable actually exits.
@@ -61,17 +65,17 @@ internal object AudioRenderWorkers {
         }
     }
 
-    private fun <T, R> mapAdmitted(items: List<T>, transform: (Int, T) -> R): List<R> {
+    private fun <T, R> mapAdmitted(items: List<T>, maxParallelism: Int, transform: (Int, T) -> R): List<R> {
         val rate = OfflineRenderRate.current
         val cores = Runtime.getRuntime().availableProcessors()
-        if (items.size < 4 || cores < 4) {
+        if (items.size < 4 || cores < 4 || maxParallelism == 1) {
             inWorker.set(true)
             return try { items.mapIndexed { i, item ->
                 if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
                 transform(i, item)
             } } finally { inWorker.remove() }
         }
-        val stripes = minOf(workerCount, items.size / 2).coerceAtLeast(2)
+        val stripes = minOf(workerCount, maxParallelism, items.size / 2)
         val result = arrayOfNulls<Any>(items.size)
         val aborted = AtomicBoolean(false)
         val futures = ArrayList<RenderTask>(stripes - 1)

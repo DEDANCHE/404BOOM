@@ -299,10 +299,14 @@ class AsianPercPhysicsTest {
                     assertTrue("Rolmo cymbal should not opera-dive", abs(kit[11].asianPercPatch!!.pitchGlideSemi) < 1.0f)
                 }
                 AsianPercGenre.CHINESE_OPERA_PERC -> {
-                    assertEquals(AsianPercVoice.OPERA_GONG, kit[10].asianPercPatch!!.voiceType)
-                    assertTrue("Xiaoluo should bend up", kit[10].asianPercPatch!!.pitchGlideSemi > 2.5f)
-                    assertEquals(AsianPercVoice.OPERA_GONG, kit[11].asianPercPatch!!.voiceType)
-                    assertTrue("Daluo should bend down", kit[11].asianPercPatch!!.pitchGlideSemi < -2.5f)
+                    val xiaoluo = requireNotNull(kit[10].asianPercPatch)
+                    val daluo = requireNotNull(kit[11].asianPercPatch)
+                    assertEquals(AsianPercVoice.OPERA_GONG, xiaoluo.voiceType)
+                    assertEquals(AsianReferenceVoice.XIAOLUO, xiaoluo.referenceVoice)
+                    assertTrue("Xiaoluo should rise by 1–2 semitones", xiaoluo.pitchGlideSemi in 1f..2f)
+                    assertEquals(AsianPercVoice.OPERA_GONG, daluo.voiceType)
+                    assertEquals(AsianReferenceVoice.DALUO, daluo.referenceVoice)
+                    assertTrue("Daluo should fall by 2–3.1 semitones", daluo.pitchGlideSemi in -3.1f..-2f)
                 }
                 else -> Unit
             }

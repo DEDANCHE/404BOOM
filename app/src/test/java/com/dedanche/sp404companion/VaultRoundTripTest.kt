@@ -1,12 +1,15 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.DrumPatch
+import com.dedanche.sp404companion.core.audio.DrumVoice
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
+import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -104,6 +107,63 @@ class VaultRoundTripTest {
         val second = requireNotNull(LocalKitStorage(dir).load())
         assertNull(second.drumPads.first().kitPad.stereoPcm)
         assertNull(second.collectorBanks.first().first().kitPad.stereoPcm)
+    }
+
+    @Test fun savingBeforeFirstVisitPreservesDormantBankAudioAndLocks() {
+        val dir = temp.newFolder("dormant-banks")
+        val stereo = shortArrayOf(100, 0, -100, 0)
+        val pads = List(16) { i ->
+            PadSlotUi(i, KitPad(i, "Saved $i", shortArrayOf(50, -50), stereoPcm = stereo), isLocked = i == 0)
+        }
+        val original = GeneratorUiState(fmPads = pads, malletPads = pads)
+        assertTrue(LocalKitStorage(dir).save(original))
+
+        val storage = LocalKitStorage(dir)
+        val (startup, manifest) = requireNotNull(storage.loadStartup())
+        val unreadableFile = manifest.getJSONArray("malletPads").getJSONObject(0).getString("audioFile")
+        assertTrue(File(dir, "current_kit/$unreadableFile").delete())
+        storage.loadDeferred(manifest)
+        assertTrue(startup.fmPads.isEmpty() && startup.malletPads.isEmpty())
+        assertFalse(storage.isBankAwaitingRecovery(EngineTab.MLT.tabId))
+
+        assertTrue(storage.save(GeneratorUiState(hapticsEnabled = false)))
+        val (_, saved) = requireNotNull(LocalKitStorage(dir).loadStartup())
+        assertEquals(manifest.getJSONArray("fmPads").toString(), saved.getJSONArray("fmPads").toString())
+        val opened = storage.loadEnginePads(manifest, EngineTab.FM)
+        assertEquals(16, opened.size)
+        assertTrue(opened[0].isLocked)
+        assertArrayEquals(pads[0].kitPad.pcm, opened[0].kitPad.pcm)
+        assertArrayEquals(stereo, opened[0].kitPad.stereoPcm)
+        assertTrue(storage.loadEnginePads(manifest, EngineTab.MLT).isEmpty())
+        assertTrue(storage.isBankAwaitingRecovery(EngineTab.MLT.tabId))
+    }
+
+    @Test fun editingPatchMetadataReusesAudioAndInvalidatesItsCachedJson() {
+        val dir = temp.newFolder("patch-cache")
+        val storage = LocalKitStorage(dir)
+        val patch = DrumPatch.default(DrumVoice.KICK)
+        val samples = shortArrayOf(42, -42)
+        val pads = List(16) { i -> PadSlotUi(i, KitPad(i, "Pad $i", samples, drumPatch = patch)) }
+        val state = GeneratorUiState(drumPads = pads)
+
+        fun audioFile(): String = requireNotNull(LocalKitStorage(dir).loadStartup()).second
+            .getJSONArray("drumPads").getJSONObject(0).getString("audioFile")
+
+        assertTrue(storage.save(state))
+        val oldAudio = audioFile()
+        assertTrue(storage.save(state.copy(hapticsEnabled = false)))
+        assertEquals(oldAudio, audioFile())
+
+        val editedPatch = patch.copy(pitchHz = 71f)
+        val edited = pads.toMutableList().apply {
+            this[0] = this[0].copy(isLocked = true, kitPad = this[0].kitPad.copy(drumPatch = editedPatch))
+        }
+        assertTrue(storage.save(state.copy(drumPads = edited)))
+        assertEquals(oldAudio, audioFile())
+        val restored = requireNotNull(LocalKitStorage(dir).load()).drumPads.first()
+        assertTrue(restored.isLocked)
+        assertEquals(editedPatch, restored.kitPad.drumPatch)
+        assertArrayEquals(samples, restored.kitPad.pcm)
     }
 
     @Test fun failedSessionPublicationKeepsPreviousAudioAndMetadata() {
