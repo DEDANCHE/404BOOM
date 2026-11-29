@@ -177,6 +177,7 @@ private fun SeqPatternEditor(
     var erase by rememberSaveable { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
     var shift by rememberSaveable { mutableStateOf(false) }
+    var valueHeld by rememberSaveable { mutableStateOf(false) }
     var jump by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<SeqConfirmation?>(null) }
 
@@ -231,6 +232,7 @@ private fun SeqPatternEditor(
             else -> PatternMode.SELECT
         }
         shift = false
+        valueHeld = false
         jump = false
         erase = false
         microscopeReady = false
@@ -370,6 +372,9 @@ private fun SeqPatternEditor(
     }
     SeqKeyRow {
         SeqKey("SHIFT", colors, selected = shift) { shift = !shift }
+        if (mode == PatternMode.SELECT || mode == PatternMode.SOUND || mode == PatternMode.STEPS) {
+            SeqKey("VALUE", colors, selected = valueHeld) { valueHeld = !valueHeld }
+        }
         SeqKey("SUB PAD", colors, selected = mode == PatternMode.SOUND || (mode == PatternMode.SELECT && jump),
             enabled = mode == PatternMode.SELECT || mode == PatternMode.STEPS || mode == PatternMode.SOUND) {
             if (mode == PatternMode.SELECT) jump = !jump
@@ -554,8 +559,9 @@ private fun SeqPatternEditor(
                     when (mode) {
                         PatternMode.SELECT -> {
                             select(address)
-                            if (filled && !shift) session.launchPattern(address, immediate = jump)
+                            if (filled && !shift && !valueHeld) session.launchPattern(address, immediate = jump)
                             shift = false
+                            valueHeld = false
                             jump = false
                         }
                         PatternMode.DESTINATION -> {
@@ -589,7 +595,8 @@ private fun SeqPatternEditor(
                         }
                         PatternMode.SOUND -> {
                             selectedSound = address.index
-                            session.audition(address)
+                            if (!valueHeld) session.audition(address)
+                            valueHeld = false
                             mode = PatternMode.STEPS
                         }
                         PatternMode.COPY_FROM -> {
