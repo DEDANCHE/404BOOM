@@ -213,7 +213,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val _state = MutableStateFlow(GeneratorUiState())
     val state: StateFlow<GeneratorUiState> = _state.asStateFlow()
 
-    val availableDrumGenres: List<KitFlavor> = KitFlavor.entries.toList()
+    val availableDrumGenres: List<KitFlavor> = KitFlavor.entries.filter { it.rhythmModel != VaRhythmModel.VA }
     val available808Genres: List<Sub808Genre> = Sub808Genre.entries.toList()
     val availableFmGenres: List<FmDrumGenre> = FmDrumGenre.entries.toList()
     val availableModalGenres: List<ModalDrumGenre> = ModalDrumGenre.entries.toList()
@@ -277,7 +277,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
             if (startupPair != null) {
                 val (restored, stateJson) = startupPair
-                val resDrum = restored.resolvedDrumGenre ?: (if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TRAP_DRILL else restored.selectedDrumGenre)
+                val resDrum = restored.resolvedDrumGenre ?: (if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TR808_TRAP_DRILL else restored.selectedDrumGenre)
                 val res808 = restored.resolved808Genre ?: (if (restored.selected808Genre == Sub808Genre.ANY) Sub808Genre.TRAP_DRILL else restored.selected808Genre)
                 val resFm = restored.resolvedFmGenre ?: (if (restored.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.DIGITONE_CLUB else restored.selectedFmGenre)
                 val resModal = restored.resolvedModalGenre ?: (if (restored.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.AMAPIANO_LOG else restored.selectedModalGenre)

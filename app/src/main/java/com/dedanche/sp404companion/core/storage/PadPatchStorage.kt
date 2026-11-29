@@ -96,7 +96,8 @@ internal object PadPatchStorage {
             field.isAccessible = true
             val value = runCatching { field.get(obj) }.getOrNull()
             if (value == null) {
-                val allowedNull = (obj is Sub808Patch && field.name in sub808NullableFields) ||
+                val allowedNull = (obj is DrumPatch && field.name == "rhythmModel") ||
+                    (obj is Sub808Patch && field.name in sub808NullableFields) ||
                     (obj is MalletBarPatch && field.name in malletNullableFields) ||
                     (obj is FmDrumPatch && field.name in fmNullableFields)
                 if (!allowedNull) return false

@@ -14,6 +14,9 @@ internal object VaPatchGenerator {
         random: Random = Random.Default
     ): DrumPatch {
         val targetFlavor = DrumSynth.resolveFlavor(flavor, random)
+        if (targetFlavor.rhythmModel != VaRhythmModel.VA) {
+            return VaRhythmKits.randomPatch(voice, targetFlavor, random)
+        }
         if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
             val specs = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE)
             val kind = when (voice) { DrumVoice.SHAKER, DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2; DrumVoice.RIMSHOT, DrumVoice.COWBELL, DrumVoice.CLAP -> 1; else -> 0 }

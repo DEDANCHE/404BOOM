@@ -135,14 +135,24 @@ internal fun AsciiGenrePickerModal(
     val isPrism = prismColors.isNotEmpty()
     var chipFamily by remember { mutableStateOf<ChipDrumGenre?>(null) }
     var malletInstrument by remember { mutableStateOf<MalletInstrument?>(null) }
-    val inSubmenu = (state.isChipTab && chipFamily != null) || (state.isMalletTab && malletInstrument != null)
+    var vaModel by remember { mutableStateOf<VaRhythmModel?>(null) }
+    val inSubmenu = (state.isChipTab && chipFamily != null) ||
+        (state.isMalletTab && malletInstrument != null) || (state.activeTab == 0 && vaModel != null)
     val returnToCategories: () -> Unit = {
-        if (state.isMalletTab) malletInstrument = null else chipFamily = null
+        when {
+            state.isMalletTab -> malletInstrument = null
+            state.isChipTab -> chipFamily = null
+            else -> vaModel = null
+        }
     }
     val rootListState = rememberLazyListState()
     val malletListState = key(malletInstrument) { rememberLazyListState() }
+    val vaListState = key(vaModel) { rememberLazyListState() }
     val malletPresets = remember(viewModel.availableMalletGenres) {
         viewModel.availableMalletGenres.filter { it != MalletGenre.ANY }.groupBy { checkNotNull(it.instrument) }
+    }
+    val vaPresets = remember(viewModel.availableDrumGenres) {
+        viewModel.availableDrumGenres.groupBy { it.rhythmModel }
     }
     BackHandler(enabled = inSubmenu, onBack = returnToCategories)
     Box(
@@ -171,7 +181,7 @@ internal fun AsciiGenrePickerModal(
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
                         MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
-                        else -> "+-- SELECT VA DRUM GENRE --+"
+                        else -> vaModel?.let { "[VA] ${it.label}" } ?: "[VA] MACHINE"
                     },
                     color = accent,
                     fontFamily = FontFamily.Monospace,
@@ -197,7 +207,11 @@ internal fun AsciiGenrePickerModal(
             Spacer(modifier = Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                state = if (state.isMalletTab && malletInstrument != null) malletListState else rootListState,
+                state = when {
+                    state.isMalletTab && malletInstrument != null -> malletListState
+                    state.activeTab == 0 && vaModel != null -> vaListState
+                    else -> rootListState
+                },
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 when (state.activeTab) {
@@ -343,7 +357,7 @@ internal fun AsciiGenrePickerModal(
                         val instrument = malletInstrument
                         if (instrument == null) {
                             item(key = MalletGenre.ANY.name) {
-                                MalletPickerRow(
+                                GenrePickerRow(
                                     label = MalletGenre.ANY.label, selected = state.selectedMalletGenre == MalletGenre.ANY,
                                     opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
                                 ) {
@@ -352,14 +366,14 @@ internal fun AsciiGenrePickerModal(
                                 }
                             }
                             items(malletPresets.keys.toList(), key = { it.name }) { item ->
-                                MalletPickerRow(
+                                GenrePickerRow(
                                     label = item.label, selected = state.selectedMalletGenre.instrument == item,
                                     opensSubmenu = true, fg = itemColor, bg = bg, dim = dim
                                 ) { malletInstrument = item }
                             }
                         } else {
                             items(malletPresets[instrument].orEmpty(), key = { it.name }) { genre ->
-                                MalletPickerRow(
+                                GenrePickerRow(
                                     label = genre.label, selected = state.selectedMalletGenre == genre,
                                     opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
                                 ) {
@@ -369,16 +383,36 @@ internal fun AsciiGenrePickerModal(
                             }
                         }
                     }
-                    else -> items(viewModel.availableDrumGenres) { genre ->
-                        val selected = genre == state.selectedDrumGenre
-                        Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                            color = if (selected) bg else fg,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectDrumGenre(genre); onDismiss() }.padding(8.dp)
-                        )
+                    else -> {
+                        val model = vaModel
+                        if (model == null) {
+                            item(key = KitFlavor.RANDOM.name) {
+                                GenrePickerRow(
+                                    label = KitFlavor.RANDOM.shortLabel, selected = state.selectedDrumGenre == KitFlavor.RANDOM,
+                                    opensSubmenu = false, fg = fg, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectDrumGenre(KitFlavor.RANDOM)
+                                    onDismiss()
+                                }
+                            }
+                            items(vaPresets.keys.toList(), key = { it.name }) { machine ->
+                                val title = if (machine == VaRhythmModel.TR808) "TR-808" else "TR-909"
+                                GenrePickerRow(
+                                    label = "${machine.label} · $title", selected = state.selectedDrumGenre.rhythmModel == machine,
+                                    opensSubmenu = true, fg = fg, bg = bg, dim = dim
+                                ) { vaModel = machine }
+                            }
+                        } else {
+                            items(vaPresets[model].orEmpty(), key = { it.name }) { genre ->
+                                GenrePickerRow(
+                                    label = genre.label, selected = state.selectedDrumGenre == genre,
+                                    opensSubmenu = false, fg = fg, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectDrumGenre(genre)
+                                    onDismiss()
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -387,7 +421,7 @@ internal fun AsciiGenrePickerModal(
 }
 
 @Composable
-private fun MalletPickerRow(
+private fun GenrePickerRow(
     label: String, selected: Boolean, opensSubmenu: Boolean,
     fg: Color, bg: Color, dim: Color, onClick: () -> Unit
 ) {

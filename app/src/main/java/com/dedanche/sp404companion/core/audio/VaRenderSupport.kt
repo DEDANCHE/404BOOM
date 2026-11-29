@@ -136,7 +136,8 @@ internal class VaSixOscMetalBank(
         baseHz: Double,
         ringAmount: Double = 0.44,
         cmosCrossTalk: Double = 0.0,
-        noiseJitter: Double = 0.0
+        noiseJitter: Double = 0.0,
+        linearMix: Boolean = false
     ): Double {
         var sum = 0.0
         var prevSq = 0.0
@@ -152,8 +153,8 @@ internal class VaSixOscMetalBank(
             sum += (sq * 0.84 + ring) * bandGuard
             prevSq = sq * bandGuard
         }
-        // Diode-clipped summing bus creates dense metallic intermodulation sidebands
-        return tanh((sum / 6.0) * 1.48) * 0.88
+        val mixed = sum / 6.0
+        return if (linearMix) mixed else tanh(mixed * 1.48) * 0.88
     }
 
     companion object {
@@ -166,5 +167,88 @@ internal class VaSixOscMetalBank(
             800.0 / 360.0
         )
         private val BASE_DUTIES = doubleArrayOf(0.44, 0.51, 0.47, 0.53, 0.46, 0.49)
+    }
+}
+
+/** TR-808 metal source and the two tuned bands ahead of its envelope-controlled VCAs. */
+internal class Va808MetalVoice(
+    rng: FastAudioRng,
+    drift: Double,
+    voice: DrumVoice,
+    renderRate: Int,
+    outputRate: Int
+) {
+    private val cymbal = voice == DrumVoice.CYMBAL
+    private val closed = voice == DrumVoice.CLOSED_HAT
+    private val oscillators = VaSixOscMetalBank(rng, drift, renderRate, outputRate)
+    private val upperBand = ResonantSvf(7100.0, 0.97, renderRate)
+    private val hatHighPass = ResonantSvf(if (closed) 7900.0 else 6600.0, 0.78, renderRate)
+    private val hatAir = ResonantSvf(if (closed) 10800.0 else 9300.0, 0.71, renderRate)
+    private val lowerBand = ResonantSvf(3440.0, 1.10, renderRate)
+    private val upperHighPass = ResonantSvf(5700.0, 0.77, renderRate)
+    private val lowerHighPass = ResonantSvf(2200.0, 0.71, renderRate)
+    private val attackHighPass = ResonantSvf(7900.0, 0.72, renderRate)
+
+    fun process(pitch: Double, decay: Double, transient: Double): Double {
+        val raw = oscillators.process(if (cymbal) 360.0 else pitch, ringAmount = 0.0, linearMix = true)
+        val high = upperBand.processBandPass(raw)
+        if (!cymbal) {
+            val band = hatHighPass.processHighPass(high)
+            val air = hatAir.processHighPass(raw)
+            val mixture = if (closed) band * 0.57 + air * 1.14 else band + air * 0.24
+            return vca(mixture, 1.0) * 4.6
+        }
+
+        val low = lowerBand.processBandPass(raw)
+        // The upper band feeds two paths with separate high-pass filters and time constants.
+        val edge = attackHighPass.processHighPass(vca(high, transient))
+        val sizzle = upperHighPass.processHighPass(vca(high, decay))
+        val body = lowerHighPass.processHighPass(vca(low, decay * (0.40 + 0.60 * transient)))
+        return edge * 1.62 + sizzle * 2.55 + body * 1.18
+    }
+
+    private fun vca(input: Double, envelope: Double): Double =
+        tanh(input * envelope * 2.2) * 0.50
+}
+
+/** Filtered noise through a pulse train and a second, slower VCA. */
+internal class VaMachineClap(
+    tr808: Boolean,
+    spread: Double,
+    decay: Double,
+    renderRate: Int
+) {
+    private val spacing = spread * (if (tr808) 0.76 else 0.70)
+    private val burstCount = if (tr808) 3 else 4
+    private val rise = if (tr808) 0.00050 else 0.00024
+    private val shape = if (tr808) 3.0 else 5.5
+    private val band = ResonantSvf(if (tr808) 1300.0 else 1520.0, if (tr808) 1.25 else 1.0, renderRate)
+    private val tailBand = ResonantSvf(if (tr808) 1120.0 else 1290.0, 0.87, renderRate)
+    private val edge = ResonantSvf(if (tr808) 4700.0 else 5450.0, 0.73, renderRate)
+    private val edgeGain = if (tr808) 0.13 else 0.17
+    private val tailDecayStep = exp(-1.0 / (renderRate * decay))
+    private val tailRise = if (tr808) 0.005 else 0.002
+    private val tailRiseStep = exp(-1.0 / (renderRate * tailRise))
+    private val tailLevel = if (tr808) 0.50 else 0.36
+    private var tailAttack = 1.0
+    private var tailGain = 1.0
+    val tailStart = spacing * (if (tr808) burstCount else burstCount - 1)
+
+    fun process(t: Double, noise: Double, accent: Double): Double {
+        val filtered = band.processBandPass(noise) + edge.processHighPass(noise) * edgeGain
+        val wash = tailBand.processBandPass(noise)
+        val burst = (t / spacing).toInt()
+        val pulse = if (burst < burstCount) {
+            val age = t - spacing * burst
+            val attack = smoothSpectralTransition(age / rise)
+            val fall = exp(-shape * age / spacing)
+            tanh(filtered * (1.7 + 0.7 * accent)) * attack * fall
+        } else 0.0
+        if (t < tailStart) return pulse
+
+        val tail = wash * tailLevel * (1.0 - tailAttack) * tailGain
+        tailAttack *= tailRiseStep
+        tailGain *= tailDecayStep
+        return pulse + tail
     }
 }

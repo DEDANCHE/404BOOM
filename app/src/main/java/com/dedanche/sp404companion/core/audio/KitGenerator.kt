@@ -115,8 +115,14 @@ data class KitPad(
     }
 }
 
-enum class KitFlavor(val label: String, val shortLabel: String, val tagline: String = "") {
-    RANDOM("Any VA Genre (Wildcard)", "Any VA", "Picks a fresh analog drum genre on each roll"),
+enum class KitFlavor(
+    private val title: String,
+    private val shortTitle: String,
+    val tagline: String = "",
+    val rhythmModel: VaRhythmModel = VaRhythmModel.VA,
+    private val style: (() -> KitFlavor)? = null
+) {
+    RANDOM("Any VA Genre (Wildcard)", "Any VA", "Picks a drum machine and genre on each roll"),
     ACID_RAVE("Acid 909 & 303 Rave", "Acid Rave", "Pounding 909 rave drums, acid claves, zaps & crash cymbals"),
     AFROBEATS("Afrobeats Bounce", "Afrobeats", "Warm syncopated rim/shaker groove, talking congas, agogo & splash"),
     AMAPIANO_LOG("Amapiano Log & Shaker", "Amapiano", "Log-drum 808s, persistent shakers, log blocks & club agogos"),
@@ -142,10 +148,50 @@ enum class KitFlavor(val label: String, val shortLabel: String, val tagline: Str
     TRAP_DRILL("Trap & Drill", "Trap/Drill", "Hard clipping 808s, roll snares, trap woods, trap bells & crashes"),
     UK_GARAGE("UK Garage / 2-Step", "UKG", "Knocky 2-step kicks, 2-step ghost snares, skippy blocks & splash"),
     WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth sine glides, G-funk ghost snares, west claves & splash"),
-    SHATTA("Shatta VA", "Shatta"), BELE("Bèlè VA", "Bèlè"), GWO_KA("Gwo Ka VA", "Gwo Ka")
+    SHATTA("Shatta VA", "Shatta"), BELE("Bèlè VA", "Bèlè"), GWO_KA("Gwo Ka VA", "Gwo Ka"),
+
+    TR808_CLASSIC("TR-808 Classic", "8X8", rhythmModel = VaRhythmModel.TR808),
+    TR808_AFROBEATS(VaRhythmModel.TR808, { AFROBEATS }),
+    TR808_AMAPIANO_LOG(VaRhythmModel.TR808, { AMAPIANO_LOG }),
+    TR808_BAILE_FUNK(VaRhythmModel.TR808, { BAILE_FUNK }),
+    TR808_BOOM_BAP(VaRhythmModel.TR808, { BOOM_BAP }),
+    TR808_DANCEHALL_90S(VaRhythmModel.TR808, { DANCEHALL_90S }),
+    TR808_DRILL_UK_SLIDE(VaRhythmModel.TR808, { DRILL_UK_SLIDE }),
+    TR808_DUB_REGGAE(VaRhythmModel.TR808, { DUB_REGGAE }),
+    TR808_ELECTRO_808(VaRhythmModel.TR808, { ELECTRO_808 }),
+    TR808_LOFI_CHILL(VaRhythmModel.TR808, { LOFI_CHILL }),
+    TR808_MIAMI_BASS(VaRhythmModel.TR808, { MIAMI_BASS }),
+    TR808_NEO_SOUL(VaRhythmModel.TR808, { NEO_SOUL }),
+    TR808_PHONK_DRIFT(VaRhythmModel.TR808, { PHONK_DRIFT }),
+    TR808_SYNTHWAVE_80S(VaRhythmModel.TR808, { SYNTHWAVE_80S }),
+    TR808_TRAP_DRILL(VaRhythmModel.TR808, { TRAP_DRILL }),
+    TR808_WEST_COAST(VaRhythmModel.TR808, { WEST_COAST }),
+    TR808_SHATTA(VaRhythmModel.TR808, { SHATTA }),
+    TR808_BELE(VaRhythmModel.TR808, { BELE }),
+    TR808_GWO_KA(VaRhythmModel.TR808, { GWO_KA }),
+
+    TR909_CLASSIC("TR-909 Classic", "9X9", rhythmModel = VaRhythmModel.TR909),
+    TR909_ACID_RAVE(VaRhythmModel.TR909, { ACID_RAVE }),
+    TR909_DISCO_BOOGIE(VaRhythmModel.TR909, { DISCO_BOOGIE }),
+    TR909_DNB_JUNGLE(VaRhythmModel.TR909, { DNB_JUNGLE }),
+    TR909_HOUSE_909(VaRhythmModel.TR909, { HOUSE_909 }),
+    TR909_INDUSTRIAL_EBM(VaRhythmModel.TR909, { INDUSTRIAL_EBM }),
+    TR909_JERSEY_CLUB(VaRhythmModel.TR909, { JERSEY_CLUB }),
+    TR909_REGGAETON(VaRhythmModel.TR909, { REGGAETON }),
+    TR909_TECH_HOUSE_GROOVE(VaRhythmModel.TR909, { TECH_HOUSE_GROOVE }),
+    TR909_TECHNO_CLUB(VaRhythmModel.TR909, { TECHNO_CLUB }),
+    TR909_UK_GARAGE(VaRhythmModel.TR909, { UK_GARAGE });
+
+    private constructor(model: VaRhythmModel, style: () -> KitFlavor) :
+        this("", "", rhythmModel = model, style = style)
+
+    val baseStyle: KitFlavor? get() = style?.invoke()
+    val label: String get() = baseStyle?.label ?: title
+    val shortLabel: String get() = baseStyle?.let { "${rhythmModel.label} ${it.shortLabel}" } ?: shortTitle
 }
 
 object KitGenerator {
+    private val machineStyles = KitFlavor.entries.filter { it.rhythmModel != VaRhythmModel.VA }
 
     /**
      * Resolves [KitFlavor.RANDOM] to a concrete style flavor.
@@ -155,8 +201,7 @@ object KitGenerator {
         random: Random = Random.Default
     ): KitFlavor {
         if (flavor != KitFlavor.RANDOM) return flavor
-        val candidates = KitFlavor.entries.filter { it != KitFlavor.RANDOM }
-        return candidates[random.nextInt(candidates.size)]
+        return machineStyles.random(random)
     }
 
     /**
@@ -190,6 +235,10 @@ object KitGenerator {
         val checked = vaCancellation(checkCancelled)
         checked()
         val targetFlavor = resolveFlavor(flavor, random)
+
+        if (targetFlavor.rhythmModel != VaRhythmModel.VA) {
+            return VaRhythmKits.generate(targetFlavor, random, activePadIndices, checked)
+        }
 
         if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
             val unrendered = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
@@ -621,7 +670,7 @@ object KitGenerator {
             KitFlavor.JERSEY_CLUB -> "Club Ghost"
             KitFlavor.SYNTHWAVE_80S -> "Gated Ghost"
             KitFlavor.WEST_COAST -> "G-Funk Ghost"
-            KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Ghost Snare"
+            else -> "Ghost Snare"
         }
 
         val woodblockMidi = scale.octaveNote(subKickMidi, 3)
@@ -649,7 +698,7 @@ object KitGenerator {
             KitFlavor.DNB_JUNGLE -> "Jungle Clave"
             KitFlavor.SYNTHWAVE_80S -> "Linn Woodblock"
             KitFlavor.WEST_COAST -> "West Clave"
-            KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Woodblock"
+            else -> "Woodblock"
         }
 
         val isZapPercGenre = targetFlavor in setOf(
@@ -685,7 +734,7 @@ object KitGenerator {
             KitFlavor.LOFI_CHILL -> "Dusty Agogo"
             KitFlavor.NEO_SOUL -> "Pocket Agogo"
             KitFlavor.WEST_COAST -> "G-Funk Perc"
-            KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Agogo Bell"
+            else -> "Agogo Bell"
         }
 
         val pad15Pair = if (preferCymbal) {

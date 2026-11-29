@@ -95,7 +95,7 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         }
 
         if (group != Group.AGOGO) {
-            addSource("VA", KitFlavor.entries, KitGenerator::generateRandomKit)
+            addSource("VA", KitFlavor.entries.filter { it.rhythmModel == VaRhythmModel.VA }, KitGenerator::generateRandomKit)
             addSource("FM", FmDrumGenre.entries, FmDrumSynth::generateRandomFmKit)
             addSource("MDL", ModalDrumGenre.entries, ModalDrumSynth::generateRandomModalKit)
             addSource("ADD", AdditiveDrumGenre.entries, AdditiveDrumSynth::generateRandomAdditiveKit)

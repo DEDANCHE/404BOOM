@@ -157,8 +157,8 @@ enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
 data class GeneratorUiState(
     val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 7=LAT, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
     // Tab 0: Virtual Analog Drum Synth State
-    val selectedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
-    val resolvedDrumGenre: KitFlavor = KitFlavor.TRAP_DRILL,
+    val selectedDrumGenre: KitFlavor = KitFlavor.TR808_TRAP_DRILL,
+    val resolvedDrumGenre: KitFlavor = KitFlavor.TR808_TRAP_DRILL,
     val drumSeedHex: String = "0404",
     val drumPads: List<PadSlotUi> = emptyList(),
     val canPrevDrumKit: Boolean = false,

@@ -677,11 +677,12 @@ object AsciiGrooveSequencer {
         )
 
         val pattern = when (activeTab) {
-            0 -> when (drumGenre) {
+            0 -> when (drumGenre.baseStyle ?: drumGenre) {
                 KitFlavor.SHATTA -> SHATTA_GROOVE
                 KitFlavor.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
                 KitFlavor.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
+                KitFlavor.TR808_CLASSIC, KitFlavor.TR909_CLASSIC,
                 KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
                 KitFlavor.DISCO_BOOGIE, KitFlavor.INDUSTRIAL_EBM -> FOUR_FLOOR_GROOVE
                 KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> UKG_2STEP_GROOVE
@@ -766,6 +767,11 @@ object AsciiGrooveSequencer {
             }
             20 -> TRAP_DRILL_GROOVE.copy(name = "PADS KIT")
             else -> TRAP_DRILL_GROOVE
+        }
+        if (activeTab == 0 && drumGenre.rhythmModel == VaRhythmModel.TR909) {
+            return pattern.copy(steps = pattern.steps.map { step ->
+                if (2 in step) step.filterNot { it == 0 || it == 1 } else step
+            })
         }
         return forEngineLayout(pattern, activeTab)
     }

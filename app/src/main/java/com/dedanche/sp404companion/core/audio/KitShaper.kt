@@ -46,6 +46,9 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.INDUSTRIAL_EBM -> 132
     KitFlavor.TECH_HOUSE_GROOVE -> 126
     KitFlavor.RANDOM -> 115
+    KitFlavor.TR808_CLASSIC -> 124
+    KitFlavor.TR909_CLASSIC -> 126
+    else -> checkNotNull(baseStyle).suggestedBpm()
 }
 
 fun Sub808Genre.suggestedBpm(): Int = when (this) {
@@ -367,7 +370,7 @@ object KitShaper {
     }
 
     private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
-        if (size < 64 || pad.sub808Patch != null ||
+        if (size < 64 || pad.sub808Patch != null || pad.drumPatch?.rhythmModel != null ||
             pad.chipPatch?.let {
                 it.dmgApu || it.megaDrivePsg || it.sid6581 || it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
             } == true
@@ -532,7 +535,6 @@ object KitShaper {
         pad.additivePatch?.let { return AdditiveVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         val render: () -> ShortArray = {
             when {
-                pad.drumPatch != null -> DrumSynth.render(pad.drumPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
