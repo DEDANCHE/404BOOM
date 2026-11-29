@@ -32,10 +32,8 @@ object Sub808KitGenerator {
         val prefix = when (targetGenre) {
             Sub808Genre.TRAP_DRILL -> "DRILL"
             Sub808Genre.BOOM_BAP -> "BAP"
-            Sub808Genre.LOFI_CHILL -> "TAPE"
             Sub808Genre.ELECTRO_808 -> "808"
             Sub808Genre.DETROIT_REESE -> "REESE"
-            Sub808Genre.FUTURE_SCOOP -> "SCOOP"
             Sub808Genre.ACID_303 -> "303"
             Sub808Genre.DONK_BOUNCE -> "DONK"
             Sub808Genre.PHONK_DRIFT -> "PHONK"
@@ -44,7 +42,6 @@ object Sub808KitGenerator {
             Sub808Genre.AMAPIANO_LOG -> "LOG"
             Sub808Genre.UK_GARAGE -> "UKG"
             Sub808Genre.JERSEY_CLUB -> "JERSEY"
-            Sub808Genre.RAGE_HYPER -> "RAGE"
             Sub808Genre.TECHNO_RUMBLE -> "RUMBLE"
             Sub808Genre.DUB_REGGAE -> "DUB"
             Sub808Genre.SHATTA -> "SHATTA"
@@ -53,7 +50,6 @@ object Sub808KitGenerator {
             Sub808Genre.DANCEHALL_90S -> "YARD"
             Sub808Genre.BAILE_FUNK -> "TAMBOR"
             Sub808Genre.NEO_SOUL -> "SILK"
-            Sub808Genre.FOOTWORK_JUKE -> "JUKE"
             Sub808Genre.AFROBEATS -> "AFRO"
             Sub808Genre.MIAMI_BASS -> "MIAMI"
             Sub808Genre.ANY -> "808"
@@ -138,7 +134,7 @@ object Sub808KitGenerator {
         val seventhLow = (kitRoot + scale.intervals.last()).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val rootHigh = scale.octaveNote(kitRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
         val isDarkSlideGenre = targetGenre in setOf(
-            Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER,
+            Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT,
             Sub808Genre.TECHNO_RUMBLE, Sub808Genre.BAILE_FUNK
         )
 
@@ -152,14 +148,14 @@ object Sub808KitGenerator {
         slidePairs.forEachIndexed { offset, (tag, fromN, toN) ->
             checked()
             val padIdx = 12 + offset
-            val curve = if (targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.RAGE_HYPER, Sub808Genre.PHONK_DRIFT)) {
+            val curve = if (targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT)) {
                 GlideCurve.S_CURVE
             } else {
                 GlideCurve.EXPONENTIAL
             }
             val minOctaveCutoff = (Sub808Synth.noteToHz(maxOf(fromN, toN)) * 2.2).toFloat()
             val slideAccent = if (targetGenre == Sub808Genre.ACID_303) (basePatch.accent + 0.16f).coerceIn(0f, 1f) else basePatch.accent
-            val slideDrive = if (offset == 1 && targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.RAGE_HYPER)) {
+            val slideDrive = if (offset == 1 && targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT)) {
                 (basePatch.drive + 0.06f).coerceIn(0f, 1f)
             } else basePatch.drive
             val retainedKnock = (basePatch.punchSemi * 0.32f).coerceIn(-12f, 10f)

@@ -93,7 +93,7 @@ class AudioEngineRegressionTest {
 
     @Test fun parallel808RenderingPreservesExactSeededOutput() {
         val indices = setOf(0, 1, 12, 15)
-        val kit = Sub808KitGenerator.generateRandom808Kit(Sub808Genre.FOOTWORK_JUKE, random = Random(44), activePadIndices = indices)
+        val kit = Sub808KitGenerator.generateRandom808Kit(Sub808Genre.PHONK_DRIFT, random = Random(44), activePadIndices = indices)
         for (pad in kit) {
             if (pad.padIndex in indices) assertArrayEquals(Sub808Synth.render(requireNotNull(pad.sub808Patch)), pad.pcm)
             else assertEquals(0, pad.pcm.size)
@@ -384,7 +384,7 @@ class AudioEngineRegressionTest {
 
     @Test fun modalEngineTailDecaysCleanlyWithoutNoiseFloor() {
         val rng = Random(40433)
-        for (genre in listOf(ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.DANCEHALL_90S)) {
+        for (genre in listOf(ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.DANCEHALL_90S)) {
             val kit = ModalDrumSynth.generateRandomModalKit(
                 genre = genre,
                 rootNote = 36,
@@ -403,7 +403,7 @@ class AudioEngineRegressionTest {
 
     @Test fun sub808LofiAndDancehallRenderCleanWithoutNoiseFloorOrCancelledRiser() {
         val rng = Random(40488)
-        for (genre in listOf(Sub808Genre.LOFI_CHILL, Sub808Genre.DANCEHALL_90S, Sub808Genre.TRAP_DRILL)) {
+        for (genre in listOf(Sub808Genre.BOOM_BAP, Sub808Genre.DANCEHALL_90S, Sub808Genre.TRAP_DRILL)) {
             val kit = Sub808KitGenerator.generateRandom808Kit(
                 genre = genre,
                 rootNote = 36,

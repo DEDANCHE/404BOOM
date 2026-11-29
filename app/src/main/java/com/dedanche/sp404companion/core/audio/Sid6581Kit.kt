@@ -191,6 +191,7 @@ internal object Sid6581Kit {
             }
             val control = when {
                 ringMod -> Sid6581.TRIANGLE or Sid6581.RING
+                sidestick -> Sid6581.TRIANGLE or Sid6581.PULSE or Sid6581.SYNC
                 sync -> Sid6581.PULSE or Sid6581.SYNC
                 duty > 0 -> Sid6581.PULSE
                 else -> Sid6581.TRIANGLE
@@ -223,7 +224,7 @@ internal object Sid6581Kit {
             }
             if (bellPulse) {
                 pulseWidth(0.0, 1, 0.25)
-                adsr(1, Sid6581.PULSE, 0.4f, gateOff, Sid6581.releaseRate(duration * 0.42))
+                adsr(1, Sid6581.PULSE or Sid6581.SAW, 0.4f, gateOff, Sid6581.releaseRate(duration * 0.42))
             }
         }
         if (noiseEnabled) {
@@ -306,13 +307,13 @@ internal object Sid6581Kit {
         val pcm = if (rate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
         val fade = rate / 200
         val fadeIn = rate / 5000
-        var peak = 0.98f
+        var peak = 0.86f
         for (i in pcm.indices) {
             if (i and 1023 == 0) checked()
             pcm[i] *= patch.level * minOf(1f, i.toFloat() / fadeIn, (pcm.lastIndex - i).toFloat() / fade)
             peak = maxOf(peak, kotlin.math.abs(pcm[i]))
         }
-        val headroom = 0.98f / peak
+        val headroom = 0.86f / peak
         if (FloatRenderCapture.nativeOnly()) {
             for (i in pcm.indices) {
                 if (i and 1023 == 0) checked()

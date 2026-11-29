@@ -86,7 +86,8 @@ internal object NesChipKit {
         val gain = patch.level * (0.26f + 0.74f * velocity.coerceIn(1, 127) / 127f)
         val attackFrames = (rate * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
         val fadeFrames = rate / 200
-        var peak = 0.98f
+        val ceiling = if (patch.nesProgramVersion >= CURRENT_VERSION) 0.86f else 0.98f
+        var peak = ceiling
         for (i in samples.indices) {
             if ((i and 1023) == 0) checked()
             val attack = (i.toFloat() / attackFrames).coerceAtMost(1f)
@@ -94,7 +95,7 @@ internal object NesChipKit {
             samples[i] *= gain * attack * ending
             peak = maxOf(peak, kotlin.math.abs(samples[i]))
         }
-        val headroom = 0.98f / peak
+        val headroom = ceiling / peak
         if (FloatRenderCapture.nativeOnly()) {
             for (i in samples.indices) {
                 if ((i and 1023) == 0) checked()
@@ -186,9 +187,12 @@ internal object NesChipKit {
                 if (burst + 1 < bursts) write(cycle + at(minOf(5.0, duration / 9)), 0x400C, 0x30)
             }
             val finalBurstMs = (bursts - 1) * minOf(10.0, duration / 5)
-            for (step in 1 until 8) {
-                val gain = ((8 - step) * volume / 8).coerceAtLeast(1)
-                write(at(finalBurstMs + step * (duration - finalBurstMs) / 8), 0x400C, 0x30 or gain)
+            val noiseSteps = if (patch.nesProgramVersion >= CURRENT_VERSION) 16 else 8
+            for (step in 1 until noiseSteps) {
+                val gain = ((noiseSteps - step) * volume / noiseSteps).coerceAtLeast(
+                    if (patch.nesProgramVersion >= CURRENT_VERSION && step >= noiseSteps - 1) 0 else 1
+                )
+                write(at(finalBurstMs + step * (duration - finalBurstMs) / noiseSteps), 0x400C, 0x30 or gain)
             }
         }
         val memory = if (dmc) {
@@ -200,26 +204,41 @@ internal object NesChipKit {
             write(0, 0x4012, 0)
             write(0, 0x4013, count)
             write(0, 0x4015, mask)
-            encodeDmc(patch.baseHz.toDouble(), duration / 1000.0, count * 16 + 1, patch.voice == DrumVoice.SNARE)
+            encodeDmc(
+                patch.baseHz.toDouble(),
+                duration / 1000.0,
+                count * 16 + 1,
+                patch.voice == DrumVoice.SNARE,
+                noiseShaping = patch.nesProgramVersion >= CURRENT_VERSION
+            )
         } else ByteArray(0)
         if (dmc && patch.nesProgramVersion <= VERSION_2) write(at(duration), 0x4011, 64)
         write(at(duration), 0x4015, 0)
         return NesPadProgram(at(duration + 40), writes.sortedBy { it.cycle }, memory)
     }
 
-    private fun encodeDmc(hz: Double, duration: Double, size: Int, ghost: Boolean): ByteArray {
+    private fun encodeDmc(
+        hz: Double,
+        duration: Double,
+        size: Int,
+        ghost: Boolean,
+        noiseShaping: Boolean = false
+    ): ByteArray {
         val bytes = ByteArray(size)
         val clock = CLOCK / 54.0
         var dac = 64
+        var err = 0.0
         for (i in 0 until size * 8) {
             val t = i / clock
             val env = StrictMath.exp(-5.0 * t / duration)
             val phase = hz * t + (if (ghost) 1.1 else 1.6) * (1 - StrictMath.exp(-110 * t))
             val body = StrictMath.sin(2 * PI * phase)
             val click = StrictMath.sin(2 * PI * hz * 7 * t) * StrictMath.exp(-150 * t)
-            val up = 64 + (28 * body + 11 * click) * env > dac
+            val target = 64.0 + (28.0 * body + 11.0 * click) * env
+            val up = if (noiseShaping) (target + 0.55 * err > dac) else (target > dac)
             if (up) bytes[i shr 3] = (bytes[i shr 3].toInt() or (1 shl (i and 7))).toByte()
             dac = Nes2A03.stepDmc(dac, up)
+            if (noiseShaping) err = (target - dac).coerceIn(-8.0, 8.0)
         }
         return bytes
     }

@@ -147,7 +147,7 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
         MixtapeTemplate.BOOMBAP_LOFI -> listOf(
             MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
             MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "MDL", "Afro Modal", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AFRO_TALKING, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, checkCancelled = cc) },
             MixSlot('D', "SFX", "Warm FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.LOFI_VINYL, r, emptySet(), cc).second }
         )
         MixtapeTemplate.AFRO_AMAPIANO -> listOf(
@@ -159,7 +159,7 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
         MixtapeTemplate.CLUB_RAVE -> listOf(
             MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, checkCancelled = cc) },
             MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, checkCancelled = cc) },
-            MixSlot('C', "ADD", "Warehouse ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.WAREHOUSE_CLANK, rn, sc, r, checkCancelled = cc) },
+            MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, checkCancelled = cc) },
             MixSlot('D', "SFX", "Arcade FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.ARCADE_RETRO, r, emptySet(), cc).second }
         )
         MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(

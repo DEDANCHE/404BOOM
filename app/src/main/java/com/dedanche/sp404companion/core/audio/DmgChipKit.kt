@@ -281,8 +281,8 @@ internal object DmgChipKit {
         return IntArray(32) { index ->
             val phase = index * (2 * PI / 32) + phaseOffset
             val sample = when (patch.voice) {
-                DrumVoice.KICK -> StrictMath.sin(phase)
-                DrumVoice.TOM -> 0.77 * StrictMath.sin(phase) + 0.23 * StrictMath.sin(phase * 3.0)
+                DrumVoice.KICK -> 0.84 * StrictMath.sin(phase) + 0.12 * StrictMath.sin(phase * 2.0) + 0.04 * StrictMath.sin(phase * 3.0)
+                DrumVoice.TOM -> 0.74 * StrictMath.sin(phase) + 0.18 * StrictMath.sin(phase * 2.0) + 0.08 * StrictMath.sin(phase * 3.0)
                 DrumVoice.SNARE -> 0.68 * StrictMath.sin(phase) + 0.32 * StrictMath.sin(phase * 2.0 + PI / 2)
                 else -> 2.0 * StrictMath.asin(StrictMath.sin(phase)) / PI
             }
@@ -302,13 +302,13 @@ internal object DmgChipKit {
         val gain = patch.level * (0.30f + 0.70f * velocity.coerceAtMost(127) / 127f)
         val attack = (rate * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
         val release = rate / 200
-        var peak = 0.98f
+        var peak = 0.86f
         for (index in pcm.indices) {
             if ((index and 1023) == 0) checked()
             pcm[index] *= gain * minOf(1f, index.toFloat() / attack, (pcm.lastIndex - index).toFloat() / release)
             peak = maxOf(peak, kotlin.math.abs(pcm[index]))
         }
-        val headroom = 0.98f / peak
+        val headroom = 0.86f / peak
 
         if (FloatRenderCapture.nativeOnly()) {
             for (index in pcm.indices) {

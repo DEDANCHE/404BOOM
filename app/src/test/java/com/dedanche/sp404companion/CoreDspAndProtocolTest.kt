@@ -759,7 +759,7 @@ class CoreDspAndProtocolTest {
         assertEquals(DrumVoice.CYMBAL, fmUpperKit[15].fmPatch?.voice)
 
         val mdlUpperKit = ModalDrumSynth.generateRandomModalKit(
-            ModalDrumGenre.GAMELAN_BRONZE, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+            ModalDrumGenre.CARIBBEAN_STEEL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
         )
         for (idx in 12..15) {
             assertNotNull("Modal Pad $idx should carry modalPatch", mdlUpperKit[idx].modalPatch)

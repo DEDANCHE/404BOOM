@@ -29,28 +29,21 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.DNB_JUNGLE -> 174
     KitFlavor.UK_GARAGE -> 134
     KitFlavor.JERSEY_CLUB -> 140
-    KitFlavor.RAGE_HYPER -> 152
     KitFlavor.TECHNO_CLUB -> 135
     KitFlavor.DUB_REGGAE -> 74
     KitFlavor.DANCEHALL_90S -> 96
     KitFlavor.BAILE_FUNK -> 130
     KitFlavor.NEO_SOUL -> 84
     KitFlavor.REGGAETON -> 94
-    KitFlavor.FOOTWORK_JUKE -> 160
     KitFlavor.ACID_RAVE -> 136
     KitFlavor.AFROBEATS -> 104
     KitFlavor.AMAPIANO_LOG -> 113
-    KitFlavor.BREAKCORE_IDM -> 178
     KitFlavor.MIAMI_BASS -> 128
     KitFlavor.SYNTHWAVE_80S -> 108
     KitFlavor.WEST_COAST -> 95
     KitFlavor.DISCO_BOOGIE -> 118
     KitFlavor.DRILL_UK_SLIDE -> 142
-    KitFlavor.DUBSTEP_BROSTEP -> 140
-    KitFlavor.GABBER_HARD -> 165
     KitFlavor.INDUSTRIAL_EBM -> 132
-    KitFlavor.MINIMAL_MICRO -> 125
-    KitFlavor.SYNTH_FUNK_LINN -> 114
     KitFlavor.TECH_HOUSE_GROOVE -> 126
     KitFlavor.RANDOM -> 115
 }
@@ -62,17 +55,14 @@ fun Sub808Genre.suggestedBpm(): Int = when (this) {
     Sub808Genre.MIAMI_BASS -> 128
     Sub808Genre.TRAP_DRILL -> 142
     Sub808Genre.BOOM_BAP -> 92
-    Sub808Genre.LOFI_CHILL -> 78
     Sub808Genre.ELECTRO_808 -> 124
     Sub808Genre.DETROIT_REESE -> 128
-    Sub808Genre.FUTURE_SCOOP -> 130
     Sub808Genre.PHONK_DRIFT -> 130
     Sub808Genre.DNB_ROLLER -> 174
     Sub808Genre.WEST_COAST -> 95
     Sub808Genre.AMAPIANO_LOG -> 113
     Sub808Genre.UK_GARAGE -> 134
     Sub808Genre.JERSEY_CLUB -> 140
-    Sub808Genre.RAGE_HYPER -> 152
     Sub808Genre.TECHNO_RUMBLE -> 135
     Sub808Genre.DUB_REGGAE -> 74
     Sub808Genre.SHATTA -> 99
@@ -81,7 +71,6 @@ fun Sub808Genre.suggestedBpm(): Int = when (this) {
     Sub808Genre.DANCEHALL_90S -> 96
     Sub808Genre.BAILE_FUNK -> 130
     Sub808Genre.NEO_SOUL -> 84
-    Sub808Genre.FOOTWORK_JUKE -> 160
     Sub808Genre.ANY -> 125
 }
 
@@ -113,20 +102,14 @@ fun FmDrumGenre.suggestedBpm(): Int = when (this) {
 fun ModalDrumGenre.suggestedBpm(): Int = when (this) {
     ModalDrumGenre.AMAPIANO_LOG -> 113
     ModalDrumGenre.TABLA_INDIAN -> 100
-    ModalDrumGenre.AFRO_TALKING -> 108
     ModalDrumGenre.DUB_ROOTS -> 76
     ModalDrumGenre.BAILE_ATABAQUE -> 130
     ModalDrumGenre.CARIBBEAN_STEEL -> 118
     ModalDrumGenre.DANCEHALL_90S -> 96
     ModalDrumGenre.NEO_SOUL_WOOD -> 85
-    ModalDrumGenre.GAMELAN_BRONZE -> 96
-    ModalDrumGenre.JAPANESE_TAIKO -> 124
     ModalDrumGenre.INDUSTRIAL_PIPE -> 136
     ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> 112
     ModalDrumGenre.CELTIC_BODHRAN -> 106
-    ModalDrumGenre.CRYSTAL_GLASS_BOW -> 92
-    ModalDrumGenre.LATIN_TIMBALES -> 120
-    ModalDrumGenre.MINIMAL_GLITCH_PHYS -> 127
     ModalDrumGenre.BOOM_BAP -> 90
     ModalDrumGenre.TRAP -> 140
     ModalDrumGenre.SHATTA -> 99
@@ -149,19 +132,13 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.CRYSTAL_GLASS -> 124
     AdditiveDrumGenre.METALLIC_GONG -> 110
     AdditiveDrumGenre.LASER_SPECTRAL -> 148
-    AdditiveDrumGenre.DRILL_BELL_DARK -> 142
     AdditiveDrumGenre.DUB_CHORD_PARTIAL -> 118
-    AdditiveDrumGenre.IDM_PARTIAL_GLITCH -> 156
-    AdditiveDrumGenre.HOLLOW_CHIME -> 106
-    AdditiveDrumGenre.WAREHOUSE_CLANK -> 136
     AdditiveDrumGenre.AMBIENT_SHIMMER -> 88
     AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 122
     AdditiveDrumGenre.DANCEHALL_90S -> 96
     AdditiveDrumGenre.KOTO_PLUCK_SPEC -> 108
-    AdditiveDrumGenre.VINTAGE_SOLINA_ENSEMBLE -> 98
     AdditiveDrumGenre.SUB_PHONK_COWBELL -> 132
     AdditiveDrumGenre.CHURCH_CARILLON -> 114
-    AdditiveDrumGenre.PLASMA_FM_HYBRID -> 144
     AdditiveDrumGenre.BOOM_BAP -> 90
     AdditiveDrumGenre.TRAP -> 140
     AdditiveDrumGenre.SHATTA -> 99

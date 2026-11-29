@@ -195,6 +195,15 @@ internal object MegaDrivePsgKit {
                 pitch(2, 2.37, minOf(sweepTime, duration * 0.32))
                 envelope(1, 0.0, duration * 0.72, velocityAttenuation + 3)
                 envelope(2, overtoneStart, duration * 0.40 - overtoneStart, velocityAttenuation + 4, curve = 1.55)
+            } else if (patch.voice == DrumVoice.PERC && !hasNoise) {
+                // Multi-channel PSG unison detune thickens square claves & blocks with subtle beating.
+                val detuneStart = minOf(1.2, duration * 0.04)
+                pitch(1, 1.007)
+                envelope(1, detuneStart, duration * 0.85 - detuneStart, (toneAttenuation + 4).coerceAtMost(14), curve = 1.45)
+            } else if (patch.voice == DrumVoice.RIMSHOT) {
+                // Short metallic 1.49x overtone on ch1 reinforces PSG rimshot snap without muddying noise.
+                pitch(1, 1.49, minOf(sweepTime, duration * 0.35))
+                envelope(1, 0.0, duration * 0.38, (toneAttenuation + 4).coerceAtMost(14), curve = 1.65)
             }
         }
 
@@ -247,6 +256,21 @@ internal object MegaDrivePsgKit {
                     tone(duration * at, 2, noisePeriods[nextIndex])
                     previousIndex = nextIndex
                 }
+                if (patch.waveform == periodic && fixed < 0 && clockSteps.isEmpty() && patch.pitchSweepSemi != 0f) {
+                    // Tone 2-clocked periodic noise pitch sweep for punchy Mega Drive PSG bass/tom transients.
+                    val sweepSpan = minOf(duration * 0.65, patch.pitchDecayMs.toDouble())
+                    var prevP = period
+                    for (step in 1..6) {
+                        val frac = step / 6.0
+                        val rem = 1.0 - frac
+                        val targetHz = patch.lfsrRateHz * StrictMath.pow(2.0, patch.pitchSweepSemi * rem * rem / 12.0)
+                        val p = tonePeriod(targetHz / 16.0).coerceIn(4, 1023)
+                        if (p != prevP) {
+                            tone(sweepSpan * frac, 2, p)
+                            prevP = p
+                        }
+                    }
+                }
                 val body = when {
                     patch.hasRegisterNoiseBlend && patch.voice == DrumVoice.KICK -> duration * 0.42
                     patch.hasRegisterNoiseBlend && patch.voice == DrumVoice.RIMSHOT -> duration * 0.34
@@ -286,20 +310,23 @@ internal object MegaDrivePsgKit {
         val pcm = if (rate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
         val attack = (rate * patch.attackMs / 1000).roundToInt().coerceAtLeast(1)
         val release = rate / 200
+        var peak = 0.86f
         for (i in pcm.indices) {
             if ((i and 1023) == 0) checked()
             pcm[i] *= patch.level * minOf(1f, i.toFloat() / attack, (pcm.lastIndex - i).toFloat() / release)
+            peak = maxOf(peak, kotlin.math.abs(pcm[i]))
         }
+        val headroom = 0.86f / peak
         if (FloatRenderCapture.nativeOnly()) {
             for (i in pcm.indices) {
                 if ((i and 1023) == 0) checked()
-                FloatRenderCapture.record(pcm[i].toDouble())
+                FloatRenderCapture.record((pcm[i] * headroom).toDouble())
             }
             FloatRenderCapture.finishNative(pcm.size, exactLength = true, fadeEnd = false)
             ShortArray(0)
         } else OfflineFloatAdmission.shorts(pcm.size) { i ->
             if ((i and 1023) == 0) checked()
-            (pcm[i].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort()
+            (pcm[i] * headroom * 32767f).roundToInt().toShort()
         }
     }
 

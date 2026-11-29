@@ -122,27 +122,20 @@ enum class KitFlavor(val label: String, val shortLabel: String, val tagline: Str
     AMAPIANO_LOG("Amapiano Log & Shaker", "Amapiano", "Log-drum 808s, persistent shakers, log blocks & club agogos"),
     BAILE_FUNK("Baile Funk", "Baile Funk", "Tamborzao chest kicks, dry slap snares, agogo & sub 808"),
     BOOM_BAP("Boom-Bap 90s", "Boom-Bap", "Punchy dusty kicks, brush ghost snares & dusty woodblocks"),
-    BREAKCORE_IDM("Breakcore / IDM", "Breakcore", "Hyper-chopped amen ghost snares, analog zaps & drill crashes"),
     DANCEHALL_90S("90s Dancehall / Bashment", "90s Dancehall", "Punchy digital riddim kicks, crisp crack snares, timbales, zaps & sub"),
     DISCO_BOOGIE("70s Disco & Boogie", "Disco", "Tight dampened studio kicks, hand-clap stacks, lush open hats & woodblocks"),
     DNB_JUNGLE("DnB & Jungle", "DnB/Jungle", "Fast tight kicks, break ghost snares, jungle claves & cowbells"),
     DRILL_UK_SLIDE("UK Drill & Slide", "UK Drill", "Sliding sub 808s, razor counter-snares, crisp hats & dark bells"),
     DUB_REGGAE("Dub & Dancehall", "Dub/Dancehall", "One-drop & stepper kicks, roots ghost snares, woodblocks & dub bells"),
-    DUBSTEP_BROSTEP("Dubstep & Halftime", "Dubstep", "Massive chest-cannon kicks, 200Hz punch snares, metallic rides & sub drops"),
     ELECTRO_808("Electro / 808 Classic", "Electro 808", "Iconic analog 808 kicks, 808 ghost snares, claves & splash cymbals"),
-    FOOTWORK_JUKE("Footwork / Juke", "Footwork", "Stutter-ready 808 kicks, juke ghost snares, claves & analog zaps"),
-    GABBER_HARD("Gabber / Hardcore 909", "Gabber", "Distorted tearing 909 kicks, screaming claps, crisp hats & industrial clangs"),
     HOUSE_909("House & Club 909", "House/Club", "909 club punch, ghost snares, club claves & 909 splash cymbals"),
     INDUSTRIAL_EBM("Industrial / EBM 80s", "EBM", "Punched 12-bit EBM kicks, metallic gated snares, anvil clangs & cold rides"),
     JERSEY_CLUB("Jersey Club", "Jersey", "Bouncy club kicks, tight snaps, 2-step blocks & club crashes"),
     LOFI_CHILL("Lo-Fi Chillhop", "Lo-Fi", "Warm tape wobble, brush ghost snares, tape wood & soft bells"),
     MIAMI_BASS("Miami Bass 808", "Miami Bass", "Trunk-rattling extended 808 boom, 808 claves, zaps & splash cymbals"),
-    MINIMAL_MICRO("Minimal & Microhouse", "Minimal", "Warm micro-click kicks, surgical rimshots, ultra-tight hats & woody percs"),
     NEO_SOUL("Neo-Soul & R&B", "Neo-Soul", "Dampened pocket kicks, brush ghosts, pocket blocks & silk bells"),
     PHONK_DRIFT("Phonk & Drift", "Phonk", "Memphis cowbells, roll snares, phonk blocks & trap crashes"),
-    RAGE_HYPER("Rage / Hyperpop", "Rage", "Distorted wavefold 808s, roll snares, hyper claves & analog zaps"),
     REGGAETON("Reggaeton / Dembow", "Reggaeton", "Punchy dembow kicks, dembow claves, high agogos & crashes"),
-    SYNTH_FUNK_LINN("80s Synth-Funk & Linn", "Synth-Funk", "Punchy 12-bit Linn/DMX kicks, snappy clap-snares, crisp cowbells & zaps"),
     SYNTHWAVE_80S("Synthwave 80s", "Synthwave", "Retro Linn/DX punch, gated ghost snares, zaps & 80s crashes"),
     TECH_HOUSE_GROOVE("Tech House & Rolling", "Tech House", "Rolling sub-club kicks, surgical claps, crisp 909 hats & tribal percs"),
     TECHNO_CLUB("Techno / Industrial", "Techno", "Pounding warehouse 909 kicks, metal blocks, zaps & acid crashes"),
@@ -228,33 +221,26 @@ object KitGenerator {
             KitFlavor.AMAPIANO_LOG -> Sub808Genre.AMAPIANO_LOG
             KitFlavor.TRAP_DRILL -> Sub808Genre.TRAP_DRILL
             KitFlavor.BOOM_BAP -> Sub808Genre.BOOM_BAP
-            KitFlavor.LOFI_CHILL -> Sub808Genre.LOFI_CHILL
+            KitFlavor.LOFI_CHILL -> Sub808Genre.BOOM_BAP
             KitFlavor.ELECTRO_808 -> Sub808Genre.ELECTRO_808
             KitFlavor.PHONK_DRIFT -> Sub808Genre.PHONK_DRIFT
             KitFlavor.HOUSE_909 -> Sub808Genre.UK_GARAGE
             KitFlavor.DNB_JUNGLE -> Sub808Genre.DNB_ROLLER
             KitFlavor.UK_GARAGE -> Sub808Genre.UK_GARAGE
             KitFlavor.JERSEY_CLUB -> Sub808Genre.JERSEY_CLUB
-            KitFlavor.RAGE_HYPER -> Sub808Genre.RAGE_HYPER
             KitFlavor.TECHNO_CLUB -> Sub808Genre.TECHNO_RUMBLE
             KitFlavor.DUB_REGGAE -> Sub808Genre.DUB_REGGAE
             KitFlavor.DANCEHALL_90S -> Sub808Genre.DANCEHALL_90S
             KitFlavor.BAILE_FUNK -> Sub808Genre.BAILE_FUNK
             KitFlavor.NEO_SOUL -> Sub808Genre.NEO_SOUL
             KitFlavor.REGGAETON -> Sub808Genre.BAILE_FUNK
-            KitFlavor.FOOTWORK_JUKE -> Sub808Genre.FOOTWORK_JUKE
             KitFlavor.SYNTHWAVE_80S -> Sub808Genre.NEO_SOUL
             KitFlavor.WEST_COAST -> Sub808Genre.WEST_COAST
             KitFlavor.AFROBEATS -> Sub808Genre.AFROBEATS
             KitFlavor.MIAMI_BASS -> Sub808Genre.MIAMI_BASS
-            KitFlavor.BREAKCORE_IDM -> Sub808Genre.DNB_ROLLER
             KitFlavor.DISCO_BOOGIE -> Sub808Genre.NEO_SOUL
             KitFlavor.DRILL_UK_SLIDE -> Sub808Genre.TRAP_DRILL
-            KitFlavor.DUBSTEP_BROSTEP -> Sub808Genre.DETROIT_REESE
-            KitFlavor.GABBER_HARD -> Sub808Genre.RAGE_HYPER
             KitFlavor.INDUSTRIAL_EBM -> Sub808Genre.TECHNO_RUMBLE
-            KitFlavor.MINIMAL_MICRO -> Sub808Genre.UK_GARAGE
-            KitFlavor.SYNTH_FUNK_LINN -> Sub808Genre.ELECTRO_808
             KitFlavor.TECH_HOUSE_GROOVE -> Sub808Genre.UK_GARAGE
             else -> Sub808Genre.ANY
         }
@@ -263,26 +249,19 @@ object KitGenerator {
             KitFlavor.ACID_RAVE -> "303 Bass"
             KitFlavor.AFROBEATS -> "Afro Sub"
             KitFlavor.AMAPIANO_LOG -> "Log Drum"
-            KitFlavor.BREAKCORE_IDM -> "Amen Sub"
             KitFlavor.DISCO_BOOGIE -> "Boogie Sub"
             KitFlavor.DRILL_UK_SLIDE -> "UK Drill 808"
-            KitFlavor.DUBSTEP_BROSTEP -> "Wobble Sub"
-            KitFlavor.GABBER_HARD -> "Gabber Sub"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Seq"
             KitFlavor.MIAMI_BASS -> "Miami 808"
-            KitFlavor.MINIMAL_MICRO -> "Micro Sub"
-            KitFlavor.SYNTH_FUNK_LINN -> "Linn Funk"
             KitFlavor.TECH_HOUSE_GROOVE -> "Rolling Sub"
             KitFlavor.UK_GARAGE -> "2-Step Sub"
             KitFlavor.JERSEY_CLUB -> "Jersey 808"
-            KitFlavor.RAGE_HYPER -> "Rage 808"
             KitFlavor.TECHNO_CLUB -> "Rumble Sub"
             KitFlavor.DUB_REGGAE -> "Dub Bass"
             KitFlavor.DANCEHALL_90S -> "Yard Sub"
             KitFlavor.BAILE_FUNK -> "Tambor 808"
             KitFlavor.NEO_SOUL -> "Silk Sub"
             KitFlavor.REGGAETON -> "Dembow Sub"
-            KitFlavor.FOOTWORK_JUKE -> "Juke 808"
             KitFlavor.DNB_JUNGLE -> "Reese"
             KitFlavor.WEST_COAST -> "G-Sub"
             KitFlavor.BOOM_BAP -> "Boom Sub"
@@ -296,22 +275,19 @@ object KitGenerator {
         // Pad 0: Randomized Root 808 / Bass
         val p808Base = Sub808Synth.randomPatch(genre808, rootNote, random)
         val p808Root = when (targetFlavor) {
-            KitFlavor.MINIMAL_MICRO -> p808Base.copy(organDrawbars = false, decayMs = 190f, toneHz = 380f, drive = 0.09f, clickType = Sub808Click.WOOD_THUD)
             KitFlavor.TECH_HOUSE_GROOVE -> p808Base.copy(organDrawbars = false, waveShapeMix = 0.24f, filterEnvSemi = 16f, decayMs = 320f, driveCharacter = DriveCharacter.TUBE_ASYMMETRIC)
             KitFlavor.SYNTHWAVE_80S -> p808Base.copy(attackMs = 2.0f, waveShapeMix = 0.78f, detuneCents = 12f, filterEnvSemi = 22f, filterDecayMs = 110f)
             KitFlavor.DISCO_BOOGIE -> p808Base.copy(attackMs = 3.5f, decayMs = 420f, toneHz = 1050f, secondHarmonic = 0.34f, clickType = Sub808Click.WOOD_THUD)
-            KitFlavor.GABBER_HARD -> p808Base.copy(decayMs = 480f, drive = 0.90f, driveCharacter = DriveCharacter.WAVEFOLD, punchSemi = 20f, punchDecayMs = 36f)
-            KitFlavor.DUBSTEP_BROSTEP -> p808Base.copy(lfoRate = 3.2f, lfoDepth = 0.78f, filterEnvSemi = 24f)
             else -> p808Base
         }.validated()
         pads.add(KitPad(0, "$subPrefix ${Sub808Synth.noteName(rootNote)}", if (0 in activePadIndices) Sub808Synth.render(p808Root, overrideNote = rootNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Root))
 
         // Pad 1: Genre-tailored Slide / Octave Bass
         val isOctaveBassGenre = targetFlavor in setOf(
-            KitFlavor.HOUSE_909, KitFlavor.SYNTHWAVE_80S, KitFlavor.SYNTH_FUNK_LINN, KitFlavor.TECH_HOUSE_GROOVE,
+            KitFlavor.HOUSE_909, KitFlavor.SYNTHWAVE_80S, KitFlavor.TECH_HOUSE_GROOVE,
             KitFlavor.UK_GARAGE, KitFlavor.TECHNO_CLUB, KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S,
             KitFlavor.NEO_SOUL, KitFlavor.REGGAETON, KitFlavor.AMAPIANO_LOG, KitFlavor.AFROBEATS,
-            KitFlavor.DISCO_BOOGIE, KitFlavor.INDUSTRIAL_EBM, KitFlavor.MINIMAL_MICRO
+            KitFlavor.DISCO_BOOGIE, KitFlavor.INDUSTRIAL_EBM
         )
         if (isOctaveBassGenre) {
             val octaveNote = scale.octaveNote(rootNote, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
@@ -323,10 +299,8 @@ object KitGenerator {
                 KitFlavor.DUB_REGGAE -> "Dub ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.DANCEHALL_90S -> "Yard ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.INDUSTRIAL_EBM -> "EBM ${Sub808Synth.noteName(octaveNote)}"
-                KitFlavor.MINIMAL_MICRO -> "Micro ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.NEO_SOUL -> "Silk ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.REGGAETON -> "Perreo ${Sub808Synth.noteName(octaveNote)}"
-                KitFlavor.SYNTH_FUNK_LINN -> "Linn ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.TECH_HOUSE_GROOVE -> "Tech ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.UK_GARAGE -> "2-Step ${Sub808Synth.noteName(octaveNote)}"
                 KitFlavor.TECHNO_CLUB -> "Rumble ${Sub808Synth.noteName(octaveNote)}"
@@ -335,25 +309,20 @@ object KitGenerator {
             pads.add(KitPad(1, octLabel, if (1 in activePadIndices) Sub808Synth.render(p808Oct, overrideNote = octaveNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Oct))
         } else {
             val slideFrom = scale.fifthNote(rootNote).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
-            val fastSlide = targetFlavor in setOf(KitFlavor.RAGE_HYPER, KitFlavor.FOOTWORK_JUKE, KitFlavor.BAILE_FUNK, KitFlavor.ACID_RAVE, KitFlavor.BREAKCORE_IDM, KitFlavor.GABBER_HARD, KitFlavor.DRILL_UK_SLIDE)
+            val fastSlide = targetFlavor in setOf(KitFlavor.BAILE_FUNK, KitFlavor.ACID_RAVE, KitFlavor.DRILL_UK_SLIDE)
             val p808Slide = p808Root.copy(
                 glideMs = random.nextDouble(if (fastSlide) 38.0 else 70.0, if (fastSlide) 85.0 else 140.0).toFloat(),
-                glideCurve = if (targetFlavor in setOf(KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.DUBSTEP_BROSTEP, KitFlavor.RAGE_HYPER, KitFlavor.BREAKCORE_IDM, KitFlavor.GABBER_HARD)) GlideCurve.S_CURVE else GlideCurve.EXPONENTIAL,
+                glideCurve = if (targetFlavor in setOf(KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE)) GlideCurve.S_CURVE else GlideCurve.EXPONENTIAL,
                 glideFromNote = slideFrom
             )
             val slideLabel = when (targetFlavor) {
                 KitFlavor.ACID_RAVE -> "303 Slide"
-                KitFlavor.BREAKCORE_IDM -> "IDM Slide"
                 KitFlavor.DRILL_UK_SLIDE -> "UK Glide"
-                KitFlavor.DUBSTEP_BROSTEP -> "Sub Drop"
-                KitFlavor.GABBER_HARD -> "Hard Slide"
                 KitFlavor.MIAMI_BASS -> "Miami Drop"
                 KitFlavor.TRAP_DRILL -> "Drill Slide"
                 KitFlavor.PHONK_DRIFT -> "Phonk Slide"
-                KitFlavor.RAGE_HYPER -> "Rage Slide"
                 KitFlavor.JERSEY_CLUB -> "Club Slide"
                 KitFlavor.BAILE_FUNK -> "Baile Slide"
-                KitFlavor.FOOTWORK_JUKE -> "Juke Slide"
                 KitFlavor.DNB_JUNGLE -> "Roller Slide"
                 KitFlavor.WEST_COAST -> "G-Glide"
                 else -> "Sub Slide"
@@ -380,16 +349,11 @@ object KitGenerator {
             KitFlavor.AMAPIANO_LOG -> "Amapiano Kick"
             KitFlavor.DISCO_BOOGIE -> "Disco Studio Kick"
             KitFlavor.DRILL_UK_SLIDE -> "Drill Punch Kick"
-            KitFlavor.DUBSTEP_BROSTEP -> "Dubstep Cannon"
-            KitFlavor.GABBER_HARD -> "Gabber 909 Kick"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Punch Kick"
-            KitFlavor.MINIMAL_MICRO -> "Micro Click Kick"
-            KitFlavor.SYNTH_FUNK_LINN -> "Linn Funk Kick"
             KitFlavor.TECH_HOUSE_GROOVE -> "Tech House Kick"
             KitFlavor.HOUSE_909, KitFlavor.DNB_JUNGLE -> "909 Kick"
             KitFlavor.TECHNO_CLUB -> "Warehouse Kick"
             KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "808 Kick"
-            KitFlavor.RAGE_HYPER -> "Laser Kick"
             KitFlavor.JERSEY_CLUB -> "Jersey Kick"
             KitFlavor.UK_GARAGE -> "2-Step Kick"
             KitFlavor.DUB_REGGAE -> "One-Drop Kick"
@@ -397,7 +361,6 @@ object KitGenerator {
             KitFlavor.BAILE_FUNK -> "Tambor Kick"
             KitFlavor.NEO_SOUL -> "Pocket Kick"
             KitFlavor.REGGAETON -> "Dembow Kick"
-            KitFlavor.FOOTWORK_JUKE -> "Juke Kick"
             KitFlavor.BOOM_BAP -> "Dusty Kick"
             KitFlavor.LOFI_CHILL -> "Soft Kick"
             KitFlavor.WEST_COAST -> "G-Kick"
@@ -419,26 +382,20 @@ object KitGenerator {
             KitFlavor.DISCO_BOOGIE -> "Disco Fat Snr"
             KitFlavor.DNB_JUNGLE -> "Break Snare"
             KitFlavor.DRILL_UK_SLIDE -> "Drill Counter"
-            KitFlavor.DUBSTEP_BROSTEP -> "Dubstep 200Hz"
-            KitFlavor.GABBER_HARD -> "Hardcore Snare"
             KitFlavor.HOUSE_909 -> "909 Snare"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Gate Snr"
-            KitFlavor.MINIMAL_MICRO -> "Micro Snare"
-            KitFlavor.SYNTH_FUNK_LINN -> "Linn Crack Snr"
             KitFlavor.TECH_HOUSE_GROOVE -> "Tech Tight Snr"
             KitFlavor.TECHNO_CLUB -> "Industrial Snr"
             KitFlavor.SYNTHWAVE_80S -> "Gated Snare"
             KitFlavor.BOOM_BAP -> "Crack Snare"
             KitFlavor.LOFI_CHILL -> "Lo-Fi Snare"
             KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "Trap Snare"
-            KitFlavor.RAGE_HYPER -> "Rage Snare"
             KitFlavor.JERSEY_CLUB, KitFlavor.UK_GARAGE -> "Tight Snare"
             KitFlavor.DUB_REGGAE -> "Roots Snare"
             KitFlavor.DANCEHALL_90S -> "Bashment Snare"
             KitFlavor.BAILE_FUNK -> "Baile Snare"
             KitFlavor.NEO_SOUL -> "Dry Snare"
             KitFlavor.REGGAETON -> "Dembow Snare"
-            KitFlavor.FOOTWORK_JUKE -> "Juke Snare"
             KitFlavor.ELECTRO_808 -> "808 Snare"
             else -> "Snare"
         }
@@ -469,10 +426,7 @@ object KitGenerator {
             KitFlavor.HOUSE_909, KitFlavor.ACID_RAVE -> "909 Open Hat"
             KitFlavor.TECHNO_CLUB -> "909 Offbeat Hat"
             KitFlavor.DISCO_BOOGIE -> "Disco Open Hat"
-            KitFlavor.GABBER_HARD -> "Hard Open Hat"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Crisp Hat"
-            KitFlavor.MINIMAL_MICRO -> "Micro Open Hat"
-            KitFlavor.FOOTWORK_JUKE -> "Juke Open Hat"
             KitFlavor.NEO_SOUL -> "Silk Open Hat"
             else -> "Open Hat"
         }
@@ -488,15 +442,14 @@ object KitGenerator {
         val pad7Label = when (targetFlavor) {
             KitFlavor.AMAPIANO_LOG -> "Amapiano Rim"
             KitFlavor.DISCO_BOOGIE -> "Studio Rim"
-            KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM -> "Metal Rim"
-            KitFlavor.MINIMAL_MICRO -> "Micro Click Rim"
+            KitFlavor.INDUSTRIAL_EBM -> "Metal Rim"
             KitFlavor.UK_GARAGE -> "2-Step Rim"
             KitFlavor.DUB_REGGAE -> "Dub Cross"
             KitFlavor.DANCEHALL_90S -> "Timbale Rim"
             KitFlavor.BAILE_FUNK -> "Favela Rim"
             KitFlavor.NEO_SOUL -> "Sidestick"
             KitFlavor.REGGAETON -> "Dembow Rim"
-            KitFlavor.FOOTWORK_JUKE, KitFlavor.ELECTRO_808 -> "808 Rim"
+            KitFlavor.ELECTRO_808 -> "808 Rim"
             KitFlavor.WEST_COAST -> "G-Rim"
             else -> "Rimshot"
         }
@@ -507,17 +460,14 @@ object KitGenerator {
         val clapLabel = when (targetFlavor) {
             KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE -> "909 Clap"
             KitFlavor.DISCO_BOOGIE -> "Disco Handclap"
-            KitFlavor.GABBER_HARD -> "Scream Clap"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Trash Clap"
-            KitFlavor.MINIMAL_MICRO -> "Micro Snap"
             KitFlavor.WEST_COAST -> "G-Clap"
-            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER -> "Crisp Clap"
+            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "Crisp Clap"
             KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> "Snap Clap"
             KitFlavor.BAILE_FUNK -> "Funk Clap"
             KitFlavor.NEO_SOUL -> "Finger Snap"
             KitFlavor.REGGAETON -> "Club Clap"
             KitFlavor.DANCEHALL_90S -> "90s Yard Clap"
-            KitFlavor.FOOTWORK_JUKE -> "Juke Clap"
             KitFlavor.ELECTRO_808 -> "808 Clap"
             else -> "Clap"
         }
@@ -537,7 +487,7 @@ object KitGenerator {
             DrumSynth.randomPatch(DrumVoice.TOM, targetFlavor, random).let {
                 val decay = if (targetFlavor in setOf(
                         KitFlavor.DNB_JUNGLE, KitFlavor.TRAP_DRILL, KitFlavor.UK_GARAGE,
-                        KitFlavor.FOOTWORK_JUKE, KitFlavor.REGGAETON
+                        KitFlavor.REGGAETON
                     )
                 ) {
                     random.nextDouble(125.0, 210.0).toFloat()
@@ -556,7 +506,6 @@ object KitGenerator {
             KitFlavor.DANCEHALL_90S -> "Yard Conga"
             KitFlavor.BAILE_FUNK -> "Atabaque Conga"
             KitFlavor.REGGAETON -> "Timbale Conga"
-            KitFlavor.FOOTWORK_JUKE -> "Juke Tom"
             else -> "Low Tom"
         }
         pads.add(KitPad(9, pad9Label, ShortArray(0), muteGroup = 0, drumPatch = pad9Patch))
@@ -565,7 +514,7 @@ object KitGenerator {
         val useShaker = when (targetFlavor) {
             KitFlavor.AMAPIANO_LOG, KitFlavor.LOFI_CHILL, KitFlavor.DISCO_BOOGIE,
             KitFlavor.DUB_REGGAE, KitFlavor.DANCEHALL_90S, KitFlavor.NEO_SOUL, KitFlavor.REGGAETON -> true
-            KitFlavor.SYNTHWAVE_80S, KitFlavor.JERSEY_CLUB, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM -> false
+            KitFlavor.SYNTHWAVE_80S, KitFlavor.JERSEY_CLUB, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.INDUSTRIAL_EBM -> false
             else -> random.nextBoolean()
         }
         val hiTomMidi = scale.fifthNote(lowTomMidi)
@@ -588,7 +537,6 @@ object KitGenerator {
                 KitFlavor.DUB_REGGAE -> "Dub Shaker"
                 KitFlavor.DANCEHALL_90S -> "Yard Shaker"
                 KitFlavor.BAILE_FUNK -> "Baile Shaker"
-                KitFlavor.MINIMAL_MICRO -> "Micro Shaker"
                 KitFlavor.NEO_SOUL -> "Silk Shaker"
                 KitFlavor.REGGAETON -> "Maraca Shk"
                 KitFlavor.LOFI_CHILL -> "Dusty Shaker"
@@ -601,7 +549,7 @@ object KitGenerator {
         val cowbellMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 3))
         val preferCymbal = when (targetFlavor) {
             KitFlavor.DNB_JUNGLE, KitFlavor.DUB_REGGAE, KitFlavor.NEO_SOUL, KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DISCO_BOOGIE -> true
-            KitFlavor.MINIMAL_MICRO, KitFlavor.INDUSTRIAL_EBM, KitFlavor.HOUSE_909 -> random.nextDouble() < 0.35
+            KitFlavor.INDUSTRIAL_EBM, KitFlavor.HOUSE_909 -> random.nextDouble() < 0.35
             else -> false
         }
         val pad11 = if (preferCymbal) {
@@ -625,13 +573,10 @@ object KitGenerator {
         } else {
             when (targetFlavor) {
                 KitFlavor.PHONK_DRIFT -> "Phonk Cowbell"
-                KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM -> "Metal Clang"
-                KitFlavor.RAGE_HYPER -> "Rage Bell"
-                KitFlavor.MINIMAL_MICRO -> "Micro Bell"
+                KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.INDUSTRIAL_EBM -> "Metal Clang"
                 KitFlavor.BAILE_FUNK -> "Baile Bell"
                 KitFlavor.DANCEHALL_90S -> "Riddim Cowbell"
                 KitFlavor.REGGAETON -> "Timbale Bell"
-                KitFlavor.FOOTWORK_JUKE -> "Juke Cowbell"
                 KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL -> "808 Cowbell"
                 KitFlavor.HOUSE_909 -> "House Bell"
                 else -> "Cowbell"
@@ -643,7 +588,7 @@ object KitGenerator {
         val ghostSnareArticulation = when (targetFlavor) {
             KitFlavor.NEO_SOUL, KitFlavor.LOFI_CHILL, KitFlavor.BOOM_BAP, KitFlavor.DUB_REGGAE, KitFlavor.WEST_COAST, KitFlavor.DISCO_BOOGIE ->
                 VoiceArticulation.MUTED
-            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT, KitFlavor.FOOTWORK_JUKE ->
+            KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT ->
                 if (random.nextBoolean()) VoiceArticulation.STANDARD else VoiceArticulation.MUTED
             else -> if (random.nextDouble() < 0.72) VoiceArticulation.SLAP else VoiceArticulation.MUTED
         }
@@ -660,16 +605,12 @@ object KitGenerator {
         val ghostSnareLabel = when (targetFlavor) {
             KitFlavor.ACID_RAVE, KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE -> "909 Ghost Snr"
             KitFlavor.TECHNO_CLUB -> "909 Tight Ghost"
-            KitFlavor.GABBER_HARD -> "Gabber Ghost"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Gate Ghost"
             KitFlavor.DISCO_BOOGIE -> "Disco Ghost"
-            KitFlavor.MINIMAL_MICRO -> "Micro Ghost"
-            KitFlavor.DNB_JUNGLE, KitFlavor.BREAKCORE_IDM -> "Break Ghost"
+            KitFlavor.DNB_JUNGLE -> "Break Ghost"
             KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL -> "Brush Ghost"
-            KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.PHONK_DRIFT, KitFlavor.RAGE_HYPER -> "Roll Snare"
-            KitFlavor.DUBSTEP_BROSTEP -> "Halftime Ghost"
+            KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.PHONK_DRIFT -> "Roll Snare"
             KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS -> "808 Ghost Snr"
-            KitFlavor.SYNTH_FUNK_LINN -> "Linn Ghost"
             KitFlavor.AFROBEATS -> "Afro Ghost"
             KitFlavor.AMAPIANO_LOG -> "Log Ghost"
             KitFlavor.BAILE_FUNK -> "Tambor Ghost"
@@ -678,7 +619,6 @@ object KitGenerator {
             KitFlavor.DUB_REGGAE -> "Roots Ghost"
             KitFlavor.UK_GARAGE -> "2-Step Ghost"
             KitFlavor.JERSEY_CLUB -> "Club Ghost"
-            KitFlavor.FOOTWORK_JUKE -> "Juke Ghost"
             KitFlavor.SYNTHWAVE_80S -> "Gated Ghost"
             KitFlavor.WEST_COAST -> "G-Funk Ghost"
             KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Ghost Snare"
@@ -692,12 +632,11 @@ object KitGenerator {
             percMode = PercMode.WOODBLOCK
         ).validated()
         val woodblockLabel = when (targetFlavor) {
-            KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS, KitFlavor.FOOTWORK_JUKE -> "808 Clave"
+            KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS -> "808 Clave"
             KitFlavor.ACID_RAVE -> "Acid Clave"
             KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE -> "Club Clave"
             KitFlavor.DISCO_BOOGIE -> "Studio Block"
-            KitFlavor.TECHNO_CLUB, KitFlavor.GABBER_HARD, KitFlavor.INDUSTRIAL_EBM, KitFlavor.DUBSTEP_BROSTEP -> "Metal Block"
-            KitFlavor.MINIMAL_MICRO -> "Micro Click"
+            KitFlavor.TECHNO_CLUB, KitFlavor.INDUSTRIAL_EBM -> "Metal Block"
             KitFlavor.REGGAETON, KitFlavor.BAILE_FUNK, KitFlavor.AFROBEATS -> "Dembow Clave"
             KitFlavor.DANCEHALL_90S -> "Yard Clave"
             KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> "2-Step Block"
@@ -708,18 +647,16 @@ object KitGenerator {
             KitFlavor.NEO_SOUL -> "Pocket Block"
             KitFlavor.TRAP_DRILL, KitFlavor.DRILL_UK_SLIDE, KitFlavor.PHONK_DRIFT -> "Trap Wood"
             KitFlavor.DNB_JUNGLE -> "Jungle Clave"
-            KitFlavor.BREAKCORE_IDM -> "Drill Block"
-            KitFlavor.RAGE_HYPER -> "Hyper Clave"
-            KitFlavor.SYNTHWAVE_80S, KitFlavor.SYNTH_FUNK_LINN -> "Linn Woodblock"
+            KitFlavor.SYNTHWAVE_80S -> "Linn Woodblock"
             KitFlavor.WEST_COAST -> "West Clave"
             KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA, KitFlavor.RANDOM -> "Woodblock"
         }
 
         val isZapPercGenre = targetFlavor in setOf(
-            KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER,
-            KitFlavor.SYNTHWAVE_80S, KitFlavor.SYNTH_FUNK_LINN, KitFlavor.BREAKCORE_IDM, KitFlavor.FOOTWORK_JUKE,
-            KitFlavor.MIAMI_BASS, KitFlavor.JERSEY_CLUB, KitFlavor.DANCEHALL_90S, KitFlavor.GABBER_HARD,
-            KitFlavor.INDUSTRIAL_EBM, KitFlavor.DUBSTEP_BROSTEP
+            KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB,
+            KitFlavor.SYNTHWAVE_80S,
+            KitFlavor.MIAMI_BASS, KitFlavor.JERSEY_CLUB, KitFlavor.DANCEHALL_90S,
+            KitFlavor.INDUSTRIAL_EBM
         )
         val agogoMidi = scale.fifthNote(woodblockMidi)
         val agogoPatch = DrumSynth.randomPatch(DrumVoice.PERC, targetFlavor, random).copy(
@@ -732,11 +669,9 @@ object KitGenerator {
         val agogoLabel = when (targetFlavor) {
             KitFlavor.DANCEHALL_90S -> "Riddim Zap"
             KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.TECHNO_CLUB,
-            KitFlavor.RAGE_HYPER, KitFlavor.SYNTHWAVE_80S, KitFlavor.SYNTH_FUNK_LINN,
-            KitFlavor.BREAKCORE_IDM, KitFlavor.FOOTWORK_JUKE, KitFlavor.GABBER_HARD,
-            KitFlavor.INDUSTRIAL_EBM, KitFlavor.DUBSTEP_BROSTEP -> "Analog Zap"
+            KitFlavor.SYNTHWAVE_80S,
+            KitFlavor.INDUSTRIAL_EBM -> "Analog Zap"
             KitFlavor.DISCO_BOOGIE -> "Disco Bell"
-            KitFlavor.MINIMAL_MICRO -> "Micro Blip"
             KitFlavor.MIAMI_BASS -> "Miami Zap"
             KitFlavor.JERSEY_CLUB -> "Club Zap"
             KitFlavor.BAILE_FUNK, KitFlavor.AFROBEATS, KitFlavor.REGGAETON -> "Agogo High"
@@ -782,13 +717,10 @@ object KitGenerator {
                 KitFlavor.DANCEHALL_90S -> "Yard Splash"
                 KitFlavor.DISCO_BOOGIE -> "Disco Splash"
                 KitFlavor.HOUSE_909 -> "909 Splash"
-                KitFlavor.GABBER_HARD -> "Gabber Crash"
                 KitFlavor.INDUSTRIAL_EBM -> "EBM Crash"
-                KitFlavor.MINIMAL_MICRO -> "Micro Splash"
                 KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS -> "808 Splash"
-                KitFlavor.ACID_RAVE, KitFlavor.TECHNO_CLUB, KitFlavor.RAGE_HYPER -> "Acid Crash"
+                KitFlavor.ACID_RAVE, KitFlavor.TECHNO_CLUB -> "Acid Crash"
                 KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "Trap Crash"
-                KitFlavor.BREAKCORE_IDM -> "Amen Crash"
                 KitFlavor.SYNTHWAVE_80S -> "80s Crash"
                 KitFlavor.REGGAETON -> "Dembow Crash"
                 KitFlavor.JERSEY_CLUB -> "Club Crash"
@@ -796,7 +728,6 @@ object KitGenerator {
                 KitFlavor.AFROBEATS -> "Afro Splash"
                 KitFlavor.AMAPIANO_LOG -> "Log Splash"
                 KitFlavor.BAILE_FUNK -> "Baile Splash"
-                KitFlavor.FOOTWORK_JUKE -> "Juke Splash"
                 KitFlavor.WEST_COAST -> "West Splash"
                 else -> "Splash Cym"
             }

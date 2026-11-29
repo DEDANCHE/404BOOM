@@ -55,12 +55,11 @@ internal object ModalKitGenerator {
 
         val vintage = when (targetGenre) {
             ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.BOOM_BAP -> VintageMode.VINTAGE_12BIT
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> if (random.nextInt(4) == 0) VintageMode.LOFI_8BIT else VintageMode.CLEAN_16BIT
             else -> VintageMode.CLEAN_16BIT
         }
         val driveChar = when (targetGenre) {
-            ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS -> DriveCharacter.WAVEFOLD
-            ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.LATIN_TIMBALES, ModalDrumGenre.TRAP -> DriveCharacter.TUBE_ASYMMETRIC
+            ModalDrumGenre.INDUSTRIAL_PIPE -> DriveCharacter.WAVEFOLD
+            ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TRAP -> DriveCharacter.TUBE_ASYMMETRIC
             else -> DriveCharacter.TAPE_WARMTH
         }
         val kickDriveChar = if (driveChar == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else driveChar
@@ -76,17 +75,14 @@ internal object ModalKitGenerator {
             voice = DrumVoice.KICK,
             fundamentalHz = subKickBaseHz,
             decayMs = when (targetGenre) {
-                ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.CELTIC_BODHRAN -> random.nextDouble(270.0, 460.0).toFloat()
+                ModalDrumGenre.CELTIC_BODHRAN -> random.nextDouble(270.0, 460.0).toFloat()
                 ModalDrumGenre.TRAP -> random.nextDouble(185.0, 340.0).toFloat()
                 ModalDrumGenre.BOOM_BAP -> random.nextDouble(145.0, 235.0).toFloat()
                 ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> random.nextDouble(125.0, 195.0).toFloat()
-                ModalDrumGenre.MINIMAL_GLITCH_PHYS -> random.nextDouble(95.0, 165.0).toFloat()
-                ModalDrumGenre.CRYSTAL_GLASS_BOW -> random.nextDouble(220.0, 360.0).toFloat()
                 else -> random.nextDouble(155.0, 275.0).toFloat()
             },
             geometry = when (targetGenre) {
                 ModalDrumGenre.AMAPIANO_LOG -> ModalGeometry.TUBE_HOLLOW
-                ModalDrumGenre.MINIMAL_GLITCH_PHYS -> pick(ModalGeometry.TUBE_HOLLOW, ModalGeometry.MEMBRANE_CIRCULAR)
                 else -> ModalGeometry.MEMBRANE_CIRCULAR
             },
             exciter = ModalExciter.MALLET_IMPULSE,
@@ -98,10 +94,9 @@ internal object ModalKitGenerator {
                 else -> random.nextDouble(0.56, 0.84).toFloat()
             },
             malletHardness = when (targetGenre) {
-                ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(0.72, 0.92).toFloat()
-                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.CELTIC_BODHRAN -> random.nextDouble(0.18, 0.38).toFloat()
+                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CELTIC_BODHRAN -> random.nextDouble(0.18, 0.38).toFloat()
                 ModalDrumGenre.BOOM_BAP -> random.nextDouble(0.24, 0.46).toFloat()
-                ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS, ModalDrumGenre.TRAP -> random.nextDouble(0.42, 0.70).toFloat()
+                ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.TRAP -> random.nextDouble(0.42, 0.70).toFloat()
                 else -> random.nextDouble(0.26, 0.58).toFloat()
             },
             pitchBendSemi = if (targetGenre == ModalDrumGenre.TRAP) random.nextDouble(14.0, 24.0).toFloat() else random.nextDouble(8.0, 20.0).toFloat(),
@@ -109,7 +104,7 @@ internal object ModalKitGenerator {
             strikePosition = random.nextDouble(0.32, 0.49).toFloat(),
             stiffness = random.nextDouble(0.004, 0.020).toFloat(),
             shellRoomMix = when (targetGenre) {
-                ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(0.28, 0.42).toFloat()
+                ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> random.nextDouble(0.28, 0.42).toFloat()
                 else -> random.nextDouble(0.04, 0.14).toFloat()
             },
             waveguideMix = when (targetGenre) {
@@ -127,7 +122,6 @@ internal object ModalKitGenerator {
             seed = nextSeed()
         ).validated()
         val kick1Label = when (targetGenre) {
-            ModalDrumGenre.JAPANESE_TAIKO -> "Taiko ${Sub808Synth.noteName(subKickMidi)}"
             ModalDrumGenre.CELTIC_BODHRAN -> "Bodhran ${Sub808Synth.noteName(subKickMidi)}"
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "JazzBd ${Sub808Synth.noteName(subKickMidi)}"
             ModalDrumGenre.BOOM_BAP -> "BoomBd ${Sub808Synth.noteName(subKickMidi)}"
@@ -222,7 +216,7 @@ internal object ModalKitGenerator {
                 vintageMode = vintage,
                 seed = nextSeed()
             )
-            ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.LATIN_TIMBALES -> ModalDrumPatch(
+            ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S -> ModalDrumPatch(
                 voice = DrumVoice.SNARE,
                 fundamentalHz = random.nextDouble(190.0, 265.0).toFloat(),
                 decayMs = random.nextDouble(105.0, 180.0).toFloat(),
@@ -244,27 +238,6 @@ internal object ModalKitGenerator {
                 driveCharacter = kickDriveChar,
                 transientPunch = random.nextDouble(0.26, 0.44).toFloat(),
                 vintageMode = vintage,
-                seed = nextSeed()
-            )
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> ModalDrumPatch(
-                voice = DrumVoice.SNARE,
-                fundamentalHz = random.nextDouble(185.0, 265.0).toFloat(),
-                decayMs = random.nextDouble(72.0, 130.0).toFloat(),
-                geometry = pick(ModalGeometry.MEMBRANE_CIRCULAR, ModalGeometry.TUBE_HOLLOW, ModalGeometry.BAR_MARIMBA),
-                exciter = if (random.nextInt(3) == 0) ModalExciter.PLUCK_WAVEGUIDE else ModalExciter.MALLET_IMPULSE,
-                waveguideMix = random.nextDouble(0.12, 0.26).toFloat(),
-                waveguideFeedback = random.nextDouble(0.78, 0.87).toFloat(),
-                resonanceQ = random.nextDouble(18.0, 34.0).toFloat(),
-                damping = random.nextDouble(0.42, 0.66).toFloat(),
-                malletHardness = random.nextDouble(0.65, 0.88).toFloat(),
-                wireMix = random.nextDouble(0.30, 0.50).toFloat(),
-                wireDecayMs = random.nextDouble(55.0, 110.0).toFloat(),
-                wireHpHz = random.nextDouble(1600.0, 2500.0).toFloat(),
-                strikePosition = random.nextDouble(0.24, 0.42).toFloat(),
-                toneHz = random.nextDouble(7600.0, 12500.0).toFloat(),
-                drive = random.nextDouble(0.16, 0.32).toFloat(),
-                driveCharacter = kickDriveChar,
-                vintageMode = kickVintage,
                 seed = nextSeed()
             )
             else -> ModalDrumPatch(
@@ -305,7 +278,7 @@ internal object ModalKitGenerator {
             fundamentalHz = random.nextDouble(260.0, 400.0).toFloat(),
             decayMs = random.nextDouble(95.0, 185.0).toFloat(),
             geometry = when {
-                targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.MINIMAL_GLITCH_PHYS) -> ModalGeometry.PLATE_METAL
+                targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE) -> ModalGeometry.PLATE_METAL
                 targetGenre == ModalDrumGenre.CELTIC_BODHRAN -> ModalGeometry.BAR_MARIMBA
                 else -> pick(ModalGeometry.BAR_MARIMBA, ModalGeometry.MEMBRANE_CIRCULAR)
             },
@@ -326,8 +299,6 @@ internal object ModalKitGenerator {
         val clapLabel = when (targetGenre) {
             ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Brush Clap"
             ModalDrumGenre.CELTIC_BODHRAN -> "Bone Clack"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Glass Slap"
-            ModalDrumGenre.LATIN_TIMBALES -> "Palmas Clap"
             ModalDrumGenre.BOOM_BAP -> "Dusty Clap"
             ModalDrumGenre.TRAP -> "Trap Clap"
             else -> "Modal Clap"
@@ -336,13 +307,13 @@ internal object ModalKitGenerator {
 
         // Pad 05: Modal Closed Hat / Shaker (Mute Group 1)
         val isWoodShaker = targetGenre in setOf(
-            ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.DUB_ROOTS,
-            ModalDrumGenre.LATIN_TIMBALES, ModalDrumGenre.CELTIC_BODHRAN
+            ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.DUB_ROOTS,
+            ModalDrumGenre.CELTIC_BODHRAN
         )
         val hatClosed = ModalDrumPatch(
             voice = DrumVoice.CLOSED_HAT,
             fundamentalHz = if (isWoodShaker) random.nextDouble(580.0, 920.0).toFloat() else random.nextDouble(410.0, 720.0).toFloat(),
-            decayMs = if (targetGenre == ModalDrumGenre.MINIMAL_GLITCH_PHYS) random.nextDouble(24.0, 48.0).toFloat() else random.nextDouble(40.0, 72.0).toFloat(),
+            decayMs = if (targetGenre == ) random.nextDouble(24.0, 48.0).toFloat() else random.nextDouble(40.0, 72.0).toFloat(),
             geometry = if (isWoodShaker) ModalGeometry.BAR_MARIMBA else pick(ModalGeometry.PLATE_METAL, ModalGeometry.BELL_BRONZE),
             exciter = ModalExciter.BRUSH_BURST,
             resonanceQ = random.nextDouble(22.0, 50.0).toFloat(),
@@ -389,8 +360,8 @@ internal object ModalKitGenerator {
         val rim = ModalDrumPatch(
             voice = DrumVoice.RIMSHOT,
             fundamentalHz = random.nextDouble(330.0, 560.0).toFloat(),
-            decayMs = if (targetGenre == ModalDrumGenre.LATIN_TIMBALES) random.nextDouble(45.0, 85.0).toFloat() else random.nextDouble(52.0, 115.0).toFloat(),
-            geometry = if (targetGenre in setOf(ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.LATIN_TIMBALES, ModalDrumGenre.INDUSTRIAL_PIPE)) ModalGeometry.PLATE_METAL else ModalGeometry.BAR_MARIMBA,
+            decayMs = if (targetGenre == ) random.nextDouble(45.0, 85.0).toFloat() else random.nextDouble(52.0, 115.0).toFloat(),
+            geometry = if (targetGenre in setOf(ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.INDUSTRIAL_PIPE)) ModalGeometry.PLATE_METAL else ModalGeometry.BAR_MARIMBA,
             exciter = if (rimArche == 2) ModalExciter.PLUCK_WAVEGUIDE else ModalExciter.MALLET_IMPULSE,
             waveguideMix = if (rimArche == 2) random.nextDouble(0.20, 0.42).toFloat() else 0f,
             resonanceQ = random.nextDouble(26.0, 56.0).toFloat(),
@@ -408,10 +379,8 @@ internal object ModalKitGenerator {
             seed = nextSeed()
         ).validated()
         val rimLabel = when (targetGenre) {
-            ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.LATIN_TIMBALES -> "Timbale Rim"
+            ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S -> "Timbale Rim"
             ModalDrumGenre.CELTIC_BODHRAN -> "Bodhran Rim"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Glass Tap"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Micro Clack"
             else -> "Maple Rimshot"
         }
         pads.add(KitPad(7, rimLabel, ShortArray(0), muteGroup = 0, modalPatch = rim))
@@ -421,13 +390,11 @@ internal object ModalKitGenerator {
         val conga = ModalDrumPatch(
             voice = DrumVoice.PERC,
             fundamentalHz = Sub808Synth.noteToHz(bayanMidi).toFloat(),
-            decayMs = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) random.nextDouble(280.0, 520.0).toFloat() else random.nextDouble(135.0, 240.0).toFloat(),
+            decayMs = if (targetGenre == ) random.nextDouble(280.0, 520.0).toFloat() else random.nextDouble(135.0, 240.0).toFloat(),
             geometry = when (targetGenre) {
-                ModalDrumGenre.CRYSTAL_GLASS_BOW -> ModalGeometry.BAR_MARIMBA
-                ModalDrumGenre.MINIMAL_GLITCH_PHYS -> pick(ModalGeometry.TUBE_HOLLOW, ModalGeometry.BELL_BRONZE)
                 else -> ModalGeometry.MEMBRANE_CIRCULAR
             },
-            exciter = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            exciter = if (targetGenre == ) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
             resonanceQ = random.nextDouble(16.0, 32.0).toFloat(),
             damping = random.nextDouble(0.32, 0.60).toFloat(),
             malletHardness = random.nextDouble(0.38, 0.68).toFloat(),
@@ -443,25 +410,21 @@ internal object ModalKitGenerator {
         val congaLabel = when (targetGenre) {
             ModalDrumGenre.TABLA_INDIAN -> "Tabla Bayan"
             ModalDrumGenre.BAILE_ATABAQUE -> "Atabaque Low"
-            ModalDrumGenre.AFRO_TALKING -> "Djembe Bass"
-            ModalDrumGenre.LATIN_TIMBALES -> "Tumba Conga"
             ModalDrumGenre.CELTIC_BODHRAN -> "Frame Bass"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Bowed Glass Lo"
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Floor Brush"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Pluck Pipe"
             else -> "Modal Conga"
         }
         pads.add(KitPad(8, congaLabel, ShortArray(0), muteGroup = 0, modalPatch = conga))
 
         // Pad 10: Tabla / Talking Drum / Cuica / Bongo Macho (Expressive Pitch-Bend, scale-5th tuned)
-        val isSqueezeUp = targetGenre in setOf(ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.CELTIC_BODHRAN)
+        val isSqueezeUp = targetGenre in setOf(ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.CELTIC_BODHRAN)
         val dayanMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 2))
         val talkingDrum = ModalDrumPatch(
             voice = DrumVoice.PERC,
             fundamentalHz = Sub808Synth.noteToHz(dayanMidi).toFloat(),
             decayMs = random.nextDouble(150.0, 260.0).toFloat(),
-            geometry = if (targetGenre == ModalDrumGenre.CRYSTAL_GLASS_BOW) ModalGeometry.BELL_BRONZE else ModalGeometry.MEMBRANE_CIRCULAR,
-            exciter = if (targetGenre in setOf(ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.CRYSTAL_GLASS_BOW)) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            geometry = if (targetGenre == ) ModalGeometry.BELL_BRONZE else ModalGeometry.MEMBRANE_CIRCULAR,
+            exciter = if (targetGenre in setOf(ModalDrumGenre.BAILE_ATABAQUE)) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
             resonanceQ = random.nextDouble(18.0, 36.0).toFloat(),
             damping = random.nextDouble(0.26, 0.48).toFloat(),
             malletHardness = random.nextDouble(0.45, 0.78).toFloat(),
@@ -477,12 +440,8 @@ internal object ModalKitGenerator {
         ).validated()
         val talkLabel = when (targetGenre) {
             ModalDrumGenre.TABLA_INDIAN -> "Tabla Dayan"
-            ModalDrumGenre.AFRO_TALKING -> "Talking Drum"
             ModalDrumGenre.BAILE_ATABAQUE -> "Cuica Bend"
-            ModalDrumGenre.LATIN_TIMBALES -> "Bongo Macho"
             ModalDrumGenre.CELTIC_BODHRAN -> "Bodhran Bend"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Bowed Glass Hi"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Bend Waveguide"
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Rack Tom Jazz"
             else -> "Bend Conga"
         }
@@ -490,7 +449,7 @@ internal object ModalKitGenerator {
 
         // Pad 11: Hollow Woodblock / Log Drum / Clave / Hyoshigi (scale-locked)
         val woodLogTargetMidi = scale.octaveNote(subKickMidi, if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 1 else 3)
-        val isPluckLog = targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS) || random.nextInt(4) == 0
+        val isPluckLog = targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE) || random.nextInt(4) == 0
         val woodLog = ModalDrumPatch(
             voice = DrumVoice.PERC,
             fundamentalHz = percussionScaleHz(
@@ -499,12 +458,12 @@ internal object ModalKitGenerator {
                 if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) 180f else 660f
             ),
             decayMs = when {
-                targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.CRYSTAL_GLASS_BOW) -> random.nextDouble(230.0, 440.0).toFloat()
-                targetGenre == ModalDrumGenre.JAPANESE_TAIKO -> random.nextDouble(45.0, 85.0).toFloat()
+                targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG) -> random.nextDouble(230.0, 440.0).toFloat()
+                targetGenre ==  -> random.nextDouble(45.0, 85.0).toFloat()
                 else -> random.nextDouble(115.0, 210.0).toFloat()
             },
             geometry = when {
-                targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.AFRO_TALKING, ModalDrumGenre.MINIMAL_GLITCH_PHYS) -> ModalGeometry.TUBE_HOLLOW
+                targetGenre in setOf(ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE) -> ModalGeometry.TUBE_HOLLOW
                 targetGenre == ModalDrumGenre.CARIBBEAN_STEEL -> ModalGeometry.PLATE_METAL
                 else -> ModalGeometry.BAR_MARIMBA
             },
@@ -512,7 +471,7 @@ internal object ModalKitGenerator {
             waveguideMix = if (isPluckLog) random.nextDouble(0.28, 0.46).toFloat() else 0f,
             waveguideFeedback = random.nextDouble(0.88, 0.945).toFloat(),
             waveguideDamp = random.nextDouble(0.18, 0.42).toFloat(),
-            resonanceQ = if (targetGenre == ModalDrumGenre.JAPANESE_TAIKO) random.nextDouble(70.0, 105.0).toFloat() else random.nextDouble(30.0, 68.0).toFloat(),
+            resonanceQ = if (targetGenre == ) random.nextDouble(70.0, 105.0).toFloat() else random.nextDouble(30.0, 68.0).toFloat(),
             damping = random.nextDouble(0.30, 0.54).toFloat(),
             malletHardness = random.nextDouble(0.62, 0.92).toFloat(),
             pitchBendSemi = if (targetGenre == ModalDrumGenre.AMAPIANO_LOG) random.nextDouble(5.0, 9.0).toFloat() else 0f,
@@ -525,10 +484,6 @@ internal object ModalKitGenerator {
         ).validated()
         val woodLabel = when (targetGenre) {
             ModalDrumGenre.AMAPIANO_LOG -> "Log Drum"
-            ModalDrumGenre.JAPANESE_TAIKO -> "Hyoshigi"
-            ModalDrumGenre.LATIN_TIMBALES -> "Rosewood Clave"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Glass Marimba"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Pluck Ping"
             ModalDrumGenre.CELTIC_BODHRAN -> "Boxwood Clack"
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Jazz Woodblock"
             else -> "Modal Wood"
@@ -536,24 +491,21 @@ internal object ModalKitGenerator {
         pads.add(KitPad(10, woodLabel, ShortArray(0), muteGroup = 0, modalPatch = woodLog))
 
         // Pad 12: Bronze Gong / Bell / Anvil Pipe / Agogo / Temple Chime
-        val isIndustrialPipe = targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS)
+        val isIndustrialPipe = targetGenre in setOf(ModalDrumGenre.INDUSTRIAL_PIPE)
         val metalBell = ModalDrumPatch(
             voice = DrumVoice.COWBELL,
             fundamentalHz = when (targetGenre) {
-                ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.CRYSTAL_GLASS_BOW -> random.nextDouble(240.0, 440.0).toFloat()
-                ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS -> random.nextDouble(310.0, 580.0).toFloat()
+                ModalDrumGenre.INDUSTRIAL_PIPE -> random.nextDouble(310.0, 580.0).toFloat()
                 else -> random.nextDouble(460.0, 760.0).toFloat()
             },
-            decayMs = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.CRYSTAL_GLASS_BOW)) random.nextDouble(420.0, 780.0).toFloat() else random.nextDouble(160.0, 340.0).toFloat(),
+            decayMs = if (targetGenre in setOf()) random.nextDouble(420.0, 780.0).toFloat() else random.nextDouble(160.0, 340.0).toFloat(),
             geometry = if (isIndustrialPipe || targetGenre == ModalDrumGenre.CARIBBEAN_STEEL) ModalGeometry.PLATE_METAL else ModalGeometry.BELL_BRONZE,
-            exciter = if ((targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.CRYSTAL_GLASS_BOW)) && random.nextBoolean()) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
+            exciter = if ((targetGenre in setOf()) && random.nextBoolean()) ModalExciter.BOW_FRICTION else ModalExciter.MALLET_IMPULSE,
             resonanceQ = when (targetGenre) {
-                ModalDrumGenre.GAMELAN_BRONZE -> random.nextDouble(75.0, 115.0).toFloat()
                 ModalDrumGenre.CARIBBEAN_STEEL -> random.nextDouble(56.0, 88.0).toFloat()
                 else -> random.nextDouble(42.0, 98.0).toFloat()
             },
             damping = when (targetGenre) {
-                ModalDrumGenre.GAMELAN_BRONZE -> random.nextDouble(0.08, 0.20).toFloat()
                 ModalDrumGenre.CARIBBEAN_STEEL -> random.nextDouble(0.16, 0.28).toFloat()
                 else -> random.nextDouble(0.14, 0.34).toFloat()
             },
@@ -570,12 +522,9 @@ internal object ModalKitGenerator {
             seed = nextSeed()
         ).validated()
         val bellLabel = when (targetGenre) {
-            ModalDrumGenre.GAMELAN_BRONZE -> "Bronze Gong"
             ModalDrumGenre.INDUSTRIAL_PIPE -> "Anvil Pipe"
-            ModalDrumGenre.BAILE_ATABAQUE, ModalDrumGenre.LATIN_TIMBALES -> "Agogo Bell"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Temple Chime"
+            ModalDrumGenre.BAILE_ATABAQUE -> "Agogo Bell"
             ModalDrumGenre.CELTIC_BODHRAN -> "Silver Spoons"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Micro Pipe"
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Ride Bell"
             else -> "Modal Bell"
         }
@@ -591,7 +540,7 @@ internal object ModalKitGenerator {
             strikePosition = random.nextDouble(0.10, 0.22).toFloat(),
             drive = (snare.drive * 0.75f).coerceIn(0f, 0.7f),
             articulation = if (targetGenre in setOf(
-                    ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.ACOUSTIC_JAZZ_KIT
+                    ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.ACOUSTIC_JAZZ_KIT
                 )
             ) VoiceArticulation.MUTED else VoiceArticulation.SLAP,
             seed = nextSeed()
@@ -602,23 +551,17 @@ internal object ModalKitGenerator {
             ModalDrumGenre.TABLA_INDIAN -> "Dayan Ghost"
             ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Brush Ghost"
             ModalDrumGenre.INDUSTRIAL_PIPE -> "Pipe Ghost"
-            ModalDrumGenre.JAPANESE_TAIKO -> "Shimedaiko"
-            ModalDrumGenre.AFRO_TALKING -> "Djembe Ghost"
             ModalDrumGenre.AMAPIANO_LOG -> "Log Ghost"
             ModalDrumGenre.BAILE_ATABAQUE -> "Caixa Ghost"
-            ModalDrumGenre.GAMELAN_BRONZE -> "Kendang Ghost"
             ModalDrumGenre.CELTIC_BODHRAN -> "Tipper Ghost"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Felt Ghost"
-            ModalDrumGenre.LATIN_TIMBALES -> "Cascara Ghost"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Wave Ghost"
             ModalDrumGenre.BOOM_BAP -> "Dusty Ghost"
             ModalDrumGenre.TRAP -> "Trap Ghost"
             ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Ghost"
         }
 
         val isMetalShaker = targetGenre in setOf(
-            ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.GAMELAN_BRONZE,
-            ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.MINIMAL_GLITCH_PHYS
+            ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.CARIBBEAN_STEEL,
+            ModalDrumGenre.TABLA_INDIAN
         )
         val shaker = ModalDrumPatch(
             voice = DrumVoice.SHAKER,
@@ -643,25 +586,19 @@ internal object ModalKitGenerator {
         ).validated()
         val shakerLabel = when (targetGenre) {
             ModalDrumGenre.BAILE_ATABAQUE -> "Ganza Shaker"
-            ModalDrumGenre.AFRO_TALKING -> "Shekere"
             ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.CARIBBEAN_STEEL -> "Caxixi"
             ModalDrumGenre.DANCEHALL_90S -> "Yard Maraca"
             ModalDrumGenre.INDUSTRIAL_PIPE -> "Metal Rattle"
             ModalDrumGenre.TABLA_INDIAN -> "Ghungroo"
-            ModalDrumGenre.GAMELAN_BRONZE -> "Kecer Shaker"
-            ModalDrumGenre.JAPANESE_TAIKO -> "Suzu Rattle"
             ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Soft Shaker"
             ModalDrumGenre.CELTIC_BODHRAN -> "Spoon Rattle"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Glass Bead Shk"
-            ModalDrumGenre.LATIN_TIMBALES -> "Guiro Shaker"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Micro Grain Shk"
             ModalDrumGenre.BOOM_BAP -> "Dusty Shaker"
             ModalDrumGenre.TRAP -> "Trap Shaker"
             ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Shaker"
         }
 
         val modalTomTargetMidi = scale.quantizeSemitoneOffset(subKickMidi, 15)
-        val tomExciter = if (targetGenre == ModalDrumGenre.MINIMAL_GLITCH_PHYS && random.nextBoolean()) {
+        val tomExciter = if (targetGenre ==  && random.nextBoolean()) {
             ModalExciter.PLUCK_WAVEGUIDE
         } else {
             ModalExciter.MALLET_IMPULSE
@@ -671,7 +608,7 @@ internal object ModalKitGenerator {
             fundamentalHz = percussionScaleHz(modalTomTargetMidi, subKickMidi, scale, 125f, 235f),
             decayMs = random.nextDouble(155.0, 325.0).toFloat(),
             geometry = when (targetGenre) {
-                ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE, ModalDrumGenre.MINIMAL_GLITCH_PHYS -> ModalGeometry.TUBE_HOLLOW
+                ModalDrumGenre.AMAPIANO_LOG, ModalDrumGenre.INDUSTRIAL_PIPE -> ModalGeometry.TUBE_HOLLOW
                 else -> ModalGeometry.MEMBRANE_CIRCULAR
             },
             exciter = tomExciter,
@@ -692,34 +629,29 @@ internal object ModalKitGenerator {
             seed = nextSeed()
         ).validated()
         val tomLabel = when (targetGenre) {
-            ModalDrumGenre.GAMELAN_BRONZE -> "Kendang Tom"
             ModalDrumGenre.BAILE_ATABAQUE -> "Surdo Tom"
             ModalDrumGenre.TABLA_INDIAN -> "Dholak Tom"
-            ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S, ModalDrumGenre.LATIN_TIMBALES -> "Timbale Tom"
-            ModalDrumGenre.JAPANESE_TAIKO -> "Shime Tom"
+            ModalDrumGenre.CARIBBEAN_STEEL, ModalDrumGenre.DANCEHALL_90S -> "Timbale Tom"
             ModalDrumGenre.INDUSTRIAL_PIPE -> "Spring Tom"
-            ModalDrumGenre.AFRO_TALKING -> "Djembe Tom"
             ModalDrumGenre.AMAPIANO_LOG -> "Hollow Log Tom"
             ModalDrumGenre.DUB_ROOTS -> "Nyabinghi Tom"
             ModalDrumGenre.NEO_SOUL_WOOD -> "Maple Tom"
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Calfskin Tom"
             ModalDrumGenre.CELTIC_BODHRAN -> "Frame Tom"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Bowed Tom"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Wave Tom"
             ModalDrumGenre.BOOM_BAP -> "BoomBap Tom"
             ModalDrumGenre.TRAP -> "Trap Tom"
             ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Tom"
         }
 
         val isLongRide = targetGenre in setOf(
-            ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS,
-            ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.BOOM_BAP
+            ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS,
+            ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.BOOM_BAP
         )
         val cymbal = ModalDrumPatch(
             voice = DrumVoice.CYMBAL,
             fundamentalHz = random.nextDouble(480.0, 880.0).toFloat(),
             decayMs = if (isLongRide) random.nextDouble(400.0, 680.0).toFloat() else random.nextDouble(260.0, 460.0).toFloat(),
-            geometry = if (targetGenre in setOf(ModalDrumGenre.GAMELAN_BRONZE, ModalDrumGenre.JAPANESE_TAIKO, ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.CRYSTAL_GLASS_BOW, ModalDrumGenre.ACOUSTIC_JAZZ_KIT)) {
+            geometry = if (targetGenre in setOf(ModalDrumGenre.TABLA_INDIAN, ModalDrumGenre.ACOUSTIC_JAZZ_KIT)) {
                 ModalGeometry.BELL_BRONZE
             } else {
                 ModalGeometry.PLATE_METAL
@@ -743,20 +675,14 @@ internal object ModalKitGenerator {
             seed = nextSeed()
         ).validated()
         val cymbalLabel = when (targetGenre) {
-            ModalDrumGenre.GAMELAN_BRONZE -> "Kempul Crash"
             ModalDrumGenre.INDUSTRIAL_PIPE -> "Anvil Crash"
             ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.DUB_ROOTS, ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Warm Ride"
             ModalDrumGenre.CARIBBEAN_STEEL -> "Splash Pan"
             ModalDrumGenre.DANCEHALL_90S -> "Yard Splash"
-            ModalDrumGenre.JAPANESE_TAIKO -> "Chappa Cym"
-            ModalDrumGenre.AFRO_TALKING -> "Cymbal Wash"
             ModalDrumGenre.AMAPIANO_LOG -> "Log Splash"
             ModalDrumGenre.BAILE_ATABAQUE -> "Prato Crash"
             ModalDrumGenre.TABLA_INDIAN -> "Manjira Crash"
             ModalDrumGenre.CELTIC_BODHRAN -> "Celtic Chime"
-            ModalDrumGenre.CRYSTAL_GLASS_BOW -> "Bowed Splash"
-            ModalDrumGenre.LATIN_TIMBALES -> "Plato Splash"
-            ModalDrumGenre.MINIMAL_GLITCH_PHYS -> "Micro Plate"
             ModalDrumGenre.BOOM_BAP -> "Dusty Ride"
             ModalDrumGenre.TRAP -> "Trap Crash"
             ModalDrumGenre.SHATTA, ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.ANY -> "Modal Cymbal"

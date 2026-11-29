@@ -51,14 +51,10 @@ enum class Sub808Genre(
     DONK_BOUNCE("UK Donk / Hard Bounce", "Donk Bounce", "Hollow FM-like octave bounce bass & steep pitch drop"),
     DUB_REGGAE("Dub & Dancehall Sub", "Dub Sub", "Heavyweight warm sine weight & bashment low-end"),
     ELECTRO_808("Electro / TR-808", "Electro 808", "Authentic clean TR-808 long boom"),
-    FOOTWORK_JUKE("Footwork / Juke 808", "Footwork", "Ultra-tight 160 BPM Chicago 808 punch & crisp click"),
-    FUTURE_SCOOP("Future Pitch Scoop", "Scoop", "Reverse pitch rise & resonant snap"),
     JERSEY_CLUB("Jersey Club Sub", "Jersey", "Fast bouncing club sub, sharp pitch drop & tight release"),
-    LOFI_CHILL("Lo-Fi Tape Sub", "Lo-Fi", "Soft attack, mellow harmonics & warm sub"),
     MIAMI_BASS("Miami Bass 808", "Miami Bass", "Extended booming trunk 808 sine & punchy attack"),
     NEO_SOUL("Neo-Soul Pocket Sub", "Neo-Soul", "Silky warm pocket sine sub, soft attack & tape glow"),
     PHONK_DRIFT("Phonk & Drift 808", "Phonk", "Memphis heavy overdrive & analog tick"),
-    RAGE_HYPER("Rage / Hyperpop 808", "Rage", "Extreme wavefold fuzz, bright harmonics & fast S-slides"),
     TECHNO_RUMBLE("Techno Rumble Sub", "Techno", "Dark warehouse sub pressure, tube rumble & long tail"),
     TRAP_DRILL("Trap & Drill 808", "Trap/Drill", "Clipped wavefold, S-glide & sharp click"),
     UK_GARAGE("UK Garage Organ Sub", "UKG", "Tight organ-sub punch, short snappy decay & bounce"),
@@ -393,9 +389,15 @@ class ResonantSvf(
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
         updateStates(2.0 * v1 - ic1eq, 2.0 * v2 - ic2eq)
         var result = 0.0
-        if (modes and 1 != 0) result += v2
-        if (modes and 2 != 0) result += v1
+        val resComp = if (sidNonlinear && safeQ > 1.35) (1.35 / safeQ).coerceAtLeast(0.48) else 1.0
+        if (modes and 1 != 0) result += v2 * (0.5 + 0.5 * resComp)
+        if (modes and 2 != 0) result += v1 * resComp
         if (modes and 4 != 0) result += input - k * v1 - v2
+        if (sidNonlinear) {
+            // Soft asymmetric 6581 output stage saturation preserves warmth without hard clipping on high-Q sweeps.
+            val drive = if (result >= 0.0) 0.72 else 0.56
+            result = tanh(result * drive) / drive
+        }
         return clampOut(result)
     }
 

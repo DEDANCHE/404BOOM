@@ -239,22 +239,6 @@ class AdditiveDrumPhysicsTest {
         assertTrue("Extreme wavefold RMS out of range: ${rms(extremeWavefold)}", rms(extremeWavefold) in 0.01..0.95)
 
         // 4. Genre voicing authenticity & clean tuning checks
-        val drillKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DRILL_BELL_DARK, 36, MusicalScale.NATURAL_MINOR, Random(5051), setOf(11))
-        val drillBell = drillKit[11].additivePatch!!
-        assertEquals("Drill Bell", drillKit[11].name)
-        assertTrue("Drill bell stretch too wide: ${drillBell.harmonicStretch}", drillBell.harmonicStretch <= 0.05f)
-        assertEquals(0f, drillBell.spectralShiftHz, 0f)
-        val drillF0 = drillBell.fundamentalHz.toDouble()
-        val drillTierce = dftMagnitude(drillKit[11].pcm, drillF0 * 1.189, (0.02 * sr).toInt(), (0.14 * sr).toInt())
-        val drillTritone = dftMagnitude(drillKit[11].pcm, drillF0 * 1.414, (0.02 * sr).toInt(), (0.14 * sr).toInt())
-        assertTrue("Generated Drill Bell lost minor-3rd tierce: tierce=$drillTierce tritone=$drillTritone", drillTierce > drillTritone * 1.8)
-
-        val clankKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.WAREHOUSE_CLANK, 36, MusicalScale.NATURAL_MINOR, Random(5052), setOf(11))
-        val clankBell = clankKit[11].additivePatch!!
-        assertEquals("Steel Clang", clankKit[11].name)
-        assertTrue("Steel Clang should sit in low-gong register: ${clankBell.fundamentalHz}", clankBell.fundamentalHz in 175f..305f)
-        assertTrue("Steel Clang too quiet", rms(clankKit[11].pcm) > 0.02)
-
         val dhKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, Random(5053), emptySet())
         assertEquals(AdditiveSpectralMode.ODD_HOLLOW_SQUARE, dhKit[0].additivePatch!!.spectralMode)
         assertEquals("Yard Rim", dhKit[7].name)

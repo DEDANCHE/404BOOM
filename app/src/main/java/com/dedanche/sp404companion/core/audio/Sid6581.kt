@@ -266,15 +266,18 @@ internal class Sid6581(sampleRate: Int, private val refined: Boolean = false, pr
             if (rising and NOISE_CLOCK_BIT != 0) shiftDelay = 2
         }
 
-        fun waveform(sourcePhase: Int): Int = when (control and 0xF0) {
-            TRIANGLE -> {
+        fun waveform(sourcePhase: Int): Int {
+            val mask = control and 0xF0
+            if (mask == 0) return 0
+            var out = 0xFFF
+            if (mask and TRIANGLE != 0) {
                 val sign = if (control and RING != 0) phase xor sourcePhase.inv() else phase
-                ((if (sign and PHASE_MSB == 0) phase else phase.inv()) ushr 11) and 0xFFE
+                out = out and (((if (sign and PHASE_MSB == 0) phase else phase.inv()) ushr 11) and 0xFFE)
             }
-            SAW -> phase ushr 12
-            PULSE -> if (pulseHigh) 0xFFF else 0
-            NOISE -> noiseOutput
-            else -> 0
+            if (mask and SAW != 0) out = out and (phase ushr 12)
+            if (mask and PULSE != 0) out = out and (if (pulseHigh) 0xFFF else 0)
+            if (mask and NOISE != 0) out = out and noiseOutput
+            return out
         }
     }
 
