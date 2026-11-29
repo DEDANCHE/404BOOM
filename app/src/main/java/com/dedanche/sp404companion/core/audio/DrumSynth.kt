@@ -58,7 +58,8 @@ data class DrumPatch(
     val filterDecayMs: Float = 45f,
     val noiseColorQ: Float = 0f,
     val bridgeMix: Float = 0.25f,
-    val articulation: VoiceArticulation = VoiceArticulation.STANDARD
+    val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
+    val rhythmModel: VaRhythmModel? = null
 ) {
     companion object {
         fun default(voice: DrumVoice): DrumPatch = when (voice) {
