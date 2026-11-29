@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.storage
 
 import android.content.Context
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.json.JSONArray
@@ -67,7 +68,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         val engineTag = obj.optString("engineTag", "VA")
         val genreShort = obj.optString("genreShort", "CUSTOM")
         val scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
-        val bpm = obj.optInt("suggestedBpm", 120).coerceIn(40, 200)
+        val bpm = GrooveTempo.clamp(obj.optInt("suggestedBpm", 120))
         val tags = if (tagsArr != null) {
             (0 until tagsArr.length()).mapNotNull { tIdx ->
                 tagsArr.optString(tIdx).takeIf { it.isNotBlank() }

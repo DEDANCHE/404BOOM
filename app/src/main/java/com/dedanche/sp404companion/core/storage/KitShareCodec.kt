@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
+import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
@@ -41,7 +42,10 @@ object KitShareCodec {
         "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX2",
         "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT"
     )
-    private val snapshotEngines = setOf("CUI", "CLG", "BD", "SN", "CB", "HH", "CHP", "MLT", "FM")
+    private val snapshotEngines = setOf("VA", "CUI", "CLG", "BD", "SN", "CB", "HH", "CHP", "MLT", "FM")
+
+    private fun acceptsVaPatch(pad: KitPad): Boolean =
+        pad.drumPatch != null || pad.sub808Patch != null
 
     internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 
@@ -69,6 +73,7 @@ object KitShareCodec {
         val snapshot = JSONArray()
         for (slot in pads) {
             val pad = slot.kitPad
+            if (engineTag == "VA" && !acceptsVaPatch(pad)) return ""
             if (engineTag == "CHP" && pad.chipPatch == null) return ""
             if (engineTag == "MLT" && pad.malletPatch == null) return ""
             if (engineTag == "FM" && pad.fmPatch == null) return ""
@@ -114,7 +119,7 @@ object KitShareCodec {
         val cleanSeed = seedHex.replace("|", "").replace("\r", "").replace("\n", "").trim()
         val keyName = Sub808Synth.noteName(rootNote)
         val maskHex = "%04X".format(Locale.ROOT, lockMask)
-        return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|$bpm|$cleanSeed|$maskHex|${shaping.dynamics.name}|${shaping.tailLimit.name}|${shaping.masterColor.name}"
+        return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|${GrooveTempo.clamp(bpm)}|$cleanSeed|$maskHex|${shaping.dynamics.name}|${shaping.tailLimit.name}|${shaping.masterColor.name}"
     }
 
     fun decode(raw: String): DecodedKitShareCode? {
@@ -131,7 +136,7 @@ object KitShareCodec {
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
-        val bpm = parts[5].toIntOrNull()?.coerceIn(40, 200) ?: 120
+        val bpm = parts[5].toIntOrNull()?.let(GrooveTempo::clamp) ?: 120
         val rawSeed = parts[6].uppercase(Locale.ROOT).removePrefix("0X").filter { it in '0'..'9' || it in 'A'..'F' }
         val seedHex = if (rawSeed.isEmpty()) "0404" else rawSeed.take(4).padStart(4, '0')
         val parsedLockMask = parts.getOrNull(7)?.toIntOrNull(16)
@@ -149,6 +154,7 @@ object KitShareCodec {
             }.getOrNull() ?: return null
         } else null
         val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask) ?: return null) else null
+        if (engineTag == "VA" && padSnapshot?.any { !acceptsVaPatch(it.slot.kitPad) } == true) return null
         if (engineTag == "CHP" && padSnapshot?.any { it.slot.kitPad.chipPatch == null } == true) return null
         if (engineTag == "MLT" && padSnapshot?.any { it.slot.kitPad.malletPatch == null } == true) return null
         if (engineTag == "FM" && padSnapshot?.any { it.slot.kitPad.fmPatch == null } == true) return null

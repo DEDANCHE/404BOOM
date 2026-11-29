@@ -4,6 +4,12 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+internal object GrooveTempo {
+    const val MIN = 40
+    const val MAX = 200
+    fun clamp(bpm: Int): Int = bpm.coerceIn(MIN, MAX)
+}
+
 enum class GroovePreset(val label: String) {
     AUTO("AUTO"),
     TRAP_DRILL("TRAP/DRILL"),
@@ -509,19 +515,36 @@ object AsciiGrooveSequencer {
      * Exports a 1-bar 16-step [GroovePattern] as a Standard MIDI File (Format 0, 480 PPQ)
      * with SP-404MKII pad note mapping (Pad 01..16 -> MIDI Note 36..51) and swing timing.
      */
-    fun exportPatternToMidi(pattern: GroovePattern, bpm: Int, swingOverride: Int? = null): ByteArray {
+    fun exportPatternToMidi(
+        pattern: GroovePattern,
+        bpm: Int,
+        swingOverride: Int? = null,
+        kit: List<KitPad>? = null
+    ): ByteArray {
         val ppq = 480
         val stepTicks = ppq / 4 // 120 ticks per 16th note
-        val clampedBpm = bpm.coerceIn(40, 200)
+        val clampedBpm = GrooveTempo.clamp(bpm)
         val usPerQuarter = 60_000_000 / clampedBpm
         val swingPct = (swingOverride ?: pattern.swingPercent).coerceIn(50, 68)
         val swingOffset = kotlin.math.round((swingPct - 50) / 100.0 * stepTicks).toInt()
 
         data class MidiEvent(val tick: Int, val status: Int, val data1: Int, val data2: Int)
         val events = mutableListOf<MidiEvent>()
+        val padsByIndex = kit?.associateBy { it.padIndex }
+        fun selectHits(indices: List<Int>): List<Int> {
+            val byIndex = padsByIndex ?: return indices
+            val playable = indices.mapNotNull { byIndex[it] }.filter { it.pcm.isNotEmpty() }
+            val winners = playable.filter { it.muteGroup > 0 }
+                .groupBy { it.muteGroup }
+                .mapValues { (_, group) -> group.maxWith(compareBy(KitPad::hatPriority, KitPad::padIndex)).padIndex }
+            return playable.filter { it.muteGroup <= 0 || winners[it.muteGroup] == it.padIndex }.map { it.padIndex }
+        }
 
         if (CaribbeanGrooves.isCaribbean(pattern)) {
-            val hits = CaribbeanGrooves.performance(pattern)
+            val hits = CaribbeanGrooves.performance(pattern).groupBy { it.tick }.values.flatMap { atTick ->
+                val survivingPads = selectHits(atTick.map { it.pad }).toSet()
+                atTick.filter { it.pad in survivingPads }
+            }
             for ((index, hit) in hits.withIndex()) {
                 val next = hits.drop(index + 1).firstOrNull { it.pad == hit.pad }?.tick ?: 1920
                 val end = minOf(hit.tick + 60, next)
@@ -532,7 +555,7 @@ object AsciiGrooveSequencer {
         } else for (step in 0 until 16) {
             val baseTick = step * stepTicks + if (step % 2 == 1) swingOffset else 0
             val pads = pattern.steps.getOrElse(step) { emptyList() }.filter { it in 0..15 }.distinct()
-            for (padIdx in pads) {
+            for (padIdx in selectHits(pads)) {
                 val note = 36 + padIdx
                 val vel = if (step % 4 == 0) 122 else 104
                 events.add(MidiEvent(baseTick, 0x90, note, vel))

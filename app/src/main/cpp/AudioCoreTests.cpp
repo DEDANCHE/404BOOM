@@ -15,6 +15,117 @@ using namespace boom;
 int main() {
     {
         Mixer mixer;
+        Sample pitched;
+        pitched.pcm={.1f,.3f,.5f,.7f};
+        SeqBank pattern;
+        pattern.id=1;pattern.lengthTicks=480;pattern.beatsPerBar=1;pattern.countInBeats=1;
+        pattern.samples[0]=&pitched;pattern.hits={{0,0,0,1.f,2.}};
+        Command play;play.kind=Kind::Sequence;play.sequence=&pattern;
+        CHECK(mixer.enqueue(play));
+        std::array<float,480> countIn{};
+        mixer.render(countIn.data(),240);
+        CHECK(mixer.seqPosition==0 && std::abs(countIn[12])>.001f && pitched.refs==0);
+        mixer.render(countIn.data(),240);
+        std::array<float,3> note{};
+        mixer.render(note.data(),3);
+        CHECK(note[0]==.1f && note[1]==.5f && note[2]==0.f && pitched.refs==0);
+        mixer.reset();
+    }
+    {
+        Mixer mixer;
+        Sample kick, hat;
+        kick.pcm={.2f};
+        hat.pcm={.3f};
+        SeqBank first, second;
+        first.id=1;first.lengthTicks=8;first.framesPerTick=2;
+        first.samples[0]=&kick;first.hits={{0,0,0,1.f}};
+        second.id=2;second.lengthTicks=8;second.framesPerTick=3;
+        second.samples[17]=&hat;second.hits={{0,17,0,1.f}};
+        std::array<uint32_t,seqTrackCount> mix;
+        mix.fill(0xffffffff);
+        mix[17]=0x0000ffff;
+        mixer.setSeqMix(mix);
+        Command play;play.kind=Kind::Sequence;play.sequence=&first;
+        CHECK(mixer.enqueue(play));
+        std::array<float,10> head{};
+        mixer.render(head.data(),5,2);
+        CHECK(head[0]==.2f && head[1]==.2f && head[2]==0.f);
+        play.sequence=&second;CHECK(mixer.enqueue(play));
+        std::array<float,30> transition{};
+        allocations=0;tracking=true;
+        mixer.render(transition.data(),15,2);
+        tracking=false;
+        CHECK(allocations==0);
+        // Pattern two starts exactly at frame 16, using a pad from another sound bank.
+        CHECK(transition[20]==0.f && transition[21]==0.f);
+        CHECK(transition[22]==0.f && transition[23]==.3f);
+        CHECK((mixer.seqPosition.load()>>seqPositionBits)==2 && first.finished && !second.finished);
+        CHECK(kick.refs==0 && hat.refs==0);
+        play={};play.kind=Kind::StopSequence;CHECK(mixer.enqueue(play));
+        mixer.render(head.data(),5,2);
+        CHECK(second.finished && mixer.seqPosition==0);
+    }
+    {
+        Mixer mixer;
+        Sample open, closed;
+        open.pcm={.25f};open.hat=1;
+        closed.pcm={.5f};closed.hat=2;
+        SeqBank pattern;
+        pattern.id=1;pattern.lengthTicks=8;
+        pattern.samples[0]=&open;pattern.samples[1]=&closed;
+        pattern.groups[0]=pattern.groups[1]=1;
+        pattern.hits={{0,0,0,1.f},{0,1,0,1.f}};
+        std::array<uint32_t,seqTrackCount> mix;
+        mix.fill(0xffffffff);mix[1]=0;
+        mixer.setSeqMix(mix);
+        Command play;play.kind=Kind::Sequence;play.sequence=&pattern;
+        CHECK(mixer.enqueue(play));
+        float sample=0;
+        mixer.render(&sample,1);
+        CHECK(sample==.25f);
+        mix[1]=0xffffffff;mixer.setSeqMix(mix);
+        play.seqImmediate=true;CHECK(mixer.enqueue(play));
+        mixer.render(&sample,1);
+        CHECK(sample==.5f);
+        mixer.reset();
+    }
+    {
+        Mixer mixer;
+        Sample stereo;
+        stereo.pcm={.12f,.20f};
+        stereo.right={-.25f,.34f};
+        stereo.refs=1;
+        Command command;command.kind=Kind::Play;command.sample=&stereo;
+        CHECK(mixer.enqueue(command));
+        std::array<float,6> output{};
+        mixer.render(output.data(),3,2);
+        CHECK(std::abs(output[0]-.12f)<1e-6f && std::abs(output[1]+.25f)<1e-6f);
+        CHECK(std::abs(output[2]-.20f)<1e-6f && std::abs(output[3]-.34f)<1e-6f);
+        CHECK(output[4]==0.f && output[5]==0.f && stereo.refs==0);
+    }
+    {
+        Mixer mixer;
+        Sample closed, open;
+        closed.pcm.assign(24,.2f);closed.hat=2;closed.refs=1;
+        open.pcm.assign(24,.1f);open.hat=1;open.refs=1;
+        GrooveBank bank;
+        bank.bpm=49;bank.samples[4]=&closed;bank.samples[6]=&open;
+        bank.groups[4]=bank.groups[6]=1;
+        bank.masks[0]=bank.masks[1]=(1u<<4)|(1u<<6);
+        bank.delays[16+4]=6;
+        Command groove;groove.kind=Kind::Groove;groove.bank=&bank;CHECK(mixer.enqueue(groove));
+        std::array<float,256> output{};
+        const auto nextStep=static_cast<uint64_t>(std::llround(rate*60.0/(49.0*4)));
+        const auto delay=static_cast<uint64_t>(std::llround(6*rate*60.0/(49.0*480)));
+        for(uint64_t i=0;i<=nextStep+delay;i+=output.size())mixer.render(output.data(),output.size());
+        Mixer::GrooveEvent event;
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==0 && event.bpm==49 && event.mask==(1u<<4));
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==nextStep && event.mask==(1u<<6));
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==nextStep+delay && event.mask==(1u<<4));
+        mixer.reset();
+    }
+    {
+        Mixer mixer;
         Sample hit;
         hit.pcm.assign(4,.1f);
         GrooveBank bank;

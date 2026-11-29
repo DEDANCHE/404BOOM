@@ -107,7 +107,7 @@ internal fun RandomPadGeneratorViewModel.writePatternMidiToUriImpl(uri: Uri?) {
     val st = _state.value
     viewModelScope.launch(Dispatchers.IO) {
         val pat = resolveActiveGroovePattern(st)
-        val midiBytes = AsciiGrooveSequencer.exportPatternToMidi(pat, st.activeBpm, st.grooveSwingOverride)
+        val midiBytes = AsciiGrooveSequencer.exportPatternToMidi(pat, st.activeBpm, st.grooveSwingOverride, st.activePads.map { it.kitPad })
         val res = runCatchingCancellable {
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(midiBytes) }
                 ?: throw IllegalStateException("Cannot open MIDI URI")
@@ -168,6 +168,7 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
     grooveJob = viewModelScope.launch {
         val session = coroutineContext[Job]
         var revision = 0L
+        var lastSentClockBpm = -1
         launch {
             var previousPads: List<PadSlotUi>? = null
             var previousPattern: GroovePattern? = null
@@ -184,7 +185,21 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
                     val installRevision = ++revision
                     previewPlayer.updateGroove(
                         st.activePads.map { it.kitPad }, pattern, st.activeBpm,
-                        allowLive = st.masterColorMode == MasterColorMode.CLEAN
+                        allowLive = st.masterColorMode == MasterColorMode.CLEAN,
+                        onTimedHit = { event ->
+                            val current = _state.value
+                            if (current.isGroovePlaying && current.activeTab == st.activeTab) {
+                                if (current.midiClockSyncEnabled && event.bpm != lastSentClockBpm) {
+                                    midiTrigger.updateMidiClockBpm(event.bpm)
+                                    lastSentClockBpm = event.bpm
+                                }
+                                current.midiLiveTarget.bankIndex?.let { bank ->
+                                    for (pad in 0..15) if (event.mask and (1 shl pad) != 0) {
+                                        midiTrigger.triggerPad(pad, bank, event.velocityAt(pad), event.presentationNs)
+                                    }
+                                }
+                            }
+                        }
                     ) { message ->
                         viewModelScope.launch {
                             if (grooveJob === session && revision == installRevision) {
@@ -201,20 +216,12 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
             }
         }
         launch {
-            var lastSentClockBpm = -1
             previewPlayer.grooveEvent.collect { event ->
                 val st = _state.value
                 if (!st.isGroovePlaying) return@collect
-                if (st.midiClockSyncEnabled && event.bpm != lastSentClockBpm) {
-                    midiTrigger.updateMidiClockBpm(event.bpm)
-                    lastSentClockBpm = event.bpm
-                }
                 val step = event.step
                 val mask = event.mask
                 val pads = (0 until 16).filter { mask and (1 shl it) != 0 }
-                st.midiLiveTarget.bankIndex?.let { bank ->
-                    pads.forEach { pad -> midiTrigger.triggerPad(pad, bank, event.velocityAt(pad)) }
-                }
                 pads.forEach { pad -> flashPad(pad, fromSequencer = true) }
                 updateLiveGrooveStep(step)
             }
@@ -603,7 +610,7 @@ internal fun RandomPadGeneratorViewModel.cleanExportedCollectorBanks(
 }
 
 internal fun RandomPadGeneratorViewModel.previewBlendedPadImpl(transientPad: KitPad, bodyPad: KitPad, config: PadBlendConfig) {
-    viewModelScope.launch(Dispatchers.Default) {
+    launchRender launch@{
         val blended = PadBlender.blendPads(transientPad, bodyPad, config, padIndex = 0)
         if (blended.pcm.isNotEmpty()) {
             previewPlayer.playPad(blended, token = 999, allowLive = false)
@@ -622,7 +629,7 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
     val snapshot = _state.value
     val bankIdx = snapshot.activeCollectorBankIndex
     val target = snapshot.collectorBanks.getOrNull(bankIdx)?.getOrNull(slotIdx) ?: return
-    viewModelScope.launch(Dispatchers.Default) {
+    launchRender launch@{
         val blended = PadBlender.blendPads(
             transientSource = transientPad,
             bodySource = bodyPad,
@@ -712,7 +719,7 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     val name = request.importedSampleName.ifBlank { "SMP" }
     val estBpm = request.importedEstimatedBpm
     sampleChopJob?.cancel()
-    sampleChopJob = viewModelScope.launch(Dispatchers.Default) {
+    sampleChopJob = launchRender launch@{
         val chopContext = coroutineContext
         val pads = sampleChopLock.withLock {
             ensureActive()
@@ -745,7 +752,7 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                 it.copy(
                     showSampleChopModal = false,
                     importedSampleAudio = null,
-                    grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) estBpm.roundToInt().coerceIn(60, 200) else it.grooveBpmOverride
+                    grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
                 )
             }
         }

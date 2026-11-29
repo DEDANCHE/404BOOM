@@ -135,7 +135,7 @@ internal class Sp404SafFolderExporter(
             writeFile(kitFolderUri, "text/plain", "README.txt", readme.toByteArray(Charsets.UTF_8))
             if (groovePattern != null) {
                 writeFile(kitFolderUri, "audio/midi", "GROOVE_PATTERN.mid",
-                    AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride))
+                    AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride, pads))
             }
             if (batchToken != null) {
                 writeFile(kitFolderUri, "text/plain", localReceiptMarker(batchToken), byteArrayOf(1))

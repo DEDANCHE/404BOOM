@@ -7,7 +7,7 @@ internal object NativeAudio {
     external fun service(handle: Long): Int
     external fun suspend(handle: Long, pause: Boolean)
     external fun device(handle: Long, deviceId: Int)
-    external fun load(handle: Long, pcm: ShortArray): Long
+    external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean): Long
     external fun loadMallet(
         handle: Long, pcm: ShortArray, attacks: ShortArray, attackFrames: Int,
         tubeHz: Float, motorHz: Float, motorDepth: Float
@@ -21,7 +21,16 @@ internal object NativeAudio {
     external fun note(handle: Long, values: FloatArray, note: Int, token: Int, velocity: Float, legato: Boolean, held: Boolean, frame: Long): Boolean
     external fun macroFilter(handle: Long, mode: Int, cutoffHz: Float, resonanceQ: Float): Boolean
     external fun groove(handle: Long, requestId: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, bass: FloatArray, notes: IntArray, legato: Boolean, velocities: IntArray, delays: IntArray): Boolean
+    external fun sequence(handle: Long, id: Long, slot: Int, bpm: Int, length: Int, beats: Int, ids: LongArray, groups: IntArray,
+                          hits: IntArray, immediate: Boolean, countInBars: Int, countInVolume: Int): Boolean
+    external fun stopSequence(handle: Long)
+    external fun playSeqPad(handle: Long, id: Long, group: Int, track: Int, gain: Float): Boolean
+    external fun sequenceMix(handle: Long, gains: FloatArray)
+    external fun sequencePosition(handle: Long): Long
+    external fun sequenceCapture(handle: Long, inputNs: Long): Long
+    external fun sequenceMetronome(handle: Long, level: Int)
     external fun clock(handle: Long): Long
+    external fun presentationTime(handle: Long, frame: Long): Long
     external fun drainGrooveEvents(handle: Long, output: LongArray): Int
     external fun grooveEventDrops(handle: Long): Long
     external fun peak(handle: Long): Float
