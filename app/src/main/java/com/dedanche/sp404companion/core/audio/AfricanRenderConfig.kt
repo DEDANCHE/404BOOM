@@ -20,7 +20,9 @@ internal data class AfricanRenderConfig(
     val modeCount: Int = 12,
     val pruneSilentModes: Boolean = true,
     val djembeStroke: DjembeStroke? = null,
-    val decayMs: Float? = null
+    val decayMs: Float? = null,
+    val referenceCalibrated: Boolean = false,
+    val acousticModes: AfricanAcousticModes? = null
 )
 
 /** Continuous ratio envelope: from the displaced pitch back to base, or base to destination. */

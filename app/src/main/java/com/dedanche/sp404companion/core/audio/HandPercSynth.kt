@@ -74,7 +74,8 @@ data class HandPercPatch(
     val level: Float = 0.88f,
     val seed: Int = 4041,
     val caribbeanHeel: Boolean = false,
-    val caribbeanChacha: Boolean = false
+    val caribbeanChacha: Boolean = false,
+    val latReferenceVoice: LatReferenceVoice? = null
 ) {
     fun validated(): HandPercPatch = copy(
         carrierHz = carrierHz.bounded(185f, 45f, 3200f),
@@ -88,7 +89,8 @@ data class HandPercPatch(
         resonanceQ = resonanceQ.bounded(1.4f, 0.6f, 5.5f),
         drive = drive.bounded(0.22f, 0f, 1f),
         level = level.bounded(0.88f, 0f, 1f),
-        seed = if (seed == 0) 4041 else seed
+        seed = if (seed == 0) 4041 else seed,
+        latReferenceVoice = latReferenceVoice?.takeIf { it.body == body }
     )
 }
 
@@ -105,6 +107,8 @@ object HandPercSynth {
     private val SAMPLE_RATE get() = OfflineRenderRate.current
 
     private val MEMBRANE_RATIOS = doubleArrayOf(1.0, 1.594, 2.136, 2.296, 2.653, 3.156)
+    private val DJEMBE_HEAD_RATIOS = doubleArrayOf(1.0, 1.52, 1.73, 2.37, 2.97, 3.62)
+    private val DJEMBE_BASS_RATIOS = doubleArrayOf(1.0, 4.5, 5.7, 7.4, 9.8, 12.0)
     private val TIMBALE_RATIOS = doubleArrayOf(1.0, 1.48, 2.04, 2.71, 3.44, 4.22)
     private val WOOD_BAR_RATIOS = doubleArrayOf(1.0, 2.756, 5.404, 8.93, 12.1, 16.2)
     private val BELL_RATIOS = doubleArrayOf(1.0, 1.4815, 2.09, 2.86, 3.64, 4.42)
@@ -132,6 +136,7 @@ object HandPercSynth {
         val velScale = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
         val djembe = config?.djembeStroke
         val djembeSlap = djembe == DjembeStroke.SLAP || djembe == DjembeStroke.FLAM
+        val calibratedDjembe = djembe != null && config?.referenceCalibrated == true
 
         val oversample = 2
         val outputRate = SAMPLE_RATE
@@ -156,7 +161,11 @@ object HandPercSynth {
             HandPercBody.CAMPANA_AGOGO -> BELL_RATIOS
             HandPercBody.CAJON -> CAJON_RATIOS
             HandPercBody.PANDEIRO_FRAME -> doubleArrayOf(1.0, 1.91, 2.84, 3.97, 5.31, 6.72)
-            else -> MEMBRANE_RATIOS
+            else -> when {
+                calibratedDjembe && djembe == DjembeStroke.BASS -> DJEMBE_BASS_RATIOS
+                calibratedDjembe -> DJEMBE_HEAD_RATIOS
+                else -> MEMBRANE_RATIOS
+            }
         }
         val modeCount = ratios.size
         val contact = 0.17 + 0.32 * (1.0 - p.slapSnap)
@@ -165,9 +174,13 @@ object HandPercSynth {
         val modeDecayStep = DoubleArray(modeCount)
         // Stroke location changes modal excitation and damping, rather than just transposing a conga.
         val djembeWeights = when (djembe) {
-            DjembeStroke.BASS -> doubleArrayOf(1.1, .16, .08, .05, .03, .02)
+            DjembeStroke.BASS -> if (calibratedDjembe) {
+                doubleArrayOf(1.1, .06, .035, .018, .012, .008)
+            } else doubleArrayOf(1.1, .16, .08, .05, .03, .02)
             DjembeStroke.TONE -> doubleArrayOf(.85, .70, .45, .23, .14, .08)
-            DjembeStroke.SLAP, DjembeStroke.FLAM -> doubleArrayOf(.16, .80, 1.0, .72, .48, .32)
+            DjembeStroke.SLAP, DjembeStroke.FLAM -> if (calibratedDjembe) {
+                doubleArrayOf(.16, .48, .68, 1.0, .86, .30)
+            } else doubleArrayOf(.16, .80, 1.0, .72, .48, .32)
             DjembeStroke.MUTE -> doubleArrayOf(.8, .32, .14, .06, .03, .015)
             null -> null
         }
@@ -215,16 +228,19 @@ object HandPercSynth {
         val toneSvf = ResonantSvf(p.toneHz.toDouble(), p.resonanceQ.toDouble(), renderRate)
         val needShakerSvf = p.body == HandPercBody.SHAKER_GUIRO || p.articulation == HandPercArticulation.SCRAPE || p.articulation == HandPercArticulation.HEEL_TOE
         val isAfricanShekere = config != null && p.body == HandPercBody.SHAKER_GUIRO
+        val calibratedShekere = isAfricanShekere && config?.referenceCalibrated == true
         val shakerBandSvf = if (needShakerSvf) {
-            val shakerHz = if (isAfricanShekere) {
-                (4800.0 + baseHz * 2.2).coerceIn(5000.0, 9200.0)
-            } else {
-                (baseHz * 2.2).coerceIn(1400.0, 11500.0)
+            val shakerHz = when {
+                calibratedShekere -> (4600.0 - 10.5 * cavHz).coerceIn(2350.0, 3800.0)
+                isAfricanShekere -> (4800.0 + baseHz * 2.2).coerceIn(5000.0, 9200.0)
+                else -> (baseHz * 2.2).coerceIn(1400.0, 11500.0)
             }
             val shakerQ = if (isAfricanShekere) 1.35 else 1.85
             ResonantSvf(shakerHz, shakerQ, renderRate)
         } else null
-        val shekereBeadHpf = if (isAfricanShekere) ResonantSvf(5600.0, 0.82, renderRate) else null
+        val shekereBeadHpf = if (isAfricanShekere) {
+            ResonantSvf(if (calibratedShekere) 4000.0 else 5600.0, 0.82, renderRate)
+        } else null
         val cajonSnareHpf = if (p.body == HandPercBody.CAJON) ResonantSvf(2800.0, 1.3, renderRate) else null
         val frictionFormant = if (p.body == HandPercBody.CUICA) ResonantSvf((baseHz * 3.8).coerceIn(600.0, 2600.0), 2.2, renderRate) else null
         val jingleRatios = doubleArrayOf(1.0, 1.37, 1.83, 2.41)
@@ -273,6 +289,14 @@ object HandPercSynth {
         val shekereAttackStep = exp(-1.0 / (renderRate * shekereAttackSec))
         var shekereAttackEnv = 1.0
         val gourdThumpSamples = (0.0085 * renderRate).roundToInt().coerceAtLeast(16)
+        val shekereBodyGain = if (calibratedShekere) 0.17 else 0.07
+        val shekereCavityGain = if (calibratedShekere) 0.62 else 0.44
+        val shekereBeadAirGain = if (calibratedShekere) 0.32 else 0.58
+        val djembeSlapGain = when {
+            djembeSlap -> if (calibratedDjembe) 0.66 else 0.85
+            calibratedDjembe -> 0.31
+            else -> 0.45
+        }
 
         val beadRate = (if (isAfricanShekere) (1600.0 + p.beadDensity * 6400.0) else (420.0 + p.beadDensity * 3800.0)) / renderRate
         var beadAccum = 0.0
@@ -405,11 +429,11 @@ object HandPercSynth {
             val bodyDry = if (djembe != null) {
                 membraneSum * .76 +
                     cavSig * (if (djembe == DjembeStroke.BASS) 1.15 else .60) +
-                    slapTransient * (if (djembeSlap) .85 else .45) +
+                    slapTransient * djembeSlapGain +
                     shellContact * (if (djembeSlap) .12 else .035)
             } else when (p.body) {
                 HandPercBody.SHAKER_GUIRO -> if (isAfricanShekere) {
-                    slapTransient * 1.45 + membraneSum * 0.07 + cavSig * 0.44
+                    slapTransient * 1.45 + membraneSum * shekereBodyGain + cavSig * shekereCavityGain
                 } else {
                     slapTransient * 1.25 + membraneSum * 0.12
                 }
@@ -459,7 +483,7 @@ object HandPercSynth {
                 val beadBody = shakerBandSvf!!.processBandPass(beadRaw)
                 val beadAir = shekereBeadHpf?.processHighPass(beadRaw) ?: 0.0
                 return if (isAfricanShekere) {
-                    (beadBody * 0.78 + beadAir * 0.58) * (0.85 + p.slapSnap * 0.70)
+                    (beadBody * 0.78 + beadAir * shekereBeadAirGain) * (0.85 + p.slapSnap * 0.70)
                 } else {
                     beadBody * (0.85 + p.slapSnap * 0.70)
                 }
@@ -574,6 +598,18 @@ object HandPercSynth {
         random: Random = Random.Default,
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
+    ): List<KitPad> = generatePercKit(
+        genre, rootNote, scale, random, activePadIndices, referenceVoicing = true, checkCancelled = checkCancelled
+    )
+
+    internal fun generatePercKit(
+        genre: HandPercGenre,
+        rootNote: Int,
+        scale: MusicalScale,
+        random: Random,
+        activePadIndices: Set<Int>,
+        referenceVoicing: Boolean,
+        checkCancelled: () -> Unit
     ): List<KitPad> {
         val checked = latCancellation(checkCancelled)
         checked()
@@ -986,7 +1022,10 @@ object HandPercSynth {
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
-            if (pad.padIndex in activePadIndices) pad.copy(pcm = render(pad.percPatch!!, checkCancelled = checked)) else pad
+            val original = checkNotNull(pad.percPatch)
+            val patch = if (referenceVoicing) LatReferenceVoicing.forPad(pad.name, original, ::fitScaleHz) else original
+            val pcm = if (pad.padIndex in activePadIndices) render(patch, checkCancelled = checked) else pad.pcm
+            if (patch === original && pcm === pad.pcm) pad else pad.copy(pcm = pcm, percPatch = patch)
         }
         val activeCount = pads.count { it.padIndex in activePadIndices }
         val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)

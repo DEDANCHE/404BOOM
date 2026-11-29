@@ -14,6 +14,33 @@ void operator delete(void* p,std::size_t) noexcept {std::free(p);}
 using namespace boom;
 int main() {
     {
+        Mixer mixer;
+        Sample hit;
+        hit.pcm.assign(4,.1f);
+        GrooveBank bank;
+        bank.requestId=23;
+        bank.samples[2]=bank.samples[13]=bank.samples[15]=&hit;
+        bank.masks[0]=(1u<<2)|(1u<<13)|(1u<<15);
+        bank.delays[2]=7;bank.delays[13]=3;bank.delays[15]=7;
+        Command groove;groove.kind=Kind::Groove;groove.bank=&bank;CHECK(mixer.enqueue(groove));
+        std::array<float,384> out{};
+        tracking=true;
+        mixer.render(out.data(),48);
+        mixer.render(out.data()+48,102); // Ends exactly where the first delayed hit is due.
+        mixer.render(out.data()+150,133);
+        mixer.render(out.data()+283,101);
+        tracking=false;
+        Mixer::GrooveEvent event;
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==0 && event.mask==0);
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==150 && event.mask==(1u<<13));
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==350 && event.mask==(1u<<2));
+        CHECK(mixer.grooveEvents.pop(event) && event.frame==350 && event.mask==(1u<<15));
+        CHECK(!mixer.grooveEvents.pop(event));
+        CHECK(out[149]==0.f && std::abs(out[150]-.1f)<1e-6f);
+        CHECK(out[349]==0.f && std::abs(out[350]-.2f)<1e-6f && hit.refs==0);
+        mixer.reset();
+    }
+    {
         Mixer m; Sample s; s.pcm.assign(1000,.1f); s.refs=1;
         GrooveBank b; b.requestId=42; b.samples[12]=&s; b.masks[0]=1u<<12; b.delays[12]=6; b.gains[12]=101.f/127.f;
         Command c; c.kind=Kind::Groove; c.bank=&b; CHECK(m.enqueue(c));
@@ -98,6 +125,34 @@ int main() {
         quiet.refs=1;Command c;c.kind=Kind::Play;c.sample=&quiet;CHECK(m.enqueue(c));
         tracking=true;m.render(out.data(),512);tracking=false;
         CHECK(std::abs(out[0]-previous)<.001f);CHECK(out[300]<previous);m.reset();CHECK(s.refs==0 && quiet.refs==0);
+    }
+    {
+        Mixer mixer;
+        Sample hit;
+        hit.pcm.assign(800,.01f);
+        const auto burst=[&](int count) {
+            for(int i=0;i<count;i++) {
+                hit.refs.fetch_add(1);
+                Command play;play.kind=Kind::Play;play.sample=&hit;CHECK(mixer.enqueue(play));
+            }
+        };
+        std::array<float,512> out{};
+        burst(36);
+        tracking=true;
+        mixer.render(out.data(),96);
+        tracking=false;
+        CHECK(hit.refs==32 && mixer.overflow==4);
+        mixer.render(out.data(),384);
+        CHECK(hit.refs==16);
+        burst(16);
+        tracking=true;
+        mixer.render(out.data(),1);
+        CHECK(hit.refs==32);
+        mixer.render(out.data(),319);
+        tracking=false;
+        CHECK(hit.refs==16 && mixer.overflow==4);
+        mixer.reset();
+        CHECK(hit.refs==0);
     }
     {
         Mixer m;Sample kick;kick.pcm.assign(4,.1f);GrooveBank bank;

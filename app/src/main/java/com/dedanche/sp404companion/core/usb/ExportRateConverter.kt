@@ -50,12 +50,21 @@ internal object ExportRateConverter {
         val output = OfflineFloatAdmission.floats(outFrames * channels)
         for (frame in 0 until outFrames) {
             if ((frame and 1023) == 0 && Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
-            val center = frame * 2
+            val firstSource = frame * 2 - HALF_RADIUS
+            val interior = firstSource >= 0 && firstSource <= frames - halfTaps.size
             for (ch in 0 until channels) {
                 var sum = 0.0
-                for (i in halfTaps.indices) {
-                    val src = (center + i - HALF_RADIUS).coerceIn(0, frames - 1)
-                    sum += safe(input[src * channels + ch]) * halfTaps[i]
+                if (interior) {
+                    var source = firstSource * channels + ch
+                    for (i in halfTaps.indices) {
+                        sum += safe(input[source]) * halfTaps[i]
+                        source += channels
+                    }
+                } else {
+                    for (i in halfTaps.indices) {
+                        val src = (firstSource + i).coerceIn(0, frames - 1)
+                        sum += safe(input[src * channels + ch]) * halfTaps[i]
+                    }
                 }
                 output[frame * channels + ch] = finiteFloat(sum)
             }

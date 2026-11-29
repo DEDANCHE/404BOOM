@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -133,7 +134,17 @@ internal fun AsciiGenrePickerModal(
 ) {
     val isPrism = prismColors.isNotEmpty()
     var chipFamily by remember { mutableStateOf<ChipDrumGenre?>(null) }
-    BackHandler(enabled = state.isChipTab && chipFamily != null) { chipFamily = null }
+    var malletInstrument by remember { mutableStateOf<MalletInstrument?>(null) }
+    val inSubmenu = (state.isChipTab && chipFamily != null) || (state.isMalletTab && malletInstrument != null)
+    val returnToCategories: () -> Unit = {
+        if (state.isMalletTab) malletInstrument = null else chipFamily = null
+    }
+    val rootListState = rememberLazyListState()
+    val malletListState = key(malletInstrument) { rememberLazyListState() }
+    val malletPresets = remember(viewModel.availableMalletGenres) {
+        viewModel.availableMalletGenres.filter { it != MalletGenre.ANY }.groupBy { checkNotNull(it.instrument) }
+    }
+    BackHandler(enabled = inSubmenu, onBack = returnToCategories)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -159,7 +170,7 @@ internal fun AsciiGenrePickerModal(
                         12 -> "+-- SELECT PRC MEMBRANE --+"
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
-                        MalletBarSynth.TAB -> "+-- SELECT MALLET STYLE --+"
+                        MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
                         else -> "+-- SELECT VA DRUM GENRE --+"
                     },
                     color = accent,
@@ -167,12 +178,12 @@ internal fun AsciiGenrePickerModal(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (state.isChipTab && chipFamily != null) {
+                    if (inSubmenu) {
                         Text(
                             text = "[<]",
                             color = fg,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.clickable { chipFamily = null }
+                            modifier = Modifier.clickable(onClick = returnToCategories)
                         )
                     }
                     Text(
@@ -186,6 +197,7 @@ internal fun AsciiGenrePickerModal(
             Spacer(modifier = Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier.weight(1f),
+                state = if (state.isMalletTab && malletInstrument != null) malletListState else rootListState,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 when (state.activeTab) {
@@ -326,17 +338,36 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectAsianPercGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    MalletBarSynth.TAB -> items(viewModel.availableMalletGenres) { genre ->
-                        val selected = genre == state.selectedMalletGenre
+                    MalletBarSynth.TAB -> {
                         val itemColor = if (isPrism) prismColors.prismAt(3) else accent
-                        Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                            color = if (selected) bg else itemColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectMalletGenre(genre); onDismiss() }.padding(8.dp)
-                        )
+                        val instrument = malletInstrument
+                        if (instrument == null) {
+                            item(key = MalletGenre.ANY.name) {
+                                MalletPickerRow(
+                                    label = MalletGenre.ANY.label, selected = state.selectedMalletGenre == MalletGenre.ANY,
+                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectMalletGenre(MalletGenre.ANY)
+                                    onDismiss()
+                                }
+                            }
+                            items(malletPresets.keys.toList(), key = { it.name }) { item ->
+                                MalletPickerRow(
+                                    label = item.label, selected = state.selectedMalletGenre.instrument == item,
+                                    opensSubmenu = true, fg = itemColor, bg = bg, dim = dim
+                                ) { malletInstrument = item }
+                            }
+                        } else {
+                            items(malletPresets[instrument].orEmpty(), key = { it.name }) { genre ->
+                                MalletPickerRow(
+                                    label = genre.label, selected = state.selectedMalletGenre == genre,
+                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectMalletGenre(genre)
+                                    onDismiss()
+                                }
+                            }
+                        }
                     }
                     else -> items(viewModel.availableDrumGenres) { genre ->
                         val selected = genre == state.selectedDrumGenre
@@ -353,6 +384,29 @@ internal fun AsciiGenrePickerModal(
             }
         }
     }
+}
+
+@Composable
+private fun MalletPickerRow(
+    label: String, selected: Boolean, opensSubmenu: Boolean,
+    fg: Color, bg: Color, dim: Color, onClick: () -> Unit
+) {
+    val marker = when {
+        selected -> "(*)"
+        opensSubmenu -> "[>]"
+        else -> "( )"
+    }
+    Text(
+        text = "$marker ${label.uppercase()}",
+        color = if (selected) bg else fg,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 13.sp,
+        modifier = Modifier.fillMaxWidth()
+            .background(if (selected) fg else bg)
+            .border(1.dp, dim)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    )
 }
 
 @Composable

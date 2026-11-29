@@ -80,6 +80,27 @@ enum class MalletGenre(
     VIB_DARK("Dark Wool Vibraphone", "VIB Dark", "Ultra-soft wool mallets, dark filtered aluminum & slow dreamy paddles")
 }
 
+internal val MalletGenre.instrument: MalletInstrument?
+    get() = when (this) {
+        MalletGenre.ANY -> null
+        MalletGenre.CONCERT_MARIMBA, MalletGenre.BASS_MARIMBA,
+        MalletGenre.LOFI_DUSTY_MARIMBA, MalletGenre.GUATEMALAN_CHIRMIA,
+        MalletGenre.MARIMBA_ROLLS -> MalletInstrument.MARIMBA
+        MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.ORCHESTRAL_XYLO_ROLLS,
+        MalletGenre.JAZZ_RAGTIME_XYLO, MalletGenre.VINTAGE_XYLO,
+        MalletGenre.DEAD_STROKE_XYLO -> MalletInstrument.XYLOPHONE
+        MalletGenre.MANDE_BALAFON, MalletGenre.GHANAIAN_GYIL, MalletGenre.CHOPI_TIMBILA,
+        MalletGenre.CASSETTE_BALAFON, MalletGenre.AFRO_GROOVE_BALAFON -> MalletInstrument.BALAFON
+        MalletGenre.CEL_CONCERT, MalletGenre.CEL_SOFT, MalletGenre.CEL_BRIGHT,
+        MalletGenre.CEL_DREAMY, MalletGenre.CEL_VINTAGE -> MalletInstrument.CELESTA
+        MalletGenre.KAL_CLASSIC, MalletGenre.KAL_WARM, MalletGenre.KAL_BRIGHT,
+        MalletGenre.KAL_DEEP, MalletGenre.KAL_MBIRA -> MalletInstrument.KALIMBA
+        MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL,
+        MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> MalletInstrument.MUSIC_BOX
+        MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL,
+        MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> MalletInstrument.VIBRAPHONE
+    }
+
 fun MalletGenre.suggestedBpm(): Int = when (this) {
     MalletGenre.CONCERT_MARIMBA -> 108
     MalletGenre.BASS_MARIMBA -> 96
@@ -313,6 +334,7 @@ object MalletBarSynth {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val targetGenre = resolveGenre(genre, random)
+        val instrument = targetGenre.instrument ?: MalletInstrument.MARIMBA
         val rootPitchClass = Math.floorMod(rootNote, 12)
         val floorMidi = when (targetGenre) {
             MalletGenre.CEL_CONCERT, MalletGenre.CEL_SOFT, MalletGenre.CEL_BRIGHT, MalletGenre.CEL_DREAMY, MalletGenre.CEL_VINTAGE -> 60
@@ -376,21 +398,6 @@ object MalletBarSynth {
             val midi = notes[idx].coerceIn(36, 96)
             val hz = Sub808Synth.noteToHz(midi).toFloat()
             val regNorm = (idx / 15.0f).coerceIn(0f, 1f) // 0 = lowest bar, 1 = highest bar
-            val instrument = when (targetGenre) {
-                MalletGenre.CEL_CONCERT, MalletGenre.CEL_SOFT, MalletGenre.CEL_BRIGHT, MalletGenre.CEL_DREAMY, MalletGenre.CEL_VINTAGE -> MalletInstrument.CELESTA
-                MalletGenre.KAL_CLASSIC, MalletGenre.KAL_WARM, MalletGenre.KAL_BRIGHT, MalletGenre.KAL_DEEP, MalletGenre.KAL_MBIRA -> MalletInstrument.KALIMBA
-                MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL, MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> MalletInstrument.MUSIC_BOX
-                MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL, MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> MalletInstrument.VIBRAPHONE
-                MalletGenre.CONCERT_MARIMBA, MalletGenre.BASS_MARIMBA,
-                MalletGenre.LOFI_DUSTY_MARIMBA, MalletGenre.GUATEMALAN_CHIRMIA,
-                MalletGenre.MARIMBA_ROLLS -> MalletInstrument.MARIMBA
-                MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.ORCHESTRAL_XYLO_ROLLS,
-                MalletGenre.JAZZ_RAGTIME_XYLO, MalletGenre.VINTAGE_XYLO,
-                MalletGenre.DEAD_STROKE_XYLO -> MalletInstrument.XYLOPHONE
-                MalletGenre.MANDE_BALAFON, MalletGenre.GHANAIAN_GYIL, MalletGenre.CHOPI_TIMBILA,
-                MalletGenre.CASSETTE_BALAFON, MalletGenre.AFRO_GROOVE_BALAFON -> MalletInstrument.BALAFON
-                MalletGenre.ANY -> MalletInstrument.MARIMBA
-            }
             val articulation = when (targetGenre) {
                 MalletGenre.DEAD_STROKE_XYLO -> MalletArticulation.DEAD_STROKE
                 MalletGenre.MARIMBA_ROLLS, MalletGenre.ORCHESTRAL_XYLO_ROLLS -> MalletArticulation.ROLL

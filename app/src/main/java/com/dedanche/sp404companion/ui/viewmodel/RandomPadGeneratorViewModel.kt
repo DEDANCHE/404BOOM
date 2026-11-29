@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import java.io.OutputStream
 import java.util.Locale
 import kotlin.math.abs
@@ -112,7 +113,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val sampleChopLock = Mutex()
     @Volatile internal var startupRestoreJob: Job? = null
     @Volatile internal var deferredRestoreJob: Job? = null
-    // A normal screen close drains pending saves after the full session has been restored.
+    private val engineRestoreLock = Mutex()
+    private val pendingEngineTabs = mutableSetOf<EngineTab>()
+    private var savedEngineManifest: JSONObject? = null
+    private var savedEngineTuning = KitTuning(36, MusicalScale.NATURAL_MINOR)
+    // A normal screen close drains pending saves after the session metadata has been restored.
     internal val sessionIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal val sessionClosing = CompletableDeferred<Unit>()
     internal val sessionWriter: Job
@@ -285,6 +290,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
                 val resMallet = restored.resolvedMalletGenre ?: (if (restored.selectedMalletGenre == MalletGenre.ANY) MalletGenre.CONCERT_MARIMBA else restored.selectedMalletGenre)
 
+                withContext(Dispatchers.Main.immediate) {
+                    pendingEngineTabs += EngineTab.entries.filter {
+                        it != EngineTab.VA && (stateJson.optJSONArray(it.storageKey)?.length() ?: 0) > 0
+                    }
+                    savedEngineManifest = stateJson.takeIf { pendingEngineTabs.isNotEmpty() }
+                    savedEngineTuning = KitTuning(restored.rootNote, restored.selectedScale)
+                }
+
                 if (restored.drumPads.size == 16) drumHistory.push(restored.drumSeedHex, resDrum, restored.drumPads, restored.rootNote, restored.selectedScale)
 
                 _state.update {
@@ -366,40 +379,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 deferredRestoreJob = sessionIoScope.launch {
                     val def = storage.loadDeferred(stateJson)
                     withContext(Dispatchers.Main.immediate) {
-                        val cur = _state.value
-                        if (cur.sub808Pads.isEmpty() && def.sub808Pads.size == 16) sub808History.push(restored.sub808SeedHex, res808, def.sub808Pads, restored.rootNote, restored.selectedScale)
-                        if (cur.fmPads.isEmpty() && def.fmPads.size == 16) fmHistory.push(restored.fmSeedHex, resFm, def.fmPads, restored.rootNote, restored.selectedScale)
-                        if (cur.modalPads.isEmpty() && def.modalPads.size == 16) modalHistory.push(restored.modalSeedHex, resModal, def.modalPads, restored.rootNote, restored.selectedScale)
-                        if (cur.chipPads.isEmpty() && def.chipPads.size == 16) chipHistory.push(restored.chipSeedHex, resChip, def.chipPads, restored.rootNote, restored.selectedScale)
-                        if (cur.additivePads.isEmpty() && def.additivePads.size == 16) additiveHistory.push(restored.additiveSeedHex, resAdditive, def.additivePads, restored.rootNote, restored.selectedScale)
-                        if (cur.percPads.isEmpty() && def.percPads.size == 16) percHistory.push(restored.percSeedHex, resPerc, def.percPads, restored.rootNote, restored.selectedScale)
-                        if (cur.sfx2Pads.isEmpty() && def.sfx2Pads.size == 16) sfx2History.push(restored.sfx2SeedHex, resSfx2, def.sfx2Pads, restored.rootNote, restored.selectedScale)
-                        if (cur.cuicaPads.isEmpty() && def.cuicaPads.size == 16) {
-                            cuicaHistory.push(restored.cuicaSeedHex, Unit, def.cuicaPads, restored.rootNote, restored.selectedScale)
-                        }
-                        if (cur.clavesGuiroPads.isEmpty() && def.clavesGuiroPads.size == 16) {
-                            clavesGuiroHistory.push(restored.clavesGuiroSeedHex, Unit, def.clavesGuiroPads, restored.rootNote, restored.selectedScale)
-                        }
-                        if (cur.bassDrumPads.isEmpty() && def.bassDrumPads.size == 16) {
-                            val tuning = restored.kitTuning[DrumHitBank.BASS_DRUM.tab] ?: KitTuning(restored.rootNote, restored.selectedScale)
-                            bassDrumHistory.push(restored.bassDrumSeedHex, Unit, def.bassDrumPads, tuning.rootNote, tuning.scale)
-                        }
-                        if (cur.snareDrumPads.isEmpty() && def.snareDrumPads.size == 16) {
-                            val tuning = restored.kitTuning[DrumHitBank.SNARE_DRUM.tab] ?: KitTuning(restored.rootNote, restored.selectedScale)
-                            snareDrumHistory.push(restored.snareDrumSeedHex, Unit, def.snareDrumPads, tuning.rootNote, tuning.scale)
-                        }
-                        if (cur.cowbellAgogoPads.isEmpty() && def.cowbellAgogoPads.size == 16) {
-                            val tuning = restored.kitTuning[DrumHitBank.COWBELL_AGOGO.tab] ?: KitTuning(restored.rootNote, restored.selectedScale)
-                            cowbellAgogoHistory.push(restored.cowbellAgogoSeedHex, Unit, def.cowbellAgogoPads, tuning.rootNote, tuning.scale)
-                        }
-                        if (cur.hiHatPads.isEmpty() && def.hiHatPads.size == 16) {
-                            val tuning = restored.kitTuning[DrumHitBank.HI_HAT.tab] ?: KitTuning(restored.rootNote, restored.selectedScale)
-                            hiHatHistory.push(restored.hiHatSeedHex, Unit, def.hiHatPads, tuning.rootNote, tuning.scale)
-                        }
-                        if (cur.membranePads.isEmpty() && def.membranePads.size == 16) membraneHistory.push(restored.membraneSeedHex, resMembrane, def.membranePads, restored.rootNote, restored.selectedScale)
-                        if (cur.africanPercPads.isEmpty() && def.africanPercPads.size == 16) africanPercHistory.push(restored.africanPercSeedHex, resAfricanPerc, def.africanPercPads, restored.rootNote, restored.selectedScale)
-                        if (cur.asianPercPads.isEmpty() && def.asianPercPads.size == 16) asianPercHistory.push(restored.asianPercSeedHex, resAsianPerc, def.asianPercPads, restored.rootNote, restored.selectedScale)
-                        if (cur.malletPads.isEmpty() && def.malletPads.size == 16) malletHistory.push(restored.malletSeedHex, resMallet, def.malletPads, restored.rootNote, restored.selectedScale)
                         _state.update { st ->
                             val restoredBanks = def.collectorBanks
                             val hasLocalEdits = st.collectorBanks.any { bank -> bank.any { !it.isFreeCollectorSlot() } }
@@ -416,23 +395,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                                 entry.copy(sourceCollectorBankIndex = entry.sourceCollectorBankIndex?.plus(addedBeforeLocal))
                             }
                             st.copy(
-                                sub808Pads = st.sub808Pads.ifEmpty { def.sub808Pads },
-                                fmPads = st.fmPads.ifEmpty { def.fmPads },
-                                modalPads = st.modalPads.ifEmpty { def.modalPads },
-                                chipPads = st.chipPads.ifEmpty { def.chipPads },
-                                additivePads = st.additivePads.ifEmpty { def.additivePads },
-                                percPads = st.percPads.ifEmpty { def.percPads },
-                                sfx2Pads = st.sfx2Pads.ifEmpty { def.sfx2Pads },
-                                cuicaPads = st.cuicaPads.ifEmpty { def.cuicaPads },
-                                clavesGuiroPads = st.clavesGuiroPads.ifEmpty { def.clavesGuiroPads },
-                                bassDrumPads = st.bassDrumPads.ifEmpty { def.bassDrumPads },
-                                snareDrumPads = st.snareDrumPads.ifEmpty { def.snareDrumPads },
-                                cowbellAgogoPads = st.cowbellAgogoPads.ifEmpty { def.cowbellAgogoPads },
-                                hiHatPads = st.hiHatPads.ifEmpty { def.hiHatPads },
-                                membranePads = st.membranePads.ifEmpty { def.membranePads },
-                                africanPercPads = st.africanPercPads.ifEmpty { def.africanPercPads },
-                                asianPercPads = st.asianPercPads.ifEmpty { def.asianPercPads },
-                                malletPads = st.malletPads.ifEmpty { def.malletPads },
                                 collectorBanks = mergedCollectorBanks,
                                 activeCollectorBankIndex = mergedCollectorIdx,
                                 batchQueue = (def.batchQueue + localQueue).toSortedMap(),
@@ -484,9 +446,29 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setTab(tabIndex: Int) {
-        viewModelScope.launch(Dispatchers.IO) { refreshUsbStatus() }
         val requested = tabIndex.coerceIn(0, EngineTab.MAX_TAB_ID)
         val next = if (requested in VALID_ENGINE_TABS || requested == EngineTab.OPTIONS_TAB_ID || requested == EngineTab.COLLECTOR_TAB_ID) requested else 0
+        val engine = EngineTab.fromTabId(next)
+        tabRestoreWaitJob?.cancel()
+        val previousTab = _state.value.activeTab
+        val needsEngine = engine != null && engine in pendingEngineTabs && _state.value.padsForTab(next).isEmpty()
+        if (startupRestoreJob?.isActive == true || needsEngine ||
+            (next == EngineTab.COLLECTOR_TAB_ID && deferredRestoreJob?.isActive == true)
+        ) {
+            if (needsEngine) _state.update { it.copy(statusMessage = "LOADING ${engine?.tag}...") }
+            tabRestoreWaitJob = viewModelScope.launch {
+                startupRestoreJob?.join()
+                if (next == EngineTab.COLLECTOR_TAB_ID) deferredRestoreJob?.join()
+                if (engine != null) restoreEngineTab(engine)
+                if (_state.value.activeTab == previousTab) activateTab(next)
+            }
+        } else {
+            activateTab(next)
+        }
+    }
+
+    private fun activateTab(next: Int) {
+        viewModelScope.launch(Dispatchers.IO) { refreshUsbStatus() }
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
         }
@@ -533,17 +515,49 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = msg
             )
         }
-        tabRestoreWaitJob?.cancel()
-        val pendingStartup = startupRestoreJob
-        val pendingRestore = deferredRestoreJob
-        if (pendingStartup?.isActive == true || (next != 0 && pendingRestore?.isActive == true)) {
-            tabRestoreWaitJob = viewModelScope.launch(Dispatchers.Main.immediate) {
-                pendingStartup?.join()
-                deferredRestoreJob?.join()
-                if (_state.value.activeTab == next) rollIfMissingForTab(next)
-            }
-        } else {
-            rollIfMissingForTab(next)
+        rollIfMissingForTab(next)
+    }
+
+    private suspend fun restoreEngineTab(tab: EngineTab) = engineRestoreLock.withLock {
+        if (tab !in pendingEngineTabs) return@withLock
+        val manifest = checkNotNull(savedEngineManifest)
+        if (_state.value.padsForTab(tab.tabId).isEmpty()) {
+            val pads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab) }
+            if (pads.size == 16 && _state.value.padsForTab(tab.tabId).isEmpty()) installRestoredEngine(tab, pads)
+        }
+        pendingEngineTabs.remove(tab)
+        if (pendingEngineTabs.isEmpty()) savedEngineManifest = null
+    }
+
+    private fun installRestoredEngine(tab: EngineTab, pads: List<PadSlotUi>) {
+        val current = _state.value
+        val tuning = current.kitTuning[tab.tabId] ?: savedEngineTuning
+        fun <G> install(
+            history: EngineHistory<G>, seed: String, genre: G,
+            applyPads: (GeneratorUiState) -> GeneratorUiState
+        ) {
+            history.push(seed, genre, pads, tuning.rootNote, tuning.scale)
+            _state.update(applyPads)
+        }
+        when (tab) {
+            EngineTab.SUB808 -> install(sub808History, current.sub808SeedHex, current.resolved808Genre) { it.copy(sub808Pads = pads) }
+            EngineTab.FM -> install(fmHistory, current.fmSeedHex, current.resolvedFmGenre) { it.copy(fmPads = pads) }
+            EngineTab.MDL -> install(modalHistory, current.modalSeedHex, current.resolvedModalGenre) { it.copy(modalPads = pads) }
+            EngineTab.CHP -> install(chipHistory, current.chipSeedHex, current.resolvedChipGenre) { it.copy(chipPads = pads) }
+            EngineTab.ADD -> install(additiveHistory, current.additiveSeedHex, current.resolvedAdditiveGenre) { it.copy(additivePads = pads) }
+            EngineTab.LAT -> install(percHistory, current.percSeedHex, current.resolvedPercGenre) { it.copy(percPads = pads) }
+            EngineTab.SFX -> install(sfx2History, current.sfx2SeedHex, current.resolvedSfx2Genre) { it.copy(sfx2Pads = pads) }
+            EngineTab.CUI -> install(cuicaHistory, current.cuicaSeedHex, Unit) { it.copy(cuicaPads = pads) }
+            EngineTab.CLG -> install(clavesGuiroHistory, current.clavesGuiroSeedHex, Unit) { it.copy(clavesGuiroPads = pads) }
+            EngineTab.BD -> install(bassDrumHistory, current.bassDrumSeedHex, Unit) { it.copy(bassDrumPads = pads) }
+            EngineTab.SN -> install(snareDrumHistory, current.snareDrumSeedHex, Unit) { it.copy(snareDrumPads = pads) }
+            EngineTab.CB -> install(cowbellAgogoHistory, current.cowbellAgogoSeedHex, Unit) { it.copy(cowbellAgogoPads = pads) }
+            EngineTab.HH -> install(hiHatHistory, current.hiHatSeedHex, Unit) { it.copy(hiHatPads = pads) }
+            EngineTab.PRC -> install(membraneHistory, current.membraneSeedHex, current.resolvedMembraneGenre) { it.copy(membranePads = pads) }
+            EngineTab.AFR -> install(africanPercHistory, current.africanPercSeedHex, current.resolvedAfricanPercGenre) { it.copy(africanPercPads = pads) }
+            EngineTab.ASI -> install(asianPercHistory, current.asianPercSeedHex, current.resolvedAsianPercGenre) { it.copy(asianPercPads = pads) }
+            EngineTab.MLT -> install(malletHistory, current.malletSeedHex, current.resolvedMalletGenre) { it.copy(malletPads = pads) }
+            EngineTab.VA -> error("VA is restored at startup")
         }
     }
 
@@ -813,6 +827,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun unlockAllPads() {
+        viewModelScope.launch {
+            startupRestoreJob?.join()
+            deferredRestoreJob?.join()
+            for (tab in pendingEngineTabs.toList()) restoreEngineTab(tab)
+            unlockLoadedPads()
+        }
+    }
+
+    private fun unlockLoadedPads() {
         _state.update { current ->
             val u0 = current.drumPads.map { it.copy(isLocked = false) }
             val u1 = current.sub808Pads.map { it.copy(isLocked = false) }

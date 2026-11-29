@@ -259,15 +259,20 @@ object KitShaper {
         seed: Int,
         masterColor: MasterColorMode = MasterColorMode.CLEAN,
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        maxParallelism: Int = Int.MAX_VALUE,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
+        checkCancelled()
         val rng = Random(seed xor 0x5A17)
         val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng, isMelodic = it.malletPatch != null) }
-        return AudioRenderWorkers.mapIndexed(pads) { index, pad ->
+        val positions = pads.indices.filter { pads[it].padIndex in activePadIndices }
+        if (positions.isEmpty()) return pads
+        val shaped = AudioRenderWorkers.mapIndexed(positions, maxParallelism) { _, index ->
             checkCancelled()
-            if (pad.padIndex !in activePadIndices) return@mapIndexed pad
-            shapePad(pad, PadRenderRecipe(velocities[index], tailLimit, masterColor), checkCancelled)
+            shapePad(pads[index], PadRenderRecipe(velocities[index], tailLimit, masterColor), checkCancelled)
         }
+        if (positions.size == pads.size) return shaped
+        return pads.toMutableList().apply { positions.forEachIndexed { index, position -> this[position] = shaped[index] } }
     }
 
     internal fun recreatePad(pad: KitPad, checkCancelled: () -> Unit): KitPad {

@@ -216,7 +216,9 @@ private fun latinAgogos(
     activePadIndices: Set<Int>,
     checkCancelled: () -> Unit
 ): List<KitPad> {
-    val kit = HandPercSynth.generateRandomPercKit(genre, rootNote, scale, random, activePadIndices, checkCancelled)
+    val kit = HandPercSynth.generatePercKit(
+        genre, rootNote, scale, random, activePadIndices, referenceVoicing = false, checkCancelled = checkCancelled
+    )
     val stock = kit.filter { it.name.startsWith("Agogo") }
         .mapNotNull { it.percPatch }.sortedBy { it.carrierHz }
     val low = stock.firstOrNull() ?: HandPercSynth.randomPatch(

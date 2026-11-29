@@ -120,7 +120,8 @@ internal object AfricanModalRenderer {
         private val checked: () -> Unit,
         private val config: AfricanRenderConfig
     ) {
-        private val modeCount = config.modeCount.coerceIn(1, MODE_COUNT)
+        private val acousticModes = config.acousticModes
+        private val modeCount = (acousticModes?.ratios?.size ?: config.modeCount).coerceIn(1, MODE_COUNT)
         private val random = FastAudioRng(patch.seed.toLong() xor 0xA54FF53A5F1D36F1UL.toLong())
         private val baseHz = patch.fundamentalHz.bounded(160f, 32f, 8000f).toDouble()
         private val decaySec = patch.decayMs.bounded(220f, 25f, 1600f) / 1000.0
@@ -203,8 +204,12 @@ internal object AfricanModalRenderer {
             (decaySec / (1.0 + m * (0.38 + 1.55 * damping) + m * m * quadCoeff)).coerceAtLeast(0.004)
         }
         private val modeStretch = DoubleArray(modeCount) { m ->
-            val r = if (isModalCowbell && m == 1) 1.4815 else patch.geometry.ratios[m]
-            r * sqrt(1.0 + stiffness * m * m)
+            if (acousticModes != null) {
+                acousticModes.ratios[m]
+            } else {
+                val r = if (isModalCowbell && m == 1) 1.4815 else patch.geometry.ratios[m]
+                r * sqrt(1.0 + stiffness * m * m)
+            }
         }
         private val geomQBoosts = DoubleArray(modeCount) { m ->
             when (patch.geometry) {
@@ -314,7 +319,7 @@ internal object AfricanModalRenderer {
             val nominalFreq = baseHz * modeStretch[m]
             val nyquistGuard = ((18500.0 - modeFreq) / 2500.0).coerceIn(0.0, 1.0)
             val tilt = (0.35 + 0.65 * effHardness).pow(m * 0.55)
-            val geomWeight = when (patch.geometry) {
+            val geomWeight = acousticModes?.weights?.get(m) ?: when (patch.geometry) {
                 ModalGeometry.BAR_MARIMBA -> if (m == 1) 0.72 else 1.0 / (1.0 + m * 0.55)
                 ModalGeometry.TUBE_HOLLOW -> if (m <= 2) 0.88 else 1.0 / (1.0 + m * 0.45)
                 ModalGeometry.BELL_BRONZE -> if (m == 3) 0.85 else 1.0 / (1.0 + m * 0.30)
