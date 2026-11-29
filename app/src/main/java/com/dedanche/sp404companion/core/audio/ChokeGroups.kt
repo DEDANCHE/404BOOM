@@ -5,3 +5,14 @@ object ChokeGroups {
     const val HATS = 1
     const val BASS = 2
 }
+
+internal fun KitPad.hatPriority(): Int {
+    if (muteGroup != ChokeGroups.HATS) return 0
+    val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
+    val articulation = drumPatch?.articulation ?: fmPatch?.articulation
+    return when (voice) {
+        DrumVoice.OPEN_HAT -> 1
+        DrumVoice.CLOSED_HAT -> if (articulation == VoiceArticulation.PEDAL) 3 else 2
+        else -> 0
+    }
+}

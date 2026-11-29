@@ -12,6 +12,7 @@ import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.GroovePattern
+import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitPad
@@ -441,7 +442,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
                 groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
-                grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 },
+                grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 }?.let(GrooveTempo::clamp),
                 grooveSwingOverride = json.optInt("grooveSwingOverride").takeIf { it in 50..68 },
                 customGrooveSteps = decodeGrooveSteps(json.optJSONArray("customGrooveSteps")),
                 selectedDrumGenre = drumGenre,

@@ -394,7 +394,7 @@ internal class Sp404LocalZipExporter(
                 val bankGroove = entry.groovePattern ?: groovePattern
                 if (bankGroove != null) {
                     zip.putNextEntry(ZipEntry("$baseFolder/GROOVE_PATTERN.mid"))
-                    zip.write(AsciiGrooveSequencer.exportPatternToMidi(bankGroove, entry.suggestedBpm, swingOverride.takeIf { entry.groovePattern == null }))
+                    zip.write(AsciiGrooveSequencer.exportPatternToMidi(bankGroove, entry.suggestedBpm, swingOverride.takeIf { entry.groovePattern == null }, entry.pads))
                     zip.closeEntry()
                 }
             }
@@ -455,7 +455,7 @@ internal class Sp404LocalZipExporter(
 
             if (groovePattern != null) {
                 zip.putNextEntry(ZipEntry("GROOVE_PATTERN.mid"))
-                zip.write(AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride))
+                zip.write(AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride, pads))
                 zip.closeEntry()
             }
         }

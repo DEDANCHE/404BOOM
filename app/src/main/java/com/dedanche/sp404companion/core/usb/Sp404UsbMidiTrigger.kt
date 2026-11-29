@@ -9,6 +9,7 @@ import android.media.midi.MidiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.dedanche.sp404companion.core.audio.GrooveTempo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -194,7 +195,7 @@ class Sp404UsbMidiTrigger(
     @Synchronized
     fun startMidiClock(bpm: Int) {
         if (closed) return
-        clockBpm = bpm.coerceIn(40, 220)
+        clockBpm = GrooveTempo.clamp(bpm)
         if (midiClockJob?.isActive == true) return
         if (inputPort == null) ensureConnected()
         midiClockJob = scope.launch(Dispatchers.IO) {
@@ -232,7 +233,7 @@ class Sp404UsbMidiTrigger(
                                 resetPort(activePort, reconnect = true)
                             }
                         }
-                        val curBpm = clockBpm.coerceIn(40, 220)
+                        val curBpm = GrooveTempo.clamp(clockBpm)
                         val intervalNs = 60_000_000_000L / (curBpm * 24L)
                         nextTickNs += intervalNs
                         val remainingNs = nextTickNs - System.nanoTime()
@@ -263,7 +264,7 @@ class Sp404UsbMidiTrigger(
     }
 
     fun updateMidiClockBpm(bpm: Int) {
-        clockBpm = bpm.coerceIn(40, 220)
+        clockBpm = GrooveTempo.clamp(bpm)
     }
 
     @Synchronized
@@ -272,12 +273,12 @@ class Sp404UsbMidiTrigger(
         midiClockJob = null
     }
 
-    fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int = 120) {
+    fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int = 120, presentationNs: Long = 0L) {
         if (padIndex !in 0..15 || bankIndex !in 0..9) return
         val channel = bankIndex and 0x0F
         val note = (36 + padIndex) and 0x7F
         val noteKey = (channel shl 8) or note
-        triggerNoteOnChannel(channel, note, velocity.coerceIn(1, 127), noteKey, gateMs = 40L)
+        triggerNoteOnChannel(channel, note, velocity.coerceIn(1, 127), noteKey, gateMs = 40L, presentationNs = presentationNs)
     }
 
     private fun triggerNoteOnChannel(
@@ -285,7 +286,8 @@ class Sp404UsbMidiTrigger(
         note: Int,
         velocity: Int,
         noteKey: Int,
-        gateMs: Long
+        gateMs: Long,
+        presentationNs: Long = 0L
     ) {
         if (closed) return
         if (inputPort == null) {
@@ -316,14 +318,17 @@ class Sp404UsbMidiTrigger(
                 val activePort = port ?: return@launch
 
                 var noteOnSent = false
+                var noteOnTimestamp = 0L
                 val ok = try {
                     synchronized(sendLock) {
                         if (inputPort !== activePort) return@synchronized
+                        val now = System.nanoTime()
+                        noteOnTimestamp = if (presentationNs in now..(now + 100_000_000L)) presentationNs else 0L
                         soundingNotes.add(noteKey)
-                        activePort.send(noteOn, 0, noteOn.size)
+                        activePort.send(noteOn, 0, noteOn.size, noteOnTimestamp)
                         noteOnSent = true
                     }
-                    delay(gateMs)
+                    delay(gateMs + ((noteOnTimestamp - System.nanoTime()).coerceAtLeast(0L) + 999_999) / 1_000_000)
                     synchronized(sendLock) {
                         if (inputPort === activePort) {
                             sendNoteOff(activePort, noteKey)
@@ -333,10 +338,15 @@ class Sp404UsbMidiTrigger(
                 } catch (c: CancellationException) {
                     // Send immediate NoteOff only if NoteOn was already sent; prevJob.join() serializes before next NoteOn.
                     if (noteOnSent) {
-                        runCatching {
-                            synchronized(sendLock) {
-                                if (inputPort === activePort) {
-                                    sendNoteOff(activePort, noteKey)
+                        withContext(NonCancellable) {
+                            // A queued NoteOn cannot be recalled. Release it before another hit of this note.
+                            val remaining = noteOnTimestamp - System.nanoTime()
+                            if (remaining > 0) delay((remaining + 999_999) / 1_000_000)
+                            runCatching {
+                                synchronized(sendLock) {
+                                    if (inputPort === activePort) {
+                                        sendNoteOff(activePort, noteKey)
+                                    }
                                 }
                             }
                         }

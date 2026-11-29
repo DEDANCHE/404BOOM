@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerType
@@ -58,6 +59,11 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+internal fun PointerInputChange.padStrikeVelocity(): Int =
+    if (type == PointerType.Stylus && pressure.isFinite() && pressure > 0f) {
+        (pressure.coerceAtMost(1f) * 127f).roundToInt().coerceAtLeast(1)
+    } else 127
 
 @Composable
 internal fun AsciiScaleStrip(
@@ -461,11 +467,7 @@ private fun AsciiPadCell(
                                                         activePointers.add(pid)
                                                         releasedPointers.remove(pid)
                                                         downPositions[pid] = change.position
-                                                        val pressure = change.pressure
-                                                        val velocity = if (change.type == PointerType.Stylus && pressure.isFinite() && pressure > 0f) {
-                                                            (pressure.coerceAtMost(1f) * 127f).roundToInt().coerceAtLeast(1)
-                                                        } else 127
-                                                        onTouchDown(velocity)
+                                                        onTouchDown(change.padStrikeVelocity())
                                                         holdTimers[pid] = launch {
                                                             delay(400L)
                                                             if (holdTimers.containsKey(pid) && pid !in draggingPointers) {

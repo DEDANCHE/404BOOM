@@ -47,7 +47,7 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
 
 internal fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false) {
     drumRollJob?.cancel()
-    drumRollJob = viewModelScope.launch(Dispatchers.Default) {
+    drumRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -85,7 +85,7 @@ internal fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = fals
 
 internal fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false) {
     sub808RollJob?.cancel()
-    sub808RollJob = viewModelScope.launch(Dispatchers.Default) {
+    sub808RollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -124,7 +124,7 @@ internal fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false
 
 internal fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
     fmRollJob?.cancel()
-    fmRollJob = viewModelScope.launch(Dispatchers.Default) {
+    fmRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -168,7 +168,7 @@ internal fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false)
 
 internal fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
     modalRollJob?.cancel()
-    modalRollJob = viewModelScope.launch(Dispatchers.Default) {
+    modalRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -207,7 +207,7 @@ internal fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = fal
 
 internal fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
     chipRollJob?.cancel()
-    chipRollJob = viewModelScope.launch(Dispatchers.Default) {
+    chipRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -246,7 +246,7 @@ internal fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = fals
 
 internal fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
     additiveRollJob?.cancel()
-    additiveRollJob = viewModelScope.launch(Dispatchers.Default) {
+    additiveRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -285,7 +285,7 @@ internal fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = 
 
 internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
     percRollJob?.cancel()
-    percRollJob = viewModelScope.launch(Dispatchers.Default) {
+    percRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -325,7 +325,7 @@ internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = fals
 
 internal fun RandomPadGeneratorViewModel.rollSfx2KitImpl(initial: Boolean = false) {
     sfx2RollJob?.cancel()
-    sfx2RollJob = viewModelScope.launch(Dispatchers.Default) {
+    sfx2RollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -361,7 +361,7 @@ internal fun RandomPadGeneratorViewModel.rollSfx2KitImpl(initial: Boolean = fals
 
 internal fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) {
     cuicaRollJob?.cancel()
-    cuicaRollJob = viewModelScope.launch(Dispatchers.Default) {
+    cuicaRollJob = launchRender launch@{
         val current = _state.value
         val seed = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seed)
@@ -390,7 +390,7 @@ internal fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) 
 }
 internal fun RandomPadGeneratorViewModel.rollClavesGuiroKit(initial: Boolean = false) {
     clavesGuiroRollJob?.cancel()
-    clavesGuiroRollJob = viewModelScope.launch(Dispatchers.Default) {
+    clavesGuiroRollJob = launchRender launch@{
         val current = _state.value
         val seed = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seed)
@@ -420,7 +420,7 @@ internal fun RandomPadGeneratorViewModel.rollClavesGuiroKit(initial: Boolean = f
 
 internal fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = false) {
     bassDrumRollJob?.cancel()
-    bassDrumRollJob = viewModelScope.launch(Dispatchers.Default) {
+    bassDrumRollJob = launchRender launch@{
         val current = _state.value
         val seed = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seed)
@@ -454,7 +454,7 @@ internal fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = fals
 
 internal fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = false) {
     snareDrumRollJob?.cancel()
-    snareDrumRollJob = viewModelScope.launch(Dispatchers.Default) {
+    snareDrumRollJob = launchRender launch@{
         val current = _state.value
         val seed = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seed)
@@ -488,7 +488,7 @@ internal fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = fal
 
 internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = false) {
     cowbellAgogoRollJob?.cancel()
-    cowbellAgogoRollJob = viewModelScope.launch(Dispatchers.Default) {
+    cowbellAgogoRollJob = launchRender launch@{
         val current = _state.value
         val seed = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seed)
@@ -522,7 +522,7 @@ internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = 
 
 internal fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) {
     hiHatRollJob?.cancel()
-    hiHatRollJob = viewModelScope.launch(Dispatchers.Default) {
+    hiHatRollJob = launchRender launch@{
         val current = _state.value
         val seed = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seed)
@@ -556,7 +556,7 @@ internal fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) 
 
 internal fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
     membraneRollJob?.cancel()
-    membraneRollJob = viewModelScope.launch(Dispatchers.Default) {
+    membraneRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -594,7 +594,7 @@ internal fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = 
 
 internal fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false) {
     africanPercRollJob?.cancel()
-    africanPercRollJob = viewModelScope.launch(Dispatchers.Default) {
+    africanPercRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -632,7 +632,7 @@ internal fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean
 
 internal fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
     asianPercRollJob?.cancel()
-    asianPercRollJob = viewModelScope.launch(Dispatchers.Default) {
+    asianPercRollJob = launchRender launch@{
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
@@ -672,7 +672,7 @@ internal fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = fa
     malletRollJob?.cancel()
     tweakJob?.cancel()
     clearPadUndoForTab(MalletBarSynth.TAB)
-    malletRollJob = viewModelScope.launch(Dispatchers.Default) {
+    malletRollJob = launchRender launch@{
         val current = _state.value
         val unlocked = if (initial || current.malletPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS

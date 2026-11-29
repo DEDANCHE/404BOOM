@@ -70,10 +70,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val storage = LocalKitStorage(app)
     internal val vaultStorage = PresetVaultStorage(app)
     internal val previewPlayer = PadPreviewPlayer(viewModelScope, app)
+    internal val sequencer by lazy {
+        SequencerSession(getApplication<Application>(), viewModelScope, previewPlayer) { address ->
+            _state.value.collectorBanks.getOrNull(address.bank)?.getOrNull(address.pad)?.kitPad
+                ?.takeIf { it.pcm.isNotEmpty() }
+        }
+    }
     val previewPeakBars: StateFlow<Int> = previewPlayer.peakBars
     val previewPerformance = previewPlayer.settings
 
-    internal fun setPreviewForeground(value: Boolean) = previewPlayer.setForeground(value)
+    internal fun setPreviewForeground(value: Boolean) {
+        if (!value && _state.value.isSequencerTab) sequencer.stop()
+        previewPlayer.setForeground(value)
+    }
 
     fun releasePreviewPad(padIndex: Int, tab: Int = _state.value.activeTab) {
         previewPlayer.noteOff(tab * 16 + padIndex)
@@ -445,20 +454,35 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         persistRequests.trySend(Unit)
     }
 
+    internal fun launchRender(block: suspend CoroutineScope.() -> Unit): Job =
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                block()
+            } catch (_: OfflineAllocationLimitException) {
+                ensureActive()
+                _state.update { it.copy(statusMessage = "ERR: NOT ENOUGH MEMORY FOR THIS AUDIO OPERATION") }
+            }
+        }
+
     fun setTab(tabIndex: Int) {
         val requested = tabIndex.coerceIn(0, EngineTab.MAX_TAB_ID)
-        val next = if (requested in VALID_ENGINE_TABS || requested == EngineTab.OPTIONS_TAB_ID || requested == EngineTab.COLLECTOR_TAB_ID) requested else 0
+        val next = if (requested in VALID_ENGINE_TABS ||
+            requested == EngineTab.OPTIONS_TAB_ID ||
+            requested == EngineTab.COLLECTOR_TAB_ID ||
+            requested == EngineTab.SEQUENCER_TAB_ID
+        ) requested else 0
+        val needsCollector = next == EngineTab.COLLECTOR_TAB_ID || next == EngineTab.SEQUENCER_TAB_ID
         val engine = EngineTab.fromTabId(next)
         tabRestoreWaitJob?.cancel()
         val previousTab = _state.value.activeTab
         val needsEngine = engine != null && engine in pendingEngineTabs && _state.value.padsForTab(next).isEmpty()
         if (startupRestoreJob?.isActive == true || needsEngine ||
-            (next == EngineTab.COLLECTOR_TAB_ID && deferredRestoreJob?.isActive == true)
+            (needsCollector && deferredRestoreJob?.isActive == true)
         ) {
             if (needsEngine) _state.update { it.copy(statusMessage = "LOADING ${engine?.tag}...") }
             tabRestoreWaitJob = viewModelScope.launch {
                 startupRestoreJob?.join()
-                if (next == EngineTab.COLLECTOR_TAB_ID) deferredRestoreJob?.join()
+                if (needsCollector) deferredRestoreJob?.join()
                 if (engine != null) restoreEngineTab(engine)
                 if (_state.value.activeTab == previousTab) activateTab(next)
             }
@@ -467,7 +491,21 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var tabBeforeSequencer: Int? = null
+
     private fun activateTab(next: Int) {
+        val previous = _state.value.activeTab
+        val openingSequencer = next == EngineTab.SEQUENCER_TAB_ID
+        val leavingSequencer = previous == EngineTab.SEQUENCER_TAB_ID && !openingSequencer
+        val keepGroove = openingSequencer || (leavingSequencer && next == tabBeforeSequencer)
+        if (openingSequencer && previous != next) tabBeforeSequencer = previous
+        if (leavingSequencer) tabBeforeSequencer = null
+        if (leavingSequencer) {
+            sequencer.stop()
+            previewPlayer.setSequencePanelOpen(false)
+        } else if (openingSequencer && previous != next) {
+            previewPlayer.setSequencePanelOpen(true)
+        }
         viewModelScope.launch(Dispatchers.IO) { refreshUsbStatus() }
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
@@ -504,18 +542,19 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         else -> "PADS: BANK $b/${current.collectorBanks.size} ($filled/16)"
                     }
                 }
+                EngineTab.SEQUENCER_TAB_ID -> "SEQ"
                 else -> current.statusMessage
             }
             livePadActivity.forEach { it.value = false }
             _liveTriggerStatus.value = null
             current.copy(
                 activeTab = next,
-                grooveBpmOverride = null,
-                customGrooveSteps = null,
+                grooveBpmOverride = current.grooveBpmOverride.takeIf { keepGroove },
+                customGrooveSteps = current.customGrooveSteps.takeIf { keepGroove },
                 statusMessage = msg
             )
         }
-        rollIfMissingForTab(next)
+        if (!openingSequencer) rollIfMissingForTab(next)
     }
 
     private suspend fun restoreEngineTab(tab: EngineTab) = engineRestoreLock.withLock {
@@ -1323,7 +1362,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (slot.isEmptyCollectorSlot()) return
 
         tweakJob?.cancel()
-        tweakJob = viewModelScope.launch(Dispatchers.Default) {
+        tweakJob = launchRender launch@{
             val checkCancel: () -> Unit = { ensureActive() }
             val updatedKitPad = PadTweakEngine.applyPadTweak(
                 kp = slot.kitPad,
@@ -1693,7 +1732,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (slot.isEmptyCollectorSlot()) return
 
         tweakJob?.cancel()
-        tweakJob = viewModelScope.launch(Dispatchers.Default) {
+        tweakJob = launchRender launch@{
             val checkCancel: () -> Unit = { ensureActive() }
             val (updatedKitPad, label) = transform(slot.kitPad) ?: return@launch
             ensureActive()
@@ -1725,7 +1764,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val originalSlot = snap.activePads.getOrNull(padIdx) ?: return
         tweakJob?.cancel()
-        tweakJob = viewModelScope.launch(Dispatchers.Default) {
+        tweakJob = launchRender launch@{
             val rng = Random(System.nanoTime())
             val checkCancel: () -> Unit = { ensureActive() }
             val activeSet = emptySet<Int>()
@@ -1838,7 +1877,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val slot = snap.activePads.getOrNull(padIdx) ?: return
         if (slot.isEmptyCollectorSlot()) return
         tweakJob?.cancel()
-        tweakJob = viewModelScope.launch(Dispatchers.Default) {
+        tweakJob = launchRender launch@{
             val rng = Random(System.nanoTime())
             val checkCancel: () -> Unit = { ensureActive() }
             val newSeed = (rng.nextLong() and 0x7FFFFFFF).toInt()
@@ -2073,7 +2112,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val tail = current.tailLimitMode
         val color = current.masterColorMode
         _state.update { it.copy(statusMessage = "RESHAPING ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} (${color.label})...") }
-        reshapeJob = viewModelScope.launch(Dispatchers.Default) {
+        reshapeJob = launchRender launch@{
             val checkCancelled: () -> Unit = { coroutineContext.ensureActive() }
             val sourcePads = existing.map { slot ->
                 val kp = slot.kitPad

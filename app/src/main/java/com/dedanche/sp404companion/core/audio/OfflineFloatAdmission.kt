@@ -5,6 +5,9 @@ import java.util.concurrent.Semaphore
 import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 
+internal class OfflineAllocationLimitException :
+    IllegalStateException("Shared offline allocation allowance exceeded")
+
 /** Bounds concurrent high-memory offline pad pipelines (reentrant on the same thread).
  * Also tracks selected allocations cumulatively; tracked arrays remain charged until GC clears their weak references; not a byte-accurate heap budget. Never use in audio callbacks.
  */
@@ -35,7 +38,7 @@ internal object OfflineFloatAdmission {
             System.runFinalization()
             reap()
         }
-        check(bytes <= MAX_BYTES - chargedBytes - liveBytes) { "Shared offline allocation allowance exceeded" }
+        if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
     }
     private fun <T : Any> allocate(size: Int, width: Int, factory: () -> T): T {
         require(size >= 0)

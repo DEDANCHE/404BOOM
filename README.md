@@ -47,6 +47,8 @@ Open the repository in Android Studio. Install Android SDK 35, NDK `27.2.1247901
 
 Run `./gradlew assembleDebug` on Linux or macOS, or `gradlew.bat assembleDebug` on Windows.
 
+Run `testDebugUnitTest` for the JVM suite. With an Android device or emulator attached, run `connectedDebugAndroidTest` to verify the JNI preview loader. The host C++ mixer tests are available through CMake and CTest in `app/src/main/cpp`.
+
 ## Credits
 
 Thanks to **TuscanPL and the [SparkyMK2 contributors](https://github.com/TuscanPL/SparkyMK2)** for documenting the SP-404MKII USB CDC transport, file commands and `.SMP` sample format. Their protocol research informed 404BOOM's direct USB export implementation. [Transport notes](https://github.com/TuscanPL/SparkyMK2/blob/3007b5d4a796ecf752c7866c1cead87d31c5e416/docs/re/01-transport.md) · [File and sample format notes](https://github.com/TuscanPL/SparkyMK2/blob/3007b5d4a796ecf752c7866c1cead87d31c5e416/docs/re/02-files.md)
@@ -77,7 +79,7 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 
 ### Native Audio Engine (`Oboe` / C++)
 - `AudioCore.h`: smooth-attack bus limiter + continuous `tanh` soft knee above `0.70f` and a dedicated mallet bus with a knee at `0.46f`. Choke fades last `10 ms`.
-- `AudioEngine.cpp`: `burst * 4` initial Oboe buffer sizing to prevent UI/GC underrun clicks.
+- `AudioEngine.cpp`: the initial Oboe buffer requests eight bursts, with a minimum of 768 frames.
 
 ### Caribbean & Engine Notes
 - `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[CHP]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.

@@ -367,6 +367,7 @@ data class GeneratorUiState(
     }
 
     val isPadsTab: Boolean get() = activeTab == 20
+    val isSequencerTab: Boolean get() = activeTab == EngineTab.SEQUENCER_TAB_ID
     val currentCollectorBank: List<PadSlotUi>
         get() = collectorBanks.getOrElse(activeCollectorBankIndex) { collectorBanks.firstOrNull() ?: emptyCollectorBank() }
 
@@ -462,6 +463,7 @@ data class GeneratorUiState(
         18 -> asianPercPads
         MalletBarSynth.TAB -> malletPads
         20 -> currentCollectorBank
+        EngineTab.SEQUENCER_TAB_ID -> emptyList()
         else -> drumPads
     }
 

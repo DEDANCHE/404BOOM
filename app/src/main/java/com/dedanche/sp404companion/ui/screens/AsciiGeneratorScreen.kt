@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +66,7 @@ import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
+import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.MixtapeTemplate
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
@@ -97,6 +99,7 @@ fun AsciiGeneratorScreen(
     onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> }
 ) {
     val state by viewModel.state.collectAsState()
+    val sequencerScreenState = rememberSaveableStateHolder()
     val haptics = LocalHapticFeedback.current
     val theme = state.asciiTheme
     val fg = Color(theme.fgHex)
@@ -254,7 +257,7 @@ fun AsciiGeneratorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             categories.forEach { (catIdx, catLabel, catTabs) ->
-                                val isCatSelected = state.activeTab != 19 && !state.isPadsTab && selectedCategory == catIdx
+                                val isCatSelected = state.isEngineTab && selectedCategory == catIdx
                                 val catColor = if (catIdx == 0) fg else if (isPrism) prismColors[(catIdx + 1) % prismColors.size] else accent
                                 AsciiTabButton(
                                     label = catLabel,
@@ -275,6 +278,9 @@ fun AsciiGeneratorScreen(
                                 bg = bg
                             ) {
                                 viewModel.setTab(20)
+                            }
+                            AsciiTabButton("[SEQ]", state.isSequencerTab, accent, bg) {
+                                viewModel.setTab(EngineTab.SEQUENCER_TAB_ID)
                             }
                         }
                         Row(
@@ -298,7 +304,7 @@ fun AsciiGeneratorScreen(
                             }
                         }
                     }
-                    Row(
+                    if (!state.isSequencerTab) Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
@@ -531,6 +537,13 @@ fun AsciiGeneratorScreen(
                         }
                     }
                 }
+            }
+
+            if (state.isSequencerTab) {
+                sequencerScreenState.SaveableStateProvider("seq") {
+                    AsciiSequencer(state, viewModel.sequencer, fg, bg, accent, dim, Modifier.weight(1f).padding(top = 6.dp))
+                }
+                return@Column
             }
 
             ScreenSection {
