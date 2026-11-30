@@ -9,9 +9,7 @@ internal object SeqMidi {
     data class Track(val chokeGroup: Int, val hatPriority: Int)
 
     private data class Message(val tick: Int, val status: Int, val note: Int, val velocity: Int)
-    private val supportedBars = setOf(1, 2, 4, 8, 16, 32, 64)
-
-    fun supportsSp404(pattern: SeqPattern): Boolean = pattern.playbackBars in supportedBars
+    fun supportsSp404(pattern: SeqPattern): Boolean = pattern.playbackBars in SEQ_PLAYBACK_LENGTHS
 
     fun encode(pattern: SeqPattern, tracks: Map<SeqAddress, Track>? = null): ByteArray {
         val timeline = pattern.loopTimeline()

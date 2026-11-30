@@ -236,6 +236,11 @@ public:
         return stream && !restart.load(std::memory_order_acquire) &&
             frame>=static_cast<double>(streamFrameOrigin) && frame<static_cast<double>(rendered);
     }
+    bool renderOffline(float* data,int frames,float* stems,const int* stemIndex) {
+        if(stream)return false;
+        mixer.render(data,frames,2,stems,stemIndex);
+        return true;
+    }
     int bufferFrames() const{return stream?stream->getBufferSizeInFrames():0;}
     int xruns() const {if(!stream)return 0;auto r=stream->getXRunCount();return r? r.value():0;}
     int64_t callbacks()const{return callbackCount.load(std::memory_order_relaxed);}
@@ -415,12 +420,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_clock(JNIEnv*,jobject,jlong h) {auto* ep=ptr(h);return ep?ep->mixer.clock.load(std::memory_order_acquire):0;}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_sequence(
     JNIEnv* env,jobject,jlong h,jlong id,jint slot,jint bpm,jint length,jint beats,jlongArray ids,jintArray groups,
-    jintArray hits,jboolean immediate,jint countInBars,jint countInVolume) {
+    jintArray hits,jboolean immediate,jint countInBars,jint countInVolume,jboolean oneShot,jlong afterId) {
     auto* engine=ptr(h);
     if(!engine || id<=0 || static_cast<uint64_t>(id)>(uint64_t{1}<<(63-seqPositionBits))-1 ||
        slot<0 || slot>seqTrackCount || bpm<40 || bpm>200 || length<=0 || length>64*7*480 ||
        beats<1 || beats>7 || length%(beats*480)!=0 || countInBars<0 || countInBars>2 ||
-       countInVolume<0 || countInVolume>5 ||
+       countInVolume<0 || countInVolume>5 || afterId<0 || afterId>=id ||
        !ids || !groups || !hits)return false;
     constexpr int words=5;
     const int hitWords=env->GetArrayLength(hits);
@@ -430,6 +435,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     try {
         auto bank=std::make_unique<SeqBank>();
         bank->id=static_cast<uint64_t>(id);
+        bank->afterId=static_cast<uint64_t>(afterId);
+        bank->oneShot=oneShot==JNI_TRUE;
         bank->slot=slot;
         bank->lengthTicks=length;
         bank->beatsPerBar=beats;
@@ -467,12 +474,41 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
         return false;
     }
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_renderSequenceOffline(
+    JNIEnv* env,jobject,jlong h,jint frames,jobject output,jintArray tracks) {
+    auto* engine=ptr(h);
+    if(!engine || frames<1 || frames>2048 || !output || !tracks)return false;
+    const jsize count=env->GetArrayLength(tracks);
+    if(count>seqTrackCount)return false;
+    const size_t samples=static_cast<size_t>(frames)*2;
+    const size_t required=samples*(count+1)*sizeof(float);
+    auto* data=static_cast<float*>(env->GetDirectBufferAddress(output));
+    if(!data || env->GetDirectBufferCapacity(output)<static_cast<jlong>(required))return false;
+    std::array<jint,seqTrackCount> selected{};
+    if(count)env->GetIntArrayRegion(tracks,0,count,selected.data());
+    if(env->ExceptionCheck())return false;
+    std::array<int,seqTrackCount> mapping;
+    mapping.fill(-1);
+    for(int i=0;i<count;i++) {
+        const int track=selected[i];
+        if(track<0 || track>=seqTrackCount || mapping[track]>=0)return false;
+        mapping[track]=i;
+    }
+    std::lock_guard<std::mutex> lock(engine->control);
+    std::fill(data+samples,data+samples*(count+1),0.f);
+    return engine->renderOffline(data,frames,count?data+samples:nullptr,mapping.data());
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_stopSequence(
     JNIEnv*,jobject,jlong h) {
     auto* engine=ptr(h);if(!engine)return;
     std::lock_guard<std::mutex> lock(engine->control);
     Command command;command.kind=Kind::StopSequence;
     engine->mixer.enqueue(command);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_cancelSequence(
+    JNIEnv*,jobject,jlong h,jint slot,jlong through) {
+    if(auto* engine=ptr(h);engine && through>0)engine->mixer.cancelSequence(slot,static_cast<uint64_t>(through));
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_playSeqPad(
     JNIEnv*,jobject,jlong h,jlong id,jint group,jint track,jfloat gain) {
@@ -509,7 +545,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
     if(auto* engine=ptr(h))engine->mixer.setSeqMetronome(level);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_sequenceCapture(
-    JNIEnv*,jobject,jlong h,jlong inputNs) {
+    JNIEnv* env,jobject,jlong h,jlong inputNs,jlongArray trace) {
     auto* engine=ptr(h);if(!engine || inputNs<=0)return 0;
     std::lock_guard<std::mutex> lock(engine->control);
     auto& mixer=engine->mixer;
@@ -528,7 +564,26 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
             const int64_t nowNs=static_cast<int64_t>(now.tv_sec)*1000000000LL+now.tv_nsec;
             heard=static_cast<double>(rendered)-engine->bufferFrames()+(inputNs-nowNs)*(rate/1e9);
         }
-        const auto position=engine->containsRenderedFrame(heard,rendered)?mixer.sequenceTickAt(heard):0;
+        uint64_t ordinal=0;
+        const auto position=engine->containsRenderedFrame(heard,rendered)?mixer.sequenceTickAt(heard,&ordinal):0;
+        if(trace && position) {
+            std::array<jlong,34> history{};
+            const auto count=mixer.seqClockCount.load();
+            const auto oldest=count-std::min(count,static_cast<uint64_t>(mixer.seqClockLoops.size()))+1;
+            if(ordinal<oldest)continue;
+            const auto available=ordinal-oldest+1;
+            if(available>mixer.seqClockLoops.size())continue;
+            history[0]=static_cast<jlong>(ordinal);
+            history[1]=static_cast<jlong>(oldest);
+            for(uint64_t i=0;i<available;++i) {
+                const auto index=(oldest-1+i)%mixer.seqClockLoops.size();
+                history[i+2]=static_cast<jlong>(mixer.seqClockLoops[index].id.load());
+            }
+            if(mixer.seqClockVersion.load()!=version)continue;
+            if(env->GetArrayLength(trace)!=static_cast<jsize>(history.size()))return 0;
+            env->SetLongArrayRegion(trace,0,history.size(),history.data());
+            return static_cast<jlong>(position);
+        }
         if(mixer.seqClockVersion.load()==version)return static_cast<jlong>(position);
     }
     return 0;

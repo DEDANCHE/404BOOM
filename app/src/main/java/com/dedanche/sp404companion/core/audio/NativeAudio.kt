@@ -22,12 +22,15 @@ internal object NativeAudio {
     external fun macroFilter(handle: Long, mode: Int, cutoffHz: Float, resonanceQ: Float): Boolean
     external fun groove(handle: Long, requestId: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, bass: FloatArray, notes: IntArray, legato: Boolean, velocities: IntArray, delays: IntArray): Boolean
     external fun sequence(handle: Long, id: Long, slot: Int, bpm: Int, length: Int, beats: Int, ids: LongArray, groups: IntArray,
-                          hits: IntArray, immediate: Boolean, countInBars: Int, countInVolume: Int): Boolean
+                          hits: IntArray, immediate: Boolean, countInBars: Int, countInVolume: Int,
+                          oneShot: Boolean, afterId: Long): Boolean
+    external fun renderSequenceOffline(handle: Long, frames: Int, output: java.nio.ByteBuffer, tracks: IntArray): Boolean
     external fun stopSequence(handle: Long)
+    external fun cancelSequence(handle: Long, slot: Int, through: Long)
     external fun playSeqPad(handle: Long, id: Long, group: Int, track: Int, gain: Float): Boolean
     external fun sequenceMix(handle: Long, gains: FloatArray)
     external fun sequencePosition(handle: Long): Long
-    external fun sequenceCapture(handle: Long, inputNs: Long): Long
+    external fun sequenceCapture(handle: Long, inputNs: Long, trace: LongArray? = null): Long
     external fun sequenceMetronome(handle: Long, level: Int)
     external fun clock(handle: Long): Long
     external fun presentationTime(handle: Long, frame: Long): Long

@@ -414,11 +414,15 @@ object Sp404UsbProtocol {
     fun pcmToStandardWav(pcm: ShortArray, sampleRate: Int = 48000, channels: Int = 1): ByteArray =
         pcmToWav(pcm, WavBitFormat.PCM_16BIT, sampleRate, channels)
 
+    internal fun wavHeader(sampleCount: Int, format: WavBitFormat, sampleRate: Int, channels: Int): ByteArray =
+        allocateWavBuffer(sampleCount, format, sampleRate, channels, headerOnly = true).array()
+
     private fun allocateWavBuffer(
         sampleCount: Int,
         format: WavBitFormat,
         sampleRate: Int,
-        channels: Int
+        channels: Int,
+        headerOnly: Boolean = false
     ): ByteBuffer {
         require(channels in 1..2) { "Invalid WAV channel count" }
         val ch = channels
@@ -438,7 +442,8 @@ object Sp404UsbProtocol {
         val totalBytes = headerSize.toLong() + dataSizeLong + padding
         require(totalBytes <= Int.MAX_VALUE) { "WAV buffer exceeds 2GB limit" }
         val dataSize = dataSizeLong.toInt()
-        val buf = ByteBuffer.wrap(OfflineFloatAdmission.bytes(totalBytes.toInt())).order(ByteOrder.LITTLE_ENDIAN)
+        val bytes = if (headerOnly) ByteArray(headerSize) else OfflineFloatAdmission.bytes(totalBytes.toInt())
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         buf.put("RIFF".toByteArray(Charsets.US_ASCII))
         buf.putInt((headerSize - 8) + dataSize + padding)
         buf.put("WAVE".toByteArray(Charsets.US_ASCII))

@@ -407,7 +407,8 @@ struct SeqHit {
     double speed=1.;
 };
 struct SeqBank {
-    uint64_t id=0;
+    uint64_t id=0,afterId=0;
+    bool oneShot=false;
     int slot=-1;
     int lengthTicks=0;
     int beatsPerBar=4;
@@ -515,6 +516,20 @@ class Mixer {
     float fmBusGain=1;
     SeqBank* sequence=nullptr;
     SeqBank* nextSequence=nullptr;
+    std::array<std::atomic<uint64_t>,seqTrackCount+1> seqCanceledThrough{};
+
+    bool canceledSequence(const SeqBank* bank) const {
+        if(!bank || bank->slot<0 || bank->slot>seqTrackCount)return false;
+        const auto cutoff=seqCanceledThrough[bank->slot].load(std::memory_order_acquire);
+        return cutoff!=0 && bank->id<=cutoff;
+    }
+
+    void discardCanceledNext() {
+        if(!canceledSequence(nextSequence))return;
+        auto* canceled=nextSequence;
+        nextSequence=nullptr;
+        canceled->finished.store(true,std::memory_order_release);
+    }
     size_t seqHitIndex=0;
     double seqOrigin=0;
     uint64_t seqAudibleStart=0;
@@ -665,9 +680,13 @@ class Mixer {
     void triggerSequence() {
         if(seqHitIndex==sequence->hits.size()) {
             const double boundary=seqOrigin+sequence->lengthTicks*sequence->framesPerTick;
+            discardCanceledNext();
             if(nextSequence) {
                 activateSequence(nextSequence,boundary);
                 nextSequence=nullptr;
+            } else if(sequence->oneShot) {
+                stopSequence();
+                return;
             } else {
                 activateSequence(sequence,boundary);
             }
@@ -776,7 +795,11 @@ class Mixer {
                 else {if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);nextGroove=c.bank;}
                 break;
             case Kind::Sequence:
-                if(c.order<=appliedSeqStop){discard(c);break;}
+                if(c.order<=appliedSeqStop || canceledSequence(c.sequence) ||
+                   (c.sequence->afterId!=0 && (!sequence || sequence->id!=c.sequence->afterId))) {
+                    discard(c);
+                    break;
+                }
                 if(groove){stopGroove();bass.off();}
                 if(nextSequence)nextSequence->finished.store(true,std::memory_order_release);
                 nextSequence=nullptr;
@@ -831,7 +854,8 @@ class Mixer {
         return x;
     }
     void mixActive(std::array<Voice,voiceSlots>& slots,uint32_t& mask,float& dry,float& mallets,float& fm,
-                   float& stereoDelta,float& seqLeft,float& seqRight) {
+                   float& stereoDelta,float& seqLeft,float& seqRight,
+                   float* stems,const int* stemIndex,size_t stemStride) {
         // Ascending slot order preserves float summation order within each bus.
         const auto mixSlot=[&](Voice& voice,uint32_t bit) {
             if(voice.seqTrack>=0) {
@@ -847,6 +871,11 @@ class Mixer {
                 const float sample=readVoice(voice,delta);
                 const float left=sample*leftGain,right=(sample+delta)*rightGain;
                 seqLeft+=left;seqRight+=right;
+                if(stems && stemIndex[track]>=0) {
+                    auto* stem=stems+static_cast<size_t>(stemIndex[track])*stemStride;
+                    stem[0]+=left;
+                    stem[1]+=right;
+                }
             }
             else if(voice.sample->fm)fm+=readVoice(voice,stereoDelta);
             else if(voice.sample->attackFrames>0)mallets+=readVoice(voice,stereoDelta);
@@ -896,7 +925,7 @@ public:
     // The current render callback can be several loops ahead of a delayed touch.
     std::array<SeqClockLoop,32> seqClockLoops{};
 
-    uint64_t sequenceTickAt(double heard) const {
+    uint64_t sequenceTickAt(double heard,uint64_t* ordinal=nullptr) const {
         const auto count=seqClockCount.load();
         const auto available=std::min(count,static_cast<uint64_t>(seqClockLoops.size()));
         for(uint64_t i=0;i<available;++i) {
@@ -908,17 +937,22 @@ public:
             const double tick=(heard-start)/loop.framesPerTick.load();
             if(length<=0)return 0;
             const auto rounded=static_cast<uint64_t>(std::min<long long>(std::llround(tick),length-1));
+            if(ordinal)*ordinal=count-i;
             return (loop.id.load()<<seqPositionBits)|rounded;
         }
         return 0;
     }
 
     Mixer() {
+        for(auto& cutoff:seqCanceledThrough)cutoff.store(0,std::memory_order_relaxed);
         for(int accent=0;accent<2;++accent)for(int i=0;i<clickFrames;++i) {
             const double phase=static_cast<double>(i)/clickFrames;
             seqClicks[accent][i]=static_cast<float>(std::sin(2*pi*(accent?1760:1175)*i/rate)*
                 std::min(1.,16*phase)*(1-phase)*(1-phase));
         }
+    }
+    void cancelSequence(int slot,uint64_t through) {
+        if(slot>=0 && slot<=seqTrackCount)seqCanceledThrough[slot].store(through,std::memory_order_release);
     }
     void setSeqMetronome(int level) {seqMetronomeLevel.store(std::clamp(level,0,5),std::memory_order_relaxed);}
     void setSeqMix(const std::array<uint32_t,seqTrackCount>& mix) {
@@ -946,7 +980,7 @@ public:
         }
         if(!commands.push(c)){overflow.fetch_add(1,std::memory_order_relaxed);return false;}return true;
     }
-    void render(float* out,int count,int channels=1) {
+    void render(float* out,int count,int channels=1,float* stems=nullptr,const int* stemIndex=nullptr) {
         if(!out || count<=0 || channels<=0)return;
         Command c;
         for(int i=0;i<64 && commands.pop(c);i++) {
@@ -968,6 +1002,13 @@ public:
         if(sequenceStop!=appliedSeqStop) {
             appliedSeqStop=sequenceStop;
             stopSequence();
+        }
+        discardCanceledNext();
+        if(canceledSequence(sequence)) {
+            auto* following=nextSequence;
+            nextSequence=nullptr;
+            stopSequence();
+            if(following)activateSequence(following,static_cast<double>(frame));
         }
         readSeqMix();
         const int metro=seqMetronomeLevel.load(std::memory_order_relaxed);
@@ -1077,8 +1118,10 @@ public:
                 }
             }
             float x=bass.tick(), mallets=0.f, fm=0.f, stereoDelta=0.f, seqLeft=0.f, seqRight=0.f;
-            mixActive(voices,activeVoices,x,mallets,fm,stereoDelta,seqLeft,seqRight);
-            mixActive(tails,activeTails,x,mallets,fm,stereoDelta,seqLeft,seqRight);
+            auto* frameStems=stems?stems+static_cast<size_t>(i)*2:nullptr;
+            const size_t stemStride=static_cast<size_t>(count)*2;
+            mixActive(voices,activeVoices,x,mallets,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
+            mixActive(tails,activeTails,x,mallets,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
             // Reserve space for other engines before the main bus. Attacks use a smooth knee.
             const float malletAbs=std::abs(mallets);
             const float wantedMallet=malletAbs>0.46f?0.46f/malletAbs:1.f;

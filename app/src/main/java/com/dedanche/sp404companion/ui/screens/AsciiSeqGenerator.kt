@@ -10,6 +10,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dedanche.sp404companion.core.seq.SEQ_BANKS
+import com.dedanche.sp404companion.core.seq.SEQ_PADS
 import com.dedanche.sp404companion.core.seq.SeqAddress
 import com.dedanche.sp404companion.core.seq.SeqGenRole
 import com.dedanche.sp404companion.core.seq.SeqGenStyle
@@ -44,6 +46,8 @@ internal fun AsciiSeqGenerator(
     colors: SeqColors
 ) {
     var selectedStyle by rememberSaveable { mutableStateOf(SeqGenStyle.BOOM_BAP) }
+    var choosingStyle by rememberSaveable { mutableStateOf(false) }
+    var savedDraft by rememberSaveable { mutableStateOf<IntArray?>(null) }
     var bpm by rememberSaveable { mutableIntStateOf(SeqGenStyle.BOOM_BAP.bpm) }
     var swing by rememberSaveable { mutableIntStateOf(SeqGenStyle.BOOM_BAP.swing) }
     var bars by rememberSaveable { mutableIntStateOf(4) }
@@ -62,6 +66,26 @@ internal fun AsciiSeqGenerator(
     var target by rememberSaveable { mutableIntStateOf(NO_PAD) }
     val draft by session.generatedDraft.collectAsState()
     val current = draft
+    // Persist the deterministic recipe so the destination picker can recover the same pattern.
+    LaunchedEffect(current) {
+        if (current != null) {
+            savedDraft = intArrayOf(current.style.ordinal, current.sourceBank, current.pattern.bpm, current.pattern.swing,
+                current.pattern.bars, current.seed, current.variation) +
+                SeqGenRole.entries.map { current.roles[it] ?: NO_PAD }.toIntArray()
+        } else {
+            val recipe = savedDraft?.takeIf { it.size == 7 + roleCount } ?: return@LaunchedEffect
+            val style = SeqGenStyle.entries.getOrNull(recipe[0]) ?: return@LaunchedEffect
+            val sourceBank = recipe[1].takeIf { it in 0 until SEQ_BANKS } ?: return@LaunchedEffect
+            val draftRoles = SeqGenRole.entries.mapNotNull { role ->
+                recipe[7 + role.ordinal].takeIf { it in 0 until SEQ_PADS }?.let { role to it }
+            }.toMap()
+            if (draftRoles.isNotEmpty()) {
+                session.setGeneratedDraft(
+                    SeqGrooveGenerator.generate(style, sourceBank, draftRoles, recipe[2], recipe[3], recipe[4], recipe[5], recipe[6])
+                )
+            }
+        }
+    }
     val source = state.collectorBanks.getOrNull(bank).orEmpty()
     val sounds = remember(source) { source.mapNotNull { slot ->
         slot.kitPad.takeIf { it.pcm.isNotEmpty() }?.let { slot.index to it }
@@ -75,20 +99,36 @@ internal fun AsciiSeqGenerator(
         manual + SeqGrooveGenerator.assign(sounds - manual.values.toSet(), automaticRoles)
     }
     val previewing = transport.playingDraft || transport.queuedDraft
+    val hasDraft = current?.pattern?.events?.isNotEmpty() == true
+    val canSave = hasDraft && !transport.queuedDraft
     val settingsChanged = current != null && (
         current.style != selectedStyle || current.sourceBank != bank || current.roles != roles ||
             current.pattern.bpm != bpm || current.pattern.swing != swing || current.pattern.bars != bars ||
             current.variation != variation
         )
 
-    SeqKeyRow {
-        for (style in SeqGenStyle.entries) {
-            SeqKey(style.label, colors, selected = selectedStyle == style) {
-                selectedStyle = style
-                bpm = style.bpm
-                swing = style.swing
-            }
-        }
+    SeqKey(selectedStyle.label, colors, selected = true) { choosingStyle = true }
+    if (choosingStyle) {
+        AlertDialog(
+            onDismissRequest = { choosingStyle = false },
+            containerColor = colors.bg,
+            title = { SeqText("STYLE", colors.accent) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (style in SeqGenStyle.entries) {
+                        SeqKey(style.label, colors, selected = selectedStyle == style) {
+                            if (selectedStyle != style) {
+                                selectedStyle = style
+                                bpm = style.bpm
+                                swing = style.swing
+                            }
+                            choosingStyle = false
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingStyle = false }) { Text("CANCEL") } }
+        )
     }
     SeqBankKeys("SOUNDS", bank, onBank, colors)
     if (sounds.isEmpty()) SeqText("ADD SOUNDS TO THIS BANK IN [PADS]", colors.dim)
@@ -112,16 +152,17 @@ internal fun AsciiSeqGenerator(
     SeqKeyRow {
         val generating = current == null || settingsChanged
         SeqKey(if (generating) "GENERATE" else "REROLL", colors,
-            enabled = roles.isNotEmpty() && (generating || variation > 0)) {
+            enabled = !transport.queuedDraft && roles.isNotEmpty() && (generating || variation > 0)) {
             val seed = if (current == null || settingsChanged) Random.nextInt()
                 else SeqGrooveGenerator.rerollSeed(current.seed, Random.Default)
+            if (!hasDraft) showDestination = false
             session.setGeneratedDraft(SeqGrooveGenerator.generate(selectedStyle, bank, roles, bpm, swing, bars, seed, variation))
         }
-        SeqKey(if (previewing) "EXIT" else "PLAY", colors, selected = previewing,
-            enabled = previewing || current?.pattern?.events?.isNotEmpty() == true) {
+        SeqKey(if (previewing) "STOP" else "PLAY", colors, selected = previewing,
+            enabled = previewing || hasDraft) {
             if (previewing) session.stop() else session.previewGenerated()
         }
-        SeqKey("SAVE", colors, enabled = current?.pattern?.events?.isNotEmpty() == true) {
+        SeqKey("SAVE", colors, enabled = canSave) {
             destinationBank = current?.sourceBank ?: bank
             target = NO_PAD
             showDestination = true
@@ -161,7 +202,10 @@ internal fun AsciiSeqGenerator(
         )
     }
 
-    if (showDestination) {
+    if (showDestination && !hasDraft) {
+        SeqText("NO DRAFT TO SAVE · GENERATE AGAIN", colors.accent)
+    }
+    if (showDestination && hasDraft) {
         val selected = target.takeIf { it >= 0 }?.let { SeqAddress(destinationBank, it) }
         val occupied = selected != null && selected in project.patterns
         AlertDialog(
@@ -184,9 +228,8 @@ internal fun AsciiSeqGenerator(
                 }
             },
             confirmButton = {
-                TextButton(enabled = selected != null, onClick = {
-                    if (selected != null) session.saveGenerated(selected)
-                    showDestination = false
+                TextButton(enabled = canSave && selected != null, onClick = {
+                    if (selected != null && session.saveGenerated(selected)) showDestination = false
                 }) { Text(if (occupied) "REPLACE" else "SAVE") }
             },
             dismissButton = { TextButton(onClick = { showDestination = false }) { Text("CANCEL") } }

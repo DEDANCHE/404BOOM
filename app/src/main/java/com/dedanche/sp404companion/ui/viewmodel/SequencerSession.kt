@@ -2,24 +2,34 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
+import com.dedanche.sp404companion.core.audio.SeqAudioRender
 import com.dedanche.sp404companion.core.audio.hatPriority
+import com.dedanche.sp404companion.core.seq.SEQ_BANKS
+import com.dedanche.sp404companion.core.seq.SEQ_CHAIN_LIMIT
 import com.dedanche.sp404companion.core.seq.SEQ_MAX_EVENTS
 import com.dedanche.sp404companion.core.seq.SEQ_PADS
 import com.dedanche.sp404companion.core.seq.SEQ_STEP
 import com.dedanche.sp404companion.core.seq.SEQ_TICKS_PER_BEAT
 import com.dedanche.sp404companion.core.seq.SEQ_TRACKS
 import com.dedanche.sp404companion.core.seq.SeqAddress
+import com.dedanche.sp404companion.core.seq.SeqChainRepeat
+import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqGeneratedDraft
 import com.dedanche.sp404companion.core.seq.SeqMidi
 import com.dedanche.sp404companion.core.seq.SeqMix
 import com.dedanche.sp404companion.core.seq.SeqPattern
+import com.dedanche.sp404companion.core.seq.SeqPatternBin
 import com.dedanche.sp404companion.core.seq.SeqProject
 import com.dedanche.sp404companion.core.seq.SeqProjectStorage
 import com.dedanche.sp404companion.core.seq.SeqQuantize
 import com.dedanche.sp404companion.core.seq.SeqSubstep
+import java.io.File
+import java.io.OutputStream
+import java.util.BitSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +39,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 /** Editor state and persistence for the local sequencer project. Called on the UI thread. */
@@ -39,6 +51,7 @@ internal class SequencerSession(
     private val player: PadPreviewPlayer,
     private val resolveSound: (SeqAddress) -> KitPad?
 ) {
+    enum class PatternFile(val extension: String) { MIDI("mid"), BIN("bin"), WAV("wav"), STEMS("zip") }
     enum class RecordMode { WAITING, RECORDING, REHEARSAL }
     enum class CountIn(val label: String, val bars: Int) {
         OFF("OFF", 0), ONE("1MEAS", 1), TWO("2MEAS", 2), WAIT("WAIT", 0)
@@ -56,6 +69,19 @@ internal class SequencerSession(
     }
 
     private data class PlayRequest(val address: SeqAddress?, val clock: SeqPattern)
+    private class ChainPlayback(val entries: List<Pair<SeqAddress, SeqPattern>>, val repeat: SeqChainRepeat) {
+        var nextIndex = 0
+        var request = 0L
+    }
+    private var chainPlayback: ChainPlayback? = null
+    private val _chainPosition = MutableStateFlow<Int?>(null)
+    val chainPosition = _chainPosition.asStateFlow()
+    private class CapturePass(var baseline: List<SeqEvent>) {
+        var revision = 0L
+    }
+    private class Recording(val address: SeqAddress, val original: SeqPattern?, initial: SeqPattern) {
+        var pass = CapturePass(initial.events)
+    }
     private data class Strike(
         val sound: SeqAddress, val timeNs: Long, val velocity: Int, val quantize: SeqQuantize, val strength: Int
     ) {
@@ -80,6 +106,8 @@ internal class SequencerSession(
     val generatedDraft = _generatedDraft.asStateFlow()
     private val _take = MutableStateFlow<Take?>(null)
     val take = _take.asStateFlow()
+    private val _recordingSlot = MutableStateFlow<SeqAddress?>(null)
+    val recordingSlot = _recordingSlot.asStateFlow()
     private val _canUndo = MutableStateFlow(false)
     val canUndo = _canUndo.asStateFlow()
     private val _metronome = MutableStateFlow(false)
@@ -88,25 +116,29 @@ internal class SequencerSession(
     val metroVolume = _metroVolume.asStateFlow()
     private val _countIn = MutableStateFlow(CountIn.OFF)
     val countIn = _countIn.asStateFlow()
-    private var recordGeneration = 0L
-    private var beforeTake: List<SeqEvent>? = null
+    private var recording: Recording? = null
+    private val pendingRecordEdits = IntArray(SEQ_TRACKS)
     private var waitStart: WaitStart? = null
     private val waitingStrikes = mutableListOf<Strike>()
     private var reloadAfterArming = false
     private var heldSound: SeqAddress? = null
     val audioSettings = player.settings
     private val requests = LinkedHashMap<Long, PlayRequest>()
+    private val pendingDrafts = mutableMapOf<Long, SeqGeneratedDraft>()
     private var serial = 0L
     private var activeId = 0L
     private var stoppedThrough = 0L
     private var queuedId = 0L
     private var reload: Job? = null
     private val deferredReloads = mutableSetOf<SeqAddress>()
-    private data class MidiExport(val address: SeqAddress, val pattern: SeqPattern, val tracks: Map<SeqAddress, SeqMidi.Track>?)
-    private var pendingMidi: MidiExport? = null
+    private val pendingExports = PatternFile.entries.associateWith {
+        AtomicFile(File(context.filesDir, "seq-pending.${it.extension}"))
+    }
+    private var exportBusy = false
+    private val loadProject: Job
 
     init {
-        scope.launch {
+        loadProject = scope.launch {
             try {
                 val loaded = withContext(Dispatchers.IO) { storage.load() }
                 _project.value = loaded
@@ -119,9 +151,23 @@ internal class SequencerSession(
         }
         scope.launch {
             player.sequencePosition.collect { position ->
+                val playingChain = chainPlayback
+                if (position.id == 0L && activeId != 0L && playingChain != null) {
+                    val missed = playingChain.request != 0L
+                    stop()
+                    if (missed) _status.value = "CHAIN STOPPED · NEXT PATTERN NOT READY"
+                    return@collect
+                }
+                if (position.id == 0L && activeId != 0L && queuedId == 0L) {
+                    activeId = 0L
+                    _transport.value = Transport()
+                    if (_take.value != null) finishRecording()
+                }
                 if (position.id <= stoppedThrough) return@collect
                 val request = requests[position.id] ?: return@collect
                 activeId = position.id
+                pendingDrafts[activeId]?.let { _generatedDraft.value = it }
+                pendingDrafts.keys.removeAll { it <= activeId }
                 if (queuedId <= activeId) queuedId = 0L
                 // Keep recent revisions for touches that reached the speaker before the latest rendered loop.
                 requests.keys.removeAll { it < activeId - 64 }
@@ -143,27 +189,155 @@ internal class SequencerSession(
                         scheduleReload(take.address)
                     }
                 }
-                if (reload?.isActive != true) scheduleDeferredReload()
+                val chain = chainPlayback
+                if (chain != null) {
+                    if (chain.request == position.id) advanceChain(chain, position.id)
+                } else if (reload?.isActive != true) scheduleDeferredReload()
             }
         }
     }
 
-    fun updatePattern(address: SeqAddress, pattern: SeqPattern?) {
-        val current = _project.value ?: return
-        if (current.patterns[address] == pattern) return
-        storage.savePattern(address, pattern)
+    fun editPattern(address: SeqAddress, change: (SeqPattern) -> SeqPattern) {
+        val pattern = _project.value?.patterns?.get(address) ?: return
+        updatePattern(address, change(pattern))
+    }
+
+    private fun canWritePattern(address: SeqAddress): Boolean = canWriteBank(address.bank)
+
+    private fun canWriteBank(bank: Int): Boolean {
+        if (_project.value?.protectedBanks?.contains(bank) != true) return true
+        _status.value = "BANK ${'A' + bank} PROTECTED"
+        return false
+    }
+
+    private fun hasPendingRecordEdits(bank: Int): Boolean =
+        (bank * SEQ_PADS until (bank + 1) * SEQ_PADS).any { pendingRecordEdits[it] != 0 }
+
+    fun setPatternBankProtection(bank: Int, protected: Boolean): Boolean {
+        val current = _project.value ?: return false
+        if (bank !in 0 until SEQ_BANKS) return false
+        if (recording?.address?.bank == bank || hasPendingRecordEdits(bank)) {
+            _status.value = "FINISHING RECORDING"
+            return false
+        }
+        val banks = if (protected) current.protectedBanks + bank else current.protectedBanks - bank
+        storage.saveBankProtection(banks)
+        _project.value = current.copy(protectedBanks = banks)
+        _status.value = "BANK ${'A' + bank} " + if (protected) "PROTECTED" else "UNPROTECTED"
+        return true
+    }
+
+    private fun changeStoppedPatterns(changes: Map<SeqAddress, SeqPattern?>): Boolean {
+        val current = _project.value ?: return false
+        if (_transport.value.running || recording != null) {
+            _status.value = "STOP PATTERN PLAYBACK FIRST"
+            return false
+        }
+        if (changes.keys.any { !canWritePattern(it) }) return false
+        if (changes.keys.any { pendingRecordEdits[it.index] != 0 }) {
+            _status.value = "FINISHING RECORDING"
+            return false
+        }
+        val updates = changes.filter { (address, pattern) -> current.patterns[address] != pattern }
+        if (updates.isEmpty()) return true
+
+        val patterns = current.patterns.toMutableMap()
+        for ((address, pattern) in updates) {
+            if (pattern == null) patterns.remove(address) else patterns[address] = pattern
+        }
+        storage.savePatterns(updates)
+        _project.value = current.copy(patterns = patterns)
+        return true
+    }
+
+    fun exchangePatterns(first: SeqAddress, second: SeqAddress): Boolean {
+        val current = _project.value ?: return false
+        if (first == second) return false
+        val firstPattern = current.patterns[first]
+        val secondPattern = current.patterns[second]
+        if (firstPattern == null && secondPattern == null) return false
+        if (!changeStoppedPatterns(mapOf(first to secondPattern, second to firstPattern))) return false
+        _status.value = "EXCHANGED ${first.label} ↔ ${second.label}"
+        return true
+    }
+
+    fun copyPattern(source: SeqAddress, destination: SeqAddress, sounds: Set<SeqAddress>? = null): Boolean {
+        if (source == destination) return false
+        val pattern = _project.value?.patterns?.get(source) ?: return false
+        if (pendingRecordEdits[source.index] != 0 || pendingRecordEdits[destination.index] != 0) {
+            _status.value = "FINISHING RECORDING"
+            return false
+        }
+        val copy = if (sounds == null) pattern else {
+            val events = pattern.events.filter { it.sound in sounds }
+            if (events.isEmpty()) {
+                _status.value = "SELECT AT LEAST ONE RECORDED PAD"
+                return false
+            }
+            pattern.copy(events = events)
+        }
+        if (!updatePattern(destination, copy)) return false
+        val action = if (sounds == null) "COPIED" else "EXTRACTED"
+        _status.value = "$action ${source.label} → ${destination.label}"
+        return true
+    }
+
+    fun copyPatternBank(source: Int, destination: Int): Boolean {
+        val current = _project.value ?: return false
+        if (source == destination || source !in 0 until SEQ_BANKS || destination !in 0 until SEQ_BANKS) return false
+        if (hasPendingRecordEdits(source)) {
+            _status.value = "FINISHING RECORDING"
+            return false
+        }
+        val changes = (0 until SEQ_PADS).associate { pad ->
+            SeqAddress(destination, pad) to current.patterns[SeqAddress(source, pad)]
+        }
+        if (!changeStoppedPatterns(changes)) return false
+        _status.value = "COPIED BANK ${'A' + source} → ${'A' + destination}"
+        return true
+    }
+
+    fun deletePatternBank(bank: Int): Boolean {
+        if (bank !in 0 until SEQ_BANKS) return false
+        val changes = (0 until SEQ_PADS).associate { pad -> SeqAddress(bank, pad) to null }
+        if (!changeStoppedPatterns(changes)) return false
+        _status.value = "DELETED PATTERNS IN BANK ${'A' + bank}"
+        return true
+    }
+
+    fun updatePattern(address: SeqAddress, pattern: SeqPattern?): Boolean {
+        val current = _project.value ?: return false
+        if (!canWritePattern(address)) return false
+        if (current.patterns[address] == pattern) return true
+        // The editor and transport read the working pattern. Only a finished take replaces the saved copy.
+        val edit = recording?.takeIf { it.address == address }
+        if (edit == null) storage.savePattern(address, pattern)
+        else _canUndo.value = pattern != null && pattern.events != edit.pass.baseline
         val patterns = if (pattern == null) current.patterns - address else current.patterns + (address to pattern)
         _project.value = current.copy(patterns = patterns)
         val scheduled = _transport.value
         val take = _take.value
-        if (pattern == null && (address == scheduled.playing || address == scheduled.queued || address == take?.address)) {
-            stop()
+        if (pattern == null) {
+            deferredReloads.remove(address)
+            player.cancelSequence(address, serial)
+            requests.entries.removeAll { it.value.address == address }
+            if (address == scheduled.playing) {
+                stop()
+            } else {
+                if (address == scheduled.queued) {
+                    queuedId = 0L
+                    _transport.value = scheduled.copy(queued = null)
+                    scheduleDeferredReload()
+                }
+                if (address == take?.address) finishRecording()
+            }
         } else if (take?.address == address && take.mode == RecordMode.WAITING) {
             reloadAfterArming = true
-        } else if (address == scheduled.playing || address == scheduled.queued) {
+        } else if (chainPlayback == null && (address == scheduled.playing || address == scheduled.queued)) {
             deferredReloads += address
             if (shouldReload(address)) scheduleReload(address)
         }
+        return true
     }
 
     private fun shouldReload(address: SeqAddress): Boolean {
@@ -230,8 +404,7 @@ internal class SequencerSession(
             }
             events[index] = edited
         }
-        updatePattern(address, pattern.copy(events = events))
-        return true
+        return updatePattern(address, pattern.copy(events = events))
     }
 
     fun eraseBar(address: SeqAddress, bar: Int, sound: SeqAddress?) {
@@ -286,16 +459,68 @@ internal class SequencerSession(
         if (level > 0) resolveSound(address)?.let { player.playSequencePad(address, it, velocity) }
     }
 
+    fun savePatternChain(index: Int, chain: SeqPatternChain) {
+        val current = _project.value ?: return
+        if (index !in 0 until SEQ_CHAIN_LIMIT || chain.slots.size > SEQ_CHAIN_LIMIT ||
+            current.chains[index] == chain) return
+        storage.saveChain(index, chain)
+        _project.value = current.copy(chains = current.chains + (index to chain))
+    }
+
+    fun playPatternChain(chain: SeqPatternChain, cursor: Int) {
+        val current = _project.value ?: return
+        if (chain.slots.isEmpty()) return
+        if (chain.slots.any { pendingRecordEdits[it.index] != 0 }) {
+            _status.value = "FINISHING RECORDING"
+            return
+        }
+        val entries = chain.slots.map { address ->
+            val pattern = current.patterns[address]
+            if (pattern == null) {
+                _status.value = "CHAIN PATTERN ${address.label} IS EMPTY"
+                return
+            }
+            address to pattern
+        }
+        stop()
+        val playback = ChainPlayback(entries, chain.repeat)
+        chainPlayback = playback
+        val first = if (chain.repeat == SeqChainRepeat.CURRENT) cursor.coerceIn(entries.indices) else 0
+        _chainPosition.value = first
+        queueChainEntry(playback, first, afterId = 0L)
+    }
+
+    private fun queueChainEntry(chain: ChainPlayback, index: Int, afterId: Long) {
+        val (address, pattern) = chain.entries[index]
+        chain.nextIndex = index
+        val oneShot = chain.repeat == SeqChainRepeat.OFF ||
+            chain.repeat == SeqChainRepeat.ALL && chain.entries.size > 1
+        chain.request = queuePattern(address, pattern, immediate = afterId == 0L, oneShot = oneShot, afterId = afterId)
+    }
+
+    private fun advanceChain(chain: ChainPlayback, id: Long) {
+        val index = chain.nextIndex
+        _chainPosition.value = index
+        chain.request = 0L
+        if (chain.repeat == SeqChainRepeat.CURRENT || chain.entries.size == 1) return
+        if (index < chain.entries.lastIndex) queueChainEntry(chain, index + 1, afterId = id)
+        else if (chain.repeat == SeqChainRepeat.ALL) queueChainEntry(chain, 0, afterId = id)
+    }
+
     fun launchPattern(address: SeqAddress, immediate: Boolean = false) {
+        if (chainPlayback != null) stop()
         reload?.cancel()
         finishRecording()
         if (_transport.value.playing == address && !immediate) stop()
         else queue(address, immediate)
     }
 
-    fun enterStepRecording(address: SeqAddress) {
-        finishRecording()
-        if (_transport.value.playing != address && _transport.value.queued != address) queue(address, false)
+    fun enterStepRecording(address: SeqAddress, draft: SeqPattern? = null): Boolean {
+        val pattern = openRecording(address, draft) ?: return false
+        if (_transport.value.playing != address && _transport.value.queued != address) {
+            queuePattern(address, pattern, immediate = false)
+        }
+        return true
     }
 
     private fun queue(address: SeqAddress, immediate: Boolean, countInBars: Int = 0, refresh: Boolean = false): Long? {
@@ -304,17 +529,20 @@ internal class SequencerSession(
     }
 
     private fun queuePattern(
-        address: SeqAddress?, pattern: SeqPattern, immediate: Boolean, countInBars: Int = 0, refresh: Boolean = false
+        address: SeqAddress?, pattern: SeqPattern, immediate: Boolean, countInBars: Int = 0, refresh: Boolean = false,
+        draft: SeqGeneratedDraft? = null, oneShot: Boolean = false, afterId: Long = 0L
     ): Long {
         if (address != null) deferredReloads.remove(address)
         val id = ++serial
         requests.keys.removeAll { it < id - 64 && it != activeId && it != queuedId && it != _take.value?.request }
         requests[id] = PlayRequest(address, pattern.copy(events = emptyList()))
+        pendingDrafts.keys.retainAll(requests.keys)
+        if (draft != null) pendingDrafts[id] = draft
         queuedId = id
         _transport.value = _transport.value.copy(queued = address, queuedDraft = address == null)
         if (!refresh) _status.value = null
         player.playSequence(id, address?.index ?: SEQ_TRACKS, pattern, resolveSound, immediate, countInBars,
-            _metroVolume.value, onQueued = { missing ->
+            _metroVolume.value, oneShot, afterId, onQueued = { missing ->
                 scope.launch {
                     if ((id == queuedId || id == activeId) && (!refresh || missing > 0)) {
                         _status.value = missing.takeIf { it > 0 }?.let { "$it SOUND SLOT(S) MISSING" }
@@ -323,12 +551,30 @@ internal class SequencerSession(
             }) { error ->
             scope.launch {
                 requests.remove(id)
+                val chain = chainPlayback
+                if (chain?.request == id) {
+                    if (activeId == 0L) stop()
+                    else {
+                        chain.request = 0L
+                        queuedId = 0L
+                        _transport.value = _transport.value.copy(queued = null)
+                    }
+                    _status.value = error
+                    return@launch
+                }
+                val previewFailed = pendingDrafts.remove(id) != null
                 if (queuedId == id) {
-                    queuedId = requests.keys.lastOrNull { it in (maxOf(activeId, stoppedThrough) + 1) until id } ?: 0L
+                    queuedId = requests.entries.lastOrNull { (requestId, request) ->
+                        val slot = request.address
+                        requestId in (maxOf(activeId, stoppedThrough) + 1) until id &&
+                            (slot == null || _project.value?.patterns?.containsKey(slot) == true)
+                    }?.key ?: 0L
                     val queued = requests[queuedId]
                     _transport.value = _transport.value.copy(queued = queued?.address,
                         queuedDraft = queued != null && queued.address == null)
-                    _status.value = error
+                    _status.value = if (previewFailed && _transport.value.playingDraft) {
+                        "$error · PREVIOUS GROOVE STILL PLAYING"
+                    } else error
                     scheduleDeferredReload()
                 }
                 if (_take.value?.request == id && _take.value?.mode == RecordMode.WAITING) {
@@ -341,83 +587,159 @@ internal class SequencerSession(
     }
 
     fun setGeneratedDraft(draft: SeqGeneratedDraft) {
-        _generatedDraft.value = draft
         if (_transport.value.playingDraft || _transport.value.queuedDraft) {
-            if (draft.pattern.events.isEmpty()) stop() else previewGenerated()
+            if (draft.pattern.events.isNotEmpty()) previewGenerated(draft)
+        } else {
+            _generatedDraft.value = draft
         }
     }
 
     fun previewGenerated() {
-        val pattern = _generatedDraft.value?.pattern?.takeIf { it.events.isNotEmpty() } ?: return
-        finishRecording()
-        reload?.cancel()
-        queuePattern(null, pattern, immediate = true)
+        _generatedDraft.value?.let(::previewGenerated)
     }
 
-    fun saveGenerated(address: SeqAddress) {
-        val pattern = _generatedDraft.value?.pattern?.takeIf { it.events.isNotEmpty() } ?: return
-        updatePattern(address, pattern)
+    private fun previewGenerated(draft: SeqGeneratedDraft) {
+        if (draft.pattern.events.isEmpty()) return
+        finishRecording()
+        reload?.cancel()
+        queuePattern(null, draft.pattern, immediate = true, draft = draft)
+    }
+
+    fun saveGenerated(address: SeqAddress): Boolean {
+        if (_project.value == null || _transport.value.queuedDraft) return false
+        val pattern = _generatedDraft.value?.pattern?.takeIf { it.events.isNotEmpty() } ?: return false
+        if (!updatePattern(address, pattern)) return false
         _status.value = "PATTERN SAVED ${address.label}"
+        return true
     }
 
-    fun beginRecording(address: SeqAddress): Boolean {
-        val pattern = _project.value?.patterns?.get(address) ?: return false
+    private fun openRecording(address: SeqAddress, draft: SeqPattern?): SeqPattern? {
+        if (!canWritePattern(address)) return null
         finishRecording()
+        val project = _project.value ?: return null
+        val original = project.patterns[address]
+        if (original != null && draft != null) return null
+        val pattern = original ?: draft ?: return null
+        recording = Recording(address, original, pattern)
+        if (original == null) updatePattern(address, pattern)
+        _recordingSlot.value = address
+        return pattern
+    }
+
+    fun beginRecording(address: SeqAddress, draft: SeqPattern? = null): Boolean {
+        val pattern = openRecording(address, draft) ?: return false
         reload?.cancel()
-        val stopped = !_transport.value.running
-        val count = if (stopped) _countIn.value else CountIn.OFF
-        val id = if (count == CountIn.WAIT) 0L else queue(address, false, count.bars) ?: return false
-        recordGeneration++
-        beforeTake = pattern.events
-        _canUndo.value = false
+        val count = if (_transport.value.running) CountIn.OFF else _countIn.value
+        val id = if (count == CountIn.WAIT) 0L
+        else queuePattern(address, pattern, immediate = false, countInBars = count.bars)
         _take.value = Take(address, id, RecordMode.WAITING)
         return true
     }
 
     fun toggleRehearsal() {
-        val recording = _take.value ?: return
-        if (recording.mode == RecordMode.WAITING) return
+        val take = _take.value ?: return
+        if (take.mode == RecordMode.WAITING) return
         waitStart = null
-        recordGeneration++
-        if (recording.mode == RecordMode.RECORDING) {
-            _take.value = recording.copy(mode = RecordMode.REHEARSAL)
+        if (take.mode == RecordMode.RECORDING) {
+            _take.value = take.copy(mode = RecordMode.REHEARSAL)
         } else {
-            beforeTake = _project.value?.patterns?.get(recording.address)?.events
+            val edit = recording ?: return
+            val pattern = _project.value?.patterns?.get(take.address) ?: return
+            edit.pass = CapturePass(pattern.events)
             _canUndo.value = false
-            _take.value = recording.copy(mode = RecordMode.RECORDING)
+            _take.value = take.copy(mode = RecordMode.RECORDING)
         }
     }
 
     fun finishRecording() {
+        val edit = recording ?: return
         val take = _take.value
-        if (take != null) {
-            flushWaitingStrikes(take.address)
-            _take.value = null
-            if (reloadAfterArming && shouldReload(take.address)) scheduleReload(take.address)
+        if (take != null) flushWaitingStrikes(take.address)
+        _take.value = null
+
+        val pattern = _project.value?.patterns?.get(edit.address)
+        if (take?.mode == RecordMode.WAITING && edit.original == null && pattern?.events?.isEmpty() == true) {
+            updatePattern(edit.address, null)
+        } else if (pattern != edit.original) {
+            storage.savePattern(edit.address, pattern)
         }
+
+        recording = null
+        _recordingSlot.value = null
+        if (reloadAfterArming && shouldReload(edit.address)) scheduleReload(edit.address)
         waitStart = null
         waitingStrikes.clear()
         reloadAfterArming = false
-        beforeTake = null
         _canUndo.value = false
     }
 
     private fun flushWaitingStrikes(address: SeqAddress) {
         val start = waitStart ?: return
+        val pass = recording?.pass ?: return
         if (waitingStrikes.isEmpty()) return
         val notes = waitingStrikes.map { it.event(start.clock, start.tickAt(it.timeNs)) }
         waitingStrikes.clear()
-        appendCapturedNotes(address, notes)
+        appendCapturedNotes(address, notes, pass)
     }
 
     fun undoRecording() {
-        val take = _take.value ?: return
-        val previous = beforeTake ?: return
-        val pattern = _project.value?.patterns?.get(take.address) ?: return
-        recordGeneration++
+        val edit = recording ?: return
+        if (!_canUndo.value) return
+        val pattern = _project.value?.patterns?.get(edit.address) ?: return
+        edit.pass.revision++
         waitingStrikes.clear()
-        updatePattern(take.address, pattern.copy(events = previous))
-        _canUndo.value = false
+        updatePattern(edit.address, pattern.copy(events = edit.pass.baseline))
+    }
+
+    private fun launchRecordEdit(address: SeqAddress, edit: suspend () -> Unit) {
+        pendingRecordEdits[address.index]++
+        scope.launch {
+            try {
+                edit()
+            } finally {
+                pendingRecordEdits[address.index]--
+            }
+        }
+    }
+
+    private suspend fun captureAt(atNs: Long): PadPreviewPlayer.SequencePosition? =
+        suspendCancellableCoroutine { continuation ->
+            player.captureSequence(atNs) { continuation.resume(it) }
+        }
+
+    fun recordTap(
+        address: SeqAddress, sound: SeqAddress, atNs: Long, grid: Int, velocity: Int, pitch: Int,
+        holdTicks: Int?
+    ) {
+        val edit = recording?.takeIf { it.address == address && _take.value == null } ?: return
+        if (_transport.value.playing != address) {
+            _status.value = "TAP REC REQUIRES PATTERN PLAYBACK"
+            return
+        }
+        val pass = edit.pass
+        val revision = pass.revision
+        launchRecordEdit(address) {
+            val position = captureAt(atNs)
+            if (pass.revision != revision) return@launchRecordEdit
+            val clock = position?.let { requests[it.id] }?.takeIf { it.address == address }?.clock
+            if (position == null || clock == null) {
+                if (recording === edit) _status.value = "TAP REC POSITION UNAVAILABLE"
+                return@launchRecordEdit
+            }
+            val inputTick = clock.loopStartTick + position.tick
+            val shuffleGrid = if (grid > 0) SEQ_STEP else 0
+            val tick = if (grid > 0) clock.wrapLoopTick(clock.nearestLoopGridTick(inputTick, grid, shuffleGrid))
+            else inputTick
+
+            val pattern = _project.value?.patterns?.get(address) ?: return@launchRecordEdit
+            if (tick !in 0 until pattern.lengthTicks) return@launchRecordEdit
+            val start = pattern.playbackTick(tick, shuffleGrid).coerceIn(0, pattern.lengthTicks - 1)
+            val duration = minOf(holdTicks ?: SEQ_STEP, pattern.lengthTicks - start)
+            val note = SeqEvent(tick, sound, velocity, duration, pitch,
+                shuffleGrid = shuffleGrid, gate = holdTicks != null)
+            if (note !in pattern.events) appendCapturedNotes(address, listOf(note), pass)
+        }
+        if (velocity > 0) audition(sound, velocity)
     }
 
     fun strike(sound: SeqAddress, atNs: Long, velocity: Int, quantize: SeqQuantize, strength: Int) {
@@ -426,13 +748,14 @@ internal class SequencerSession(
             audition(sound, velocity)
             return
         }
+        val pass = recording?.pass ?: return
         val strike = Strike(sound, atNs, velocity, quantize, strength)
         if (take.request == 0L) {
             val pattern = _project.value?.patterns?.get(take.address) ?: return
             if (resolveSound(sound) == null) return
             val clock = pattern.copy(events = emptyList())
             waitStart = WaitStart(atNs, clock)
-            appendCapturedNotes(take.address, listOf(strike.event(clock, 0)))
+            appendCapturedNotes(take.address, listOf(strike.event(clock, 0)), pass)
             reloadAfterArming = false // The first hit is included in the initial request.
             val id = queue(take.address, false) ?: return
             _take.value = take.copy(request = id)
@@ -445,18 +768,17 @@ internal class SequencerSession(
             audition(sound, velocity)
             return
         }
-        val generation = recordGeneration
-        player.captureSequence(atNs) { position ->
-            scope.launch {
-                if (recordGeneration != generation) return@launch
-                val clock = position?.let { captureClock(take, it) }
-                if (position != null && clock != null) {
-                    waitStart = null
-                    appendCapturedNotes(take.address, listOf(strike.event(clock, position.tick)))
-                } else if (position == null && start != null) {
-                    // UI can see the rendered start before it reaches the output device.
-                    appendCapturedNotes(take.address, listOf(strike.event(start.clock, start.tickAt(atNs))))
-                }
+        val revision = pass.revision
+        launchRecordEdit(take.address) {
+            val position = captureAt(atNs)
+            if (pass.revision != revision) return@launchRecordEdit
+            val clock = position?.let { captureClock(take, it) }
+            if (position != null && clock != null) {
+                if (recording?.pass === pass) waitStart = null
+                appendCapturedNotes(take.address, listOf(strike.event(clock, position.tick)), pass)
+            } else if (position == null && start != null) {
+                // UI can see the rendered start before it reaches the output device.
+                appendCapturedNotes(take.address, listOf(strike.event(start.clock, start.tickAt(atNs))), pass)
             }
         }
         audition(sound, velocity)
@@ -465,7 +787,7 @@ internal class SequencerSession(
     private fun captureClock(take: Take, position: PadPreviewPlayer.SequencePosition): SeqPattern? =
         requests[position.id]?.takeIf { position.id >= take.request && it.address == take.address }?.clock
 
-    private fun appendCapturedNotes(address: SeqAddress, notes: List<SeqEvent>) {
+    private fun appendCapturedNotes(address: SeqAddress, notes: List<SeqEvent>, pass: CapturePass) {
         val pattern = _project.value?.patterns?.get(address) ?: return
         val occupied = if (notes.size > 1) {
             pattern.events.asSequence().filter { it.velocity > 0 }
@@ -485,56 +807,126 @@ internal class SequencerSession(
             additions += note
         }
         if (additions.isNotEmpty()) {
+            // Late arrivals belong to the pass in which the input was made.
+            val currentPass = recording?.takeIf { it.address == address }?.pass
+            if (currentPass != null && currentPass !== pass) currentPass.baseline += additions
             updatePattern(address, pattern.copy(events = pattern.events + additions))
-            if (_take.value?.address == address) _canUndo.value = true
         }
     }
 
-    fun beginErase(sound: SeqAddress, startNs: Long): ((Long) -> Unit)? {
-        val take = _take.value?.takeIf { it.mode == RecordMode.RECORDING } ?: return null
-        val generation = recordGeneration
-        var start: Pair<PadPreviewPlayer.SequencePosition, SeqPattern>? = null
-        player.captureSequence(startNs) { first ->
-            scope.launch {
-                if (recordGeneration != generation || first == null) return@launch
-                val clock = captureClock(take, first) ?: return@launch
-                start = first to clock
-            }
+    class EraseGesture internal constructor(val finish: (Long) -> Unit, val cancel: () -> Unit)
+
+    private data class ErasePoint(val position: PadPreviewPlayer.SequencePosition, val history: LongArray) {
+        val loop: Long get() = history[0]
+        val oldest: Long get() = history[1]
+        fun requestIn(loop: Long): Long = history[2 + (loop - oldest).toInt()]
+    }
+
+    private suspend fun erasePoint(timeNs: Long): ErasePoint? = suspendCancellableCoroutine { continuation ->
+        // Two header words followed by the native loop history.
+        val history = LongArray(34)
+        player.captureSequence(timeNs, history) { position ->
+            continuation.resume(position?.let { ErasePoint(it, history) })
         }
-        return { endNs ->
-            player.captureSequence(endNs) { last ->
-                scope.launch {
-                    if (recordGeneration != generation || last == null || endNs < startNs) return@launch
-                    val (first, firstClock) = start ?: return@launch
-                    val lastClock = captureClock(take, last) ?: return@launch
-                    val pattern = _project.value?.patterns?.get(take.address) ?: return@launch
-                    val firstTick = firstClock.loopStartTick + first.tick
-                    val lastTick = lastClock.loopStartTick + last.tick
-                    val firstEnd = firstClock.loopStartTick + firstClock.loopLengthTicks
-                    val loopNs = firstClock.loopLengthTicks * (60_000_000_000.0 / (firstClock.bpm * SEQ_TICKS_PER_BEAT))
-                    val events = pattern.events.filterNot { event ->
-                        if (event.sound != sound) return@filterNot false
-                        val tick = pattern.startOf(event)
-                        if (firstClock == lastClock && endNs - startNs >= loopNs) {
-                            tick in firstClock.loopStartTick until firstEnd
-                        } else if (first.id == last.id && firstTick <= lastTick) {
-                            tick in firstTick..lastTick
-                        } else {
-                            tick in firstTick until firstEnd || tick in lastClock.loopStartTick..lastTick
-                        }
+    }
+
+    fun beginErase(sound: SeqAddress, startNs: Long): EraseGesture? {
+        val take = _take.value?.takeIf { it.mode == RecordMode.RECORDING } ?: return null
+        val pass = recording?.pass ?: return null
+        val revision = pass.revision
+        val clocks = mutableListOf<Pair<Long, SeqPattern>>()
+        var first: ErasePoint? = null
+        var knownThrough = 0L
+
+        fun trace(point: ErasePoint): Boolean {
+            val clock = captureClock(take, point.position) ?: return false
+            val start = first
+            if (start == null) {
+                first = point
+                clocks += point.loop to clock
+            } else {
+                if (point.loop < start.loop) return false
+                if (point.loop <= knownThrough) return true
+                if (knownThrough + 1 < point.oldest) return false
+                for (loop in knownThrough + 1..point.loop) {
+                    val played = if (loop == point.loop) clock else {
+                        val request = requests[point.requestIn(loop)] ?: return false
+                        if (request.address != take.address) return false
+                        request.clock
                     }
-                    if (events.size != pattern.events.size) {
-                        updatePattern(take.address, pattern.copy(events = events))
-                        if (_take.value?.address == take.address) _canUndo.value = true
-                    }
+                    if (clocks.last().second != played) clocks += loop to played
+                    knownThrough = loop
                 }
             }
+            knownThrough = point.loop
+            return true
         }
+
+        val sampling = scope.launch {
+            val firstPoint = erasePoint(startNs) ?: return@launch
+            if (!trace(firstPoint)) return@launch
+            // Keep timing changes across long holds while the audio engine retains only recent loops.
+            while (revision == pass.revision && recording?.pass === pass) {
+                delay(250)
+                val point = erasePoint(System.nanoTime()) ?: continue
+                if (!trace(point)) break
+            }
+        }
+        return EraseGesture(finish = { endNs ->
+            sampling.cancel()
+            launchRecordEdit(take.address) {
+                if (endNs < startNs || recording?.pass !== pass || pass.revision != revision) return@launchRecordEdit
+                if (first == null) erasePoint(startNs)?.let { trace(it) }
+                val start = first
+                val end = erasePoint(endNs)
+                if (pass.revision != revision) return@launchRecordEdit
+                if (start == null || end == null || !trace(end)) {
+                    _status.value = "ERASE POSITION UNAVAILABLE"
+                    return@launchRecordEdit
+                }
+                val coverageByClock = mutableMapOf<SeqPattern, BitSet>()
+                for ((index, change) in clocks.withIndex()) {
+                    val (fromLoop, clock) = change
+                    if (fromLoop > end.loop) break
+                    val throughLoop = minOf(end.loop, (clocks.getOrNull(index + 1)?.first ?: (end.loop + 1)) - 1)
+                    val covered = coverageByClock.getOrPut(clock) { BitSet() }
+                    val lastTick = clock.loopLengthTicks - 1
+                    val startsWithPartial = fromLoop == start.loop
+                    val endsWithPartial = throughLoop == end.loop
+                    fun cover(from: Int, through: Int) {
+                        if (from <= through) covered.set(clock.loopStartTick + from, clock.loopStartTick + through + 1)
+                    }
+                    if (fromLoop == throughLoop) {
+                        cover(if (startsWithPartial) start.position.tick else 0, if (endsWithPartial) end.position.tick else lastTick)
+                    } else if (throughLoop - fromLoop > 1 || !startsWithPartial || !endsWithPartial) {
+                        cover(0, lastTick)
+                    } else {
+                        cover(start.position.tick, lastTick)
+                        cover(0, end.position.tick)
+                    }
+                }
+                val pattern = _project.value?.patterns?.get(take.address) ?: return@launchRecordEdit
+                val erase: (SeqEvent) -> Boolean = { event ->
+                    event.sound == sound && coverageByClock.any { (clock, covered) ->
+                        event.tick in 0 until clock.lengthTicks && covered[clock.startOf(event)]
+                    }
+                }
+                val events = pattern.events.filterNot(erase)
+                if (events.size != pattern.events.size) {
+                    val currentPass = recording?.takeIf { it.address == take.address }?.pass
+                    if (currentPass != null && currentPass !== pass) currentPass.baseline = currentPass.baseline.filterNot(erase)
+                    updatePattern(take.address, pattern.copy(events = events))
+                }
+            }
+        }, cancel = { sampling.cancel() })
     }
 
     fun stop() {
+        chainPlayback = null
+        _chainPosition.value = null
         reload?.cancel()
         deferredReloads.clear()
+        pendingDrafts.clear()
         stoppedThrough = serial
         activeId = 0L
         queuedId = 0L
@@ -544,13 +936,14 @@ internal class SequencerSession(
         player.stopSequence()
     }
 
-    fun prepareMidi(address: SeqAddress, profile: SeqMidi.Profile): String? {
-        val project = _project.value ?: return null
-        val pattern = project.patterns[address] ?: return null
+    fun prepareMidi(address: SeqAddress, profile: SeqMidi.Profile, openDocument: (String) -> Unit) {
+        if (exportBusy) return
+        val project = _project.value ?: return
+        val pattern = project.patterns[address] ?: return
         val sp404 = profile == SeqMidi.Profile.SP404
         if (sp404 && !SeqMidi.supportsSp404(pattern)) {
             _status.value = "SP-404 MID: USE 1/2/4/8/16/32/64 BARS"
-            return null
+            return
         }
         val tracks = if (sp404) buildMap<SeqAddress, SeqMidi.Track> {
             for (index in 0 until SEQ_TRACKS) {
@@ -566,28 +959,137 @@ internal class SequencerSession(
                     pattern.startOf(it) in pattern.loopStartTick until loopEnd
             }) {
             _status.value = "NO PLAYABLE NOTES IN THE LOOP"
-            return null
+            return
         }
-        pendingMidi = MidiExport(address, pattern, tracks)
-        return if (sp404) "SP404_${address.label}.mid" else "PAT_${address.label}.mid"
+        val name = if (sp404) "SP404_${address.label}.mid" else "PAT_${address.label}.mid"
+        prepareExport(PatternFile.MIDI, name, openDocument) { it.write(SeqMidi.encode(pattern, tracks)) }
     }
 
-    fun writeMidi(uri: Uri?) {
-        val (address, pattern, tracks) = pendingMidi ?: return
-        pendingMidi = null
-        if (uri == null) return
+    fun prepareBin(address: SeqAddress, openDocument: (String) -> Unit) {
+        val pattern = _project.value?.patterns?.get(address) ?: return
+        val number = (address.index + 1).toString().padStart(5, '0')
+        prepareExport(PatternFile.BIN, "PTN$number.BIN", openDocument) { it.write(SeqPatternBin.encode(pattern)) }
+    }
+
+    fun preparePatternAudio(address: SeqAddress, multipad: Boolean, openDocument: (String) -> Unit) {
+        if (exportBusy) return
+        val project = _project.value ?: return
+        val pattern = project.patterns[address] ?: return
+        val used = pattern.loopTimeline().map { it.event.sound }.distinct()
+            .filter { project.levelFor(it) > 0 }
+        if (used.isEmpty()) {
+            _status.value = "NO PLAYABLE NOTES IN THE LOOP"
+            return
+        }
+        val sounds = used.mapNotNull { sound ->
+            resolveSound(sound)?.takeIf { it.pcm.isNotEmpty() }?.let { sound to it }
+        }.toMap()
+        if (sounds.size != used.size) {
+            val missing = used.filterNot(sounds::containsKey)
+            val labels = missing.take(6).joinToString(" ") { it.label }
+            val suffix = if (missing.size > 6) " +${missing.size - 6}" else ""
+            _status.value = "LOAD SOUNDS IN [PADS] · $labels$suffix"
+            return
+        }
+        val format = if (multipad) PatternFile.STEMS else PatternFile.WAV
+        val action = if (multipad) "MULTIPAD" else "BOUNCE"
+        val gains = project.channelGains()
+        _status.value = "RENDERING $action ${address.label}…"
+        prepareExport(format, "${action}_${address.label}.${format.extension}", openDocument) { output ->
+            SeqAudioRender.write(output, context.cacheDir, pattern, sounds, gains, multipad)
+        }
+    }
+
+    fun importBin(uri: Uri, address: SeqAddress, replace: Boolean) {
         scope.launch {
-            _status.value = try {
-                withContext(Dispatchers.IO) {
-                    val data = SeqMidi.encode(pattern, tracks)
-                    val output = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
-                    output.use { it.write(data) }
+            loadProject.join()
+            val project = _project.value ?: return@launch
+            if (!canWritePattern(address)) return@launch
+            val previous = project.patterns[address]
+            if (previous != null && !replace) {
+                _status.value = "TARGET PATTERN ALREADY EXISTS"
+                return@launch
+            }
+            try {
+                val pattern = withContext(Dispatchers.IO) {
+                    val input = checkNotNull(context.contentResolver.openInputStream(uri))
+                    input.use { SeqPatternBin.read(it, previous?.bpm ?: 120) }
                 }
-                "MIDI EXPORTED ${address.label}"
+                if (_project.value?.patterns?.get(address) != previous) {
+                    _status.value = "TARGET PATTERN CHANGED"
+                    return@launch
+                }
+                if (!updatePattern(address, pattern)) return@launch
+                _status.value = "BIN LOADED ${address.label} · ${pattern.bpm} BPM"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (invalid: IllegalArgumentException) {
+                _status.value = invalid.message ?: "INVALID MKII BIN"
+            } catch (_: Exception) {
+                _status.value = "BIN IMPORT FAILED"
+            }
+        }
+    }
+
+    private fun prepareExport(
+        format: PatternFile, name: String, openDocument: (String) -> Unit,
+        write: suspend (OutputStream) -> Unit
+    ) {
+        if (exportBusy) return
+        val pendingExport = pendingExports.getValue(format)
+        exportBusy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    pendingExport.delete()
+                    val stage = pendingExport.startWrite()
+                    try {
+                        write(stage)
+                        pendingExport.finishWrite(stage)
+                    } catch (error: Exception) {
+                        pendingExport.failWrite(stage)
+                        throw error
+                    }
+                    pendingExport.openRead().use { check(it.channel.size() > 0L) }
+                }
+                openDocument(name)
+            } catch (cancelled: CancellationException) {
+                exportBusy = false
+                throw cancelled
+            } catch (invalid: IllegalArgumentException) {
+                exportBusy = false
+                _status.value = invalid.message ?: "PATTERN EXPORT FAILED"
+            } catch (failed: IllegalStateException) {
+                exportBusy = false
+                _status.value = failed.message ?: "PATTERN EXPORT FAILED"
+            } catch (_: Exception) {
+                exportBusy = false
+                _status.value = "PATTERN EXPORT FAILED"
+            }
+        }
+    }
+
+    fun writePatternExport(uri: Uri?, format: PatternFile) {
+        val pendingExport = pendingExports.getValue(format)
+        exportBusy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (uri != null) {
+                        pendingExport.openRead().use { input ->
+                            val output = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+                            output.use { input.copyTo(it) }
+                        }
+                    }
+                    pendingExport.delete()
+                }
+                _status.value = if (uri == null) null else "$format EXPORTED"
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                "MIDI EXPORT FAILED"
+                _status.value = "$format EXPORT FAILED"
+            } finally {
+                exportBusy = false
             }
         }
     }

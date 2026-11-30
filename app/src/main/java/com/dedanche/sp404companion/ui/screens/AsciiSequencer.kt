@@ -1,19 +1,26 @@
 package com.dedanche.sp404companion.ui.screens
 
 import android.os.SystemClock
+import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
@@ -45,10 +54,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.seq.SEQ_BANKS
+import com.dedanche.sp404companion.core.seq.SEQ_CHAIN_LIMIT
+import com.dedanche.sp404companion.core.seq.SEQ_MAX_EVENTS
 import com.dedanche.sp404companion.core.seq.SEQ_PADS
+import com.dedanche.sp404companion.core.seq.SEQ_PLAYBACK_LENGTHS
+import com.dedanche.sp404companion.core.seq.SEQ_TICKS_PER_BEAT
 import com.dedanche.sp404companion.core.seq.SEQ_STEP
 import com.dedanche.sp404companion.core.seq.SeqAddress
+import com.dedanche.sp404companion.core.seq.SeqChainRepeat
+import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqMidi
 import com.dedanche.sp404companion.core.seq.SeqMix
@@ -62,6 +78,8 @@ import kotlin.math.roundToInt
 
 private enum class PatternMode(val label: String) {
     SELECT("PATTERN SELECT"),
+    TAP_TEMPO("TAP TEMPO"),
+    CHAIN("PATTERN CHAIN"),
     DESTINATION("REC · CHOOSE SLOT"),
     SETUP("RECORD SETTING"),
     LIVE("REAL-TIME"),
@@ -72,9 +90,42 @@ private enum class PatternMode(val label: String) {
     MICROSCOPE("MICROSCOPE"),
     EDIT_CHOOSE("PATTERN EDIT · CHOOSE PATTERN"),
     EDIT("PATTERN EDIT"),
+    EDIT_DELETE("DEL · MEASURES"),
+    QUANTIZE("QUANTIZE"),
     COPY_FROM("COPY · CHOOSE SOURCE"),
     COPY_TO("COPY · CHOOSE DESTINATION"),
-    DELETE("DEL · CHOOSE PATTERN")
+    COPY_CONFIRM("COPY"),
+    COPY_EXTRACT("EXTRACT"),
+    EXCHANGE("EXCHANGE"),
+    COPY_BANK_SOURCE("COPY BANK"),
+    COPY_BANK_DESTINATION("COPY BANK"),
+    DELETE_BANK("DELETE BANK"),
+    PROTECT("BANK PROTECT"),
+    DELETE("DEL · CHOOSE PATTERN"),
+    DELETE_CONFIRM("DEL")
+}
+
+private enum class TrKey { SUB_PAD, PATTERN_EDIT, DEL }
+
+private enum class TapQuantize(val label: String, val ticks: Int) {
+    OFF("OFF", 0),
+    GRID_32T("1/32T", SEQ_TICKS_PER_BEAT / 12),
+    GRID_32("1/32", SEQ_TICKS_PER_BEAT / 8),
+    GRID_16T("1/16T", SEQ_TICKS_PER_BEAT / 6),
+    GRID_16("1/16", SEQ_STEP),
+    GRID_8T("1/8T", SEQ_TICKS_PER_BEAT / 3),
+    GRID_8("1/8", SEQ_TICKS_PER_BEAT / 2),
+    GRID_4T("1/4T", SEQ_TICKS_PER_BEAT * 2 / 3),
+    GRID_4("1/4", SEQ_TICKS_PER_BEAT)
+}
+
+private enum class StepScale(val label: String, val intervals: IntArray) {
+    MAJOR("MAJOR", MusicalScale.MAJOR.intervals),
+    MINOR("MINOR", MusicalScale.NATURAL_MINOR.intervals),
+    DORIAN("DORIAN", MusicalScale.DORIAN.intervals),
+    PHRYGIAN("PHRYGIAN", MusicalScale.PHRYGIAN.intervals),
+    MAJOR_PENTATONIC("MAJ PENTATONIC", intArrayOf(0, 2, 4, 7, 9)),
+    MINOR_PENTATONIC("MIN PENTATONIC", MusicalScale.MINOR_PENTATONIC.intervals)
 }
 
 internal data class SeqColors(
@@ -105,18 +156,36 @@ internal fun AsciiSequencer(
     val tabState = rememberSaveableStateHolder()
     val midiLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/midi"),
-        onResult = session::writeMidi
+        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.MIDI) }
     )
+    val binExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.BIN) }
+    )
+    val bounceExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/wav"),
+        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.WAV) }
+    )
+    val multipadExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.STEMS) }
+    )
+    var binImportSlot by rememberSaveable { mutableIntStateOf(-1) }
+    var binReplace by rememberSaveable { mutableStateOf(false) }
+    val binImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val slot = binImportSlot
+        binImportSlot = -1
+        if (uri != null && slot in 0 until SEQ_BANKS * SEQ_PADS) {
+            session.importBin(uri, SeqAddress(slot / SEQ_PADS, slot % SEQ_PADS), binReplace)
+        }
+    }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SeqKey("PAT", colors, selected = page == 0) { page = 0 }
+            SeqKey("PAT", colors, selected = page != 1) { page = 0 }
             SeqKey("MIX", colors, selected = page == 1) { page = 1 }
-            SeqKey("GEN", colors, selected = page == 2) { page = 2 }
         }
         transport.playing?.let { SeqText("PLAY ${it.label} · BAR ${transport.bar + 1}", accent) }
-        if (transport.playingDraft) SeqText("GEN · BAR ${transport.bar + 1}", accent)
-        if (transport.queuedDraft) SeqText("PREPARE GEN", fg)
         transport.queued?.takeIf { it != transport.playing }?.let {
             SeqText(if (transport.playing == null) "PREPARE ${it.label}" else "NEXT ${it.label}", fg)
         }
@@ -125,15 +194,24 @@ internal fun AsciiSequencer(
             SeqText(status ?: "LOADING SEQ PROJECT…", fg)
             return@Column
         }
-        tabState.SaveableStateProvider(when (page) { 1 -> "mix"; 2 -> "gen"; else -> "pat" }) {
+        tabState.SaveableStateProvider(if (page == 1) "mix" else "pat") {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (page) {
                     1 -> SeqMixer(state, loaded, session, soundBank, { soundBank = it }, colors)
-                    2 -> AsciiSeqGenerator(state, loaded, session, transport, soundBank, { soundBank = it }, colors)
-                    else -> SeqPatternEditor(state, loaded, session, transport, soundBank, { soundBank = it }, colors) { address, profile ->
-                        session.prepareMidi(address, profile)?.let { midiLauncher.launch(it) }
-                    }
+                    else -> SeqPatternEditor(state, loaded, session, transport, soundBank, { soundBank = it }, colors,
+                        onExport = { address, profile -> session.prepareMidi(address, profile) { midiLauncher.launch(it) } },
+                        onExportBin = { address -> session.prepareBin(address) { binExport.launch(it) } },
+                        onExportAudio = { address, multipad ->
+                            session.preparePatternAudio(address, multipad) { name ->
+                                if (multipad) multipadExport.launch(name) else bounceExport.launch(name)
+                            }
+                        },
+                        onImportBin = { address, replace ->
+                            binImportSlot = address.index
+                            binReplace = replace
+                            binImport.launch(arrayOf("*/*"))
+                        })
                 }
             }
         }
@@ -151,7 +229,10 @@ private fun SeqPatternEditor(
     soundBank: Int,
     onSoundBank: (Int) -> Unit,
     colors: SeqColors,
-    onExport: (SeqAddress, SeqMidi.Profile) -> Unit
+    onExport: (SeqAddress, SeqMidi.Profile) -> Unit,
+    onExportBin: (SeqAddress) -> Unit,
+    onExportAudio: (SeqAddress, Boolean) -> Unit,
+    onImportBin: (SeqAddress, Boolean) -> Unit
 ) {
     var mode by rememberSaveable { mutableStateOf(PatternMode.SELECT) }
     var patternBank by rememberSaveable { mutableIntStateOf(0) }
@@ -161,19 +242,54 @@ private fun SeqPatternEditor(
     var draftSwing by rememberSaveable { mutableIntStateOf(0) }
     var draftBeats by rememberSaveable { mutableIntStateOf(4) }
     var draftBars by rememberSaveable { mutableIntStateOf(1) }
+    var chainPicker by rememberSaveable { mutableStateOf(false) }
+    var chainHold by remember { mutableStateOf(false) }
+    var chainHoldAt by remember { mutableLongStateOf(0L) }
+    var chainIndex by rememberSaveable { mutableIntStateOf(0) }
+    var chainSlots by rememberSaveable { mutableStateOf(intArrayOf()) }
+    var chainRepeat by rememberSaveable { mutableStateOf(SeqChainRepeat.ALL) }
+    var chainCursor by rememberSaveable { mutableIntStateOf(0) }
     var sourceSlot by rememberSaveable { mutableIntStateOf(-1) }
+    var destinationSlot by rememberSaveable { mutableIntStateOf(-1) }
+    var extractPads by rememberSaveable { mutableStateOf<IntArray?>(null) }
+    var extractBank by rememberSaveable { mutableIntStateOf(0) }
+    var bankSource by rememberSaveable { mutableIntStateOf(-1) }
+    var bankDestination by rememberSaveable { mutableIntStateOf(-1) }
+    val copyInteraction = remember { MutableInteractionSource() }
+    val deleteInteraction = remember { MutableInteractionSource() }
+    val copyPressed by copyInteraction.collectIsPressedAsState()
+    val deletePressed by deleteInteraction.collectIsPressedAsState()
+    var editMenu by rememberSaveable { mutableStateOf(false) }
+    var measureDeleteDownAt by remember { mutableStateOf<Long?>(null) }
+    var measureDeleteChordUsed by remember { mutableStateOf(false) }
+    var removedBars by rememberSaveable { mutableStateOf(intArrayOf()) }
+    var removePage by rememberSaveable { mutableIntStateOf(0) }
+    var quantizeSounds by rememberSaveable { mutableStateOf(intArrayOf()) }
+    var quantizeStart by rememberSaveable { mutableIntStateOf(0) }
+    var quantizeEnd by rememberSaveable { mutableIntStateOf(1) }
+    var quantizeEditGrid by rememberSaveable { mutableIntStateOf(SeqQuantize.GRID_16.ordinal) }
+    var quantizeEditStrength by rememberSaveable { mutableIntStateOf(100) }
+    var remainInfo by rememberSaveable { mutableStateOf(false) }
     var selectedSound by rememberSaveable { mutableIntStateOf(-1) }
     var bar by rememberSaveable { mutableIntStateOf(0) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var holdStep by rememberSaveable { mutableStateOf(false) }
     var realtime by rememberSaveable { mutableStateOf(true) }
     var quantizeIndex by rememberSaveable { mutableIntStateOf(SeqQuantize.OFF.ordinal) }
+    var tapQuantize by rememberSaveable { mutableStateOf(TapQuantize.GRID_16) }
     var strength by rememberSaveable { mutableIntStateOf(100) }
     var substepIndex by rememberSaveable { mutableIntStateOf(0) }
     var holdLength by rememberSaveable { mutableIntStateOf(1) }
     var stepVelocity by rememberSaveable { mutableIntStateOf(90) }
     var stepPitch by rememberSaveable { mutableIntStateOf(0) }
+    var chromatic by rememberSaveable { mutableStateOf(false) }
+    var stepScale by rememberSaveable { mutableStateOf(StepScale.MAJOR) }
     var startPercent by rememberSaveable { mutableIntStateOf(0) }
+    var trHeldKey by remember { mutableStateOf<TrKey?>(null) }
+    var trValuePressed by remember { mutableStateOf(false) }
+    var trValueUsed by remember { mutableStateOf(false) }
+    var trKeyDownAt by remember { mutableLongStateOf(0L) }
+    var trKeyUsed by remember { mutableStateOf(false) }
     var microscopeReady by rememberSaveable { mutableStateOf(false) }
     var microscopeTick by rememberSaveable { mutableIntStateOf(0) }
     var microscopeItem by rememberSaveable { mutableIntStateOf(0) }
@@ -190,22 +306,90 @@ private fun SeqPatternEditor(
     } else null
     val sound = selectedSound.takeIf { it >= 0 }?.let { SeqAddress(it / SEQ_PADS, it % SEQ_PADS) }
     val take by session.take.collectAsState()
+    val recordingSlot by session.recordingSlot.collectAsState()
     val canUndo by session.canUndo.collectAsState()
     val metronome by session.metronome.collectAsState()
     val metroVolume by session.metroVolume.collectAsState()
     val countIn by session.countIn.collectAsState()
+    val choosingChain = mode == PatternMode.SELECT && (chainHold || chainPicker)
     val quantize = SeqQuantize.entries[quantizeIndex]
     val substep = SeqSubstep.values[substepIndex]
-    val isEditing = mode in setOf(PatternMode.SETUP, PatternMode.STEPS, PatternMode.SOUND, PatternMode.MICROSCOPE,
-        PatternMode.LIVE, PatternMode.LIVE_SETUP, PatternMode.STEP_SETUP, PatternMode.EDIT)
+    val recordingScreen = when (mode) {
+        PatternMode.LIVE, PatternMode.LIVE_SETUP, PatternMode.STEPS, PatternMode.STEP_SETUP,
+        PatternMode.SOUND, PatternMode.MICROSCOPE -> true
+        else -> false
+    }
+    val isEditing = recordingScreen || mode in setOf(PatternMode.SETUP, PatternMode.EDIT,
+        PatternMode.EDIT_DELETE, PatternMode.QUANTIZE)
+    val holdingMeasureDelete = mode == PatternMode.EDIT && measureDeleteDownAt != null
+    val choosingMeasures = holdingMeasureDelete || mode == PatternMode.EDIT_DELETE
+    val choosingSound = mode == PatternMode.SOUND || mode == PatternMode.STEPS && trHeldKey == TrKey.SUB_PAD
+    val openingMicroscope = microscopeReady || trHeldKey == TrKey.PATTERN_EDIT
+    val erasingSteps = erase || trHeldKey == TrKey.DEL
+    val stepGrid = mode == PatternMode.STEPS && !choosingSound
     val editingBar = bar.coerceAtMost((pattern?.bars ?: 1) - 1)
     val lastPage = if ((pattern?.stepsPerBar ?: 16) > SEQ_PADS) 1 else 0
     val editingPage = page.coerceAtMost(lastPage)
     val live = mode == PatternMode.LIVE
     val recordSettings = mode == PatternMode.SETUP || mode == PatternMode.LIVE_SETUP || mode == PatternMode.STEP_SETUP
 
-    LaunchedEffect(take, mode) {
-        if (take == null && (mode == PatternMode.LIVE || mode == PatternMode.LIVE_SETUP)) mode = PatternMode.SELECT
+    var tempoTaps by remember(mode, target) { mutableStateOf(emptyList<Long>()) }
+    var tappedBpm by rememberSaveable(mode, target.index) { mutableStateOf<Int?>(null) }
+
+    fun pressTrKey(key: TrKey, uptime: Long) {
+        trHeldKey = key
+        trKeyDownAt = uptime
+        trKeyUsed = false
+    }
+
+    fun releaseTrKey(key: TrKey, released: Boolean) {
+        if (trHeldKey != key) return
+        trHeldKey = null
+        if (released && mode == PatternMode.STEPS && !trKeyUsed &&
+            SystemClock.uptimeMillis() - trKeyDownAt < ViewConfiguration.getLongPressTimeout()) {
+            when (key) {
+                TrKey.SUB_PAD -> mode = PatternMode.SOUND
+                TrKey.PATTERN_EDIT -> microscopeReady = !microscopeReady
+                TrKey.DEL -> erase = !erase
+            }
+        } else if (key == TrKey.SUB_PAD) {
+            valueHeld = false
+        }
+    }
+
+    fun activateTrValue() {
+        if (mode == PatternMode.SOUND || trHeldKey == TrKey.SUB_PAD || !chromatic) {
+            valueHeld = !valueHeld
+        } else {
+            stepScale = StepScale.entries[(stepScale.ordinal + 1) % StepScale.entries.size]
+            if (Math.floorMod(stepPitch, 12) !in stepScale.intervals) stepPitch = 0
+        }
+    }
+
+    fun tapTempo(uptimeMillis: Long) {
+        val interval = tempoTaps.lastOrNull()?.let { uptimeMillis - it }
+        if (interval != null && interval < 225L) return
+        val recent = if (interval == null || interval > 2_000L) emptyList() else tempoTaps.takeLast(4)
+        tempoTaps = recent + uptimeMillis
+        val first = recent.firstOrNull() ?: return
+        val bpm = (60_000.0 * recent.size / (uptimeMillis - first)).roundToInt().coerceIn(40, 200)
+        when (mode) {
+            PatternMode.TAP_TEMPO -> tappedBpm = bpm
+            PatternMode.SETUP -> draftBpm = bpm
+            PatternMode.LIVE_SETUP, PatternMode.STEP_SETUP, PatternMode.EDIT ->
+                session.editPattern(target) { it.copy(bpm = bpm) }
+            else -> Unit
+        }
+    }
+
+    LaunchedEffect(recordingSlot, target, recordingScreen) {
+        if (recordingScreen && session.recordingSlot.value != target) {
+            mode = PatternMode.SELECT
+            shift = false
+            erase = false
+            held = false
+            microscopeReady = false
+        }
     }
 
     DisposableEffect(session, mode, held, sound) {
@@ -215,16 +399,39 @@ private fun SeqPatternEditor(
 
     fun select(address: SeqAddress) {
         selectedSlot = address.index
+        patternBank = address.bank
         bar = 0
         page = 0
     }
 
     fun exit() {
+        if (choosingChain) {
+            chainPicker = false
+            chainHold = false
+            return
+        }
+        if (editMenu) {
+            editMenu = false
+            return
+        }
         mode = when (mode) {
+            PatternMode.SETUP -> { draftSlot = -1; PatternMode.DESTINATION }
+            PatternMode.CHAIN -> {
+                if (session.chainPosition.value != null) session.stop()
+                session.savePatternChain(chainIndex, SeqPatternChain(chainSlots.map {
+                    SeqAddress(it / SEQ_PADS, it % SEQ_PADS)
+                }, chainRepeat))
+                PatternMode.SELECT
+            }
+            PatternMode.TAP_TEMPO -> {
+                tappedBpm?.let { bpm -> session.editPattern(target) { it.copy(bpm = bpm) } }
+                PatternMode.SELECT
+            }
+            PatternMode.EDIT_DELETE, PatternMode.QUANTIZE -> PatternMode.EDIT
             PatternMode.SOUND -> PatternMode.STEPS
             PatternMode.MICROSCOPE, PatternMode.STEP_SETUP -> PatternMode.STEPS
             PatternMode.LIVE_SETUP -> PatternMode.LIVE
-            PatternMode.LIVE -> {
+            PatternMode.LIVE, PatternMode.STEPS -> {
                 session.finishRecording()
                 PatternMode.SELECT
             }
@@ -237,43 +444,128 @@ private fun SeqPatternEditor(
         shift = false
         valueHeld = false
         jump = false
+        remainInfo = false
         erase = false
         microscopeReady = false
         held = false
-        if (mode == PatternMode.SELECT) draftSlot = -1
-    }
-
-    fun saveSettings(edited: SeqPattern) {
-        if (draftSlot == target.index) {
-            draftBpm = edited.bpm
-            draftSwing = edited.swing
-            draftBeats = edited.beats
-            draftBars = edited.bars
-        } else session.updatePattern(target, edited)
-    }
-
-    fun commitDraft() {
-        if (draftSlot == target.index && pattern != null) {
-            session.updatePattern(target, pattern)
+        if (mode == PatternMode.SELECT) {
             draftSlot = -1
+            extractPads = null
         }
     }
 
-    fun resize(current: SeqPattern, beats: Int, bars: Int) {
-        val resized = current.resized(beats.coerceIn(1, 7), bars.coerceIn(1, 64))
-        val update = {
-            saveSettings(resized)
-            bar = bar.coerceAtMost(resized.bars - 1)
-            page = 0
-        }
-        if (resized.events.size < current.events.size) {
-            confirm = SeqConfirmation("REMOVE NOTES OUTSIDE THE NEW RANGE?", update)
+    fun exitKey() {
+        if (mode == PatternMode.SELECT && !transport.running && !shift && copyPressed != deletePressed) {
+            bankSource = -1
+            bankDestination = -1
+            mode = if (copyPressed) PatternMode.COPY_BANK_SOURCE else PatternMode.DELETE_BANK
+        } else exit()
+    }
+
+    fun addressFor(index: Int) = SeqAddress(index / SEQ_PADS, index % SEQ_PADS)
+
+    fun loadChain(index: Int) {
+        val chain = project.chains[index] ?: SeqPatternChain()
+        chainSlots = chain.slots.map { it.index }.toIntArray()
+        chainRepeat = chain.repeat
+        chainCursor = 0
+    }
+
+    fun startQuantize(current: SeqPattern) {
+        quantizeSounds = intArrayOf()
+        quantizeStart = current.loopStartTick / SEQ_TICKS_PER_BEAT
+        quantizeEnd = (current.loopStartTick + current.loopLengthTicks) / SEQ_TICKS_PER_BEAT
+        shift = false
+        mode = PatternMode.QUANTIZE
+    }
+
+    val sourceAddress = sourceSlot.takeIf { it >= 0 }?.let(::addressFor)
+    val destinationAddress = destinationSlot.takeIf { it >= 0 }?.let(::addressFor)
+    val exchanging = mode == PatternMode.EXCHANGE
+    val canExchange = exchanging && sourceAddress != null && destinationAddress != null && !transport.running
+    val extracting = mode == PatternMode.COPY_EXTRACT
+    val copySource = if (extracting || mode == PatternMode.COPY_CONFIRM) {
+        sourceAddress?.let(project.patterns::get)
+    } else null
+    val extractableSounds = remember(copySource) {
+        copySource?.events.orEmpty().mapTo(mutableSetOf()) { it.sound }
+    }
+    val canCopy = mode == PatternMode.COPY_CONFIRM && copySource != null &&
+        destinationAddress != null && destinationAddress.bank !in project.protectedBanks &&
+        (extractPads?.any { addressFor(it) in extractableSounds } ?: true)
+
+    fun confirmTransfer() {
+        val source = sourceAddress ?: return
+        val destination = destinationAddress ?: return
+        val changed = if (exchanging) {
+            session.exchangePatterns(source, destination)
         } else {
-            update()
+            val sounds = extractPads?.mapTo(mutableSetOf(), ::addressFor)
+            session.copyPattern(source, destination, sounds)
+        }
+        if (changed) {
+            select(destination)
+            mode = PatternMode.SELECT
+            sourceSlot = -1
+            destinationSlot = -1
+            extractPads = null
         }
     }
 
-    BackHandler(mode != PatternMode.SELECT || transport.running) { exit() }
+    fun applyDelete() {
+        if (!transport.running && session.updatePattern(target, null)) mode = PatternMode.SELECT
+    }
+
+    fun startMeasureSelection() {
+        removedBars = intArrayOf()
+        removePage = (pattern?.loopStartBar ?: 0) / SEQ_PADS
+        editMenu = false
+    }
+
+    fun releaseMeasureDelete(released: Boolean) {
+        val start = measureDeleteDownAt ?: return
+        measureDeleteDownAt = null
+        if (released && mode == PatternMode.EDIT && !measureDeleteChordUsed &&
+            SystemClock.uptimeMillis() - start < ViewConfiguration.getLongPressTimeout()) {
+            mode = PatternMode.EDIT_DELETE
+        } else {
+            removedBars = intArrayOf()
+        }
+    }
+
+    fun applyMeasureDeletion(current: SeqPattern) {
+        val chosen = removedBars.toSet()
+        if (chosen.isEmpty() || chosen.size >= current.bars) return
+        fun deleteMeasures() {
+            session.editPattern(target) { it.withoutBars(chosen) ?: it }
+            removedBars = intArrayOf()
+            mode = PatternMode.EDIT
+        }
+        if (holdingMeasureDelete) {
+            measureDeleteChordUsed = true
+            deleteMeasures()
+        } else {
+            val range = if (chosen.size == 1) "MEASURE ${chosen.single() + 1}" else "${chosen.size} MEASURES"
+            confirm = SeqConfirmation("DELETE $range FROM ${target.label}?", ::deleteMeasures)
+        }
+    }
+
+    fun applyQuantize(current: SeqPattern) {
+        if (quantizeSounds.isEmpty()) return
+        val start = quantizeStart.coerceIn(0, current.bars * current.beats - 1)
+        val end = quantizeEnd.coerceIn(start + 1, current.bars * current.beats)
+        val grid = SeqQuantize.entries[quantizeEditGrid]
+        val pads = quantizeSounds.map(::addressFor).toSet()
+        val amount = quantizeEditStrength
+        confirm = SeqConfirmation("QUANTIZE ${target.label}?") {
+            session.editPattern(target) {
+                it.quantized(pads, start * SEQ_TICKS_PER_BEAT, end * SEQ_TICKS_PER_BEAT, grid, amount)
+            }
+            mode = PatternMode.EDIT
+        }
+    }
+
+    BackHandler(editMenu || choosingChain || mode != PatternMode.SELECT || transport.running) { exit() }
     confirm?.let { request ->
         AlertDialog(
             onDismissRequest = { confirm = null },
@@ -286,14 +578,166 @@ private fun SeqPatternEditor(
         )
     }
 
+    val bankProtected = patternBank in project.protectedBanks
+    if (mode == PatternMode.CHAIN) {
+        val playingIndex by session.chainPosition.collectAsState()
+        val playing = playingIndex != null
+        val chain = SeqPatternChain(chainSlots.map(::addressFor), chainRepeat)
+        val modified = chain != (project.chains[chainIndex] ?: SeqPatternChain())
+        val title = (chainIndex + 1).toString().padStart(2, '0')
+        SeqText("PATTERN CHAIN $title${if (modified) " *" else ""}", colors.accent)
+        SeqKeyRow {
+            SeqText(chain.slots.mapIndexed { index, address ->
+                when (index) {
+                    playingIndex -> "▶${address.label}"
+                    chainCursor -> "[${address.label}]"
+                    else -> address.label
+                }
+            }.joinToString("  ") + if (chainCursor == chainSlots.size) "  [--]" else "", colors.fg)
+        }
+        SeqText("REPEAT ${chainRepeat.label} · ${chainSlots.size}/$SEQ_CHAIN_LIMIT", colors.fg)
+        SeqBankKeys("PATTERNS", patternBank, { patternBank = it }, colors)
+        SeqControlRow {
+            SeqKey("SUB PAD", colors, selected = playing, enabled = playing || chainSlots.isNotEmpty()) {
+                if (playing) session.stop() else session.playPatternChain(chain, chainCursor)
+            }
+            SeqKey("EXIT", colors, onClick = ::exit)
+            SeqKey("SHIFT", colors, selected = shift, enabled = !playing) { shift = !shift }
+            SeqKey("DEL", colors, enabled = !playing && (shift && modified || !shift && chainCursor in chainSlots.indices)) {
+                if (shift) {
+                    loadChain(chainIndex)
+                    shift = false
+                } else {
+                    chainSlots = chainSlots.filterIndexed { index, _ -> index != chainCursor }.toIntArray()
+                }
+            }
+            SeqKey("VALUE −", colors, enabled = !playing && chainCursor > 0) { chainCursor-- }
+            SeqKey("VALUE +", colors, enabled = !playing && chainCursor < chainSlots.size) { chainCursor++ }
+            SeqKey("REMAIN", colors, enabled = !playing, selected = chainRepeat != SeqChainRepeat.OFF) {
+                chainRepeat = if (chainRepeat == SeqChainRepeat.OFF) SeqChainRepeat.ALL else SeqChainRepeat.OFF
+            }
+            SeqKey("START/END", colors, enabled = !playing) {
+                chainRepeat = SeqChainRepeat.entries[(chainRepeat.ordinal + 1) % SeqChainRepeat.entries.size]
+            }
+        }
+        AsciiPadGrid(Modifier.fillMaxWidth()) { pad, modifier, compact ->
+            val address = SeqAddress(patternBank, pad)
+            val filled = address in project.patterns
+            val current = playingIndex?.let(chain.slots::getOrNull)
+            SeqPad(pad + 1, pad, if (filled) address.label else "[EMPTY]", colors, modifier, compact,
+                enabled = filled && !playing && chainSlots.size < SEQ_CHAIN_LIMIT,
+                highlighted = address == chain.slots.getOrNull(chainCursor), filled = filled,
+                lit = address == current, queued = false) {
+                val slots = chainSlots.toMutableList()
+                slots.add(chainCursor, address.index)
+                chainSlots = slots.toIntArray()
+                chainCursor++
+            }
+        }
+        return
+    }
+    if (mode == PatternMode.TAP_TEMPO) {
+        val bpm = tappedBpm ?: pattern?.bpm
+        SeqText("${target.label} · TAP TEMPO", colors.accent)
+        SeqText(bpm?.let { "$it BPM" } ?: "EMPTY", colors.fg)
+        SeqControlRow {
+            SeqKey("SUB PAD", colors, selected = true, enabled = pattern != null, onPress = ::tapTempo) {}
+            SeqKey("EXIT", colors, onClick = ::exit)
+        }
+        return
+    }
+    if (mode == PatternMode.PROTECT) {
+        val action = if (bankProtected) "UNPROTECT" else "PROTECT"
+        SeqText("$action BANK ${'A' + patternBank}?", colors.accent)
+        SeqControlRow {
+            SeqKey("VALUE", colors) {
+                if (session.setPatternBankProtection(patternBank, !bankProtected)) mode = PatternMode.SELECT
+            }
+            SeqKey("EXIT", colors, onClick = ::exit)
+        }
+        return
+    }
+
+    if (mode == PatternMode.COPY_BANK_SOURCE || mode == PatternMode.COPY_BANK_DESTINATION ||
+        mode == PatternMode.DELETE_BANK) {
+        val copyingBank = mode != PatternMode.DELETE_BANK
+        val choosingSource = mode == PatternMode.COPY_BANK_SOURCE
+        val selectedBank = if (choosingSource) bankSource else bankDestination
+        val protected = bankDestination in project.protectedBanks
+        val destinationCount = project.patterns.keys.count { it.bank == bankDestination }
+        val canConfirm = !transport.running && bankDestination >= 0 && !protected &&
+            if (copyingBank) bankSource >= 0 && bankSource != bankDestination else destinationCount > 0
+        val from = bankSource.takeIf { it >= 0 }?.let { ('A' + it).toString() } ?: "--"
+        val to = bankDestination.takeIf { it >= 0 }?.let { ('A' + it).toString() } ?: "--"
+        SeqText(mode.label, colors.accent)
+        if (copyingBank) SeqText("$from → $to", colors.accent)
+        SeqBankKeys(if (choosingSource) "SOURCE" else "DESTINATION", selectedBank, { bank ->
+            if (choosingSource) bankSource = bank else bankDestination = bank
+        }, colors)
+        if (!choosingSource && bankDestination >= 0) {
+            val summary = when {
+                protected -> "BANK $to PROTECTED"
+                !copyingBank -> "DELETE $destinationCount PATTERN(S) IN $to"
+                bankSource == bankDestination -> "CHOOSE A DIFFERENT BANK"
+                destinationCount > 0 -> "$destinationCount PATTERN(S) IN $to WILL BE OVERWRITTEN"
+                else -> "BANK $to EMPTY"
+            }
+            SeqText(summary, colors.fg)
+        }
+
+        fun confirmBankChange() {
+            val changed = if (copyingBank) session.copyPatternBank(bankSource, bankDestination)
+            else session.deletePatternBank(bankDestination)
+            if (changed) {
+                select(SeqAddress(bankDestination, 0))
+                mode = PatternMode.SELECT
+            }
+        }
+
+        SeqControlRow {
+            when (mode) {
+                PatternMode.COPY_BANK_SOURCE -> SeqKey("VALUE ▶", colors, enabled = bankSource >= 0) {
+                    mode = PatternMode.COPY_BANK_DESTINATION
+                }
+                PatternMode.COPY_BANK_DESTINATION -> {
+                    SeqKey("◀ VALUE", colors) { mode = PatternMode.COPY_BANK_SOURCE }
+                    SeqKey("VALUE", colors, enabled = canConfirm, onClick = ::confirmBankChange)
+                    SeqKey("COPY", colors, enabled = canConfirm, onClick = ::confirmBankChange)
+                }
+                else -> SeqKey("VALUE", colors, enabled = canConfirm, onClick = ::confirmBankChange)
+            }
+            SeqKey("EXIT", colors, onClick = ::exit)
+        }
+        return
+    }
+
     val details = if (pattern == null) {
         "EMPTY"
     } else {
         "BPM ${pattern.bpm} · SWING ${if (pattern.swing > 0) "+" else ""}${pattern.swing} · " +
             "${pattern.beats}/4 · BAR ${editingBar + 1}/${pattern.bars}"
     }
-    SeqText("${target.label} · ${mode.label}", colors.accent)
-    SeqText(details, colors.fg)
+    if (choosingChain) {
+        SeqText("PATTERN CHAIN", colors.accent)
+        SeqText("CHOOSE SLOT 01–16", colors.fg)
+    } else if (extracting) SeqText(mode.label, colors.accent)
+    else {
+        SeqText("${target.label} · ${mode.label}", colors.accent)
+        SeqText(details, colors.fg)
+    }
+    if (remainInfo && mode == PatternMode.SELECT && pattern != null) {
+        SeqText("LOOP ${pattern.loopStartBar + 1}–${pattern.loopStartBar + pattern.playbackBars} · ${pattern.events.size} NOTES", colors.fg)
+    }
+    if (exchanging || extracting || mode == PatternMode.COPY_TO || mode == PatternMode.COPY_CONFIRM) {
+        val suffix = if (!exchanging && destinationAddress != null && destinationAddress in project.patterns) {
+            " · REPLACE"
+        } else ""
+        val arrow = if (exchanging) "↔" else "→"
+        SeqText("${sourceAddress?.label ?: "--"} $arrow ${destinationAddress?.label ?: "--"}$suffix", colors.accent)
+        val chosenPads = extractPads
+        if (chosenPads != null) SeqText("${chosenPads.size} PAD(S) SELECTED", colors.fg)
+    }
+    if (mode == PatternMode.DELETE_CONFIRM) SeqText("DELETE ${target.label} · VALUE / DEL", colors.accent)
     if (live) {
         val label = when (take?.mode) {
             SequencerSession.RecordMode.WAITING -> if (take?.request == 0L) "COUNTIN WAIT" else "WAIT FOR REC"
@@ -310,57 +754,81 @@ private fun SeqPatternEditor(
         )
     }
     when {
-        mode == PatternMode.SOUND || live -> SeqBankKeys("SOUNDS", soundBank, onSoundBank, colors)
-        !isEditing -> SeqBankKeys("PATTERNS", patternBank, { patternBank = it }, colors)
+        extracting -> SeqBankKeys("SOUNDS", extractBank, { extractBank = it }, colors)
+        mode == PatternMode.SOUND || mode == PatternMode.QUANTIZE || live ->
+            SeqBankKeys("SOUNDS", soundBank, onSoundBank, colors)
+        !isEditing -> {
+            SeqBankKeys("PATTERNS", patternBank, { patternBank = it }, colors)
+            if (bankProtected) SeqText("BANK ${'A' + patternBank} PROTECTED", colors.accent)
+        }
     }
 
-    SeqKeyRow {
-        SeqKey("PATTERN SELECT", colors, selected = mode == PatternMode.SELECT, enabled = !live || shift && canUndo) {
-            if (shift && live) session.undoRecording()
+    SeqControlRow {
+        val undo = shift && canUndo && (live || mode == PatternMode.STEPS)
+        SeqKey("PATTERN SELECT", colors, selected = mode == PatternMode.SELECT, enabled = !recordingScreen || undo) {
+            if (undo) session.undoRecording()
             else {
-                session.finishRecording()
                 draftSlot = -1
+                extractPads = null
                 mode = PatternMode.SELECT
+                editMenu = false
                 jump = false
+                remainInfo = false
             }
             shift = false
         }
         SeqKey("PATTERN EDIT", colors,
             enabled = mode == PatternMode.SELECT || mode == PatternMode.STEPS && sound != null,
-            selected = microscopeReady || mode == PatternMode.EDIT) {
+            selected = openingMicroscope || mode in setOf(PatternMode.EDIT, PatternMode.EDIT_CHOOSE,
+                PatternMode.EDIT_DELETE, PatternMode.QUANTIZE),
+            onPress = if (mode == PatternMode.STEPS) { uptime -> pressTrKey(TrKey.PATTERN_EDIT, uptime) } else null,
+            onRelease = if (mode == PatternMode.STEPS) { released -> releaseTrKey(TrKey.PATTERN_EDIT, released) } else null) {
             if (mode == PatternMode.STEPS) microscopeReady = !microscopeReady
             else mode = PatternMode.EDIT_CHOOSE
         }
         SeqKey("RECORD SETTING", colors, selected = recordSettings,
-            enabled = live || mode == PatternMode.STEPS || recordSettings) {
-            mode = when (mode) {
-                PatternMode.LIVE -> PatternMode.LIVE_SETUP
-                PatternMode.STEPS -> PatternMode.STEP_SETUP
-                else -> mode
+            enabled = live || mode == PatternMode.STEPS || mode == PatternMode.EDIT || recordSettings) {
+            if (mode == PatternMode.EDIT && pattern != null) {
+                editMenu = false
+                startQuantize(pattern)
+            } else {
+                mode = when (mode) {
+                    PatternMode.LIVE -> PatternMode.LIVE_SETUP
+                    PatternMode.STEPS -> PatternMode.STEP_SETUP
+                    else -> mode
+                }
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val tapInput: ((Long) -> Unit)? = if (stepGrid && trHeldKey == null && sound != null && pattern != null && !erase) {
+            { uptime ->
+                val holdTicks = if (holdStep) {
+                    if (holdLength == 33) pattern.lengthTicks else holdLength * SEQ_STEP
+                } else null
+                session.recordTap(target, sound, inputTimeNs(uptime), tapQuantize.ticks, stepVelocity, stepPitch, holdTicks)
+            }
+        } else null
         SeqKey("REC", colors, selected = mode == PatternMode.DESTINATION || live || mode == PatternMode.STEPS,
-            enabled = mode == PatternMode.SELECT || mode == PatternMode.SETUP || live) {
+            enabled = mode == PatternMode.SELECT || mode == PatternMode.SETUP || live || tapInput != null,
+            onPress = tapInput) {
             val current = transport.playing
             mode = when {
                 shift && current != null && mode == PatternMode.SELECT -> {
                     select(current)
-                    session.enterStepRecording(current)
-                    PatternMode.STEPS
-                }
-                mode == PatternMode.SETUP && realtime -> {
-                    commitDraft()
-                    if (session.beginRecording(target)) PatternMode.LIVE else mode
+                    if (session.enterStepRecording(current)) PatternMode.STEPS else mode
                 }
                 mode == PatternMode.SETUP -> {
-                    commitDraft()
-                    session.enterStepRecording(target)
-                    PatternMode.STEPS
+                    val draft = pattern?.takeIf { draftSlot == target.index }
+                    val started = if (realtime) session.beginRecording(target, draft)
+                    else session.enterStepRecording(target, draft)
+                    if (started) {
+                        draftSlot = -1
+                        if (realtime) PatternMode.LIVE else PatternMode.STEPS
+                    } else mode
                 }
                 live -> {
-                    if (take == null) session.beginRecording(target) else session.toggleRehearsal()
+                    session.toggleRehearsal()
                     erase = false
                     mode
                 }
@@ -373,50 +841,185 @@ private fun SeqPatternEditor(
             shift = false
         }
         SeqKey("EXIT", colors,
-            enabled = mode != PatternMode.SELECT || transport.running, onClick = ::exit)
+            enabled = mode != PatternMode.SELECT || choosingChain || transport.running || copyPressed || deletePressed,
+            onClick = ::exitKey)
     }
-    SeqKeyRow {
+    SeqControlRow {
         SeqKey("SHIFT", colors, selected = shift) { shift = !shift }
-        if (mode == PatternMode.SELECT || mode == PatternMode.SOUND || mode == PatternMode.STEPS) {
-            SeqKey("VALUE", colors, selected = valueHeld) { valueHeld = !valueHeld }
+        if (choosingMeasures) {
+            SeqKey("VALUE", colors, enabled = pattern != null && removedBars.isNotEmpty() && removedBars.size < pattern.bars) {
+                pattern?.let(::applyMeasureDeletion)
+            }
+        } else when (mode) {
+            PatternMode.EDIT -> SeqKey("VALUE", colors, selected = editMenu) { editMenu = !editMenu }
+            PatternMode.COPY_CONFIRM -> SeqKey("VALUE", colors, enabled = canCopy, onClick = ::confirmTransfer)
+            PatternMode.EXCHANGE -> SeqKey("VALUE", colors, enabled = canExchange, onClick = ::confirmTransfer)
+            PatternMode.DELETE_CONFIRM -> SeqKey("VALUE", colors, enabled = !transport.running) { applyDelete() }
+            PatternMode.QUANTIZE -> SeqKey("VALUE", colors, enabled = quantizeSounds.isNotEmpty()) {
+                pattern?.let(::applyQuantize)
+            }
+            PatternMode.STEPS, PatternMode.SOUND -> SeqKey("VALUE", colors, selected = valueHeld || trValuePressed,
+                onPress = {
+                    trValuePressed = true
+                    trValueUsed = false
+                },
+                onRelease = { released ->
+                    trValuePressed = false
+                    if (released && !trValueUsed && (mode == PatternMode.STEPS || mode == PatternMode.SOUND)) {
+                        activateTrValue()
+                    }
+                },
+                onClick = ::activateTrValue)
+            PatternMode.SELECT -> SeqKey("VALUE", colors, selected = valueHeld) { valueHeld = !valueHeld }
+            else -> Unit
         }
-        SeqKey("SUB PAD", colors, selected = mode == PatternMode.SOUND || (mode == PatternMode.SELECT && jump),
-            enabled = mode == PatternMode.SELECT || mode == PatternMode.STEPS || mode == PatternMode.SOUND) {
+        val tapsTempo = recordSettings || mode == PatternMode.EDIT
+        SeqKey("SUB PAD", colors, selected = tapsTempo || choosingSound ||
+            (mode == PatternMode.SELECT && jump),
+            enabled = if (tapsTempo) pattern != null && target.bank !in project.protectedBanks
+                else mode == PatternMode.SELECT || mode == PatternMode.STEPS || mode == PatternMode.SOUND,
+            onPress = when {
+                tapsTempo -> ::tapTempo
+                mode == PatternMode.STEPS -> { uptime -> pressTrKey(TrKey.SUB_PAD, uptime) }
+                else -> null
+            },
+            onRelease = if (mode == PatternMode.STEPS) { released -> releaseTrKey(TrKey.SUB_PAD, released) } else null) {
             if (mode == PatternMode.SELECT) jump = !jump
             else mode = if (mode == PatternMode.SOUND) PatternMode.STEPS else PatternMode.SOUND
         }
-        SeqKey("REMAIN", colors, selected = mode == PatternMode.SETUP && realtime || mode == PatternMode.STEPS && holdStep,
-            enabled = mode == PatternMode.SETUP || mode == PatternMode.STEPS) {
-            if (mode == PatternMode.SETUP) realtime = !realtime else holdStep = !holdStep
+        SeqKey("REMAIN", colors, selected = when (mode) {
+            PatternMode.SETUP -> realtime
+            PatternMode.STEPS -> holdStep
+            PatternMode.SELECT -> remainInfo
+            PatternMode.COPY_CONFIRM -> extractPads != null
+            PatternMode.COPY_EXTRACT -> true
+            else -> false
+        }, enabled = mode == PatternMode.SETUP || mode == PatternMode.STEPS || mode == PatternMode.SELECT ||
+            extracting || (mode == PatternMode.COPY_CONFIRM && extractableSounds.isNotEmpty())) {
+            when (mode) {
+                PatternMode.SETUP -> realtime = !realtime
+                PatternMode.STEPS -> holdStep = !holdStep
+                PatternMode.SELECT -> remainInfo = !remainInfo
+                PatternMode.COPY_CONFIRM -> {
+                    if (extractPads == null) {
+                        extractPads = intArrayOf()
+                        val bank = sourceAddress?.bank ?: patternBank
+                        extractBank = if (extractableSounds.any { it.bank == bank }) bank
+                        else extractableSounds.minOfOrNull { it.bank } ?: bank
+                    }
+                    mode = PatternMode.COPY_EXTRACT
+                }
+                PatternMode.COPY_EXTRACT -> mode = PatternMode.COPY_CONFIRM
+                else -> Unit
+            }
         }
-        SeqKey("HOLD", colors, selected = held, enabled = mode == PatternMode.STEPS && sound != null) { held = !held }
-        SeqKey("COPY", colors, selected = mode == PatternMode.COPY_FROM || mode == PatternMode.COPY_TO,
-            enabled = mode == PatternMode.SELECT || mode == PatternMode.COPY_FROM || mode == PatternMode.COPY_TO) {
-            mode = PatternMode.COPY_FROM
+        SeqKey("HOLD", colors, selected = held || choosingChain,
+            enabled = mode == PatternMode.SELECT || mode == PatternMode.STEPS && sound != null,
+            onPress = if (mode == PatternMode.SELECT) { uptime ->
+                chainHold = true
+                chainHoldAt = uptime
+            } else null,
+            onRelease = if (mode == PatternMode.SELECT) { released ->
+                if (chainHold && released && mode == PatternMode.SELECT &&
+                    SystemClock.uptimeMillis() - chainHoldAt < ViewConfiguration.getLongPressTimeout()) {
+                    chainPicker = !chainPicker
+                }
+                chainHold = false
+            } else null) {
+            if (mode == PatternMode.SELECT) chainPicker = !chainPicker
+            else held = !held
         }
-        SeqKey("DEL", colors, selected = mode == PatternMode.DELETE || erase,
-            enabled = mode == PatternMode.SELECT || mode == PatternMode.STEPS ||
-                (live && take?.mode == SequencerSession.RecordMode.RECORDING)) {
-            if (live || mode == PatternMode.STEPS) erase = !erase else mode = PatternMode.DELETE
+        if (mode == PatternMode.STEPS) {
+            SeqKey("PITCH/SPEED", colors, selected = chromatic) {
+                chromatic = !chromatic
+                if (chromatic && Math.floorMod(stepPitch, 12) !in stepScale.intervals) stepPitch = 0
+            }
+        }
+        val copying = mode == PatternMode.COPY_FROM || mode == PatternMode.COPY_TO || mode == PatternMode.COPY_CONFIRM
+        SeqKey("COPY", colors, selected = copying || exchanging || extracting || copyPressed,
+            enabled = mode == PatternMode.SELECT || mode == PatternMode.COPY_FROM || mode == PatternMode.COPY_TO ||
+                canCopy || canExchange, interactionSource = copyInteraction) {
+            when {
+                canExchange || canCopy -> confirmTransfer()
+                shift && mode == PatternMode.SELECT -> {
+                    shift = false
+                    mode = PatternMode.PROTECT
+                }
+                mode == PatternMode.SELECT || mode == PatternMode.COPY_FROM || mode == PatternMode.COPY_TO -> {
+                    sourceSlot = -1
+                    destinationSlot = -1
+                    extractPads = null
+                    mode = PatternMode.COPY_FROM
+                }
+            }
+        }
+        val deletingSlot = mode == PatternMode.DELETE || mode == PatternMode.DELETE_CONFIRM
+        val delPress: ((Long) -> Unit)? = when (mode) {
+            PatternMode.EDIT -> { uptime ->
+                startMeasureSelection()
+                measureDeleteChordUsed = false
+                measureDeleteDownAt = uptime
+            }
+            PatternMode.STEPS -> { uptime -> pressTrKey(TrKey.DEL, uptime) }
+            else -> null
+        }
+        val delRelease: ((Boolean) -> Unit)? = when (mode) {
+            PatternMode.EDIT -> ::releaseMeasureDelete
+            PatternMode.STEPS -> { released -> releaseTrKey(TrKey.DEL, released) }
+            else -> null
+        }
+        SeqKey("DEL", colors, selected = deletingSlot || choosingMeasures || erasingSteps || deletePressed,
+            enabled = ((mode == PatternMode.SELECT || deletingSlot) && !transport.running) ||
+                mode == PatternMode.STEPS || mode == PatternMode.EDIT || mode == PatternMode.EDIT_DELETE ||
+                (live && take?.mode == SequencerSession.RecordMode.RECORDING), interactionSource = deleteInteraction,
+            onPress = delPress, onRelease = delRelease) {
+            when (mode) {
+                PatternMode.LIVE, PatternMode.STEPS -> erase = !erase
+                PatternMode.EDIT -> {
+                    startMeasureSelection()
+                    mode = PatternMode.EDIT_DELETE
+                }
+                PatternMode.EDIT_DELETE -> mode = PatternMode.EDIT
+                PatternMode.DELETE_CONFIRM -> applyDelete()
+                PatternMode.SELECT, PatternMode.DELETE -> mode = PatternMode.DELETE
+                else -> Unit
+            }
         }
     }
-    if (mode == PatternMode.SELECT && pattern?.events?.isNotEmpty() == true) {
-        SeqKeyRow {
-            SeqKey("EXPORT 404 MID", colors) { onExport(target, SeqMidi.Profile.SP404) }
-            SeqKey("EXPORT MID", colors) { onExport(target, SeqMidi.Profile.STANDARD) }
+    if (mode == PatternMode.SELECT) {
+        if (!transport.running) SeqText("HOLD COPY OR DEL + EXIT FOR BANK", colors.dim)
+        SeqControlRow {
+            SeqKey("IMPORT BIN", colors, enabled = target.bank !in project.protectedBanks) {
+                if (pattern == null) onImportBin(target, false)
+                else confirm = SeqConfirmation("REPLACE PATTERN ${target.label} FROM BIN?") { onImportBin(target, true) }
+            }
+            if (pattern != null) SeqKey("EXPORT BIN", colors) { onExportBin(target) }
+            if (pattern?.events?.isNotEmpty() == true) {
+                SeqKey("EXPORT 404 MID", colors) { onExport(target, SeqMidi.Profile.SP404) }
+                SeqKey("EXPORT MID", colors) { onExport(target, SeqMidi.Profile.STANDARD) }
+                SeqKey("BOUNCE", colors) { onExportAudio(target, false) }
+                SeqKey("MULTIPAD", colors) { onExportAudio(target, true) }
+            }
         }
     }
     if (pattern != null && recordSettings) {
-        val liveSettings = mode == PatternMode.LIVE_SETUP || (mode == PatternMode.SETUP && realtime)
+        val standby = mode == PatternMode.SETUP
+        val liveSettings = mode == PatternMode.LIVE_SETUP || (standby && realtime)
         SeqText(if (liveSettings) "REC MODE REAL-TIME" else "REC MODE TR-REC", colors.accent)
         SeqAdjust("CTRL 1 · BPM", pattern.bpm.toString(), colors) { delta ->
-            saveSettings(pattern.copy(bpm = (pattern.bpm + delta).coerceIn(40, 200)))
+            if (standby) draftBpm = (draftBpm + delta).coerceIn(40, 200)
+            else session.editPattern(target) { it.copy(bpm = (it.bpm + delta).coerceIn(40, 200)) }
         }
-        if (mode == PatternMode.SETUP) {
+        if (mode == PatternMode.STEP_SETUP) {
+            SeqAdjust("CTRL 2 · TAP QUANTIZ", tapQuantize.label, colors) { delta ->
+                tapQuantize = TapQuantize.entries[(tapQuantize.ordinal + delta).coerceIn(TapQuantize.entries.indices)]
+            }
+        }
+        if (standby) {
             if (shift) SeqAdjust("CTRL 2 · TIME SIGN", "${pattern.beats}/4", colors) { delta ->
-                resize(pattern, pattern.beats + delta, pattern.bars)
+                draftBeats = (draftBeats + delta).coerceIn(1, 7)
             } else SeqAdjust("CTRL 2 · LENGTH", pattern.bars.toString(), colors) { delta ->
-                resize(pattern, pattern.beats, pattern.bars + delta)
+                draftBars = (draftBars + delta).coerceIn(1, 64)
             }
         }
         when {
@@ -424,7 +1027,8 @@ private fun SeqPatternEditor(
                 session.setMetroVolume(metroVolume + delta)
             }
             !liveSettings || quantize.shuffled -> SeqAdjust("CTRL 3 · SHUFFLE", pattern.swing.toString(), colors) { delta ->
-                saveSettings(pattern.copy(swing = (pattern.swing + delta).coerceIn(-50, 50)))
+                if (standby) draftSwing = (draftSwing + delta).coerceIn(-50, 50)
+                else session.editPattern(target) { it.copy(swing = (it.swing + delta).coerceIn(-50, 50)) }
             }
             quantize != SeqQuantize.OFF -> SeqAdjust("CTRL 3 · STRENGTH", "$strength%", colors) { delta ->
                 strength = (strength + delta).coerceIn(0, 100)
@@ -439,22 +1043,105 @@ private fun SeqPatternEditor(
         }
         return
     }
-    if (pattern != null && mode == PatternMode.EDIT) {
+    if (pattern != null && mode == PatternMode.EDIT && !choosingMeasures) {
         SeqAdjust("CTRL 1 · BPM", pattern.bpm.toString(), colors) { delta ->
-            session.updatePattern(target, pattern.copy(bpm = (pattern.bpm + delta).coerceIn(40, 200)))
+            session.editPattern(target) { it.copy(bpm = (it.bpm + delta).coerceIn(40, 200)) }
         }
         if (pattern.playbackBars < pattern.bars) {
             SeqAdjust("CTRL 2 · LOOP START", (pattern.loopStartBar + 1).toString(), colors) { delta ->
-                val start = (pattern.loopStartBar + delta).coerceIn(0, pattern.bars - pattern.playbackBars)
-                session.updatePattern(target, pattern.copy(loopStartBar = start))
+                session.editPattern(target) {
+                    it.copy(loopStartBar = (it.loopStartBar + delta).coerceIn(0, it.bars - it.playbackBars))
+                }
             }
         }
-        val choices = listOf(1, 2, 4, 8, 16, 32, 64).filter { it < pattern.bars } + pattern.bars
         SeqAdjust("CTRL 3 · LENGTH", pattern.playbackBars.toString(), colors) { delta ->
-            val index = choices.indexOf(pattern.playbackBars).coerceAtLeast(0)
-            val bars = choices[(index + delta).coerceIn(choices.indices)]
-            session.updatePattern(target, pattern.copy(loopStartBar = pattern.loopStartBar.coerceAtMost(pattern.bars - bars),
-                loopBars = if (bars == pattern.bars) 0 else bars))
+            session.editPattern(target) { current ->
+                val choices = (SEQ_PLAYBACK_LENGTHS.filter { it <= current.bars } + current.bars + current.playbackBars)
+                    .distinct().sorted()
+                val index = choices.indexOf(current.playbackBars)
+                val length = choices[(index + delta).coerceIn(choices.indices)]
+                current.copy(loopStartBar = current.loopStartBar.coerceAtMost(current.bars - length),
+                    loopBars = if (length == current.bars) 0 else length)
+            }
+        }
+        SeqText("LOOP ${pattern.loopStartBar + 1}–${pattern.loopStartBar + pattern.playbackBars} / ${pattern.bars}", colors.accent)
+        if (editMenu) {
+            SeqControlRow {
+                SeqKey("DUPLICATE", colors, enabled = pattern.bars <= 32 && pattern.events.size <= SEQ_MAX_EVENTS / 2) {
+                    session.editPattern(target) { it.duplicated() ?: it }
+                    editMenu = false
+                }
+                SeqKey("CROP", colors, enabled = pattern.playbackBars < pattern.bars) {
+                    confirm = SeqConfirmation("KEEP ONLY THE LOOP IN ${target.label}?") {
+                        session.editPattern(target, SeqPattern::cropped)
+                        editMenu = false
+                    }
+                }
+            }
+        }
+        return
+    }
+    if (pattern != null && choosingMeasures) {
+        val first = pattern.loopStartBar
+        val end = first + pattern.playbackBars
+        val pageIndex = removePage.coerceIn(first / SEQ_PADS, (end - 1) / SEQ_PADS)
+        SeqAdjust("VALUE · PAGE", "${pageIndex + 1}", colors) {
+            measureDeleteChordUsed = true
+            removePage = (pageIndex + it).coerceIn(first / SEQ_PADS, (end - 1) / SEQ_PADS)
+        }
+        SeqText("LOOP ${first + 1}–$end · ${removedBars.size} SELECTED", colors.accent)
+        AsciiPadGrid(Modifier.fillMaxWidth()) { index, modifier, compact ->
+            val measure = pageIndex * SEQ_PADS + index
+            val inside = measure in first until end
+            val selected = measure in removedBars
+            SeqPad(index + 1, index, if (inside) "BAR ${measure + 1}" else "", colors, modifier, compact,
+                enabled = inside, highlighted = selected, filled = inside, lit = false, queued = false) {
+                measureDeleteChordUsed = true
+                removedBars = if (selected) removedBars.filter { it != measure }.toIntArray() else removedBars + measure
+            }
+        }
+        return
+    }
+    if (pattern != null && mode == PatternMode.QUANTIZE) {
+        val beats = pattern.bars * pattern.beats
+        val start = quantizeStart.coerceIn(0, beats - 1)
+        val end = quantizeEnd.coerceIn(start + 1, beats)
+        fun beatLabel(tick: Int) = "${tick / pattern.beats + 1}.${tick % pattern.beats + 1}"
+        if (shift) {
+            SeqAdjust("CTRL 2 · QTZ.START", beatLabel(start), colors) { quantizeStart = (start + it).coerceIn(0, end - 1) }
+            SeqAdjust("CTRL 3 · QTZ.END", beatLabel(end - 1), colors) { quantizeEnd = (end + it).coerceIn(start + 1, beats) }
+        } else {
+            SeqAdjust("CTRL 2 · QTZ", SeqQuantize.entries[quantizeEditGrid].label, colors) {
+                quantizeEditGrid = (quantizeEditGrid + it).coerceIn(1, SeqQuantize.entries.lastIndex)
+            }
+            SeqAdjust("CTRL 3 · STR", "$quantizeEditStrength%", colors) {
+                quantizeEditStrength = (quantizeEditStrength + it).coerceIn(0, 100)
+            }
+        }
+        val notesByPad = remember(pattern, start, end) {
+            val ticks = start * SEQ_TICKS_PER_BEAT until end * SEQ_TICKS_PER_BEAT
+            pattern.events.filter { pattern.startOf(it) in ticks }.groupingBy { it.sound.index }.eachCount()
+        }
+        val selectedNotes = quantizeSounds.sumOf { notesByPad[it] ?: 0 }
+        SeqText("${beatLabel(start)}–${beatLabel(end - 1)} · ${quantizeSounds.size} PADS · $selectedNotes NOTES", colors.accent)
+        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+            val left = size.width * start / beats
+            val right = size.width * end / beats
+            drawLine(colors.dim, Offset(0f, center.y), Offset(size.width, center.y), strokeWidth = 1.dp.toPx())
+            drawLine(colors.accent, Offset(left, center.y), Offset(right, center.y), strokeWidth = 2.dp.toPx())
+            drawLine(colors.accent, Offset(left, 0f), Offset(left, size.height), strokeWidth = 1.dp.toPx())
+            drawLine(colors.accent, Offset(right, 0f), Offset(right, size.height), strokeWidth = 1.dp.toPx())
+        }
+        val used = remember(pattern) { pattern.events.mapTo(mutableSetOf()) { it.sound } }
+        AsciiPadGrid(Modifier.fillMaxWidth()) { index, modifier, compact ->
+            val address = SeqAddress(soundBank, index)
+            val available = address in used
+            val selected = address.index in quantizeSounds
+            SeqPad(index + 1, index, state.seqSoundName(address) ?: if (available) address.label else "", colors,
+                modifier, compact, enabled = available, highlighted = selected, filled = available, lit = false, queued = false) {
+                quantizeSounds = if (selected) quantizeSounds.filter { it != address.index }.toIntArray()
+                    else quantizeSounds + address.index
+            }
         }
         return
     }
@@ -482,17 +1169,28 @@ private fun SeqPatternEditor(
         }
         return
     }
-    if (pattern != null && mode == PatternMode.STEPS) {
-        if (erase) SeqKeyRow {
-            SeqKey("A/F", colors, enabled = sound != null) { session.eraseBar(target, editingBar, sound); erase = false }
-            SeqKey("B/G", colors) { session.eraseBar(target, editingBar, null); erase = false }
+    if (mode == PatternMode.STEPS && choosingSound) {
+        SeqBankKeys("SOUNDS", soundBank, { bank ->
+            trKeyUsed = true
+            onSoundBank(bank)
+        }, colors)
+    }
+    if (pattern != null && stepGrid) {
+        if (erasingSteps) SeqKeyRow {
+            fun eraseCurrentBar(pad: SeqAddress?) {
+                trKeyUsed = true
+                session.eraseBar(target, editingBar, pad)
+                erase = false
+            }
+            SeqKey("A/F", colors, enabled = sound != null) { sound?.let(::eraseCurrentBar) }
+            SeqKey("B/G", colors) { eraseCurrentBar(null) }
         }
         if (shift) {
             SeqAdjust("CTRL 1 · BPM", pattern.bpm.toString(), colors) { delta ->
-                session.updatePattern(target, pattern.copy(bpm = (pattern.bpm + delta).coerceIn(40, 200)))
+                session.editPattern(target) { it.copy(bpm = (it.bpm + delta).coerceIn(40, 200)) }
             }
             SeqAdjust("CTRL 2 · SHUFFLE", pattern.swing.toString(), colors) { delta ->
-                session.updatePattern(target, pattern.copy(swing = (pattern.swing + delta).coerceIn(-50, 50)))
+                session.editPattern(target) { it.copy(swing = (it.swing + delta).coerceIn(-50, 50)) }
             }
             SeqAdjust("CTRL 3 · START", "$startPercent%", colors) { delta ->
                 startPercent = (startPercent + delta).coerceIn(-50, 99)
@@ -503,7 +1201,16 @@ private fun SeqPatternEditor(
             } else if (startPercent == 0) SeqAdjust("CTRL 1 · SUBSTEP", substep.label, colors) {
                 substepIndex = (substepIndex + it).coerceIn(SeqSubstep.values.indices)
             }
-            SeqAdjust("CTRL 2 · PITCH", stepPitch.toString(), colors) { stepPitch = (stepPitch + it).coerceIn(-12, 12) }
+            if (chromatic) {
+                SeqAdjust("VALUE · ${stepScale.label}", stepPitch.toString(), colors) { direction ->
+                    val pitches = (-12..12).filter { Math.floorMod(it, 12) in stepScale.intervals }
+                    val next = if (direction > 0) pitches.firstOrNull { it > stepPitch }
+                        else pitches.lastOrNull { it < stepPitch }
+                    if (next != null) stepPitch = next
+                }
+            } else {
+                SeqAdjust("CTRL 2 · PITCH", stepPitch.toString(), colors) { stepPitch = (stepPitch + it).coerceIn(-12, 12) }
+            }
             SeqAdjust("CTRL 3 · VELOCITY", stepVelocity.toString(), colors) { stepVelocity = (stepVelocity + it).coerceIn(0, 127) }
         }
         SeqKeyRow {
@@ -521,54 +1228,96 @@ private fun SeqPatternEditor(
         pattern?.events.orEmpty().filter { it.sound == sound && it.tick in pageStart until pageStart + SEQ_PADS * SEQ_STEP }
             .mapTo(HashSet()) { (it.tick - pageStart) / SEQ_STEP }
     }
+    val referencedSounds: Set<SeqAddress> = remember(pattern, choosingSound) {
+        if (choosingSound) pattern?.events.orEmpty().mapTo(mutableSetOf()) { it.sound } else emptySet()
+    }
+    val tiedSteps: Set<Int> = remember(pattern, sound, editingBar, editingPage, mode) {
+        if (pattern == null || sound == null || mode != PatternMode.STEPS) {
+            emptySet()
+        } else {
+            val first = pattern.barTicks * editingBar + editingPage * SEQ_PADS * SEQ_STEP
+            val gates = pattern.copy(events = pattern.events.filter { it.sound == sound }).timeline()
+                .filter { it.event.gate && it.end > first && it.start < first + SEQ_PADS * SEQ_STEP }
+            (0 until SEQ_PADS).filterTo(mutableSetOf()) { pad ->
+                val tick = first + pad * SEQ_STEP
+                gates.any { it.event.tick < tick && it.end > tick }
+            }
+        }
+    }
     AsciiPadGrid(Modifier.fillMaxWidth()) { pad, cellModifier, compact ->
-        val isSound = mode == PatternMode.SOUND || live
-        val address = SeqAddress(if (isSound) soundBank else patternBank, pad)
+        val isSound = choosingSound || live || extracting
+        val bank = if (extracting) extractBank else if (isSound) soundBank else patternBank
+        val address = SeqAddress(bank, pad)
         val step = editingPage * SEQ_PADS + pad
-        val filled = if (isSound) state.seqSoundName(address) != null
-            else project.patterns.containsKey(address)
-        val clickShortcut = pad == 8 && shift && (live || mode == PatternMode.SELECT || mode == PatternMode.STEPS)
+        val filled = when {
+            choosingChain -> project.chains[pad]?.slots?.isNotEmpty() == true
+            extracting -> address in extractableSounds
+            isSound -> state.seqSoundName(address) != null || address in referencedSounds
+            else -> address in project.patterns
+        }
+        val exchangeShortcut = pad == 4 && shift && mode == PatternMode.SELECT && !transport.running
+        val clickShortcut = pad == 8 && shift && (live || mode == PatternMode.SELECT || stepGrid && !openingMicroscope)
         val countShortcut = pad == 9 && shift && (live || mode == PatternMode.SELECT)
+        val tempoShortcut = pad == 10 && shift && mode == PatternMode.SELECT
+        val canTapTempo = pattern != null && target.bank !in project.protectedBanks
         val enabled = when (mode) {
-            PatternMode.STEPS -> pattern != null && sound != null && step < pattern.stepsPerBar
-            PatternMode.COPY_FROM, PatternMode.DELETE, PatternMode.EDIT_CHOOSE -> filled
-            PatternMode.DESTINATION -> !filled
-            PatternMode.COPY_TO -> address.index != sourceSlot
-            PatternMode.SOUND, PatternMode.LIVE -> filled
+            PatternMode.STEPS -> if (choosingSound) filled else pattern != null && sound != null && step < pattern.stepsPerBar
+            PatternMode.COPY_FROM -> filled
+            PatternMode.DELETE, PatternMode.DELETE_CONFIRM, PatternMode.EDIT_CHOOSE -> filled && !bankProtected
+            PatternMode.DESTINATION -> !filled && !bankProtected
+            PatternMode.COPY_TO, PatternMode.COPY_CONFIRM -> !bankProtected && address != sourceAddress
+            PatternMode.EXCHANGE -> !bankProtected && address != sourceAddress &&
+                (sourceAddress == null || sourceAddress in project.patterns || filled)
+            PatternMode.SOUND, PatternMode.LIVE, PatternMode.COPY_EXTRACT -> filled
             else -> true
         }
-        val playhead = mode == PatternMode.STEPS && transport.playing == target &&
+        val playhead = stepGrid && transport.playing == target &&
             transport.bar == editingBar && transport.step == step
         val liveSlot = mode == PatternMode.SELECT && transport.playing == address
         val nextSlot = mode == PatternMode.SELECT && transport.queued == address && !liveSlot
-        val shortcut = clickShortcut || countShortcut
-        val activeStep = mode == PatternMode.STEPS && pad in steps
+        val shortcut = !choosingChain && (exchangeShortcut || clickShortcut || countShortcut || tempoShortcut)
+        val activeStep = stepGrid && pad in steps
+        val recordDestination = mode == PatternMode.DESTINATION && enabled
         val selected = when {
-            shortcut -> false
-            mode == PatternMode.STEPS -> activeStep
+            shortcut || choosingChain -> false
+            stepGrid -> activeStep
+            extracting -> filled && extractPads?.contains(address.index) == true
             isSound -> filled && address == sound
+            exchanging -> address == sourceAddress || address == destinationAddress
+            mode == PatternMode.COPY_CONFIRM -> address == destinationAddress
             else -> filled && address == target
         }
         val label = when {
+            choosingChain -> project.chains[pad]?.slots?.size?.takeIf { it > 0 }?.let { "$it PATTERNS" } ?: "[EMPTY]"
+            exchangeShortcut -> "EXCHANGE"
             clickShortcut -> "CLICK"
             countShortcut -> "COUNTIN"
+            tempoShortcut -> "TAP TEMPO"
             liveSlot -> "[PLAY]"
             nextSlot -> "[NEXT]"
-            mode == PatternMode.STEPS -> if (activeStep) "[ON]" else if (enabled) "[OFF]" else ""
-            isSound -> state.seqSoundName(address)?.uppercase() ?: "[EMPTY]"
+            stepGrid -> when {
+                activeStep -> "[ON]"
+                enabled && pad in tiedSteps -> "[TIE]"
+                enabled -> "[OFF]"
+                else -> ""
+            }
+            extracting -> if (filled) state.seqSoundName(address)?.uppercase() ?: address.label else ""
+            isSound -> state.seqSoundName(address)?.uppercase() ?: if (filled) "[UNLOADED]" else "[EMPTY]"
+            recordDestination -> "[REC]"
             filled -> "${project.patterns.getValue(address).bpm} BPM"
             else -> "[EMPTY]"
         }
         SeqPad(
-            number = if (mode == PatternMode.STEPS && !shortcut) step + 1 else pad + 1,
+            number = if (stepGrid && !shortcut) step + 1 else pad + 1,
             paletteIndex = pad,
             label = label,
             colors = colors,
             modifier = cellModifier,
             compact = compact,
-            enabled = enabled || shortcut,
+            enabled = if (tempoShortcut && !choosingChain) canTapTempo else enabled || shortcut,
             highlighted = selected,
-            filled = if (mode == PatternMode.STEPS) activeStep || shortcut else filled || shortcut,
+            filled = if (stepGrid) activeStep || pad in tiedSteps || shortcut
+                else filled || recordDestination || shortcut,
             lit = playhead || liveSlot || (clickShortcut && metronome),
             queued = nextSlot,
             strike = if (live && !shortcut && !erase) { time, velocity ->
@@ -578,6 +1327,29 @@ private fun SeqPatternEditor(
                 session.beginErase(address, first)
             } else null
         ) {
+            if (choosingChain) {
+                if (transport.running) session.stop()
+                chainIndex = pad
+                loadChain(pad)
+                chainPicker = false
+                chainHold = false
+                shift = false
+                valueHeld = false
+                jump = false
+                remainInfo = false
+                mode = PatternMode.CHAIN
+                return@SeqPad
+            }
+            if (exchangeShortcut) {
+                sourceSlot = -1
+                destinationSlot = -1
+                shift = false
+                valueHeld = false
+                jump = false
+                remainInfo = false
+                mode = PatternMode.EXCHANGE
+                return@SeqPad
+            }
             if (clickShortcut) {
                 session.toggleMetronome()
                 shift = false
@@ -588,10 +1360,24 @@ private fun SeqPatternEditor(
                 shift = false
                 return@SeqPad
             }
+            if (tempoShortcut) {
+                shift = false
+                mode = PatternMode.TAP_TEMPO
+                return@SeqPad
+            }
+            if (choosingSound) {
+                selectedSound = address.index
+                trKeyUsed = true
+                if (trValuePressed) trValueUsed = true
+                if (!valueHeld && !trValuePressed) session.audition(address)
+                valueHeld = false
+                if (mode == PatternMode.SOUND) mode = PatternMode.STEPS
+                return@SeqPad
+            }
             when (mode) {
                 PatternMode.SELECT -> {
                     select(address)
-                    if (filled && !shift && !valueHeld) session.launchPattern(address, immediate = jump)
+                    if (filled && !shift && !valueHeld && !remainInfo) session.launchPattern(address, immediate = jump)
                     shift = false
                     valueHeld = false
                     jump = false
@@ -607,17 +1393,19 @@ private fun SeqPatternEditor(
                     mode = PatternMode.SETUP
                 }
                 PatternMode.STEPS -> {
+                    if (erasingSteps) return@SeqPad
                     val edited = pattern ?: return@SeqPad
                     val selected = sound ?: return@SeqPad
                     val tick = editingBar * edited.barTicks + step * SEQ_STEP
-                    if (microscopeReady) {
+                    if (openingMicroscope) {
+                        if (!activeStep) return@SeqPad
                         microscopeTick = tick
                         microscopeItem = 0
                         microscopeReady = false
                         mode = PatternMode.MICROSCOPE
-                    } else if (!erase) {
+                    } else {
                         val duration = when {
-                            !holdStep -> SEQ_STEP / 2
+                            !holdStep -> SEQ_STEP
                             holdLength == 33 -> edited.lengthTicks - tick
                             else -> minOf(holdLength * SEQ_STEP, edited.lengthTicks - tick)
                         }
@@ -625,34 +1413,34 @@ private fun SeqPatternEditor(
                             startPercent, substep, holdStep)
                     }
                 }
-                PatternMode.SOUND -> {
-                    selectedSound = address.index
-                    if (!valueHeld) session.audition(address)
-                    valueHeld = false
-                    mode = PatternMode.STEPS
-                }
+                PatternMode.SOUND -> Unit
                 PatternMode.COPY_FROM -> {
                     sourceSlot = address.index
+                    destinationSlot = -1
+                    extractPads = null
                     mode = PatternMode.COPY_TO
                 }
-                PatternMode.COPY_TO -> {
-                    val source = project.patterns[SeqAddress(sourceSlot / SEQ_PADS, sourceSlot % SEQ_PADS)]
-                        ?: return@SeqPad
-                    val copy = {
-                        session.updatePattern(address, source)
-                        select(address)
-                        mode = PatternMode.SELECT
-                    }
-                    if (filled) confirm = SeqConfirmation("REPLACE PATTERN ${address.label}?", copy)
-                    else copy()
+                PatternMode.COPY_TO, PatternMode.COPY_CONFIRM -> {
+                    destinationSlot = address.index
+                    mode = PatternMode.COPY_CONFIRM
                 }
-                PatternMode.DELETE -> confirm = SeqConfirmation("DELETE PATTERN ${address.label}?") {
-                    session.updatePattern(address, null)
-                    mode = PatternMode.SELECT
+                PatternMode.COPY_EXTRACT -> {
+                    val pads = extractPads ?: return@SeqPad
+                    extractPads = if (address.index in pads) pads.filterNot { it == address.index }.toIntArray()
+                    else pads + address.index
+                }
+                PatternMode.EXCHANGE -> {
+                    if (sourceSlot < 0) sourceSlot = address.index else destinationSlot = address.index
+                }
+                PatternMode.DELETE, PatternMode.DELETE_CONFIRM -> {
+                    select(address)
+                    mode = PatternMode.DELETE_CONFIRM
                 }
                 PatternMode.EDIT_CHOOSE -> { select(address); mode = PatternMode.EDIT }
-                PatternMode.SETUP, PatternMode.LIVE_SETUP, PatternMode.STEP_SETUP,
-                PatternMode.LIVE, PatternMode.MICROSCOPE, PatternMode.EDIT -> Unit
+                PatternMode.SETUP, PatternMode.LIVE_SETUP, PatternMode.STEP_SETUP, PatternMode.PROTECT,
+                PatternMode.TAP_TEMPO, PatternMode.CHAIN,
+                PatternMode.COPY_BANK_SOURCE, PatternMode.COPY_BANK_DESTINATION, PatternMode.DELETE_BANK,
+                PatternMode.LIVE, PatternMode.MICROSCOPE, PatternMode.EDIT, PatternMode.EDIT_DELETE, PatternMode.QUANTIZE -> Unit
             }
         }
     }
@@ -784,7 +1572,8 @@ private fun SeqMicroscope(
 @Composable
 internal fun SeqBankKeys(label: String, selected: Int, onBank: (Int) -> Unit, colors: SeqColors) {
     SeqKeyRow {
-        SeqText("$label ${'A' + selected}", colors.accent)
+        val bankLabel = if (selected in 0 until SEQ_BANKS) "$label ${'A' + selected}" else label
+        SeqText(bankLabel, colors.accent)
         for (bank in 0 until SEQ_BANKS / 2) {
             val other = bank + SEQ_BANKS / 2
             SeqKey("${'A' + bank}/${'A' + other}", colors, selected = selected == bank || selected == other) {
@@ -792,6 +1581,13 @@ internal fun SeqBankKeys(label: String, selected: Int, onBank: (Int) -> Unit, co
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeqControlRow(content: @Composable () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) { content() }
 }
 
 @Composable
@@ -808,9 +1604,12 @@ internal fun SeqKey(
     colors: SeqColors,
     selected: Boolean = false,
     enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+    onPress: ((Long) -> Unit)? = null,
+    onRelease: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    if (enabled) AsciiTabButton("[$label]", selected, colors.fg, colors.bg, onClick)
+    if (enabled) AsciiTabButton("[$label]", selected, colors.fg, colors.bg, interactionSource, onPress, onRelease, onClick)
     else SeqText("[$label]", colors.dim, Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
 }
 
@@ -828,7 +1627,7 @@ internal fun SeqPad(
     lit: Boolean,
     queued: Boolean,
     strike: ((Long, Int) -> Unit)? = null,
-    beginErase: ((Long) -> ((Long) -> Unit)?)? = null,
+    beginErase: ((Long) -> SequencerSession.EraseGesture?)? = null,
     onClick: () -> Unit
 ) {
     val latestStrike by rememberUpdatedState(strike)
@@ -840,18 +1639,22 @@ internal fun SeqPad(
                 down.consume()
                 val at = inputTimeNs(down.uptimeMillis)
                 latestStrike?.invoke(at, down.padStrikeVelocity())
-                val finishErase = latestErase?.invoke(at)
-                val up = waitForUpOrCancellation()
-                if (up != null) {
-                    up.consume()
-                    finishErase?.invoke(inputTimeNs(up.uptimeMillis))
+                val erase = latestErase?.invoke(at)
+                try {
+                    val up = waitForUpOrCancellation()
+                    if (up != null) {
+                        up.consume()
+                        erase?.finish?.invoke(inputTimeNs(up.uptimeMillis))
+                    }
+                } finally {
+                    erase?.cancel?.invoke()
                 }
             }
         }.semantics {
             this.onClick {
                 val time = System.nanoTime()
                 latestStrike?.invoke(time, 127)
-                latestErase?.invoke(time)?.invoke(time)
+                latestErase?.invoke(time)?.finish?.invoke(time)
                 true
             }
         }
