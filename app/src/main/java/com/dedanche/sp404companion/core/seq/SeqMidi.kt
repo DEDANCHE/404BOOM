@@ -3,14 +3,21 @@ package com.dedanche.sp404companion.core.seq
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 
-/** Format 0, with the Roland app's sample-bank channels and pad notes. */
+/** Format 0 with sample-bank channels and pad notes. */
 internal object SeqMidi {
-    private data class Message(val tick: Int, val status: Int, val note: Int, val velocity: Int)
+    enum class Profile { STANDARD, SP404 }
+    data class Track(val chokeGroup: Int, val hatPriority: Int)
 
-    fun encode(pattern: SeqPattern): ByteArray {
-        val messages = ArrayList<Message>(pattern.events.size * 2)
-        for ((event, start, end) in pattern.loopTimeline()) {
-            if (event.velocity == 0) continue
+    private data class Message(val tick: Int, val status: Int, val note: Int, val velocity: Int)
+    private val supportedBars = setOf(1, 2, 4, 8, 16, 32, 64)
+
+    fun supportsSp404(pattern: SeqPattern): Boolean = pattern.playbackBars in supportedBars
+
+    fun encode(pattern: SeqPattern, tracks: Map<SeqAddress, Track>? = null): ByteArray {
+        val timeline = pattern.loopTimeline()
+        val hits = if (tracks == null) timeline else applyChokes(timeline, tracks)
+        val messages = ArrayList<Message>(hits.size * 2)
+        for ((event, start, end) in hits) {
             val channel = event.sound.bank
             val note = 36 + event.sound.pad
             messages += Message(start, 0x90 or channel, note, event.velocity)
@@ -49,6 +56,46 @@ internal object SeqMidi {
             track.writeTo(output)
         }
         return midi.toByteArray()
+    }
+
+    private fun applyChokes(timeline: List<SeqTimedEvent>, tracks: Map<SeqAddress, Track>): List<SeqTimedEvent> {
+        // Match the mixer at a shared onset: pedal/closed hats first, then the higher pad address.
+        val output = ArrayList<SeqTimedEvent>(timeline.size)
+        val winners = mutableMapOf<Int, SeqTimedEvent>()
+        var tick = -1
+        for (hit in timeline) {
+            if (tick != hit.start) {
+                output.addAll(winners.values)
+                winners.clear()
+                tick = hit.start
+            }
+            val address = hit.event.sound
+            val track = tracks[address] ?: continue
+            if (track.chokeGroup == 0) {
+                output += hit
+            } else {
+                val previous = winners[track.chokeGroup]?.event?.sound
+                if (previous == null) {
+                    winners[track.chokeGroup] = hit
+                } else {
+                    val priority = tracks.getValue(previous).hatPriority
+                    if (track.hatPriority > priority || (track.hatPriority == priority && address.index > previous.index)) {
+                        winners[track.chokeGroup] = hit
+                    }
+                }
+            }
+        }
+        output.addAll(winners.values)
+        val previousByGroup = mutableMapOf<Int, Int>()
+        for (index in output.indices) {
+            val hit = output[index]
+            val group = tracks.getValue(hit.event.sound).chokeGroup
+            if (group == 0) continue
+            val previousIndex = previousByGroup.put(group, index) ?: continue
+            val previous = output[previousIndex]
+            if (previous.end > hit.start) output[previousIndex] = previous.copy(end = hit.start)
+        }
+        return output
     }
 
     private fun ByteArrayOutputStream.writeDelta(ticks: Int) {

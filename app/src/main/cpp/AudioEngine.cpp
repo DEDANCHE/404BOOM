@@ -232,6 +232,10 @@ public:
         sequences.pop_back();
         return false;
     }
+    bool containsRenderedFrame(double frame,uint64_t rendered) const {
+        return stream && !restart.load(std::memory_order_acquire) &&
+            frame>=static_cast<double>(streamFrameOrigin) && frame<static_cast<double>(rendered);
+    }
     int bufferFrames() const{return stream?stream->getBufferSizeInFrames():0;}
     int xruns() const {if(!stream)return 0;auto r=stream->getXRunCount();return r? r.value():0;}
     int64_t callbacks()const{return callbackCount.load(std::memory_order_relaxed);}
@@ -414,7 +418,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     jintArray hits,jboolean immediate,jint countInBars,jint countInVolume) {
     auto* engine=ptr(h);
     if(!engine || id<=0 || static_cast<uint64_t>(id)>(uint64_t{1}<<(63-seqPositionBits))-1 ||
-       slot<0 || slot>=seqTrackCount || bpm<40 || bpm>200 || length<=0 || length>64*7*480 ||
+       slot<0 || slot>seqTrackCount || bpm<40 || bpm>200 || length<=0 || length>64*7*480 ||
        beats<1 || beats>7 || length%(beats*480)!=0 || countInBars<0 || countInBars>2 ||
        countInVolume<0 || countInVolume>5 ||
        !ids || !groups || !hits)return false;
@@ -512,13 +516,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
     for(int attempt=0;attempt<3;++attempt) {
         const auto version=mixer.seqClockVersion.load();
         if(version&1u)continue;
-        const auto id=mixer.seqPosition.load()>>seqPositionBits;
-        if(!id)return 0;
-        const int length=mixer.seqClockLength.load(),bpm=mixer.seqClockBpm.load();
-        const auto origin=mixer.seqClockOrigin.load();
         const auto rendered=mixer.seqClockFrame.load();
-        if(mixer.seqClockVersion.load()!=version || length<=0)continue;
-        const double framesPerTick=rate*60.0/(bpm*480);
+        if(mixer.seqClockCount.load()==0 && mixer.seqClockVersion.load()==version)return 0;
         const auto presentation=engine->presentationTime(static_cast<int64_t>(rendered));
         double heard;
         if(presentation>0) {
@@ -529,9 +528,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
             const int64_t nowNs=static_cast<int64_t>(now.tv_sec)*1000000000LL+now.tv_nsec;
             heard=static_cast<double>(rendered)-engine->bufferFrames()+(inputNs-nowNs)*(rate/1e9);
         }
-        auto tick=std::llround((heard-origin)/framesPerTick)%length;
-        if(tick<0)tick+=length;
-        return static_cast<jlong>((id<<seqPositionBits)|static_cast<uint64_t>(tick));
+        const auto position=engine->containsRenderedFrame(heard,rendered)?mixer.sequenceTickAt(heard):0;
+        if(mixer.seqClockVersion.load()==version)return static_cast<jlong>(position);
     }
     return 0;
 }

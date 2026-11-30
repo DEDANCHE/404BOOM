@@ -557,12 +557,13 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
 
     internal fun playSequence(
         requestId: Long,
-        address: SeqAddress,
+        slot: Int,
         pattern: SeqPattern,
-        sounds: Map<SeqAddress, KitPad>,
+        resolveSound: (SeqAddress) -> KitPad?,
         immediate: Boolean,
         countInBars: Int,
         countInVolume: Int,
+        onQueued: (Int) -> Unit,
         onFailure: (String) -> Unit
     ) = submit(onUnavailable = { onFailure("Audio engine unavailable") }) {
         if (!foreground || !sequencePanelOpen) {
@@ -571,15 +572,15 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }
         try {
             val timeline = pattern.loopTimeline()
-            val hits = timeline.filter { it.event.velocity > 0 && it.event.sound in sounds }
-            require(hits.isNotEmpty() || timeline.none { it.event.velocity > 0 }) { "Pattern sounds are missing from [PADS]" }
-            val used = hits.mapTo(LinkedHashSet()) { it.event.sound }
-            val keys = used.mapTo(HashSet()) { sampleKey(sounds.getValue(it), renderedOnly = true) }
+            val used = timeline.mapTo(LinkedHashSet()) { it.event.sound }
+            val sounds = used.mapNotNull { address -> resolveSound(address)?.let { address to it } }.toMap()
+            require(sounds.isNotEmpty() || used.isEmpty()) { "PATTERN SOUNDS ARE MISSING FROM [PADS]" }
+            val hits = timeline.filter { it.event.sound in sounds }
+            val keys = sounds.values.mapTo(HashSet()) { sampleKey(it, renderedOnly = true) }
             require(keys.sumOf { it.pcm.size * 4L } <= maxCacheBytes) { "Pattern exceeds audio sample budget" }
             val ids = LongArray(SEQ_TRACKS)
             val groups = IntArray(SEQ_TRACKS)
-            for (address in used) {
-                val pad = sounds.getValue(address)
+            for ((address, pad) in sounds) {
                 ids[address.index] = sample(pad.pcm, reserved = keys, pad = pad, renderedOnly = true)
                 groups[address.index] = pad.muteGroup
             }
@@ -592,11 +593,12 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
                 words[at + 3] = if (event.gate) end - start else 0
                 words[at + 4] = event.pitch
             }
-            check(NativeAudio.sequence(handle, requestId, address.index, pattern.bpm, pattern.loopLengthTicks, pattern.beats,
+            check(NativeAudio.sequence(handle, requestId, slot, pattern.bpm, pattern.loopLengthTicks, pattern.beats,
                 ids, groups, words, immediate, countInBars, countInVolume)) {
                 "Audio engine could not queue the pattern"
             }
             schedulePoll(0)
+            onQueued(used.size - sounds.size)
         } catch (_: NativeSampleLoadException) {
             onFailure("Pattern could not fit in the live audio cache")
         } catch (failure: Exception) {

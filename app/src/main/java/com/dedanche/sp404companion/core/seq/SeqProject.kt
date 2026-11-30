@@ -51,8 +51,14 @@ internal data class SeqPattern(
     fun startOf(event: SeqEvent): Int =
         (playbackTick(event.tick, event.shuffleGrid) + event.offset).coerceIn(0, lengthTicks - 1)
 
+    fun moveEvent(event: SeqEvent, position: Int): SeqEvent {
+        val moved = position.coerceIn(0, lengthTicks - 1)
+        val tick = if (moved / SEQ_STEP == startOf(event) / SEQ_STEP) event.tick else moved
+        return event.copy(tick = tick, offset = moved - playbackTick(tick, event.shuffleGrid))
+    }
+
     fun timeline(): List<SeqTimedEvent> = events.groupBy { it.sound }.values.flatMap { track ->
-        val ordered = track.associateBy(::startOf).entries.sortedBy { it.key }
+        val ordered = track.filter { it.velocity > 0 }.associateBy(::startOf).entries.sortedBy { it.key }
         ordered.mapIndexed { index, (start, event) ->
             val next = ordered.getOrNull(index + 1)?.key ?: lengthTicks
             SeqTimedEvent(event, start, minOf(start + event.duration, next, lengthTicks))
