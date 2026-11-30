@@ -617,7 +617,10 @@ class Mixer {
         if(sequence)sequence->finished.store(true,std::memory_order_release);
         if(nextSequence)nextSequence->finished.store(true,std::memory_order_release);
         sequence=nextSequence=nullptr;
+        seqClockVersion.fetch_add(1);
+        seqClockCount.store(0);
         seqPosition.store(0,std::memory_order_release);
+        seqClockVersion.fetch_add(1);
         clickAt=clickFrames;
         fadeSequenceVoices(fadeLength);
     }
@@ -640,6 +643,16 @@ class Mixer {
         sequence=next;
         seqOrigin=origin+countIn*480*next->framesPerTick;
         seqAudibleStart=static_cast<uint64_t>(std::llround(seqOrigin));
+        seqClockVersion.fetch_add(1);
+        const auto count=seqClockCount.load();
+        auto& loop=seqClockLoops[count%seqClockLoops.size()];
+        loop.start.store(seqAudibleStart);
+        loop.end.store(static_cast<uint64_t>(std::llround(seqOrigin+next->lengthTicks*next->framesPerTick)));
+        loop.id.store(next->id);
+        loop.length.store(next->lengthTicks);
+        loop.framesPerTick.store(next->framesPerTick);
+        seqClockCount.store(count+1);
+        seqClockVersion.fetch_add(1);
         seqHitIndex=0;
         seqBeat=-countIn;
         seqBeatDue=static_cast<uint64_t>(std::llround(origin));
@@ -707,19 +720,14 @@ class Mixer {
     }
     void updateSeqPosition() {
         if(!sequence)return;
-        if(frame<seqAudibleStart) {
+        seqClockFrame.store(frame);
+        if(frame<=seqAudibleStart) {
             seqPosition.store(0,std::memory_order_release);
             return;
         }
         const int tick=std::clamp(static_cast<int>((static_cast<double>(frame)-seqOrigin)/sequence->framesPerTick),
             0,sequence->lengthTicks-1);
-        seqClockVersion.fetch_add(1);
-        seqClockOrigin.store(static_cast<int64_t>(std::llround(seqOrigin)));
-        seqClockFrame.store(frame);
-        seqClockBpm.store(static_cast<int>(std::lround(rate*60.0/(sequence->framesPerTick*480))));
-        seqClockLength.store(sequence->lengthTicks);
-        seqPosition.store((sequence->id<<seqPositionBits)|static_cast<uint64_t>(tick));
-        seqClockVersion.fetch_add(1);
+        seqPosition.store((sequence->id<<seqPositionBits)|static_cast<uint64_t>(tick),std::memory_order_release);
     }
     void readSeqMix() {
         const auto revision=seqMixRevision.load();
@@ -878,9 +886,33 @@ public:
     std::atomic<float> peak{0};
     std::atomic<uint64_t> seqPosition{0};
     std::atomic<uint32_t> seqClockVersion{0};
-    std::atomic<int64_t> seqClockOrigin{0};
     std::atomic<uint64_t> seqClockFrame{0};
-    std::atomic<int> seqClockBpm{120},seqClockLength{0};
+    std::atomic<uint64_t> seqClockCount{0};
+    struct SeqClockLoop {
+        std::atomic<uint64_t> start{0},end{0},id{0};
+        std::atomic<int> length{0};
+        std::atomic<double> framesPerTick{1.0};
+    };
+    // The current render callback can be several loops ahead of a delayed touch.
+    std::array<SeqClockLoop,32> seqClockLoops{};
+
+    uint64_t sequenceTickAt(double heard) const {
+        const auto count=seqClockCount.load();
+        const auto available=std::min(count,static_cast<uint64_t>(seqClockLoops.size()));
+        for(uint64_t i=0;i<available;++i) {
+            const auto& loop=seqClockLoops[(count-1-i)%seqClockLoops.size()];
+            const double start=static_cast<double>(loop.start.load());
+            if(heard<start)continue;
+            if(heard>=static_cast<double>(loop.end.load()))return 0;
+            const int length=loop.length.load();
+            const double tick=(heard-start)/loop.framesPerTick.load();
+            if(length<=0)return 0;
+            const auto rounded=static_cast<uint64_t>(std::min<long long>(std::llround(tick),length-1));
+            return (loop.id.load()<<seqPositionBits)|rounded;
+        }
+        return 0;
+    }
+
     Mixer() {
         for(int accent=0;accent<2;++accent)for(int i=0;i<clickFrames;++i) {
             const double phase=static_cast<double>(i)/clickFrames;

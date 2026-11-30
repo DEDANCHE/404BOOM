@@ -305,6 +305,36 @@ internal fun AsciiPadMatrix(
     val viewConfig = LocalViewConfiguration.current
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
+    AsciiPadGrid(modifier, isLandscape) { idx, cellModifier, compactPad ->
+        AsciiPadCell(
+            modifier = cellModifier,
+            idx = idx,
+            slot = slots.getOrNull(idx),
+            padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg,
+            themeFg = Color(state.asciiTheme.fgHex),
+            bg = bg,
+            dim = dim,
+            isPrism = isPrism,
+            compactPad = compactPad,
+            hapticsEnabled = state.hapticsEnabled,
+            enableDragDrop = enableDragDrop,
+            activeTab = state.activeTab,
+            viewModel = viewModel,
+            haptics = haptics,
+            viewConfig = viewConfig,
+            onPadDragMove = onPadDragMove,
+            onPadDragEnd = onPadDragEnd,
+            onPadDragCancel = onPadDragCancel
+        )
+    }
+}
+
+@Composable
+internal fun AsciiPadGrid(
+    modifier: Modifier = Modifier,
+    isLandscape: Boolean = false,
+    cell: @Composable (index: Int, modifier: Modifier, compact: Boolean) -> Unit
+) {
     val rows = if (isLandscape) 2 else 4
     val cols = if (isLandscape) 8 else 4
 
@@ -322,40 +352,16 @@ internal fun AsciiPadMatrix(
             modifier = if (isLandscape) Modifier.fillMaxSize() else Modifier.size(squareGridSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-        for (row in 0 until rows) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                for (col in 0 until cols) {
-                    val idx = row * cols + col
-                    val slot = slots.getOrNull(idx)
-                    val padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg
-                    AsciiPadCell(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        idx = idx,
-                        slot = slot,
-                        padPrimary = padPrimary,
-                        themeFg = Color(state.asciiTheme.fgHex),
-                        bg = bg,
-                        dim = dim,
-                        isPrism = isPrism,
-                        compactPad = compactPad,
-                        hapticsEnabled = state.hapticsEnabled,
-                        enableDragDrop = enableDragDrop,
-                        activeTab = state.activeTab,
-                        viewModel = viewModel,
-                        haptics = haptics,
-                        viewConfig = viewConfig,
-                        onPadDragMove = onPadDragMove,
-                        onPadDragEnd = onPadDragEnd,
-                        onPadDragCancel = onPadDragCancel
-                    )
+            for (row in 0 until rows) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (col in 0 until cols) {
+                        cell(row * cols + col, Modifier.weight(1f).fillMaxHeight(), compactPad)
+                    }
                 }
             }
-        }
         }
     }
 }
@@ -387,36 +393,6 @@ private fun AsciiPadCell(
     val isTriggered = !isEmptySlot && liveActive
     val padLabel = remember(slot) { slot?.kitPad?.name?.uppercase() ?: "---" }
 
-    val padBorder = when {
-        isEmptySlot -> dim.copy(alpha = 0.45f)
-        isTriggered || isLocked -> padPrimary
-        isPrism -> padPrimary.copy(alpha = 0.72f)
-        else -> dim
-    }
-    val cellBg = when {
-        isTriggered -> padPrimary
-        isLocked -> padPrimary.copy(alpha = 0.18f)
-        else -> bg
-    }
-    val cellHeaderFg = when {
-        isEmptySlot -> dim
-        isTriggered -> bg
-        else -> padPrimary
-    }
-    val cellNameFg = when {
-        isEmptySlot -> dim.copy(alpha = 0.7f)
-        isTriggered -> bg
-        isPrism && !isLocked -> themeFg
-        else -> padPrimary
-    }
-    val cellDim = if (isTriggered) {
-        bg.copy(alpha = 0.85f)
-    } else if (isPrism) {
-        padPrimary.copy(alpha = 0.72f)
-    } else {
-        dim
-    }
-
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
     val dragEnabledState by rememberUpdatedState(enableDragDrop && !isEmptySlot)
     val padLabelState by rememberUpdatedState(padLabel)
@@ -441,137 +417,179 @@ private fun AsciiPadCell(
     }
     var padPosInRoot by remember { mutableStateOf(Offset.Zero) }
 
-    Box(
-        modifier = modifier
-            .onGloballyPositioned { coords -> padPosInRoot = coords.positionInRoot() }
-            .background(cellBg)
-            .border(if (isLocked || isTriggered) 2.dp else 1.dp, padBorder)
-                            .pointerInput(idx, tabAtGesture, enableDragDrop) {
-                                val dragSlopPx = viewConfig.touchSlop * 1.5f
-                                val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
-                                coroutineScope {
-                                    awaitEachGesture {
-                                        val holdTimers = mutableMapOf<PointerId, Job>()
-                                        val activePointers = mutableSetOf<PointerId>()
-                                        val releasedPointers = mutableSetOf<PointerId>()
-                                        val downPositions = mutableMapOf<PointerId, Offset>()
-                                        val draggingPointers = mutableSetOf<PointerId>()
-                                        try {
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val isNormalRelease = event.type == PointerEventType.Release
-                                                for (change in event.changes) {
-                                                    val pid = change.id
-                                                    if (change.pressed && !change.previousPressed) {
-                                                        change.consume()
-                                                        activePointers.add(pid)
-                                                        releasedPointers.remove(pid)
-                                                        downPositions[pid] = change.position
-                                                        onTouchDown(change.padStrikeVelocity())
-                                                        holdTimers[pid] = launch {
-                                                            delay(400L)
-                                                            if (holdTimers.containsKey(pid) && pid !in draggingPointers) {
-                                                                onHoldLock()
-                                                            }
-                                                        }
-                                                    } else if (change.pressed) {
-                                                        val outOfBounds = change.position.x < 0f ||
-                                                            change.position.x > size.width.toFloat() ||
-                                                            change.position.y < 0f ||
-                                                            change.position.y > size.height.toFloat()
-                                                        val moveDist = downPositions[pid]?.let { (change.position - it).getDistance() } ?: 0f
-                                                        if (moveDist > cancelHoldSlopPx || outOfBounds) {
-                                                            holdTimers.remove(pid)?.cancel()
-                                                        }
-                                                        val shouldDrag = dragEnabledState && (pid in draggingPointers || moveDist > dragSlopPx)
-                                                        if (shouldDrag) {
-                                                            draggingPointers.add(pid)
-                                                            change.consume()
-                                                            if (outOfBounds && releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
-                                                                onTouchUp()
-                                                            }
-                                                            onDragMoveState(idx, pid.value, padLabelState, padPosInRoot + change.position)
-                                                        } else if (outOfBounds) {
-                                                            if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
-                                                                onTouchUp()
-                                                            }
-                                                        }
-                                                    } else if (!change.pressed && change.previousPressed) {
-                                                        change.consume()
-                                                        holdTimers.remove(pid)?.cancel()
-                                                        if (draggingPointers.remove(pid)) {
-                                                            if (isNormalRelease) {
-                                                                onDragEndState(idx, pid.value, padPosInRoot + change.position)
-                                                            } else {
-                                                                onDragCancelState(idx, pid.value)
-                                                            }
-                                                        }
-                                                        downPositions.remove(pid)
-                                                        if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
-                                                            onTouchUp()
-                                                        }
-                                                    }
-                                                }
-                                                if (event.changes.none { it.pressed }) {
-                                                    break
-                                                }
-                                            }
-                                        } finally {
-                                            holdTimers.values.forEach { it.cancel() }
-                                            holdTimers.clear()
-                                            draggingPointers.forEach { pid -> onDragCancelState(idx, pid.value) }
-                                            draggingPointers.clear()
-                                            if (releasedPointers.size < activePointers.size) {
-                                                releasedPointers.addAll(activePointers)
-                                                onTouchUp()
-                                            }
-                                            releasedPointers.clear()
-                                            downPositions.clear()
+    AsciiPadFace(
+        modifier = modifier.onGloballyPositioned { coords -> padPosInRoot = coords.positionInRoot() },
+        number = PAD_NUMBERS[idx],
+        label = when {
+            slot?.collectorMemoryDeferred == true -> "[ON DISK]"
+            isEmptySlot -> "[EMPTY]"
+            else -> padLabel
+        },
+        marker = when {
+            isEmptySlot -> ""
+            compactPad -> if (isLocked) "[L]" else "[ ]"
+            else -> if (isLocked) "[LCK]" else "[   ]"
+        },
+        padPrimary = padPrimary,
+        themeFg = themeFg,
+        bg = bg,
+        dim = dim,
+        isPrism = isPrism,
+        compact = compactPad,
+        empty = isEmptySlot,
+        selected = isLocked,
+        lit = isTriggered,
+        input = Modifier.pointerInput(idx, tabAtGesture, enableDragDrop) {
+            val dragSlopPx = viewConfig.touchSlop * 1.5f
+            val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
+            coroutineScope {
+                awaitEachGesture {
+                    val holdTimers = mutableMapOf<PointerId, Job>()
+                    val activePointers = mutableSetOf<PointerId>()
+                    val releasedPointers = mutableSetOf<PointerId>()
+                    val downPositions = mutableMapOf<PointerId, Offset>()
+                    val draggingPointers = mutableSetOf<PointerId>()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val isNormalRelease = event.type == PointerEventType.Release
+                            for (change in event.changes) {
+                                val pid = change.id
+                                if (change.pressed && !change.previousPressed) {
+                                    change.consume()
+                                    activePointers.add(pid)
+                                    releasedPointers.remove(pid)
+                                    downPositions[pid] = change.position
+                                    onTouchDown(change.padStrikeVelocity())
+                                    holdTimers[pid] = launch {
+                                        delay(400L)
+                                        if (holdTimers.containsKey(pid) && pid !in draggingPointers) {
+                                            onHoldLock()
                                         }
+                                    }
+                                } else if (change.pressed) {
+                                    val outOfBounds = change.position.x < 0f ||
+                                        change.position.x > size.width.toFloat() ||
+                                        change.position.y < 0f ||
+                                        change.position.y > size.height.toFloat()
+                                    val moveDist = downPositions[pid]?.let { (change.position - it).getDistance() } ?: 0f
+                                    if (moveDist > cancelHoldSlopPx || outOfBounds) {
+                                        holdTimers.remove(pid)?.cancel()
+                                    }
+                                    val shouldDrag = dragEnabledState && (pid in draggingPointers || moveDist > dragSlopPx)
+                                    if (shouldDrag) {
+                                        draggingPointers.add(pid)
+                                        change.consume()
+                                        if (outOfBounds && releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
+                                            onTouchUp()
+                                        }
+                                        onDragMoveState(idx, pid.value, padLabelState, padPosInRoot + change.position)
+                                    } else if (outOfBounds) {
+                                        if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
+                                            onTouchUp()
+                                        }
+                                    }
+                                } else if (!change.pressed && change.previousPressed) {
+                                    change.consume()
+                                    holdTimers.remove(pid)?.cancel()
+                                    if (draggingPointers.remove(pid)) {
+                                        if (isNormalRelease) {
+                                            onDragEndState(idx, pid.value, padPosInRoot + change.position)
+                                        } else {
+                                            onDragCancelState(idx, pid.value)
+                                        }
+                                    }
+                                    downPositions.remove(pid)
+                                    if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
+                                        onTouchUp()
                                     }
                                 }
                             }
-                            .padding(if (compactPad) 3.dp else 4.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = PAD_NUMBERS[idx],
-                                    color = cellHeaderFg,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = if (compactPad) 9.sp else 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = when {
-                                        isEmptySlot -> ""
-                                        compactPad -> if (isLocked) "[L]" else "[ ]"
-                                        else -> if (isLocked) "[LCK]" else "[   ]"
-                                    },
-                                    color = if (isLocked) cellHeaderFg else cellDim,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = if (compactPad) 8.sp else 10.sp
-                                )
+                            if (event.changes.none { it.pressed }) {
+                                break
                             }
-                            Text(
-                                text = when {
-                                    slot?.collectorMemoryDeferred == true -> "[ON DISK]"
-                                    isEmptySlot -> "[EMPTY]"
-                                    else -> padLabel
-                                },
-                                color = cellNameFg,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = if (compactPad) 9.sp else 11.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
+                    } finally {
+                        holdTimers.values.forEach { it.cancel() }
+                        holdTimers.clear()
+                        draggingPointers.forEach { pid -> onDragCancelState(idx, pid.value) }
+                        draggingPointers.clear()
+                        if (releasedPointers.size < activePointers.size) {
+                            releasedPointers.addAll(activePointers)
+                            onTouchUp()
+                        }
+                        releasedPointers.clear()
+                        downPositions.clear()
                     }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+internal fun AsciiPadFace(
+    modifier: Modifier,
+    number: String,
+    label: String,
+    marker: String,
+    padPrimary: Color,
+    themeFg: Color,
+    bg: Color,
+    dim: Color,
+    isPrism: Boolean,
+    compact: Boolean,
+    empty: Boolean,
+    selected: Boolean,
+    lit: Boolean,
+    input: Modifier
+) {
+    val border = when {
+        lit || selected -> padPrimary
+        empty -> dim.copy(alpha = 0.45f)
+        isPrism -> padPrimary.copy(alpha = 0.72f)
+        else -> dim
+    }
+    val background = when {
+        lit -> padPrimary
+        selected -> padPrimary.copy(alpha = 0.18f)
+        else -> bg
+    }
+    val header = when {
+        lit -> bg
+        empty && !selected -> dim
+        else -> padPrimary
+    }
+    val nameColor = when {
+        lit -> bg
+        empty && !selected -> dim.copy(alpha = 0.7f)
+        isPrism && !selected -> themeFg
+        else -> padPrimary
+    }
+    val markerColor = when {
+        selected -> header
+        lit -> bg.copy(alpha = 0.85f)
+        isPrism -> padPrimary.copy(alpha = 0.72f)
+        else -> dim
+    }
+    Box(
+        modifier.background(background)
+            .border(if (lit || selected) 2.dp else 1.dp, border)
+            .then(input)
+            .padding(if (compact) 3.dp else 4.dp)
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(number, color = header, fontFamily = FontFamily.Monospace,
+                    fontSize = if (compact) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
+                if (marker.isNotEmpty()) {
+                    Text(marker, color = markerColor, fontFamily = FontFamily.Monospace,
+                        fontSize = if (compact) 8.sp else 10.sp)
+                }
+            }
+            Text(label, color = nameColor, fontFamily = FontFamily.Monospace, fontSize = if (compact) 9.sp else 11.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 

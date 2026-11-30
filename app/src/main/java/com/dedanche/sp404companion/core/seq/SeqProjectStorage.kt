@@ -2,12 +2,22 @@ package com.dedanche.sp404companion.core.seq
 
 import android.content.Context
 import java.util.StringTokenizer
+import java.util.concurrent.Executors
 
 /** Project metadata lives separately from the collector's audio. */
 internal class SeqProjectStorage(context: Context) {
-    private val prefs = context.getSharedPreferences("seq_project_v1", Context.MODE_PRIVATE)
+    private companion object {
+        val writer = Executors.newSingleThreadExecutor()
+    }
 
-    fun load(): SeqProject {
+    private val prefs = context.getSharedPreferences("seq_project_v1", Context.MODE_PRIVATE)
+    private val pendingPatterns = mutableMapOf<SeqAddress, SeqPattern?>()
+    private var writeScheduled = false
+
+    // A recreated session reads after the previous session's already queued edits.
+    fun load(): SeqProject = writer.submit<SeqProject>(::readProject).get()
+
+    private fun readProject(): SeqProject {
         val values = prefs.all
         val patterns = mutableMapOf<SeqAddress, SeqPattern>()
         val mix = mutableMapOf<SeqAddress, SeqMix>()
@@ -29,10 +39,30 @@ internal class SeqProjectStorage(context: Context) {
     }
 
     fun savePattern(address: SeqAddress, pattern: SeqPattern?) {
-        val key = "pattern_${address.index}"
-        val editor = prefs.edit()
-        if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
-        editor.apply()
+        synchronized(pendingPatterns) {
+            pendingPatterns[address] = pattern
+            if (writeScheduled) return
+            writeScheduled = true
+            writer.execute(::writePendingPatterns)
+        }
+    }
+
+    private fun writePendingPatterns() {
+        while (true) {
+            val pending = synchronized(pendingPatterns) {
+                if (pendingPatterns.isEmpty()) {
+                    writeScheduled = false
+                    return
+                }
+                pendingPatterns.toMap().also { pendingPatterns.clear() }
+            }
+            val editor = prefs.edit()
+            for ((address, pattern) in pending) {
+                val key = "pattern_${address.index}"
+                if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
+            }
+            editor.apply()
+        }
     }
 
     fun saveMix(address: SeqAddress, mix: SeqMix) {

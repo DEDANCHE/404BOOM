@@ -25,10 +25,13 @@ int main() {
         std::array<float,480> countIn{};
         mixer.render(countIn.data(),240);
         CHECK(mixer.seqPosition==0 && std::abs(countIn[12])>.001f && pitched.refs==0);
+        CHECK(mixer.sequenceTickAt(239)==0);
         mixer.render(countIn.data(),240);
         std::array<float,3> note{};
         mixer.render(note.data(),3);
         CHECK(note[0]==.1f && note[1]==.5f && note[2]==0.f && pitched.refs==0);
+        CHECK(mixer.sequenceTickAt(479)==0);
+        CHECK(mixer.sequenceTickAt(480)==(uint64_t{1}<<seqPositionBits));
         mixer.reset();
     }
     {
@@ -60,10 +63,15 @@ int main() {
         CHECK(transition[20]==0.f && transition[21]==0.f);
         CHECK(transition[22]==0.f && transition[23]==.3f);
         CHECK((mixer.seqPosition.load()>>seqPositionBits)==2 && first.finished && !second.finished);
+        CHECK(mixer.sequenceTickAt(14)==((uint64_t{1}<<seqPositionBits)|7u));
+        CHECK(mixer.sequenceTickAt(15.9)==((uint64_t{1}<<seqPositionBits)|7u));
+        CHECK(mixer.sequenceTickAt(16)==(uint64_t{2}<<seqPositionBits));
+        CHECK(mixer.sequenceTickAt(19)==((uint64_t{2}<<seqPositionBits)|1u));
         CHECK(kick.refs==0 && hat.refs==0);
         play={};play.kind=Kind::StopSequence;CHECK(mixer.enqueue(play));
         mixer.render(head.data(),5,2);
         CHECK(second.finished && mixer.seqPosition==0);
+        CHECK(mixer.sequenceTickAt(19)==0);
     }
     {
         Mixer mixer;
