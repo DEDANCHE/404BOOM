@@ -1,5 +1,7 @@
 package com.dedanche.sp404companion.core.seq
 
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal const val SEQ_BANKS = 10
@@ -53,9 +55,11 @@ internal data class SeqPattern(
         val first = loopStartTick / grid
         val last = (end - 1) / grid
         val cell = tick / grid
-        val candidates = (cell - 1..cell + 1).filter { it in first..last }
+        // TAP grids can be finer than the shuffle displacement, so the closest audible hit can be several cells away.
+        val radius = 1 + ceil(abs(swing) * shuffleGrid / (100.0 * grid)).toInt()
+        val candidates = (maxOf(first, cell - radius)..minOf(last, cell + radius))
             .map { loopStartTick.coerceAtLeast(it * grid) } + listOf(last * grid - loopLengthTicks, end)
-        return candidates.minBy { kotlin.math.abs(tick - playbackTick(it, shuffleGrid)) }
+        return candidates.minBy { abs(tick - playbackTick(it, shuffleGrid)) }
     }
 
     fun playbackTick(tick: Int, grid: Int = SEQ_STEP): Int {
@@ -218,7 +222,9 @@ internal enum class SeqQuantize(val label: String, val grid: Int, val shuffled: 
 }
 
 internal data class SeqSubstep(val label: String, val divisions: Int, val mask: Int) {
-    fun offsets(): List<Int> = (0 until divisions).filter { mask and (1 shl it) != 0 }
+    fun isActive(index: Int): Boolean = mask and (1 shl index) != 0
+
+    fun offsets(): List<Int> = (0 until divisions).filter(::isActive)
         .map { it * SEQ_STEP / divisions }
 
     companion object {
@@ -226,7 +232,7 @@ internal data class SeqSubstep(val label: String, val divisions: Int, val mask: 
             listOf(7, 1, 2, 4, 5, 3, 6).mapIndexed { index, mask ->
                 SeqSubstep("3 ${'a' + index}", 3, mask)
             } +
-            listOf(15, 1, 2, 4, 8, 3, 6, 12, 7, 14, 9, 11, 13, 5, 10).mapIndexed { index, mask ->
+            listOf(15, 1, 2, 4, 8, 3, 6, 12, 7, 14, 13, 11, 9, 5, 10).mapIndexed { index, mask ->
                 SeqSubstep("4 ${'a' + index}", 4, mask)
             }
     }
@@ -242,8 +248,11 @@ internal data class SeqProject(
     val patterns: Map<SeqAddress, SeqPattern> = emptyMap(),
     val mix: Map<SeqAddress, SeqMix> = emptyMap(),
     val protectedBanks: Set<Int> = emptySet(),
-    val chains: Map<Int, SeqPatternChain> = emptyMap()
+    val chains: Map<Int, SeqPatternChain> = emptyMap(),
+    val soundBanks: Map<Int, Int> = emptyMap()
 ) {
+    fun collectorBank(bank: Int): Int = soundBanks[bank] ?: bank
+
     fun levelFor(sound: SeqAddress): Int {
         val settings = mix[sound] ?: SeqMix()
         return if (settings.muted) 0 else settings.level

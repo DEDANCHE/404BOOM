@@ -542,7 +542,9 @@ fun AsciiGeneratorScreen(
             if (state.isSequencerTab) {
                 sequencerScreenState.SaveableStateProvider("seq") {
                     AsciiSequencer(state, viewModel.sequencer, fg, bg, accent, dim, prismColors,
-                        Modifier.weight(1f).padding(top = 6.dp))
+                        onLoadCollectorBank = viewModel::selectCollectorBank,
+                        onLoadPatternSounds = viewModel::loadPatternSounds,
+                        modifier = Modifier.weight(1f).padding(top = 6.dp))
                 }
                 return@Column
             }

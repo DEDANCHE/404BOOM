@@ -49,14 +49,15 @@ internal class SequencerSession(
     private val context: Context,
     private val scope: CoroutineScope,
     private val player: PadPreviewPlayer,
-    private val resolveSound: (SeqAddress) -> KitPad?
+    private val resolveCollectorSound: (SeqAddress) -> KitPad?
 ) {
     enum class PatternFile(val extension: String) { MIDI("mid"), BIN("bin"), WAV("wav"), STEMS("zip") }
     enum class RecordMode { WAITING, RECORDING, REHEARSAL }
     enum class CountIn(val label: String, val bars: Int) {
         OFF("OFF", 0), ONE("1MEAS", 1), TWO("2MEAS", 2), WAIT("WAIT", 0)
     }
-    data class Take(val address: SeqAddress, val request: Long, val mode: RecordMode)
+    data class Take(val address: SeqAddress, val request: Long, val mode: RecordMode, val countIn: CountIn)
+    data class QuantizePreview(val original: SeqPattern, val result: SeqPattern, val selected: Int, val moved: Int)
     data class Transport(
         val playing: SeqAddress? = null,
         val queued: SeqAddress? = null,
@@ -76,6 +77,8 @@ internal class SequencerSession(
     private var chainPlayback: ChainPlayback? = null
     private val _chainPosition = MutableStateFlow<Int?>(null)
     val chainPosition = _chainPosition.asStateFlow()
+    private enum class CaptureResult { RECORDED, OCCUPIED, REJECTED }
+
     private class CapturePass(var baseline: List<SeqEvent>) {
         var revision = 0L
     }
@@ -100,6 +103,8 @@ internal class SequencerSession(
     val project = _project.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)
     val status = _status.asStateFlow()
+    private val _importedBin = MutableStateFlow<SeqAddress?>(null)
+    val importedBin = _importedBin.asStateFlow()
     private val _transport = MutableStateFlow(Transport())
     val transport = _transport.asStateFlow()
     private val _generatedDraft = MutableStateFlow<SeqGeneratedDraft?>(null)
@@ -200,6 +205,53 @@ internal class SequencerSession(
     fun editPattern(address: SeqAddress, change: (SeqPattern) -> SeqPattern) {
         val pattern = _project.value?.patterns?.get(address) ?: return
         updatePattern(address, change(pattern))
+    }
+
+    fun cropPattern(address: SeqAddress, reviewed: SeqPattern): Boolean {
+        if (!canApplyReviewedEdit(address, reviewed, "CROP")) return false
+        val cropped = reviewed.cropped()
+        if (cropped == reviewed || !updatePattern(address, cropped)) return false
+        _status.value = "CROPPED ${address.label} · ${cropped.bars} BARS"
+        return true
+    }
+
+    fun previewQuantize(
+        address: SeqAddress, pattern: SeqPattern, pads: Set<SeqAddress>, start: Int, end: Int,
+        grid: SeqQuantize, strength: Int
+    ): QuantizePreview? {
+        if (!canApplyReviewedEdit(address, pattern, "QUANTIZE")) return null
+        val selected = pattern.events.count { it.sound in pads && pattern.startOf(it) in start until end }
+        if (selected == 0) {
+            _status.value = "NO NOTES IN QUANTIZE RANGE"
+            return null
+        }
+
+        val result = pattern.quantized(pads, start, end, grid, strength)
+        val moved = pattern.events.indices.count { pattern.events[it] != result.events[it] }
+        if (moved == 0) {
+            _status.value = "NO NOTES WOULD MOVE"
+            return null
+        }
+        return QuantizePreview(pattern, result, selected, moved)
+    }
+
+    fun applyQuantize(address: SeqAddress, preview: QuantizePreview): Boolean {
+        if (!canApplyReviewedEdit(address, preview.original, "QUANTIZE") || !updatePattern(address, preview.result)) return false
+        _status.value = "QUANTIZED ${address.label} · ${preview.moved} NOTES MOVED"
+        return true
+    }
+
+    private fun canApplyReviewedEdit(address: SeqAddress, reviewed: SeqPattern, action: String): Boolean {
+        if (!canWritePattern(address)) return false
+        if (_project.value?.patterns?.get(address) != reviewed) {
+            _status.value = "PATTERN CHANGED · REVIEW $action AGAIN"
+            return false
+        }
+        if (recording?.address == address || pendingRecordEdits[address.index] != 0) {
+            _status.value = "FINISH RECORDING ${address.label} BEFORE $action"
+            return false
+        }
+        return true
     }
 
     private fun canWritePattern(address: SeqAddress): Boolean = canWriteBank(address.bank)
@@ -369,14 +421,16 @@ internal class SequencerSession(
         val pattern = _project.value?.patterns?.get(address) ?: return
         if (tick !in 0 until pattern.lengthTicks || tick % SEQ_STEP != 0) return
         val inStep: (SeqEvent) -> Boolean = { it.sound == sound && it.tick in tick until tick + SEQ_STEP }
-        val offsets = if (gate || startPercent != 0) listOf(0) else substep.offsets()
+        val split = !gate && startPercent == 0
+        val offsets = if (split) substep.offsets() else listOf(0)
+        val noteDuration = if (split) minOf(duration, SEQ_STEP / substep.divisions) else duration
         if (pattern.events.any(inStep)) {
             updatePattern(address, pattern.copy(events = pattern.events.filterNot(inStep)))
         } else if (pattern.events.size + offsets.size <= SEQ_MAX_EVENTS) {
             val events = offsets.map { delta ->
-                SeqEvent(tick + delta, sound, minOf(127, velocity),
-                    if (gate) duration else minOf(duration, SEQ_STEP / substep.divisions), pitch,
+                val note = SeqEvent(tick + delta, sound, minOf(127, velocity), noteDuration, pitch,
                     startPercent * SEQ_STEP / 100, gate = gate)
+                if (gate) note.copy(duration = minOf(duration, pattern.lengthTicks - pattern.startOf(note))) else note
             }
             updatePattern(address, pattern.copy(events = pattern.events + events))
             if (_transport.value.playing == null && velocity > 0) audition(sound, velocity)
@@ -409,11 +463,21 @@ internal class SequencerSession(
 
     fun eraseBar(address: SeqAddress, bar: Int, sound: SeqAddress?) {
         val pattern = _project.value?.patterns?.get(address) ?: return
-        val events = pattern.events.filterNot { it.tick / pattern.barTicks == bar && (sound == null || it.sound == sound) }
-        updatePattern(address, pattern.copy(events = events))
+        if (bar !in 0 until pattern.bars || !canWritePattern(address)) return
+        val events = pattern.events.filterNot {
+            (sound == null || it.sound == sound) && pattern.startOf(it) / pattern.barTicks == bar
+        }
+        val count = pattern.events.size - events.size
+        val location = "BAR ${bar + 1} · ${sound?.label ?: "ALL PADS"}"
+        if (count == 0) {
+            _status.value = "NO NOTES TO ERASE · $location"
+        } else if (updatePattern(address, pattern.copy(events = events))) {
+            _status.value = "ERASED $count NOTES · $location"
+        }
     }
 
     fun setHeldSound(address: SeqAddress?) {
+        if (heldSound == address || (address != null && (recording == null || _take.value != null))) return
         heldSound = address
         restoreMix()
     }
@@ -429,7 +493,9 @@ internal class SequencerSession(
     }
 
     fun cycleCountIn() {
-        _countIn.value = CountIn.entries[(_countIn.value.ordinal + 1) % CountIn.entries.size]
+        val next = CountIn.entries[(_countIn.value.ordinal + 1) % CountIn.entries.size]
+        _countIn.value = next
+        _status.value = if (_take.value == null) "COUNTIN ${next.label}" else "NEXT COUNTIN ${next.label}"
     }
 
     fun updateMix(address: SeqAddress, change: (SeqMix) -> SeqMix) {
@@ -454,9 +520,43 @@ internal class SequencerSession(
         _project.value?.let { player.setSequenceMix(it.channelGains(heldSound)) }
     }
 
-    fun audition(address: SeqAddress, velocity: Int = 127) {
-        val level = _project.value?.levelFor(address) ?: return
-        if (level > 0) resolveSound(address)?.let { player.playSequencePad(address, it, velocity) }
+    fun assignSoundBank(bank: Int, collector: Int) {
+        val project = _project.value ?: return
+        if (bank !in 0 until SEQ_BANKS || collector < 0 || project.collectorBank(bank) == collector) return
+        val mapped = if (bank == collector) project.soundBanks - bank else project.soundBanks + (bank to collector)
+        storage.saveSoundBank(bank, collector)
+        _project.value = project.copy(soundBanks = mapped)
+
+        refreshSoundUsers(project) { it.bank == bank }
+        _status.value = "SOUNDS ${'A' + bank} · [PADS] B${collector + 1}"
+    }
+
+    fun refreshCollectorPads(padsByBank: Map<Int, Set<Int>>) {
+        val project = _project.value ?: return
+        refreshSoundUsers(project) { padsByBank[project.collectorBank(it.bank)]?.contains(it.pad) == true }
+    }
+
+    private fun refreshSoundUsers(project: SeqProject, matches: (SeqAddress) -> Boolean) {
+        if (chainPlayback != null) return
+        val position = _transport.value
+        for (slot in listOfNotNull(position.playing, position.queued)) {
+            if (project.patterns[slot]?.events?.any { matches(it.sound) } == true) {
+                deferredReloads += slot
+            }
+        }
+        scheduleDeferredReload()
+    }
+
+    private fun resolveSound(address: SeqAddress): KitPad? {
+        val bank = _project.value?.collectorBank(address.bank) ?: address.bank
+        return resolveCollectorSound(address.copy(bank = bank))
+    }
+
+    fun audition(address: SeqAddress, velocity: Int = 127, collectorOverride: Int? = null) {
+        val project = _project.value ?: return
+        if (project.levelFor(address) <= 0) return
+        val collector = collectorOverride ?: project.collectorBank(address.bank)
+        resolveCollectorSound(address.copy(bank = collector))?.let { player.playSequencePad(address, it, velocity) }
     }
 
     fun savePatternChain(index: Int, chain: SeqPatternChain) {
@@ -474,14 +574,7 @@ internal class SequencerSession(
             _status.value = "FINISHING RECORDING"
             return
         }
-        val entries = chain.slots.map { address ->
-            val pattern = current.patterns[address]
-            if (pattern == null) {
-                _status.value = "CHAIN PATTERN ${address.label} IS EMPTY"
-                return
-            }
-            address to pattern
-        }
+        val entries = chainEntries(current, chain) ?: return
         stop()
         val playback = ChainPlayback(entries, chain.repeat)
         chainPlayback = playback
@@ -489,6 +582,16 @@ internal class SequencerSession(
         _chainPosition.value = first
         queueChainEntry(playback, first, afterId = 0L)
     }
+
+    private fun chainEntries(project: SeqProject, chain: SeqPatternChain): List<Pair<SeqAddress, SeqPattern>>? =
+        chain.slots.map { address ->
+            val pattern = project.patterns[address]
+            if (pattern == null) {
+                _status.value = "CHAIN PATTERN ${address.label} IS EMPTY"
+                return null
+            }
+            address to pattern
+        }
 
     private fun queueChainEntry(chain: ChainPlayback, index: Int, afterId: Long) {
         val (address, pattern) = chain.entries[index]
@@ -541,7 +644,10 @@ internal class SequencerSession(
         queuedId = id
         _transport.value = _transport.value.copy(queued = address, queuedDraft = address == null)
         if (!refresh) _status.value = null
-        player.playSequence(id, address?.index ?: SEQ_TRACKS, pattern, resolveSound, immediate, countInBars,
+        val soundBanks = _project.value?.soundBanks.orEmpty()
+        player.playSequence(id, address?.index ?: SEQ_TRACKS, pattern, { sound ->
+            resolveCollectorSound(sound.copy(bank = soundBanks[sound.bank] ?: sound.bank))
+        }, immediate, countInBars,
             _metroVolume.value, oneShot, afterId, onQueued = { missing ->
                 scope.launch {
                     if ((id == queuedId || id == activeId) && (!refresh || missing > 0)) {
@@ -632,7 +738,7 @@ internal class SequencerSession(
         val count = if (_transport.value.running) CountIn.OFF else _countIn.value
         val id = if (count == CountIn.WAIT) 0L
         else queuePattern(address, pattern, immediate = false, countInBars = count.bars)
-        _take.value = Take(address, id, RecordMode.WAITING)
+        _take.value = Take(address, id, RecordMode.WAITING, count)
         return true
     }
 
@@ -666,6 +772,7 @@ internal class SequencerSession(
 
         recording = null
         _recordingSlot.value = null
+        setHeldSound(null)
         if (reloadAfterArming && shouldReload(edit.address)) scheduleReload(edit.address)
         waitStart = null
         waitingStrikes.clear()
@@ -737,7 +844,19 @@ internal class SequencerSession(
             val duration = minOf(holdTicks ?: SEQ_STEP, pattern.lengthTicks - start)
             val note = SeqEvent(tick, sound, velocity, duration, pitch,
                 shuffleGrid = shuffleGrid, gate = holdTicks != null)
-            if (note !in pattern.events) appendCapturedNotes(address, listOf(note), pass)
+            val captured = appendCapturedNotes(address, listOf(note), pass)
+            if (recording === edit) {
+                val bar = start / pattern.barTicks + 1
+                val step = (start % pattern.barTicks) / SEQ_STEP + 1
+                val offset = start % SEQ_STEP
+                val positionLabel = if (offset == 0) "BAR $bar STEP $step" else "BAR $bar STEP $step +$offset TICKS"
+                val location = "${sound.label} · $positionLabel"
+                when (captured) {
+                    CaptureResult.RECORDED -> _status.value = "TAP REC · $location"
+                    CaptureResult.OCCUPIED -> _status.value = "TAP REC · $location · ALREADY OCCUPIED"
+                    CaptureResult.REJECTED -> Unit
+                }
+            }
         }
         if (velocity > 0) audition(sound, velocity)
     }
@@ -751,7 +870,13 @@ internal class SequencerSession(
         val pass = recording?.pass ?: return
         val strike = Strike(sound, atNs, velocity, quantize, strength)
         if (take.request == 0L) {
-            val pattern = _project.value?.patterns?.get(take.address) ?: return
+            val project = _project.value ?: return
+            val pattern = project.patterns[take.address] ?: return
+            if (velocity <= 0) return
+            if (project.levelFor(sound) <= 0) {
+                _status.value = "${sound.label} MUTED · COUNTIN WAIT"
+                return
+            }
             if (resolveSound(sound) == null) return
             val clock = pattern.copy(events = emptyList())
             waitStart = WaitStart(atNs, clock)
@@ -787,31 +912,38 @@ internal class SequencerSession(
     private fun captureClock(take: Take, position: PadPreviewPlayer.SequencePosition): SeqPattern? =
         requests[position.id]?.takeIf { position.id >= take.request && it.address == take.address }?.clock
 
-    private fun appendCapturedNotes(address: SeqAddress, notes: List<SeqEvent>, pass: CapturePass) {
-        val pattern = _project.value?.patterns?.get(address) ?: return
+    private fun appendCapturedNotes(address: SeqAddress, notes: List<SeqEvent>, pass: CapturePass): CaptureResult {
+        val pattern = _project.value?.patterns?.get(address) ?: return CaptureResult.REJECTED
         val occupied = if (notes.size > 1) {
             pattern.events.asSequence().filter { it.velocity > 0 }
                 .map { it.sound.index to pattern.startOf(it) }.toHashSet()
         } else null
         val additions = ArrayList<SeqEvent>(notes.size)
+        var skipped = CaptureResult.REJECTED
         for (note in notes) {
             if (note.tick !in 0 until pattern.lengthTicks) continue
             val tick = pattern.startOf(note)
-            val free = occupied?.add(note.sound.index to tick)
-                ?: pattern.events.none { it.velocity > 0 && it.sound == note.sound && pattern.startOf(it) == tick }
-            if (!free) continue
+            val free = occupied?.add(note.sound.index to tick) ?: pattern.events.none {
+                it == note || (it.velocity > 0 && it.sound == note.sound && pattern.startOf(it) == tick)
+            }
+            if (!free) {
+                skipped = CaptureResult.OCCUPIED
+                continue
+            }
             if (pattern.events.size + additions.size >= SEQ_MAX_EVENTS) {
                 _status.value = "PATTERN NOTE LIMIT REACHED"
+                skipped = CaptureResult.REJECTED
                 break
             }
             additions += note
         }
-        if (additions.isNotEmpty()) {
-            // Late arrivals belong to the pass in which the input was made.
-            val currentPass = recording?.takeIf { it.address == address }?.pass
-            if (currentPass != null && currentPass !== pass) currentPass.baseline += additions
-            updatePattern(address, pattern.copy(events = pattern.events + additions))
-        }
+        if (additions.isEmpty()) return skipped
+
+        // Late arrivals belong to the pass in which the input was made.
+        val currentPass = recording?.takeIf { it.address == address }?.pass
+        if (currentPass != null && currentPass !== pass) currentPass.baseline += additions
+        return if (updatePattern(address, pattern.copy(events = pattern.events + additions))) CaptureResult.RECORDED
+        else CaptureResult.REJECTED
     }
 
     class EraseGesture internal constructor(val finish: (Long) -> Unit, val cancel: () -> Unit)
@@ -874,8 +1006,8 @@ internal class SequencerSession(
         }
         return EraseGesture(finish = { endNs ->
             sampling.cancel()
-            launchRecordEdit(take.address) {
-                if (endNs < startNs || recording?.pass !== pass || pass.revision != revision) return@launchRecordEdit
+            if (endNs >= startNs && recording?.pass === pass && pass.revision == revision) launchRecordEdit(take.address) {
+                if (pass.revision != revision) return@launchRecordEdit
                 if (first == null) erasePoint(startNs)?.let { trace(it) }
                 val start = first
                 val end = erasePoint(endNs)
@@ -915,7 +1047,9 @@ internal class SequencerSession(
                 if (events.size != pattern.events.size) {
                     val currentPass = recording?.takeIf { it.address == take.address }?.pass
                     if (currentPass != null && currentPass !== pass) currentPass.baseline = currentPass.baseline.filterNot(erase)
-                    updatePattern(take.address, pattern.copy(events = events))
+                    if (updatePattern(take.address, pattern.copy(events = events))) {
+                        _status.value = "ERASED ${pattern.events.size - events.size} NOTES · ${sound.label}"
+                    }
                 }
             }
         }, cancel = { sampling.cancel() })
@@ -971,26 +1105,14 @@ internal class SequencerSession(
         prepareExport(PatternFile.BIN, "PTN$number.BIN", openDocument) { it.write(SeqPatternBin.encode(pattern)) }
     }
 
-    fun preparePatternAudio(address: SeqAddress, multipad: Boolean, openDocument: (String) -> Unit) {
+    fun preparePatternAudio(
+        address: SeqAddress, multipad: Boolean, onBlocked: (List<SeqAddress>) -> Unit, openDocument: (String) -> Unit
+    ) {
         if (exportBusy) return
         val project = _project.value ?: return
         val pattern = project.patterns[address] ?: return
-        val used = pattern.loopTimeline().map { it.event.sound }.distinct()
-            .filter { project.levelFor(it) > 0 }
-        if (used.isEmpty()) {
-            _status.value = "NO PLAYABLE NOTES IN THE LOOP"
-            return
-        }
-        val sounds = used.mapNotNull { sound ->
-            resolveSound(sound)?.takeIf { it.pcm.isNotEmpty() }?.let { sound to it }
-        }.toMap()
-        if (sounds.size != used.size) {
-            val missing = used.filterNot(sounds::containsKey)
-            val labels = missing.take(6).joinToString(" ") { it.label }
-            val suffix = if (missing.size > 6) " +${missing.size - 6}" else ""
-            _status.value = "LOAD SOUNDS IN [PADS] · $labels$suffix"
-            return
-        }
+        val sounds = resolveAudioExportSounds(project, listOf(pattern), "NO PLAYABLE NOTES IN THE LOOP", onBlocked)
+            ?: return
         val format = if (multipad) PatternFile.STEMS else PatternFile.WAV
         val action = if (multipad) "MULTIPAD" else "BOUNCE"
         val gains = project.channelGains()
@@ -1000,11 +1122,63 @@ internal class SequencerSession(
         }
     }
 
+    fun prepareChainBounce(
+        index: Int, chain: SeqPatternChain, onBlocked: (List<SeqAddress>) -> Unit, openDocument: (String) -> Unit
+    ) {
+        if (exportBusy || chain.slots.isEmpty()) return
+        val project = _project.value ?: return
+        if (chain.slots.any { pendingRecordEdits[it.index] != 0 }) {
+            _status.value = "FINISHING RECORDING"
+            return
+        }
+        val entries = chainEntries(project, chain) ?: return
+        val sounds = resolveAudioExportSounds(
+            project, entries.map { it.second }, "NO PLAYABLE NOTES IN THE CHAIN", onBlocked
+        ) ?: return
+        val number = (index + 1).toString().padStart(2, '0')
+        val gains = project.channelGains()
+        _status.value = "RENDERING CHAIN $number…"
+        prepareExport(PatternFile.WAV, "CHAIN_${number}_BOUNCE.wav", openDocument) { output ->
+            SeqAudioRender.writeChain(output, entries, sounds, gains)
+        }
+    }
+
+    private fun resolveAudioExportSounds(
+        project: SeqProject, patterns: List<SeqPattern>, noNotes: String, onBlocked: (List<SeqAddress>) -> Unit
+    ): Map<SeqAddress, KitPad>? {
+        val used = patterns.asSequence().flatMap { it.loopTimeline() }.map { it.event.sound }.distinct()
+            .filter { project.levelFor(it) > 0 }.toList()
+        if (used.isEmpty()) {
+            _status.value = noNotes
+            return null
+        }
+        val sounds = used.mapNotNull { sound ->
+            resolveSound(sound)?.takeIf { it.pcm.isNotEmpty() }?.let { sound to it }
+        }.toMap()
+        if (sounds.size != used.size) {
+            _status.value = "AUDIO EXPORT BLOCKED · ${used.size - sounds.size} SOUNDS UNAVAILABLE"
+            onBlocked(used.sortedBy { it.index })
+            return null
+        }
+        return sounds
+    }
+
+    fun acknowledgeBinImport(address: SeqAddress): Boolean = _importedBin.compareAndSet(address, null)
+
+    private fun canImportBin(address: SeqAddress): Boolean {
+        if (!canWritePattern(address)) return false
+        if (recording?.address == address || pendingRecordEdits[address.index] != 0) {
+            _status.value = "FINISH RECORDING ${address.label} BEFORE BIN IMPORT"
+            return false
+        }
+        return true
+    }
+
     fun importBin(uri: Uri, address: SeqAddress, replace: Boolean) {
         scope.launch {
             loadProject.join()
             val project = _project.value ?: return@launch
-            if (!canWritePattern(address)) return@launch
+            if (!canImportBin(address)) return@launch
             val previous = project.patterns[address]
             if (previous != null && !replace) {
                 _status.value = "TARGET PATTERN ALREADY EXISTS"
@@ -1015,12 +1189,14 @@ internal class SequencerSession(
                     val input = checkNotNull(context.contentResolver.openInputStream(uri))
                     input.use { SeqPatternBin.read(it, previous?.bpm ?: 120) }
                 }
+                if (!canImportBin(address)) return@launch
                 if (_project.value?.patterns?.get(address) != previous) {
                     _status.value = "TARGET PATTERN CHANGED"
                     return@launch
                 }
                 if (!updatePattern(address, pattern)) return@launch
                 _status.value = "BIN LOADED ${address.label} · ${pattern.bpm} BPM"
+                _importedBin.value = address
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (invalid: IllegalArgumentException) {

@@ -24,6 +24,7 @@ internal object NativeAudio {
     external fun sequence(handle: Long, id: Long, slot: Int, bpm: Int, length: Int, beats: Int, ids: LongArray, groups: IntArray,
                           hits: IntArray, immediate: Boolean, countInBars: Int, countInVolume: Int,
                           oneShot: Boolean, afterId: Long): Boolean
+    internal const val SEQUENCE_TICK_BITS = 18
     external fun renderSequenceOffline(handle: Long, frames: Int, output: java.nio.ByteBuffer, tracks: IntArray): Boolean
     external fun stopSequence(handle: Long)
     external fun cancelSequence(handle: Long, slot: Int, through: Long)
