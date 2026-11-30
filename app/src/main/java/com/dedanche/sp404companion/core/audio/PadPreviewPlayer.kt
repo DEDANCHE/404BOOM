@@ -65,6 +65,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "404BOOM audio control").apply { isDaemon = true } }
         .apply { removeOnCancelPolicy = true }
     private val released = AtomicBoolean(false)
+    private val handleLifetime = Any()
     private var handle = 0L
     private var foreground = context == null
     private var pendingPoll: ScheduledFuture<*>? = null
@@ -162,7 +163,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     init {
         worker.execute {
             try {
-                handle = NativeAudio.create()
+                val created = NativeAudio.create()
+                synchronized(handleLifetime) { handle = created }
                 if (handle == 0L) publishError("Audio engine allocation failed") else {
                     applyDevice()
                     schedulePoll(0)
@@ -305,7 +307,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         return id
     }
     private fun sampleKey(pad: KitPad, renderedOnly: Boolean = false): PcmCacheKey {
-        val stereo = pad.stereoPcm?.takeIf { it.isNotEmpty() && it.size % 2 == 0 }
+        val stereo = pad.sequenceStereoPcm()
         val patch = if (stereo == null && !renderedOnly) MalletPreviewSample.patch(pad) ?: FmPreviewSample.patch(pad) else null
         return PcmCacheKey(stereo ?: pad.pcm, DrumSynth.SAMPLE_RATE, patch, pad.renderRecipe.takeIf { patch != null },
             stereo = stereo != null, hat = pad.hatPriority())
@@ -535,12 +537,20 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         NativeAudio.sequenceMetronome(handle, level)
     }
 
-    internal fun captureSequence(timeNs: Long, onPosition: (SequencePosition?) -> Unit) =
+    internal fun captureSequence(timeNs: Long, trace: LongArray? = null, onPosition: (SequencePosition?) -> Unit) =
         submit(onUnavailable = { onPosition(null) }) {
-            val position = NativeAudio.sequenceCapture(handle, timeNs)
+            val position = NativeAudio.sequenceCapture(handle, timeNs, trace)
             onPosition(if (position == 0L) null else SequencePosition(position ushr SEQUENCE_TICK_BITS,
                 (position and ((1L shl SEQUENCE_TICK_BITS) - 1)).toInt()))
         }
+
+    internal fun cancelSequence(address: SeqAddress, through: Long) {
+        // Publish the native cutoff without waiting behind sample preparation on the worker.
+        synchronized(handleLifetime) {
+            if (!released.get() && handle != 0L) NativeAudio.cancelSequence(handle, address.index, through)
+        }
+        submit { schedulePoll(0) }
+    }
 
     internal fun stopSequence() = submit {
         NativeAudio.stopSequence(handle)
@@ -563,6 +573,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         immediate: Boolean,
         countInBars: Int,
         countInVolume: Int,
+        oneShot: Boolean,
+        afterId: Long,
         onQueued: (Int) -> Unit,
         onFailure: (String) -> Unit
     ) = submit(onUnavailable = { onFailure("Audio engine unavailable") }) {
@@ -584,17 +596,9 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
                 ids[address.index] = sample(pad.pcm, reserved = keys, pad = pad, renderedOnly = true)
                 groups[address.index] = pad.muteGroup
             }
-            val words = IntArray(hits.size * 5)
-            hits.forEachIndexed { index, (event, start, end) ->
-                val at = index * 5
-                words[at] = start
-                words[at + 1] = event.sound.index
-                words[at + 2] = event.velocity
-                words[at + 3] = if (event.gate) end - start else 0
-                words[at + 4] = event.pitch
-            }
+            val words = hits.nativeSequenceWords()
             check(NativeAudio.sequence(handle, requestId, slot, pattern.bpm, pattern.loopLengthTicks, pattern.beats,
-                ids, groups, words, immediate, countInBars, countInVolume)) {
+                ids, groups, words, immediate, countInBars, countInVolume, oneShot, afterId)) {
                 "Audio engine could not queue the pattern"
             }
             schedulePoll(0)
@@ -649,9 +653,9 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         worker.execute {
             try {
                 streamingPreview?.cancel()
-                if (handle != 0L) NativeAudio.destroy(handle)
+                val closing = synchronized(handleLifetime) { handle.also { handle = 0L } }
+                if (closing != 0L) NativeAudio.destroy(closing)
             } finally {
-                handle = 0L
                 cache.clear()
                 preparing.values.forEach { it.cancel() }
                 preparing.clear()

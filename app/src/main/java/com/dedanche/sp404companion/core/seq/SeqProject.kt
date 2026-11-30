@@ -8,6 +8,7 @@ internal const val SEQ_TRACKS = SEQ_BANKS * SEQ_PADS
 internal const val SEQ_TICKS_PER_BEAT = 480
 internal const val SEQ_STEP = SEQ_TICKS_PER_BEAT / 4
 internal const val SEQ_MAX_EVENTS = 24_000
+internal val SEQ_PLAYBACK_LENGTHS = listOf(1, 2, 4, 8, 16, 32, 64)
 
 internal data class SeqAddress(val bank: Int, val pad: Int) {
     val label: String get() = "${'A' + bank}${(pad + 1).toString().padStart(2, '0')}"
@@ -22,8 +23,10 @@ internal data class SeqEvent(
     val pitch: Int = 0,
     val offset: Int = 0,
     val shuffleGrid: Int = SEQ_STEP,
-    val gate: Boolean = duration > SEQ_STEP / 2
+    val gate: Boolean = duration > SEQ_STEP / 2,
+    val nativeNote: SeqNativeNote? = null
 )
+internal data class SeqNativeNote(val pitchCode: Int, val offVelocity: Int, val flags: Int)
 internal data class SeqTimedEvent(val event: SeqEvent, val start: Int, val end: Int)
 
 internal data class SeqPattern(
@@ -33,7 +36,8 @@ internal data class SeqPattern(
     val bars: Int = 1,
     val events: List<SeqEvent> = emptyList(),
     val loopStartBar: Int = 0,
-    val loopBars: Int = 0
+    val loopBars: Int = 0,
+    val binMeterCode: Int? = null
 ) {
     val barTicks: Int get() = beats * SEQ_TICKS_PER_BEAT
     val lengthTicks: Int get() = bars * barTicks
@@ -41,6 +45,18 @@ internal data class SeqPattern(
     val playbackBars: Int get() = if (loopBars == 0) bars else loopBars
     val loopStartTick: Int get() = loopStartBar * barTicks
     val loopLengthTicks: Int get() = playbackBars * barTicks
+
+    fun wrapLoopTick(tick: Int): Int = loopStartTick + Math.floorMod(tick - loopStartTick, loopLengthTicks)
+
+    fun nearestLoopGridTick(tick: Int, grid: Int, shuffleGrid: Int): Int {
+        val end = loopStartTick + loopLengthTicks
+        val first = loopStartTick / grid
+        val last = (end - 1) / grid
+        val cell = tick / grid
+        val candidates = (cell - 1..cell + 1).filter { it in first..last }
+            .map { loopStartTick.coerceAtLeast(it * grid) } + listOf(last * grid - loopLengthTicks, end)
+        return candidates.minBy { kotlin.math.abs(tick - playbackTick(it, shuffleGrid)) }
+    }
 
     fun playbackTick(tick: Int, grid: Int = SEQ_STEP): Int {
         if (grid == 0) return tick
@@ -58,7 +74,12 @@ internal data class SeqPattern(
     }
 
     fun timeline(): List<SeqTimedEvent> = events.groupBy { it.sound }.values.flatMap { track ->
-        val ordered = track.filter { it.velocity > 0 }.associateBy(::startOf).entries.sortedBy { it.key }
+        // A pad has one onset per tick. Keep the strongest articulation after shuffle.
+        val ordered = track.filter { it.velocity > 0 }.groupingBy(::startOf)
+            .reduce { _, first, next ->
+                if (next.velocity > first.velocity || (next.velocity == first.velocity && next.duration > first.duration)) next
+                else first
+            }.entries.sortedBy { it.key }
         ordered.mapIndexed { index, (start, event) ->
             val next = ordered.getOrNull(index + 1)?.key ?: lengthTicks
             SeqTimedEvent(event, start, minOf(start + event.duration, next, lengthTicks))
@@ -73,6 +94,91 @@ internal data class SeqPattern(
         }
     }
 
+    fun duplicated(): SeqPattern? {
+        if (bars > 32 || events.size > SEQ_MAX_EVENTS / 2) return null
+        val doubled = copy(bars = bars * 2)
+        fun shifted(event: SeqEvent, shift: Int): SeqEvent {
+            val start = startOf(event)
+            val tick = event.tick + shift
+            return event.copy(tick = tick, offset = start + shift - doubled.playbackTick(tick, event.shuffleGrid),
+                duration = event.duration.coerceAtMost(lengthTicks - start))
+        }
+        return doubled.copy(events = events.map { shifted(it, 0) } + events.map { shifted(it, lengthTicks) })
+    }
+
+    fun cropped(): SeqPattern {
+        val first = loopStartBar
+        val last = first + playbackBars
+        return withoutBars((0 until bars).filterTo(mutableSetOf()) { it !in first until last })
+            ?.copy(loopStartBar = 0, loopBars = 0) ?: this
+    }
+
+    fun withoutBars(removed: Set<Int>): SeqPattern? {
+        val deleted = removed.filter { it in 0 until bars }.sorted()
+        if (deleted.isEmpty()) return this
+        val keep = bars - deleted.size
+        if (keep == 0) return null
+        val oldLoopEnd = loopStartBar + playbackBars
+        val retainedLoop = playbackBars - deleted.count { it in loopStartBar until oldLoopEnd }
+        val retainedStart = loopStartBar - deleted.count { it < loopStartBar }
+        val newLength = if (retainedLoop in 1 until keep) retainedLoop else 0
+        val layout = copy(bars = keep, events = emptyList(),
+            loopStartBar = if (newLength == 0) 0 else retainedStart, loopBars = newLength)
+
+        fun compactTick(tick: Int): Int =
+            tick - deleted.sumOf { (tick - it * barTicks).coerceIn(0, barTicks) }
+
+        val retained = events.mapNotNull { event ->
+            val start = startOf(event)
+            if (start / barTicks in deleted) return@mapNotNull null
+            val position = compactTick(start)
+            val nominal = compactTick(event.tick).coerceIn(0, layout.lengthTicks - 1)
+            val end = compactTick(minOf(start + event.duration, lengthTicks))
+            event.copy(tick = nominal, offset = position - layout.playbackTick(nominal, event.shuffleGrid),
+                duration = (end - position).coerceAtLeast(1))
+        }
+        return layout.copy(events = retained.distinct())
+    }
+
+    fun quantized(sounds: Set<SeqAddress>, start: Int, end: Int, quantize: SeqQuantize, strength: Int): SeqPattern {
+        if (quantize == SeqQuantize.OFF || sounds.isEmpty() || start !in 0 until end || end > lengthTicks ||
+            (!quantize.shuffled && strength == 0)) return this
+        val grid = quantize.grid
+        val shuffle = if (quantize.shuffled) strength - 50 else 0
+        val first = ((start + grid - 1) / grid) * grid
+        val last = ((end - 1) / grid) * grid
+        if (first > last) return this
+        data class Move(val index: Int, val from: Int, val to: Int)
+
+        val moves = events.mapIndexedNotNull { index, event ->
+            val heard = startOf(event)
+            if (event.sound !in sounds || heard !in start until end) return@mapIndexedNotNull null
+            val base = (heard / grid) * grid
+            val target = ((base - grid)..(base + grid) step grid)
+                .map { it.coerceIn(first, last) }
+                .map { tick -> (tick + if (tick / grid % 2 == 1) grid * shuffle / 100 else 0).coerceIn(start, end - 1) }
+                .minBy { kotlin.math.abs(it - heard) }
+            val tick = if (quantize.shuffled) target else heard + ((target - heard) * strength / 100f).roundToInt()
+            if (tick == heard) null else Move(index, heard, tick)
+        }.sortedBy { kotlin.math.abs(it.to - it.from) }
+        if (moves.isEmpty()) return this
+
+        val occupied = events.groupingBy { it.sound to startOf(it) }.eachCount().toMutableMap()
+        val edited = events.toMutableList()
+        for (move in moves) {
+            val event = events[move.index]
+            val destination = event.sound to move.to
+            // Keep the original hit when quantization would merge two attacks on the same pad.
+            if (destination in occupied) continue
+            val source = event.sound to move.from
+            val remaining = occupied.getValue(source) - 1
+            if (remaining == 0) occupied.remove(source) else occupied[source] = remaining
+            occupied[destination] = 1
+            edited[move.index] = event.copy(tick = move.to, offset = 0, shuffleGrid = 0)
+        }
+        return copy(events = edited)
+    }
+
     fun resized(beats: Int, bars: Int): SeqPattern {
         if (beats == this.beats && bars == this.bars) return this
         val newBarTicks = beats * SEQ_TICKS_PER_BEAT
@@ -83,6 +189,7 @@ internal data class SeqPattern(
         }
         val length = loopBars.takeIf { it in 1 until bars } ?: 0
         return copy(beats = beats, bars = bars, events = resized,
+            binMeterCode = binMeterCode.takeIf { beats == this.beats },
             loopStartBar = if (length == 0) 0 else loopStartBar.coerceAtMost(bars - length), loopBars = length)
     }
 }
@@ -102,19 +209,11 @@ internal enum class SeqQuantize(val label: String, val grid: Int, val shuffled: 
     fun capture(pattern: SeqPattern, tick: Int, strength: Int, sound: SeqAddress, velocity: Int): SeqEvent {
         val input = SeqEvent(tick, sound, velocity, SEQ_STEP / 2, shuffleGrid = 0)
         if (this == OFF || (!shuffled && strength == 0)) return input
-        val lo = pattern.loopStartTick
-        val hi = lo + pattern.loopLengthTicks
-        val first = lo / grid
-        val last = (hi - 1) / grid
         val shuffleGrid = if (shuffled) grid else 0
-        val cell = tick / grid
-        val candidates = (cell - 1..cell + 1).filter { it in first..last }.map { lo.coerceAtLeast(it * grid) } +
-            listOf(last * grid - pattern.loopLengthTicks, hi)
-        fun wrap(position: Int): Int = lo + Math.floorMod(position - lo, pattern.loopLengthTicks)
-        val nearest = candidates.minBy { kotlin.math.abs(tick - pattern.playbackTick(it, shuffleGrid)) }
-        if (shuffled) return input.copy(tick = wrap(nearest), shuffleGrid = grid)
+        val nearest = pattern.nearestLoopGridTick(tick, grid, shuffleGrid)
+        if (shuffled) return input.copy(tick = pattern.wrapLoopTick(nearest), shuffleGrid = grid)
         val corrected = tick + ((nearest - tick) * strength / 100f).roundToInt()
-        return input.copy(tick = wrap(corrected))
+        return input.copy(tick = pattern.wrapLoopTick(corrected))
     }
 }
 
@@ -135,9 +234,15 @@ internal data class SeqSubstep(val label: String, val divisions: Int, val mask: 
 
 internal data class SeqMix(val level: Int = 127, val muted: Boolean = false, val pan: Int = 0)
 
+internal const val SEQ_CHAIN_LIMIT = 16
+internal enum class SeqChainRepeat(val label: String) { ALL("ALL"), CURRENT("CURRENT"), OFF("OFF") }
+internal data class SeqPatternChain(val slots: List<SeqAddress> = emptyList(), val repeat: SeqChainRepeat = SeqChainRepeat.ALL)
+
 internal data class SeqProject(
     val patterns: Map<SeqAddress, SeqPattern> = emptyMap(),
-    val mix: Map<SeqAddress, SeqMix> = emptyMap()
+    val mix: Map<SeqAddress, SeqMix> = emptyMap(),
+    val protectedBanks: Set<Int> = emptySet(),
+    val chains: Map<Int, SeqPatternChain> = emptyMap()
 ) {
     fun levelFor(sound: SeqAddress): Int {
         val settings = mix[sound] ?: SeqMix()

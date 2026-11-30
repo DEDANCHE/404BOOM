@@ -35,12 +35,28 @@ internal class SeqProjectStorage(context: Context) {
                 )
             }
         }
-        return SeqProject(patterns, mix)
+        val protection = values["protected_banks"] as? Int ?: 0
+        val protectedBanks = (0 until SEQ_BANKS).filterTo(mutableSetOf()) { protection and (1 shl it) != 0 }
+        val chains = buildMap {
+            for (index in 0 until SEQ_CHAIN_LIMIT) {
+                val fields = (values["chain_$index"] as? String)?.split(',') ?: continue
+                if (fields.size !in 1..(SEQ_CHAIN_LIMIT + 1)) continue
+                val repeat = SeqChainRepeat.entries.firstOrNull { it.name == fields.first() } ?: continue
+                val addresses = fields.drop(1).mapNotNull { field ->
+                    field.toIntOrNull()?.takeIf { it in 0 until SEQ_TRACKS }
+                        ?.let { SeqAddress(it / SEQ_PADS, it % SEQ_PADS) }
+                }
+                if (addresses.size == fields.size - 1) put(index, SeqPatternChain(addresses, repeat))
+            }
+        }
+        return SeqProject(patterns, mix, protectedBanks, chains)
     }
 
-    fun savePattern(address: SeqAddress, pattern: SeqPattern?) {
+    fun savePattern(address: SeqAddress, pattern: SeqPattern?) = savePatterns(mapOf(address to pattern))
+
+    fun savePatterns(patterns: Map<SeqAddress, SeqPattern?>) {
         synchronized(pendingPatterns) {
-            pendingPatterns[address] = pattern
+            pendingPatterns.putAll(patterns)
             if (writeScheduled) return
             writeScheduled = true
             writer.execute(::writePendingPatterns)
@@ -65,6 +81,16 @@ internal class SeqProjectStorage(context: Context) {
         }
     }
 
+    fun saveChain(index: Int, chain: SeqPatternChain) {
+        prefs.edit().putString("chain_$index", (listOf(chain.repeat.name) + chain.slots.map { it.index.toString() })
+            .joinToString(",")).apply()
+    }
+
+    fun saveBankProtection(banks: Set<Int>) {
+        val mask = banks.fold(0) { result, bank -> result or (1 shl bank) }
+        prefs.edit().putInt("protected_banks", mask).apply()
+    }
+
     fun saveMix(address: SeqAddress, mix: SeqMix) {
         val key = "mix_${address.index}"
         val panKey = "pan_${address.index}"
@@ -80,19 +106,28 @@ internal class SeqProjectStorage(context: Context) {
     }
 
     private fun encodePattern(pattern: SeqPattern): String = buildString {
-        append("3|").append(pattern.bpm).append(',').append(pattern.swing).append(',')
+        val native = pattern.binMeterCode != null || pattern.events.any { it.nativeNote != null }
+        append(if (native) "5|" else "3|").append(pattern.bpm).append(',').append(pattern.swing).append(',')
         append(pattern.beats).append(',').append(pattern.bars).append(',')
         append(pattern.loopStartBar).append(',').append(pattern.loopBars)
+        if (native) append(',').append(pattern.binMeterCode ?: -1)
         for (event in pattern.events) {
             append(',').append(event.tick).append(',').append(event.sound.index)
             append(',').append(event.velocity).append(',').append(event.duration)
             append(',').append(event.pitch).append(',').append(event.offset)
             append(',').append(event.shuffleGrid).append(',').append(if (event.gate) 1 else 0)
+            if (native) {
+                val note = event.nativeNote
+                append(',').append(note?.pitchCode ?: -1).append(',').append(note?.offVelocity ?: 0)
+                    .append(',').append(note?.flags ?: 0)
+            }
         }
     }
 
     private fun decodePattern(encoded: String): SeqPattern? {
-        val version3 = encoded.startsWith("3|")
+        val version5 = encoded.startsWith("5|")
+        val hasNativeMetadata = version5 || encoded.startsWith("4|")
+        val version3 = hasNativeMetadata || encoded.startsWith("3|")
         val version2 = version3 || encoded.startsWith("2|")
         val tokens = StringTokenizer(if (version2) encoded.substring(2) else encoded, ",")
         fun nextInt(): Int? = if (tokens.hasMoreTokens()) tokens.nextToken().toIntOrNull() else null
@@ -103,7 +138,9 @@ internal class SeqProjectStorage(context: Context) {
         val loopStart = if (version3) nextInt()?.takeIf { it in 0 until bars } ?: return null else 0
         val loopBars = if (version3) nextInt()?.takeIf { it in 0..bars - loopStart } ?: return null else 0
         if (loopBars == 0 && loopStart != 0) return null
-        val pattern = SeqPattern(bpm, swing, beats, bars, loopStartBar = loopStart, loopBars = loopBars)
+        val meterCode = if (hasNativeMetadata) nextInt()?.takeIf { it in -1..255 } ?: return null else -1
+        val pattern = SeqPattern(bpm, swing, beats, bars, loopStartBar = loopStart, loopBars = loopBars,
+            binMeterCode = meterCode.takeIf { it >= 0 })
         val events = ArrayList<SeqEvent>()
         val used = HashSet<SeqEvent>()
         while (tokens.hasMoreTokens()) {
@@ -118,7 +155,17 @@ internal class SeqProjectStorage(context: Context) {
                 val offset = nextInt()?.takeIf { it in -215040..215040 } ?: return null
                 val grid = nextInt()?.takeIf { it == 0 || it == SEQ_STEP || it == SEQ_STEP * 2 } ?: return null
                 val gate = nextInt()?.takeIf { it in 0..1 } ?: return null
-                SeqEvent(tick, address, velocity, duration, pitch, offset, grid, gate == 1)
+                val native = if (hasNativeMetadata) {
+                    val code = nextInt()?.takeIf { it == -1 || it in 0..255 } ?: return null
+                    val off = nextInt()?.takeIf { it in 0..127 } ?: return null
+                    val flags = nextInt()?.takeIf { it in 0..240 && it % 16 == 0 } ?: return null
+                    if (code < 0) null else SeqNativeNote(code, off, flags)
+                } else null
+                // Version 4 used the raw inclusive BIN gate for imported notes.
+                val length = if (!version5 && native != null && gate == 1 && duration in 1..0xffff) {
+                    duration + 1
+                } else duration
+                SeqEvent(tick, address, velocity, length, pitch, offset, grid, gate == 1, native)
             } else SeqEvent(tick, address, velocity, duration)
             if (!used.add(event)) return null
             events += event

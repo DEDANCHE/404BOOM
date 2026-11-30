@@ -1,8 +1,14 @@
 package com.dedanche.sp404companion.ui.screens
 
+import android.os.SystemClock
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -10,6 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +63,47 @@ internal fun OptionRow(
 }
 
 @Composable
-internal fun AsciiTabButton(label: String, selected: Boolean, fg: Color, bg: Color, onClick: () -> Unit) {
+internal fun AsciiTabButton(
+    label: String,
+    selected: Boolean,
+    fg: Color,
+    bg: Color,
+    interactionSource: MutableInteractionSource? = null,
+    onPress: ((Long) -> Unit)? = null,
+    onRelease: ((Boolean) -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    val latestPress by rememberUpdatedState(onPress)
+    val latestRelease by rememberUpdatedState(onRelease)
+    val latestClick by rememberUpdatedState(onClick)
+    val input = when {
+        onPress != null -> Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                val release = latestRelease
+                var released = false
+                try {
+                    latestPress?.invoke(down.uptimeMillis)
+                    waitForUpOrCancellation()?.let {
+                        released = true
+                        it.consume()
+                    }
+                } finally {
+                    release?.invoke(released)
+                }
+            }
+        }.semantics {
+            role = Role.Button
+            this.onClick {
+                if (latestRelease == null) latestPress?.invoke(SystemClock.uptimeMillis())
+                else latestClick()
+                true
+            }
+        }
+        interactionSource == null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier.clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
+    }
     Text(
         text = label,
         color = if (selected) bg else fg,
@@ -63,7 +114,7 @@ internal fun AsciiTabButton(label: String, selected: Boolean, fg: Color, bg: Col
         softWrap = false,
         modifier = Modifier
             .background(if (selected) fg else bg)
-            .clickable(onClick = onClick)
+            .then(input)
             .padding(horizontal = 6.dp, vertical = 8.dp)
     )
 }

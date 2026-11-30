@@ -1,0 +1,159 @@
+package com.dedanche.sp404companion.core.audio
+
+import com.dedanche.sp404companion.core.seq.SEQ_TICKS_PER_BEAT
+import com.dedanche.sp404companion.core.seq.SEQ_TRACKS
+import com.dedanche.sp404companion.core.seq.SeqAddress
+import com.dedanche.sp404companion.core.seq.SeqPattern
+import com.dedanche.sp404companion.core.seq.SeqTimedEvent
+import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
+import com.dedanche.sp404companion.core.usb.WavBitFormat
+import java.io.File
+import java.io.FilterOutputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlin.math.roundToInt
+
+internal fun KitPad.sequenceStereoPcm(): ShortArray? = stereoPcm?.takeIf { it.isNotEmpty() && it.size % 2 == 0 }
+
+internal fun List<SeqTimedEvent>.nativeSequenceWords(): IntArray {
+    val words = IntArray(size * 5)
+    forEachIndexed { index, (event, start, end) ->
+        val at = index * 5
+        words[at] = start
+        words[at + 1] = event.sound.index
+        words[at + 2] = event.velocity
+        words[at + 3] = if (event.gate) end - start else 0
+        words[at + 4] = event.pitch
+    }
+    return words
+}
+
+/** Renders through an isolated instance of the native sequencer, without an output stream. */
+internal object SeqAudioRender {
+    private const val CHANNELS = 2
+    private const val CHUNK_FRAMES = 1024
+    private val unsafeName = Regex("[^A-Za-z0-9_-]+")
+
+    suspend fun write(
+        output: OutputStream,
+        cacheDir: File,
+        pattern: SeqPattern,
+        sounds: Map<SeqAddress, KitPad>,
+        gains: FloatArray,
+        multipad: Boolean
+    ) {
+        val hits = pattern.loopTimeline().filter { it.event.sound in sounds }
+        require(hits.isNotEmpty()) { "NO PLAYABLE NOTES IN THE LOOP" }
+        val rate = DrumSynth.SAMPLE_RATE
+        val frames = (pattern.loopLengthTicks * (rate * 60.0 / (pattern.bpm * SEQ_TICKS_PER_BEAT))).roundToInt()
+        val tracks = if (multipad) hits.map { it.event.sound }.distinct().sortedBy { it.index } else emptyList()
+        val handle = NativeAudio.create()
+        check(handle != 0L) { "AUDIO RENDER UNAVAILABLE" }
+        try {
+            val ids = LongArray(SEQ_TRACKS)
+            val groups = IntArray(SEQ_TRACKS)
+            for ((address, pad) in sounds) {
+                currentCoroutineContext().ensureActive()
+                val stereo = pad.sequenceStereoPcm()
+                val id = NativeAudio.load(handle, stereo ?: pad.pcm, pad.hatPriority(), stereo != null)
+                require(id != 0L) { "PATTERN EXCEEDS AUDIO SAMPLE BUDGET" }
+                ids[address.index] = id
+                groups[address.index] = pad.muteGroup
+            }
+            NativeAudio.sequenceMix(handle, gains)
+            check(NativeAudio.sequence(handle, 1L, SEQ_TRACKS, pattern.bpm, pattern.loopLengthTicks, pattern.beats,
+                ids, groups, hits.nativeSequenceWords(), true, 0, 0, true, 0L)) { "PATTERN AUDIO COULD NOT BE SCHEDULED" }
+            if (multipad) writeStems(handle, tracks, sounds, frames, rate, cacheDir, output)
+            else {
+                output.write(Sp404UsbProtocol.wavHeader(frames * CHANNELS, WavBitFormat.PCM_16BIT, rate, CHANNELS))
+                render(handle, frames, IntArray(0), listOf(output), pcm16 = true)
+            }
+        } finally {
+            NativeAudio.destroy(handle)
+        }
+    }
+
+    private suspend fun writeStems(
+        handle: Long, tracks: List<SeqAddress>, sounds: Map<SeqAddress, KitPad>, frames: Int, rate: Int,
+        cacheDir: File, output: OutputStream
+    ) {
+        val rawBytes = frames.toLong() * tracks.size * CHANNELS * Float.SIZE_BYTES
+        val requiredBytes = rawBytes + 58L * tracks.size
+        require(cacheDir.usableSpace >= requiredBytes) { "NOT ENOUGH STORAGE FOR MULTIPAD EXPORT" }
+        val directory = Files.createTempDirectory(cacheDir.toPath(), "seq-stems-").toFile()
+        try {
+            val files = tracks.map { address ->
+                val padName = unsafeName.replace(sounds.getValue(address).name, "_").trim('_').take(64)
+                File(directory, if (padName.isEmpty()) "${address.label}.wav" else "${address.label}_$padName.wav")
+            }
+            val header = Sp404UsbProtocol.wavHeader(frames * CHANNELS, WavBitFormat.FLOAT_32BIT, rate, CHANNELS)
+            val writers = ArrayList<OutputStream>(files.size)
+            try {
+                for (file in files) {
+                    val stream = file.outputStream().buffered(32 * 1024)
+                    writers += stream
+                    stream.write(header)
+                }
+                render(handle, frames, tracks.map { it.index }.toIntArray(), writers, pcm16 = false)
+                for (stream in writers) stream.flush()
+            } finally {
+                for (stream in writers) runCatching { stream.close() }
+            }
+            val nonClosingOutput = object : FilterOutputStream(output) {
+                override fun write(bytes: ByteArray, offset: Int, size: Int) = out.write(bytes, offset, size)
+                override fun close() = flush()
+            }
+            ZipOutputStream(nonClosingOutput).use { archive ->
+                val buffer = ByteArray(64 * 1024)
+                for (file in files) {
+                    archive.putNextEntry(ZipEntry(file.name))
+                    file.inputStream().use { input ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            archive.write(buffer, 0, count)
+                        }
+                    }
+                    archive.closeEntry()
+                    file.delete()
+                }
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private suspend fun render(
+        handle: Long, frames: Int, tracks: IntArray, outputs: List<OutputStream>, pcm16: Boolean
+    ) {
+        val native = ByteBuffer.allocateDirect(CHUNK_FRAMES * CHANNELS * Float.SIZE_BYTES * (tracks.size + 1))
+            .order(ByteOrder.nativeOrder())
+        val samples = native.asFloatBuffer()
+        val wav = ByteBuffer.allocate(CHUNK_FRAMES * CHANNELS * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        var remaining = frames
+        while (remaining > 0) {
+            currentCoroutineContext().ensureActive()
+            val count = minOf(remaining, CHUNK_FRAMES)
+            val sampleCount = count * CHANNELS
+            check(NativeAudio.renderSequenceOffline(handle, count, native, tracks)) { "PATTERN AUDIO RENDER FAILED" }
+            for ((index, output) in outputs.withIndex()) {
+                val offset = if (pcm16) 0 else (index + 1) * sampleCount
+                wav.clear()
+                for (sample in offset until offset + sampleCount) {
+                    val value = samples.get(sample)
+                    if (pcm16) wav.putShort((value.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
+                    else wav.putFloat(value)
+                }
+                output.write(wav.array(), 0, wav.position())
+            }
+            remaining -= count
+        }
+    }
+}
