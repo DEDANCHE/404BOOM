@@ -30,9 +30,9 @@
 
 ## Sequencer [SEQ]
 
-Load sounds in `[PADS]`, then open `[SEQ]`. `[PAT]` stores up to 160 patterns across banks A–J. `[MIX]` controls the sounds those patterns trigger. A pattern slot and a sound address are independent. For example, pattern B02 can trigger sounds A03 and J16. The sequencer uses the first ten `[PADS]` banks as sound banks A–J. `[GEN]` is paused.
+Load sounds in `[PADS]`, then open `[SEQ]`. `[PAT]` stores up to 160 patterns across banks A–J. `[MIX]` controls the sounds those patterns trigger. A pattern slot and a sound address are independent. For example, pattern B02 can trigger sounds A03 and J16. Sound banks A–J use `[PADS]` banks B1–B10 by default. Any `[PADS]` bank can be assigned to an A–J sound bank. `[GEN]` is paused.
 
-Tap `A/F`, `B/G`, `C/H`, `D/I` or `E/J` to choose a bank. Tap the active pair again to switch to its other letter. Check the `PATTERNS` or `SOUNDS` label to see what the pads address. In the tables, `→` means tap the controls in order. `SHIFT` stays engaged after a tap. For the two bank commands marked **hold**, keep the first button pressed while tapping `EXIT`. Use the `−` and `+` buttons beside a control to adjust it.
+Tap `A/F`, `B/G`, `C/H`, `D/I` or `E/J` to choose a bank. Tap the active pair again to switch to its other letter. Check the `PATTERNS` or `SOUNDS` label to see what the pads address. In the tables, `→` means tap the controls in order. In `[PAT]`, hold `SHIFT` while pressing the other control, or tap `SHIFT` briefly to engage it for one-handed use. For the two bank commands marked **hold**, keep the first button pressed while tapping `EXIT`. Use the `−` and `+` buttons beside a control to adjust it.
 
 ### Select and play patterns
 
@@ -41,13 +41,13 @@ Start from `[SEQ]` → `[PAT]` → `PATTERN SELECT`.
 | Gesture | Result |
 | --- | --- |
 | Tap an occupied pattern pad | Start its loop. Tap a different pattern to queue it at the end of the current loop. |
-| `SUB PAD` → occupied pattern pad | Switch as soon as the new pattern's sounds are ready. |
+| **Hold `SUB PAD`** and press an occupied pattern pad | Switch as soon as the new pattern's sounds are ready. A short tap on `SUB PAD` also arms the next pad for one-handed use. |
 | Tap the playing pad again or tap `EXIT` | Stop playback. `PLAY` shows the current pattern and bar. `NEXT` marks a queued change and `PREPARE` marks a pattern being loaded from a stopped transport. |
-| `VALUE` → pad | Select the slot without launching it. Use this to select a destination for import or a pattern for export. |
-| `REMAIN` → occupied pad | Inspect the loop range and note count without launching playback. Tap `REMAIN` again to leave this view. |
+| **Hold `VALUE`** and press a pad | Select the slot without launching it. A short tap on `VALUE` also arms the next pad for one-handed use. |
+| `REMAIN` → occupied pad | Inspect the loop range, note count and sound banks without launching playback. `PATTERN SOUNDS` lists the loaded, on-disk, unreadable and missing pads by bank. `LOOP` limits the list to notes in the playback loop, while `FULL` includes notes anywhere in the pattern. Loading sounds and comparing banks use the selected scope. `AUDITION` opens the bank’s 16-pad grid. Tap a used, loaded pad to hear it with the current `[MIX]` settings without starting the pattern. Tap `LOAD` next to `ON DISK` for that row or `LOAD ALL` when several rows have sounds on disk. Both load only the pads used by the pattern. Tap a bank assignment to open `[MIX]` → `BANK MAP` and compare how many of the required pad positions each `[PADS]` bank fills. `BACK TO PAT` or Android Back returns to the same pattern. Tap `REMAIN` again to leave the inspection. |
 | `SHIFT` → pad without a shortcut | Select the slot without launching it. |
 | `REC` while a pattern plays | Arm real-time overdubbing on that pattern. `WAIT FOR REC` lasts until the loop restarts. |
-| `SHIFT` → `REC` while a pattern plays | Enter TR‑REC on the playing pattern. |
+| **Hold `SHIFT`** and press `REC` while a pattern plays | Enter TR‑REC on the playing pattern. A short tap on `SHIFT` also arms the gesture for one-handed use. |
 | `SHIFT` → pad `09` | Toggle the metronome in `PATTERN SELECT`, real-time recording or TR‑REC. |
 | `SHIFT` → pad `10` | Cycle the real-time count-in through `OFF`, `1MEAS`, `2MEAS` and `WAIT` in `PATTERN SELECT` or real-time recording. |
 | `SHIFT` → pad `11` → tap `SUB PAD` in time → `EXIT` | Set the selected pattern's BPM. Use `VALUE` → pad first to choose the pattern without launching it. `EXIT` applies the displayed tempo. |
@@ -68,30 +68,32 @@ Android Back follows `EXIT` inside `[PAT]`. Switching between `[PAT]` and `[MIX]
 | Real-time quantization | `VALUE · QTZ` selects `OFF`, `GRID 32`, `GRID 16.3`, `GRID 16`, `GRID 8.3`, `GRID 8`, `GRID 4.3`, `GRID 4`, `SHUFFLE 16` or `SHUFFLE 8`. `CTRL 3` adjusts `STRENGTH` (0–100%) for straight grids or `SHUFFLE` for shuffled grids. |
 | TR‑REC shuffle and tap quantization | `CTRL 3 · SHUFFLE` sets −50 to +50. Open `RECORD SETTING` during TR‑REC for `CTRL 2 · TAP QUANTIZ`, with straight and triplet grids from `1/32T` through `1/4` plus `OFF`. |
 
-**Real-time recording.** Use the sound bank keys and play the pads as the loop runs. Each pass adds notes to the pattern. With `WAIT`, the first sound-pad strike starts recording. A new take cancelled before recording any notes during the count-in or `WAIT` leaves its slot free.
+**Real-time recording.** Choose a `[PADS]` bank from the `B1`, `B2`, etc. row and play its pads as the loop runs. The paired letter keys also select sound banks. Each pass adds notes to the pattern. With `WAIT`, the first audible sound-pad strike starts recording. The record screen shows the armed count-in mode. Changing it during a take applies to the next take. A new take cancelled before recording any notes during the count-in or `WAIT` leaves its slot free.
 
 | Gesture during recording | Result |
 | --- | --- |
 | `REC` in real-time | Alternate between recording and rehearsal. The loop keeps playing in rehearsal while pad strikes are auditioned. |
-| `DEL` → hold one or more sound pads | Enable real-time erase, then remove those pads' notes over the time each pad is held. Tap `DEL` again to leave erase. |
+| `DEL` → hold one or more sound pads | Enable real-time erase, then remove those pads' notes over the time each pad is held. A pad used in the loop can be erased even when its sound is unavailable. Tap `DEL` again to leave erase. |
 | `SHIFT` → `PATTERN SELECT` | Undo the current recording pass's note changes in real-time or TR‑REC. Real-time recording starts a new undo baseline when you resume from rehearsal. |
 
 ### TR‑REC and Microscope
 
 | Gesture or control | Result |
 | --- | --- |
-| **Hold `SUB PAD`** → choose a sound bank and pad | Select the sound. Release `SUB PAD` to return to the step grid. A brief tap opens the same selector for one-handed use. Hold `VALUE` with `SUB PAD` while choosing a pad to select it silently. For one-handed use, tap `VALUE` in the selector before choosing the pad. A pad referenced by the pattern remains selectable when its sample is unloaded. |
+| **Hold `SUB PAD`** → choose a `[PADS]` bank and pad | Use the `B1`, `B2`, etc. buttons above the sound pads to browse your banks. Release `SUB PAD` to return to the step grid. A brief tap opens the same selector for one-handed use. Hold `VALUE` with `SUB PAD` to select a sound silently. The choice is made as soon as the sound pad is pressed. For one-handed use, tap `VALUE` in the selector before choosing the pad. A pad referenced by the pattern remains selectable when its sample is unloaded. |
 | Step pad | Add or remove the selected sound at that step. The grid marks active notes and held steps. |
 | `VALUE −` / `VALUE +`, `STEPS 1/2` / `STEPS 2/2` | Move between bars and switch step pages when a bar contains more than 16 steps. |
 | `REMAIN` | Switch between `TRIG` and `HOLD STEP`. |
-| `CTRL 1` | In `TRIG` with `START` at 0%, select `SUBSTEP` divisions and masks. In `HOLD STEP`, set a gate of 1–32 steps or `LAST` to hold to the end. |
+| `CTRL 1` | In `TRIG` with `START` at 0%, select `SUBSTEP` divisions and masks. Filled dots mark the subdivisions that will trigger. Steps with multiple notes show the note count on the pad. In `HOLD STEP`, set a gate of 1–32 steps or `LAST` to hold from the played onset to the end of the pattern. `[TIE]` follows the played gate and respects the loop boundaries. |
 | `CTRL 2 · PITCH` and `CTRL 3 · VELOCITY` | Set the pitch from −12 to +12 semitones in pad mode and the velocity from 0 to 127. |
 | `PITCH/SPEED`, then `VALUE` and its `−` / `+` controls | Switch between pad pitch and chromatic entry. In chromatic mode, `VALUE` cycles Major, Minor, Dorian, Phrygian, Major Pentatonic and Minor Pentatonic. The `−` / `+` controls choose a pitch in the scale. |
 | `SHIFT` + `CTRL 1` / `CTRL 2` / `CTRL 3` | Adjust BPM, shuffle or `START` timing offset (−50% to +99%). |
-| `HOLD` | Solo the selected sound while working in the step grid. Tap again to release the solo. |
-| **Hold `DEL`** → `A/F` or `B/G` | Clear notes in the displayed bar. `A/F` clears the selected sound. `B/G` clears all sounds in the bar. A brief tap on `DEL` opens these commands for one-handed use. Tap `DEL` again to cancel that mode. |
-| `REC` while the loop plays and a sound is selected | Tap-record one note at the played position, using the TAP quantization setting, selected pitch, velocity and gate. |
-| **Hold `PATTERN EDIT`** → tap an occupied step for the selected sound | Open Microscope. A brief tap on `PATTERN EDIT` arms the next occupied step for one-handed use. Use `CTRL 1 · ITEM` for multiple notes in a step, `CTRL 2 · PITCH` for pitch, `CTRL 3 · VELOCITY` for velocity and `VALUE · POSITION` to move the note one tick at a time. `DEL` removes the selected note. `EXIT` returns to the grid. |
+| `HOLD` | Solo the selected sound while working in TR‑REC. The solo follows the selected pad and remains active in the sound selector, Microscope and recording settings. Tap `HOLD` again or leave TR‑REC to restore the full mix. |
+| **Hold `DEL`** → `A/F` or `B/G` | Clear notes in the displayed bar. `A/F` clears the selected sound. `B/G` clears all sounds in the bar. The counts use the played position of each note, including shuffle and offsets. A brief tap on `DEL` opens these commands for one-handed use. Tap `DEL` again to cancel that mode. |
+| `REC` while the loop plays and a sound is selected | Tap-record one note at the played position using the TAP quantization setting, selected pitch, velocity and gate. Fine subdivisions follow the nearest audible grid position under shuffle, including when the loop wraps. The status shows the sound, bar and step, and reports when a note for the same sound already occupies the position. |
+| **Hold `PATTERN EDIT`** → tap an occupied step for the selected sound | Open Microscope. A brief tap on `PATTERN EDIT` arms the next occupied step for one-handed use. Microscope groups notes by their played position, including shuffle and offsets. Moving a note keeps it selected and follows it across steps or bars. Use `CTRL 1 · ITEM` for multiple notes in a step, `CTRL 2 · PITCH` for pitch, `CTRL 3 · VELOCITY` for velocity and `VALUE · POSITION` to move the note one tick at a time. `DEL` removes the selected note. `EXIT` returns to the grid. |
+
+To use a `[PADS]` bank that is outside the current A–J assignments, first select a destination sound bank with the paired letter buttons. Tap the desired `B` bank and confirm the assignment. Patterns and BIN files keep their A–J pad addresses. All patterns that use the assigned letter play the sounds from the newly assigned bank.
 
 ### Edit the loop and quantize existing notes
 
@@ -99,11 +101,11 @@ From `PATTERN SELECT`, tap `PATTERN EDIT` and choose an occupied slot in an unlo
 
 | Gesture or control | Result |
 | --- | --- |
-| `CTRL 1 · BPM`, `CTRL 2 · LOOP START`, `CTRL 3 · LENGTH` | Set tempo and playback range. Shorten `LENGTH` to reveal `LOOP START`. The bars outside the loop remain in the pattern until cropped. |
+| `CTRL 1 · BPM`, `CTRL 2 · LOOP START`, `CTRL 3 · LENGTH` | Set tempo and playback range. Shorten `LENGTH` to reveal `LOOP START`. The overview shows the playback range, marks bars that contain notes, and highlights the playing bar while the selected pattern runs. The bars outside the loop remain in the pattern until cropped. |
 | `VALUE` → `DUPLICATE` | Append a copy of the pattern and double its length within the 64-bar and 24,000-note limits. |
-| `VALUE` → `CROP` → `CONFIRM` | Keep the loop and discard the bars outside it. This appears when the loop is shorter than the stored pattern. |
-| **Hold `DEL`** → select bar pads → tap `VALUE` while still holding `DEL` | Remove the selected bars within the loop. Releasing `DEL` before validation cancels the selection. A short `DEL` tap opens the selector for one-handed use with `VALUE` → `CONFIRM`. Use `VALUE · PAGE` to reach other bars and keep at least one stored bar. |
-| `RECORD SETTING` → choose sound pads → `VALUE` → `CONFIRM` | Quantize existing notes on the selected pads. Choose the grid with `CTRL 2 · QTZ` and amount with `CTRL 3 · STR`. With `SHIFT` active, those controls set `QTZ.START` and `QTZ.END` by beat. The initial range is the playback loop. The range bar and note count show what the current selection covers. |
+| `VALUE` → `CROP` → `CONFIRM` | Keep the loop and discard the bars outside it. The confirmation shows the kept range and counts the bars and note starts outside it. `CROP` appears when the loop is shorter than the stored pattern. |
+| **Hold `DEL`** → select bar pads → tap `VALUE` while still holding `DEL` | Remove the selected bars within the loop. Releasing `DEL` before validation cancels the selection. A short `DEL` tap opens the selector for one-handed use with `VALUE` → `CONFIRM`. Use `VALUE · PAGE` to reach other bars and keep at least one stored bar. The overview keeps the selection visible across pages and counts notes that start in the selected bars. |
+| `RECORD SETTING` → choose sound pads → `VALUE` → `CONFIRM` | Quantize existing notes on the selected pads. Use the paired letter keys or the mapped `[PADS]` bank row to reach pads across banks. Choose the grid with `CTRL 2 · QTZ` and amount with `CTRL 3 · STR`. With `SHIFT` active, those controls set `QTZ.START` and `QTZ.END` by beat. The initial range is the playback loop. The range bar and note count show what the current selection covers. `VALUE` previews how many notes will move before confirmation. If the chosen pads have no notes in range or quantization would move no notes, the editor reports that and stays open. |
 
 For straight grids, `STR` is the percentage of the timing correction. On shuffled grids, 50% gives even spacing. If two hits from the same pad would land together, the extra hit keeps its original timing.
 
@@ -114,7 +116,7 @@ Use these controls from `PATTERN SELECT`. `EXIT` cancels a pending operation. Th
 | Operation | Gesture |
 | --- | --- |
 | Copy a pattern | `COPY` → source pad → destination pad → `VALUE` or `COPY`. Use the bank keys to copy between banks. |
-| Extract specific sound pads | After choosing source and destination in `COPY`, tap `REMAIN`, choose the referenced sound pads across one or more banks, tap `REMAIN` again, then confirm with `VALUE` or `COPY`. At least one pad is required. The new pattern retains the original settings and the selected pads' notes across its full length. |
+| Extract specific sound pads | After choosing source and destination in `COPY`, tap `REMAIN`, choose the referenced sound pads across one or more banks using the letter keys or the mapped `[PADS]` bank row, tap `REMAIN` again, then confirm with `VALUE` or `COPY`. At least one pad is required. The new pattern retains the original settings and the selected pads' notes across its full length. |
 | Exchange or move a pattern | With playback stopped, `SHIFT` → pad `05` → choose two slots → `VALUE` or `COPY`. Choose an empty slot as one side of the exchange to move a pattern. |
 | Delete a pattern | With playback stopped, `DEL` → occupied pad → `VALUE` or `DEL`. |
 | Copy a bank | With playback stopped, **hold `COPY`** and tap `EXIT`. Choose the source, tap `VALUE ▶`, choose the destination and confirm with `VALUE` or `COPY`. `◀ VALUE` returns to source selection. The destination takes all 16 source slots, including empty ones. |
@@ -127,9 +129,13 @@ In `PATTERN SELECT`, hold `HOLD` and tap a pad to choose one of 16 chain slots. 
 
 `SUB PAD` starts or stops chain playback. `START/END` cycles `REPEAT ALL`, `CURRENT` and `OFF`. `ALL` loops the whole chain, `CURRENT` loops the entry at the cursor (or the last entry when the cursor is at the end), and `OFF` stops at the end of the last pattern. `REMAIN` toggles repeat on or off. Chains link by pattern slot address. Refill a referenced slot or remove it from the chain if it has been emptied. Chain playback stops if the next pattern cannot be prepared before its transition. [Roland Pattern Chain guide](https://static.roland.com/manuals/sp-404mk2_reference_v500/en-US/7925133978493323.html)
 
+Use `BOUNCE` in the chain editor to save one pass of the entire chain as `CHAIN_nn_BOUNCE.wav`. Each entry contributes its playback loop at its own BPM. The WAV uses the current chain order, including edits made before `EXIT`, and the current `[MIX]` settings.
+
 ### Mix and audition in [MIX]
 
-The bank keys select **sound** banks. Tap a loaded sound's name to audition it. Use `VOLUME` (0–127) and `PAN` (−50 to +50, 0 center) on each sound. The faders preview changes while you drag and save the value when you release.
+Choose the sound bank with the paired letter keys or the `[PADS]` bank row. This selection is shared with `[PAT]`. Tap a loaded sound's name to audition it. Use `VOLUME` (0–127) and `PAN` (−50 to +50, 0 center) on each sound. The faders preview changes while you drag and save the value when you release.
+
+Open `BANK MAP` to see all ten A–J assignments. Select a letter, then tap a `[PADS]` bank to preview it. `AUDITION` opens the candidate’s pads and `LOAD` restores the displayed sounds that are on disk. Use `ASSIGN` and confirm to apply the change. `RESET` restores the selected letter's default mapping after confirmation. `EXIT` returns to the mixer. The mapping applies to every pattern that uses the selected letter.
 
 | Gesture | Result |
 | --- | --- |
@@ -142,14 +148,14 @@ Select the pattern slot in `PATTERN SELECT` with `VALUE` → pad, then use the A
 
 | Control | File and behavior |
 | --- | --- |
-| `IMPORT BIN` | Open a Roland `PTNxxxxx.BIN` containing pad notes. Confirm before replacing an occupied slot. The file carries pad addresses, notes, signature and loop range. Import uses the destination's BPM or 120 BPM for an empty slot. |
+| `IMPORT BIN` | Open a Roland `PTNxxxxx.BIN` containing pad notes. Confirm before replacing an occupied slot. The file carries pad addresses, notes, signature and loop range. Import uses the destination's BPM or 120 BPM for an empty slot. A successful import opens `REMAIN` in `LOOP` scope if the destination is still selected. Otherwise, `INSPECT` opens it when you return to `PATTERN SELECT`. |
 | `EXPORT BIN` | Save the full pattern, including notes outside the playback loop, as `PTNxxxxx.BIN`. Newly authored BIN patterns support 3/4 and 4/4. Imported patterns retain their meter code. The pad-note codec reports unsupported motion data, pitch encodings and gates longer than 65,536 ticks. |
 | `EXPORT MID` | Save the playable part of the selected loop as standard SMF format 0. Sound banks A–J map to MIDI channels 1–10 and pads 01–16 map to notes 36–51. |
 | `EXPORT 404 MID` | Save the loop with the same MIDI addressing and apply loaded sounds, Pad Mute and choke behavior. The playback loop must be 1, 2, 4, 8, 16, 32 or 64 bars. |
 | `BOUNCE` | Render one pass of the selected pattern's playback loop as a stereo 48 kHz, 16-bit WAV through the sequencer's mix bus. |
 | `MULTIPAD` | Save one stereo 48 kHz, 32-bit float WAV per used, audible pad in a ZIP. All stems start together and have the same loop length. The filenames include the pad address and sound name. |
 
-Load the sounds referenced by the loop in `[PADS]` before rendering. The WAV exports use the pattern's timing, pitch and gate, and apply `[MIX]` volume, pan, mute and choke groups. MULTIPAD stems come from before the shared limiter and retain headroom for DAW mixing. Drop the stems at the same start point in your DAW. [Roland pattern export guide](https://static.roland.com/manuals/sp-404mk2_app_v4/en-US/8027431578652811.html)
+If an audible pad is unavailable, the audio export dialog lists the affected addresses for the pattern or chain. Use `LOAD SOUNDS` to restore the requested pads that are still on disk, then `RETRY EXPORT`. Tap a bank in the dialog to open `BANK MAP` and compare the candidate banks against every pad required by the export. `BACK TO EXPORT` or Android Back reopens the diagnostic with the new assignment. You can also load a sound into the required `[PADS]` slot. The WAV exports use the pattern's timing, pitch and gate, and apply `[MIX]` volume, pan, mute and choke groups. MULTIPAD stems come from before the shared limiter and retain headroom for DAW mixing. Drop the stems at the same start point in your DAW. [Roland pattern export guide](https://static.roland.com/manuals/sp-404mk2_app_v4/en-US/8027431578652811.html)
 
 To transfer a BIN to the sampler, keep the same sound addresses and BPM, then drag the exported file onto a free pattern pad in the Roland desktop app with the SP‑404MKII connected. Round-trip validation on the hardware is pending. [Roland pattern import guide](https://static.roland.com/manuals/sp-404mk2_app_v4/en-US/8026765978652043.html) · [SEQ roadmap](docs/SEQ-roadmap.md)
 

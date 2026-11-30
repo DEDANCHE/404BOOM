@@ -55,7 +55,6 @@ internal sealed interface PreparedPadPreview {
 class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = null) {
     private companion object {
         const val GROOVE_EVENT_WORDS = 5
-        private const val SEQUENCE_TICK_BITS = 18
         const val MAX_PREPARED_BYTES = 8L * 1024 * 1024
         val GROOVE_RETRY_DELAY_NS = TimeUnit.MILLISECONDS.toNanos(40)
         val GROOVE_RETRY_LIMIT_NS = TimeUnit.SECONDS.toNanos(2)
@@ -201,8 +200,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             if (needsGrooveInstall) installGroove()
             if (sequencePanelOpen) {
                 val position = NativeAudio.sequencePosition(handle)
-                _sequencePosition.value = SequencePosition(position ushr SEQUENCE_TICK_BITS,
-                    (position and ((1L shl SEQUENCE_TICK_BITS) - 1)).toInt())
+                _sequencePosition.value = SequencePosition(position ushr NativeAudio.SEQUENCE_TICK_BITS,
+                    (position and ((1L shl NativeAudio.SEQUENCE_TICK_BITS) - 1)).toInt())
             }
             val peak = NativeAudio.peak(handle).let { if (it.isFinite()) it else 0f }
             meterEnvelope = max(peak, meterEnvelope * .89f).coerceIn(0f, 1f)
@@ -540,8 +539,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     internal fun captureSequence(timeNs: Long, trace: LongArray? = null, onPosition: (SequencePosition?) -> Unit) =
         submit(onUnavailable = { onPosition(null) }) {
             val position = NativeAudio.sequenceCapture(handle, timeNs, trace)
-            onPosition(if (position == 0L) null else SequencePosition(position ushr SEQUENCE_TICK_BITS,
-                (position and ((1L shl SEQUENCE_TICK_BITS) - 1)).toInt()))
+            onPosition(if (position == 0L) null else SequencePosition(position ushr NativeAudio.SEQUENCE_TICK_BITS,
+                (position and ((1L shl NativeAudio.SEQUENCE_TICK_BITS) - 1)).toInt()))
         }
 
     internal fun cancelSequence(address: SeqAddress, through: Long) {

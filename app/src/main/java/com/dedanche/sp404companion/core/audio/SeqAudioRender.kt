@@ -51,7 +51,7 @@ internal object SeqAudioRender {
         val hits = pattern.loopTimeline().filter { it.event.sound in sounds }
         require(hits.isNotEmpty()) { "NO PLAYABLE NOTES IN THE LOOP" }
         val rate = DrumSynth.SAMPLE_RATE
-        val frames = (pattern.loopLengthTicks * (rate * 60.0 / (pattern.bpm * SEQ_TICKS_PER_BEAT))).roundToInt()
+        val frames = pattern.renderFrames(rate).roundToInt()
         val tracks = if (multipad) hits.map { it.event.sound }.distinct().sortedBy { it.index } else emptyList()
         val handle = NativeAudio.create()
         check(handle != 0L) { "AUDIO RENDER UNAVAILABLE" }
@@ -60,15 +60,11 @@ internal object SeqAudioRender {
             val groups = IntArray(SEQ_TRACKS)
             for ((address, pad) in sounds) {
                 currentCoroutineContext().ensureActive()
-                val stereo = pad.sequenceStereoPcm()
-                val id = NativeAudio.load(handle, stereo ?: pad.pcm, pad.hatPriority(), stereo != null)
-                require(id != 0L) { "PATTERN EXCEEDS AUDIO SAMPLE BUDGET" }
-                ids[address.index] = id
+                ids[address.index] = loadSound(handle, pad)
                 groups[address.index] = pad.muteGroup
             }
             NativeAudio.sequenceMix(handle, gains)
-            check(NativeAudio.sequence(handle, 1L, SEQ_TRACKS, pattern.bpm, pattern.loopLengthTicks, pattern.beats,
-                ids, groups, hits.nativeSequenceWords(), true, 0, 0, true, 0L)) { "PATTERN AUDIO COULD NOT BE SCHEDULED" }
+            schedule(handle, 1L, SEQ_TRACKS, pattern, ids, groups, hits, afterId = 0L)
             if (multipad) writeStems(handle, tracks, sounds, frames, rate, cacheDir, output)
             else {
                 output.write(Sp404UsbProtocol.wavHeader(frames * CHANNELS, WavBitFormat.PCM_16BIT, rate, CHANNELS))
@@ -76,6 +72,89 @@ internal object SeqAudioRender {
             }
         } finally {
             NativeAudio.destroy(handle)
+        }
+    }
+
+    suspend fun writeChain(
+        output: OutputStream,
+        entries: List<Pair<SeqAddress, SeqPattern>>,
+        sounds: Map<SeqAddress, KitPad>,
+        gains: FloatArray
+    ) {
+        require(entries.isNotEmpty()) { "CHAIN IS EMPTY" }
+        val rate = DrumSynth.SAMPLE_RATE
+        var boundary = 0.0
+        val endpoints = entries.map { (_, pattern) ->
+            boundary += pattern.renderFrames(rate)
+            boundary.roundToInt()
+        }
+        val hits = entries.map { (_, pattern) -> pattern.loopTimeline().filter { it.event.sound in sounds } }
+        require(hits.any { it.isNotEmpty() }) { "NO PLAYABLE NOTES IN THE CHAIN" }
+        val needed = hits.map { notes -> notes.mapTo(mutableSetOf()) { it.event.sound } }
+
+        val handle = NativeAudio.create()
+        check(handle != 0L) { "AUDIO RENDER UNAVAILABLE" }
+        try {
+            NativeAudio.sequenceMix(handle, gains)
+            val loaded = mutableMapOf<SeqAddress, Long>()
+            suspend fun scheduleEntry(index: Int) {
+                val current = needed[index]
+                val previous = needed.getOrNull(index - 1).orEmpty()
+                val iterator = loaded.iterator()
+                while (iterator.hasNext()) {
+                    val (sound, id) = iterator.next()
+                    if (sound !in current && sound !in previous) {
+                        NativeAudio.retire(handle, id)
+                        iterator.remove()
+                    }
+                }
+                val ids = LongArray(SEQ_TRACKS)
+                val groups = IntArray(SEQ_TRACKS)
+                for (sound in current) {
+                    currentCoroutineContext().ensureActive()
+                    val pad = sounds.getValue(sound)
+                    ids[sound.index] = loaded.getOrPut(sound) { loadSound(handle, pad) }
+                    groups[sound.index] = pad.muteGroup
+                }
+                val (slot, pattern) = entries[index]
+                schedule(handle, index.toLong() + 1, slot.index, pattern, ids, groups, hits[index], index.toLong())
+            }
+
+            val noStems = IntArray(0)
+            val outputs = listOf(output)
+            output.write(Sp404UsbProtocol.wavHeader(endpoints.last() * CHANNELS, WavBitFormat.PCM_16BIT, rate, CHANNELS))
+            scheduleEntry(0)
+            for (index in entries.indices) {
+                val frames = endpoints[index] - (endpoints.getOrNull(index - 1) ?: 0)
+                // Let the audio clock activate this entry at its first frame before queueing its successor.
+                render(handle, 1, noStems, outputs, pcm16 = true)
+                val request = NativeAudio.sequencePosition(handle) ushr NativeAudio.SEQUENCE_TICK_BITS
+                check(request == index.toLong() + 1) { "CHAIN TRANSITION FAILED · ${entries[index].first.label}" }
+                if (index < entries.lastIndex) scheduleEntry(index + 1)
+                render(handle, frames - 1, noStems, outputs, pcm16 = true)
+            }
+        } finally {
+            NativeAudio.destroy(handle)
+        }
+    }
+
+    private fun SeqPattern.renderFrames(rate: Int): Double =
+        loopLengthTicks * (rate * 60.0 / (bpm * SEQ_TICKS_PER_BEAT))
+
+    private fun loadSound(handle: Long, pad: KitPad): Long {
+        val stereo = pad.sequenceStereoPcm()
+        val id = NativeAudio.load(handle, stereo ?: pad.pcm, pad.hatPriority(), stereo != null)
+        require(id != 0L) { "PATTERN EXCEEDS AUDIO SAMPLE BUDGET" }
+        return id
+    }
+
+    private fun schedule(
+        handle: Long, id: Long, slot: Int, pattern: SeqPattern, ids: LongArray, groups: IntArray,
+        hits: List<SeqTimedEvent>, afterId: Long
+    ) {
+        check(NativeAudio.sequence(handle, id, slot, pattern.bpm, pattern.loopLengthTicks, pattern.beats,
+            ids, groups, hits.nativeSequenceWords(), afterId == 0L, 0, 0, true, afterId)) {
+            "PATTERN AUDIO COULD NOT BE SCHEDULED"
         }
     }
 

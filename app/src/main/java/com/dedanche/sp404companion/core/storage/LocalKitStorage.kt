@@ -595,10 +595,12 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     }
 
     internal fun reloadDeferredCollectorPads(
-        bankIndex: Int, bank: List<PadSlotUi>, available: Long
+        bankIndex: Int, bank: List<PadSlotUi>, available: Long, pads: Set<Int>? = null
     ): List<PadSlotUi> = synchronized(ioLock) {
         restoreCollectorSlots(bankIndex, bank, available, cache = false) { slot ->
-            if (slot.collectorMemoryDeferred) slot.collectorRecovery?.let(::JSONObject) else null
+            if (slot.collectorMemoryDeferred && (pads == null || slot.index in pads)) {
+                slot.collectorRecovery?.let(::JSONObject)
+            } else null
         }
     }
 

@@ -49,7 +49,13 @@ internal class SeqProjectStorage(context: Context) {
                 if (addresses.size == fields.size - 1) put(index, SeqPatternChain(addresses, repeat))
             }
         }
-        return SeqProject(patterns, mix, protectedBanks, chains)
+        val soundBanks = buildMap {
+            for (bank in 0 until SEQ_BANKS) {
+                val collector = (values["sound_bank_$bank"] as? Int)?.takeIf { it >= 0 } ?: continue
+                if (collector != bank) put(bank, collector)
+            }
+        }
+        return SeqProject(patterns, mix, protectedBanks, chains, soundBanks)
     }
 
     fun savePattern(address: SeqAddress, pattern: SeqPattern?) = savePatterns(mapOf(address to pattern))
@@ -79,6 +85,13 @@ internal class SeqProjectStorage(context: Context) {
             }
             editor.apply()
         }
+    }
+
+    fun saveSoundBank(bank: Int, collector: Int) {
+        val key = "sound_bank_$bank"
+        val editor = prefs.edit()
+        if (bank == collector) editor.remove(key) else editor.putInt(key, collector)
+        editor.apply()
     }
 
     fun saveChain(index: Int, chain: SeqPatternChain) {

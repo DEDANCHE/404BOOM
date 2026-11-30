@@ -1995,6 +1995,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissPowerWarning() = dismissPowerWarningImpl()
     fun dropPadToCollector(sourcePadIndex: Int) = dropPadToCollectorImpl(sourcePadIndex)
     fun selectCollectorBank(bankIndex: Int) = selectCollectorBankImpl(bankIndex)
+    internal fun loadPatternSounds(padsByBank: Map<Int, Set<Int>>) = reloadCollectorBanks(padsByBank, forPattern = true)
     fun cycleCollectorBank() = cycleCollectorBankImpl()
     fun clearCollectorBank(bankIndex: Int = _state.value.activeCollectorBankIndex) = clearCollectorBankImpl(bankIndex)
     fun previewBlendedPad(transientPad: KitPad, bodyPad: KitPad, config: PadBlendConfig) = previewBlendedPadImpl(transientPad, bodyPad, config)
