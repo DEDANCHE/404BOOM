@@ -1,0 +1,481 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.tanh
+import kotlin.random.Random
+
+/**
+ * Genre / machine bank selector for the `[OLD]` VintageDrumEngine tab inside `[ENG2]`.
+ * Preserves authentic Original Mode for Oberheim DMX (1981), LinnDrum LM-2 (1982), and
+ * Kawai R-100 (1986), plus non-destructive Modern Mode styles (Trap, Drill, Hoodtrap, Phonk, Boom Bap).
+ */
+enum class VintageDrumGenre(
+    val label: String,
+    val shortLabel: String,
+    val tagline: String,
+    val suggestedBpmValue: Int,
+    val isModern: Boolean,
+    val styleId: Int
+) {
+    DMX_ORIGINAL("Oberheim DMX (1981)", "DMX 81", "Original 1981 8-bit AM6070 + CEM3320/3360 kit", 112, false, 0),
+    LM2_ORIGINAL("LinnDrum LM-2 (1982)", "LM-2 82", "Original 1982 AM6070 + dynamic CEM3320 kit", 116, false, 0),
+    R100_ORIGINAL("Kawai R-100 (1986)", "R-100 86", "Original 1986 12-bit/32kHz + gated cavern kit", 120, false, 0),
+    MIXED_VINTAGE("DMX + LM-2 + R-100 Classic", "VINTAGE", "Classic all-three hardware drum machine kit", 114, false, 0),
+    TRAP_MODERN("Modern Trap (Sub + Snap)", "TRAP", "Sub-bass kicks, crisp hats & clipped vintage snares", 140, true, 1),
+    DRILL_MODERN("Modern Drill (Glide + Tight)", "DRILL", "Sustained glide kicks, bright rims & tight drill hats", 142, true, 2),
+    HOODTRAP_MODERN("Hoodtrap (Hard Clip + Grit)", "HOOD", "Hard-clipped kicks, bright snares & gritty clocks", 146, true, 3),
+    PHONK_MODERN("Phonk (Cowbell + 9-bit)", "PHONK", "Saturated cowbells, 9-bit crunch & vintage punch", 130, true, 4),
+    BOOMBAP_MODERN("Boom Bap (12-bit 26kHz)", "B-BAP", "Dusty 12-bit 26kHz vintage drum machine breaks", 92, true, 5),
+    ANY("Any Vintage / Modern (Wildcard)", "ANY OLD", "Picks a classic machine or modern style on each roll", 114, false, 0);
+
+    fun suggestedBpm(): Int = suggestedBpmValue
+}
+
+data class VintageDrumPatch(
+    val presetId: Int = 1,
+    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100
+    val modernMode: Boolean = false,
+    val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap
+    val pitchSemitones: Float = 0f,
+    val decayScale: Float = 1f,
+    val damping: Float = 0f,
+    val saturation: Float = 0f,
+    val transientShaper: Float = 0f,
+    val resonance: Float = 0f,
+    val bitDepth: Float = 0f, // 0 = native machine DAC
+    val clockHz: Float = 0f,  // 0 = native machine clock
+    val noiseLevel: Float = 1f,
+    val modalBalance: Float = 1f,
+    val harmonicBalance: Float = 1f,
+    val fmAmount: Float = 1f,
+    val softClip: Float = 0f,
+    val hardClip: Float = 0f,
+    val reverse: Boolean = false,
+    val sustainLevel: Float = 0f,
+    val attackMs: Float = 0f,
+    val releaseMs: Float = 40f,
+    val pitchEnvSemitones: Float = 0f,
+    val stereoWidth: Float = 0.30f,
+    val level: Float = 0.95f,
+    val seed: Int = 1001
+) {
+    fun validated(): VintageDrumPatch {
+        val pid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
+        val info = VintageDrumSynth.presetInfo(pid)
+        return copy(
+            presetId = pid,
+            machineId = info.machineId,
+            modernStyle = modernStyle.coerceIn(0, 5),
+            pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-48f, 48f) ?: 0f,
+            decayScale = decayScale.takeIf { it.isFinite() }?.coerceIn(0.05f, 6f) ?: 1f,
+            damping = damping.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            saturation = saturation.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            transientShaper = transientShaper.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
+            resonance = resonance.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            bitDepth = bitDepth.takeIf { it.isFinite() }?.let { if (it < 4f) 0f else it.coerceIn(4f, 24f) } ?: 0f,
+            clockHz = clockHz.takeIf { it.isFinite() }?.let { if (it < 100f) 0f else it.coerceIn(2000f, 48000f) } ?: 0f,
+            noiseLevel = noiseLevel.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
+            modalBalance = modalBalance.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
+            harmonicBalance = harmonicBalance.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
+            fmAmount = fmAmount.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
+            softClip = softClip.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            hardClip = hardClip.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            sustainLevel = sustainLevel.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            attackMs = attackMs.takeIf { it.isFinite() }?.coerceIn(0f, 200f) ?: 0f,
+            releaseMs = releaseMs.takeIf { it.isFinite() }?.coerceIn(2f, 2000f) ?: 40f,
+            pitchEnvSemitones = pitchEnvSemitones.takeIf { it.isFinite() }?.coerceIn(-48f, 48f) ?: 0f,
+            stereoWidth = stereoWidth.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.30f,
+            level = level.takeIf { it.isFinite() }?.coerceIn(0.05f, 1f) ?: 0.95f
+        )
+    }
+
+    fun toNativeModernParams(): FloatArray = FloatArray(28).apply {
+        this[0] = pitchSemitones
+        this[1] = attackMs
+        this[2] = decayScale
+        this[3] = sustainLevel
+        this[4] = releaseMs
+        this[5] = pitchEnvSemitones
+        this[6] = transientShaper
+        this[7] = noiseLevel
+        this[8] = modalBalance
+        this[9] = harmonicBalance
+        this[10] = fmAmount
+        this[11] = resonance
+        this[12] = damping
+        this[13] = saturation
+        this[14] = softClip
+        this[15] = hardClip
+        this[16] = bitDepth
+        this[17] = clockHz
+        this[18] = if (reverse) 1f else 0f
+        this[19] = 0f // pan handled by mixer / pad stereo
+        this[20] = stereoWidth
+        this[21] = 0.75f // velocitySens
+        this[22] = if (modernStyle == 2) 48f else 0f // glideMs
+        this[23] = 0f // morphAmount
+        this[24] = -1f // morphTargetId
+        this[25] = 0f // layerMix
+        this[26] = -1f // layerPresetId
+        this[27] = 0f // bypassElectronics
+    }
+}
+
+data class VintagePresetInfo(
+    val id: Int,
+    val name: String,
+    val padLabel: String,
+    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100
+    val familyId: Int,   // 0=Kick, 1=Snare, 2=TomConga, 3=CymbalHH, 4=Clap, 5=Metallic, 6=Shaker, 7=WoodRim
+    val muteGroup: Int,  // 0=None, 1=HiHat, 2=Cymbal
+    val nominalHz: Float,
+    val nominalDecayMs: Float
+) {
+    val machineTag: String
+        get() = when (machineId) {
+            0 -> "DMX"
+            1 -> "LM2"
+            else -> "R100"
+        }
+}
+
+/**
+ * Kotlin interface & kit generator for the C++17 sample-free `VintageDrumEngine` (`[OLD]` tab).
+ * Uses `NativeVdeAudio` (compiled C++17 engine in `libboom_audio.so`) on Android devices,
+ * with a clean sample-free JVM fallback for host unit-test environments.
+ */
+object VintageDrumSynth {
+    const val TAB: Int = 31
+    const val PRESET_COUNT: Int = 61
+
+    val STYLE_LABELS: List<String> = listOf("ORIG", "TRAP", "DRIL", "HOOD", "PHNK", "BBAP")
+
+    /** Exact 1-to-1 metadata mirror of C++ `vde::PresetRegistry` (IDs 0..60). */
+    val PRESETS: List<VintagePresetInfo> = listOf(
+        // 0..20: Oberheim DMX (1981) — 21 presets
+        VintagePresetInfo(0, "DMX Kick Soft", "DMX BD S", 0, 0, 0, 56f, 215f),
+        VintagePresetInfo(1, "DMX Kick Med", "DMX BD M", 0, 0, 0, 56f, 215f),
+        VintagePresetInfo(2, "DMX Kick Accent", "DMX BD A", 0, 0, 0, 56f, 215f),
+        VintagePresetInfo(3, "DMX Snare Soft", "DMX SD S", 0, 1, 0, 186f, 165f),
+        VintagePresetInfo(4, "DMX Snare Med", "DMX SD M", 0, 1, 0, 186f, 165f),
+        VintagePresetInfo(5, "DMX Snare Accent", "DMX SD A", 0, 1, 0, 186f, 165f),
+        VintagePresetInfo(6, "DMX Tom High", "DMX TOMH", 0, 2, 0, 192f, 240f),
+        VintagePresetInfo(7, "DMX Tom Mid", "DMX TOMM", 0, 2, 0, 136f, 300f),
+        VintagePresetInfo(8, "DMX Tom Low", "DMX TOML", 0, 2, 0, 92f, 370f),
+        VintagePresetInfo(9, "DMX HH Closed", "DMX CHH", 0, 3, 1, 365f, 56f),
+        VintagePresetInfo(10, "DMX HH Closed Acc", "DMX CHHA", 0, 3, 1, 365f, 72f),
+        VintagePresetInfo(11, "DMX HH Open", "DMX OHH", 0, 3, 1, 365f, 420f),
+        VintagePresetInfo(12, "DMX Ride Soft", "DMX RIDS", 0, 3, 2, 412f, 920f),
+        VintagePresetInfo(13, "DMX Ride Loud", "DMX RIDL", 0, 3, 2, 418f, 1150f),
+        VintagePresetInfo(14, "DMX Crash", "DMX CRSH", 0, 3, 2, 310f, 1380f),
+        VintagePresetInfo(15, "DMX Shaker", "DMX SHKR", 0, 6, 0, 5400f, 92f),
+        VintagePresetInfo(16, "DMX Shaker Acc", "DMX SHKA", 0, 6, 0, 5400f, 118f),
+        VintagePresetInfo(17, "DMX Handclap", "DMX CLAP", 0, 4, 0, 1120f, 240f),
+        VintagePresetInfo(18, "DMX Rimshot", "DMX RIM", 0, 7, 0, 465f, 74f),
+        VintagePresetInfo(19, "DMX Tambourine", "DMX TAMB", 0, 6, 0, 2850f, 195f),
+        VintagePresetInfo(20, "DMX Cowbell (EPROM)", "DMX COWB", 0, 5, 0, 552f, 210f),
+
+        // 21..36: LinnDrum LM-2 (1982) — 16 presets
+        VintagePresetInfo(21, "LM-2 Bass Drum", "LM2 KICK", 1, 0, 0, 60f, 230f),
+        VintagePresetInfo(22, "LM-2 Snare Drum", "LM2 SNAR", 1, 1, 0, 196f, 195f),
+        VintagePresetInfo(23, "LM-2 Sidestick", "LM2 SIDE", 1, 7, 0, 540f, 64f),
+        VintagePresetInfo(24, "LM-2 Closed HH", "LM2 CHH", 1, 3, 1, 392f, 64f),
+        VintagePresetInfo(25, "LM-2 Open HH", "LM2 OHH", 1, 3, 1, 392f, 460f),
+        VintagePresetInfo(26, "LM-2 High Tom", "LM2 TOMH", 1, 2, 0, 184f, 275f),
+        VintagePresetInfo(27, "LM-2 Mid Tom", "LM2 TOMM", 1, 2, 0, 130f, 340f),
+        VintagePresetInfo(28, "LM-2 Low Tom", "LM2 TOML", 1, 2, 0, 88f, 415f),
+        VintagePresetInfo(29, "LM-2 High Conga", "LM2 CNGH", 1, 2, 0, 285f, 215f),
+        VintagePresetInfo(30, "LM-2 Low Conga", "LM2 CNGL", 1, 2, 0, 205f, 255f),
+        VintagePresetInfo(31, "LM-2 Cabasa", "LM2 CABA", 1, 6, 0, 6200f, 88f),
+        VintagePresetInfo(32, "LM-2 Tambourine", "LM2 TAMB", 1, 6, 0, 3150f, 215f),
+        VintagePresetInfo(33, "LM-2 Hand Clap", "LM2 CLAP", 1, 4, 0, 1240f, 215f),
+        VintagePresetInfo(34, "LM-2 Cowbell", "LM2 COWB", 1, 5, 0, 564f, 230f),
+        VintagePresetInfo(35, "LM-2 Crash Cymbal", "LM2 CRSH", 1, 3, 2, 322f, 1450f),
+        VintagePresetInfo(36, "LM-2 Ride Cymbal", "LM2 RIDE", 1, 3, 2, 438f, 1220f),
+
+        // 37..60: Kawai R-100 (1986/1987) — 24 presets
+        VintagePresetInfo(37, "R-100 BD 1 (Tight)", "R100 BD1", 2, 0, 0, 58f, 195f),
+        VintagePresetInfo(38, "R-100 BD 2 (Gated Cavern)", "R100 BD2", 2, 0, 0, 54f, 245f),
+        VintagePresetInfo(39, "R-100 BD 3 (Heavy)", "R100 BD3", 2, 0, 0, 49f, 285f),
+        VintagePresetInfo(40, "R-100 SD 1 (Crack)", "R100 SD1", 2, 1, 0, 208f, 175f),
+        VintagePresetInfo(41, "R-100 SD 2 (Gated Cavern)", "R100 SD2", 2, 1, 0, 182f, 260f),
+        VintagePresetInfo(42, "R-100 SD 3 (Punch)", "R100 SD3", 2, 1, 0, 168f, 185f),
+        VintagePresetInfo(43, "R-100 High Tom", "R100 TMH", 2, 2, 0, 198f, 255f),
+        VintagePresetInfo(44, "R-100 Mid Tom", "R100 TMM", 2, 2, 0, 138f, 325f),
+        VintagePresetInfo(45, "R-100 Low Tom", "R100 TML", 2, 2, 0, 94f, 405f),
+        VintagePresetInfo(46, "R-100 Closed HH", "R100 CHH", 2, 3, 1, 415f, 52f),
+        VintagePresetInfo(47, "R-100 Open HH", "R100 OHH", 2, 3, 1, 415f, 440f),
+        VintagePresetInfo(48, "R-100 Crash 1", "R100 CR1", 2, 3, 2, 316f, 1380f),
+        VintagePresetInfo(49, "R-100 Crash 2", "R100 CR2", 2, 3, 2, 368f, 1180f),
+        VintagePresetInfo(50, "R-100 Ride 1", "R100 RD1", 2, 3, 2, 446f, 1150f),
+        VintagePresetInfo(51, "R-100 Ride 2", "R100 RD2", 2, 3, 2, 512f, 1020f),
+        VintagePresetInfo(52, "R-100 China Cymbal", "R100 CHN", 2, 3, 2, 274f, 980f),
+        VintagePresetInfo(53, "R-100 Handclap", "R100 CLP", 2, 4, 0, 1320f, 235f),
+        VintagePresetInfo(54, "R-100 Cowbell", "R100 CWB", 2, 5, 0, 582f, 220f),
+        VintagePresetInfo(55, "R-100 Shaker", "R100 SHK", 2, 6, 0, 6400f, 96f),
+        VintagePresetInfo(56, "R-100 Agogo", "R100 AGO", 2, 5, 0, 845f, 265f),
+        VintagePresetInfo(57, "R-100 Conga", "R100 CNG", 2, 2, 0, 252f, 225f),
+        VintagePresetInfo(58, "R-100 Tambourine", "R100 TMB", 2, 6, 0, 3280f, 205f),
+        VintagePresetInfo(59, "R-100 Timbale", "R100 TIM", 2, 7, 0, 345f, 245f),
+        VintagePresetInfo(60, "R-100 Claves", "R100 CLV", 2, 7, 0, 2420f, 42f)
+    )
+
+    fun presetInfo(presetId: Int): VintagePresetInfo =
+        PRESETS[presetId.coerceIn(0, PRESETS.lastIndex)]
+
+    fun resolveGenre(selected: VintageDrumGenre, rng: Random): VintageDrumGenre {
+        if (selected != VintageDrumGenre.ANY) return selected
+        val pool = VintageDrumGenre.entries.filter { it != VintageDrumGenre.ANY }
+        return pool[rng.nextInt(pool.size)]
+    }
+
+    /**
+     * Generates a curated 16-pad SP-404 kit aligned with 404BOOM's standard drum-engine layout
+     * so `[PLAY GROOVE]` and `AsciiGrooveSequencer.forEngineLayout` hit the exact intended voices:
+     *   0: Main Kick, 1: Alt Kick, 2: Main Snare, 3: Clap / Alt Snare,
+     *   4: Closed HH, 5: Accented CHH / Sidestick / Timbale, 6: Open HH, 7: Rim / Clave / Alt Snare,
+     *   8..10: High / Mid / Low Toms, 11: Cowbell / Agogo,
+     *   12: Conga / Ghost Snare, 13: Shaker / Cabasa / Tambourine, 14: Ride, 15: Crash / China.
+     */
+    fun generateRandomKit(
+        genre: VintageDrumGenre,
+        rng: Random,
+        lockedPads: Set<Int> = emptySet(),
+        checkCancelled: () -> Unit = {}
+    ): Pair<VintageDrumGenre, List<KitPad>> {
+        val resolved = resolveGenre(genre, rng)
+        val presetIds: List<Int> = when (resolved) {
+            VintageDrumGenre.DMX_ORIGINAL -> listOf(
+                2, if (rng.nextBoolean()) 1 else 0, 5, 17,     // 0..3: Kick A, Kick M/S, Snare A, Clap
+                9, 10, 11, 18,                                  // 4..7: CHH, CHH Acc, OHH, Rimshot
+                6, 7, 8, 20,                                    // 8..11: Tom H/M/L, Cowbell
+                if (rng.nextBoolean()) 4 else 3,                // 12: Ghost Snare M/S
+                if (rng.nextBoolean()) 15 else 19,              // 13: Shaker / Tambourine
+                if (rng.nextBoolean()) 12 else 13,              // 14: Ride Soft / Loud
+                14                                              // 15: Crash
+            )
+            VintageDrumGenre.LM2_ORIGINAL -> listOf(
+                21, 21, 22, 33, // 0..3: Bass Drum, Alt Bass, Snare, Hand Clap
+                24, 23, 25, 31, // 4..7: Closed HH, Sidestick, Open HH, Cabasa
+                26, 27, 28, 34, // 8..11: High/Mid/Low Toms, Cowbell
+                29, 32, 36, 35  // 12..15: High Conga, Tambourine, Ride, Crash
+            ).mapIndexed { idx, base ->
+                if (idx == 12 && rng.nextBoolean()) 30 else base // Alternate High/Low Conga
+            }
+            VintageDrumGenre.R100_ORIGINAL -> listOf(
+                37, if (rng.nextBoolean()) 38 else 39,          // 0..1: BD1 Tight, BD2 Gated / BD3 Heavy
+                40, 53,                                         // 2..3: SD1 Crack, Handclap
+                46, 59, 47, if (rng.nextBoolean()) 41 else 60,  // 4..7: CHH, Timbale, OHH, SD2 Gated / Claves
+                43, 44, 45, if (rng.nextBoolean()) 54 else 56,  // 8..11: Tom H/M/L, Cowbell / Agogo
+                if (rng.nextBoolean()) 57 else 42,              // 12: Conga / SD3 Punch
+                if (rng.nextBoolean()) 55 else 58,              // 13: Shaker / Tambourine
+                if (rng.nextBoolean()) 50 else 51,              // 14: Ride 1 / Ride 2
+                listOf(48, 49, 52)[rng.nextInt(3)]              // 15: Crash 1 / Crash 2 / China
+            )
+            VintageDrumGenre.MIXED_VINTAGE, VintageDrumGenre.ANY -> listOf(
+                listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
+                listOf(1, 38, 21)[rng.nextInt(3)],              // 1: Alt Kick
+                listOf(5, 22, 40, 41)[rng.nextInt(4)],          // 2: Main Snare
+                listOf(17, 33, 53)[rng.nextInt(3)],             // 3: Clap
+                listOf(9, 24, 46)[rng.nextInt(3)],              // 4: Closed HH
+                listOf(10, 23, 59)[rng.nextInt(3)],             // 5: CHH Acc / Sidestick / Timbale
+                listOf(11, 25, 47)[rng.nextInt(3)],             // 6: Open HH
+                listOf(18, 23, 60)[rng.nextInt(3)],             // 7: Rimshot / Sidestick / Claves
+                listOf(6, 26, 43)[rng.nextInt(3)],              // 8: High Tom
+                listOf(7, 27, 44)[rng.nextInt(3)],              // 9: Mid Tom
+                listOf(8, 28, 45)[rng.nextInt(3)],              // 10: Low Tom
+                listOf(20, 34, 54, 56)[rng.nextInt(4)],         // 11: Cowbell / Agogo
+                listOf(4, 29, 30, 57)[rng.nextInt(4)],          // 12: Ghost Snare / Conga
+                listOf(15, 31, 19, 32, 55, 58)[rng.nextInt(6)], // 13: Shaker / Cabasa / Tambourine
+                listOf(13, 36, 50, 51)[rng.nextInt(4)],         // 14: Ride
+                listOf(14, 35, 48, 52)[rng.nextInt(4)]          // 15: Crash / China
+            )
+            VintageDrumGenre.TRAP_MODERN,
+            VintageDrumGenre.DRILL_MODERN,
+            VintageDrumGenre.HOODTRAP_MODERN,
+            VintageDrumGenre.PHONK_MODERN,
+            VintageDrumGenre.BOOMBAP_MODERN -> listOf(
+                listOf(2, 39, 21)[rng.nextInt(3)],              // 0: Main Kick / 808 Sub
+                listOf(37, 1, 38)[rng.nextInt(3)],              // 1: Punch Kick
+                listOf(5, 40, 22)[rng.nextInt(3)],              // 2: Main Snare
+                listOf(17, 33, 53)[rng.nextInt(3)],             // 3: Clap
+                listOf(9, 46, 24)[rng.nextInt(3)],              // 4: Closed HH
+                listOf(10, 46, 24)[rng.nextInt(3)],             // 5: Accented CHH
+                listOf(11, 25, 47)[rng.nextInt(3)],             // 6: Open HH
+                listOf(18, 23, 60)[rng.nextInt(3)],             // 7: Rim / Clave
+                listOf(6, 26, 43)[rng.nextInt(3)],              // 8: High Tom
+                listOf(8, 28, 45)[rng.nextInt(3)],              // 9: Low Tom
+                listOf(56, 59, 29)[rng.nextInt(3)],             // 10: Agogo / Timbale / Conga
+                listOf(20, 34, 54)[rng.nextInt(3)],             // 11: Cowbell (Phonk/Trap!)
+                listOf(41, 42, 4)[rng.nextInt(3)],              // 12: Alt / Gated Snare
+                listOf(15, 31, 55)[rng.nextInt(3)],             // 13: Shaker / Cabasa
+                listOf(19, 32, 58)[rng.nextInt(3)],             // 14: Tambourine
+                listOf(14, 35, 52, 48)[rng.nextInt(4)]          // 15: Crash / China
+            )
+        }
+
+        val pads = ArrayList<KitPad>(16)
+        for (i in 0 until 16) {
+            checkCancelled()
+            val pid = presetIds[i]
+            val info = presetInfo(pid)
+            val seed = rng.nextInt(1, Int.MAX_VALUE)
+            val isModern = resolved.isModern
+
+            // Slight tasteful variation in Modern Mode; 100% pure hardware calibration in Original Mode
+            val pitchJitter = if (isModern) (rng.nextFloat() * 2f - 1f) * 1.5f else 0f
+            val decayJitter = if (isModern) 0.90f + rng.nextFloat() * 0.25f else 1f
+            val patch = VintageDrumPatch(
+                presetId = pid,
+                machineId = info.machineId,
+                modernMode = isModern,
+                modernStyle = resolved.styleId,
+                pitchSemitones = pitchJitter,
+                decayScale = decayJitter,
+                seed = seed
+            ).validated()
+
+            val pcm = if (i in lockedPads) ShortArray(0) else render(patch, velocity = 127, checkCancelled = checkCancelled)
+            pads.add(
+                KitPad(
+                    padIndex = i,
+                    name = info.padLabel,
+                    pcm = pcm,
+                    muteGroup = info.muteGroup,
+                    vintageDrumPatch = patch
+                )
+            )
+        }
+        return resolved to pads
+    }
+
+    fun renderFloat(
+        patch: VintageDrumPatch,
+        velocity: Int = 127,
+        checkCancelled: () -> Unit = {}
+    ): FloatArray {
+        checkCancelled()
+        val p = patch.validated()
+        val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
+        val sr = OfflineRenderRate.current.toFloat()
+        val info = presetInfo(p.presetId)
+        val estSec = ((info.nominalDecayMs * p.decayScale + p.releaseMs + 250f) / 1000f).coerceIn(0.18f, 3.5f)
+        val maxFrames = (estSec * sr).roundToInt().coerceIn(2048, (sr * 3.5f).roundToInt())
+
+        if (NativeVdeAudio.isAvailable) {
+            val nativeFloat = NativeVdeAudio.nativeRenderPresetFloat(
+                presetId = p.presetId,
+                sampleRateHz = sr,
+                mode = if (p.modernMode) 1 else 0,
+                styleId = p.modernStyle,
+                modernParams = p.toNativeModernParams(),
+                velocity = velNorm,
+                pan = 0f,
+                seed = p.seed,
+                maxFrames = maxFrames,
+                outStereo = false
+            )
+            if (nativeFloat != null && nativeFloat.isNotEmpty()) {
+                val g = p.level.coerceIn(0.05f, 1f)
+                if (g < 0.995f) {
+                    for (i in nativeFloat.indices) nativeFloat[i] *= g
+                }
+                return nativeFloat
+            }
+        }
+        val shorts = renderJvmFallback(p, info, velNorm, sr.toDouble(), maxFrames, checkCancelled)
+        return OfflineFloatAdmission.floats(shorts.size) { shorts[it] / 32768f }
+    }
+
+    fun render(
+        patch: VintageDrumPatch,
+        velocity: Int = 127,
+        checkCancelled: () -> Unit = {}
+    ): ShortArray {
+        checkCancelled()
+        val p = patch.validated()
+        val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
+        val sr = OfflineRenderRate.current.toFloat()
+        val info = presetInfo(p.presetId)
+        val estSec = ((info.nominalDecayMs * p.decayScale + p.releaseMs + 250f) / 1000f).coerceIn(0.18f, 3.5f)
+        val maxFrames = (estSec * sr).roundToInt().coerceIn(2048, (sr * 3.5f).roundToInt())
+
+        if (NativeVdeAudio.isAvailable) {
+            val nativePcm = NativeVdeAudio.nativeRenderPreset(
+                presetId = p.presetId,
+                sampleRateHz = sr,
+                mode = if (p.modernMode) 1 else 0,
+                styleId = p.modernStyle,
+                modernParams = p.toNativeModernParams(),
+                velocity = velNorm,
+                pan = 0f,
+                seed = p.seed,
+                maxFrames = maxFrames,
+                outStereo = false
+            )
+            if (nativePcm != null && nativePcm.isNotEmpty()) {
+                return applyLevel(nativePcm, p.level)
+            }
+        }
+        // Pure sample-free mathematical fallback for host JVM tests (when Android .so is not loaded)
+        return renderJvmFallback(p, info, velNorm, sr.toDouble(), maxFrames, checkCancelled)
+    }
+
+    private fun applyLevel(pcm: ShortArray, level: Float): ShortArray {
+        if (level >= 0.995f) return pcm
+        val g = level.coerceIn(0.05f, 1f)
+        return ShortArray(pcm.size) { i ->
+            (pcm[i] * g).roundToInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+
+    /** Sample-free lightweight JVM mirror for host unit tests without Android NDK `.so`. */
+    private fun renderJvmFallback(
+        p: VintageDrumPatch,
+        info: VintagePresetInfo,
+        velNorm: Float,
+        sr: Double,
+        maxFrames: Int,
+        checkCancelled: () -> Unit
+    ): ShortArray {
+        val rng = Random(p.seed xor (p.presetId * 2654435761L).toInt())
+        val pitchMult = if (p.modernMode) 2.0.pow(p.pitchSemitones / 12.0) else 1.0
+        val baseHz = (info.nominalHz * pitchMult).coerceIn(24.0, sr * 0.42)
+        val decaySec = ((info.nominalDecayMs * (if (p.modernMode) p.decayScale else 1f)) / 1000.0).coerceIn(0.02, 2.5)
+        val len = ((decaySec * 1.4) * sr).roundToInt().coerceIn(2048, maxFrames)
+        val out = ShortArray(len)
+
+        var phase = 0.0
+        var phase2 = 0.0
+        val gain = velNorm * p.level
+        val sat = 1.0 + (if (p.modernMode) p.saturation * 2.5 else 0.35)
+        val isNoiseFamily = info.familyId in setOf(1, 3, 4, 6)
+
+        for (i in 0 until len) {
+            if ((i and 2047) == 0) checkCancelled()
+            val t = i / sr
+            val env = exp(-6.907755 * t / decaySec)
+            val pitchEnv = if (info.familyId == 0 || info.familyId == 2) 1.0 + 2.5 * exp(-t / 0.006) else 1.0
+            val instHz = (baseHz * pitchEnv).coerceAtMost(sr * 0.45)
+            phase += 2.0 * PI * instHz / sr
+            phase2 += 2.0 * PI * (instHz * 1.498) / sr
+            val tone = sin(phase) * 0.7 + sin(phase2) * 0.3
+            val noise = (rng.nextDouble() * 2.0 - 1.0)
+            val raw = when {
+                info.familyId == 0 -> tone * env + noise * exp(-t / 0.004) * 0.25
+                isNoiseFamily -> (tone * 0.32 + noise * 0.68) * env
+                else -> (tone * 0.85 + noise * 0.15) * env
+            }
+            val shaped = tanh(raw * sat) * gain
+            val idx = if (p.modernMode && p.reverse) (len - 1 - i) else i
+            out[idx] = (shaped.coerceIn(-1.0, 1.0) * 32767.0).roundToInt().toShort()
+        }
+        return out
+    }
+}

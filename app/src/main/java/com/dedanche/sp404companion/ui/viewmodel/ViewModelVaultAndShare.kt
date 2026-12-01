@@ -67,6 +67,7 @@ internal fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
         17 -> africanPercHistory.prevPads()
         18 -> asianPercHistory.prevPads()
         MalletBarSynth.TAB -> malletHistory.prevPads()
+        VintageDrumSynth.TAB -> vintageDrumHistory.prevPads()
         else -> drumHistory.prevPads()
     } ?: return
     val morphed = (0 until 16).map { idx ->
@@ -102,6 +103,7 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
         17 -> africanPercHistory.updateCurrentPads(pads)
         18 -> asianPercHistory.updateCurrentPads(pads)
         MalletBarSynth.TAB -> malletHistory.updateCurrentPads(pads)
+        VintageDrumSynth.TAB -> vintageDrumHistory.updateCurrentPads(pads)
         else -> drumHistory.updateCurrentPads(pads)
     }
     _state.update { cur ->
@@ -123,6 +125,7 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
             17 -> cur.copy(africanPercPads = pads, statusMessage = msg)
             18 -> cur.copy(asianPercPads = pads, statusMessage = msg)
             MalletBarSynth.TAB -> cur.copy(malletPads = pads, statusMessage = msg)
+            VintageDrumSynth.TAB -> cur.copy(vintageDrumPads = pads, statusMessage = msg)
             20 -> {
                 val banks = cur.collectorBanks.toMutableList()
                 val idx = cur.activeCollectorBankIndex.coerceIn(0, (banks.size - 1).coerceAtLeast(0))
@@ -195,6 +198,7 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
         MalletBarSynth.TAB -> Triple("MLT", current.resolvedMalletGenre.name, current.malletSeedHex)
+        VintageDrumSynth.TAB -> Triple("OLD", current.resolvedVintageDrumGenre.name, current.vintageDrumSeedHex)
         else -> Triple("VA", current.resolvedDrumGenre.name, current.drumSeedHex)
     }
     val tuning = current.kitTuning[current.activeTab] ?: KitTuning(current.rootNote, current.selectedScale)
@@ -299,6 +303,7 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
         MalletBarSynth.TAB -> Triple("MLT", current.resolvedMalletGenre.shortLabel, current.resolvedMalletGenre.name)
+        VintageDrumSynth.TAB -> Triple("OLD", current.resolvedVintageDrumGenre.shortLabel, current.resolvedVintageDrumGenre.name)
         else -> Triple("VA", current.resolvedDrumGenre.shortLabel, current.resolvedDrumGenre.name)
     }
     val seed = when (current.activeTab) {
@@ -319,6 +324,7 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
         MalletBarSynth.TAB -> current.malletSeedHex
+        VintageDrumSynth.TAB -> current.vintageDrumSeedHex
         else -> current.drumSeedHex
     }
     val extraTags = rawTags.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
@@ -393,6 +399,7 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
             "AFR" -> 17
             "ASI" -> 18
             "MLT" -> MalletBarSynth.TAB
+            "OLD" -> VintageDrumSynth.TAB
             else -> -1
         }
         val decodedGenreName = kit.genreEnumName.ifEmpty {
@@ -565,6 +572,13 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                     val (canPrev, canNext) = malletHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = MalletBarSynth.TAB, selectedMalletGenre = sel, resolvedMalletGenre = g, malletSeedHex = kit.seedHex, malletPads = loadedPads, canPrevMalletKit = canPrev, canNextMalletKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED MLT: ${kit.name.uppercase()}") }
                 }
+                VintageDrumSynth.TAB -> {
+                    vintageDrumRollJob?.cancel()
+                    val sel = runCatching { VintageDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedVintageDrumGenre }
+                    val g = VintageDrumSynth.resolveGenre(sel, Random.Default)
+                    val (canPrev, canNext) = vintageDrumHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
+                    _state.update { it.copy(activeTab = VintageDrumSynth.TAB, selectedVintageDrumGenre = sel, resolvedVintageDrumGenre = g, vintageDrumSeedHex = kit.seedHex, vintageDrumPads = loadedPads, canPrevVintageDrumKit = canPrev, canNextVintageDrumKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED OLD: ${kit.name.uppercase()}") }
+                }
                 else -> {
                     drumRollJob?.cancel()
                     val sel = runCatching { KitFlavor.valueOf(decodedGenreName) }.getOrElse { snap.resolvedDrumGenre }
@@ -628,6 +642,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
         "AFR" -> 17
         "ASI" -> 18
         "MLT" -> MalletBarSynth.TAB
+        "OLD" -> VintageDrumSynth.TAB
         else -> {
             _state.update { it.copy(statusMessage = "ERR: UNSUPPORTED ENGINE ${decoded.engineTag}") }
             return false
@@ -938,6 +953,20 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = malletHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = MalletBarSynth.TAB, selectedMalletGenre = g, resolvedMalletGenre = resG, malletSeedHex = decoded.seedHex, malletPads = slots, canPrevMalletKit = canPrev, canNextMalletKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED MLT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                }
+            }
+            VintageDrumSynth.TAB -> {
+                val g = runCatching { VintageDrumGenre.valueOf(decoded.genreName) }.getOrElse { VintageDrumGenre.ANY }
+                val resG = VintageDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                val slots = exactPads ?: run {
+                    val (_, raw) = VintageDrumSynth.generateRandomKit(resG, seededRandom, emptySet(), checkCancelled)
+                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
+                    val (canPrev, canNext) = vintageDrumHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
+                    _state.update { it.copy(activeTab = VintageDrumSynth.TAB, selectedVintageDrumGenre = g, resolvedVintageDrumGenre = resG, vintageDrumSeedHex = decoded.seedHex, vintageDrumPads = slots, canPrevVintageDrumKit = canPrev, canNextVintageDrumKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED OLD: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
             }
             else -> {

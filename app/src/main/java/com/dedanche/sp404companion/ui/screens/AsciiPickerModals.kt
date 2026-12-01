@@ -191,6 +191,7 @@ internal fun AsciiGenrePickerModal(
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
                         MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
+                        VintageDrumSynth.TAB -> "+-- SELECT VINTAGE MACHINE --+"
                         else -> vaModel?.let { "[VA] ${it.label}" } ?: "[VA] MACHINE"
                     },
                     color = accent,
@@ -331,6 +332,18 @@ internal fun AsciiGenrePickerModal(
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                 .clickable { viewModel.selectSfx2Genre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    VintageDrumSynth.TAB -> items(viewModel.availableVintageDrumGenres) { genre ->
+                        val selected = genre == state.selectedVintageDrumGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(4) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectVintageDrumGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
                     12 -> items(viewModel.availableMembraneGenres) { genre ->
@@ -518,6 +531,7 @@ internal fun AsciiExportBankModal(
                         17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                         18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
                         MalletBarSynth.TAB -> "+-- EXPORT 16 MALLET PADS TO BANK --+"
+                        VintageDrumSynth.TAB -> "+-- EXPORT 16 OLD VINTAGE PADS TO BANK --+"
                         20 -> "+-- EXPORT [PADS] BANK ${state.activeCollectorBankIndex + 1} --+"
                         else -> "+-- EXPORT 16 VA PADS TO BANK --+"
                     },

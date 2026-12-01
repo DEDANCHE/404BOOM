@@ -264,6 +264,21 @@ internal object PadTweakEngine {
                     } else kp.name
                     kp.copy(name = newName, percPatch = p, pcm = ShortArray(0))
                 }
+                kp.vintageDrumPatch != null -> {
+                    val orig = kp.vintageDrumPatch
+                    val enableModern = orig.modernMode || pitchDeltaSemis != 0f || decayMult != 1f ||
+                        toneMult != 1f || driveDelta != 0f || punchDelta != 0f || resDelta != 0f
+                    val p = orig.copy(
+                        modernMode = enableModern,
+                        pitchSemitones = (orig.pitchSemitones + pitchDeltaSemis).coerceIn(-48f, 48f),
+                        decayScale = (orig.decayScale * decayMult).coerceIn(0.05f, 6f),
+                        damping = (orig.damping - toneTilt * 0.22f).coerceIn(0f, 1f),
+                        saturation = (orig.saturation + driveDelta).coerceIn(0f, 1f),
+                        transientShaper = (orig.transientShaper + punchDelta * 0.8f).coerceIn(-1f, 1f),
+                        resonance = (orig.resonance + resDelta * 0.28f).coerceIn(0f, 1f)
+                    ).validated()
+                    kp.copy(vintageDrumPatch = p, pcm = ShortArray(0))
+                }
                 kp.sfx2Patch != null -> {
                     val p = kp.sfx2Patch.copy(
                         baseHz = kp.sfx2Patch.baseHz * pitchRatio,
@@ -666,6 +681,20 @@ internal object PadTweakEngine {
                         seed = newSeed
                     ).validated()
                     kp.copy(percPatch = p, pcm = ShortArray(0))
+                }
+                kp.vintageDrumPatch != null -> {
+                    val orig = kp.vintageDrumPatch
+                    val p = orig.copy(
+                        modernMode = true,
+                        pitchSemitones = (orig.pitchSemitones + rng.nextDouble(-3.0, 3.0).toFloat()).coerceIn(-48f, 48f),
+                        decayScale = (orig.decayScale * drift(0.78, 1.32)).coerceIn(0.05f, 6f),
+                        damping = (orig.damping + delta(0.18)).coerceIn(0f, 1f),
+                        saturation = (orig.saturation + delta(0.18)).coerceIn(0f, 1f),
+                        transientShaper = (orig.transientShaper + delta(0.24)).coerceIn(-1f, 1f),
+                        resonance = (orig.resonance + delta(0.16)).coerceIn(0f, 1f),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(vintageDrumPatch = p, pcm = ShortArray(0))
                 }
                 kp.sfx2Patch != null -> {
                     val p = kp.sfx2Patch.copy(

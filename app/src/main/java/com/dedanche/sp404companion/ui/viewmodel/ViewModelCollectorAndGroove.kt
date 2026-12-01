@@ -42,7 +42,8 @@ internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: Gene
                     (69.0 + 12.0 * log2(hz.toDouble() / 440.0)).roundToInt()
                 }
             } else null,
-            malletRootNote = st.rootNote
+            malletRootNote = st.rootNote,
+            vintageDrumGenre = st.resolvedVintageDrumGenre
         )
     val steps = st.customGrooveSteps ?: base.steps
     val swing = st.grooveSwingOverride ?: base.swingPercent
@@ -513,6 +514,7 @@ internal fun RandomPadGeneratorViewModel.withUnlockedSourcePadPure(current: Gene
         17 -> current.africanPercPads.unlockPad().let { current.copy(africanPercPads = it) to it }
         18 -> current.asianPercPads.unlockPad().let { current.copy(asianPercPads = it) to it }
         MalletBarSynth.TAB -> current.malletPads.unlockPad().let { current.copy(malletPads = it) to it }
+        VintageDrumSynth.TAB -> current.vintageDrumPads.unlockPad().let { current.copy(vintageDrumPads = it) to it }
         else -> current.drumPads.unlockPad().let { current.copy(drumPads = it) to it }
     }
 }

@@ -43,6 +43,7 @@ internal fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
         MalletBarSynth.TAB -> st.malletSeedHex
+        VintageDrumSynth.TAB -> st.vintageDrumSeedHex
         else -> st.drumSeedHex
     }
     return KitShapingConfig(
@@ -83,6 +84,7 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
         MalletBarSynth.TAB -> Triple("MLT", current.resolvedMalletGenre.shortLabel, current.malletSeedHex)
+        VintageDrumSynth.TAB -> Triple("OLD", current.resolvedVintageDrumGenre.shortLabel, current.vintageDrumSeedHex)
         20 -> Triple(
             "PAD",
             "BANK ${current.activeCollectorBankIndex + 1}",
@@ -445,6 +447,7 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         17 -> st.resolvedAfricanPercGenre.shortLabel
         18 -> st.resolvedAsianPercGenre.shortLabel
         MalletBarSynth.TAB -> st.resolvedMalletGenre.shortLabel
+        VintageDrumSynth.TAB -> st.resolvedVintageDrumGenre.shortLabel
         20 -> "BANK${collectorBankIdx + 1}"
         else -> st.resolvedDrumGenre.shortLabel
     }
@@ -466,6 +469,7 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
         MalletBarSynth.TAB -> st.malletSeedHex
+        VintageDrumSynth.TAB -> st.vintageDrumSeedHex
         20 -> "%02dP".format(Locale.ROOT, collectorBank.count { !it.isEmptyCollectorSlot() })
         else -> st.drumSeedHex
     }
@@ -487,6 +491,7 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
         MalletBarSynth.TAB -> "SP404_MLT"
+        VintageDrumSynth.TAB -> "SP404_OLD"
         20 -> "SP404_PADS"
         else -> "SP404_VA"
     }
@@ -521,6 +526,7 @@ internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: 
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
         MalletBarSynth.TAB -> Triple("MLT_${current.resolvedMalletGenre.shortLabel}", current.resolvedMalletGenre.suggestedBpm(), "MLT")
+        VintageDrumSynth.TAB -> Triple("OLD_${current.resolvedVintageDrumGenre.shortLabel}", current.resolvedVintageDrumGenre.suggestedBpm(), "OLD")
         20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
         else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
     }
@@ -847,6 +853,7 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         17 -> current.resolvedAfricanPercGenre.shortLabel
         18 -> current.resolvedAsianPercGenre.shortLabel
         MalletBarSynth.TAB -> current.resolvedMalletGenre.shortLabel
+        VintageDrumSynth.TAB -> current.resolvedVintageDrumGenre.shortLabel
         20 -> "BANK${collectorBankIdx + 1}"
         else -> current.resolvedDrumGenre.shortLabel
     }
@@ -868,6 +875,7 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
         MalletBarSynth.TAB -> current.malletSeedHex
+        VintageDrumSynth.TAB -> current.vintageDrumSeedHex
         20 -> "%02dP".format(Locale.ROOT, collectorBank.count { !it.isEmptyCollectorSlot() })
         else -> current.drumSeedHex
     }
@@ -889,6 +897,7 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
         MalletBarSynth.TAB -> "SP404_MLT"
+        VintageDrumSynth.TAB -> "SP404_OLD"
         20 -> "SP404_PADS"
         else -> "SP404_VA"
     }
@@ -929,6 +938,7 @@ internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
         MalletBarSynth.TAB -> Triple("MLT_${current.resolvedMalletGenre.shortLabel}", current.resolvedMalletGenre.suggestedBpm(), "MLT")
+        VintageDrumSynth.TAB -> Triple("OLD_${current.resolvedVintageDrumGenre.shortLabel}", current.resolvedVintageDrumGenre.suggestedBpm(), "OLD")
         20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
         else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
     }
@@ -998,6 +1008,7 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
         17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
         18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")
         MalletBarSynth.TAB -> Triple(current.resolvedMalletGenre.suggestedBpm(), "MLT_${current.resolvedMalletGenre.shortLabel}", "MLT")
+        VintageDrumSynth.TAB -> Triple(current.resolvedVintageDrumGenre.suggestedBpm(), "OLD_${current.resolvedVintageDrumGenre.shortLabel}", "OLD")
         20 -> Triple(current.activeBpm, "PADS_BANK${collectorBankIdx + 1}", "PADS")
         else -> Triple(current.resolvedDrumGenre.suggestedBpm(), "VA_${current.resolvedDrumGenre.shortLabel}", "VA")
     }

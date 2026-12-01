@@ -1,0 +1,603 @@
+#pragma once
+
+#include "../core/DeterministicRng.hpp"
+#include "../core/MathUtils.hpp"
+#include "../core/ParamSmoother.hpp"
+#include "../core/PreallocatedBuffer.hpp"
+#include "../core/Types.hpp"
+#include "../dsp/additive/AdditiveBank.hpp"
+#include "../dsp/electronics/MachineElectronics.hpp"
+#include "../dsp/envelopes/Envelopes.hpp"
+#include "../dsp/filters/TptFilters.hpp"
+#include "../dsp/modal/ModalBank.hpp"
+#include "../dsp/noise/NoiseGenerators.hpp"
+#include "../dsp/oscillators/Oscillators.hpp"
+#include "../dsp/physical/WaveguideAndReverb.hpp"
+#include "../dsp/resonators/Resonators.hpp"
+#include "../presets/PresetTypes.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace vde {
+
+/**
+ * Single real-time polyphonic drum voice supporting all 8 hybrid synthesis families:
+ *   Kick, Snare, TomConga, CymbalHiHat, Clap, Metallic, Shaker, WoodRim.
+ *
+ * Zero dynamic allocations, zero mutexes, zero exceptions.
+ * All DSP primitives and the dedicated per-machine vintage electronics stage are
+ * preallocated inline; optional Modern Mode Reverse playback borrows a preallocated
+ * buffer slot from the parent engine's reverse pool.
+ */
+class DrumVoice final {
+public:
+    static constexpr size_t kMaxReverseFrames = 48000u; // 1.0 s @ 48 kHz / 0.5 s @ 96 kHz
+
+    void reset() noexcept {
+        active_           = false;
+        choking_          = false;
+        reverseActive_    = false;
+        reverseBuffer_    = nullptr;
+        reverseBufferR_   = nullptr;
+        reverseLength_    = 0;
+        reverseReadPos_   = 0;
+        reversePoolIdx_   = -1;
+        sampleCounter_    = 0;
+        age_              = 0;
+        envelopeEstimate_ = 0.0f;
+        lastOutL_         = 0.0f;
+        lastOutR_         = 0.0f;
+        stealResidL_      = 0.0f;
+        stealResidR_      = 0.0f;
+        modal_.reset();
+        coupled_.reset();
+        bodyOsc_.reset();
+        fmOsc_.reset();
+        metallic_.reset();
+        transientLpf_.reset();
+        clapBodyFilter_.reset();
+        sideWidthFilter_.reset();
+        waveguide_.reset();
+        reverb_.reset();
+        electronics_.reset();
+    }
+
+    /**
+     * Triggers this voice slot with a resolved DrumPreset, EngineMode, ModernParams,
+     * velocity, pan, deterministic seed, CPU mode budget, and optional preallocated
+     * reverse buffer (non-null only when Modern Mode reverse is requested).
+     */
+    void trigger(const DrumPreset& preset,
+                 EngineMode mode,
+                 const ModernParams& modern,
+                 float velocity,
+                 float panOffset,
+                 uint64_t seed,
+                 float sampleRate,
+                 size_t cpuModeBudget,
+                 float prevGlideFreqHz,
+                 uint64_t triggerAge,
+                 float* reverseBufL = nullptr,
+                 float* reverseBufR = nullptr,
+                 int reversePoolIdx = -1,
+                 float layerGainScale = 1.0f) noexcept {
+        // Capture residual sample if stealing an active voice for click-free 1.2 ms crossfade
+        if (active_) {
+            stealResidL_ = lastOutL_;
+            stealResidR_ = lastOutR_;
+        } else {
+            stealResidL_ = 0.0f;
+            stealResidR_ = 0.0f;
+        }
+
+        preset_         = preset;
+        mode_           = mode;
+        modern_         = modern;
+        sampleRate_     = clampSampleRate(sampleRate);
+        age_            = triggerAge;
+        choking_        = false;
+        chokeGain_      = 1.0f;
+        chokeCoeff_     = 1.0f;
+        sampleCounter_  = 0;
+        reverseActive_  = false;
+        reverseBuffer_  = nullptr;
+        reverseBufferR_ = nullptr;
+        reverseLength_  = 0;
+        reverseReadPos_ = 0;
+        reversePoolIdx_ = -1;
+
+        envEstCoeff_     = expDecayCoeff(0.005f, sampleRate_);
+        stealCoeff_      = t60Coeff(0.0012f, sampleRate_);
+        maxVoiceSamples_ = static_cast<size_t>(12.0f * sampleRate_);
+
+        rng_.reseed(seed ^ (static_cast<uint64_t>(preset.id) * 0x9E3779B97F4A7C15ULL));
+        noise_.reset(seed ^ 0x51A2E3F4B5C6D7E8ULL);
+        bandNoise_.reset(seed ^ 0xA1B2C3D4E5F60718ULL);
+        collisions_.reset(seed ^ 0xC0111510ABCD1234ULL);
+
+        const bool isModern = (mode == EngineMode::Modern);
+        velRaw_    = clampf(velocity, 0.02f, 1.0f);
+        panOffset_ = clampf(panOffset, -1.0f, 1.0f);
+        const float velSens = isModern ? clampf(modern.velocitySens, 0.0f, 1.0f) : 0.72f;
+        velGain_ = lerpf(1.0f, velRaw_, velSens) * clampf(layerGainScale, 0.0f, 1.5f);
+
+        // Stereo pan & Modern Mode dry width decorrelator (Original Mode stays pure hardware mono)
+        const float finalPan = clampf(panOffset_ + (isModern ? modern.pan : 0.0f), -1.0f, 1.0f);
+        computePanGains(finalPan, panL_, panR_);
+        stereoWidth_ = isModern ? clampf(modern.stereoWidth, 0.0f, 1.0f) : 0.22f;
+        sideWidthFilter_.reset();
+        sideWidthFilter_.setCutoff(950.0f, sampleRate_);
+
+        // Effective acoustic parameters (Original Mode stays untouched!)
+        const float pitchRatio = isModern ? semitonesToRatio(modern.pitchSemitones) : 1.0f;
+        targetBaseHz_ = clampf(preset.baseFreqHz * pitchRatio, 18.0f, sampleRate_ * 0.44f);
+        const float startHz = (isModern && modern.glideMs > 0.5f && prevGlideFreqHz > 18.0f)
+            ? clampf(prevGlideFreqHz, 18.0f, sampleRate_ * 0.44f)
+            : targetBaseHz_;
+        glideSmoother_.configure(sampleRate_, isModern ? std::max(0.5f, modern.glideMs * 0.35f) : 0.5f, startHz);
+        glideSmoother_.setTarget(targetBaseHz_);
+
+        const float decayScale = isModern ? clampf(modern.decayScale, 0.05f, 6.0f) : 1.0f;
+        effAttackMs_ = preset.attackMs + (isModern ? clampf(modern.attackMs, 0.0f, 200.0f) : 0.0f);
+        const float effDecay   = clampf(preset.decayMs * decayScale, 8.0f, 8000.0f);
+        const float effRelease = isModern ? clampf(modern.releaseMs, 2.0f, 2500.0f) : preset.releaseMs;
+        const float effSustain = isModern ? clampf(modern.sustainLevel, 0.0f, 0.92f) : 0.0f;
+
+        const float effDamping = clampf(preset.damping + (isModern ? modern.damping * 0.75f : 0.0f), 0.0f, 1.0f);
+        modalBalance_    = preset.modalMix    * (isModern ? clampf(modern.modalBalance,    0.0f, 2.0f) : 1.0f);
+        harmonicBalance_ = preset.harmonicMix * (isModern ? clampf(modern.harmonicBalance, 0.0f, 2.0f) : 1.0f);
+        noiseBalance_    = preset.noiseMix    * (isModern ? clampf(modern.noiseLevel,      0.0f, 2.0f) : 1.0f);
+        fmBalance_       = preset.fmMix       * (isModern ? clampf(modern.fmAmount,        0.0f, 2.0f) : 1.0f);
+        transientGain_   = preset.transientLevel * (isModern ? dbToLinear(clampf(modern.transientShaper, -1.0f, 1.0f) * 9.0f) : 1.0f);
+
+        // Main ADSR + pitch + transient + noise + FM envelopes
+        const float holdMs = (effSustain > 0.01f) ? clampf(effDecay * 0.55f, 15.0f, 2500.0f) : effDecay;
+        ampEnv_.trigger(effAttackMs_, effDecay, effSustain, effRelease, holdMs, sampleRate_);
+
+        const float pitchEnvExtra = isModern ? modern.pitchEnvSemitones : 0.0f;
+        pitchEnv_.trigger(preset.pitchFastSt + pitchEnvExtra, preset.pitchFastTauMs,
+                          preset.pitchSlowSt, preset.pitchSlowTauMs, sampleRate_);
+
+        transientEnv_.trigger(0.05f, clampf(preset.transientDecayMs, 0.5f, 40.0f), sampleRate_, 1.0f);
+        const float effNoiseDecay = clampf(preset.noiseDecayMs * decayScale, 4.0f, std::max(effDecay + effRelease, 60.0f));
+        noiseEnv_.trigger(effAttackMs_ * 0.35f, effNoiseDecay, sampleRate_, 1.0f);
+        fmEnv_.trigger(0.05f, clampf(preset.fmDecayMs * decayScale, 4.0f, 4000.0f), sampleRate_, 1.0f);
+
+        // Reset & configure hybrid synthesis primitives
+        bodyOsc_.reset(0.0f);
+        fmOsc_.reset(0.0f, 0.17f);
+        transientLpf_.reset();
+        transientLpf_.setCutoff(clampf(preset.transientCutoffHz * (0.7f + 0.3f * velRaw_), 250.0f, sampleRate_ * 0.44f), sampleRate_);
+
+        // Modal bank (adaptive CPU mode budget)
+        modal_.reset();
+        const size_t budget = (cpuModeBudget < 2u) ? 2u : ((cpuModeBudget > 8u) ? 8u : cpuModeBudget);
+        modal_.configureAndStrike(preset.modes.data(), preset.modalCount,
+                                  targetBaseHz_, effDecay * 0.001f, effDamping,
+                                  1.0f, sampleRate_, budget);
+
+        // Coupled head/shell resonators (Kick, Snare, Tom/Conga)
+        coupled_.reset();
+        if (preset.family == VoiceFamily::Kick ||
+            preset.family == VoiceFamily::Snare ||
+            preset.family == VoiceFamily::TomConga) {
+            const float shellHz = clampf(targetBaseHz_ * preset.shellFreqRatio, 30.0f, sampleRate_ * 0.42f);
+            coupled_.configure(targetBaseHz_, effDecay * 0.001f,
+                               shellHz, effDecay * 0.001f * preset.shellDecayMult,
+                               preset.bodyCoupling, sampleRate_);
+            coupled_.strike(0.45f, 0.28f);
+        }
+
+        // 3-band dynamic spectral noise (tracks Modern pitch smoothly & respects HF damping)
+        const float noisePitch = isModern
+            ? clampf(semitonesToRatio(modern.pitchSemitones * 0.55f), 0.35f, 2.8f)
+            : 1.0f;
+        const float hfDampScale = isModern ? (1.0f - clampf(modern.damping, 0.0f, 1.0f) * 0.55f) : 1.0f;
+        bandNoise_.configure(preset.noiseLowHz  * noisePitch, preset.noiseLowQ,  preset.noiseLowGain,
+                             preset.noiseMidHz  * noisePitch, preset.noiseMidQ,  preset.noiseMidGain,
+                             preset.noiseHighHz * noisePitch, preset.noiseHighQ, preset.noiseHighGain * hfDampScale,
+                             sampleRate_);
+
+        // Cymbal / Hi-Hat metallic & additive shimmer banks
+        if (preset.family == VoiceFamily::CymbalHiHat) {
+            float ratios[8];
+            float amps[8];
+            const size_t n = std::min(preset.modalCount, size_t{8});
+            for (size_t i = 0; i < n; ++i) {
+                ratios[i] = preset.modes[i].freqRatio;
+                amps[i]   = preset.modes[i].amplitude;
+            }
+            metallic_.configure(ratios, amps, n, targetBaseHz_, preset.metallicPulse);
+            metallic_.reset(static_cast<uint32_t>(seed & 0xFFFFu));
+
+            dsp::AdditiveBank<8>::PartialSpec addSpecs[8]{};
+            for (size_t i = 0; i < n; ++i) {
+                addSpecs[i].ratio     = preset.modes[i].freqRatio * 2.15f;
+                addSpecs[i].amplitude = preset.modes[i].amplitude * 0.28f;
+                addSpecs[i].decaySec  = clampf(effDecay * 0.001f * preset.modes[i].decayMult * 0.72f, 0.01f, 6.0f);
+                addSpecs[i].phaseRad  = preset.modes[i].phaseRad;
+            }
+            additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
+        }
+
+        // Clap multi-pulse flam & palm resonance filter
+        if (preset.family == VoiceFamily::Clap) {
+            clapEnv_.trigger(preset.clapOffsetsMs.data(), preset.clapGains.data(), preset.clapCount,
+                             preset.clapBurstDecayMs, preset.clapTailDecayMs * decayScale, sampleRate_);
+            clapBodyFilter_.reset();
+            clapBodyFilter_.configure(clampf(targetBaseHz_, 320.0f, 5200.0f), 1.85f, sampleRate_);
+        }
+
+        // Stochastic particle collisions (Shaker / Cabasa / Tambourine)
+        if (preset.family == VoiceFamily::Shaker) {
+            collisions_.trigger(0.85f + 0.35f * velRaw_,
+                                clampf(preset.collisionDecayMs * decayScale, 15.0f, 1800.0f),
+                                preset.collisionProb, sampleRate_);
+        }
+
+        // Physical wood / rim waveguide
+        if (preset.family == VoiceFamily::WoodRim) {
+            waveguide_.reset();
+            waveguide_.configure(targetBaseHz_, preset.waveguideFeedback,
+                                 clampf(preset.waveguideDampHz * (1.0f - effDamping * 0.45f), 600.0f, sampleRate_ * 0.42f),
+                                 sampleRate_);
+        }
+
+        // Procedural 1980s room / gated micro-reverb
+        reverb_.reset();
+        useReverb_ = (preset.reverbMix > 1.0e-3f);
+        if (useReverb_) {
+            reverb_.configure(clampf(preset.reverbDecayMs * decayScale, 40.0f, 2400.0f),
+                              preset.reverbDampHz,
+                              (preset.reverbGateMs > 1.0f) ? preset.reverbGateMs * decayScale : 0.0f,
+                              sampleRate_);
+        }
+
+        // Dedicated vintage electronics stage (DMX / LM-2 / R-100)
+        elecCfg_ = buildElectronicsConfig(preset, mode, modern, velRaw_);
+        electronics_.trigger(elecCfg_, sampleRate_, seed);
+
+        active_ = true;
+        envelopeEstimate_ = 1.0f;
+
+        // Optional Modern Mode Reverse rendering into preallocated pool buffer (0 heap alloc!)
+        if (isModern && modern.reverse && reverseBufL != nullptr && reverseBufR != nullptr) {
+            const size_t desiredFrames = static_cast<size_t>(
+                clampf((effDecay + effRelease + 80.0f) * 0.001f * sampleRate_,
+                       sampleRate_ * 0.06f,
+                       static_cast<float>(kMaxReverseFrames)));
+            size_t written = 0;
+            for (size_t i = 0; i < desiredFrames; ++i) {
+                float sL = 0.0f, sR = 0.0f;
+                synthesizeOneSample(sL, sR);
+                reverseBufL[i] = sL;
+                reverseBufR[i] = sR;
+                ++written;
+                if (!active_) break;
+            }
+            // Trim trailing near-silence so reverse swells cleanly from silence to impact
+            while (written > 64u &&
+                   std::fabs(reverseBufL[written - 1u]) < 1.0e-4f &&
+                   std::fabs(reverseBufR[written - 1u]) < 1.0e-4f) {
+                --written;
+            }
+            reverseBuffer_    = reverseBufL;
+            reverseBufferR_   = reverseBufR;
+            reverseLength_    = written;
+            reverseReadPos_   = written;
+            reversePoolIdx_   = reversePoolIdx;
+            reverseActive_    = (written > 0u);
+            active_           = reverseActive_;
+            envelopeEstimate_ = 1.0f;
+        }
+    }
+
+    /** Click-free live Modern Mode update while this voice is ringing. */
+    void updateLiveModern(const ModernParams& modern) noexcept {
+        if (!active_ || mode_ != EngineMode::Modern) return;
+        modern_ = modern;
+        const float pitchRatio = semitonesToRatio(modern.pitchSemitones);
+        targetBaseHz_ = clampf(preset_.baseFreqHz * pitchRatio, 18.0f, sampleRate_ * 0.44f);
+        glideSmoother_.setTarget(targetBaseHz_);
+
+        const float finalPan = clampf(panOffset_ + modern.pan, -1.0f, 1.0f);
+        computePanGains(finalPan, panL_, panR_);
+        stereoWidth_ = clampf(modern.stereoWidth, 0.0f, 1.0f);
+
+        elecCfg_ = buildElectronicsConfig(preset_, mode_, modern_, velRaw_);
+        electronics_.updateLiveConfig(elecCfg_);
+    }
+
+    /** Smooth hardware-authentic choke (e.g. Closed Hi-Hat cutting Open Hi-Hat in ~8 ms). */
+    void choke(float chokeMs = 8.0f) noexcept {
+        if (!active_) return;
+        choking_    = true;
+        chokeCoeff_ = t60Coeff(clampf(chokeMs, 1.5f, 60.0f) * 0.001f, sampleRate_);
+    }
+
+    /** Adds one stereo sample frame into outL / outR. Strictly real-time safe. */
+    void processAdd(float& outL, float& outR) noexcept {
+        if (!active_) return;
+
+        float sL = 0.0f, sR = 0.0f;
+        if (reverseActive_) {
+            if (reverseReadPos_ == 0u) {
+                active_ = false;
+                reverseActive_ = false;
+                lastOutL_ = lastOutR_ = 0.0f;
+                return;
+            }
+            --reverseReadPos_;
+            sL = reverseBuffer_[reverseReadPos_];
+            sR = reverseBufferR_[reverseReadPos_];
+            // Non-overlapping 2 ms anti-click fades at reverse start and end
+            const size_t ramp = std::min(static_cast<size_t>(0.002f * sampleRate_), reverseLength_ / 2u);
+            if (ramp > 0u) {
+                float fade = 1.0f;
+                if (reverseReadPos_ < ramp) {
+                    fade = std::min(fade, static_cast<float>(reverseReadPos_) / static_cast<float>(ramp));
+                }
+                const size_t fromStart = reverseLength_ - 1u - reverseReadPos_;
+                if (fromStart < ramp) {
+                    fade = std::min(fade, static_cast<float>(fromStart + 1u) / static_cast<float>(ramp));
+                }
+                sL *= fade;
+                sR *= fade;
+            }
+            envelopeEstimate_ = std::max(std::fabs(sL), std::fabs(sR));
+        } else {
+            synthesizeOneSample(sL, sR);
+        }
+
+        if (choking_) {
+            sL *= chokeGain_;
+            sR *= chokeGain_;
+            chokeGain_ = flushDenormal(chokeGain_ * chokeCoeff_);
+            if (chokeGain_ < 1.0e-4f) {
+                active_ = false;
+                lastOutL_ = lastOutR_ = 0.0f;
+                return;
+            }
+        }
+
+        // Smooth 1.2 ms residual fade-out when this slot stole an active voice
+        if (std::fabs(stealResidL_) > 1.0e-5f || std::fabs(stealResidR_) > 1.0e-5f) {
+            sL += stealResidL_;
+            sR += stealResidR_;
+            stealResidL_ = flushDenormal(stealResidL_ * stealCoeff_);
+            stealResidR_ = flushDenormal(stealResidR_ * stealCoeff_);
+        }
+
+        lastOutL_ = sanitizeFinite(sL);
+        lastOutR_ = sanitizeFinite(sR);
+        outL += lastOutL_;
+        outR += lastOutR_;
+    }
+
+    bool       active() const noexcept           { return active_; }
+    bool       choking() const noexcept          { return choking_; }
+    ChokeGroup chokeGroup() const noexcept       { return preset_.chokeGroup; }
+    int        presetId() const noexcept         { return preset_.id; }
+    uint64_t   age() const noexcept              { return age_; }
+    float      energyEstimate() const noexcept   { return envelopeEstimate_; }
+    float      baseFreqHz() const noexcept       { return targetBaseHz_; }
+    int        reversePoolIndex() const noexcept { return reversePoolIdx_; }
+
+private:
+    static dsp::electronics::ElectronicsConfig buildElectronicsConfig(
+        const DrumPreset& preset, EngineMode mode, const ModernParams& modern, float velNorm) noexcept {
+        dsp::electronics::ElectronicsConfig cfg = preset.electronics;
+        const bool isModern = (mode == EngineMode::Modern);
+        cfg.modernMode                   = isModern;
+        cfg.calibrationBypassElectronics = modern.bypassElectronics;
+
+        // Blend preset's historical accent with trigger velocity
+        cfg.accentLevel = clampf(preset.electronics.accentLevel * (0.45f + 0.55f * velNorm), 0.0f, 1.0f);
+
+        if (isModern) {
+            cfg.filterResonance  = clampf(cfg.filterResonance + modern.resonance * 0.72f, 0.0f, 0.92f);
+            cfg.overrideBitDepth = modern.bitDepth;
+            cfg.overrideClockHz  = modern.clockHz;
+            cfg.modernSaturation = modern.saturation;
+            cfg.softClipAmount   = modern.softClip;
+            cfg.hardClipAmount   = modern.hardClip;
+        }
+        return cfg;
+    }
+
+    void synthesizeOneSample(float& outL, float& outR) noexcept {
+        const float env       = ampEnv_.next();
+        const float pitchMult = pitchEnv_.nextMultiplier();
+        const float curBaseHz = glideSmoother_.next();
+        const float trEnv     = transientEnv_.next();
+        const float nEnv      = noiseEnv_.next();
+        const float fEnv      = fmEnv_.next();
+
+        // Procedural micro-impact exciter pulse + filtered transient click
+        const float clickImpulse = (sampleCounter_ == 0u) ? 1.0f : ((sampleCounter_ == 1u) ? -0.45f : 0.0f);
+        const float trGate = (effAttackMs_ > 1.5f) ? env : 1.0f;
+        const float trRaw  = (clickImpulse * 0.7f + noise_.nextWhite() * 0.65f) * trEnv * trGate;
+        const float transient = transientLpf_.processLowPass(trRaw) * transientGain_;
+
+        float rawMono = 0.0f;
+
+        switch (preset_.family) {
+            case VoiceFamily::Kick: {
+                const float instHz   = clampf(curBaseHz * pitchMult, 18.0f, sampleRate_ * 0.44f);
+                const float subBody  = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_;
+                const float modalOut = modal_.process(transient * 0.25f) * modalBalance_ * 0.42f;
+                const float shellOut = coupled_.process(transient * 0.20f, 0.38f) * 0.32f;
+                const float atkNoise = bandNoise_.next(nEnv, nEnv * 0.6f, nEnv * 0.35f) * noiseBalance_ * trGate;
+                rawMono = (subBody + modalOut + shellOut) * env + transient * 0.65f + atkNoise;
+                break;
+            }
+            case VoiceFamily::Snare: {
+                const float instHz    = clampf(curBaseHz * pitchMult, 45.0f, sampleRate_ * 0.44f);
+                const float headBody  = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_ * 0.55f;
+                const float modalOut  = modal_.process(transient * 0.35f) * modalBalance_ * 0.36f;
+                const float shellOut  = coupled_.process(transient * 0.30f, 0.50f) * 0.42f;
+                const float wireNoise = bandNoise_.next(nEnv, nEnv, nEnv * 0.85f) * noiseBalance_ * trGate;
+                rawMono = (headBody + modalOut + shellOut) * env + wireNoise * 0.85f + transient * 0.55f;
+                break;
+            }
+            case VoiceFamily::TomConga: {
+                const float instHz   = clampf(curBaseHz * pitchMult, 35.0f, sampleRate_ * 0.44f);
+                const float fund     = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_ * 0.52f;
+                const float modalOut = modal_.process(transient * 0.25f) * modalBalance_ * 0.50f;
+                const float shellOut = coupled_.process(transient * 0.25f, 0.48f) * 0.45f;
+                const float slap     = bandNoise_.next(nEnv, nEnv * 0.5f, nEnv * 0.3f) * noiseBalance_ * trGate;
+                rawMono = (fund + modalOut + shellOut) * env + transient * 0.48f + slap;
+                break;
+            }
+            case VoiceFamily::CymbalHiHat: {
+                const float pitchRel = curBaseHz / std::max(20.0f, preset_.baseFreqHz);
+                const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_) * harmonicBalance_ * 0.48f;
+                const float shimmer  = additive_.next(pitchRel, sampleRate_) * 0.32f;
+                const float bellMode = modal_.process(transient * 0.18f) * modalBalance_ * 0.25f;
+                const float airEnv   = nEnv * nEnv;
+                const float sizzle   = bandNoise_.next(nEnv * 0.65f, nEnv, airEnv) * noiseBalance_ * 0.72f;
+                rawMono = (metal + shimmer + bellMode + sizzle) * env + transient * 0.35f;
+                break;
+            }
+            case VoiceFamily::Clap: {
+                const float cEnv    = clapEnv_.next();
+                const float clapRaw = bandNoise_.next(cEnv, cEnv, cEnv * 0.75f) * noiseBalance_;
+                const float palmRes = clapBodyFilter_.process(clapRaw, dsp::TptSvf::Mode::BandPass);
+                rawMono = (clapRaw * 0.62f + palmRes * 0.68f) * (0.35f + 0.65f * env);
+                break;
+            }
+            case VoiceFamily::Metallic: {
+                const float instHz   = clampf(curBaseHz * pitchMult, 80.0f, sampleRate_ * 0.44f);
+                const float fmSig    = fmOsc_.next(instHz, preset_.fmRatio, preset_.fmIndex * (0.35f + 0.65f * fEnv),
+                                                   preset_.fmFeedback, sampleRate_) * fmBalance_ * 0.58f;
+                const float modalOut = modal_.process(transient * 0.22f) * modalBalance_ * 0.48f;
+                rawMono = (fmSig + modalOut) * env + transient * 0.42f;
+                break;
+            }
+            case VoiceFamily::Shaker: {
+                const float grain   = collisions_.next();
+                const float jingles = modal_.process(grain * 0.45f + transient * 0.25f) * modalBalance_ * 0.52f;
+                const float wash    = bandNoise_.next(nEnv * 0.4f, nEnv, nEnv * 0.85f) * noiseBalance_ * 0.55f;
+                rawMono = (grain * 0.38f + jingles + wash) * env;
+                break;
+            }
+            case VoiceFamily::WoodRim: {
+                const float wgOut    = waveguide_.process(transient * 0.85f + clickImpulse * 0.65f) * 0.42f;
+                const float modalOut = modal_.process(transient * 0.30f) * modalBalance_ * 0.52f;
+                const float crack    = bandNoise_.next(nEnv, nEnv * 0.7f, nEnv * 0.4f) * noiseBalance_ * 0.40f * trGate;
+                rawMono = (wgOut + modalOut) * env + transient * 0.45f + crack;
+                break;
+            }
+        }
+
+        // Dedicated vintage hardware electronics stage (DMX / LM-2 / R-100)
+        const float processed = electronics_.process(rawMono * preset_.outputGain, rng_);
+
+        // Equal-power stereo placement + optional Modern Mode mono-compatible HF stereo width
+        float monoL = processed * panL_;
+        float monoR = processed * panR_;
+        if (mode_ == EngineMode::Modern && stereoWidth_ > 0.01f && preset_.family != VoiceFamily::Kick) {
+            const float hpSide = sideWidthFilter_.processHighPass(processed) * stereoWidth_ * 0.28f;
+            monoL += hpSide;
+            monoR -= hpSide;
+        }
+
+        // Optional 1980s room / gated cavern FDN micro-reverb (stereo decorrelated)
+        if (useReverb_) {
+            float revL = 0.0f, revR = 0.0f;
+            reverb_.processStereo(processed, revL, revR);
+            const float mid  = 0.5f * (revL + revR);
+            const float side = 0.5f * (revL - revR) * stereoWidth_;
+            monoL += (mid + side) * preset_.reverbMix;
+            monoR += (mid - side) * preset_.reverbMix;
+        }
+
+        outL = monoL * velGain_;
+        outR = monoR * velGain_;
+        ++sampleCounter_;
+
+        // Sample-rate-invariant 5 ms peak/envelope follower
+        const float mag = std::max(std::fabs(outL), std::fabs(outR));
+        envelopeEstimate_ = flushDenormal(envelopeEstimate_ * envEstCoeff_ + mag * (1.0f - envEstCoeff_));
+
+        // Voice completion detection + hard 12-second safety cap
+        const bool envDone = !ampEnv_.active() &&
+            (preset_.family != VoiceFamily::Clap || !clapEnv_.active());
+        const size_t minSamples = static_cast<size_t>(0.015f * sampleRate_);
+        if (sampleCounter_ >= maxVoiceSamples_ ||
+            (envDone && sampleCounter_ > minSamples && envelopeEstimate_ < 2.5e-5f)) {
+            active_ = false;
+        }
+    }
+
+    DrumPreset  preset_{};
+    EngineMode  mode_ = EngineMode::Original;
+    ModernParams modern_{};
+    dsp::electronics::ElectronicsConfig elecCfg_{};
+
+    float    sampleRate_       = 48000.0f;
+    float    targetBaseHz_     = 60.0f;
+    float    velRaw_           = 1.0f;
+    float    panOffset_        = 0.0f;
+    float    velGain_          = 1.0f;
+    float    panL_             = 0.7071f;
+    float    panR_             = 0.7071f;
+    float    stereoWidth_      = 0.25f;
+    float    effAttackMs_      = 0.2f;
+    float    modalBalance_     = 1.0f;
+    float    harmonicBalance_  = 1.0f;
+    float    noiseBalance_     = 1.0f;
+    float    fmBalance_        = 1.0f;
+    float    transientGain_    = 0.7f;
+    float    chokeGain_        = 1.0f;
+    float    chokeCoeff_       = 1.0f;
+    float    envEstCoeff_      = 0.996f;
+    float    stealCoeff_       = 0.90f;
+    float    envelopeEstimate_ = 0.0f;
+    float    lastOutL_         = 0.0f;
+    float    lastOutR_         = 0.0f;
+    float    stealResidL_      = 0.0f;
+    float    stealResidR_      = 0.0f;
+    uint64_t age_              = 0;
+    size_t   sampleCounter_    = 0;
+    size_t   maxVoiceSamples_  = 576000u;
+    bool     active_           = false;
+    bool     choking_          = false;
+    bool     useReverb_        = false;
+
+    // Reverse mode borrows a preallocated buffer from the parent engine's pool (zero heap)
+    bool   reverseActive_  = false;
+    float* reverseBuffer_  = nullptr;
+    float* reverseBufferR_ = nullptr;
+    size_t reverseLength_  = 0;
+    size_t reverseReadPos_ = 0;
+    int    reversePoolIdx_ = -1;
+
+    // Inline preallocated DSP blocks (zero heap allocations)
+    DeterministicRng                          rng_{};
+    ParamSmoother                             glideSmoother_{};
+    dsp::PercussionAdsrEnv                    ampEnv_{};
+    dsp::NonlinearPitchEnv                    pitchEnv_{};
+    dsp::ExpDecayEnv                          transientEnv_{};
+    dsp::ExpDecayEnv                          noiseEnv_{};
+    dsp::ExpDecayEnv                          fmEnv_{};
+    dsp::MultiPulseClapEnv                    clapEnv_{};
+    dsp::PhaseOscillator                      bodyOsc_{};
+    dsp::TwoOpFmOsc                           fmOsc_{};
+    dsp::MetallicBank                         metallic_{};
+    dsp::AdditiveBank<8>                      additive_{};
+    dsp::ModalBank<8>                         modal_{};
+    dsp::CoupledResonatorPair                 coupled_{};
+    dsp::WhitePinkNoise                       noise_{};
+    dsp::DynamicBandNoise                     bandNoise_{};
+    dsp::StochasticCollisionGen               collisions_{};
+    dsp::OnePoleTpt                           transientLpf_{};
+    dsp::OnePoleTpt                           sideWidthFilter_{};
+    dsp::TptSvf                               clapBodyFilter_{};
+    dsp::ShortWaveguide                       waveguide_{};
+    dsp::ProceduralMicroReverb                reverb_{};
+    dsp::electronics::VintageElectronicsStage electronics_{};
+};
+
+} // namespace vde

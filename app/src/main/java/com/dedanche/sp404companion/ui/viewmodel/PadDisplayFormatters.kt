@@ -187,6 +187,19 @@ fun KitPad.telemetrySummary(): String = when {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
+    vintageDrumPatch != null -> {
+        val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
+        val modeTag = if (vintageDrumPatch.modernMode) VintageDrumSynth.STYLE_LABELS.getOrElse(vintageDrumPatch.modernStyle) { "MOD" } else "ORIG"
+        val revTag = if (vintageDrumPatch.modernMode && vintageDrumPatch.reverse) " REV" else ""
+        "%s | %s%s | %+.0fST | %d%%".format(
+            Locale.ROOT,
+            info.machineTag,
+            modeTag,
+            revTag,
+            vintageDrumPatch.pitchSemitones,
+            (vintageDrumPatch.decayScale * 100f).roundToInt()
+        )
+    }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
 }
 
@@ -310,6 +323,17 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pnc = "%d%%".format(Locale.ROOT, (malletPatch.malletHardness * 100f).roundToInt()),
         res = "%d%%".format(Locale.ROOT, (malletPatch.resonatorMix * 100f).roundToInt())
     )
+    vintageDrumPatch != null -> {
+        val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
+        TweakDisplayValues(
+            pit = "%+.0fst".format(Locale.ROOT, vintageDrumPatch.pitchSemitones),
+            dec = formatCompactMs(info.nominalDecayMs * vintageDrumPatch.decayScale),
+            ton = "%d%%".format(Locale.ROOT, ((1f - vintageDrumPatch.damping) * 100f).roundToInt()),
+            drv = "%d%%".format(Locale.ROOT, (vintageDrumPatch.saturation * 100f).roundToInt()),
+            pnc = "%+d%%".format(Locale.ROOT, (vintageDrumPatch.transientShaper * 100f).roundToInt()),
+            res = "%d%%".format(Locale.ROOT, (vintageDrumPatch.resonance * 100f).roundToInt())
+        )
+    }
     else -> TweakDisplayValues(
         pit = if (pcm.isEmpty()) "EMPTY" else "PCM",
         dec = if (pcm.isEmpty()) "---" else "%d".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE),

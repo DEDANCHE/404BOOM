@@ -4,6 +4,7 @@ import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
 import com.dedanche.sp404companion.core.audio.CuicaBank
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
+import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 
 /**
  * Canonical registry of all 18 procedural synthesis engine tabs, preserving legacy sparse numeric
@@ -27,7 +28,8 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
     SN(DrumHitBank.SNARE_DRUM.tab, "SN", "snareDrum"),
     CB(DrumHitBank.COWBELL_AGOGO.tab, "CB", "cowbellAgogo"),
     HH(DrumHitBank.HI_HAT.tab, "HH", "hiHat"),
-    MLT(MalletBarSynth.TAB, "MLT", "mallet");
+    MLT(MalletBarSynth.TAB, "MLT", "mallet"),
+    OLD(VintageDrumSynth.TAB, "OLD", "vintageDrum");
 
     internal val storageKey: String = "${storagePrefix}Pads"
 

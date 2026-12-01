@@ -633,8 +633,8 @@ object AsciiGrooveSequencer {
         if (CaribbeanGrooves.isCaribbean(pattern) && !pattern.name.startsWith("SHATTA")) return pattern
         if (pattern == SUB808_MELODIC_GROOVE || pattern == CHORD_CHOP_GROOVE) return pattern
         val roles = when (activeTab) {
-            // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other drum engines: 0 kick, 1 alt kick, 2 snare, 3 clap.
-            2, 3, 4, 5, 7, 12 -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+            // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other drum engines (+ [OLD]): 0 kick, 1 alt kick, 2 snare, 3 clap.
+            2, 3, 4, 5, 7, 12, VintageDrumSynth.TAB -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
             // [AFR]: 0 Dunun bass, 8 Log Drum, 5 Djembe Slap, 12..13 Shekere Hats, 10 Bell, 4 Djembe Tone
             17 -> intArrayOf(0, 8, 0, 5, 12, 10, 13, 4, 1, 2, 6, 7, 9, 11, 14, 15)
             // [ASI]: 0 Odaiko Boom, 15 Dora Gong, 2 Shime-Daiko, 6..7 Chappa Hats, 3 Rim Kaka, 5 Mokugyo
@@ -660,7 +660,8 @@ object AsciiGrooveSequencer {
         sub808Genre: Sub808Genre = Sub808Genre.ANY,
         malletGenre: MalletGenre = MalletGenre.ANY,
         malletNotes: List<Int?>? = null,
-        malletRootNote: Int = 60
+        malletRootNote: Int = 60,
+        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL
     ): GroovePattern {
         if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
         if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
@@ -693,6 +694,18 @@ object AsciiGrooveSequencer {
                 malletRootNote
             )
             else -> MALLET_MELODY_GROOVE
+        }
+        if (activeTab == VintageDrumSynth.TAB) {
+            val baseOld = when (vintageDrumGenre) {
+                VintageDrumGenre.TRAP_MODERN,
+                VintageDrumGenre.DRILL_MODERN,
+                VintageDrumGenre.HOODTRAP_MODERN,
+                VintageDrumGenre.PHONK_MODERN -> TRAP_DRILL_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                VintageDrumGenre.R100_ORIGINAL -> FOUR_FLOOR_GROOVE.copy(name = "OLD R-100")
+                VintageDrumGenre.BOOMBAP_MODERN -> BOOM_BAP_GROOVE.copy(name = "OLD BOOM BAP", swingPercent = 57)
+                else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
+            }
+            return forEngineLayout(baseOld, VintageDrumSynth.TAB)
         }
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
             name = "SFX FX",

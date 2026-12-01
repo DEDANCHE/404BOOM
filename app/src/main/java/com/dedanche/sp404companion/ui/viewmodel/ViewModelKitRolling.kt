@@ -41,6 +41,7 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         17 -> rollAfricanPercKit(initial = false)
         18 -> rollAsianPercKit(initial = false)
         MalletBarSynth.TAB -> rollMalletKit(initial = false)
+        VintageDrumSynth.TAB -> rollVintageDrumKit(initial = false)
         else -> rollDrumKit(initial = false)
     }
 }
@@ -713,6 +714,51 @@ internal fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = fa
     }
 }
 
+internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false) {
+    vintageDrumRollJob?.cancel()
+    vintageDrumRollJob = launchRender launch@{
+        val current = _state.value
+        val unlocked = if (initial || current.vintageDrumPads.isEmpty()) {
+            Sub808KitGenerator.ALL_PADS
+        } else {
+            current.vintageDrumPads.filter { !it.isLocked }.map { it.index }.toSet()
+        }
+        if (unlocked.isEmpty()) {
+            withContext(Dispatchers.Main.immediate) {
+                if (_state.value.activeTab == VintageDrumSynth.TAB) {
+                    _state.update { it.copy(statusMessage = "ALL 16 OLD PADS LOCKED") }
+                }
+            }
+            return@launch
+        }
+        val seedInt = Random.nextInt(0x1000, 0x10000)
+        val seedHex = "%04X".format(Locale.ROOT, seedInt)
+        val seededRandom = Random(seedInt)
+        val resolvedGenre = VintageDrumSynth.resolveGenre(current.selectedVintageDrumGenre, Random(seedInt xor 0x404B00))
+        val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, emptySet()) { ensureActive() }
+        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        ensureActive()
+        withContext(Dispatchers.Main.immediate) {
+            tweakJob?.cancel()
+            clearPadUndoForTab(VintageDrumSynth.TAB)
+            val livePads = _state.value.vintageDrumPads
+            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
+            _state.update {
+                it.copy(
+                    resolvedVintageDrumGenre = resolvedGenre,
+                    vintageDrumSeedHex = seedHex,
+                    vintageDrumPads = merged,
+                    canPrevVintageDrumKit = canPrev,
+                    canNextVintageDrumKit = canNext,
+                    statusMessage = if (it.activeTab == VintageDrumSynth.TAB) "OLD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+        }
+        persistAsync()
+    }
+}
+
 internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
     val tab = _state.value.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
     var stepped = false
@@ -775,6 +821,9 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
         } }
         MalletBarSynth.TAB -> malletHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMalletGenre = if (it.selectedMalletGenre == MalletGenre.ANY) MalletGenre.ANY else e.genre, resolvedMalletGenre = e.genre, malletSeedHex = e.seedHex, malletPads = e.pads, canPrevMalletKit = prev, canNextMalletKit = next, statusMessage = "PREV MLT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        VintageDrumSynth.TAB -> vintageDrumHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.ANY else e.genre, resolvedVintageDrumGenre = e.genre, vintageDrumSeedHex = e.seedHex, vintageDrumPads = e.pads, canPrevVintageDrumKit = prev, canNextVintageDrumKit = next, statusMessage = "PREV OLD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         else -> drumHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "PREV VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -845,6 +894,9 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
         } }
         MalletBarSynth.TAB -> malletHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMalletGenre = if (it.selectedMalletGenre == MalletGenre.ANY) MalletGenre.ANY else e.genre, resolvedMalletGenre = e.genre, malletSeedHex = e.seedHex, malletPads = e.pads, canPrevMalletKit = prev, canNextMalletKit = next, statusMessage = "NEXT MLT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        VintageDrumSynth.TAB -> vintageDrumHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.ANY else e.genre, resolvedVintageDrumGenre = e.genre, vintageDrumSeedHex = e.seedHex, vintageDrumPads = e.pads, canPrevVintageDrumKit = prev, canNextVintageDrumKit = next, statusMessage = "NEXT OLD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         else -> drumHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "NEXT VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

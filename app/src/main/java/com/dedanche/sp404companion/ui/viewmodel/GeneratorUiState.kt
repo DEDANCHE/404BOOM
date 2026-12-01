@@ -266,6 +266,13 @@ data class GeneratorUiState(
     val malletPads: List<PadSlotUi> = emptyList(),
     val canPrevMalletKit: Boolean = false,
     val canNextMalletKit: Boolean = false,
+    // Tab 31: [OLD] VintageDrumEngine (Oberheim DMX 1981, LinnDrum LM-2 1982, Kawai R-100 1986 + Modern)
+    val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL,
+    val resolvedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL,
+    val vintageDrumSeedHex: String = "1981",
+    val vintageDrumPads: List<PadSlotUi> = emptyList(),
+    val canPrevVintageDrumKit: Boolean = false,
+    val canNextVintageDrumKit: Boolean = false,
     // 16-Step ASCII Groove Auditioner & Pattern Grid State
     val isGroovePlaying: Boolean = false,
     val currentGrooveStep: Int = -1,
@@ -435,6 +442,7 @@ data class GeneratorUiState(
     val isAfricanPercTab: Boolean get() = activeTab == 17
     val isAsianPercTab: Boolean get() = activeTab == 18
     val isMalletTab: Boolean get() = activeTab == MalletBarSynth.TAB
+    val isVintageDrumTab: Boolean get() = activeTab == VintageDrumSynth.TAB
 
     val activeBpm: Int
         get() = grooveBpmOverride ?: when (activeTab) {
@@ -455,6 +463,7 @@ data class GeneratorUiState(
             17 -> resolvedAfricanPercGenre.suggestedBpm()
             18 -> resolvedAsianPercGenre.suggestedBpm()
             MalletBarSynth.TAB -> resolvedMalletGenre.suggestedBpm()
+            VintageDrumSynth.TAB -> resolvedVintageDrumGenre.suggestedBpm()
             20 -> 120
             else -> resolvedDrumGenre.suggestedBpm()
         }
@@ -479,6 +488,7 @@ data class GeneratorUiState(
         17 -> africanPercPads
         18 -> asianPercPads
         MalletBarSynth.TAB -> malletPads
+        VintageDrumSynth.TAB -> vintageDrumPads
         20 -> currentCollectorBank
         EngineTab.TR_XS_TAB_ID -> emptyList()
         EngineTab.SEQUENCER_TAB_ID -> emptyList()
@@ -506,6 +516,7 @@ data class GeneratorUiState(
             17 -> canPrevAfricanPercKit
             18 -> canPrevAsianPercKit
             MalletBarSynth.TAB -> canPrevMalletKit
+            VintageDrumSynth.TAB -> canPrevVintageDrumKit
             20 -> false
             else -> canPrevDrumKit
         }
@@ -528,6 +539,7 @@ data class GeneratorUiState(
             17 -> canNextAfricanPercKit
             18 -> canNextAsianPercKit
             MalletBarSynth.TAB -> canNextMalletKit
+            VintageDrumSynth.TAB -> canNextVintageDrumKit
             20 -> false
             else -> canNextDrumKit
         }

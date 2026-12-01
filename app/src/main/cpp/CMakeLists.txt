@@ -2,7 +2,15 @@ cmake_minimum_required(VERSION 3.22.1)
 project(boom_audio LANGUAGES CXX)
 if(ANDROID)
     find_package(oboe REQUIRED CONFIG)
-    add_library(boom_audio SHARED AudioEngine.cpp)
+    add_library(boom_audio SHARED
+        AudioEngine.cpp
+        VintageDrumJni.cpp
+        vde/src/engine/VdeCApi.cpp
+    )
+    target_include_directories(boom_audio PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/vde/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/vde/src
+    )
     target_compile_features(boom_audio PRIVATE cxx_std_17)
     target_compile_options(boom_audio PRIVATE $<$<CONFIG:Release>:-O2> -Wall -Wextra -Werror=return-type)
     target_link_libraries(boom_audio PRIVATE oboe::oboe android log)

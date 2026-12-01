@@ -9,6 +9,7 @@ import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.MalletGenre
+import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.GroovePattern
@@ -127,6 +128,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
                     put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
                     put("selectedMalletGenre", state.selectedMalletGenre.name)
+                    put("selectedVintageDrumGenre", state.selectedVintageDrumGenre.name)
                     put("selectedScale", state.selectedScale.name)
                     put("rootNote", state.rootNote)
                     put("kitTuning", JSONObject().apply {
@@ -152,6 +154,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
                     put("malletSeedHex", state.malletSeedHex)
+                    put("vintageDrumSeedHex", state.vintageDrumSeedHex)
                     put("exportTarget", state.exportTarget.name)
                     put("exportAsZip", state.exportAsZip)
                     put("exportStereo", state.exportStereo)
@@ -181,6 +184,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
                     put("resolvedAsianPercGenre", state.resolvedAsianPercGenre.name)
                     put("resolvedMalletGenre", state.resolvedMalletGenre.name)
+                    put("resolvedVintageDrumGenre", state.resolvedVintageDrumGenre.name)
                     put("groovePreset", state.groovePreset.name)
                     state.grooveBpmOverride?.let { put("grooveBpmOverride", it) }
                     state.grooveSwingOverride?.let { put("grooveSwingOverride", it) }
@@ -393,6 +397,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
             val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
             val malletGenre = enumOrDefault(json.optString("selectedMalletGenre"), MalletGenre.CONCERT_MARIMBA)
+            val vintageDrumGenre = enumOrDefault(json.optString("selectedVintageDrumGenre"), VintageDrumGenre.DMX_ORIGINAL)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
             val drumSeedHex = json.optString("drumSeedHex").ifEmpty { json.optString("currentSeedHex", "0404") }
@@ -413,6 +418,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
             val malletSeedHex = json.optString("malletSeedHex", "0B47")
+            val vintageDrumSeedHex = json.optString("vintageDrumSeedHex", "1981")
             val exportTarget = enumOrDefault(json.optString("exportTarget"), UsbExportTarget.DIRECT_BANK)
             val busFxMode = enumOrDefault(json.optString("busFxMode"), BusFxRoutingMode.ALL_BUS1)
             val midiLiveTarget = enumOrDefault(json.optString("midiLiveTarget"), UsbMidiLiveTarget.OFF)
@@ -441,6 +447,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
+                resolvedVintageDrumGenre = runCatching { VintageDrumGenre.valueOf(json.optString("resolvedVintageDrumGenre")) }.getOrNull(),
                 groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
                 grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 }?.let(GrooveTempo::clamp),
                 grooveSwingOverride = json.optInt("grooveSwingOverride").takeIf { it in 50..68 },
@@ -457,6 +464,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 selectedAfricanPercGenre = africanPercGenre,
                 selectedAsianPercGenre = asianPercGenre,
                 selectedMalletGenre = malletGenre,
+                selectedVintageDrumGenre = vintageDrumGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
                 kitTuning = readKitTuning(json.optJSONObject("kitTuning")),
@@ -478,6 +486,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
                 malletSeedHex = malletSeedHex,
+                vintageDrumSeedHex = vintageDrumSeedHex,
                 exportTarget = exportTarget,
                 exportAsZip = json.optBoolean("exportAsZip", exportTarget != UsbExportTarget.LOCAL_SD_ZIP),
                 exportStereo = json.optBoolean("exportStereo", false),
@@ -517,6 +526,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
                 malletPads = emptyList(),
+                vintageDrumPads = emptyList(),
                 collectorBanks = listOf(emptyCollectorBank()),
                 activeCollectorBankIndex = 0
             )
@@ -587,6 +597,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             africanPercPads = loadEnginePads(json, EngineTab.AFR),
             asianPercPads = loadEnginePads(json, EngineTab.ASI),
             malletPads = loadEnginePads(json, EngineTab.MLT),
+            vintageDrumPads = loadEnginePads(json, EngineTab.OLD),
             collectorBanks = deferred.collectorBanks,
             activeCollectorBankIndex = deferred.activeCollectorBankIndex,
             batchQueue = deferred.batchQueue,

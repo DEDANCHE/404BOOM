@@ -101,9 +101,9 @@ internal fun AsciiVaultModal(
         state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
         state.resolvedPercGenre, state.resolvedSfx2Genre,
         state.resolvedMembraneGenre,
-        state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre, state.resolvedMalletGenre,
+        state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre, state.resolvedMalletGenre, state.resolvedVintageDrumGenre,
         state.membraneSeedHex,
-        state.africanPercSeedHex, state.asianPercSeedHex, state.malletSeedHex,
+        state.africanPercSeedHex, state.asianPercSeedHex, state.malletSeedHex, state.vintageDrumSeedHex,
         state.activeBpm,
         state.rootNote, state.selectedScale, state.activePads, state.kitTuning,
         state.dynamicsMode, state.tailLimitMode, state.masterColorMode

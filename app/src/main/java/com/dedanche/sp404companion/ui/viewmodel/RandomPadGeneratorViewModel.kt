@@ -199,6 +199,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var africanPercRollJob: Job? = null
     internal var asianPercRollJob: Job? = null
     internal var malletRollJob: Job? = null
+    internal var vintageDrumRollJob: Job? = null
     internal var grooveJob: Job? = null
     internal var tweakJob: Job? = null
     internal var vaultLoadJob: Job? = null
@@ -262,6 +263,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             17 -> africanPercRollJob?.cancel()
             18 -> asianPercRollJob?.cancel()
             MalletBarSynth.TAB -> malletRollJob?.cancel()
+            VintageDrumSynth.TAB -> vintageDrumRollJob?.cancel()
             else -> drumRollJob?.cancel()
         }
     }
@@ -303,6 +305,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     internal val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
     internal val malletHistory = EngineHistory<MalletGenre>(MAX_HISTORY)
+    internal val vintageDrumHistory = EngineHistory<VintageDrumGenre>(MAX_HISTORY)
 
     internal data class UsbPermissionRequest(
         val device: UsbDevice,
@@ -340,6 +343,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
     val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
+    val availableVintageDrumGenres: List<VintageDrumGenre> = VintageDrumGenre.entries.toList()
 
     init {
         val previousWriter = closingSessionWriter
@@ -379,6 +383,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 when (current.activeTab) {
                     2 -> current.fmPads
                     MalletBarSynth.TAB -> current.malletPads
+                    VintageDrumSynth.TAB -> current.vintageDrumPads
                     else -> null
                 }
             }
@@ -406,6 +411,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAfricanPerc = restored.resolvedAfricanPercGenre ?: (if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre)
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
                 val resMallet = restored.resolvedMalletGenre ?: (if (restored.selectedMalletGenre == MalletGenre.ANY) MalletGenre.CONCERT_MARIMBA else restored.selectedMalletGenre)
+                val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_ORIGINAL else restored.selectedVintageDrumGenre)
 
                 withContext(Dispatchers.Main.immediate) {
                     pendingEngineTabs += EngineTab.entries.filter {
@@ -462,6 +468,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         selectedMalletGenre = restored.selectedMalletGenre,
                         resolvedMalletGenre = resMallet,
                         malletSeedHex = restored.malletSeedHex,
+                        selectedVintageDrumGenre = restored.selectedVintageDrumGenre,
+                        resolvedVintageDrumGenre = resVintage,
+                        vintageDrumSeedHex = restored.vintageDrumSeedHex,
                         selectedScale = restored.selectedScale,
                         groovePreset = restored.groovePreset,
                         grooveBpmOverride = restored.grooveBpmOverride,
@@ -645,6 +654,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
                 18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
                 MalletBarSynth.TAB -> if (current.malletPads.size != 16) "ROLLING MLT..." else "MLT: ${current.resolvedMalletGenre.shortLabel.uppercase()} #${current.malletSeedHex}"
+                VintageDrumSynth.TAB -> if (current.vintageDrumPads.size != 16) "ROLLING OLD..." else "OLD: ${current.resolvedVintageDrumGenre.shortLabel.uppercase()} #${current.vintageDrumSeedHex}"
                 20 -> {
                     val b = current.activeCollectorBankIndex + 1
                     val filled = current.currentCollectorBank.count { !it.isEmptyCollectorSlot() }
@@ -715,6 +725,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             EngineTab.AFR -> install(africanPercHistory, current.africanPercSeedHex, current.resolvedAfricanPercGenre) { it.copy(africanPercPads = pads) }
             EngineTab.ASI -> install(asianPercHistory, current.asianPercSeedHex, current.resolvedAsianPercGenre) { it.copy(asianPercPads = pads) }
             EngineTab.MLT -> install(malletHistory, current.malletSeedHex, current.resolvedMalletGenre) { it.copy(malletPads = pads) }
+            EngineTab.OLD -> install(vintageDrumHistory, current.vintageDrumSeedHex, current.resolvedVintageDrumGenre) { it.copy(vintageDrumPads = pads) }
             EngineTab.VA -> error("VA is restored at startup")
         }
     }
@@ -746,6 +757,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             17 -> if (st.africanPercPads.size != 16) rollAfricanPercKit(initial = true)
             18 -> if (st.asianPercPads.size != 16) rollAsianPercKit(initial = true)
             MalletBarSynth.TAB -> if (st.malletPads.size != 16) rollMalletKit(initial = true)
+            VintageDrumSynth.TAB -> if (st.vintageDrumPads.size != 16) rollVintageDrumKit(initial = true)
         }
     }
 
@@ -845,6 +857,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             current.copy(selectedMalletGenre = genre, malletPads = updatedPads, grooveBpmOverride = null, statusMessage = "MLT GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollMalletKit() else persistAsync()
+    }
+
+    fun selectVintageDrumGenre(genre: VintageDrumGenre) {
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.vintageDrumPads else current.vintageDrumPads.map { it.copy(isLocked = false) }
+            current.copy(selectedVintageDrumGenre = genre, vintageDrumPads = updatedPads, grooveBpmOverride = null, statusMessage = "OLD GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollVintageDrumKit() else persistAsync()
     }
 
     fun selectScale(scale: MusicalScale) {
@@ -962,6 +982,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     malletHistory.updateCurrentPads(updated)
                     current.copy(malletPads = updated, statusMessage = "MLT PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
+                VintageDrumSynth.TAB -> {
+                    val updated = current.vintageDrumPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    vintageDrumHistory.updateCurrentPads(updated)
+                    current.copy(vintageDrumPads = updated, statusMessage = "OLD PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                }
                 20 -> {
                     val banks = current.collectorBanks.toMutableList()
                     val bIdx = current.activeCollectorBankIndex.coerceIn(0, (banks.size - 1).coerceAtLeast(0))
@@ -1013,6 +1038,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val u17 = current.africanPercPads.map { it.copy(isLocked = false) }
             val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
             val uMallet = current.malletPads.map { it.copy(isLocked = false) }
+            val uVintage = current.vintageDrumPads.map { it.copy(isLocked = false) }
             val uCollector = current.collectorBanks.map { bank -> bank.map { it.copy(isLocked = false) } }
             drumHistory.updateCurrentPads(u0)
             sub808History.updateCurrentPads(u1)
@@ -1032,6 +1058,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             africanPercHistory.updateCurrentPads(u17)
             asianPercHistory.updateCurrentPads(u18)
             malletHistory.updateCurrentPads(uMallet)
+            vintageDrumHistory.updateCurrentPads(uVintage)
             current.copy(
                 drumPads = u0,
                 sub808Pads = u1,
@@ -1051,6 +1078,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 africanPercPads = u17,
                 asianPercPads = u18,
                 malletPads = uMallet,
+                vintageDrumPads = uVintage,
                 collectorBanks = uCollector,
                 statusMessage = "ALL PADS UNLOCKED (ALL KITS & PADS)"
             )
@@ -1234,6 +1262,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         17 -> st.africanPercPads
         18 -> st.asianPercPads
         MalletBarSynth.TAB -> st.malletPads
+        VintageDrumSynth.TAB -> st.vintageDrumPads
         20 -> st.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
         else -> st.drumPads
     }
@@ -1258,6 +1287,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             17 -> africanPercHistory.updateCurrentPads(pads)
             18 -> asianPercHistory.updateCurrentPads(pads)
             MalletBarSynth.TAB -> malletHistory.updateCurrentPads(pads)
+            VintageDrumSynth.TAB -> vintageDrumHistory.updateCurrentPads(pads)
             else -> drumHistory.updateCurrentPads(pads)
         }
     }
@@ -1417,6 +1447,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 17 -> st.copy(africanPercPads = updatedPads, statusMessage = statusMessage)
                 18 -> st.copy(asianPercPads = updatedPads, statusMessage = statusMessage)
                 MalletBarSynth.TAB -> st.copy(malletPads = updatedPads, statusMessage = statusMessage)
+                VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedPads, statusMessage = statusMessage)
                 20 -> {
                     val banks = st.collectorBanks.toMutableList()
                     if (collectorBankIdx !in banks.indices) return@update st
@@ -1758,6 +1789,43 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         kp.copy(sfx2Patch = nextPatch, pcm = ShortArray(0)) to "SFX MODE -> V${nextVar + 1}"
     }
 
+    /** Cycles through all 61 DMX / LM-2 / R-100 presets on the selected `[OLD]` pad. */
+    fun cycleSelectedPadVintagePreset() = transformSelectedPadPatch { kp ->
+        val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        val nextId = (p.presetId + 1) % VintageDrumSynth.PRESET_COUNT
+        val info = VintageDrumSynth.presetInfo(nextId)
+        val nextPatch = p.copy(presetId = nextId, machineId = info.machineId).validated()
+        kp.copy(name = info.padLabel, muteGroup = info.muteGroup, vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
+            "OLD -> ${info.name.uppercase()}"
+    }
+
+    /** Toggles Original Mode (historical accuracy) vs Modern Mode on the selected `[OLD]` pad. */
+    fun toggleSelectedPadVintageMode() = transformSelectedPadPatch { kp ->
+        val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        val nextModern = !p.modernMode
+        val nextPatch = p.copy(modernMode = nextModern, modernStyle = if (nextModern) p.modernStyle else 0).validated()
+        kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
+            "OLD MODE -> ${if (nextModern) "MODERN" else "ORIGINAL"}"
+    }
+
+    /** Cycles Modern Mode style overlay (ORIG / TRAP / DRIL / HOOD / PHNK / BBAP) on the selected `[OLD]` pad. */
+    fun cycleSelectedPadVintageStyle() = transformSelectedPadPatch { kp ->
+        val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        val nextStyle = (p.modernStyle + 1) % VintageDrumSynth.STYLE_LABELS.size
+        val nextPatch = p.copy(modernMode = nextStyle != 0, modernStyle = nextStyle).validated()
+        val label = VintageDrumSynth.STYLE_LABELS[nextStyle]
+        kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to "OLD STYLE -> $label"
+    }
+
+    /** Toggles Modern Mode Reverse playback on the selected `[OLD]` pad. */
+    fun toggleSelectedPadVintageReverse() = transformSelectedPadPatch { kp ->
+        val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        val nextRev = !p.reverse
+        val nextPatch = p.copy(modernMode = if (nextRev) true else p.modernMode, reverse = nextRev).validated()
+        kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
+            "OLD REV -> ${if (nextRev) "ON" else "OFF"}"
+    }
+
     /** Cycles [AdditiveSpectralMode] on the selected pad if it uses `[ADD]`. */
     fun cycleSelectedPadAdditiveMode() = transformSelectedPadPatch { kp ->
         val p = kp.additivePatch ?: return@transformSelectedPadPatch null
@@ -1960,6 +2028,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     if (snap.selectedMalletGenre != MalletGenre.ANY) snap.selectedMalletGenre else snap.resolvedMalletGenre,
                     snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
                 )
+                VintageDrumSynth.TAB -> VintageDrumSynth.generateRandomKit(
+                    if (snap.selectedVintageDrumGenre != VintageDrumGenre.ANY) snap.selectedVintageDrumGenre else snap.resolvedVintageDrumGenre,
+                    rng, lockedPads = emptySet(), checkCancelled = checkCancel
+                ).second
                 else -> {
                     val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
                     KitGenerator.generateRandomKit(flavor, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
@@ -2047,6 +2119,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun rollAfricanPercKit(initial: Boolean = false) = rollAfricanPercKitImpl(initial)
     fun rollAsianPercKit(initial: Boolean = false) = rollAsianPercKitImpl(initial)
     fun rollMalletKit(initial: Boolean = false) = rollMalletKitImpl(initial)
+    fun rollVintageDrumKit(initial: Boolean = false) = rollVintageDrumKitImpl(initial)
     fun stepPrevKit() = stepPrevKitImpl()
     fun stepNextKit() = stepNextKitImpl()
     fun morphWithVaultKit(kit: SavedUserKit) = morphWithVaultKitImpl(kit)
@@ -2289,6 +2362,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex; DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
             DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
             MalletBarSynth.TAB -> current.malletSeedHex
+            VintageDrumSynth.TAB -> current.vintageDrumSeedHex
             else -> "4040"
         }
         val seedInt = seedHex.toLongOrNull(16)?.toInt() ?: 404
@@ -2335,6 +2409,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         DrumHitBank.COWBELL_AGOGO.tab -> st.copy(cowbellAgogoPads = updatedSlots)
                         DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
                         MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
+                        VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedSlots)
                         else -> st
                     }
                     next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
@@ -2382,6 +2457,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         africanPercRollJob?.cancel()
         asianPercRollJob?.cancel()
         malletRollJob?.cancel()
+        vintageDrumRollJob?.cancel()
         tweakJob?.cancel()
         vaultLoadJob?.cancel()
         shareImportJob?.cancel()

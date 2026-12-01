@@ -87,7 +87,11 @@ internal fun AsciiPadTweakBar(
     malletPedalOpen: Boolean = true,
     onToggleMalletPedal: () -> Unit = {},
     onCycleSfx2Voice: () -> Unit = {},
-    onCycleSfx2Variant: () -> Unit = {}
+    onCycleSfx2Variant: () -> Unit = {},
+    onCycleVintagePreset: () -> Unit = {},
+    onToggleVintageMode: () -> Unit = {},
+    onCycleVintageStyle: () -> Unit = {},
+    onToggleVintageReverse: () -> Unit = {}
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
@@ -427,6 +431,67 @@ internal fun AsciiPadTweakBar(
                     modifier = Modifier
                         .border(1.dp, dim)
                         .clickable(enabled = canTweak, onClick = onCycleSfx2Variant)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        val vintagePatch = kitPad?.vintageDrumPatch
+        if (vintagePatch != null) {
+            val vInfo = VintageDrumSynth.presetInfo(vintagePatch.presetId)
+            val styleTag = VintageDrumSynth.STYLE_LABELS.getOrElse(vintagePatch.modernStyle) { "ORIG" }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[VOX: ${vInfo.padLabel}]",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .clickable(enabled = canTweak, onClick = onCycleVintagePreset)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = if (vintagePatch.modernMode) "[MOD]" else "[ORIG]",
+                    color = if (vintagePatch.modernMode) accent else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, if (vintagePatch.modernMode) accent else dim)
+                        .clickable(enabled = canTweak, onClick = onToggleVintageMode)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[STY: $styleTag]",
+                    color = if (vintagePatch.modernStyle > 0) accent else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, if (vintagePatch.modernStyle > 0) accent else dim)
+                        .clickable(enabled = canTweak, onClick = onCycleVintageStyle)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[REV]",
+                    color = if (vintagePatch.reverse) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .border(1.dp, if (vintagePatch.reverse) accent else dim)
+                        .clickable(enabled = canTweak, onClick = onToggleVintageReverse)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }

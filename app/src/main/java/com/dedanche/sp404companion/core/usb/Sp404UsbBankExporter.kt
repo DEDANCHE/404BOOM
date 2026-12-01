@@ -397,6 +397,7 @@ class Sp404UsbBankExporter(context: Context) {
                 pad.africanPercPatch != null -> "AFR"
                 pad.asianPercPatch != null -> "ASI"
                 pad.malletPatch != null -> "MLT"
+                pad.vintageDrumPatch != null -> "OLD"
                 else -> "PADS"
             }
         }

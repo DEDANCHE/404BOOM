@@ -40,7 +40,7 @@ object KitShareCodec {
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
         "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX2",
-        "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT"
+        "CUI", "CLG", "BD", "SN", "CB", "HH", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val snapshotEngines = setOf("VA", "CUI", "CLG", "BD", "SN", "CB", "HH", "CHP", "MLT", "FM")
 

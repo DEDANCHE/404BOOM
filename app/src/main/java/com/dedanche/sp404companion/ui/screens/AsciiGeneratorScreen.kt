@@ -60,6 +60,7 @@ import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.PadBlendConfig
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.storage.PresetVaultFilter
 import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
@@ -264,7 +265,7 @@ fun AsciiGeneratorScreen(
                         Triple(17, "[AFR]", if (isPrism) prismColors.prismAt(1) else accent),
                         Triple(18, "[ASI]", if (isPrism) prismColors.prismAt(2) else fg),
                         Triple(MalletBarSynth.TAB, "[MLT]", if (isPrism) prismColors.prismAt(3) else accent),
-                        Triple(21, "[SFX]", if (isPrism) prismColors.prismAt(4) else accent)
+                        Triple(VintageDrumSynth.TAB, "[OLD]", if (isPrism) prismColors.prismAt(4) else accent)
                     )
                     listOf(
                         Triple(0, "[ENG1]", eng1Tabs),
@@ -760,6 +761,22 @@ fun AsciiGeneratorScreen(
                         onCycleSfx2Variant = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadSfx2Variant()
+                        },
+                        onCycleVintagePreset = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadVintagePreset()
+                        },
+                        onToggleVintageMode = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleSelectedPadVintageMode()
+                        },
+                        onCycleVintageStyle = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadVintageStyle()
+                        },
+                        onToggleVintageReverse = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleSelectedPadVintageReverse()
                         }
                     )
                 }
@@ -787,6 +804,7 @@ fun AsciiGeneratorScreen(
                     val isAfricanPerc = state.isAfricanPercTab
                     val isAsianPerc = state.isAsianPercTab
                     val isMallet = state.isMalletTab
+                    val isVintageDrum = state.isVintageDrumTab
 
                     val collectorFilledCount = remember(isPads, state.currentCollectorBank) {
                         if (isPads) state.currentCollectorBank.count { !it.isEmptyCollectorSlot() } else 0
@@ -811,6 +829,7 @@ fun AsciiGeneratorScreen(
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                         isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
                         isMallet -> state.selectedMalletGenre.shortLabel.uppercase()
+                        isVintageDrum -> state.selectedVintageDrumGenre.shortLabel.uppercase()
                         else -> state.selectedDrumGenre.shortLabel.uppercase()
                     }
                     val rollSubtitle = when {
@@ -829,6 +848,7 @@ fun AsciiGeneratorScreen(
                         isAfricanPerc -> "ROLL AFR"
                         isAsianPerc -> "ROLL ASI"
                         isMallet -> "ROLL MLT"
+                        isVintageDrum -> "ROLL OLD"
                         else -> "ROLL VA"
                     }
                     val exportSub = buildString {

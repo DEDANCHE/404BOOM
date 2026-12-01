@@ -18,6 +18,7 @@ import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
@@ -39,6 +40,7 @@ data class RestoredAppSnapshot(
     val selectedAfricanPercGenre: AfricanPercGenre,
     val selectedAsianPercGenre: AsianPercGenre,
     val selectedMalletGenre: MalletGenre = MalletGenre.CONCERT_MARIMBA,
+    val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL,
     val selectedScale: MusicalScale,
     val rootNote: Int,
     val kitTuning: Map<Int, KitTuning> = emptyMap(),
@@ -60,6 +62,7 @@ data class RestoredAppSnapshot(
     val africanPercSeedHex: String,
     val asianPercSeedHex: String,
     val malletSeedHex: String = "0B47",
+    val vintageDrumSeedHex: String = "1981",
     val exportTarget: UsbExportTarget,
     val busFxMode: BusFxRoutingMode,
     val midiLiveTarget: UsbMidiLiveTarget,
@@ -90,6 +93,7 @@ data class RestoredAppSnapshot(
     val africanPercPads: List<PadSlotUi>,
     val asianPercPads: List<PadSlotUi>,
     val malletPads: List<PadSlotUi> = emptyList(),
+    val vintageDrumPads: List<PadSlotUi> = emptyList(),
     val collectorBanks: List<List<PadSlotUi>> = emptyList(),
     val activeCollectorBankIndex: Int = 0,
     val batchQueue: Map<Char, BatchBankEntry> = emptyMap(),
@@ -111,6 +115,7 @@ data class RestoredAppSnapshot(
     val resolvedAfricanPercGenre: AfricanPercGenre? = null,
     val resolvedAsianPercGenre: AsianPercGenre? = null,
     val resolvedMalletGenre: MalletGenre? = null,
+    val resolvedVintageDrumGenre: VintageDrumGenre? = null,
     val groovePreset: GroovePreset = GroovePreset.AUTO,
     val grooveBpmOverride: Int? = null,
     val grooveSwingOverride: Int? = null,
