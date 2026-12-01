@@ -696,13 +696,10 @@ object AsciiGrooveSequencer {
             else -> MALLET_MELODY_GROOVE
         }
         if (activeTab == VintageDrumSynth.TAB) {
-            val baseOld = when (vintageDrumGenre) {
-                VintageDrumGenre.TRAP_MODERN,
-                VintageDrumGenre.DRILL_MODERN,
-                VintageDrumGenre.HOODTRAP_MODERN,
-                VintageDrumGenre.PHONK_MODERN -> TRAP_DRILL_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                VintageDrumGenre.R100_ORIGINAL -> FOUR_FLOOR_GROOVE.copy(name = "OLD R-100")
-                VintageDrumGenre.BOOMBAP_MODERN -> BOOM_BAP_GROOVE.copy(name = "OLD BOOM BAP", swingPercent = 57)
+            val baseOld = when {
+                vintageDrumGenre.styleId in 1..4 -> TRAP_DRILL_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                vintageDrumGenre.styleId == 5 -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 57)
+                vintageDrumGenre == VintageDrumGenre.R100_ORIGINAL -> FOUR_FLOOR_GROOVE.copy(name = "OLD R-100")
                 else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
             }
             return forEngineLayout(baseOld, VintageDrumSynth.TAB)

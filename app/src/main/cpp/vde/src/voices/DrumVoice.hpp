@@ -248,8 +248,11 @@ public:
         reverb_.reset();
         useReverb_ = (preset.reverbMix > 1.0e-3f);
         if (useReverb_) {
+            const float effRevDamp = isModern
+                ? clampf(preset.reverbDampHz * (1.0f - clampf(modern.damping, 0.0f, 1.0f) * 0.40f), 800.0f, sampleRate_ * 0.42f)
+                : preset.reverbDampHz;
             reverb_.configure(clampf(preset.reverbDecayMs * decayScale, 40.0f, 2400.0f),
-                              preset.reverbDampHz,
+                              effRevDamp,
                               (preset.reverbGateMs > 1.0f) ? preset.reverbGateMs * decayScale : 0.0f,
                               sampleRate_);
         }

@@ -17,14 +17,15 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
     static const std::array<DrumPreset, 21> kPresets = []() {
         std::array<DrumPreset, 21> arr{};
 
-        auto makeKick = [](int id, const char* name, float accent, float gain) {
+        auto makeKick = [](int id, const char* name, float accent, float gain,
+                           float decayMs, float trLevel, float trCutoffHz, float noiseMix, float cemCutoffHz) {
             DrumPreset p{};
             p.id = id; p.name = name;
             p.machine = MachineId::DMX; p.family = VoiceFamily::Kick;
             p.baseFreqHz = 56.0f;
             p.pitchFastSt = 24.0f; p.pitchFastTauMs = 3.8f;
             p.pitchSlowSt = 5.5f;  p.pitchSlowTauMs = 34.0f;
-            p.attackMs = 0.15f; p.decayMs = 215.0f; p.releaseMs = 28.0f;
+            p.attackMs = 0.15f; p.decayMs = decayMs; p.releaseMs = 28.0f;
             p.outputGain = gain;
             p.modalCount = 4;
             p.modes[0] = {1.00f, 1.00f, 1.00f, 0.0f};
@@ -33,21 +34,22 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             p.modes[3] = {3.45f, 0.14f, 0.12f, 1.80f};
             p.damping = 0.42f; p.modalMix = 0.82f; p.harmonicMix = 0.68f;
             p.bodyCoupling = 0.12f; p.shellFreqRatio = 1.72f; p.shellDecayMult = 0.48f;
-            p.transientLevel = 0.78f; p.transientDecayMs = 2.6f; p.transientCutoffHz = 2900.0f;
-            p.noiseLowHz = 450.0f; p.noiseMidHz = 2200.0f; p.noiseHighHz = 5200.0f;
-            p.noiseDecayMs = 14.0f; p.noiseMix = 0.18f;
-            p.electronics = ElectronicsConfig::forDmx(20200.0f, 6200.0f, accent);
+            p.transientLevel = trLevel; p.transientDecayMs = 2.6f; p.transientCutoffHz = trCutoffHz;
+            p.noiseLowHz = 380.0f; p.noiseMidHz = 1850.0f; p.noiseHighHz = 4400.0f;
+            p.noiseDecayMs = 15.0f; p.noiseMix = noiseMix;
+            p.electronics = ElectronicsConfig::forDmx(20200.0f, cemCutoffHz, accent);
             return p;
         };
 
-        auto makeSnare = [](int id, const char* name, float accent, float gain) {
+        auto makeSnare = [](int id, const char* name, float accent, float gain,
+                            float decayMs, float trLevel, float noiseMix, float cemCutoffHz) {
             DrumPreset p{};
             p.id = id; p.name = name;
             p.machine = MachineId::DMX; p.family = VoiceFamily::Snare;
             p.baseFreqHz = 186.0f;
             p.pitchFastSt = 11.0f; p.pitchFastTauMs = 2.8f;
             p.pitchSlowSt = 2.0f;  p.pitchSlowTauMs = 22.0f;
-            p.attackMs = 0.10f; p.decayMs = 165.0f; p.releaseMs = 22.0f;
+            p.attackMs = 0.10f; p.decayMs = decayMs; p.releaseMs = 22.0f;
             p.outputGain = gain;
             p.modalCount = 5;
             p.modes[0] = {1.00f, 0.92f, 0.72f, 0.0f};
@@ -57,13 +59,13 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             p.modes[4] = {3.65f, 0.15f, 0.18f, 0.9f};
             p.damping = 0.38f; p.modalMix = 0.65f; p.harmonicMix = 0.40f;
             p.bodyCoupling = 0.16f; p.shellFreqRatio = 1.66f; p.shellDecayMult = 0.58f;
-            p.transientLevel = 0.85f; p.transientDecayMs = 2.2f; p.transientCutoffHz = 4200.0f;
+            p.transientLevel = trLevel; p.transientDecayMs = 2.2f; p.transientCutoffHz = 4200.0f;
             p.noiseLowHz = 1050.0f; p.noiseLowQ = 1.1f; p.noiseLowGain = 0.55f;
             p.noiseMidHz = 3300.0f; p.noiseMidQ = 1.3f; p.noiseMidGain = 1.00f;
             p.noiseHighHz = 6800.0f; p.noiseHighQ = 0.8f; p.noiseHighGain = 0.62f;
-            p.noiseDecayMs = 148.0f; p.noiseMix = 0.88f;
+            p.noiseDecayMs = decayMs * 0.90f; p.noiseMix = noiseMix;
             p.reverbMix = 0.06f; p.reverbDecayMs = 140.0f; p.reverbDampHz = 4600.0f;
-            p.electronics = ElectronicsConfig::forDmx(24000.0f, 8800.0f, accent);
+            p.electronics = ElectronicsConfig::forDmx(24000.0f, cemCutoffHz, accent);
             return p;
         };
 
@@ -109,7 +111,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             p.modes[4] = {2.503f, 0.74f, 0.55f, 0.4f};
             p.modes[5] = {2.664f, 0.68f, 0.50f, 1.9f};
             p.damping = 0.25f; p.modalMix = 0.48f; p.harmonicMix = 0.72f;
-            p.fmRatio = 1.447f; p.fmIndex = 2.6f; p.fmFeedback = 0.32f; p.fmMix = 0.55f;
+            p.fmRatio = 1.447f; p.fmIndex = 2.6f; p.fmFeedback = 0.32f; p.fmDecayMs = decayMs * 0.85f; p.fmMix = 0.55f;
             p.metallicPulse = 0.58f;
             p.transientLevel = 0.55f; p.transientDecayMs = 1.8f; p.transientCutoffHz = 7800.0f;
             p.noiseLowHz = 4200.0f; p.noiseLowQ = 1.4f; p.noiseLowGain = 0.45f;
@@ -121,14 +123,14 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         };
 
         // 0..2: Kick Soft / Med / Accent
-        arr[0] = makeKick(0, "DMX Kick Soft",   0.18f, 0.90f);
-        arr[1] = makeKick(1, "DMX Kick Med",    0.52f, 1.00f);
-        arr[2] = makeKick(2, "DMX Kick Accent", 0.90f, 1.08f);
+        arr[0] = makeKick(0, "DMX Kick Soft",   0.18f, 0.90f, 195.0f, 0.68f, 2600.0f, 0.15f, 5600.0f);
+        arr[1] = makeKick(1, "DMX Kick Med",    0.52f, 1.00f, 215.0f, 0.82f, 3100.0f, 0.21f, 6400.0f);
+        arr[2] = makeKick(2, "DMX Kick Accent", 0.90f, 1.08f, 235.0f, 0.98f, 3650.0f, 0.28f, 7400.0f);
 
         // 3..5: Snare Soft / Med / Accent
-        arr[3] = makeSnare(3, "DMX Snare Soft",   0.18f, 0.90f);
-        arr[4] = makeSnare(4, "DMX Snare Med",    0.52f, 1.00f);
-        arr[5] = makeSnare(5, "DMX Snare Accent", 0.90f, 1.08f);
+        arr[3] = makeSnare(3, "DMX Snare Soft",   0.18f, 0.90f, 148.0f, 0.72f, 0.78f, 7800.0f);
+        arr[4] = makeSnare(4, "DMX Snare Med",    0.52f, 1.00f, 165.0f, 0.86f, 0.88f, 8800.0f);
+        arr[5] = makeSnare(5, "DMX Snare Accent", 0.90f, 1.08f, 185.0f, 1.00f, 0.98f, 9800.0f);
 
         // 6..8: Toms High / Mid / Low
         arr[6] = makeTom(6, "DMX Tom High", 192.0f, 23800.0f, 8400.0f, 240.0f);
@@ -160,7 +162,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             p.modes[6] = {4.180f, 0.42f, 0.46f, 2.6f};
             p.modes[7] = {5.120f, 0.34f, 0.38f, 1.1f};
             p.damping = 0.22f; p.modalMix = 0.64f; p.harmonicMix = 0.70f;
-            p.fmRatio = 1.618f; p.fmIndex = 2.2f; p.fmFeedback = 0.28f; p.fmMix = fmMix;
+            p.fmRatio = 1.618f; p.fmIndex = 2.2f; p.fmFeedback = 0.28f; p.fmDecayMs = decayMs * 0.65f; p.fmMix = fmMix;
             p.metallicPulse = 0.42f;
             p.transientLevel = 0.68f; p.transientDecayMs = 2.4f; p.transientCutoffHz = 6200.0f;
             p.noiseLowHz = 3200.0f; p.noiseLowGain = 0.55f;

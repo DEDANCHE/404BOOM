@@ -574,7 +574,7 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                 }
                 VintageDrumSynth.TAB -> {
                     vintageDrumRollJob?.cancel()
-                    val sel = runCatching { VintageDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedVintageDrumGenre }
+                    val sel = VintageDrumSynth.parseGenre(decodedGenreName, snap.resolvedVintageDrumGenre)
                     val g = VintageDrumSynth.resolveGenre(sel, Random.Default)
                     val (canPrev, canNext) = vintageDrumHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = VintageDrumSynth.TAB, selectedVintageDrumGenre = sel, resolvedVintageDrumGenre = g, vintageDrumSeedHex = kit.seedHex, vintageDrumPads = loadedPads, canPrevVintageDrumKit = canPrev, canNextVintageDrumKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED OLD: ${kit.name.uppercase()}") }
@@ -956,7 +956,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 }
             }
             VintageDrumSynth.TAB -> {
-                val g = runCatching { VintageDrumGenre.valueOf(decoded.genreName) }.getOrElse { VintageDrumGenre.ANY }
+                val g = VintageDrumSynth.parseGenre(decoded.genreName, VintageDrumGenre.ANY)
                 val resG = VintageDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val (_, raw) = VintageDrumSynth.generateRandomKit(resG, seededRandom, emptySet(), checkCancelled)

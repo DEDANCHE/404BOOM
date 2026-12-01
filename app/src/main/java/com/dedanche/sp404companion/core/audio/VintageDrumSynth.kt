@@ -10,10 +10,19 @@ import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 
+enum class VintageMachineGroup(
+    val label: String,
+    val shortLabel: String
+) {
+    DMX("Oberheim DMX (1981)", "DMX 81"),
+    LM2("LinnDrum LM-2 (1982)", "LM-2 82"),
+    R100("Kawai R-100 (1986)", "R-100 86")
+}
+
 /**
  * Genre / machine bank selector for the `[OLD]` VintageDrumEngine tab inside `[ENG2]`.
- * Preserves authentic Original Mode for Oberheim DMX (1981), LinnDrum LM-2 (1982), and
- * Kawai R-100 (1986), plus non-destructive Modern Mode styles (Trap, Drill, Hoodtrap, Phonk, Boom Bap).
+ * Organized into per-machine submenus (DMX, LM-2, R-100), each offering its authentic
+ * Original Mode plus non-destructive Modern Mode genres (Trap, Drill, Hoodtrap, Phonk, Boom Bap).
  */
 enum class VintageDrumGenre(
     val label: String,
@@ -21,18 +30,36 @@ enum class VintageDrumGenre(
     val tagline: String,
     val suggestedBpmValue: Int,
     val isModern: Boolean,
-    val styleId: Int
+    val styleId: Int,
+    val machineGroup: VintageMachineGroup?,
+    val styleLabel: String
 ) {
-    DMX_ORIGINAL("Oberheim DMX (1981)", "DMX 81", "Original 1981 8-bit AM6070 + CEM3320/3360 kit", 112, false, 0),
-    LM2_ORIGINAL("LinnDrum LM-2 (1982)", "LM-2 82", "Original 1982 AM6070 + dynamic CEM3320 kit", 116, false, 0),
-    R100_ORIGINAL("Kawai R-100 (1986)", "R-100 86", "Original 1986 12-bit/32kHz + gated cavern kit", 120, false, 0),
-    MIXED_VINTAGE("DMX + LM-2 + R-100 Classic", "VINTAGE", "Classic all-three hardware drum machine kit", 114, false, 0),
-    TRAP_MODERN("Modern Trap (Sub + Snap)", "TRAP", "Sub-bass kicks, crisp hats & clipped vintage snares", 140, true, 1),
-    DRILL_MODERN("Modern Drill (Glide + Tight)", "DRILL", "Sustained glide kicks, bright rims & tight drill hats", 142, true, 2),
-    HOODTRAP_MODERN("Hoodtrap (Hard Clip + Grit)", "HOOD", "Hard-clipped kicks, bright snares & gritty clocks", 146, true, 3),
-    PHONK_MODERN("Phonk (Cowbell + 9-bit)", "PHONK", "Saturated cowbells, 9-bit crunch & vintage punch", 130, true, 4),
-    BOOMBAP_MODERN("Boom Bap (12-bit 26kHz)", "B-BAP", "Dusty 12-bit 26kHz vintage drum machine breaks", 92, true, 5),
-    ANY("Any Vintage / Modern (Wildcard)", "ANY OLD", "Picks a classic machine or modern style on each roll", 114, false, 0);
+    ANY("Any Vintage / Modern (Wildcard)", "ANY OLD", "Picks a classic machine or modern style on each roll", 114, false, 0, null, "Any"),
+    MIXED_VINTAGE("DMX + LM-2 + R-100 Classic", "VINTAGE", "Classic all-three hardware drum machine kit", 114, false, 0, null, "Classic Mixed"),
+
+    // Oberheim DMX (1981)
+    DMX_ORIGINAL("DMX 81 — Original", "DMX 81", "Original 1981 8-bit AM6070 + CEM3320/3360 kit", 112, false, 0, VintageMachineGroup.DMX, "Original (1981)"),
+    DMX_TRAP("DMX 81 — Trap", "DMX TRAP", "DMX 81 voices with Modern Trap sub + snap", 140, true, 1, VintageMachineGroup.DMX, "Trap (Sub + Snap)"),
+    DMX_DRILL("DMX 81 — Drill", "DMX DRILL", "DMX 81 voices with Modern Drill glide + tight hats", 142, true, 2, VintageMachineGroup.DMX, "Drill (Glide + Tight)"),
+    DMX_HOODTRAP("DMX 81 — Hoodtrap", "DMX HOOD", "DMX 81 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.DMX, "Hoodtrap (Hard Clip)"),
+    DMX_PHONK("DMX 81 — Phonk", "DMX PHONK", "DMX 81 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.DMX, "Phonk (Cowbell + 9-bit)"),
+    DMX_BOOMBAP("DMX 81 — Boom Bap", "DMX B-BAP", "DMX 81 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.DMX, "Boom Bap (12-bit 26kHz)"),
+
+    // LinnDrum LM-2 (1982)
+    LM2_ORIGINAL("LM-2 82 — Original", "LM-2 82", "Original 1982 AM6070 + dynamic CEM3320 kit", 116, false, 0, VintageMachineGroup.LM2, "Original (1982)"),
+    LM2_TRAP("LM-2 82 — Trap", "LM2 TRAP", "LM-2 82 voices with Modern Trap sub + snap", 140, true, 1, VintageMachineGroup.LM2, "Trap (Sub + Snap)"),
+    LM2_DRILL("LM-2 82 — Drill", "LM2 DRILL", "LM-2 82 voices with Modern Drill glide + tight hats", 142, true, 2, VintageMachineGroup.LM2, "Drill (Glide + Tight)"),
+    LM2_HOODTRAP("LM-2 82 — Hoodtrap", "LM2 HOOD", "LM-2 82 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.LM2, "Hoodtrap (Hard Clip)"),
+    LM2_PHONK("LM-2 82 — Phonk", "LM2 PHONK", "LM-2 82 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.LM2, "Phonk (Cowbell + 9-bit)"),
+    LM2_BOOMBAP("LM-2 82 — Boom Bap", "LM2 B-BAP", "LM-2 82 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap (12-bit 26kHz)"),
+
+    // Kawai R-100 (1986)
+    R100_ORIGINAL("R-100 86 — Original", "R-100 86", "Original 1986 12-bit/32kHz + gated cavern kit", 120, false, 0, VintageMachineGroup.R100, "Original (1986)"),
+    R100_TRAP("R-100 86 — Trap", "R100 TRAP", "R-100 86 voices with Modern Trap sub + snap", 140, true, 1, VintageMachineGroup.R100, "Trap (Sub + Snap)"),
+    R100_DRILL("R-100 86 — Drill", "R100 DRILL", "R-100 86 voices with Modern Drill glide + tight hats", 142, true, 2, VintageMachineGroup.R100, "Drill (Glide + Tight)"),
+    R100_HOODTRAP("R-100 86 — Hoodtrap", "R100 HOOD", "R-100 86 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.R100, "Hoodtrap (Hard Clip)"),
+    R100_PHONK("R-100 86 — Phonk", "R100 PHONK", "R-100 86 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.R100, "Phonk (Cowbell + 9-bit)"),
+    R100_BOOMBAP("R-100 86 — Boom Bap", "R100 B-BAP", "R-100 86 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.R100, "Boom Bap (12-bit 26kHz)");
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -79,7 +106,7 @@ data class VintageDrumPatch(
             transientShaper = transientShaper.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
             resonance = resonance.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
             bitDepth = bitDepth.takeIf { it.isFinite() }?.let { if (it < 4f) 0f else it.coerceIn(4f, 24f) } ?: 0f,
-            clockHz = clockHz.takeIf { it.isFinite() }?.let { if (it < 100f) 0f else it.coerceIn(2000f, 48000f) } ?: 0f,
+            clockHz = clockHz.takeIf { it.isFinite() }?.let { if (it < 100f) 0f else it.coerceIn(2000f, 96000f) } ?: 0f,
             noiseLevel = noiseLevel.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
             modalBalance = modalBalance.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
             harmonicBalance = harmonicBalance.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
@@ -159,12 +186,12 @@ object VintageDrumSynth {
     /** Exact 1-to-1 metadata mirror of C++ `vde::PresetRegistry` (IDs 0..60). */
     val PRESETS: List<VintagePresetInfo> = listOf(
         // 0..20: Oberheim DMX (1981) — 21 presets
-        VintagePresetInfo(0, "DMX Kick Soft", "DMX BD S", 0, 0, 0, 56f, 215f),
+        VintagePresetInfo(0, "DMX Kick Soft", "DMX BD S", 0, 0, 0, 56f, 195f),
         VintagePresetInfo(1, "DMX Kick Med", "DMX BD M", 0, 0, 0, 56f, 215f),
-        VintagePresetInfo(2, "DMX Kick Accent", "DMX BD A", 0, 0, 0, 56f, 215f),
-        VintagePresetInfo(3, "DMX Snare Soft", "DMX SD S", 0, 1, 0, 186f, 165f),
+        VintagePresetInfo(2, "DMX Kick Accent", "DMX BD A", 0, 0, 0, 56f, 235f),
+        VintagePresetInfo(3, "DMX Snare Soft", "DMX SD S", 0, 1, 0, 186f, 148f),
         VintagePresetInfo(4, "DMX Snare Med", "DMX SD M", 0, 1, 0, 186f, 165f),
-        VintagePresetInfo(5, "DMX Snare Accent", "DMX SD A", 0, 1, 0, 186f, 165f),
+        VintagePresetInfo(5, "DMX Snare Accent", "DMX SD A", 0, 1, 0, 186f, 185f),
         VintagePresetInfo(6, "DMX Tom High", "DMX TOMH", 0, 2, 0, 192f, 240f),
         VintagePresetInfo(7, "DMX Tom Mid", "DMX TOMM", 0, 2, 0, 136f, 300f),
         VintagePresetInfo(8, "DMX Tom Low", "DMX TOML", 0, 2, 0, 92f, 370f),
@@ -229,6 +256,18 @@ object VintageDrumSynth {
     fun presetInfo(presetId: Int): VintagePresetInfo =
         PRESETS[presetId.coerceIn(0, PRESETS.lastIndex)]
 
+    fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre {
+        if (name.isNullOrBlank()) return fallback
+        return when (name) {
+            "TRAP_MODERN" -> VintageDrumGenre.DMX_TRAP
+            "DRILL_MODERN" -> VintageDrumGenre.DMX_DRILL
+            "HOODTRAP_MODERN" -> VintageDrumGenre.DMX_HOODTRAP
+            "PHONK_MODERN" -> VintageDrumGenre.DMX_PHONK
+            "BOOMBAP_MODERN" -> VintageDrumGenre.DMX_BOOMBAP
+            else -> runCatching { VintageDrumGenre.valueOf(name) }.getOrElse { fallback }
+        }
+    }
+
     fun resolveGenre(selected: VintageDrumGenre, rng: Random): VintageDrumGenre {
         if (selected != VintageDrumGenre.ANY) return selected
         val pool = VintageDrumGenre.entries.filter { it != VintageDrumGenre.ANY }
@@ -250,8 +289,8 @@ object VintageDrumSynth {
         checkCancelled: () -> Unit = {}
     ): Pair<VintageDrumGenre, List<KitPad>> {
         val resolved = resolveGenre(genre, rng)
-        val presetIds: List<Int> = when (resolved) {
-            VintageDrumGenre.DMX_ORIGINAL -> listOf(
+        val presetIds: List<Int> = when (resolved.machineGroup) {
+            VintageMachineGroup.DMX -> listOf(
                 2, if (rng.nextBoolean()) 1 else 0, 5, 17,     // 0..3: Kick A, Kick M/S, Snare A, Clap
                 9, 10, 11, 18,                                  // 4..7: CHH, CHH Acc, OHH, Rimshot
                 6, 7, 8, 20,                                    // 8..11: Tom H/M/L, Cowbell
@@ -260,7 +299,7 @@ object VintageDrumSynth {
                 if (rng.nextBoolean()) 12 else 13,              // 14: Ride Soft / Loud
                 14                                              // 15: Crash
             )
-            VintageDrumGenre.LM2_ORIGINAL -> listOf(
+            VintageMachineGroup.LM2 -> listOf(
                 21, 21, 22, 33, // 0..3: Bass Drum, Alt Bass, Snare, Hand Clap
                 24, 23, 25, 31, // 4..7: Closed HH, Sidestick, Open HH, Cabasa
                 26, 27, 28, 34, // 8..11: High/Mid/Low Toms, Cowbell
@@ -268,7 +307,7 @@ object VintageDrumSynth {
             ).mapIndexed { idx, base ->
                 if (idx == 12 && rng.nextBoolean()) 30 else base // Alternate High/Low Conga
             }
-            VintageDrumGenre.R100_ORIGINAL -> listOf(
+            VintageMachineGroup.R100 -> listOf(
                 37, if (rng.nextBoolean()) 38 else 39,          // 0..1: BD1 Tight, BD2 Gated / BD3 Heavy
                 40, 53,                                         // 2..3: SD1 Crack, Handclap
                 46, 59, 47, if (rng.nextBoolean()) 41 else 60,  // 4..7: CHH, Timbale, OHH, SD2 Gated / Claves
@@ -278,7 +317,7 @@ object VintageDrumSynth {
                 if (rng.nextBoolean()) 50 else 51,              // 14: Ride 1 / Ride 2
                 listOf(48, 49, 52)[rng.nextInt(3)]              // 15: Crash 1 / Crash 2 / China
             )
-            VintageDrumGenre.MIXED_VINTAGE, VintageDrumGenre.ANY -> listOf(
+            null -> listOf(
                 listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
                 listOf(1, 38, 21)[rng.nextInt(3)],              // 1: Alt Kick
                 listOf(5, 22, 40, 41)[rng.nextInt(4)],          // 2: Main Snare
@@ -295,28 +334,6 @@ object VintageDrumSynth {
                 listOf(15, 31, 19, 32, 55, 58)[rng.nextInt(6)], // 13: Shaker / Cabasa / Tambourine
                 listOf(13, 36, 50, 51)[rng.nextInt(4)],         // 14: Ride
                 listOf(14, 35, 48, 52)[rng.nextInt(4)]          // 15: Crash / China
-            )
-            VintageDrumGenre.TRAP_MODERN,
-            VintageDrumGenre.DRILL_MODERN,
-            VintageDrumGenre.HOODTRAP_MODERN,
-            VintageDrumGenre.PHONK_MODERN,
-            VintageDrumGenre.BOOMBAP_MODERN -> listOf(
-                listOf(2, 39, 21)[rng.nextInt(3)],              // 0: Main Kick / 808 Sub
-                listOf(37, 1, 38)[rng.nextInt(3)],              // 1: Punch Kick
-                listOf(5, 40, 22)[rng.nextInt(3)],              // 2: Main Snare
-                listOf(17, 33, 53)[rng.nextInt(3)],             // 3: Clap
-                listOf(9, 46, 24)[rng.nextInt(3)],              // 4: Closed HH
-                listOf(10, 46, 24)[rng.nextInt(3)],             // 5: Accented CHH
-                listOf(11, 25, 47)[rng.nextInt(3)],             // 6: Open HH
-                listOf(18, 23, 60)[rng.nextInt(3)],             // 7: Rim / Clave
-                listOf(6, 26, 43)[rng.nextInt(3)],              // 8: High Tom
-                listOf(8, 28, 45)[rng.nextInt(3)],              // 9: Low Tom
-                listOf(56, 59, 29)[rng.nextInt(3)],             // 10: Agogo / Timbale / Conga
-                listOf(20, 34, 54)[rng.nextInt(3)],             // 11: Cowbell (Phonk/Trap!)
-                listOf(41, 42, 4)[rng.nextInt(3)],              // 12: Alt / Gated Snare
-                listOf(15, 31, 55)[rng.nextInt(3)],             // 13: Shaker / Cabasa
-                listOf(19, 32, 58)[rng.nextInt(3)],             // 14: Tambourine
-                listOf(14, 35, 52, 48)[rng.nextInt(4)]          // 15: Crash / China
             )
         }
 

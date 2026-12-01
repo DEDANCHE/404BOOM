@@ -112,7 +112,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
             p.modes[4] = {2.541f, 0.74f, 0.56f, 0.5f};
             p.modes[5] = {2.812f, 0.66f, 0.48f, 1.8f};
             p.damping = 0.22f; p.modalMix = 0.52f; p.harmonicMix = 0.74f;
-            p.fmRatio = 1.482f; p.fmIndex = 2.4f; p.fmFeedback = 0.28f; p.fmMix = 0.52f;
+            p.fmRatio = 1.482f; p.fmIndex = 2.4f; p.fmFeedback = 0.28f; p.fmDecayMs = decayMs * 0.85f; p.fmMix = 0.52f;
             p.metallicPulse = 0.50f;
             p.transientLevel = 0.58f; p.transientDecayMs = 1.6f; p.transientCutoffHz = 8600.0f;
             p.noiseLowHz = 4600.0f; p.noiseLowGain = 0.42f;
@@ -241,7 +241,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
             p.outputGain = 0.98f;
             p.clapCount = 4;
             p.clapOffsetsMs = {0.0f, 8.2f, 17.5f, 28.0f, 0.0f};
-            p.clapGains     = {0.95f, 0.84f, 0.90f, 1.00f, 0.0f};
+            p.clapGains     = {1.00f, 0.86f, 0.90f, 0.92f, 0.0f};
             p.clapBurstDecayMs = 13.0f; p.clapTailDecayMs = 155.0f;
             p.noiseLowHz = 1080.0f; p.noiseLowQ = 1.7f; p.noiseLowGain = 0.76f;
             p.noiseMidHz = 2450.0f; p.noiseMidQ = 1.5f; p.noiseMidGain = 1.00f;
@@ -292,7 +292,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
             p.modes[6] = {4.160f, 0.44f, 0.48f, 2.5f};
             p.modes[7] = {5.080f, 0.36f, 0.38f, 1.0f};
             p.damping = 0.20f; p.modalMix = 0.66f; p.harmonicMix = 0.72f;
-            p.fmRatio = 1.592f; p.fmIndex = 2.0f; p.fmFeedback = 0.24f; p.fmMix = fmMix;
+            p.fmRatio = 1.592f; p.fmIndex = 2.0f; p.fmFeedback = 0.24f; p.fmDecayMs = decayMs * 0.65f; p.fmMix = fmMix;
             p.metallicPulse = 0.38f;
             p.transientLevel = 0.66f; p.transientDecayMs = 2.2f; p.transientCutoffHz = 6800.0f;
             p.noiseLowHz = 3500.0f; p.noiseLowGain = 0.52f;

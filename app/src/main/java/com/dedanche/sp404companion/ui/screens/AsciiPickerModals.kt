@@ -145,18 +145,23 @@ internal fun AsciiGenrePickerModal(
     var chipFamily by remember { mutableStateOf<ChipDrumGenre?>(null) }
     var malletInstrument by remember { mutableStateOf<MalletInstrument?>(null) }
     var vaModel by remember { mutableStateOf<VaRhythmModel?>(null) }
+    var vintageMachine by remember { mutableStateOf<VintageMachineGroup?>(null) }
     val inSubmenu = (state.isChipTab && chipFamily != null) ||
-        (state.isMalletTab && malletInstrument != null) || (state.activeTab == 0 && vaModel != null)
+        (state.isMalletTab && malletInstrument != null) ||
+        (state.activeTab == VintageDrumSynth.TAB && vintageMachine != null) ||
+        (state.activeTab == 0 && vaModel != null)
     val returnToCategories: () -> Unit = {
         when {
             state.isMalletTab -> malletInstrument = null
             state.isChipTab -> chipFamily = null
+            state.activeTab == VintageDrumSynth.TAB -> vintageMachine = null
             else -> vaModel = null
         }
     }
     val rootListState = rememberLazyListState()
     val malletListState = key(malletInstrument) { rememberLazyListState() }
     val vaListState = key(vaModel) { rememberLazyListState() }
+    val vintageListState = key(vintageMachine) { rememberLazyListState() }
     val malletPresets = remember(viewModel.availableMalletGenres) {
         viewModel.availableMalletGenres.filter { it != MalletGenre.ANY }.groupBy { checkNotNull(it.instrument) }
     }
@@ -191,7 +196,7 @@ internal fun AsciiGenrePickerModal(
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
                         MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
-                        VintageDrumSynth.TAB -> "+-- SELECT VINTAGE MACHINE --+"
+                        VintageDrumSynth.TAB -> vintageMachine?.let { "[OLD] ${it.label.uppercase()}" } ?: "[OLD] MACHINE"
                         else -> vaModel?.let { "[VA] ${it.label}" } ?: "[VA] MACHINE"
                     },
                     color = accent,
@@ -227,6 +232,7 @@ internal fun AsciiGenrePickerModal(
                 modifier = Modifier.weight(1f),
                 state = when {
                     state.isMalletTab && malletInstrument != null -> malletListState
+                    state.activeTab == VintageDrumSynth.TAB && vintageMachine != null -> vintageListState
                     state.activeTab == 0 && vaModel != null -> vaListState
                     else -> rootListState
                 },
@@ -334,17 +340,52 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectSfx2Genre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    VintageDrumSynth.TAB -> items(viewModel.availableVintageDrumGenres) { genre ->
-                        val selected = genre == state.selectedVintageDrumGenre
+                    VintageDrumSynth.TAB -> {
                         val itemColor = if (isPrism) prismColors.prismAt(4) else accent
-                        Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                            color = if (selected) bg else itemColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectVintageDrumGenre(genre); onDismiss() }.padding(8.dp)
-                        )
+                        val machine = vintageMachine
+                        if (machine == null) {
+                            item(key = VintageDrumGenre.ANY.name) {
+                                GenrePickerRow(
+                                    label = VintageDrumGenre.ANY.label,
+                                    selected = state.selectedVintageDrumGenre == VintageDrumGenre.ANY,
+                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectVintageDrumGenre(VintageDrumGenre.ANY)
+                                    onDismiss()
+                                }
+                            }
+                            item(key = VintageDrumGenre.MIXED_VINTAGE.name) {
+                                GenrePickerRow(
+                                    label = VintageDrumGenre.MIXED_VINTAGE.label,
+                                    selected = state.selectedVintageDrumGenre == VintageDrumGenre.MIXED_VINTAGE,
+                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectVintageDrumGenre(VintageDrumGenre.MIXED_VINTAGE)
+                                    onDismiss()
+                                }
+                            }
+                            items(VintageMachineGroup.entries, key = { it.name }) { group ->
+                                GenrePickerRow(
+                                    label = group.label,
+                                    selected = state.selectedVintageDrumGenre.machineGroup == group,
+                                    opensSubmenu = true, fg = itemColor, bg = bg, dim = dim
+                                ) { vintageMachine = group }
+                            }
+                        } else {
+                            items(
+                                viewModel.availableVintageDrumGenres.filter { it.machineGroup == machine },
+                                key = { it.name }
+                            ) { genre ->
+                                GenrePickerRow(
+                                    label = genre.styleLabel,
+                                    selected = state.selectedVintageDrumGenre == genre,
+                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectVintageDrumGenre(genre)
+                                    onDismiss()
+                                }
+                            }
+                        }
                     }
                     12 -> items(viewModel.availableMembraneGenres) { genre ->
                         val selected = genre == state.selectedMembraneGenre

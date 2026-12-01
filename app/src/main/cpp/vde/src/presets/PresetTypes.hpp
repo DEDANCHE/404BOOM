@@ -254,6 +254,7 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     if (t <= 1.0e-4f) return a;
     if (t >= 0.9999f) {
         DrumPreset out = b;
+        out.id         = a.id;
         out.chokeGroup = a.chokeGroup;
         return out;
     }
@@ -296,6 +297,11 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     out.noiseMix         = lerpf(a.noiseMix,         b.noiseMix,         t);
     out.clapBurstDecayMs = lerpf(a.clapBurstDecayMs, b.clapBurstDecayMs, t);
     out.clapTailDecayMs  = lerpf(a.clapTailDecayMs,  b.clapTailDecayMs,  t);
+    out.clapCount        = std::max(a.clapCount, b.clapCount);
+    for (size_t i = 0; i < 5u; ++i) {
+        out.clapOffsetsMs[i] = lerpf(a.clapOffsetsMs[i], b.clapOffsetsMs[i], t);
+        out.clapGains[i]     = lerpf(a.clapGains[i],     b.clapGains[i],     t);
+    }
     out.reverbMix        = lerpf(a.reverbMix,        b.reverbMix,        t);
     out.reverbDecayMs    = lerpf(a.reverbDecayMs,    b.reverbDecayMs,    t);
     out.reverbDampHz     = lerpf(a.reverbDampHz,     b.reverbDampHz,     t);
