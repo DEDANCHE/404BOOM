@@ -544,6 +544,8 @@ fun AsciiGeneratorScreen(
                     AsciiSequencer(state, viewModel.sequencer, fg, bg, accent, dim, prismColors,
                         onLoadCollectorBank = viewModel::selectCollectorBank,
                         onLoadPatternSounds = viewModel::loadPatternSounds,
+                        availableBouncePadBytes = viewModel::availableBouncePadBytes,
+                        onPlaceBouncePad = viewModel::placeBouncePad,
                         modifier = Modifier.weight(1f).padding(top = 6.dp))
                 }
                 return@Column

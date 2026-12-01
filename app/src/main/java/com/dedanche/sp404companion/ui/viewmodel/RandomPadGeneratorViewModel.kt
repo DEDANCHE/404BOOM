@@ -1996,6 +1996,28 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun dropPadToCollector(sourcePadIndex: Int) = dropPadToCollectorImpl(sourcePadIndex)
     fun selectCollectorBank(bankIndex: Int) = selectCollectorBankImpl(bankIndex)
     internal fun loadPatternSounds(padsByBank: Map<Int, Set<Int>>) = reloadCollectorBanks(padsByBank, forPattern = true)
+    internal fun availableBouncePadBytes(): Long = collectorPcmAvailable(_state.value)
+
+    internal fun placeBouncePad(bank: Int, pad: Int, audio: KitPad): Boolean {
+        var placed = false
+        _state.update { current ->
+            val slots = current.collectorBanks.getOrNull(bank)
+            if (slots == null || slots.getOrNull(pad)?.isFreeCollectorSlot() != true) {
+                placed = false
+                return@update current.copy(statusMessage = "CHOOSE AN EMPTY [PADS] SLOT")
+            }
+            val updated = slots.toMutableList().apply { set(pad, PadSlotUi(pad, audio.copy(padIndex = pad))) }
+            val banks = current.collectorBanks.toMutableList().apply { set(bank, updated) }
+            val result = current.withCollectorAudio(banks, "BOUNCE COPIED TO [PADS]")
+            placed = result.collectorBanks === banks
+            result
+        }
+        if (placed) {
+            clearPadUndoForTab(EngineTab.COLLECTOR_TAB_ID, bank, pad)
+            persistAsync()
+        }
+        return placed
+    }
     fun cycleCollectorBank() = cycleCollectorBankImpl()
     fun clearCollectorBank(bankIndex: Int = _state.value.activeCollectorBankIndex) = clearCollectorBankImpl(bankIndex)
     fun previewBlendedPad(transientPad: KitPad, bodyPad: KitPad, config: PadBlendConfig) = previewBlendedPadImpl(transientPad, bodyPad, config)
