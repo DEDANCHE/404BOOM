@@ -16,8 +16,10 @@ class ExportRateRegressionTest {
         val radius = 31
         val taps = DoubleArray(2 * radius + 1) { i ->
             val x = i - radius
-            val sinc = if (x == 0) 0.46 else sin(PI * 0.46 * x) / (PI * x)
-            sinc * (0.5 + 0.5 * cos(PI * x / (radius + 1)))
+            val sinc = if (x == 0) 0.43 else sin(PI * 0.43 * x) / (PI * x)
+            val u = x.toDouble() / (radius + 1)
+            val window = 0.42 + 0.5 * cos(PI * u) + 0.08 * cos(2.0 * PI * u)
+            sinc * window
         }.let { raw -> val sum = raw.sum(); DoubleArray(raw.size) { raw[it] / sum } }
         for (channels in 1..2) {
             for (frames in listOf(0, 1, 2, 31, 62, 63, 64, 65, 511, 2048)) {

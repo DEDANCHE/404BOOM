@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -543,8 +544,8 @@ private fun TweakStepGroup(
                 modifier = Modifier
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
-                        androidx.compose.foundation.gestures.detectTapGestures(
-                            onPress = {
+                        detectTapGestures(
+                            onPress = { _ ->
                                 latestMinus()
                                 val job = scope.launch {
                                     kotlinx.coroutines.delay(340)
@@ -583,8 +584,8 @@ private fun TweakStepGroup(
                 modifier = Modifier
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
-                        androidx.compose.foundation.gestures.detectTapGestures(
-                            onPress = {
+                        detectTapGestures(
+                            onPress = { _ ->
                                 latestPlus()
                                 val job = scope.launch {
                                     kotlinx.coroutines.delay(340)

@@ -669,9 +669,9 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletStrike()
                         },
-                        onCycleMalletMotor = {
+                        onCycleMalletMotor = { depth ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletMotor()
+                            viewModel.cycleSelectedPadMalletMotor(depth)
                         },
                         onCycleMalletTubeTuning = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
