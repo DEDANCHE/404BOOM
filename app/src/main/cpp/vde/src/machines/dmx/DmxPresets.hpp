@@ -210,7 +210,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             p.outputGain = 0.98f;
             p.clapCount = 4;
             p.clapOffsetsMs = {0.0f, 10.5f, 21.0f, 33.0f, 0.0f};
-            p.clapGains     = {0.92f, 0.80f, 0.88f, 1.00f, 0.0f};
+            p.clapGains     = {1.00f, 0.84f, 0.88f, 0.92f, 0.0f};
             p.clapBurstDecayMs = 15.0f; p.clapTailDecayMs = 180.0f;
             p.noiseLowHz = 980.0f; p.noiseLowQ = 1.6f; p.noiseLowGain = 0.78f;
             p.noiseMidHz = 2150.0f; p.noiseMidQ = 1.4f; p.noiseMidGain = 1.00f;

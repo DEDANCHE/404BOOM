@@ -57,6 +57,7 @@ public:
         metallic_.reset();
         transientLpf_.reset();
         clapBodyFilter_.reset();
+        cymbalHpf_.reset();
         sideWidthFilter_.reset();
         waveguide_.reset();
         reverb_.reset();
@@ -219,6 +220,18 @@ public:
                 addSpecs[i].phaseRad  = preset.modes[i].phaseRad;
             }
             additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
+
+            // Dedicated 2-pole metallic HPF removes <1 kHz fundamental mud from Hats & Cymbals
+            cymbalHpf_.reset();
+            const bool isHiHat = (preset.chokeGroup == ChokeGroup::HiHat);
+            float baseHpfHz = isHiHat ? 4600.0f : 2100.0f;
+            if (preset.machine == MachineId::DMX)  baseHpfHz = isHiHat ? 4300.0f : 1950.0f;
+            if (preset.machine == MachineId::LM2)  baseHpfHz = isHiHat ? 4900.0f : 2200.0f;
+            if (preset.machine == MachineId::R100) baseHpfHz = isHiHat ? 5300.0f : 2350.0f;
+            const float hpfPitch = isModern
+                ? clampf(semitonesToRatio(modern.pitchSemitones * 0.45f), 0.40f, 2.2f)
+                : 1.0f;
+            cymbalHpf_.configure(clampf(baseHpfHz * hpfPitch, 600.0f, sampleRate_ * 0.40f), 0.78f, sampleRate_);
         }
 
         // Clap multi-pulse flam & palm resonance filter
@@ -427,12 +440,14 @@ private:
 
         switch (preset_.family) {
             case VoiceFamily::Kick: {
-                const float instHz   = clampf(curBaseHz * pitchMult, 18.0f, sampleRate_ * 0.44f);
-                const float subBody  = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_;
-                const float modalOut = modal_.process(transient * 0.25f) * modalBalance_ * 0.42f;
-                const float shellOut = coupled_.process(transient * 0.20f, 0.38f) * 0.32f;
-                const float atkNoise = bandNoise_.next(nEnv, nEnv * 0.6f, nEnv * 0.35f) * noiseBalance_ * trGate;
-                rawMono = (subBody + modalOut + shellOut) * env + transient * 0.65f + atkNoise;
+                const float instHz    = clampf(curBaseHz * pitchMult, 18.0f, sampleRate_ * 0.44f);
+                const float subRaw    = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_;
+                const float subBody   = subRaw + (fastTanh(subRaw * 1.9f) - subRaw) * (0.45f * trEnv);
+                const float modalOut  = modal_.process(transient * 0.55f) * modalBalance_ * 0.46f;
+                const float shellOut  = coupled_.process(transient * 0.42f, 0.42f) * 0.34f;
+                const float atkNoise  = bandNoise_.next(nEnv * 1.1f, nEnv * 1.45f, nEnv * 0.95f) * noiseBalance_ * 2.1f * trGate;
+                const float beaterClk = transient * 1.45f + clickImpulse * 0.42f * transientGain_ * trGate;
+                rawMono = (subBody + modalOut + shellOut) * env + beaterClk + atkNoise;
                 break;
             }
             case VoiceFamily::Snare: {
@@ -446,21 +461,22 @@ private:
             }
             case VoiceFamily::TomConga: {
                 const float instHz   = clampf(curBaseHz * pitchMult, 35.0f, sampleRate_ * 0.44f);
-                const float fund     = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_ * 0.52f;
-                const float modalOut = modal_.process(transient * 0.25f) * modalBalance_ * 0.50f;
-                const float shellOut = coupled_.process(transient * 0.25f, 0.48f) * 0.45f;
-                const float slap     = bandNoise_.next(nEnv, nEnv * 0.5f, nEnv * 0.3f) * noiseBalance_ * trGate;
-                rawMono = (fund + modalOut + shellOut) * env + transient * 0.48f + slap;
+                const float fund     = bodyOsc_.nextSine(instHz, sampleRate_) * harmonicBalance_ * 0.48f;
+                const float modalOut = modal_.process(transient * 0.65f) * modalBalance_ * 0.58f;
+                const float shellOut = coupled_.process(transient * 0.45f, 0.52f) * 0.46f;
+                const float slap     = bandNoise_.next(nEnv * 1.1f, nEnv * 1.4f, nEnv * 0.85f) * noiseBalance_ * 2.0f * trGate;
+                rawMono = (fund + modalOut + shellOut) * env + transient * 1.35f + slap;
                 break;
             }
             case VoiceFamily::CymbalHiHat: {
                 const float pitchRel = curBaseHz / std::max(20.0f, preset_.baseFreqHz);
-                const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_) * harmonicBalance_ * 0.48f;
-                const float shimmer  = additive_.next(pitchRel, sampleRate_) * 0.32f;
-                const float bellMode = modal_.process(transient * 0.18f) * modalBalance_ * 0.25f;
+                const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_) * harmonicBalance_ * 0.56f;
+                const float shimmer  = additive_.next(pitchRel, sampleRate_) * 0.44f;
+                const float bellMode = modal_.process(transient * 0.22f) * modalBalance_ * 0.28f;
+                const float rawMetal = cymbalHpf_.process(metal + shimmer + bellMode, dsp::TptSvf::Mode::HighPass);
                 const float airEnv   = nEnv * nEnv;
-                const float sizzle   = bandNoise_.next(nEnv * 0.65f, nEnv, airEnv) * noiseBalance_ * 0.72f;
-                rawMono = (metal + shimmer + bellMode + sizzle) * env + transient * 0.35f;
+                const float sizzle   = bandNoise_.next(nEnv * 0.50f, nEnv * 1.15f, airEnv * 1.25f) * noiseBalance_ * 0.95f;
+                rawMono = (rawMetal * 1.35f + sizzle) * env + transient * 0.55f;
                 break;
             }
             case VoiceFamily::Clap: {
@@ -472,10 +488,11 @@ private:
             }
             case VoiceFamily::Metallic: {
                 const float instHz   = clampf(curBaseHz * pitchMult, 80.0f, sampleRate_ * 0.44f);
-                const float fmSig    = fmOsc_.next(instHz, preset_.fmRatio, preset_.fmIndex * (0.35f + 0.65f * fEnv),
-                                                   preset_.fmFeedback, sampleRate_) * fmBalance_ * 0.58f;
-                const float modalOut = modal_.process(transient * 0.22f) * modalBalance_ * 0.48f;
-                rawMono = (fmSig + modalOut) * env + transient * 0.42f;
+                const float fmRaw    = fmOsc_.next(instHz, preset_.fmRatio, preset_.fmIndex * (0.40f + 0.65f * fEnv),
+                                                   preset_.fmFeedback, sampleRate_) * fmBalance_ * 0.60f;
+                const float fmSig    = fastTanh(fmRaw * 1.55f) * 0.85f;
+                const float modalOut = modal_.process(transient * 0.48f) * modalBalance_ * 0.50f;
+                rawMono = (fmSig + modalOut) * env + transient * 0.95f;
                 break;
             }
             case VoiceFamily::Shaker: {
@@ -486,10 +503,11 @@ private:
                 break;
             }
             case VoiceFamily::WoodRim: {
-                const float wgOut    = waveguide_.process(transient * 0.85f + clickImpulse * 0.65f) * 0.42f;
-                const float modalOut = modal_.process(transient * 0.30f) * modalBalance_ * 0.52f;
-                const float crack    = bandNoise_.next(nEnv, nEnv * 0.7f, nEnv * 0.4f) * noiseBalance_ * 0.40f * trGate;
-                rawMono = (wgOut + modalOut) * env + transient * 0.45f + crack;
+                const float rimHit   = transient * 1.35f + clickImpulse * 0.75f * transientGain_ * trGate;
+                const float wgOut    = waveguide_.process(rimHit) * 0.46f;
+                const float modalOut = modal_.process(transient * 0.68f) * modalBalance_ * 0.56f;
+                const float crack    = bandNoise_.next(nEnv * 0.9f, nEnv * 1.55f, nEnv * 1.35f) * noiseBalance_ * 1.55f * trGate;
+                rawMono = fastTanh((wgOut + modalOut) * 1.25f) * env + transient * 1.10f + crack;
                 break;
             }
         }
@@ -598,6 +616,7 @@ private:
     dsp::OnePoleTpt                           transientLpf_{};
     dsp::OnePoleTpt                           sideWidthFilter_{};
     dsp::TptSvf                               clapBodyFilter_{};
+    dsp::TptSvf                               cymbalHpf_{};
     dsp::ShortWaveguide                       waveguide_{};
     dsp::ProceduralMicroReverb                reverb_{};
     dsp::electronics::VintageElectronicsStage electronics_{};
