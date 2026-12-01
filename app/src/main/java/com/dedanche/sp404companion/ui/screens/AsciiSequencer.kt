@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
 import android.os.SystemClock
+import android.text.format.Formatter
 import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +65,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.SeqAudioRender
 import com.dedanche.sp404companion.core.seq.SEQ_BANKS
 import com.dedanche.sp404companion.core.seq.SEQ_CHAIN_LIMIT
 import com.dedanche.sp404companion.core.seq.SEQ_MAX_EVENTS
@@ -84,6 +88,7 @@ import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.SequencerSession
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
+import com.dedanche.sp404companion.ui.viewmodel.isFreeCollectorSlot
 import kotlin.math.roundToInt
 
 private enum class PatternMode(val label: String) {
@@ -158,10 +163,14 @@ internal fun AsciiSequencer(
     padPalette: List<Color>,
     onLoadCollectorBank: (Int) -> Unit,
     onLoadPatternSounds: (Map<Int, Set<Int>>) -> Unit,
+    availableBouncePadBytes: () -> Long,
+    onPlaceBouncePad: (Int, Int, KitPad) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val project by session.project.collectAsState()
     val status by session.status.collectAsState()
+    val audioExportProgress by session.audioExportProgress.collectAsState()
+    val audioSaveRetry by session.audioSaveRetry.collectAsState()
     val transport by session.transport.collectAsState()
     val audioSettings by session.audioSettings.collectAsState()
     val colors = SeqColors(fg, bg, accent, dim, padPalette)
@@ -173,6 +182,7 @@ internal fun AsciiSequencer(
     var selectedSoundBank by rememberSaveable { mutableIntStateOf(-1) }
     var confirmBank by remember { mutableStateOf<SeqConfirmation?>(null) }
     var audioExportBlocker by remember { mutableStateOf<SeqAudioExportBlocker?>(null) }
+    var chooseBouncePad by rememberSaveable { mutableStateOf(false) }
     val collectorBank = state.activeCollectorBankIndex
     val soundBank = selectedSoundBank.takeIf { it in 0 until SEQ_BANKS }
         ?: (0 until SEQ_BANKS).firstOrNull { (project?.collectorBank(it) ?: it) == collectorBank }
@@ -313,10 +323,47 @@ internal fun AsciiSequencer(
                 }
             }
         }
-        status?.let { SeqText(it, accent) }
+        val progress = audioExportProgress
+        if (progress == null) {
+            status?.let { SeqText(it, accent) }
+        } else {
+            SeqControlRow {
+                val saving = progress.phase == SequencerSession.AudioExportPhase.SAVE
+                val label = when {
+                    progress.cancelling -> "CANCELLING ${progress.label}"
+                    saving -> "SAVING ${progress.label} · ${progress.percent}%"
+                    else -> "${progress.label} · ${progress.phase.name} ${progress.percent}%"
+                }
+                SeqText(label, accent)
+                if (!saving) {
+                    SeqKey("CANCEL EXPORT", colors, enabled = !progress.cancelling, onClick = session::cancelAudioRender)
+                }
+            }
+        }
+        audioSaveRetry?.let { request ->
+            SeqControlRow {
+                SeqText(request.name, colors.fg)
+                SeqKey("RETRY SAVE", colors) {
+                    session.retryAudioSave { pending ->
+                        if (pending.format == SequencerSession.PatternFile.STEMS) multipadExport.launch(pending.name)
+                        else bounceExport.launch(pending.name)
+                    }
+                }
+                if (request.format == SequencerSession.PatternFile.WAV) {
+                    SeqKey("TO PAD", colors) { chooseBouncePad = true }
+                }
+                SeqKey("DISCARD", colors, onClick = session::discardAudioSave)
+            }
+        }
         audioSettings.error?.let { SeqText(it, accent) }
     }
     confirmBank?.let { SeqConfirmDialog(it, colors) { confirmBank = null } }
+    if (chooseBouncePad && audioSaveRetry?.format == SequencerSession.PatternFile.WAV) {
+        SeqBouncePadDialog(state, colors, onPad = { bank, pad ->
+            chooseBouncePad = false
+            session.copyStagedWavToPad(bank, pad, availableBouncePadBytes(), onPlaceBouncePad)
+        }) { chooseBouncePad = false }
+    }
     val exportProject = project
     val blocker = audioExportBlocker
     if (exportProject != null && blocker != null && page == 0) {
@@ -330,6 +377,46 @@ internal fun AsciiSequencer(
             dismiss = { audioExportBlocker = null }
         )
     }
+}
+
+@Composable
+private fun SeqBouncePadDialog(
+    state: GeneratorUiState, colors: SeqColors, onPad: (Int, Int) -> Unit, dismiss: () -> Unit
+) {
+    var selectedBank by rememberSaveable { mutableIntStateOf(state.activeCollectorBankIndex) }
+    val bank = selectedBank.coerceIn(0, state.collectorBanks.lastIndex.coerceAtLeast(0))
+    val pads = state.collectorBanks.getOrNull(bank).orEmpty()
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { SeqText("BOUNCE TO [PADS] B${bank + 1}", colors.accent) },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SeqKeyRow {
+                    for (index in state.collectorBanks.indices) {
+                        val free = state.collectorBanks[index].count { it.isFreeCollectorSlot() }
+                        SeqKey("B${index + 1} · $free FREE", colors, selected = index == bank) { selectedBank = index }
+                    }
+                }
+                AsciiPadGrid(Modifier.fillMaxWidth()) { index, modifier, compact ->
+                    val slot = pads.getOrNull(index)
+                    val free = slot?.isFreeCollectorSlot() == true
+                    val label = when {
+                        free -> "[EMPTY]"
+                        slot?.collectorMemoryDeferred == true -> "[ON DISK]"
+                        slot?.collectorRecovery != null -> "[UNREADABLE]"
+                        else -> slot?.kitPad?.name.orEmpty()
+                    }
+                    SeqPad(index + 1, index, label, colors, modifier, compact,
+                        enabled = free, highlighted = false, filled = !free, lit = false, queued = false) {
+                        onPad(bank, index)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = dismiss) { Text("CLOSE") } },
+        containerColor = colors.bg
+    )
 }
 
 @Composable
@@ -691,7 +778,7 @@ private fun SeqPatternEditor(
         mode = when (mode) {
             PatternMode.SETUP -> { draftSlot = -1; PatternMode.DESTINATION }
             PatternMode.CHAIN -> {
-                if (session.chainPosition.value != null) session.stop()
+                if (session.chainTransport.value.running) session.stop()
                 session.savePatternChain(chainIndex, SeqPatternChain(chainSlots.map {
                     SeqAddress(it / SEQ_PADS, it % SEQ_PADS)
                 }, chainRepeat))
@@ -853,22 +940,63 @@ private fun SeqPatternEditor(
 
     val bankProtected = patternBank in project.protectedBanks
     if (mode == PatternMode.CHAIN) {
-        val playingIndex by session.chainPosition.collectAsState()
-        val playing = playingIndex != null
+        val chainTransport by session.chainTransport.collectAsState()
+        val playing = chainTransport.running
+        val playingIndex = chainTransport.playing
+        val queuedIndex = chainTransport.queued
         val chain = SeqPatternChain(chainSlots.map(::addressFor), chainRepeat)
         val modified = chain != (project.chains[chainIndex] ?: SeqPatternChain())
         val title = (chainIndex + 1).toString().padStart(2, '0')
         SeqText("PATTERN CHAIN $title${if (modified) " *" else ""}", colors.accent)
-        SeqKeyRow {
-            SeqText(chain.slots.mapIndexed { index, address ->
-                when (index) {
-                    playingIndex -> "▶${address.label}"
-                    chainCursor -> "[${address.label}]"
+        val chainScroll = rememberLazyListState()
+        val focusedEntry = playingIndex ?: queuedIndex ?: chainCursor
+        val visibleEntries = chain.slots.size + if (chainCursor == chain.slots.size) 1 else 0
+        LaunchedEffect(focusedEntry, visibleEntries) {
+            val layout = chainScroll.layoutInfo
+            val fullyVisible = layout.visibleItemsInfo.any {
+                it.index == focusedEntry && it.offset >= layout.viewportStartOffset &&
+                    it.offset + it.size <= layout.viewportEndOffset
+            }
+            if (focusedEntry in 0 until visibleEntries && !fullyVisible) chainScroll.scrollToItem(focusedEntry)
+        }
+        LazyRow(Modifier.fillMaxWidth(), state = chainScroll, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(visibleEntries) { index ->
+                val address = chain.slots.getOrNull(index)
+                val label = when {
+                    address == null -> "[--]"
+                    index == playingIndex -> "▶${address.label}"
+                    index == queuedIndex -> "›${address.label}"
+                    index == chainCursor -> "[${address.label}]"
                     else -> address.label
                 }
-            }.joinToString("  ") + if (chainCursor == chainSlots.size) "  [--]" else "", colors.fg)
+                val empty = address != null && address !in project.patterns
+                val color = if (empty || index == playingIndex || index == queuedIndex) colors.accent else colors.fg
+                SeqText(if (empty) "$label [EMPTY]" else label, color)
+            }
         }
         SeqText("REPEAT ${chainRepeat.label} · ${chainSlots.size}/$SEQ_CHAIN_LIMIT", colors.fg)
+        val bouncePlan = remember(chain.slots, project.patterns) {
+            val patterns = chain.slots.mapNotNull(project.patterns::get)
+            if (patterns.isEmpty() || patterns.size != chain.slots.size) null
+            else runCatching { SeqAudioRender.planChainWav(patterns) }.getOrNull()
+        }
+        bouncePlan?.let { plan ->
+            val tenths = (plan.durationMillis + 50) / 100
+            val seconds = (tenths / 10 % 60).toString().padStart(2, '0')
+            val duration = "${tenths / 600}:$seconds.${tenths % 10}"
+            val size = Formatter.formatShortFileSize(LocalContext.current, plan.bytes)
+            SeqText("BOUNCE WAV · $duration · $size", colors.fg)
+        }
+        fun entryLabel(index: Int): String? =
+            chain.slots.getOrNull(index)?.let { "${index + 1}/${chain.slots.size} ${it.label}" }
+
+        val current = playingIndex?.let(chain.slots::getOrNull)
+        val next = queuedIndex?.let(chain.slots::getOrNull)
+        val progress = listOfNotNull(
+            playingIndex?.let(::entryLabel)?.let { "PLAY $it" },
+            queuedIndex?.let(::entryLabel)?.let { if (playingIndex == null) "PREPARE $it" else "NEXT $it" }
+        )
+        if (progress.isNotEmpty()) SeqText(progress.joinToString(" · "), colors.accent)
         SeqBankKeys("PATTERNS", patternBank, { patternBank = it }, colors)
         SeqControlRow {
             SeqKey("SUB PAD", colors, selected = playing, enabled = playing || chainSlots.isNotEmpty()) {
@@ -898,11 +1026,10 @@ private fun SeqPatternEditor(
         AsciiPadGrid(Modifier.fillMaxWidth()) { pad, modifier, compact ->
             val address = SeqAddress(patternBank, pad)
             val filled = address in project.patterns
-            val current = playingIndex?.let(chain.slots::getOrNull)
             SeqPad(pad + 1, pad, if (filled) address.label else "[EMPTY]", colors, modifier, compact,
                 enabled = filled && !playing && chainSlots.size < SEQ_CHAIN_LIMIT,
                 highlighted = address == chain.slots.getOrNull(chainCursor), filled = filled,
-                lit = address == current, queued = false) {
+                lit = address == current, queued = address == next && address != current) {
                 val slots = chainSlots.toMutableList()
                 slots.add(chainCursor, address.index)
                 chainSlots = slots.toIntArray()

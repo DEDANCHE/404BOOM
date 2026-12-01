@@ -27,17 +27,26 @@ import com.dedanche.sp404companion.core.seq.SeqProject
 import com.dedanche.sp404companion.core.seq.SeqProjectStorage
 import com.dedanche.sp404companion.core.seq.SeqQuantize
 import com.dedanche.sp404companion.core.seq.SeqSubstep
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.BitSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -70,13 +79,21 @@ internal class SequencerSession(
     }
 
     private data class PlayRequest(val address: SeqAddress?, val clock: SeqPattern)
-    private class ChainPlayback(val entries: List<Pair<SeqAddress, SeqPattern>>, val repeat: SeqChainRepeat) {
+    private class ChainPlayback(
+        val entries: List<Pair<SeqAddress, SeqPattern>>,
+        val repeat: SeqChainRepeat,
+        val firstSlotIndex: Int
+    ) {
         var nextIndex = 0
         var request = 0L
     }
     private var chainPlayback: ChainPlayback? = null
-    private val _chainPosition = MutableStateFlow<Int?>(null)
-    val chainPosition = _chainPosition.asStateFlow()
+    data class ChainTransport(val playing: Int? = null, val queued: Int? = null) {
+        val running: Boolean get() = playing != null || queued != null
+    }
+
+    private val _chainTransport = MutableStateFlow(ChainTransport())
+    val chainTransport = _chainTransport.asStateFlow()
     private enum class CaptureResult { RECORDED, OCCUPIED, REJECTED }
 
     private class CapturePass(var baseline: List<SeqEvent>) {
@@ -139,13 +156,31 @@ internal class SequencerSession(
     private val pendingExports = PatternFile.entries.associateWith {
         AtomicFile(File(context.filesDir, "seq-pending.${it.extension}"))
     }
+    private val pendingAudioMetadata = AtomicFile(File(context.filesDir, "seq-pending-audio.meta"))
     private var exportBusy = false
+    private var audioRenderJob: Job? = null
+    enum class AudioExportPhase { RENDER, ZIP, SAVE }
+    data class AudioExportProgress(
+        val label: String, val phase: AudioExportPhase = AudioExportPhase.RENDER,
+        val percent: Int = 0, val cancelling: Boolean = false
+    )
+    private val _audioExportProgress = MutableStateFlow<AudioExportProgress?>(null)
+    val audioExportProgress = _audioExportProgress.asStateFlow()
+    data class PendingAudioSave(val format: PatternFile, val name: String, val bytes: Long)
+    private var stagedAudioSave: PendingAudioSave? = null
+    private val _audioSaveRetry = MutableStateFlow<PendingAudioSave?>(null)
+    val audioSaveRetry = _audioSaveRetry.asStateFlow()
     private val loadProject: Job
 
     init {
         loadProject = scope.launch {
             try {
-                val loaded = withContext(Dispatchers.IO) { storage.load() }
+                val (loaded, audio) = withContext(Dispatchers.IO) { storage.load() to restorePendingAudioSave() }
+                if (audio != null) {
+                    stagedAudioSave = audio
+                    _audioSaveRetry.value = audio
+                    _status.value = "AUDIO READY TO RETRY"
+                }
                 _project.value = loaded
                 player.setSequenceMix(loaded.channelGains())
             } catch (cancelled: CancellationException) {
@@ -570,21 +605,22 @@ internal class SequencerSession(
     fun playPatternChain(chain: SeqPatternChain, cursor: Int) {
         val current = _project.value ?: return
         if (chain.slots.isEmpty()) return
-        if (chain.slots.any { pendingRecordEdits[it.index] != 0 }) {
+        val currentOnly = chain.repeat == SeqChainRepeat.CURRENT
+        val firstSlotIndex = if (currentOnly) cursor.coerceIn(chain.slots.indices) else 0
+        val slots = if (currentOnly) listOf(chain.slots[firstSlotIndex]) else chain.slots
+        if (slots.any { pendingRecordEdits[it.index] != 0 }) {
             _status.value = "FINISHING RECORDING"
             return
         }
-        val entries = chainEntries(current, chain) ?: return
+        val entries = chainEntries(current, slots) ?: return
         stop()
-        val playback = ChainPlayback(entries, chain.repeat)
+        val playback = ChainPlayback(entries, chain.repeat, firstSlotIndex)
         chainPlayback = playback
-        val first = if (chain.repeat == SeqChainRepeat.CURRENT) cursor.coerceIn(entries.indices) else 0
-        _chainPosition.value = first
-        queueChainEntry(playback, first, afterId = 0L)
+        queueChainEntry(playback, 0, afterId = 0L)
     }
 
-    private fun chainEntries(project: SeqProject, chain: SeqPatternChain): List<Pair<SeqAddress, SeqPattern>>? =
-        chain.slots.map { address ->
+    private fun chainEntries(project: SeqProject, slots: List<SeqAddress>): List<Pair<SeqAddress, SeqPattern>>? =
+        slots.map { address ->
             val pattern = project.patterns[address]
             if (pattern == null) {
                 _status.value = "CHAIN PATTERN ${address.label} IS EMPTY"
@@ -596,6 +632,7 @@ internal class SequencerSession(
     private fun queueChainEntry(chain: ChainPlayback, index: Int, afterId: Long) {
         val (address, pattern) = chain.entries[index]
         chain.nextIndex = index
+        _chainTransport.value = _chainTransport.value.copy(queued = chain.firstSlotIndex + index)
         val oneShot = chain.repeat == SeqChainRepeat.OFF ||
             chain.repeat == SeqChainRepeat.ALL && chain.entries.size > 1
         chain.request = queuePattern(address, pattern, immediate = afterId == 0L, oneShot = oneShot, afterId = afterId)
@@ -603,9 +640,9 @@ internal class SequencerSession(
 
     private fun advanceChain(chain: ChainPlayback, id: Long) {
         val index = chain.nextIndex
-        _chainPosition.value = index
+        _chainTransport.value = ChainTransport(playing = chain.firstSlotIndex + index)
         chain.request = 0L
-        if (chain.repeat == SeqChainRepeat.CURRENT || chain.entries.size == 1) return
+        if (chain.entries.size == 1) return
         if (index < chain.entries.lastIndex) queueChainEntry(chain, index + 1, afterId = id)
         else if (chain.repeat == SeqChainRepeat.ALL) queueChainEntry(chain, 0, afterId = id)
     }
@@ -664,6 +701,7 @@ internal class SequencerSession(
                         chain.request = 0L
                         queuedId = 0L
                         _transport.value = _transport.value.copy(queued = null)
+                        _chainTransport.value = _chainTransport.value.copy(queued = null)
                     }
                     _status.value = error
                     return@launch
@@ -1057,7 +1095,7 @@ internal class SequencerSession(
 
     fun stop() {
         chainPlayback = null
-        _chainPosition.value = null
+        _chainTransport.value = ChainTransport()
         reload?.cancel()
         deferredReloads.clear()
         pendingDrafts.clear()
@@ -1108,7 +1146,7 @@ internal class SequencerSession(
     fun preparePatternAudio(
         address: SeqAddress, multipad: Boolean, onBlocked: (List<SeqAddress>) -> Unit, openDocument: (String) -> Unit
     ) {
-        if (exportBusy) return
+        if (!canPrepareAudioExport()) return
         val project = _project.value ?: return
         val pattern = project.patterns[address] ?: return
         val sounds = resolveAudioExportSounds(project, listOf(pattern), "NO PLAYABLE NOTES IN THE LOOP", onBlocked)
@@ -1117,30 +1155,66 @@ internal class SequencerSession(
         val action = if (multipad) "MULTIPAD" else "BOUNCE"
         val gains = project.channelGains()
         _status.value = "RENDERING $action ${address.label}…"
-        prepareExport(format, "${action}_${address.label}.${format.extension}", openDocument) { output ->
-            SeqAudioRender.write(output, context.cacheDir, pattern, sounds, gains, multipad)
+        prepareExport(format, "${action}_${address.label}.${format.extension}", openDocument,
+            audioLabel = "$action ${address.label}") { output ->
+            SeqAudioRender.write(output, context.cacheDir, pattern, sounds, gains, multipad, ::reportRenderProgress)
         }
     }
 
     fun prepareChainBounce(
         index: Int, chain: SeqPatternChain, onBlocked: (List<SeqAddress>) -> Unit, openDocument: (String) -> Unit
     ) {
-        if (exportBusy || chain.slots.isEmpty()) return
+        if (chain.slots.isEmpty() || !canPrepareAudioExport()) return
         val project = _project.value ?: return
         if (chain.slots.any { pendingRecordEdits[it.index] != 0 }) {
             _status.value = "FINISHING RECORDING"
             return
         }
-        val entries = chainEntries(project, chain) ?: return
-        val sounds = resolveAudioExportSounds(
-            project, entries.map { it.second }, "NO PLAYABLE NOTES IN THE CHAIN", onBlocked
-        ) ?: return
+        val entries = chainEntries(project, chain.slots) ?: return
+        val patterns = entries.map { it.second }
+        val sounds = resolveAudioExportSounds(project, patterns, "NO PLAYABLE NOTES IN THE CHAIN", onBlocked) ?: return
+        val plan = try {
+            SeqAudioRender.planChainWav(patterns)
+        } catch (invalid: IllegalArgumentException) {
+            _status.value = invalid.message ?: "CHAIN WAV SIZE INVALID"
+            return
+        }
         val number = (index + 1).toString().padStart(2, '0')
         val gains = project.channelGains()
         _status.value = "RENDERING CHAIN $number…"
-        prepareExport(PatternFile.WAV, "CHAIN_${number}_BOUNCE.wav", openDocument) { output ->
-            SeqAudioRender.writeChain(output, entries, sounds, gains)
+        prepareExport(
+            PatternFile.WAV, "CHAIN_${number}_BOUNCE.wav", openDocument,
+            requiredBytes = plan.bytes, audioLabel = "BOUNCE CHAIN $number"
+        ) { output ->
+            SeqAudioRender.writeChain(output, entries, sounds, gains, plan, ::reportRenderProgress)
         }
+    }
+
+    private fun canPrepareAudioExport(): Boolean {
+        if (exportBusy) return false
+        if (_audioSaveRetry.value == null) return true
+        _status.value = "RETRY SAVE OR DISCARD THE PREVIOUS AUDIO EXPORT"
+        return false
+    }
+
+    private fun reportRenderProgress(phase: SeqAudioRender.Phase, percent: Int) {
+        val exportPhase = when (phase) {
+            SeqAudioRender.Phase.RENDER -> AudioExportPhase.RENDER
+            SeqAudioRender.Phase.ZIP -> AudioExportPhase.ZIP
+        }
+        reportAudioProgress(exportPhase, percent)
+    }
+
+    private fun reportAudioProgress(phase: AudioExportPhase, percent: Int) {
+        _audioExportProgress.update { progress ->
+            if (progress == null || progress.cancelling) progress else progress.copy(phase = phase, percent = percent)
+        }
+    }
+
+    fun cancelAudioRender() {
+        val job = audioRenderJob?.takeIf { it.isActive } ?: return
+        _audioExportProgress.update { it?.copy(cancelling = true) }
+        job.cancel()
     }
 
     private fun resolveAudioExportSounds(
@@ -1207,65 +1281,240 @@ internal class SequencerSession(
         }
     }
 
+    private fun storePendingAudioSave(request: PendingAudioSave) {
+        val stream = pendingAudioMetadata.startWrite()
+        try {
+            val data = DataOutputStream(stream)
+            data.writeUTF(request.format.name)
+            data.writeUTF(request.name)
+            data.writeLong(request.bytes)
+            data.flush()
+            pendingAudioMetadata.finishWrite(stream)
+        } catch (error: Exception) {
+            pendingAudioMetadata.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun restorePendingAudioSave(): PendingAudioSave? {
+        return try {
+            val request = pendingAudioMetadata.openRead().use { stream ->
+                val data = DataInputStream(stream)
+                val format = when (data.readUTF()) {
+                    PatternFile.WAV.name -> PatternFile.WAV
+                    PatternFile.STEMS.name -> PatternFile.STEMS
+                    else -> return null
+                }
+                val name = data.readUTF()
+                val bytes = data.readLong()
+                if (bytes <= 0 || !name.matches(Regex("[A-Za-z0-9_]+\\.${format.extension}"))) return null
+                PendingAudioSave(format, name, bytes)
+            }
+            pendingExports.getValue(request.format).openRead().use { stream ->
+                request.takeIf { stream.channel.size() == it.bytes }
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     private fun prepareExport(
         format: PatternFile, name: String, openDocument: (String) -> Unit,
-        write: suspend (OutputStream) -> Unit
+        requiredBytes: Long = 0, audioLabel: String? = null, write: suspend (OutputStream) -> Unit
     ) {
         if (exportBusy) return
         val pendingExport = pendingExports.getValue(format)
         exportBusy = true
-        scope.launch {
+        if (audioLabel != null) _audioExportProgress.value = AudioExportProgress(audioLabel)
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var pickerOpened = false
             try {
-                withContext(Dispatchers.IO) {
+                val audio = withContext(Dispatchers.IO) {
                     pendingExport.delete()
+                    if (requiredBytes > 0) {
+                        require(context.filesDir.usableSpace >= requiredBytes) { "NOT ENOUGH STORAGE FOR CHAIN WAV" }
+                    }
                     val stage = pendingExport.startWrite()
                     try {
                         write(stage)
+                        ensureActive()
                         pendingExport.finishWrite(stage)
                     } catch (error: Exception) {
                         pendingExport.failWrite(stage)
                         throw error
                     }
-                    pendingExport.openRead().use { check(it.channel.size() > 0L) }
+                    val bytes = pendingExport.openRead().use { it.channel.size() }
+                    check(bytes > 0)
+                    if (audioLabel == null) null else PendingAudioSave(format, name, bytes).also { request ->
+                        try {
+                            storePendingAudioSave(request)
+                        } catch (error: Exception) {
+                            pendingExport.delete()
+                            throw error
+                        }
+                    }
+                }
+                if (audio != null) {
+                    stagedAudioSave = audio
+                    _status.value = "CHOOSE FILE FOR $audioLabel"
                 }
                 openDocument(name)
+                pickerOpened = true
             } catch (cancelled: CancellationException) {
-                exportBusy = false
+                withContext(NonCancellable + Dispatchers.IO) {
+                    pendingExport.delete()
+                    if (audioLabel != null) pendingAudioMetadata.delete()
+                }
+                if (audioLabel != null) stagedAudioSave = null
+                if (audioLabel != null && _audioExportProgress.value?.cancelling == true) {
+                    _status.value = "$audioLabel CANCELLED"
+                }
                 throw cancelled
             } catch (invalid: IllegalArgumentException) {
-                exportBusy = false
                 _status.value = invalid.message ?: "PATTERN EXPORT FAILED"
             } catch (failed: IllegalStateException) {
-                exportBusy = false
                 _status.value = failed.message ?: "PATTERN EXPORT FAILED"
             } catch (_: Exception) {
-                exportBusy = false
                 _status.value = "PATTERN EXPORT FAILED"
+            } finally {
+                if (audioLabel != null) {
+                    _audioExportProgress.value = null
+                    audioRenderJob = null
+                    if (!pickerOpened) _audioSaveRetry.value = stagedAudioSave
+                }
+                if (!pickerOpened) exportBusy = false
+            }
+        }
+        if (audioLabel != null && job.isActive) audioRenderJob = job
+    }
+
+    fun retryAudioSave(openDocument: (PendingAudioSave) -> Unit) {
+        if (exportBusy) return
+        val request = _audioSaveRetry.value ?: return
+        exportBusy = true
+        _audioSaveRetry.value = null
+        _status.value = "CHOOSE FILE FOR ${request.name}"
+        try {
+            openDocument(request)
+        } catch (_: Exception) {
+            _audioSaveRetry.value = request
+            _status.value = "COULD NOT OPEN FILE PICKER"
+            exportBusy = false
+        }
+    }
+
+    fun copyStagedWavToPad(
+        bank: Int, pad: Int, availablePcmBytes: Long, placePad: (Int, Int, KitPad) -> Boolean
+    ) {
+        if (exportBusy) return
+        val request = _audioSaveRetry.value?.takeIf { it.format == PatternFile.WAV } ?: return
+        exportBusy = true
+        _audioSaveRetry.value = null
+        _status.value = "READING ${request.name}"
+        scope.launch {
+            try {
+                val audio = withContext(Dispatchers.IO) {
+                    pendingExports.getValue(request.format).openRead().use {
+                        check(it.channel.size() == request.bytes) { "STAGED AUDIO CHANGED" }
+                        SeqAudioRender.readBouncePad(it, request.bytes, request.name.removeSuffix(".wav"), availablePcmBytes)
+                    }
+                }
+                _status.value = if (placePad(bank, pad, audio)) {
+                    refreshCollectorPads(mapOf(bank to setOf(pad)))
+                    "BOUNCE COPIED TO [PADS] B${bank + 1} PAD ${(pad + 1).toString().padStart(2, '0')}"
+                } else "BOUNCE PAD COPY FAILED"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (invalid: IllegalArgumentException) {
+                _status.value = invalid.message ?: "INVALID BOUNCE WAV"
+            } catch (_: Exception) {
+                _status.value = "COULD NOT READ BOUNCE WAV"
+            } finally {
+                _audioSaveRetry.value = request
+                exportBusy = false
             }
         }
     }
 
-    fun writePatternExport(uri: Uri?, format: PatternFile) {
+    fun discardAudioSave() {
+        if (exportBusy) return
+        val request = _audioSaveRetry.value ?: return
+        saveStagedExport(null, request.format, discard = true)
+    }
+
+    fun writePatternExport(uri: Uri?, format: PatternFile) = saveStagedExport(uri, format)
+
+    private fun saveStagedExport(uri: Uri?, format: PatternFile, discard: Boolean = false) {
         val pendingExport = pendingExports.getValue(format)
         exportBusy = true
         scope.launch {
+            var audio: PendingAudioSave? = null
             try {
+                loadProject.join()
+                val request = stagedAudioSave?.takeIf { it.format == format }
+                audio = request
+                if (request != null) {
+                    if (uri == null && !discard) {
+                        _audioSaveRetry.value = request
+                        _status.value = "SAVE CANCELLED · AUDIO READY TO RETRY"
+                        return@launch
+                    }
+                    _audioSaveRetry.value = null
+                    if (uri != null) {
+                        _status.value = "SAVING ${request.name}"
+                        _audioExportProgress.value = AudioExportProgress(request.name, AudioExportPhase.SAVE)
+                    }
+                }
                 withContext(Dispatchers.IO) {
                     if (uri != null) {
                         pendingExport.openRead().use { input ->
+                            if (request != null) check(input.channel.size() == request.bytes) { "STAGED AUDIO CHANGED" }
                             val output = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
-                            output.use { input.copyTo(it) }
+                            output.use {
+                                if (request == null) input.copyTo(it)
+                                else copyAudioToDestination(input, it, request.bytes)
+                            }
                         }
                     }
                     pendingExport.delete()
+                    if (request != null) pendingAudioMetadata.delete()
                 }
-                _status.value = if (uri == null) null else "$format EXPORTED"
+                if (request != null) stagedAudioSave = null
+                _status.value = when {
+                    discard -> "STAGED AUDIO DISCARDED"
+                    uri != null -> "$format EXPORTED"
+                    else -> null
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _status.value = "$format EXPORT FAILED"
+                if (audio != null) _audioSaveRetry.value = audio
+                _status.value = when {
+                    discard -> "COULD NOT DISCARD STAGED AUDIO"
+                    audio != null -> "SAVE FAILED · AUDIO READY TO RETRY"
+                    else -> "$format EXPORT FAILED"
+                }
             } finally {
+                if (audio != null && uri != null) _audioExportProgress.value = null
                 exportBusy = false
+            }
+        }
+    }
+
+    private suspend fun copyAudioToDestination(input: InputStream, output: OutputStream, bytes: Long) {
+        val buffer = ByteArray(64 * 1024)
+        var copied = 0L
+        var reportedPercent = 0
+        while (copied < bytes) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), bytes - copied).toInt())
+            check(count > 0) { "STAGED AUDIO ENDED EARLY" }
+            output.write(buffer, 0, count)
+            copied += count
+            val percent = (copied * 100 / bytes).toInt().coerceAtMost(99)
+            if (percent > reportedPercent) {
+                reportedPercent = percent
+                reportAudioProgress(AudioExportPhase.SAVE, percent)
             }
         }
     }
