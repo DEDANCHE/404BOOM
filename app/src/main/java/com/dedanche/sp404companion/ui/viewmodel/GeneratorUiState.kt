@@ -4,6 +4,8 @@ import android.content.pm.ActivityInfo
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.trxs.KitData
+import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
@@ -329,7 +331,16 @@ data class GeneratorUiState(
     // In-memory last dropped slot index per collector bank
     val lastDroppedCollectorSlots: Map<Int, Int> = emptyMap(),
     // Persisted last SP-404 bank chosen in Export modal
-    val lastExportBank: Char? = null
+    val lastExportBank: Char? = null,
+    // Tab 30: [TR-Xs] Roland TR-6S (.t6k) & TR-8S (.t8k) Sample Kit Manager
+    val trXsActiveMachine: MachineType = MachineType.TR_8S,
+    val tr6sKit: KitData = KitData(machine = MachineType.TR_6S, name = "TR6S KIT"),
+    val tr8sKit: KitData = KitData(machine = MachineType.TR_8S, name = "TR8S KIT"),
+    val trXsSelectedPadIndex: Int = 0,
+    val trDropLinkBoth: Boolean = false,
+    val trXsKitRevision: Long = 0L,
+    val isChoppingSample: Boolean = false,
+    val sampleChopError: String? = null
 ) {
     private val activeUndoKey: PadUndoKey
         get() = PadUndoKey(
@@ -367,7 +378,13 @@ data class GeneratorUiState(
     }
 
     val isPadsTab: Boolean get() = activeTab == 20
+    val isTrXsTab: Boolean get() = activeTab == EngineTab.TR_XS_TAB_ID
+    val isPadsSection: Boolean get() = isPadsTab || isTrXsTab
     val isSequencerTab: Boolean get() = activeTab == EngineTab.SEQUENCER_TAB_ID
+    val activeTrXsKit: KitData
+        get() = if (trXsActiveMachine == MachineType.TR_6S) tr6sKit else tr8sKit
+    val tr6sFilledCount: Int get() = tr6sKit.userSampleCount
+    val tr8sFilledCount: Int get() = tr8sKit.userSampleCount
     val currentCollectorBank: List<PadSlotUi>
         get() = collectorBanks.getOrElse(activeCollectorBankIndex) { collectorBanks.firstOrNull() ?: emptyCollectorBank() }
 
@@ -463,6 +480,7 @@ data class GeneratorUiState(
         18 -> asianPercPads
         MalletBarSynth.TAB -> malletPads
         20 -> currentCollectorBank
+        EngineTab.TR_XS_TAB_ID -> emptyList()
         EngineTab.SEQUENCER_TAB_ID -> emptyList()
         else -> drumPads
     }

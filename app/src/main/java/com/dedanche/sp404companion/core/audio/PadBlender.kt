@@ -22,11 +22,20 @@ object PadBlender {
         bodySource: KitPad,
         config: PadBlendConfig = PadBlendConfig(),
         padIndex: Int = transientSource.padIndex,
-        name: String? = null
+        name: String? = null,
+        checkCancelled: () -> Unit = {}
     ): KitPad {
+        checkCancelled()
         val wantStereo = transientSource.stereoPcm != null || bodySource.stereoPcm != null
-        val (tRaw, tCh) = (if (wantStereo) transientSource.resolvedStereoFloat() else transientSource.resolvedMonoFloat()) to (if (wantStereo) 2 else 1)
-        val (bRaw, bCh) = (if (wantStereo) bodySource.resolvedStereoFloat() else bodySource.resolvedMonoFloat()) to (if (wantStereo) 2 else 1)
+        fun resolveChannelInput(pad: KitPad): Pair<FloatArray, Int> {
+            if (!wantStereo) return pad.resolvedMonoFloat() to 1
+            if (pad.stereoPcm != null) return pad.resolvedStereoFloat() to 2
+            val mono = pad.resolvedMonoFloat()
+            val dual = FloatArray(mono.size * 2) { mono[it / 2] }
+            return dual to 2
+        }
+        val (tRaw, tCh) = resolveChannelInput(transientSource)
+        val (bRaw, bCh) = resolveChannelInput(bodySource)
 
         if (tRaw.isEmpty() && bRaw.isEmpty()) {
             return KitPad(padIndex = padIndex, name = name ?: "EMPTY", pcm = ShortArray(0))

@@ -187,7 +187,7 @@ fun KitPad.telemetrySummary(): String = when {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
-    else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000) / DrumSynth.SAMPLE_RATE)
+    else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
 }
 
 data class TweakDisplayValues(
@@ -312,7 +312,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
     )
     else -> TweakDisplayValues(
         pit = if (pcm.isEmpty()) "EMPTY" else "PCM",
-        dec = if (pcm.isEmpty()) "---" else "%d".format(Locale.ROOT, (pcm.size * 1000) / DrumSynth.SAMPLE_RATE),
+        dec = if (pcm.isEmpty()) "---" else "%d".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE),
         ton = "---",
         drv = "---",
         pnc = "---",

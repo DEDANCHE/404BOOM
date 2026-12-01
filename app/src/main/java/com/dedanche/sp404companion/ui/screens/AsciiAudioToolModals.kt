@@ -112,19 +112,39 @@ internal fun AsciiPadBlenderModal(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "+-- [PADS] TRANSIENT + BODY BLENDER --+",
+                    text = "+-- [SP404MK2] TRANSIENT + BODY BLENDER --+",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "[X]",
                     color = fg,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { onDismiss() }
+                    modifier = Modifier
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            if (filledIndices.isEmpty()) {
+                Text(
+                    text = "BANK IS EMPTY • DRAG PADS FROM [ENG1-3] OR IMPORT WAV FIRST.",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, accent)
+                        .padding(6.dp)
                 )
             }
 
@@ -156,9 +176,9 @@ internal fun AsciiPadBlenderModal(
             }
             OptionRow(
                 label = "TARGET OUTPUT PAD",
-                value = "[P%02d]".format(Locale.ROOT, targetSlot + 1),
+                value = "[P%02d • %s]".format(Locale.ROOT, targetSlot + 1, if (targetOccupied) "OVERWRITE" else "EMPTY"),
                 fg = fg,
-                valueColor = fg,
+                valueColor = if (targetOccupied) accent else fg,
                 dim = dim
             ) {
                 targetSlot = (targetSlot + 1) % 16
@@ -290,7 +310,8 @@ internal fun AsciiSampleChopModal(
     var chokeGroup by remember(importedAudio) { mutableIntStateOf(1) }
     var applyEstBpm by remember(importedAudio) { mutableStateOf(state.importedEstimatedBpm != null) }
 
-    var isChopping by remember(importedAudio) { mutableStateOf(false) }
+    val isChopping = state.isChoppingSample
+    val chopError = state.sampleChopError
 
     val waveAscii = remember(importedAudio) {
         val chars = " .:-=+*#%"
@@ -424,6 +445,20 @@ internal fun AsciiSampleChopModal(
                 }
             }
 
+            if (!chopError.isNullOrBlank()) {
+                Text(
+                    text = chopError,
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, accent)
+                        .padding(6.dp)
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -453,17 +488,18 @@ internal fun AsciiSampleChopModal(
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
                 Text(
-                    text = if (isChopping) "[ CHOPPING... ]" else "[ CHOP -> COLLECTOR ]",
+                    text = if (isChopping) "[ CHOPPING... ]" else "[ CHOP -> SP404MK2 ]",
                     color = bg,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
                         .background(if (!isChopping && !state.isExporting) accent else dim)
                         .clickable(enabled = !isChopping && !state.isExporting) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            isChopping = true
                             viewModel.commitChoppedSampleToCollector(
                                 mode = chopMode,
                                 sensitivity = sensitivity,

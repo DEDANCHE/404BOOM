@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -60,11 +61,13 @@ import com.dedanche.sp404companion.core.audio.PadBlendConfig
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.storage.PresetVaultFilter
+import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.ui.screens.trxs.TrXsManagerScreen
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
@@ -96,7 +99,13 @@ fun AsciiGeneratorScreen(
     onLaunchVaultRestore: () -> Unit = {},
     onLaunchAudioImport: () -> Unit = {},
     onLaunchSmpBankPull: () -> Unit = {},
-    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> }
+    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> },
+    onLaunchTrXsOpenKit: () -> Unit = {},
+    onLaunchTrXsSaveKit: () -> Unit = {},
+    onLaunchTrXsExportSdZip: () -> Unit = {},
+    onLaunchTrXsShareSdZip: () -> Unit = {},
+    onLaunchTrXsAudioImport: () -> Unit = {},
+    onLaunchTrXsFolderImport: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
     val sequencerScreenState = rememberSaveableStateHolder()
@@ -124,7 +133,10 @@ fun AsciiGeneratorScreen(
     var showBlendModal by remember { mutableStateOf(false) }
 
     var containerPosInRoot by remember { mutableStateOf(Offset.Zero) }
-    var dropZoneBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var containerWidthPx by remember { mutableIntStateOf(0) }
+    var sp404DropBounds by remember { mutableStateOf<Rect?>(null) }
+    var tr6sDropBounds by remember { mutableStateOf<Rect?>(null) }
+    var tr8sDropBounds by remember { mutableStateOf<Rect?>(null) }
     var activeDrag by remember { mutableStateOf<PadDragState?>(null) }
     var dragRootPos by remember { mutableStateOf(Offset.Zero) }
     var clearArmed by remember { mutableStateOf(false) }
@@ -136,15 +148,26 @@ fun AsciiGeneratorScreen(
     }
     LaunchedEffect(state.activeTab, state.activeCollectorBankIndex) {
         clearArmed = false
-        if (state.activeTab == 20 || state.isCuicaTab || state.isClavesGuiroTab ||
+        if (state.activeTab == 20 || state.isTrXsTab || state.isCuicaTab || state.isClavesGuiroTab ||
             state.isBassDrumTab || state.isSnareDrumTab || state.isCowbellAgogoTab || state.isHiHatTab) {
             showGenrePicker = false
         }
     }
     val density = LocalDensity.current
-    val dropInflatePx = remember(density) { with(density) { 12.dp.toPx() } }
+    val dropInflatePx = remember(density) { with(density) { 10.dp.toPx() } }
     val latestHapticsEnabled by rememberUpdatedState(state.hapticsEnabled)
     val latestHaptics by rememberUpdatedState(haptics)
+    fun Rect.containsVerticalSlack(pos: Offset, slackY: Float): Boolean =
+        pos.x in left..right && pos.y in (top - slackY)..(bottom + slackY)
+    fun resolveDropTarget(pos: Offset): DropZoneTarget? = when {
+        sp404DropBounds?.contains(pos) == true -> DropZoneTarget.SP404MK2
+        tr6sDropBounds?.contains(pos) == true -> DropZoneTarget.TR_6S
+        tr8sDropBounds?.contains(pos) == true -> DropZoneTarget.TR_8S
+        sp404DropBounds?.containsVerticalSlack(pos, dropInflatePx) == true -> DropZoneTarget.SP404MK2
+        tr6sDropBounds?.containsVerticalSlack(pos, dropInflatePx) == true -> DropZoneTarget.TR_6S
+        tr8sDropBounds?.containsVerticalSlack(pos, dropInflatePx) == true -> DropZoneTarget.TR_8S
+        else -> null
+    }
     val handlePadDragMove: (Int, Long, String, Offset) -> Unit = remember {
         { padIdx, pointerId, label, rootPos ->
             val cur = activeDrag
@@ -160,11 +183,15 @@ fun AsciiGeneratorScreen(
         { padIdx, pointerId, rootPos ->
             val cur = activeDrag
             if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
-                val hit = dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(rootPos) == true
+                val target = resolveDropTarget(rootPos)
                 activeDrag = null
-                if (hit) {
+                if (target != null) {
                     if (latestHapticsEnabled) latestHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.dropPadToCollector(padIdx)
+                    when (target) {
+                        DropZoneTarget.SP404MK2 -> viewModel.dropPadToCollector(padIdx)
+                        DropZoneTarget.TR_6S -> viewModel.dropPadToTrXs(padIdx, MachineType.TR_6S)
+                        DropZoneTarget.TR_8S -> viewModel.dropPadToTrXs(padIdx, MachineType.TR_8S)
+                    }
                 }
             }
         }
@@ -177,9 +204,9 @@ fun AsciiGeneratorScreen(
             }
         }
     }
-    val isDropZoneHovered by remember(dropInflatePx) {
+    val hoveredDropTarget by remember(dropInflatePx) {
         derivedStateOf {
-            activeDrag != null && dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(dragRootPos) == true
+            if (activeDrag != null) resolveDropTarget(dragRootPos) else null
         }
     }
 
@@ -199,7 +226,10 @@ fun AsciiGeneratorScreen(
             .background(bg)
             .systemBarsPadding()
             .padding(8.dp)
-            .onGloballyPositioned { containerPosInRoot = it.positionInRoot() }
+            .onGloballyPositioned {
+                containerPosInRoot = it.positionInRoot()
+                containerWidthPx = it.size.width
+            }
     ) {
         val isLandscape = maxWidth > maxHeight
         LaunchedEffect(
@@ -251,9 +281,11 @@ fun AsciiGeneratorScreen(
                 }
                 val eng1Tabs = categories[0].third
                 var selectedCategory by remember { mutableStateOf(0) }
+                var lastPadsSubTab by remember { mutableIntStateOf(EngineTab.COLLECTOR_TAB_ID) }
                 LaunchedEffect(state.activeTab) {
                     val owner = categories.firstOrNull { (_, _, tabs) -> tabs.any { it.first == state.activeTab } }
                     if (owner != null) selectedCategory = owner.first
+                    if (state.isPadsSection) lastPadsSubTab = state.activeTab
                 }
                 val visibleEngineTabs = categories.firstOrNull { it.first == selectedCategory }?.third ?: eng1Tabs
 
@@ -293,11 +325,11 @@ fun AsciiGeneratorScreen(
                             }
                             AsciiTabButton(
                                 label = "[PADS]",
-                                selected = state.isPadsTab,
+                                selected = state.isPadsSection,
                                 fg = if (isPrism) prismColors[4 % prismColors.size] else accent,
                                 bg = bg
                             ) {
-                                viewModel.setTab(20)
+                                viewModel.setTab(lastPadsSubTab)
                             }
                             AsciiTabButton("[SEQ]", state.isSequencerTab, accent, bg) {
                                 viewModel.setTab(EngineTab.SEQUENCER_TAB_ID)
@@ -331,59 +363,59 @@ fun AsciiGeneratorScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp, if (isLandscape) Alignment.Start else Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (state.isPadsTab) {
-                            state.collectorBanks.forEachIndexed { bIdx, bankPads ->
-                                val filled = bankPads.count { !it.isEmptyCollectorSlot() }
-                                val bColor = if (isPrism) prismColors[bIdx % prismColors.size] else if (filled == 16) accent else fg
-                                AsciiTabButton(
-                                    label = "[B${bIdx + 1} %02d/16]".format(Locale.ROOT, filled),
-                                    selected = state.activeCollectorBankIndex == bIdx,
-                                    fg = bColor,
-                                    bg = bg
-                                ) {
-                                    viewModel.selectCollectorBank(bIdx)
-                                }
-                            }
-                            if (state.currentCollectorBank.any { !it.isEmptyCollectorSlot() }) {
-                                AsciiTabButton(
-                                    label = if (clearArmed) "[CONFIRM CLR?]" else "[CLR B${state.activeCollectorBankIndex + 1}]",
-                                    selected = clearArmed,
-                                    fg = if (clearArmed) accent else dim,
-                                    bg = bg
-                                ) {
-                                    if (!state.isExporting) {
-                                        if (clearArmed) {
-                                            clearArmed = false
-                                            viewModel.clearCollectorBank()
-                                        } else {
-                                            clearArmed = true
-                                        }
-                                    }
-                                }
-                            }
+                        if (state.isPadsSection) {
                             AsciiTabButton(
-                                label = "[+IMP WAV]",
-                                selected = false,
-                                fg = accent,
-                                bg = bg
-                            ) {
-                                if (!state.isExporting) onLaunchAudioImport()
-                            }
-                            AsciiTabButton(
-                                label = "[BLEND]",
-                                selected = showBlendModal,
+                                label = "[SP404MK2]",
+                                selected = state.isPadsTab,
                                 fg = fg,
                                 bg = bg
                             ) {
-                                if (!state.isExporting) showBlendModal = true
+                                viewModel.setTab(EngineTab.COLLECTOR_TAB_ID)
                             }
                             AsciiTabButton(
-                                label = "[SD PULL:${state.hardwareInspectBank}]",
-                                selected = false,
+                                label = "[TR-Xs]",
+                                selected = state.isTrXsTab,
                                 fg = accent,
                                 bg = bg
                             ) {
-                                if (!state.isExporting) onLaunchSmpBankPull()
+                                viewModel.setTab(EngineTab.TR_XS_TAB_ID)
+                            }
+                            Text(
+                                text = "|",
+                                color = dim,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            )
+                            if (state.isPadsTab) {
+                                state.collectorBanks.forEachIndexed { bIdx, bankPads ->
+                                    val filled = bankPads.count { !it.isEmptyCollectorSlot() }
+                                    val bColor = if (isPrism) prismColors[bIdx % prismColors.size] else if (filled == 16) accent else fg
+                                    AsciiTabButton(
+                                        label = "[B${bIdx + 1} %02d/16]".format(Locale.ROOT, filled),
+                                        selected = state.activeCollectorBankIndex == bIdx,
+                                        fg = bColor,
+                                        bg = bg
+                                    ) {
+                                        viewModel.selectCollectorBank(bIdx)
+                                    }
+                                }
+                            } else {
+                                AsciiTabButton(
+                                    label = "[TR-6S ${state.tr6sFilledCount}/6]",
+                                    selected = state.trXsActiveMachine == MachineType.TR_6S,
+                                    fg = fg,
+                                    bg = bg
+                                ) {
+                                    viewModel.selectTrXsMachine(MachineType.TR_6S)
+                                }
+                                AsciiTabButton(
+                                    label = "[TR-8S ${state.tr8sFilledCount}/11]",
+                                    selected = state.trXsActiveMachine == MachineType.TR_8S,
+                                    fg = accent,
+                                    bg = bg
+                                ) {
+                                    viewModel.selectTrXsMachine(MachineType.TR_8S)
+                                }
                             }
                         } else {
                             visibleEngineTabs.forEach { (idx, label, color) ->
@@ -577,6 +609,40 @@ fun AsciiGeneratorScreen(
                         onImportUsbBin = viewModel::importSeqBinFromUsb,
                         modifier = Modifier.weight(1f).padding(top = 6.dp))
                 }
+                return@Column
+            }
+
+            if (state.isTrXsTab) {
+                val isMonoTheme = theme == AsciiTheme.BW || theme.fgHex == theme.accentHex
+                TrXsManagerScreen(
+                    kit = state.activeTrXsKit,
+                    kitRevision = state.trXsKitRevision,
+                    selectedPadIndex = state.trXsSelectedPadIndex,
+                    isLandscape = isLandscape,
+                    fg = fg,
+                    bg = bg,
+                    dim = dim,
+                    accent = accent,
+                    isMonoTheme = isMonoTheme,
+                    hapticsEnabled = state.hapticsEnabled,
+                    audioPlayer = viewModel.trXsAudioPlayer,
+                    usbMidi = viewModel.rolandUsbMidi,
+                    onSelectPad = viewModel::selectTrXsPad,
+                    onKitNameCommit = viewModel::setTrXsKitName,
+                    onUpdatePadParams = viewModel::updateTrXsPadParams,
+                    onCopyPad = viewModel::copyTrXsPad,
+                    onKitUpdated = viewModel::updateTrXsKit,
+                    onRunDspAsync = viewModel::runTrXsDspAsync,
+                    onConvertMachine = viewModel::convertActiveTrXsKit,
+                    onPickAudioSample = onLaunchTrXsAudioImport,
+                    onPickSampleFolder = onLaunchTrXsFolderImport,
+                    onOpenKitFile = onLaunchTrXsOpenKit,
+                    onSaveKitFile = onLaunchTrXsSaveKit,
+                    onExportSdZip = onLaunchTrXsExportSdZip,
+                    onShareSdZip = onLaunchTrXsShareSdZip,
+                    onClearKit = viewModel::clearActiveTrXsKit,
+                    modifier = Modifier.weight(1f).padding(top = 6.dp)
+                )
                 return@Column
             }
 
@@ -801,13 +867,18 @@ fun AsciiGeneratorScreen(
                                     AsciiCollectorDropZone(
                                         state = state,
                                         activeDrag = activeDrag,
-                                        isHovered = isDropZoneHovered,
+                                        hoveredTarget = hoveredDropTarget,
                                         fg = primaryGridColor,
                                         bg = bg,
                                         dim = dim,
                                         accent = accent,
-                                        onBoundsChanged = { dropZoneBoundsInRoot = it },
-                                        onOpenPadsTab = { viewModel.setTab(20) }
+                                        onSp404BoundsChanged = { sp404DropBounds = it },
+                                        onTr6sBoundsChanged = { tr6sDropBounds = it },
+                                        onTr8sBoundsChanged = { tr8sDropBounds = it },
+                                        onOpenSp404Tab = { viewModel.setTab(EngineTab.COLLECTOR_TAB_ID) },
+                                        onOpenTr6sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_6S) },
+                                        onOpenTr8sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_8S) },
+                                        onToggleTrLinkBoth = { viewModel.toggleTrDropLinkBoth() }
                                     )
                                 }
                             }
@@ -821,8 +892,22 @@ fun AsciiGeneratorScreen(
                                         state = state,
                                         filledPads = collectorFilledCount,
                                         fg = primaryGridColor,
+                                        bg = bg,
                                         accent = accent,
-                                        dim = dim
+                                        dim = dim,
+                                        isLandscape = true,
+                                        onLaunchAudioImport = onLaunchAudioImport,
+                                        onOpenBlend = { showBlendModal = true },
+                                        onCyclePullBank = viewModel::cycleHardwareInspectBank,
+                                        onLaunchSmpBankPull = onLaunchSmpBankPull,
+                                        onSendToTr6s = {
+                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.sendSelectedCollectorPadToTrXs(MachineType.TR_6S)
+                                        },
+                                        onSendToTr8s = {
+                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.sendSelectedCollectorPadToTrXs(MachineType.TR_8S)
+                                        }
                                     )
                                 } else {
                                     AsciiScaleStrip(
@@ -918,13 +1003,18 @@ fun AsciiGeneratorScreen(
                                 AsciiCollectorDropZone(
                                     state = state,
                                     activeDrag = activeDrag,
-                                    isHovered = isDropZoneHovered,
+                                    hoveredTarget = hoveredDropTarget,
                                     fg = primaryGridColor,
                                     bg = bg,
                                     dim = dim,
                                     accent = accent,
-                                    onBoundsChanged = { dropZoneBoundsInRoot = it },
-                                    onOpenPadsTab = { viewModel.setTab(20) }
+                                    onSp404BoundsChanged = { sp404DropBounds = it },
+                                    onTr6sBoundsChanged = { tr6sDropBounds = it },
+                                    onTr8sBoundsChanged = { tr8sDropBounds = it },
+                                    onOpenSp404Tab = { viewModel.setTab(EngineTab.COLLECTOR_TAB_ID) },
+                                    onOpenTr6sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_6S) },
+                                    onOpenTr8sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_8S) },
+                                    onToggleTrLinkBoth = { viewModel.toggleTrDropLinkBoth() }
                                 )
                             }
 
@@ -935,8 +1025,22 @@ fun AsciiGeneratorScreen(
                                     state = state,
                                     filledPads = collectorFilledCount,
                                     fg = primaryGridColor,
+                                    bg = bg,
                                     accent = accent,
-                                    dim = dim
+                                    dim = dim,
+                                    isLandscape = false,
+                                    onLaunchAudioImport = onLaunchAudioImport,
+                                    onOpenBlend = { showBlendModal = true },
+                                    onCyclePullBank = viewModel::cycleHardwareInspectBank,
+                                    onLaunchSmpBankPull = onLaunchSmpBankPull,
+                                    onSendToTr6s = {
+                                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.sendSelectedCollectorPadToTrXs(MachineType.TR_6S)
+                                    },
+                                    onSendToTr8s = {
+                                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.sendSelectedCollectorPadToTrXs(MachineType.TR_8S)
+                                    }
                                 )
                             } else {
                                 AsciiScaleStrip(
@@ -1097,26 +1201,37 @@ fun AsciiGeneratorScreen(
 
 
         activeDrag?.let { drag ->
-            val dragOffsetX = remember(density) { with(density) { 105.dp.toPx() } }
             val dragOffsetY = remember(density) { with(density) { 56.dp.toPx() } }
+            val fallbackPillWidthPx = remember(density) { with(density) { 250.dp.toPx().roundToInt() } }
+            var dragPillWidthPx by remember { mutableIntStateOf(0) }
+            val isAnyHovered = hoveredDropTarget != null
+            val targetLabel = when (hoveredDropTarget) {
+                DropZoneTarget.SP404MK2 -> "SP404"
+                DropZoneTarget.TR_6S -> if (state.trDropLinkBoth) "TR-6S+8S" else "TR-6S"
+                DropZoneTarget.TR_8S -> if (state.trDropLinkBoth) "TR-6S+8S" else "TR-8S"
+                null -> null
+            }
             Box(
                 modifier = Modifier
+                    .onSizeChanged { dragPillWidthPx = it.width }
                     .offset {
-                        val relX = (dragRootPos.x - containerPosInRoot.x - dragOffsetX).roundToInt().coerceAtLeast(0)
+                        val effectiveWidthPx = if (dragPillWidthPx > 0) dragPillWidthPx else fallbackPillWidthPx
+                        val maxX = (containerWidthPx - effectiveWidthPx).coerceAtLeast(0)
+                        val relX = (dragRootPos.x - containerPosInRoot.x - effectiveWidthPx / 2f).roundToInt().coerceIn(0, maxX)
                         val relY = (dragRootPos.y - containerPosInRoot.y - dragOffsetY).roundToInt().coerceAtLeast(0)
                         IntOffset(relX, relY)
                     }
-                    .background(if (isDropZoneHovered) accent else bg)
-                    .border(BorderStroke(1.5.dp, if (isDropZoneHovered) fg else accent))
+                    .background(if (isAnyHovered) accent else bg)
+                    .border(BorderStroke(1.5.dp, if (isAnyHovered) fg else accent))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = if (isDropZoneHovered) {
-                        "[+ ADD ${drag.label.take(12)}]"
+                    text = if (targetLabel != null) {
+                        "[+ ${drag.label.take(10)} -> $targetLabel]"
                     } else {
-                        "[DRAG ${drag.label.take(12)} -> DROP ZONE]"
+                        "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
                     },
-                    color = if (isDropZoneHovered) bg else accent,
+                    color = if (isAnyHovered) bg else accent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,

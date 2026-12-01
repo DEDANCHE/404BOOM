@@ -413,12 +413,6 @@ internal fun RandomPadGeneratorViewModel.dismissPowerWarningImpl() {
 }
 
 internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: Int) {
-    val snap = _state.value
-    val tab = snap.activeTab
-    if (tab !in VALID_ENGINE_TABS) return
-    val sourceSlot = snap.activePads.getOrNull(sourcePadIndex) ?: return
-    if (sourceSlot.isEmptyCollectorSlot()) return
-
     val initial = _state.value
     if (initial.isExporting) return
     val initialTab = initial.activeTab
@@ -520,29 +514,6 @@ internal fun RandomPadGeneratorViewModel.withUnlockedSourcePadPure(current: Gene
         18 -> current.asianPercPads.unlockPad().let { current.copy(asianPercPads = it) to it }
         MalletBarSynth.TAB -> current.malletPads.unlockPad().let { current.copy(malletPads = it) to it }
         else -> current.drumPads.unlockPad().let { current.copy(drumPads = it) to it }
-    }
-}
-
-internal fun RandomPadGeneratorViewModel.updateHistoryForTab(tab: Int, pads: List<PadSlotUi>) {
-    when (tab) {
-        1 -> sub808History.updateCurrentPads(pads)
-        2 -> fmHistory.updateCurrentPads(pads)
-        3 -> modalHistory.updateCurrentPads(pads)
-        4 -> chipHistory.updateCurrentPads(pads)
-        5 -> additiveHistory.updateCurrentPads(pads)
-        7 -> percHistory.updateCurrentPads(pads)
-        21 -> sfx2History.updateCurrentPads(pads)
-        CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
-        ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
-        DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
-        DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
-        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
-        DrumHitBank.HI_HAT.tab -> hiHatHistory.updateCurrentPads(pads)
-        12 -> membraneHistory.updateCurrentPads(pads)
-        17 -> africanPercHistory.updateCurrentPads(pads)
-        18 -> asianPercHistory.updateCurrentPads(pads)
-        MalletBarSynth.TAB -> malletHistory.updateCurrentPads(pads)
-        else -> drumHistory.updateCurrentPads(pads)
     }
 }
 
@@ -821,6 +792,8 @@ internal fun RandomPadGeneratorViewModel.importAudioSampleUriImpl(uri: Uri?, dis
                         importedSampleName = displayName,
                         importedSampleAudio = decoded,
                         importedEstimatedBpm = bpmEst,
+                        isChoppingSample = false,
+                        sampleChopError = null,
                         statusMessage = "LOADED ${displayName.uppercase()} (${decoded.durationMs}ms${bpmEst?.let { b -> " ~${b.roundToInt()}BPM" } ?: ""})"
                     )
                 }
@@ -842,42 +815,66 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     val decoded = request.importedSampleAudio ?: return
     val name = request.importedSampleName.ifBlank { "SMP" }
     val estBpm = request.importedEstimatedBpm
-    _state.update { it.copy(statusMessage = "CHOPPING ${name.uppercase()}...") }
+    _state.update {
+        it.copy(
+            isChoppingSample = true,
+            sampleChopError = null,
+            statusMessage = "CHOPPING ${name.uppercase()}..."
+        )
+    }
     sampleChopJob = launchRender launch@{
         val chopContext = coroutineContext
-        val pads = sampleChopLock.withLock {
-            ensureActive()
-            SampleSlicer.sliceIntoPads(
-                decoded = decoded,
-                baseName = name,
-                mode = mode,
-                sensitivity = sensitivity,
-                pitchSemitones = pitchSemitones,
-                colorMode = colorMode,
-                chokeGroup = chokeGroup,
-                checkCancelled = chopContext::ensureActive
-            )
-        }
-        withContext(Dispatchers.Main.immediate) {
-            ensureActive()
-            if (_state.value.importedSampleAudio !== decoded) return@withContext
-            if (pads.isEmpty()) {
-                _state.update { it.copy(statusMessage = "ERR: NO AUDIO SLICES PRODUCED") }
-                return@withContext
-            }
-            val slots = (0 until 16).map { idx ->
-                val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
-                PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
-            }
-            if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [PADS]")) {
-                return@withContext
-            }
-            _state.update {
-                it.copy(
-                    showSampleChopModal = false,
-                    importedSampleAudio = null,
-                    grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
+        try {
+            val pads = sampleChopLock.withLock {
+                ensureActive()
+                SampleSlicer.sliceIntoPads(
+                    decoded = decoded,
+                    baseName = name,
+                    mode = mode,
+                    sensitivity = sensitivity,
+                    pitchSemitones = pitchSemitones,
+                    colorMode = colorMode,
+                    chokeGroup = chokeGroup,
+                    checkCancelled = chopContext::ensureActive
                 )
+            }
+            withContext(Dispatchers.Main.immediate) {
+                ensureActive()
+                if (_state.value.importedSampleAudio !== decoded) return@withContext
+                if (pads.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            isChoppingSample = false,
+                            sampleChopError = "ERR: NO AUDIO SLICES PRODUCED",
+                            statusMessage = "ERR: NO AUDIO SLICES PRODUCED"
+                        )
+                    }
+                    return@withContext
+                }
+                val slots = (0 until 16).map { idx ->
+                    val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
+                    PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
+                }
+                if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [SP404MK2]")) {
+                    val errMsg = _state.value.statusMessage
+                    _state.update { it.copy(isChoppingSample = false, sampleChopError = errMsg) }
+                    return@withContext
+                }
+                _state.update {
+                    it.copy(
+                        showSampleChopModal = false,
+                        importedSampleAudio = null,
+                        isChoppingSample = false,
+                        sampleChopError = null,
+                        grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            withContext(Dispatchers.Main.immediate) {
+                val msg = "ERR CHOP: ${t.message ?: "FAILED"}"
+                _state.update { it.copy(isChoppingSample = false, sampleChopError = msg, statusMessage = msg) }
             }
         }
     }
@@ -905,6 +902,13 @@ internal fun RandomPadGeneratorViewModel.auditionImportedSample() {
 internal fun RandomPadGeneratorViewModel.dismissSampleChopModalImpl() {
     sampleImportJob?.cancel()
     sampleChopJob?.cancel()
-    _state.update { it.copy(showSampleChopModal = false, importedSampleAudio = null) }
+    _state.update {
+        it.copy(
+            showSampleChopModal = false,
+            importedSampleAudio = null,
+            isChoppingSample = false,
+            sampleChopError = null
+        )
+    }
 }
 

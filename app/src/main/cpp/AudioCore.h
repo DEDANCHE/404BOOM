@@ -92,31 +92,52 @@ enum class TextureMode { None = 0, AmapianoLog = 1, DonkBounce = 2, TechnoRumble
 
 struct MacroFilterState {
     int mode = 0; // 0 = off, 1 = LPF, 2 = HPF
+    int activeMode = 0;
     double targetCutoff = 18000.0;
     double currentCutoff = 18000.0;
     double resonanceQ = 0.707;
+    double wetMix = 0.0;
     Svf svf;
     int control = 0;
 
     void set(int m, double cutoff, double q) {
-        mode = std::clamp(m, 0, 2);
+        const int nextMode = std::clamp(m, 0, 2);
         targetCutoff = clamp(cutoff, 25.0, rate * 0.45);
         resonanceQ = clamp(q, 0.5, 8.0);
-        if (mode == 0) {
+        mode = nextMode;
+        if (nextMode != 0 && nextMode != activeMode) {
+            activeMode = nextMode;
             currentCutoff = targetCutoff;
             svf = {};
-        } else {
+            svf.set(currentCutoff, resonanceQ, rate);
+            wetMix = 0.0;
+        } else if (nextMode != 0) {
             svf.set(currentCutoff, resonanceQ, rate);
         }
     }
 
     float process(float x) {
-        if (mode == 0) return x;
-        currentCutoff += 0.008 * (targetCutoff - currentCutoff);
+        constexpr double wetStep = 1.0 / 192.0; // ~4 ms crossfade at 48 kHz
+        const double targetWet = (mode == 0) ? 0.0 : 1.0;
+        if (wetMix < targetWet) wetMix = std::min(targetWet, wetMix + wetStep);
+        else if (wetMix > targetWet) wetMix = std::max(targetWet, wetMix - wetStep);
+
+        if (wetMix <= 0.0 && mode == 0) {
+            if (activeMode != 0) {
+                activeMode = 0;
+                svf = {};
+                currentCutoff = targetCutoff;
+            }
+            return x;
+        }
+
+        const double ratio = std::max(1.0, targetCutoff) / std::max(1.0, currentCutoff);
+        currentCutoff *= std::exp(0.008 * std::log(ratio));
         if ((control++ & 15) == 0) {
             svf.set(currentCutoff, resonanceQ, rate);
         }
-        return static_cast<float>(mode == 1 ? svf.low(x) : svf.high(x));
+        const double y = (activeMode == 1) ? svf.low(x) : svf.high(x);
+        return static_cast<float>(x + (y - x) * wetMix);
     }
 };
 
@@ -229,11 +250,17 @@ public:
         const double release=std::max(.01,p[3]/1000.0), sens=clamp(p[11],0,1);
         const int tex=static_cast<int>(clamp(p[35],-100.0,100.0));
         const double normGain=p[39]>0?p[39]:1.0;
+        const bool rumble=tex==static_cast<int>(TextureMode::TechnoRumble);
+        const bool tailDraining=rumble && releasing && releaseAge>=release;
+        if(!tailDraining) {
         for(int j=0;j<os;j++) {
             if(!gate && !releasing && age>=attack+decay) off();
             if(releasing) {
                 env=releaseStart*std::exp(-releaseAge*6.907755/release); releaseAge+=dt;
-                if(releaseAge>=release) {active=false;env=0;out=0.0;break;}
+                if(releaseAge>=release) {
+                    if(!rumble) active=false;
+                    env=0;out=0.0;break;
+                }
             } else if(envAge<attack) env=.5*(1-std::cos(pi*envAge/attack));
             else env=p[2]+(1-p[2])*std::exp(-(envAge-attack)/(decay*.45));
             const double gs=std::max(.00001,p[14]/1000.0);
@@ -316,8 +343,8 @@ public:
             if(p[19]>0) {
                 if(p[19]<1.5) {
                     constexpr double sp12Step = 26040.0 / (rate * os);
-                    const double preAlpha = 1.0 - std::exp(-2.0 * pi * 3600.0 / (rate * os));
-                    const double lowAlpha = 1.0 - std::exp(-2.0 * pi * 165.0 / (rate * os));
+                    static const double preAlpha = 1.0 - std::exp(-2.0 * pi * 3600.0 / (rate * os));
+                    static const double lowAlpha = 1.0 - std::exp(-2.0 * pi * 165.0 / (rate * os));
                     sp12PreLp = flushDenormal(sp12PreLp + preAlpha * (driven - sp12PreLp));
                     const double preWarm = std::tanh((driven + (driven - sp12PreLp) * 0.28) * 1.22) * 0.86;
                     sp12Phase += sp12Step;
@@ -336,16 +363,18 @@ public:
                 }
             }
             double dc=flushDenormal(driven-dcIn+dcPole*dcOut);dcIn=driven;dcOut=dc;
-            const double punchWin=age<.015?.5*(1+std::cos(pi*(age/.015))):0.0;
+            const double punchWin=envAge<.015?.5*(1+std::cos(pi*(envAge/.015))):0.0;
             double punch=std::max(0.0, 1+p[20]*1.5*punchWin);
-            const double sustWin=age>.015?.5*(1-std::cos(pi*clamp((age-.015)/.02,0,1))):0.0;
+            const double sustWin=envAge>.015?.5*(1-std::cos(pi*clamp((envAge-.015)/.02,0,1))):0.0;
             double sustain=std::max(0.0, 1+p[26]*.8*sustWin);
             double sample=dc*p[12]*normGain*(1-sens*(1-vel)*.7)*punch*sustain;
             sample=std::tanh(sample/1.05)*1.05;
             for(auto& f:aa) sample=f.low(sample);
             out=sample; age+=dt;envAge+=dt;
         }
-        const bool rumble=tex==static_cast<int>(TextureMode::TechnoRumble);
+        } else {
+            releaseAge += 1.0 / rate;
+        }
         double rendered=out;
         if(rumble) {
             if(roomIndexA>=roomLengthA)roomIndexA=0;
@@ -354,8 +383,12 @@ public:
             roomLow=flushDenormal(roomLow+roomAlpha*(wet-roomLow));
             roomA[roomIndexA++]=static_cast<float>(flushDenormal(out*.35+roomLow*.62));
             roomB[roomIndexB++]=static_cast<float>(flushDenormal(out*.27-roomLow*.53));
-            const double rumbleDuck=1.0-0.72*std::exp(-age/.052);
+            const double rumbleDuck=1.0-0.72*std::exp(-envAge/.052);
             rendered=out*.86+roomLow*.56*rumbleDuck;
+            if(tailDraining && (std::abs(roomLow)<5e-4 || releaseAge>=release+1.5)) {
+                active=false;
+                rendered=0.0;
+            }
         }
         declick*=declickStep;
         if(std::abs(declick)<1e-6)declick=0;
@@ -568,7 +601,7 @@ class Mixer {
     bool start(Sample* s,int group,float gain,int track=-1,uint64_t gateEnd=0,double speed=1.) {
         if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return false;}
         if(group>0) for(auto& v:voices)if(v.sample && v.group==group && v.fade==0) {
-            v.fadeSpan=v.sample->fm && s->fm && v.sample->hat==1 && s->hat>=2 ?
+            v.fadeSpan=(v.sample->hat==1 && s->hat>=2) ?
                 (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
             v.fade=v.fadeSpan;
         }
@@ -820,16 +853,29 @@ class Mixer {
             v.pos=static_cast<size_t>(v.samplePosition);
         } else ++v.pos;
         const auto read=[&](const std::vector<float>& pcm) {
+            if(!pitched || pos+1>=pcm.size()) return pcm[pos];
+            if(pos>=1 && pos+2<pcm.size()) {
+                const float y0=pcm[pos-1], y1=pcm[pos], y2=pcm[pos+1], y3=pcm[pos+2];
+                const float a = -0.5f*y0 + 1.5f*y1 - 1.5f*y2 + 0.5f*y3;
+                const float b = y0 - 2.5f*y1 + 2.0f*y2 - 0.5f*y3;
+                const float c = -0.5f*y0 + 0.5f*y2;
+                return ((a*fraction + b)*fraction + c)*fraction + y1;
+            }
             const float value=pcm[pos];
-            return pitched && pos+1<pcm.size()?value+(pcm[pos+1]-value)*fraction:value;
+            return value+(pcm[pos+1]-value)*fraction;
         };
         float x=read(sample.pcm);
         if(pos<sample.attackFrames) {
             const size_t blendFrames=std::min<size_t>(768,sample.attackFrames);
             const size_t start=sample.attackFrames-blendFrames;
-            const float t=pos<start?0.f:static_cast<float>(pos-start+1)/blendFrames;
+            const float fracPos=static_cast<float>(pos)+fraction;
+            const float t=fracPos<static_cast<float>(start)?0.f:std::min(1.f,(fracPos-static_cast<float>(start)+1.f)/blendFrames);
             const float blend=t*t*(3.f-2.f*t);
-            const float attack=sample.attacks[v.attackOffset+pos];
+            const size_t atkIdx=v.attackOffset+pos;
+            const float atk0=sample.attacks[atkIdx];
+            const float attack=(pitched && pos+1<sample.attackFrames)
+                ? atk0+(sample.attacks[atkIdx+1]-atk0)*fraction
+                : atk0;
             x=attack+(x-attack)*blend;
         }
         if(sample.motorDepth>0.f) {
@@ -1137,7 +1183,7 @@ public:
             fm*=fmBusGain;
             const float postFm=std::abs(fm);
             if(postFm>.60f)fm=std::copysign(.60f+.08f*std::tanh((postFm-.60f)/.08f),fm);
-            x+=mallets+fm+renderSeqClick(metro);
+            x+=mallets+fm;
             float right=x+stereoDelta+seqRight;
             x+=seqLeft;
             if(!std::isfinite(x))x=0.f;
@@ -1146,6 +1192,9 @@ public:
             right=macroFilterRight.process(right);
             if(!std::isfinite(x)){x=0.f;macroFilter.svf.z1=0;macroFilter.svf.z2=0;}
             if(!std::isfinite(right)){right=0.f;macroFilterRight.svf.z1=0;macroFilterRight.svf.z2=0;}
+            const float click=renderSeqClick(metro);
+            x+=click;
+            right+=click;
             // Smooth-attack bus limiter + C1 soft-knee ceiling above 0.70 (prevents polyphonic sustain saturation on phone speakers).
             const float preAbs=std::max(std::abs(x),std::abs(right));
             const float wanted=preAbs>0.70f?0.70f/preAbs:1.0f;

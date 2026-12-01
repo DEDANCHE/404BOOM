@@ -319,10 +319,10 @@ object KitShaper {
             val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
             val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
             val interleaved = OfflineFloatAdmission.shorts(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
-            val colored = if (pad.sfx2Patch != null) interleaved else MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate)
+            val colored = if (pad.sfx2Patch != null) interleaved else MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate, checkCancelled)
             val velocity = vel.coerceIn(1, 127) / 127.0
             val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
-            val rawShaped = KitHeadroom.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
+            val rawShaped = KitHeadroom.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
             val shaped = if (pad.isWorldPercussion()) reservePercussionHeadroom(rawShaped) else rawShaped
             val mono = OfflineFloatAdmission.shorts(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
             return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = recipe.takeIf { procedural })
@@ -360,8 +360,8 @@ object KitShaper {
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
-        val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE)
-        val scaled = KitHeadroom.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
+        val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE, checkCancelled)
+        val scaled = KitHeadroom.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
         return pad.copy(
             pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled,
             stereoPcm = null,
@@ -669,10 +669,15 @@ object KitShaper {
     ): Pair<ShortArray, Int> = OfflineFloatAdmission.run {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@run pad.resolvedPcm(exportStereo)
         if (!hasPatch(pad)) {
-            val (rawShorts, ch) = pad.resolvedPcm(exportStereo)
-            val floatPcm = OfflineFloatAdmission.floats(rawShorts.size) { rawShorts[it] / 32768f }
+            val useStereo = exportStereo && pad.stereoPcm != null
+            val ch = if (useStereo) 2 else 1
+            val floatPcm = if (useStereo) pad.resolvedStereoFloat() else pad.resolvedMonoFloat()
             val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
-            if (limited === floatPcm) return@run rawShorts to ch
+            return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
+        }
+        if (pad.preserveRenderedAudio && pad.renderRecipe == null) {
+            val (floatPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate = OfflineRenderRate.STANDARD)
+            val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
             return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
         }
         val (highPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate = OfflineRenderRate.HIGH)

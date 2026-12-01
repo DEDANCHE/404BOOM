@@ -2,6 +2,7 @@ package com.dedanche.sp404companion
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -25,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -86,6 +88,13 @@ class MainActivity : ComponentActivity() {
             }
     }
 
+    private class ExportTrKitContract : ActivityResultContracts.CreateDocument("application/octet-stream") {
+        override fun createIntent(context: Context, input: String): Intent =
+            super.createIntent(context, input).apply {
+                removableExportStart(context)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+            }
+    }
+
     private val createMidiLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("audio/midi")
     ) { uri ->
@@ -124,6 +133,72 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
         viewModel.pullSp404SmpBankFromTreeUri(treeUri)
+    }
+
+    private val trXsOpenKitLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.openTrXsKitUri(uri, switchToTrXsTab = true)
+        }
+    }
+
+    private val trXsSaveKitLauncher = registerForActivityResult(
+        ExportTrKitContract()
+    ) { uri ->
+        viewModel.saveTrXsKitUri(uri)
+    }
+
+    private val trXsExportSdZipLauncher = registerForActivityResult(
+        ExportZipContract()
+    ) { uri ->
+        viewModel.exportTrXsSdZipUri(uri)
+    }
+
+    private val trXsPickAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.loadTrXsSampleUri(uri)
+        }
+    }
+
+    private val trXsPickFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        viewModel.loadTrXsSampleFolderTreeUri(treeUri)
+    }
+
+    private fun shareTrXsSdZip() {
+        viewModel.buildTrXsShareZip { cacheFile, kit ->
+            if (isFinishing || isDestroyed) return@buildTrXsShareZip
+            runCatching {
+                val contentUri = FileProvider.getUriForFile(
+                    this,
+                    "${applicationContext.packageName}.fileprovider",
+                    cacheFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, contentUri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Roland ${kit.machine.displayName} SD Package - ${kit.name}")
+                    putExtra(Intent.EXTRA_TEXT, "Ready-to-extract Roland ${kit.machine.displayName} SD Card Package for Kit '${kit.name}'")
+                    clipData = ClipData.newRawUri(null, contentUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(shareIntent, "Share Roland ${kit.machine.displayName} SD ZIP"))
+            }.onFailure { err ->
+                viewModel.cancelPendingSafPickers("SHARE FAILED: ${err.message ?: "ERROR"}")
+            }
+        }
+    }
+
+    private fun handleTrXsViewIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            intent.data?.let { uri ->
+                viewModel.openTrXsKitUri(uri, switchToTrXsTab = true)
+            }
+        }
     }
 
     private fun resolveDisplayName(uri: Uri): String {
@@ -189,6 +264,9 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, usbReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
         if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
             viewModel.refreshUsbStatus()
+        }
+        if (savedInstanceState == null) {
+            handleTrXsViewIntent(intent)
         }
 
         setContent {
@@ -260,6 +338,28 @@ class MainActivity : ComponentActivity() {
                 },
                 onRequestHardwareScanUsbPermission = { device, bank ->
                     requestUsbPermission(device, bankToRetry = null, isBatch = false, scanBank = bank)
+                },
+                onLaunchTrXsOpenKit = {
+                    launchSaf { trXsOpenKitLauncher.launch(arrayOf("*/*")) }
+                },
+                onLaunchTrXsSaveKit = {
+                    viewModel.prepareTrXsKitSave()?.let { name ->
+                        launchSaf { trXsSaveKitLauncher.launch(name) }
+                    }
+                },
+                onLaunchTrXsExportSdZip = {
+                    viewModel.prepareTrXsSdZipExport()?.let { name ->
+                        launchSaf { trXsExportSdZipLauncher.launch(name) }
+                    }
+                },
+                onLaunchTrXsShareSdZip = {
+                    shareTrXsSdZip()
+                },
+                onLaunchTrXsAudioImport = {
+                    launchSaf { trXsPickAudioLauncher.launch(arrayOf("audio/*")) }
+                },
+                onLaunchTrXsFolderImport = {
+                    launchSaf { trXsPickFolderLauncher.launch(removableExportStart(this@MainActivity)) }
                 }
             )
         }
@@ -269,6 +369,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         viewModel.refreshUsbStatus()
+        handleTrXsViewIntent(intent)
     }
 
     override fun onStart() {

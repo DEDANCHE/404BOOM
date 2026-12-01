@@ -9,6 +9,10 @@ import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.trxs.KitData
+import com.dedanche.sp404companion.core.trxs.MachineType
+import com.dedanche.sp404companion.core.trxs.RolandUsbMidi
+import com.dedanche.sp404companion.core.trxs.TrXsAudioPlayer
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
@@ -84,6 +88,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal fun setPreviewForeground(value: Boolean) {
         if (!value) {
             if (_state.value.isGroovePlaying) stopGroove()
+            trXsAudioPlayer.stop()
             if (sequencerDelegate.isInitialized()) {
                 if (_state.value.isSequencerTab) sequencer.stop()
                 sequencer.setMidiInputActive(false)
@@ -218,8 +223,23 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val sessionRecoveryArchived = _sessionRecoveryArchived.asStateFlow()
     internal var lastKitTab: Int = 0
     internal val padFlashJobs = mutableMapOf<Int, Job>()
+    val trXsAudioPlayer = TrXsAudioPlayer()
+    val rolandUsbMidi = RolandUsbMidi(app.applicationContext)
+    internal val tr6sPersistRequests = Channel<Unit>(Channel.CONFLATED)
+    internal val tr8sPersistRequests = Channel<Unit>(Channel.CONFLATED)
+    internal var tr6sWriterJob: Job? = null
+    internal var tr8sWriterJob: Job? = null
+    internal val tr6sUserTouched = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal val tr8sUserTouched = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal var trXsDspJob: Job? = null
+    internal var trXsOpenJob: Job? = null
+    internal var trXsSampleLoadJob: Job? = null
+    internal var trXsFolderLoadJob: Job? = null
+    internal var trXsShareJob: Job? = null
+    internal var pendingTrXsExportKit: KitData? = null
 
     internal fun cancelRollForTab(tab: Int) {
+        reshapeJob?.cancel()
         when (tab) {
             1 -> sub808RollJob?.cancel()
             2 -> fmRollJob?.cancel()
@@ -362,6 +382,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { pads -> previewPlayer.prepareKit(pads.orEmpty().map { it.kitPad }) }
         }
         refreshUsbStatus()
+        startTrXsAutosaveWritersImpl()
+        loadTrXsAutosavesImpl()
         startupRestoreJob = sessionIoScope.launch {
             previousWriter?.join()
             val startupPair = storage.loadStartup()
@@ -551,6 +573,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val next = if (requested in VALID_ENGINE_TABS ||
             requested == EngineTab.OPTIONS_TAB_ID ||
             requested == EngineTab.COLLECTOR_TAB_ID ||
+            requested == EngineTab.TR_XS_TAB_ID ||
             requested == EngineTab.SEQUENCER_TAB_ID
         ) requested else 0
         val needsCollector = next == EngineTab.COLLECTOR_TAB_ID || next == EngineTab.SEQUENCER_TAB_ID
@@ -592,6 +615,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
         }
+        if (previous == EngineTab.TR_XS_TAB_ID && next != EngineTab.TR_XS_TAB_ID) {
+            trXsAudioPlayer.stop()
+        }
         if (!isPadGridTab(next)) {
             stopGroove()
         }
@@ -624,6 +650,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         else -> "PADS: BANK $b/${current.collectorBanks.size} ($filled/16)"
                     }
                 }
+                EngineTab.TR_XS_TAB_ID -> {
+                    val kit = current.activeTrXsKit
+                    "TR-Xs: ${kit.machine.displayName} '${kit.name}' (${kit.userSampleCount}/${kit.padCount})"
+                }
                 EngineTab.SEQUENCER_TAB_ID -> "SEQ"
                 else -> current.statusMessage
             }
@@ -650,7 +680,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (pendingEngineTabs.isEmpty()) savedEngineManifest = null
     }
 
-    private fun installRestoredEngine(tab: EngineTab, pads: List<PadSlotUi>) {
+    private val pendingUnlockAllTabs = mutableSetOf<EngineTab>()
+
+    private fun installRestoredEngine(tab: EngineTab, rawPads: List<PadSlotUi>) {
+        val pads = if (pendingUnlockAllTabs.remove(tab)) rawPads.map { it.copy(isLocked = false) } else rawPads
         val current = _state.value
         val tuning = current.kitTuning[tab.tabId] ?: savedEngineTuning
         fun <G> install(
@@ -951,7 +984,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             startupRestoreJob?.join()
             deferredRestoreJob?.join()
-            for (tab in pendingEngineTabs.toList()) restoreEngineTab(tab)
+            pendingUnlockAllTabs.addAll(pendingEngineTabs)
             unlockLoadedPads()
         }
     }
@@ -1881,9 +1914,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val curVoice = originalSlot.kitPad.sfx2Patch?.voice
                     if (curVoice != null) {
                         val p = Sfx2Synth.randomPatch(curVoice, sfxGenre, rng)
-                        val pcm = Sfx2Synth.render(p, velocity = 127, checkCancelled = checkCancel)
                         List(16) { i ->
-                            if (i == padIdx) KitPad(i, curVoice.defaultLabel, pcm, sfx2Patch = p)
+                            if (i == padIdx) KitPad(i, curVoice.defaultLabel, ShortArray(0), sfx2Patch = p)
                             else KitPad(i, "", ShortArray(0))
                         }
                     } else {
@@ -2077,6 +2109,44 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun notifyUsbPermissionDenied(reason: String = "PERMISSION DENIED") = notifyUsbPermissionDeniedImpl(reason)
     fun dismissPowerWarning() = dismissPowerWarningImpl()
     fun dropPadToCollector(sourcePadIndex: Int) = dropPadToCollectorImpl(sourcePadIndex)
+    fun dropPadToTrXs(sourcePadIndex: Int, targetMachine: MachineType, sendToBoth: Boolean = _state.value.trDropLinkBoth) =
+        dropPadToTrXsImpl(sourcePadIndex, targetMachine, sendToBoth)
+    fun sendSelectedCollectorPadToTrXs(targetMachine: MachineType) =
+        dropPadToTrXsImpl(_state.value.selectedPadIndex, targetMachine, sendToBoth = false)
+    fun selectTrXsMachine(machine: MachineType) = selectTrXsMachineImpl(machine)
+    fun openTrXsTabWithMachine(machine: MachineType) = openTrXsTabWithMachineImpl(machine)
+    fun toggleTrDropLinkBoth() = toggleTrDropLinkBothImpl()
+    fun selectTrXsPad(idx: Int) = selectTrXsPadImpl(idx)
+    fun setTrXsKitName(newName: String) = setTrXsKitNameImpl(newName)
+    fun updateTrXsPadParams(padIndex: Int, level: Int? = null, pan: Int? = null, decay: Int? = null, tune: Int? = null) =
+        updateTrXsPadParamsImpl(padIndex, level, pan, decay, tune)
+    fun copyTrXsPad(sourceIdx: Int, targetIdx: Int) = copyTrXsPadImpl(sourceIdx, targetIdx)
+    fun updateTrXsKit(updated: KitData, statusOverride: String? = null, resetUndo: Boolean = false) =
+        updateTrXsKitImpl(updated, statusOverride, resetUndo)
+    fun runTrXsDspAsync(
+        busyStatus: String,
+        transform: (KitData, () -> Unit) -> Pair<KitData, String>?,
+        onCommitted: () -> Unit = {}
+    ) = runTrXsDspAsyncImpl(busyStatus, transform, onCommitted)
+    fun convertActiveTrXsKit() = convertActiveTrXsKitImpl()
+    fun clearActiveTrXsKit() = clearActiveTrXsKitImpl()
+    fun prepareTrXsKitSave(): String? = prepareTrXsKitSaveImpl()
+    fun prepareTrXsSdZipExport(): String? = prepareTrXsSdZipExportImpl()
+    fun openTrXsKitUri(uri: Uri?, switchToTrXsTab: Boolean = false) =
+        openTrXsKitUriImpl(uri, switchToTrXsTab)
+    fun saveTrXsKitUri(uri: Uri?) = saveTrXsKitUriImpl(uri)
+    fun exportTrXsSdZipUri(uri: Uri?) = exportTrXsSdZipUriImpl(uri)
+    fun buildTrXsShareZip(onReady: (java.io.File, KitData) -> Unit) = buildTrXsShareZipImpl(onReady)
+    fun loadTrXsSampleUri(uri: Uri?) = loadTrXsSampleUriImpl(uri)
+    fun loadTrXsSampleFolderTreeUri(treeUri: Uri?) = loadTrXsSampleFolderTreeUriImpl(treeUri)
+    fun cycleHardwareInspectBank() {
+        val banks = ('A'..'J').toList()
+        _state.update { cur ->
+            val idx = banks.indexOf(cur.hardwareInspectBank).coerceAtLeast(0)
+            val next = banks[(idx + 1) % banks.size]
+            cur.copy(hardwareInspectBank = next, statusMessage = "SD PULL BANK: [$next]")
+        }
+    }
     fun selectCollectorBank(bankIndex: Int) = selectCollectorBankImpl(bankIndex)
     internal fun loadPatternSounds(padsByBank: Map<Int, Set<Int>>) = reloadCollectorBanks(padsByBank, forPattern = true)
     internal fun availableBouncePadBytes(): Long = collectorPcmAvailable(_state.value)
@@ -2227,13 +2297,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val shaped = KitShaper.shapeKit(sourcePads, dyn, tail, seedInt, color, checkCancelled = checkCancelled)
             withContext(Dispatchers.Main.immediate) {
                 var mergedSlots: List<PadSlotUi> = emptyList()
+                var applied = false
                 _state.update { st ->
+                    applied = false
+                    if (st.activeTab != tab) return@update st
                     val live = st.padsForTab(tab)
                     val updatedSlots = existing.mapIndexed { idx, slot ->
                         val locked = live.getOrNull(idx)?.isLocked ?: slot.isLocked
                         slot.copy(kitPad = shaped[idx], isLocked = locked)
                     }
                     mergedSlots = updatedSlots
+                    applied = true
                     val next = when (tab) {
                         0 -> st.copy(drumPads = updatedSlots)
                         1 -> st.copy(sub808Pads = updatedSlots)
@@ -2257,16 +2331,28 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
                 }
-                if (mergedSlots.size == 16) updateHistoryForTab(tab, mergedSlots)
-                persistAsync()
+                if (applied && mergedSlots.size == 16) {
+                    updateHistoryForTab(tab, mergedSlots)
+                    persistAsync()
+                }
             }
         }
     }
 
     override fun onCleared() {
         closingSessionWriter = sessionWriter
+        markClosingTrXsWritersImpl()
         persistRequests.close()
+        tr6sPersistRequests.close()
+        tr8sPersistRequests.close()
         sessionClosing.complete(Unit)
+        trXsDspJob?.cancel()
+        trXsOpenJob?.cancel()
+        trXsSampleLoadJob?.cancel()
+        trXsFolderLoadJob?.cancel()
+        trXsShareJob?.cancel()
+        startupRestoreJob?.cancel()
+        deferredRestoreJob?.cancel()
         tabRestoreWaitJob?.cancel()
         reshapeJob?.cancel()
         grooveJob?.cancel()
@@ -2301,6 +2387,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padFlashJobs.clear()
         seqUsbJob?.cancel()
         if (sequencerDelegate.isInitialized()) sequencer.close()
+        trXsAudioPlayer.release()
+        rolandUsbMidi.closeLiveSession()
         previewPlayer.shutdown()
         midiTrigger.close()
         powerMonitor.cleanup()

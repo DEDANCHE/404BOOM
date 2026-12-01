@@ -746,7 +746,10 @@ internal object AdditiveVoiceRenderer {
                 } else 1.0
                 noiseEnv *= if (isClap) clapSteps[clapSegment] else noiseDecayStep
                 (bodyNoise + wireAir + cymAir) * shellCouple * noiseMix * (if (isShaker) 1.05 else 0.84)
-            } else 0.0
+            } else {
+                if (isClap) noiseEnv *= clapSteps[clapSegment]
+                0.0
+            }
 
             val shapedAdditive = when {
                 isShaker -> additiveSum * 0.42

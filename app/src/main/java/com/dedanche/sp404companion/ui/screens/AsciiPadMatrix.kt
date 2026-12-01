@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.PresetVaultFilter
+import com.dedanche.sp404companion.core.trxs.MachineType
+import com.dedanche.sp404companion.core.trxs.TrSampleClassifier
 import com.dedanche.sp404companion.core.usb.*
 import com.dedanche.sp404companion.ui.viewmodel.*
 import kotlinx.coroutines.Job
@@ -84,12 +87,12 @@ internal fun AsciiScaleStrip(
             modifier = Modifier
                 .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
                 .clickable(enabled = enabled, onClick = onCycleRoot)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "KEY:${Sub808Synth.noteName(rootNote)}",
-                color = accent,
+                color = if (enabled) accent else accent.copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -102,12 +105,12 @@ internal fun AsciiScaleStrip(
                 .weight(1f)
                 .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
                 .clickable(enabled = enabled, onClick = onOpenScalePicker)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "SCALE: ${scale.shortAsciiLabel()}",
-                color = fg,
+                color = if (enabled) fg else fg.copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -120,22 +123,33 @@ internal fun AsciiScaleStrip(
 
 private val PAD_NUMBERS = Array(16) { "%02d".format(Locale.ROOT, it + 1) }
 
+internal enum class DropZoneTarget { SP404MK2, TR_6S, TR_8S }
+
 @Composable
 internal fun AsciiCollectorDropZone(
     state: GeneratorUiState,
     activeDrag: PadDragState?,
-    isHovered: Boolean,
+    hoveredTarget: DropZoneTarget?,
     fg: Color,
     bg: Color,
     dim: Color,
     accent: Color,
-    onBoundsChanged: (Rect?) -> Unit,
-    onOpenPadsTab: () -> Unit
+    onSp404BoundsChanged: (Rect?) -> Unit,
+    onTr6sBoundsChanged: (Rect?) -> Unit,
+    onTr8sBoundsChanged: (Rect?) -> Unit,
+    onOpenSp404Tab: () -> Unit,
+    onOpenTr6sTab: () -> Unit,
+    onOpenTr8sTab: () -> Unit,
+    onToggleTrLinkBoth: () -> Unit
 ) {
     DisposableEffect(Unit) {
-        onDispose { onBoundsChanged(null) }
+        onDispose {
+            onSp404BoundsChanged(null)
+            onTr6sBoundsChanged(null)
+            onTr8sBoundsChanged(null)
+        }
     }
-    val (target, slotsBar, lastFilledSlot) = remember(
+    val (target, slotsBar) = remember(
         state.collectorBanks,
         state.activeCollectorBankIndex,
         state.lastDroppedCollectorSlots
@@ -156,98 +170,234 @@ internal fun AsciiCollectorDropZone(
                 )
             }
         }
-        val last = (state.lastDroppedCollectorSlots[t.bankIndex]
-            ?.let { tb.getOrNull(it) }
-            ?.takeIf { !it.isEmptyCollectorSlot() })
-            ?: tb.lastOrNull { !it.isEmptyCollectorSlot() }
-        Triple(t, bar, last)
+        t to bar
     }
+    val tr6sBar = remember(state.tr6sKit) {
+        buildString {
+            for (i in 0 until state.tr6sKit.padCount) {
+                append(if (state.tr6sKit.slots[i].isUserSample) '█' else '·')
+            }
+        }
+    }
+    val tr8sBar = remember(state.tr8sKit) {
+        buildString {
+            for (i in 0 until state.tr8sKit.padCount) {
+                if (i == 5) append(' ')
+                append(if (state.tr8sKit.slots[i].isUserSample) '█' else '·')
+            }
+        }
+    }
+    val predTr6s = remember(activeDrag?.label, state.tr6sKit, state.trXsActiveMachine, state.trXsSelectedPadIndex) {
+        val name = activeDrag?.label ?: return@remember null
+        val fallback = if (state.trXsActiveMachine == MachineType.TR_6S) state.trXsSelectedPadIndex else 0
+        val (idx, _) = TrSampleClassifier.findDropTargetSlot(state.tr6sKit, name, fallback)
+        state.tr6sKit.slots.getOrNull(idx)?.let { it.padId to it.isUserSample }
+    }
+    val predTr8s = remember(activeDrag?.label, state.tr8sKit, state.trXsActiveMachine, state.trXsSelectedPadIndex) {
+        val name = activeDrag?.label ?: return@remember null
+        val fallback = if (state.trXsActiveMachine == MachineType.TR_8S) state.trXsSelectedPadIndex else 0
+        val (idx, _) = TrSampleClassifier.findDropTargetSlot(state.tr8sKit, name, fallback)
+        state.tr8sKit.slots.getOrNull(idx)?.let { it.padId to it.isUserSample }
+    }
+    val predTr6sPad = predTr6s?.let { (pid, occ) -> if (occ) "!$pid" else pid }
+    val predTr8sPad = predTr8s?.let { (pid, occ) -> if (occ) "!$pid" else pid }
+
     val bankNum = target.bankIndex + 1
     val slotNum = target.slotIndex + 1
     val filled = target.filledInBank
-    val bankCount = target.bankCount
 
-    val borderColor = when {
-        isHovered -> accent
-        activeDrag != null -> fg
-        else -> dim
-    }
-    val boxBg = when {
-        isHovered -> accent.copy(alpha = 0.22f)
-        activeDrag != null -> fg.copy(alpha = 0.08f)
-        else -> bg
-    }
-    val labelText = when {
-        isHovered && activeDrag != null ->
-            ">> RELEASE TO ADD ${activeDrag.label.take(10)} -> [PADS] B$bankNum #%02d (%02d/16) <<".format(Locale.ROOT, slotNum, filled)
-        activeDrag != null ->
-            "[ DROP ${activeDrag.label.take(10)} HERE -> [PADS] B$bankNum #%02d (%02d/16) ]".format(Locale.ROOT, slotNum, filled)
-        else ->
-            "[+] DROP ZONE -> [PADS] B$bankNum #%02d (%02d/16)".format(Locale.ROOT, slotNum, filled)
-    }
-
-    val subLineText = when {
-        isHovered && activeDrag != null -> "TARGET: B$bankNum SLOT #%02d — RELEASE NOW".format(Locale.ROOT, slotNum)
-        lastFilledSlot != null -> "LAST: #%02d ${lastFilledSlot.kitPad.name.uppercase(Locale.ROOT).take(22)}".format(Locale.ROOT, lastFilledSlot.index + 1)
-        else -> "DRAG ANY PAD HERE TO COLLECT INTO [PADS] B$bankNum"
-    }
+    val isSp404Hovered = hoveredTarget == DropZoneTarget.SP404MK2
+    val isTr6sHovered = hoveredTarget == DropZoneTarget.TR_6S || (state.trDropLinkBoth && hoveredTarget == DropZoneTarget.TR_8S)
+    val isTr8sHovered = hoveredTarget == DropZoneTarget.TR_8S || (state.trDropLinkBoth && hoveredTarget == DropZoneTarget.TR_6S)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
-            .background(boxBg)
-            .border(if (isHovered) 2.dp else 1.dp, borderColor)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .heightIn(min = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // === TARGET 1: SP404MK2 [PADS] ===
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier
+                .weight(1.3f)
+                .heightIn(min = 60.dp)
+                .onGloballyPositioned { coords -> onSp404BoundsChanged(coords.boundsInRoot()) }
+                .background(
+                    when {
+                        isSp404Hovered -> accent.copy(alpha = 0.24f)
+                        activeDrag != null -> fg.copy(alpha = 0.08f)
+                        else -> bg
+                    }
+                )
+                .border(
+                    if (isSp404Hovered) 2.dp else 1.dp,
+                    when {
+                        isSp404Hovered -> accent
+                        activeDrag != null -> fg
+                        else -> dim
+                    }
+                )
+                .clickable(enabled = activeDrag == null, onClick = onOpenSp404Tab)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = labelText,
-                color = if (isHovered || activeDrag != null) accent else fg,
+                text = if (isSp404Hovered) ">> SP404 B$bankNum #$slotNum <<" else "[+] SP404MK2 B$bankNum",
+                color = if (isSp404Hovered || activeDrag != null) accent else fg,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "B$bankNum [$slotsBar] %02d/16".format(Locale.ROOT, filled),
-                color = if (isHovered) accent else fg.copy(alpha = 0.9f),
+                text = "[$slotsBar]",
+                color = if (isSp404Hovered) accent else fg.copy(alpha = 0.9f),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
+            )
+            Text(
+                text = "%02d/16 • #%02d".format(Locale.ROOT, filled, slotNum),
+                color = if (isSp404Hovered) accent else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // === TARGET 2: TR-6S (.t6k) ===
+        Column(
+            modifier = Modifier
+                .weight(0.88f)
+                .heightIn(min = 60.dp)
+                .onGloballyPositioned { coords -> onTr6sBoundsChanged(coords.boundsInRoot()) }
+                .background(
+                    when {
+                        isTr6sHovered -> accent.copy(alpha = 0.24f)
+                        activeDrag != null -> fg.copy(alpha = 0.08f)
+                        else -> bg
+                    }
+                )
+                .border(
+                    if (isTr6sHovered) 2.dp else 1.dp,
+                    when {
+                        isTr6sHovered -> accent
+                        activeDrag != null -> fg
+                        else -> dim
+                    }
+                )
+                .clickable(enabled = activeDrag == null, onClick = onOpenTr6sTab)
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (isTr6sHovered && predTr6sPad != null) ">> 6S [$predTr6sPad] <<" else "[+] TR-6S",
+                color = if (isTr6sHovered || activeDrag != null) accent else fg,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "[$tr6sBar]",
+                color = if (isTr6sHovered) accent else fg.copy(alpha = 0.9f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false
             )
             Text(
-                text = subLineText,
-                color = if (isHovered) accent else dim,
+                text = "${state.tr6sFilledCount}/6${predTr6sPad?.let { " ->$it" } ?: " .t6k"}",
+                color = if (isTr6sHovered) accent else dim,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
+                fontSize = 8.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "[PADS:${bankCount}B]",
-            color = accent,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
+
+        // === TARGET 3: TR-8S (.t8k) ===
+        Column(
             modifier = Modifier
-                .border(1.dp, accent)
-                .clickable(onClick = onOpenPadsTab)
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        )
+                .weight(0.92f)
+                .heightIn(min = 60.dp)
+                .onGloballyPositioned { coords -> onTr8sBoundsChanged(coords.boundsInRoot()) }
+                .background(
+                    when {
+                        isTr8sHovered -> accent.copy(alpha = 0.24f)
+                        activeDrag != null -> fg.copy(alpha = 0.08f)
+                        else -> bg
+                    }
+                )
+                .border(
+                    if (isTr8sHovered) 2.dp else 1.dp,
+                    when {
+                        isTr8sHovered -> accent
+                        activeDrag != null -> fg
+                        else -> dim
+                    }
+                )
+                .clickable(enabled = activeDrag == null, onClick = onOpenTr8sTab)
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (isTr8sHovered && predTr8sPad != null) ">> 8S [$predTr8sPad] <<" else "[+] TR-8S",
+                color = if (isTr8sHovered || activeDrag != null) accent else fg,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "[$tr8sBar]",
+                color = if (isTr8sHovered) accent else fg.copy(alpha = 0.9f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = "${state.tr8sFilledCount}/11${predTr8sPad?.let { " ->$it" } ?: " .t8k"}",
+                color = if (isTr8sHovered) accent else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // === LINK TOGGLE: 6S+8S SIMULTANEOUS ===
+        Box(
+            modifier = Modifier
+                .widthIn(min = 38.dp)
+                .heightIn(min = 60.dp)
+                .background(if (state.trDropLinkBoth) accent else bg)
+                .border(1.dp, if (state.trDropLinkBoth) accent else dim)
+                .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (state.trDropLinkBoth) "6+8\nON" else "6+8\nOFF",
+                color = if (state.trDropLinkBoth) bg else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                lineHeight = 10.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -256,33 +406,164 @@ internal fun AsciiPadsCollectorStrip(
     state: GeneratorUiState,
     filledPads: Int,
     fg: Color,
+    bg: Color,
     accent: Color,
-    dim: Color
+    dim: Color,
+    isLandscape: Boolean = false,
+    onLaunchAudioImport: () -> Unit,
+    onOpenBlend: () -> Unit,
+    onCyclePullBank: () -> Unit,
+    onLaunchSmpBankPull: () -> Unit,
+    onSendToTr6s: () -> Unit,
+    onSendToTr8s: () -> Unit
 ) {
-    Row(
+    val selPad = state.currentCollectorBank.getOrNull(state.selectedPadIndex.coerceIn(0, 15))
+    val canSendSelected = !state.isExporting && selPad != null && !selPad.isEmptyCollectorSlot()
+    val enabled = !state.isExporting
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, dim)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = "BANK:${state.activeCollectorBankIndex + 1}/${state.collectorBanks.size}",
-            color = accent,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-        Text(
-            text = "SLOTS:%02d/16".format(Locale.ROOT, filledPads),
-            color = fg,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "[+WAV]",
+                color = if (enabled) accent else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .border(1.dp, if (enabled) accent else dim)
+                    .clickable(enabled = enabled, onClick = onLaunchAudioImport)
+                    .padding(horizontal = 5.dp, vertical = 3.dp)
+            )
+            Text(
+                text = "[BLEND]",
+                color = if (enabled) fg else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .border(1.dp, if (enabled) fg else dim)
+                    .clickable(enabled = enabled, onClick = onOpenBlend)
+                    .padding(horizontal = 5.dp, vertical = 3.dp)
+            )
+            Text(
+                text = "[SD:${state.hardwareInspectBank}]",
+                color = if (enabled) fg else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .border(1.dp, dim)
+                    .clickable(enabled = enabled, onClick = onCyclePullBank)
+                    .padding(horizontal = 4.dp, vertical = 3.dp)
+            )
+            Text(
+                text = "[PULL]",
+                color = if (enabled) accent else dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .border(1.dp, if (enabled) accent else dim)
+                    .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
+                    .padding(horizontal = 5.dp, vertical = 3.dp)
+            )
+            if (!isLandscape) {
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "[->6S]",
+                    color = if (canSendSelected) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) accent else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
+                Text(
+                    text = "[->8S]",
+                    color = if (canSendSelected) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) fg else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
+            }
+        }
+        if (isLandscape) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SEND PAD:",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "[->6S]",
+                    color = if (canSendSelected) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) accent else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[->8S]",
+                    color = if (canSendSelected) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) fg else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        if (filledPads == 0) {
+            Text(
+                text = "EMPTY SP404 BANK • DRAG FROM [ENG1-3] OR TAP [+WAV]/[PULL]",
+                color = dim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -444,14 +725,16 @@ private fun AsciiPadCell(
             val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
             coroutineScope {
                 awaitEachGesture {
+                    var event = awaitPointerEvent()
+                    if (event.changes.none { it.pressed }) return@awaitEachGesture
                     val holdTimers = mutableMapOf<PointerId, Job>()
                     val activePointers = mutableSetOf<PointerId>()
                     val releasedPointers = mutableSetOf<PointerId>()
                     val downPositions = mutableMapOf<PointerId, Offset>()
                     val draggingPointers = mutableSetOf<PointerId>()
+                    val longPressedPointers = mutableSetOf<PointerId>()
                     try {
                         while (true) {
-                            val event = awaitPointerEvent()
                             val isNormalRelease = event.type == PointerEventType.Release
                             for (change in event.changes) {
                                 val pid = change.id
@@ -464,6 +747,7 @@ private fun AsciiPadCell(
                                     holdTimers[pid] = launch {
                                         delay(400L)
                                         if (holdTimers.containsKey(pid) && pid !in draggingPointers) {
+                                            longPressedPointers.add(pid)
                                             onHoldLock()
                                         }
                                     }
@@ -476,7 +760,7 @@ private fun AsciiPadCell(
                                     if (moveDist > cancelHoldSlopPx || outOfBounds) {
                                         holdTimers.remove(pid)?.cancel()
                                     }
-                                    val shouldDrag = dragEnabledState && (pid in draggingPointers || moveDist > dragSlopPx)
+                                    val shouldDrag = dragEnabledState && pid !in longPressedPointers && (pid in draggingPointers || moveDist > dragSlopPx)
                                     if (shouldDrag) {
                                         draggingPointers.add(pid)
                                         change.consume()
@@ -492,6 +776,7 @@ private fun AsciiPadCell(
                                 } else if (!change.pressed && change.previousPressed) {
                                     change.consume()
                                     holdTimers.remove(pid)?.cancel()
+                                    longPressedPointers.remove(pid)
                                     if (draggingPointers.remove(pid)) {
                                         if (isNormalRelease) {
                                             onDragEndState(idx, pid.value, padPosInRoot + change.position)
@@ -508,6 +793,7 @@ private fun AsciiPadCell(
                             if (event.changes.none { it.pressed }) {
                                 break
                             }
+                            event = awaitPointerEvent()
                         }
                     } finally {
                         holdTimers.values.forEach { it.cancel() }
@@ -555,20 +841,21 @@ internal fun AsciiPadFace(
         selected -> padPrimary.copy(alpha = 0.18f)
         else -> bg
     }
+    val litText = if (padPrimary.luminance() < 0.34f) Color.White else bg
     val header = when {
-        lit -> bg
+        lit -> litText
         empty && !selected -> dim
         else -> padPrimary
     }
     val nameColor = when {
-        lit -> bg
-        empty && !selected -> dim.copy(alpha = 0.7f)
+        lit -> litText
+        empty && !selected -> dim.copy(alpha = 0.88f)
         isPrism && !selected -> themeFg
         else -> padPrimary
     }
     val markerColor = when {
         selected -> header
-        lit -> bg.copy(alpha = 0.85f)
+        lit -> litText.copy(alpha = 0.88f)
         isPrism -> padPrimary.copy(alpha = 0.72f)
         else -> dim
     }

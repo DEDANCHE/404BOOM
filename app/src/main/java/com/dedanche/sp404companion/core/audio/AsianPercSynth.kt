@@ -998,7 +998,7 @@ object AsianPercSynth {
                 var phA = phasesA[m] + freqA * invRenderRate
                 if (phA >= 1.0) phA -= if (phA < 2.0) 1.0 else floor(phA)
                 phasesA[m] = phA
-                val nyq = ((22000.0 - freqA) * 0.0005).coerceIn(0.0, 1.0)
+                val nyq = percussionBandGain(freqA, SR)
                 if (nyq > 0.0) {
                     val fmJitter = if (fmActive) {
                         val src = MOD_SOURCE[m]
@@ -1016,7 +1016,7 @@ object AsianPercSynth {
                             var phB = phasesB[m] + freqB * invRenderRate
                             if (phB >= 1.0) phB -= if (phB < 2.0) 1.0 else floor(phB)
                             phasesB[m] = phB
-                            val nyqB = ((22000.0 - freqB) * 0.0005).coerceIn(0.0, 1.0)
+                            val nyqB = percussionBandGain(freqB, SR)
                             s = 0.55 * s + 0.45 * SynthAudioCommon.fastSinNorm(phB + fmJitter) * nyqB
                         }
                         val bloomGain = if (m >= 2 && gongBloomAmount > 0.0) {
@@ -1045,6 +1045,7 @@ object AsianPercSynth {
             val out = FloatRenderCapture.shadow(totalSamples)
             var usedSamples = totalSamples
             val outScale = p.level * velNorm
+            var bachiPhase = 0.0
 
             for (n in 0 until renderLen) {
                 if ((n and 1023) == 0) checked()
@@ -1085,7 +1086,9 @@ object AsianPercSynth {
                     snapPhase += snapStep
                     if (snapPhase >= 1.0) snapPhase -= 1.0
                     val bachiThump = if (useTaikoBackHead) {
-                        SynthAudioCommon.fastSinNorm(snapPhase * 0.32) * 0.18 * effImpact
+                        bachiPhase += snapStep * 0.32
+                        if (bachiPhase >= 1.0) bachiPhase -= 1.0
+                        SynthAudioCommon.fastSinNorm(bachiPhase) * 0.18 * effImpact
                     } else 0.0
                     ((stickLp * 0.16 + SynthAudioCommon.fastSinNorm(snapPhase) * 0.22) * effImpact * p.brightness * stickGain + bachiThump) * atk
                 } else 0.0

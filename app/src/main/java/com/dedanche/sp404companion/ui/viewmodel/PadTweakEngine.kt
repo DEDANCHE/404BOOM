@@ -267,7 +267,7 @@ internal object PadTweakEngine {
                 kp.sfx2Patch != null -> {
                     val p = kp.sfx2Patch.copy(
                         baseHz = kp.sfx2Patch.baseHz * pitchRatio,
-                        modRateHz = (kp.sfx2Patch.modRateHz * (1f + driveDelta * 1.4f)).coerceIn(0.35f, 45f),
+                        drive = (kp.sfx2Patch.drive + driveDelta).coerceIn(0f, 1f),
                         modDepth = (kp.sfx2Patch.modDepth + punchDelta * 0.9f).coerceIn(0f, 1.5f),
                         durationMs = kp.sfx2Patch.durationMs * decayMult,
                         brightness = (kp.sfx2Patch.brightness + toneTilt * 0.25f).coerceIn(0.1f, 1f),
@@ -280,6 +280,7 @@ internal object PadTweakEngine {
                     val p = kp.membranePatch.copy(
                         fundamentalHz = kp.membranePatch.fundamentalHz * pitchRatio,
                         decayMs = kp.membranePatch.decayMs * decayMult,
+                        wireDecayMs = if (kp.membranePatch.wireDecayMs > 0f) kp.membranePatch.wireDecayMs * decayMult else 0f,
                         cutoffHz = kp.membranePatch.cutoffHz * toneMult,
                         drive = kp.membranePatch.drive + driveDelta,
                         malletHardness = kp.membranePatch.malletHardness + punchDelta,
@@ -675,6 +676,7 @@ internal object PadTweakEngine {
                         formantShift = kp.sfx2Patch.formantShift * drift(0.90, 1.12),
                         brightness = kp.sfx2Patch.brightness + delta(0.14),
                         resonanceQ = kp.sfx2Patch.resonanceQ * drift(0.85, 1.20),
+                        drive = (kp.sfx2Patch.drive + delta(0.15)).coerceIn(0f, 1f),
                         seed = newSeed
                     ).validated()
                     kp.copy(sfx2Patch = p, pcm = ShortArray(0))
@@ -828,10 +830,15 @@ internal object PadTweakEngine {
 
     fun tweakPadChannels(pad: KitPad, process: (ShortArray) -> ShortArray): KitPad {
         val stereo = pad.stereoPcm ?: return pad.copy(pcm = process(pad.pcm))
-        val left = process(ShortArray(stereo.size / 2) { stereo[it * 2] })
-        val right = process(ShortArray(stereo.size / 2) { stereo[it * 2 + 1] })
-        val interleaved = ShortArray(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
-        val mono = ShortArray(left.size) { ((left[it].toInt() + right[it]) / 2).toShort() }
+        val frames = stereo.size / 2
+        val lIn = ShortArray(frames) { stereo[it * 2] }
+        val rIn = ShortArray(frames) { stereo[it * 2 + 1] }
+        val lOut = process(lIn)
+        val rOut = process(rIn)
+        val outFrames = minOf(lOut.size, rOut.size)
+        // Preserve stereo balance by matching joint stereo RMS rather than normalizing L/R independently.
+        val interleaved = ShortArray(outFrames * 2) { if (it % 2 == 0) lOut[it / 2] else rOut[it / 2] }
+        val mono = ShortArray(outFrames) { ((lOut[it].toInt() + rOut[it].toInt()) / 2).toShort() }
         return pad.copy(pcm = mono, stereoPcm = interleaved)
     }
 
@@ -847,7 +854,7 @@ internal object PadTweakEngine {
         if (pcm.isEmpty()) return pcm
         var buf = if (pitchRatio != 1f) {
             val srcRate = (DrumSynth.SAMPLE_RATE * pitchRatio).roundToInt().coerceIn(8000, 192000)
-            AudioDecoder.resampleLinear(pcm, channels = 1, srcRate = srcRate, dstRate = DrumSynth.SAMPLE_RATE)
+            AudioDecoder.resampleLinear(pcm, channels = 1, srcRate = srcRate, dstRate = DrumSynth.SAMPLE_RATE, checkCancelled = checkCancelled)
         } else {
             pcm.copyOf()
         }
@@ -864,6 +871,7 @@ internal object PadTweakEngine {
             }
         } else if (decayMult > 1.01f) {
             for (i in buf.indices) {
+                if (i % 2048 == 0) checkCancelled()
                 val tNorm = i.toDouble() / buf.size
                 val boost = 1.0 + (decayMult - 1.0) * 1.4 * tNorm
                 val s = (buf[i] / 32768.0) * boost
@@ -872,15 +880,19 @@ internal object PadTweakEngine {
         }
 
         if (toneMult < 0.99f || toneMult > 1.01f) {
-            val filter = if (toneMult < 1f) {
-                BiquadFilter(5500.0, DrumSynth.SAMPLE_RATE, highPass = false)
+            val amount = kotlin.math.abs(toneMult - 1.0).coerceIn(0.02, 0.85)
+            val cutoff = if (toneMult < 1f) {
+                (14000.0 * toneMult.toDouble()).coerceIn(1200.0, 12000.0)
             } else {
-                BiquadFilter(320.0, DrumSynth.SAMPLE_RATE, highPass = true)
+                (220.0 + amount * 420.0).coerceIn(200.0, 900.0)
             }
+            val filter = BiquadFilter(cutoff, DrumSynth.SAMPLE_RATE, highPass = toneMult >= 1f)
+            val wet = (0.35 + amount * 0.65).coerceIn(0.25, 1.0)
             for (i in buf.indices) {
                 if (i % 2048 == 0) checkCancelled()
                 val x = buf[i] / 32768.0
-                val y = if (toneMult < 1f) filter.process(x) else (x * 0.65 + filter.process(x) * 0.55)
+                val f = filter.process(x)
+                val y = if (toneMult < 1f) x + (f - x) * wet else x + f * (wet * 0.65)
                 buf[i] = (SynthAudioCommon.softLimit(y) * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
@@ -902,18 +914,21 @@ internal object PadTweakEngine {
         if (abs(resDelta) > 0.01f) {
             if (resDelta > 0f) {
                 val resFilter = ResonantSvf(1200.0, (1.1 + resDelta * 3.2).coerceIn(1.0, 5.0), DrumSynth.SAMPLE_RATE)
+                val wet = (resDelta * 0.75).coerceIn(0.12, 0.55)
                 for (i in buf.indices) {
                     if (i % 2048 == 0) checkCancelled()
                     val x = buf[i] / 32768.0
-                    val y = x * 0.72 + resFilter.process(x) * 0.36
+                    val y = x * (1.0 - wet * 0.4) + resFilter.process(x) * wet
                     buf[i] = (SynthAudioCommon.softLimit(y) * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             } else {
-                val dampFilter = BiquadFilter(9000.0, DrumSynth.SAMPLE_RATE, highPass = false)
+                val dampCut = (14000.0 + resDelta * 12000.0).coerceIn(2500.0, 13000.0)
+                val dampFilter = BiquadFilter(dampCut, DrumSynth.SAMPLE_RATE, highPass = false)
+                val wet = (-resDelta * 0.9).coerceIn(0.15, 0.85)
                 for (i in buf.indices) {
                     if (i % 2048 == 0) checkCancelled()
                     val x = buf[i] / 32768.0
-                    val y = x * 0.55 + dampFilter.process(x) * 0.45
+                    val y = x + (dampFilter.process(x) - x) * wet
                     buf[i] = (SynthAudioCommon.softLimit(y) * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }
@@ -921,7 +936,7 @@ internal object PadTweakEngine {
 
         buf[0] = 0
         buf[buf.lastIndex] = 0
-        return AudioDecoder.matchHeadroom(buf, targetRmsDbfs = -15f)
+        return AudioDecoder.matchHeadroom(buf, targetRmsDbfs = -15f, checkCancelled = checkCancelled)
     }
 
 

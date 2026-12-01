@@ -336,6 +336,7 @@ internal object VaVoiceRenderer {
         var phase = 0.0
         var tomResPhase = 0.0
         var tomPhase1 = 0.0
+        var headSlapPhase = 0.0
         var tomPhase2 = 0.0
         var snarePhase1 = 0.0
         var snarePhase2 = 0.0
@@ -592,9 +593,10 @@ internal object VaVoiceRenderer {
                     tomResPhase = (tomResPhase + dPhase * 0.965).let { if (it >= TWO_PI) it % TWO_PI else it }
                     tomPhase1 = (tomPhase1 + dPhase * 1.593).let { if (it >= TWO_PI) it % TWO_PI else it }
                     tomPhase2 = (tomPhase2 + dPhase * 2.136).let { if (it >= TWO_PI) it % TWO_PI else it }
+                    headSlapPhase = (headSlapPhase + dPhase * 3.5).let { if (it >= TWO_PI) it % TWO_PI else it }
                     val headSlap = if (t < 0.0035) {
                         val win = sin(PI * t / 0.0035)
-                        SynthAudioCommon.fastSinRad(phase * 3.5 + tomPhase1) * win * (0.15 + 0.14 * sweep) * dynamic
+                        SynthAudioCommon.fastSinRad(headSlapPhase + tomPhase1) * win * (0.15 + 0.14 * sweep) * dynamic
                     } else 0.0
                     val besselShell = 0.72 * vaDiodeSineShaper(phase, 0.24 * tomHarm1Env) +
                         0.14 * SynthAudioCommon.fastSinRad(tomResPhase) * mainDecayEnv +

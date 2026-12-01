@@ -77,24 +77,33 @@ internal fun AsciiScalePickerModal(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "+-- SELECT MUSICAL SCALE --+",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "[X]",
                     color = fg,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { onDismiss() }
+                    modifier = Modifier
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -166,7 +175,8 @@ internal fun AsciiGenrePickerModal(
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = when (state.activeTab) {
@@ -185,22 +195,29 @@ internal fun AsciiGenrePickerModal(
                     },
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (inSubmenu) {
                         Text(
                             text = "[<]",
                             color = fg,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.clickable(onClick = returnToCategories)
+                            modifier = Modifier
+                                .clickable(onClick = returnToCategories)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                     Text(
                         text = "[X]",
                         color = fg,
                         fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.clickable { onDismiss() }
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -477,32 +494,50 @@ internal fun AsciiExportBankModal(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = when (state.activeTab) {
-                    1 -> "+-- EXPORT 16 808s TO BANK --+"
-                    2 -> "+-- EXPORT 16 FM PADS TO BANK --+"
-                    3 -> "+-- EXPORT 16 MODAL PADS TO BANK --+"
-                    4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
-                    5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
-                    7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
-                    21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
-                    CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
-                    ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
-                    DrumHitBank.BASS_DRUM.tab -> "+-- EXPORT 16 KICK PADS TO BANK --+"
-                    DrumHitBank.SNARE_DRUM.tab -> "+-- EXPORT 16 SNARE PADS TO BANK --+"
-                    DrumHitBank.COWBELL_AGOGO.tab -> "+-- EXPORT 16 COWBELL / AGOGO PADS TO BANK --+"
-                    DrumHitBank.HI_HAT.tab -> "+-- EXPORT 16 HI-HAT PADS TO BANK --+"
-                    12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
-                    17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
-                    18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
-                    MalletBarSynth.TAB -> "+-- EXPORT 16 MALLET PADS TO BANK --+"
-                    20 -> "+-- EXPORT [PADS] BANK ${state.activeCollectorBankIndex + 1} --+"
-                    else -> "+-- EXPORT 16 VA PADS TO BANK --+"
-                },
-                color = accent,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (state.activeTab) {
+                        1 -> "+-- EXPORT 16 808s TO BANK --+"
+                        2 -> "+-- EXPORT 16 FM PADS TO BANK --+"
+                        3 -> "+-- EXPORT 16 MODAL PADS TO BANK --+"
+                        4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
+                        5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
+                        7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
+                        21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
+                        CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
+                        ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
+                        DrumHitBank.BASS_DRUM.tab -> "+-- EXPORT 16 KICK PADS TO BANK --+"
+                        DrumHitBank.SNARE_DRUM.tab -> "+-- EXPORT 16 SNARE PADS TO BANK --+"
+                        DrumHitBank.COWBELL_AGOGO.tab -> "+-- EXPORT 16 COWBELL / AGOGO PADS TO BANK --+"
+                        DrumHitBank.HI_HAT.tab -> "+-- EXPORT 16 HI-HAT PADS TO BANK --+"
+                        12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
+                        17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
+                        18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
+                        MalletBarSynth.TAB -> "+-- EXPORT 16 MALLET PADS TO BANK --+"
+                        20 -> "+-- EXPORT [PADS] BANK ${state.activeCollectorBankIndex + 1} --+"
+                        else -> "+-- EXPORT 16 VA PADS TO BANK --+"
+                    },
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "[X]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
 
             // Multi-select Checkboxes: USB 404 Banks + 16-bit / 24-bit + ZIP or Not
             Column(
@@ -521,7 +556,8 @@ internal fun AsciiExportBankModal(
                         fg = fg,
                         bg = bg,
                         accent = accent,
-                        dim = dim
+                        dim = dim,
+                        enabled = !state.isExporting
                     ) {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.toggleExportUsb404Banks()
@@ -537,7 +573,8 @@ internal fun AsciiExportBankModal(
                         fg = fg,
                         bg = bg,
                         accent = accent,
-                        dim = dim
+                        dim = dim,
+                        enabled = !state.isExporting
                     ) {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.toggleExportWavFormat(fmt)
@@ -550,11 +587,11 @@ internal fun AsciiExportBankModal(
                     checked = state.exportAsZip,
                     label = if (state.exportAsZip) "ZIP ARCHIVE (.ZIP)" else "NO ZIP (RAW WAV FOLDER)",
                     tag = if (state.exportAsZip) "[ZIP]" else "[DIR]",
-                    fg = accent,
+                    fg = fg,
                     bg = bg,
                     accent = accent,
                     dim = dim,
-                    enabled = hasWavSelection
+                    enabled = hasWavSelection && !state.isExporting
                 ) {
                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     viewModel.toggleExportAsZip()
@@ -564,10 +601,11 @@ internal fun AsciiExportBankModal(
                     checked = state.exportStereo,
                     label = if (state.exportStereo) "STEREO (ALL ENGINES)" else "MONO (1CH)",
                     tag = if (state.exportStereo) "[STR]" else "[MNO]",
-                    fg = accent,
+                    fg = fg,
                     bg = bg,
                     accent = accent,
-                    dim = dim
+                    dim = dim,
+                    enabled = !state.isExporting
                 ) {
                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     viewModel.toggleExportStereo()
@@ -606,7 +644,8 @@ internal fun AsciiExportBankModal(
                 val pkgTag = if (!hasWavSelection) "USB" else if (state.exportAsZip) "ZIP" else "DIR"
                 val lastTag = state.lastExportBank?.let { " • LAST:[$it]" } ?: ""
                 if (estBytes == 0L) {
-                    "EST: USB .SMP • %s • %dP%s".format(Locale.ROOT, chTag, padCount, lastTag)
+                    val modeTag = if (localSd) "SD .ZIP" else "USB .SMP"
+                    "EST: %s • %s • %dP%s".format(Locale.ROOT, modeTag, chTag, padCount, lastTag)
                 } else {
                     "EST: ~%.2f MB • %s • %s • %s • %dP%s".format(Locale.ROOT, estMb, fmtTag, chTag, pkgTag, padCount, lastTag)
                 }
@@ -627,6 +666,7 @@ internal fun AsciiExportBankModal(
                 fontWeight = FontWeight.Bold
             )
 
+            val canExportNow = ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
             val triggerBankExport: (Char, Boolean) -> Unit = { bank, recordBank ->
                 if (recordBank) viewModel.recordLastExportBank(bank)
                 onDismiss()
@@ -643,12 +683,13 @@ internal fun AsciiExportBankModal(
                     rowBanks.forEachIndexed { cIdx, bank ->
                         val bIdx = rIdx * 5 + cIdx
                         val isLastBank = state.lastExportBank == bank
-                        val bankColor = if (isLastBank) accent else if (isPrism) prismColors[bIdx % prismColors.size] else fg
+                        val bankColor = if (!canExportNow) dim else if (isLastBank) accent else if (isPrism) prismColors[bIdx % prismColors.size] else fg
                         Box(
                             modifier = Modifier
                                 .size(50.dp)
-                                .border(if (isLastBank) 2.dp else 1.dp, bankColor)
-                                .clickable {
+                                .border(if (isLastBank && canExportNow) 2.dp else 1.dp, bankColor)
+                                .clickable(enabled = canExportNow) {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     triggerBankExport(bank, true)
                                 },
                             contentAlignment = Alignment.Center
@@ -677,16 +718,17 @@ internal fun AsciiExportBankModal(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowBanks.forEach { bank ->
                         val queued = state.batchQueue.containsKey(bank)
+                        val queueBorder = if (state.isExporting) dim else accent
                         Text(
                             text = if (queued) "[*$bank]" else "[+$bank]",
-                            color = if (queued) bg else accent,
+                            color = if (state.isExporting) dim else if (queued) bg else accent,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .background(if (queued) accent else bg)
-                                .border(1.dp, accent)
-                                .clickable {
+                                .background(if (queued && !state.isExporting) accent else bg)
+                                .border(1.dp, queueBorder)
+                                .clickable(enabled = !state.isExporting) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     viewModel.queueActiveKitToBank(bank)
                                 }
@@ -697,7 +739,6 @@ internal fun AsciiExportBankModal(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
-            val canExportNow = (!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()
             Text(
                 text = "[ EXPORT NOW ]",
                 color = if (canExportNow) bg else dim,

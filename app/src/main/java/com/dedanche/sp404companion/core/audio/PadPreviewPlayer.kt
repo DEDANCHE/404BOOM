@@ -422,8 +422,17 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }
     }
     fun noteOff(token: Int) { submit { if (performance.hold) accepted(NativeAudio.command(handle, 2, token)) } }
+    private var lastMacroMode = 0
+    private var lastMacroCutoffHz = 18000f
+    private var lastMacroResonanceQ = 1.2f
+
     fun setMacroFilter(mode: Int, cutoffHz: Float, resonanceQ: Float = 1.2f) {
-        submit { accepted(NativeAudio.macroFilter(handle, mode, cutoffHz, resonanceQ)) }
+        submit {
+            lastMacroMode = mode
+            lastMacroCutoffHz = cutoffHz
+            lastMacroResonanceQ = resonanceQ
+            accepted(NativeAudio.macroFilter(handle, mode, cutoffHz, resonanceQ))
+        }
     }
     fun setPerformance(live808: Boolean? = null, legato: Boolean? = null, hold: Boolean? = null) {
         submit {
@@ -635,6 +644,9 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
                 nextServiceNs = 0L
                 requestedGroove?.clearRetry()
                 needsGrooveInstall = requestedGroove != null
+                if (lastMacroMode != 0) {
+                    accepted(NativeAudio.macroFilter(handle, lastMacroMode, lastMacroCutoffHz, lastMacroResonanceQ))
+                }
                 schedulePoll(0)
             }
             else {

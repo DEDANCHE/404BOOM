@@ -275,7 +275,7 @@ object MalletBarSynth {
             com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(master, 1)
         checked()
         samples[0] = 0f
-        samples[samples.lastIndex] = 0f
+        if (!prefixOnly()) samples[samples.lastIndex] = 0f
         if (rate != OfflineRenderRate.HIGH) {
             // Resampling can create a new peak. Reduce the whole waveform if needed.
             var peak = 0.999f

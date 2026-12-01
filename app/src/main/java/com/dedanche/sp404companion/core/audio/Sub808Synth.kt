@@ -930,7 +930,9 @@ object Sub808Synth {
             }
             if (accent > 0.0) {
                 val resWeight = 0.4 + 0.6 * (resonance / 8.0)
-                c13AccentState = c13AccentState * c13DischStep + c13ChargeAlpha * (filterExpEnv * resWeight)
+                val target = filterExpEnv * resWeight
+                val alpha = if (target > c13AccentState) c13ChargeAlpha else (1.0 - c13DischStep)
+                c13AccentState += alpha * (target - c13AccentState)
             }
             // 48 kHz zipper-free filter envelope, TB-303 C13 accent accumulator, glide key-tracking, and LFO modulation
             if (i % oversample == 0 && (hasLfo || effFilterEnvSemi != 0.0 || isGliding || accent > 0.0)) {
@@ -1047,7 +1049,7 @@ object Sub808Synth {
             } else 0.0
 
             // Silky 2-pole low-passed analog tape grit (zero HF roughness on Lo-Fi sub tails)
-            val gritWhite = if (env > 0.0 && noiseGrit > 0.0) random.nextSignedDouble() * noiseGrit * 0.20 else 0.0
+            val gritWhite = if (env > 0.0 && noiseGrit > 0.0) random.nextSignedDouble() * noiseGrit * 0.20 * sqrt(renderRate / 96000.0) else 0.0
             if (noiseGrit > 0.0) {
                 gritLp1 += gritAlpha * (gritWhite - gritLp1)
                 gritLp2 += gritAlpha * (gritLp1 - gritLp2)

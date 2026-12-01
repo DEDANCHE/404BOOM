@@ -413,17 +413,19 @@ object Sfx2Synth {
         private val warmGlue = (0.12 + (1.0 - bright) * 0.34).coerceIn(0.08, 0.44)
 
         private val postChain = PostChainProcessor(
-            drive = 0.0,
-            driveCharacter = DriveCharacter.CLEAN,
-            vintageMode = VintageMode.CLEAN_16BIT,
+            drive = patch.drive.toDouble(),
+            driveCharacter = patch.driveCharacter,
+            vintageMode = patch.vintageMode,
             filterType = patch.filter,
             sampleRate = SAMPLE_RATE,
             oversample = oversample,
             subProtect = false,
             subCutoffHz = if (isSubVoice) 24.0 else 65.0,
             dcCutoffHz = 16.0,
-            applyVintageQuantize = false
+            applyVintageQuantize = patch.vintageMode != VintageMode.CLEAN_16BIT
         )
+        private var scratchFader = 1.0
+        private val scratchFaderAlpha = 1.0 - exp(-dt / 0.001)
 
         fun execute(): ShortArray {
             val totalTicks = length * oversample
@@ -668,7 +670,8 @@ object Sfx2Synth {
                 sin(oscPhase3) * 0.28 +
                 sin(modPhase) * 0.22
             noiseLp += alpha0_12 * (white - noiseLp)
-            val crackle = if (abs(white) > 0.985) white * 0.45 * speed else noiseLp * 0.04 * speed
+            val crackleThreshold = 1.0 - 0.015 * (48000.0 / renderRate).coerceIn(0.1, 1.0)
+            val crackle = if (abs(white) > crackleThreshold) white * 0.45 * speed else noiseLp * 0.04 * speed
             if ((tick and (8 * rateScale - 1)) == 0) {
                 f1.setCutoff((140.0 + 3600.0 * speed * fShift).coerceIn(110.0, 6200.0))
             }
@@ -704,7 +707,9 @@ object Sfx2Synth {
             // Classic Fresh/Baby-Transformer vinyl scratch phrase with crossfader cuts
             val rubPhase = TWO_PI * (modRate * 0.55) * t
             val handVel = abs(cos(rubPhase)) * (0.55 + 0.95 * abs(sin(rubPhase * 0.5 + 0.4)))
-            val faderCut = if (((t * modRate * 2.0).toInt() and 3) == 3 && variantBits >= 2) 0.12 else 1.0
+            val targetFaderCut = if (((t * modRate * 2.0).toInt() and 3) == 3 && variantBits >= 2) 0.12 else 1.0
+            scratchFader += scratchFaderAlpha * (targetFaderCut - scratchFader)
+            val faderCut = scratchFader
             val f0 = (baseHz * (0.32 + (2.4 + 1.1 * modDepth) * handVel)).coerceIn(85.0, 4200.0)
             oscPhase = advancePhase(oscPhase, f0)
             oscPhase2 = advancePhase(oscPhase2, f0 * 1.995)

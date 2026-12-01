@@ -248,6 +248,7 @@ object WavFileDecoder {
                 24 -> {
                     val count = dataSize / 3
                     ShortArray(count) { i ->
+                        if (i % 4096 == 0) checkCancelled()
                         val b0 = bytes[dataOffset + i * 3].toInt() and 0xFF
                         val b1 = bytes[dataOffset + i * 3 + 1].toInt() and 0xFF
                         val b2 = bytes[dataOffset + i * 3 + 2].toInt() // signed high byte
@@ -258,6 +259,7 @@ object WavFileDecoder {
                 32 -> {
                     val count = dataSize / 4
                     ShortArray(count) { i ->
+                        if (i % 4096 == 0) checkCancelled()
                         val v32 = buf.getInt(dataOffset + i * 4)
                         (v32 shr 16).coerceIn(-32768, 32767).toShort()
                     }
@@ -267,6 +269,7 @@ object WavFileDecoder {
             3 -> if (bitsPerSample == 32) {
                 val count = dataSize / 4
                 ShortArray(count) { i ->
+                    if (i % 4096 == 0) checkCancelled()
                     val f = buf.getFloat(dataOffset + i * 4)
                     val safe = if (f.isFinite()) f.coerceIn(-1.0f, 1.0f) else 0f
                     (safe * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
@@ -319,7 +322,7 @@ object SampleSlicer {
         checkCancelled: () -> Unit = {}
     ): IntArray {
         if (maxSlices <= 0) return intArrayOf()
-        if (mono.isEmpty()) return intArrayOf(0)
+        if (mono.isEmpty()) return intArrayOf()
         val hop = (sampleRate / 200).coerceAtLeast(1) // 5 ms hop (~240 samples @ 48kHz)
         val numHops = (mono.size - 1) / hop + 1
         if (numHops < 4) return intArrayOf(0)
@@ -486,17 +489,18 @@ object SampleSlicer {
 
             if (high != null) {
                 val slice = high.copyOfRange(start * ch, end * ch)
-                val fadeIn = min(96, sliceFrames / 8)
-                val fadeOut = min(384, sliceFrames / 3)
-                for (f in 0 until sliceFrames) {
-                    if (f % 4096 == 0) checkCancelled()
-                    val gain = minOf(1f, f.toFloat() / fadeIn.coerceAtLeast(1), (sliceFrames - 1 - f).toFloat() / fadeOut.coerceAtLeast(1))
-                    for (c in 0 until ch) slice[f * ch + c] *= gain
-                }
                 val pitched = if (pitchSemitones.isFinite() && abs(pitchSemitones) >= 0.05f) {
                     val rate = (48000 * Math.pow(2.0, pitchSemitones.coerceIn(-48f, 48f) / 12.0)).roundToInt()
                     WavFileDecoder.resampleFloat(slice, ch, rate, 48000, checkCancelled, maxOutputFrames = maxPadFrames)
                 } else slice
+                val pitchedFrames = pitched.size / ch
+                val fadeIn = min(96, pitchedFrames / 8)
+                val fadeOut = min(384, pitchedFrames / 3)
+                for (f in 0 until pitchedFrames) {
+                    if (f % 4096 == 0) checkCancelled()
+                    val gain = minOf(1f, f.toFloat() / fadeIn.coerceAtLeast(1), (pitchedFrames - 1 - f).toFloat() / fadeOut.coerceAtLeast(1))
+                    for (c in 0 until ch) pitched[f * ch + c] *= gain
+                }
                 val colored = when {
                     colorMode == MasterColorMode.CLEAN -> pitched
                     ch == 2 -> {

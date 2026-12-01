@@ -202,7 +202,8 @@ internal object SeqGrooveGenerator {
 
             if (amount > 0 && pickup != null) {
                 val step = style.pickupSteps[shape]
-                val closedOverOpen = pickup == SeqGenRole.CLOSED_HAT && hasOpenHat && 6 in steps.getOrElse(step) { emptyList() }
+                val openAtPickup = 6 in steps.getOrElse(step) { emptyList() } || (addOpenHat && step == 10)
+                val closedOverOpen = pickup == SeqGenRole.CLOSED_HAT && hasOpenHat && openAtPickup
                 if (!closedOverOpen) add(pickup, step * SEQ_STEP + SEQ_STEP / 2, 48 + amount / 5, short = true)
             }
 
@@ -213,7 +214,8 @@ internal object SeqGrooveGenerator {
                     SeqGenStyle.BOOM_BAP, SeqGenStyle.DRUM_AND_BASS -> listOf(15, 14, 15, 11)[shape]
                     SeqGenStyle.AFRO_DEMBOW, SeqGenStyle.DANCEHALL, SeqGenStyle.SHATTA -> listOf(15, 11, 15, 13)[shape]
                 }
-                val fillStep = if (fillRole == SeqGenRole.CLOSED_HAT && hasOpenHat && 6 in steps[step]) step - 1 else step
+                val openAtFill = 6 in steps[step] || (addOpenHat && step == 10)
+                val fillStep = if (fillRole == SeqGenRole.CLOSED_HAT && hasOpenHat && openAtFill) step - 1 else step
                 val offsets = when {
                     fillRole == SeqGenRole.KICK || fillRole == SeqGenRole.OPEN_HAT -> listOf(90)
                     !sectionEnd -> if (turnaround) listOf(60, 100) else listOf(90)
@@ -282,7 +284,7 @@ internal object SeqGrooveGenerator {
         return when {
             words.any { it in setOf("kick", "bd", "bassdrum") } -> SeqGenRole.KICK
             words.any { it in setOf("snare", "sn", "clap", "rim", "rimshot") } -> SeqGenRole.SNARE
-            ("open" in words && ("hat" in words || "hh" in words)) || "oh" in words -> SeqGenRole.OPEN_HAT
+            ("open" in words && words.any { it in setOf("hat", "hh", "hihat") }) || "oh" in words -> SeqGenRole.OPEN_HAT
             words.any { it in setOf("hat", "hh", "ch", "hihat") } -> SeqGenRole.CLOSED_HAT
             words.any { it in setOf("perc", "tom", "shaker", "cowbell", "crash", "ride") } -> SeqGenRole.PERCUSSION
             else -> null

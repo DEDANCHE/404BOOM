@@ -54,11 +54,27 @@ internal fun OptionRow(
             .border(1.dp, dim)
             .clickable(onClick = onClick)
             .padding(10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        Text(value, color = valueColor, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            color = fg,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            value,
+            color = valueColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -81,7 +97,6 @@ internal fun AsciiTabButton(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
-                val release = latestRelease
                 var released = false
                 try {
                     latestPress?.invoke(down.uptimeMillis)
@@ -90,7 +105,7 @@ internal fun AsciiTabButton(
                         it.consume()
                     }
                 } finally {
-                    release?.invoke(released)
+                    latestRelease?.invoke(released)
                 }
             }
         }.semantics {
@@ -135,18 +150,19 @@ internal fun AsciiActionButton(
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = "[$title]",
-            color = fg,
+            color = if (enabled) fg else fg.copy(alpha = 0.4f),
             fontFamily = FontFamily.Monospace,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = subtitle,
-            color = fg.copy(alpha = 0.8f),
+            color = if (enabled) fg.copy(alpha = 0.8f) else fg.copy(alpha = 0.35f),
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             maxLines = 1,
@@ -176,7 +192,7 @@ internal fun AsciiExportCheckboxRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (checked && enabled) accent.copy(alpha = 0.14f) else bg)
-            .border(1.dp, if (checked && enabled) accent else dim)
+            .border(1.dp, if (!enabled) dim.copy(alpha = 0.35f) else if (checked) accent else dim)
             .clickable(enabled = enabled, onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -209,7 +225,7 @@ internal fun AsciiExportCheckboxRow(
         }
         Text(
             text = tag,
-            color = dim,
+            color = if (enabled) dim else dim.copy(alpha = 0.4f),
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
             maxLines = 1,
@@ -247,7 +263,6 @@ internal fun AsciiOledPeakMeter(
     accent: Color
 ) {
     val vuBars by peakBars.collectAsState()
-    if (vuBars <= 0) return
     val vuAscii = remember(vuBars) {
         buildString(10) {
             append('[')
@@ -259,7 +274,11 @@ internal fun AsciiOledPeakMeter(
     }
     Text(
         text = vuAscii,
-        color = if (vuBars >= 7) fg else accent,
+        color = when {
+            vuBars <= 0 -> fg.copy(alpha = 0.25f)
+            vuBars >= 7 -> fg
+            else -> accent
+        },
         fontFamily = FontFamily.Monospace,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,

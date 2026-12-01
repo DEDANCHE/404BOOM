@@ -43,7 +43,8 @@ internal fun AsciiSeqGenerator(
     transport: SequencerSession.Transport,
     bank: Int,
     onBank: (Int) -> Unit,
-    colors: SeqColors
+    colors: SeqColors,
+    onLoadCollectorBank: (Int) -> Unit = {}
 ) {
     var selectedStyle by rememberSaveable { mutableStateOf(SeqGenStyle.BOOM_BAP) }
     var choosingStyle by rememberSaveable { mutableStateOf(false) }
@@ -131,9 +132,14 @@ internal fun AsciiSeqGenerator(
         )
     }
     val mappedCollectorBank = project.collectorBank(bank)
+    val isDeferred = state.collectorBanks.getOrNull(mappedCollectorBank)?.any { it.collectorMemoryDeferred } == true
+    LaunchedEffect(mappedCollectorBank, isDeferred) {
+        if (isDeferred) onLoadCollectorBank(mappedCollectorBank)
+    }
     val soundsLabel = if (mappedCollectorBank == bank) "SOUNDS" else "SOUNDS (B${mappedCollectorBank + 1})"
     SeqBankKeys(soundsLabel, bank, onBank, colors)
-    if (sounds.isEmpty()) SeqText("ADD SOUNDS TO B${mappedCollectorBank + 1} IN [PADS]", colors.dim)
+    if (isDeferred) SeqText("LOADING SOUNDS FROM DISK…", colors.accent)
+    else if (sounds.isEmpty()) SeqText("ADD SOUNDS TO B${mappedCollectorBank + 1} IN [PADS]", colors.dim)
     SeqAdjust("BPM", bpm.toString(), colors) { bpm = (bpm + it).coerceIn(40, 200) }
     SeqAdjust("SHUFFLE", swing.toString(), colors) { swing = (swing + it).coerceIn(-50, 50) }
     SeqAdjust("LENGTH", bars.toString(), colors) { bars = (bars + it).coerceIn(1, 64) }

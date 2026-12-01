@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -46,7 +47,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -321,7 +327,8 @@ internal fun AsciiSequencer(
                         mappingExportSounds = if (mappingFromExport) audioExportBlocker?.requiredSounds else null,
                         onMappingBank = { mappingBank = it },
                         onCloseBankMap = ::closeBankMap)
-                    2 -> AsciiSeqGenerator(state, loaded, session, transport, soundBank, ::selectSoundBank, colors)
+                    2 -> AsciiSeqGenerator(state, loaded, session, transport, soundBank, ::selectSoundBank, colors,
+                        onLoadCollectorBank = ::loadDeferredBank)
                     else -> SeqPatternEditor(state, loaded, session, transport, soundBank, ::selectSoundBank, colors,
                         onCollectorBank = ::selectCollectorBank,
                         onLoadPatternSounds = onLoadPatternSounds,
@@ -1079,6 +1086,12 @@ private fun SeqPatternEditor(
         return
     }
     if (mode == PatternMode.TAP_TEMPO) {
+        DisposableEffect(target) {
+            onDispose {
+                tappedBpm?.let { bpm -> session.editPattern(target) { it.copy(bpm = bpm) } }
+                tappedBpm = null
+            }
+        }
         val bpm = tappedBpm ?: pattern?.bpm
         SeqText("${target.label} · TAP TEMPO", colors.accent)
         SeqText(bpm?.let { "$it BPM" } ?: "EMPTY", colors.fg)
@@ -1683,6 +1696,9 @@ private fun SeqPatternEditor(
                 onItem = { microscopeItem = (itemIndex + it).coerceIn(items.indices) },
                 onEdit = { edited ->
                     if (session.editNote(target, note, edited) && edited != null) {
+                        if (edited.pitch != note.pitch || edited.velocity != note.velocity) {
+                            session.audition(edited.sound, edited.velocity)
+                        }
                         val position = pattern.startOf(edited)
                         if (position != pattern.startOf(note)) {
                             microscopeTick = position / SEQ_STEP * SEQ_STEP
@@ -1774,7 +1790,7 @@ private fun SeqPatternEditor(
             } else {
                 SeqAdjust("CTRL 2 · PITCH", stepPitch.toString(), colors) { stepPitch = (stepPitch + it).coerceIn(-12, 12) }
             }
-            SeqAdjust("CTRL 3 · VELOCITY", stepVelocity.toString(), colors) { stepVelocity = (stepVelocity + it).coerceIn(0, 127) }
+            SeqAdjust("CTRL 3 · VELOCITY", stepVelocity.toString(), colors, coarseStep = 10) { stepVelocity = (stepVelocity + it).coerceIn(1, 127) }
         }
         SeqKeyRow {
             SeqKey("VALUE −", colors, enabled = editingBar > 0) { bar = editingBar - 1 }
@@ -2356,12 +2372,56 @@ private fun SeqFader(
 }
 
 @Composable
-internal fun SeqAdjust(label: String, value: String, colors: SeqColors, onAdjust: (Int) -> Unit) {
+internal fun SeqAdjust(
+    label: String,
+    value: String,
+    colors: SeqColors,
+    coarseStep: Int = 0,
+    onAdjust: (Int) -> Unit
+) {
     SeqKeyRow {
         SeqText("$label  $value", colors.fg)
-        SeqKey("−", colors) { onAdjust(-1) }
-        SeqKey("+", colors) { onAdjust(1) }
+        if (coarseStep > 0) SeqKey("−$coarseStep", colors) { onAdjust(-coarseStep) }
+        SeqRepeatKey("−", colors) { onAdjust(-1) }
+        SeqRepeatKey("+", colors) { onAdjust(1) }
+        if (coarseStep > 0) SeqKey("+$coarseStep", colors) { onAdjust(coarseStep) }
     }
+}
+
+@Composable
+private fun SeqRepeatKey(label: String, colors: SeqColors, onStep: () -> Unit) {
+    val latestStep by rememberUpdatedState(onStep)
+    val scope = rememberCoroutineScope()
+    Text(
+        text = "[$label]",
+        color = colors.fg,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .border(1.dp, colors.dim)
+            .background(colors.bg)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        latestStep()
+                        val job = scope.launch {
+                            delay(340)
+                            while (true) {
+                                latestStep()
+                                delay(85)
+                            }
+                        }
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            job.cancel()
+                        }
+                    }
+                )
+            }
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
 }
 
 private fun SeqPattern.microscopeNotesAt(sound: SeqAddress, stepTick: Int): List<SeqEvent> =
@@ -2382,14 +2442,14 @@ private fun SeqMicroscope(
     val bar = position / pattern.barTicks + 1
     val step = (position % pattern.barTicks) / SEQ_STEP + 1
     SeqText("${note.sound.label} · BAR $bar · STEP $step", colors.accent)
-    if (size > 1) SeqAdjust("CTRL 1 · ITEM", "${index + 1}/$size", colors, onItem)
+    if (size > 1) SeqAdjust("CTRL 1 · ITEM", "${index + 1}/$size", colors, onAdjust = onItem)
     SeqAdjust("CTRL 2 · PITCH", note.pitch.toString(), colors) {
         onEdit(note.copy(pitch = (note.pitch + it).coerceIn(-12, 12)))
     }
-    SeqAdjust("CTRL 3 · VELOCITY", note.velocity.toString(), colors) {
-        onEdit(note.copy(velocity = (note.velocity + it).coerceIn(0, 127)))
+    SeqAdjust("CTRL 3 · VELOCITY", note.velocity.toString(), colors, coarseStep = 10) {
+        onEdit(note.copy(velocity = (note.velocity + it).coerceIn(1, 127)))
     }
-    SeqAdjust("VALUE · POSITION", position.toString(), colors) {
+    SeqAdjust("VALUE · POSITION", position.toString(), colors, coarseStep = 15) {
         val moved = (position + it).coerceIn(0, pattern.lengthTicks - 1)
         onEdit(pattern.moveEvent(note, moved))
     }

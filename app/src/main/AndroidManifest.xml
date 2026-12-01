@@ -9,6 +9,9 @@
     <uses-feature
         android:name="android.hardware.midi"
         android:required="false" />
+    <uses-feature
+        android:name="android.software.midi"
+        android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -38,7 +41,36 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/device_filter" />
+
+            <!-- File Association for Roland TR-8S (.t8k) and TR-6S (.t6k) kit files -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.t8k" />
+                <data android:pathPattern=".*\\..*\\.t8k" />
+                <data android:pathPattern=".*\\.T8K" />
+                <data android:pathPattern=".*\\..*\\.T8K" />
+                <data android:pathPattern=".*\\.t6k" />
+                <data android:pathPattern=".*\\..*\\.t6k" />
+                <data android:pathPattern=".*\\.T6K" />
+                <data android:pathPattern=".*\\..*\\.T6K" />
+                <data android:host="*" />
+            </intent-filter>
         </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

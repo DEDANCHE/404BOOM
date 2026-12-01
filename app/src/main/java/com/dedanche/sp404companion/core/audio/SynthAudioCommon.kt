@@ -291,10 +291,11 @@ class HalfBandFir {
  * from upper harmonic midrange with flat all-pass magnitude reconstruction.
  */
 class CleanSubCrossover(cutoffHz: Double = 90.0, sampleRate: Int = 96000) {
-    private val lp1 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = false)
-    private val lp2 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = false)
-    private val hp1 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = true)
-    private val hp2 = BiquadFilter(cutoffHz.coerceIn(20.0, 500.0), sampleRate, highPass = true)
+    private val clampedCutoff = cutoffHz.coerceIn(20.0, minOf(2000.0, sampleRate * 0.25))
+    private val lp1 = BiquadFilter(clampedCutoff, sampleRate, highPass = false)
+    private val lp2 = BiquadFilter(clampedCutoff, sampleRate, highPass = false)
+    private val hp1 = BiquadFilter(clampedCutoff, sampleRate, highPass = true)
+    private val hp2 = BiquadFilter(clampedCutoff, sampleRate, highPass = true)
 
     /** Returns Pair(cleanSubLowPass, midHighPass) */
     var low: Double = 0.0

@@ -73,11 +73,25 @@ internal fun AsciiVaultModal(
     var kitNameInput by remember { mutableStateOf("") }
     var kitTagsInput by remember { mutableStateOf("") }
     var shareCodeInput by remember { mutableStateOf("") }
+    var copiedBanner by remember { mutableStateOf(false) }
+    var armedDeleteId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(copiedBanner) {
+        if (copiedBanner) {
+            delay(1500L)
+            copiedBanner = false
+        }
+    }
+    LaunchedEffect(armedDeleteId) {
+        if (armedDeleteId != null) {
+            delay(3000L)
+            armedDeleteId = null
+        }
+    }
     val filteredKits = remember(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly) {
         PresetVaultFilter.filterKits(state.savedKits, state.vaultSearchQuery, state.vaultFavoritesOnly)
     }
-    val currentShareCode by produceState(
-        initialValue = "",
+    val currentShareCode by produceState<String?>(
+        initialValue = null,
         state.activeTab, state.drumSeedHex, state.sub808SeedHex, state.fmSeedHex,
         state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
         state.percSeedHex, state.sfx2SeedHex,
@@ -105,6 +119,7 @@ internal fun AsciiVaultModal(
             .background(bg.copy(alpha = 0.97f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .border(BorderStroke(2.dp, headerBorderBrush))
+            .imePadding()
             .padding(10.dp)
     ) {
         Column(
@@ -113,19 +128,26 @@ internal fun AsciiVaultModal(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "+-- USER KIT VAULT & SHARE --+",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "[X]",
                     color = fg,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { onDismiss() }
+                    modifier = Modifier
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
@@ -178,8 +200,8 @@ internal fun AsciiVaultModal(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(fg)
-                        .clickable {
+                        .background(if (state.isExporting) dim else fg)
+                        .clickable(enabled = !state.isExporting) {
                             viewModel.saveActiveKitToVault(kitNameInput, kitTagsInput)
                             kitNameInput = ""
                             kitTagsInput = ""
@@ -189,7 +211,10 @@ internal fun AsciiVaultModal(
             }
 
             // Compact Patch Share String (Copy / Paste & Import)
-            val canSharePack = currentShareCode.isEmpty() && state.activePads.size == 16 && state.isEngineTab
+            val code = currentShareCode
+            val canSharePack = code != null && code.isEmpty() && state.activePads.size == 16 && state.isEngineTab
+            val canCopyCode = !code.isNullOrEmpty()
+            val canTriggerShare = canCopyCode || (canSharePack && !state.isExporting)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -200,8 +225,9 @@ internal fun AsciiVaultModal(
             ) {
                 Text(
                     text = when {
-                        currentShareCode.length > 72 -> currentShareCode.take(72) + "…"
-                        currentShareCode.isNotEmpty() -> currentShareCode
+                        code == null -> "COMPUTING SHARE CODE…"
+                        code.length > 72 -> code.take(72) + "…"
+                        code.isNotEmpty() -> code
                         canSharePack -> "SHARE THIS KIT WITH A PACK"
                         else -> "NO SHARE CODE"
                     },
@@ -213,17 +239,26 @@ internal fun AsciiVaultModal(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = if (canSharePack) "[PACK]" else "[COPY]",
+                    text = when {
+                        copiedBanner -> "[COPIED]"
+                        canSharePack -> "[PACK]"
+                        else -> "[COPY]"
+                    },
                     color = bg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .padding(start = 6.dp)
-                        .background(accent)
-                        .clickable(enabled = canSharePack || currentShareCode.isNotEmpty()) {
-                            if (canSharePack) onLaunchActiveKitPack()
-                            else clipboard.setText(AnnotatedString(currentShareCode))
+                        .background(if (canTriggerShare) accent else dim)
+                        .clickable(enabled = canTriggerShare) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (canSharePack) {
+                                onLaunchActiveKitPack()
+                            } else if (!code.isNullOrEmpty()) {
+                                clipboard.setText(AnnotatedString(code))
+                                copiedBanner = true
+                            }
                         }
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
@@ -398,18 +433,17 @@ internal fun AsciiVaultModal(
                     }
                 } else {
                     items(filteredKits, key = { it.id }) { kit ->
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .border(1.dp, if (kit.isFavorite) accent else dim)
                                 .padding(6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !state.isExporting) {
                                         viewModel.loadKitFromVault(kit)
                                         onDismiss()
                                     }
@@ -427,7 +461,9 @@ internal fun AsciiVaultModal(
                                     text = "${kit.genreShort.uppercase()} | ${Sub808Synth.noteName(kit.rootNote)} | ${kit.suggestedBpm} BPM",
                                     color = accent,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (kit.tags.isNotEmpty()) {
                                     Row(
@@ -450,7 +486,10 @@ internal fun AsciiVaultModal(
                                     }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
+                            ) {
                                 Text(
                                     text = if (kit.isFavorite) "[*]" else "[.]",
                                     color = if (kit.isFavorite) bg else accent,
@@ -460,7 +499,10 @@ internal fun AsciiVaultModal(
                                     modifier = Modifier
                                         .background(if (kit.isFavorite) accent else bg)
                                         .border(1.dp, accent)
-                                        .clickable { viewModel.toggleVaultFavorite(kit.id) }
+                                        .clickable {
+                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.toggleVaultFavorite(kit.id)
+                                        }
                                         .padding(horizontal = 5.dp, vertical = 4.dp)
                                 )
                                 if (KitShareCodec.isPortableCode(kit.engineTag, kit.shareCode)) {
@@ -472,20 +514,22 @@ internal fun AsciiVaultModal(
                                         modifier = Modifier
                                             .border(1.dp, accent)
                                             .clickable {
+                                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 clipboard.setText(AnnotatedString(kit.shareCode))
+                                                copiedBanner = true
                                             }
                                             .padding(horizontal = 5.dp, vertical = 4.dp)
                                     )
                                 }
                                 Text(
                                     text = "[MRPH]",
-                                    color = accent,
+                                    color = if (state.isExporting) dim else accent,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
-                                        .border(1.dp, accent)
-                                        .clickable {
+                                        .border(1.dp, if (state.isExporting) dim else accent)
+                                        .clickable(enabled = !state.isExporting) {
                                             viewModel.morphWithVaultKit(kit)
                                             onDismiss()
                                         }
@@ -498,21 +542,32 @@ internal fun AsciiVaultModal(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
-                                        .background(fg)
-                                        .clickable {
+                                        .background(if (state.isExporting) dim else fg)
+                                        .clickable(enabled = !state.isExporting) {
                                             viewModel.loadKitFromVault(kit)
                                             onDismiss()
                                         }
                                         .padding(horizontal = 6.dp, vertical = 4.dp)
                                 )
+                                val isArmed = armedDeleteId == kit.id
                                 Text(
-                                    text = "[DEL]",
-                                    color = accent,
+                                    text = if (isArmed) "[DEL?]" else "[DEL]",
+                                    color = if (isArmed) bg else accent,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
+                                    fontWeight = if (isArmed) FontWeight.Bold else FontWeight.Normal,
                                     modifier = Modifier
-                                        .border(1.dp, dim)
-                                        .clickable { viewModel.deleteKitFromVault(kit.id) }
+                                        .background(if (isArmed) accent else bg)
+                                        .border(1.dp, if (isArmed) accent else dim)
+                                        .clickable {
+                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (isArmed) {
+                                                armedDeleteId = null
+                                                viewModel.deleteKitFromVault(kit.id)
+                                            } else {
+                                                armedDeleteId = kit.id
+                                            }
+                                        }
                                         .padding(horizontal = 5.dp, vertical = 4.dp)
                                 )
                             }
@@ -555,19 +610,26 @@ internal fun AsciiBatchQueueModal(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "+-- MULTI-BANK BATCH QUEUE (PRJ %02d) --+".format(Locale.ROOT, state.targetProject),
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "[X]",
                     color = fg,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { onDismiss() }
+                    modifier = Modifier
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
@@ -713,26 +775,30 @@ internal fun AsciiBatchQueueModal(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val canClearBatch = state.batchQueue.isNotEmpty() && !state.isExporting
+                val canBatchWav = state.batchQueue.isNotEmpty() && !state.isExporting && state.exportWavFormats.isNotEmpty()
+                val canFlashUsb = state.batchQueue.isNotEmpty() && !state.isExporting &&
+                    state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP
                 Text(
                     text = "[ CLEAR ]",
-                    color = if (state.isExporting) dim else fg,
+                    color = if (canClearBatch) fg else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     modifier = Modifier
                         .border(1.dp, dim)
-                        .clickable(enabled = !state.isExporting) { viewModel.clearBatchQueue() }
+                        .clickable(enabled = canClearBatch) { viewModel.clearBatchQueue() }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
                 Text(
                     text = if (state.exportAsZip) "[ BATCH ZIP ]" else "[ BATCH DIR ]",
-                    color = fg,
+                    color = if (canBatchWav) fg else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, fg)
-                        .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting && state.exportWavFormats.isNotEmpty()) {
+                        .border(1.dp, if (canBatchWav) fg else dim)
+                        .clickable(enabled = canBatchWav) {
                             onDismiss()
                             if (state.exportAsZip) {
                                 onLaunchBatchZipExport()
@@ -751,10 +817,8 @@ internal fun AsciiBatchQueueModal(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (state.batchQueue.isNotEmpty() &&
-                            state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP) accent else dim)
-                        .clickable(enabled = state.batchQueue.isNotEmpty() && !state.isExporting &&
-                            state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP) {
+                        .background(if (canFlashUsb) accent else dim)
+                        .clickable(enabled = canFlashUsb) {
                             onDismiss()
                             viewModel.exportBatchQueueToSp404(
                                 onNeedUsbPermission = { device ->
