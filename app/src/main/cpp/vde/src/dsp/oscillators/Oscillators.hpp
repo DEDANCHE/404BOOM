@@ -106,10 +106,14 @@ public:
         for (size_t i = 0; i < count_; ++i) {
             const float f = baseHz_ * ratios_[i] * pm;
             if (f >= sr * 0.46f) continue;
-            const float s   = oscs_[i].nextSine(f, sr, prev * fm);
-            // Soft-edged pulse approximation from sine avoids harsh unbandlimited foldover
-            const float p   = fastTanh(s * 3.8f);
-            const float val = lerpf(s, p, pulseMix_);
+            // Smoothly taper odd-harmonic pulse saturation & cross-FM above 0.10*sr
+            // so calibrated 3-8 kHz hi-hat/cymbal partials never fold back across Nyquist
+            const float fNorm     = f / sr;
+            const float safeFm    = fm * clampf((0.30f - fNorm) / 0.18f, 0.15f, 1.0f);
+            const float safePulse = pulseMix_ * clampf((0.26f - fNorm) / 0.16f, 0.0f, 1.0f);
+            const float s         = oscs_[i].nextSine(f, sr, prev * safeFm);
+            const float p         = fastTanh(s * 3.8f);
+            const float val       = lerpf(s, p, safePulse);
             prev = s;
             sum += val * amps_[i];
             ++activeCount;

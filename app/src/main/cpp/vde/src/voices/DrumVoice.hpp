@@ -162,7 +162,10 @@ public:
 
         transientEnv_.trigger(0.05f, clampf(preset.transientDecayMs, 0.5f, 40.0f), sampleRate_, 1.0f);
         const float effNoiseDecay = clampf(preset.noiseDecayMs * decayScale, 4.0f, std::max(effDecay + effRelease, 60.0f));
-        noiseEnv_.trigger(effAttackMs_ * 0.35f, effNoiseDecay, sampleRate_, 1.0f);
+        const float noiseAttackMs = (preset.family == VoiceFamily::Shaker || preset.family == VoiceFamily::CymbalHiHat)
+            ? effAttackMs_
+            : effAttackMs_ * 0.35f;
+        noiseEnv_.trigger(noiseAttackMs, effNoiseDecay, sampleRate_, 1.0f);
         fmEnv_.trigger(0.05f, clampf(preset.fmDecayMs * decayScale, 4.0f, 4000.0f), sampleRate_, 1.0f);
 
         // Reset & configure hybrid synthesis primitives
@@ -171,21 +174,24 @@ public:
         transientLpf_.reset();
         transientLpf_.setCutoff(clampf(preset.transientCutoffHz * (0.7f + 0.3f * velRaw_), 250.0f, sampleRate_ * 0.44f), sampleRate_);
 
-        // Modal bank (adaptive CPU mode budget)
+        // Modal bank (adaptive CPU mode budget).
+        // Compensate for downstream multiplication by ampEnv_ (T60 = effDecay) so
+        // composite modal*ampEnv T60 matches preset.decayMs while keeping HF mode damping.
         modal_.reset();
         const size_t budget = (cpuModeBudget < 2u) ? 2u : ((cpuModeBudget > 8u) ? 8u : cpuModeBudget);
+        const float modalDecaySec = clampf(effDecay * 0.001f * 3.2f, 0.015f, 8.0f);
         modal_.configureAndStrike(preset.modes.data(), preset.modalCount,
-                                  targetBaseHz_, effDecay * 0.001f, effDamping,
+                                  targetBaseHz_, modalDecaySec, effDamping,
                                   1.0f, sampleRate_, budget);
 
-        // Coupled head/shell resonators (Kick, Snare, Tom/Conga)
+        // Coupled head/shell resonators (Kick, Snare, Tom/Conga) — same ampEnv_ compensation
         coupled_.reset();
         if (preset.family == VoiceFamily::Kick ||
             preset.family == VoiceFamily::Snare ||
             preset.family == VoiceFamily::TomConga) {
             const float shellHz = clampf(targetBaseHz_ * preset.shellFreqRatio, 30.0f, sampleRate_ * 0.42f);
-            coupled_.configure(targetBaseHz_, effDecay * 0.001f,
-                               shellHz, effDecay * 0.001f * preset.shellDecayMult,
+            coupled_.configure(targetBaseHz_, modalDecaySec,
+                               shellHz, modalDecaySec * preset.shellDecayMult,
                                preset.bodyCoupling, sampleRate_);
             coupled_.strike(0.45f, 0.28f);
         }
@@ -212,26 +218,25 @@ public:
             metallic_.configure(ratios, amps, n, targetBaseHz_, preset.metallicPulse);
             metallic_.reset(static_cast<uint32_t>(seed & 0xFFFFu));
 
+            // Keep additive shimmer below Nyquist when calibrated baseFreqHz sits in 1.8-4.8 kHz
+            const float shimmerScale = (targetBaseHz_ > 1200.0f) ? 1.18f : 2.15f;
             dsp::AdditiveBank<8>::PartialSpec addSpecs[8]{};
             for (size_t i = 0; i < n; ++i) {
-                addSpecs[i].ratio     = preset.modes[i].freqRatio * 2.15f;
+                addSpecs[i].ratio     = preset.modes[i].freqRatio * shimmerScale;
                 addSpecs[i].amplitude = preset.modes[i].amplitude * 0.28f;
-                addSpecs[i].decaySec  = clampf(effDecay * 0.001f * preset.modes[i].decayMult * 0.72f, 0.01f, 6.0f);
+                addSpecs[i].decaySec  = clampf(effDecay * 0.001f * 2.4f * preset.modes[i].decayMult, 0.01f, 8.0f);
                 addSpecs[i].phaseRad  = preset.modes[i].phaseRad;
             }
             additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
 
-            // Dedicated 2-pole metallic HPF removes <1 kHz fundamental mud from Hats & Cymbals
+            // Dedicated 2-pole metallic HPF tracks calibrated baseFreqHz so low-mid mud is stripped
+            // without attenuating primary measured modal peaks (3.3-4.8 kHz HH, 1.8-4.7 kHz Cymbals)
             cymbalHpf_.reset();
             const bool isHiHat = (preset.chokeGroup == ChokeGroup::HiHat);
-            float baseHpfHz = isHiHat ? 4600.0f : 2100.0f;
-            if (preset.machine == MachineId::DMX)  baseHpfHz = isHiHat ? 4300.0f : 1950.0f;
-            if (preset.machine == MachineId::LM2)  baseHpfHz = isHiHat ? 4900.0f : 2200.0f;
-            if (preset.machine == MachineId::R100) baseHpfHz = isHiHat ? 5300.0f : 2350.0f;
-            const float hpfPitch = isModern
-                ? clampf(semitonesToRatio(modern.pitchSemitones * 0.45f), 0.40f, 2.2f)
-                : 1.0f;
-            cymbalHpf_.configure(clampf(baseHpfHz * hpfPitch, 600.0f, sampleRate_ * 0.40f), 0.78f, sampleRate_);
+            const float baseHpfHz = isHiHat
+                ? clampf(targetBaseHz_ * 0.78f, 1800.0f, 3400.0f)
+                : clampf(targetBaseHz_ * 0.72f, 1200.0f, 2600.0f);
+            cymbalHpf_.configure(clampf(baseHpfHz, 600.0f, sampleRate_ * 0.40f), 0.78f, sampleRate_);
         }
 
         // Clap multi-pulse flam & palm resonance filter
@@ -242,11 +247,14 @@ public:
             clapBodyFilter_.configure(clampf(targetBaseHz_, 320.0f, 5200.0f), 1.85f, sampleRate_);
         }
 
-        // Stochastic particle collisions (Shaker / Cabasa / Tambourine)
+        // Stochastic particle collisions (Shaker / Cabasa / Tambourine) + pitch-tracked HPF
         if (preset.family == VoiceFamily::Shaker) {
             collisions_.trigger(0.85f + 0.35f * velRaw_,
-                                clampf(preset.collisionDecayMs * decayScale, 15.0f, 1800.0f),
+                                clampf(preset.collisionDecayMs * 2.2f * decayScale, 25.0f, 3600.0f),
                                 preset.collisionProb, sampleRate_);
+            cymbalHpf_.reset();
+            const float shHpf = clampf(targetBaseHz_ * 0.72f, 1600.0f, sampleRate_ * 0.38f);
+            cymbalHpf_.configure(shHpf, 0.75f, sampleRate_);
         }
 
         // Physical wood / rim waveguide
@@ -292,10 +300,10 @@ public:
                 ++written;
                 if (!active_) break;
             }
-            // Trim trailing near-silence so reverse swells cleanly from silence to impact
+            // Trim trailing near-silence (-50 dB) so reverse swells tightly without dead-air lag
             while (written > 64u &&
-                   std::fabs(reverseBufL[written - 1u]) < 1.0e-4f &&
-                   std::fabs(reverseBufR[written - 1u]) < 1.0e-4f) {
+                   std::fabs(reverseBufL[written - 1u]) < 3.0e-3f &&
+                   std::fabs(reverseBufR[written - 1u]) < 3.0e-3f) {
                 --written;
             }
             reverseBuffer_    = reverseBufL;
@@ -431,8 +439,9 @@ private:
         const float fEnv      = fmEnv_.next();
 
         // Procedural micro-impact exciter pulse + filtered transient click
+        // trGate smoothly fades in during slow attack ramps without double-decaying on release
         const float clickImpulse = (sampleCounter_ == 0u) ? 1.0f : ((sampleCounter_ == 1u) ? -0.45f : 0.0f);
-        const float trGate = (effAttackMs_ > 1.5f) ? env : 1.0f;
+        const float trGate = ampEnv_.inAttack() ? env : 1.0f;
         const float trRaw  = (clickImpulse * 0.7f + noise_.nextWhite() * 0.65f) * trEnv * trGate;
         const float transient = transientLpf_.processLowPass(trRaw) * transientGain_;
 
@@ -474,9 +483,10 @@ private:
                 const float shimmer  = additive_.next(pitchRel, sampleRate_) * 0.44f;
                 const float bellMode = modal_.process(transient * 0.22f) * modalBalance_ * 0.28f;
                 const float rawMetal = cymbalHpf_.process(metal + shimmer + bellMode, dsp::TptSvf::Mode::HighPass);
-                const float airEnv   = nEnv * nEnv;
+                // Sizzle follows noiseEnv_ (exact T60 & attack) without double-decaying against ampEnv_
+                const float airEnv   = nEnv * (0.55f + 0.45f * nEnv);
                 const float sizzle   = bandNoise_.next(nEnv * 0.50f, nEnv * 1.15f, airEnv * 1.25f) * noiseBalance_ * 0.95f;
-                rawMono = (rawMetal * 1.35f + sizzle) * env + transient * 0.55f;
+                rawMono = rawMetal * 1.35f * env + sizzle + transient * 0.55f;
                 break;
             }
             case VoiceFamily::Clap: {
@@ -496,17 +506,19 @@ private:
                 break;
             }
             case VoiceFamily::Shaker: {
-                const float grain   = collisions_.next();
-                const float jingles = modal_.process(grain * 0.45f + transient * 0.25f) * modalBalance_ * 0.52f;
-                const float wash    = bandNoise_.next(nEnv * 0.4f, nEnv, nEnv * 0.85f) * noiseBalance_ * 0.55f;
-                rawMono = (grain * 0.38f + jingles + wash) * env;
+                const float grainRaw = collisions_.next();
+                const float grainHp  = cymbalHpf_.process(grainRaw, dsp::TptSvf::Mode::HighPass);
+                const float jingles  = modal_.process(grainRaw * 0.45f + transient * 0.25f) * modalBalance_ * 0.56f;
+                // Wash uses noiseEnv_ (exact attack swell & T60) without double-decaying against ampEnv_
+                const float wash     = bandNoise_.next(nEnv * 0.35f, nEnv * 1.15f, nEnv * 1.15f) * noiseBalance_ * 0.68f;
+                rawMono = (grainHp * 0.42f + jingles) * env + wash;
                 break;
             }
             case VoiceFamily::WoodRim: {
                 const float rimHit   = transient * 1.35f + clickImpulse * 0.75f * transientGain_ * trGate;
                 const float wgOut    = waveguide_.process(rimHit) * 0.46f;
                 const float modalOut = modal_.process(transient * 0.68f) * modalBalance_ * 0.56f;
-                const float crack    = bandNoise_.next(nEnv * 0.9f, nEnv * 1.55f, nEnv * 1.35f) * noiseBalance_ * 1.55f * trGate;
+                const float crack    = bandNoise_.next(nEnv * 1.15f, nEnv * 1.55f, nEnv * 1.35f) * noiseBalance_ * 1.55f * trGate;
                 rawMono = fastTanh((wgOut + modalOut) * 1.25f) * env + transient * 1.10f + crack;
                 break;
             }
@@ -543,7 +555,7 @@ private:
         envelopeEstimate_ = flushDenormal(envelopeEstimate_ * envEstCoeff_ + mag * (1.0f - envEstCoeff_));
 
         // Voice completion detection + hard 12-second safety cap
-        const bool envDone = !ampEnv_.active() &&
+        const bool envDone = !ampEnv_.active() && !noiseEnv_.active() &&
             (preset_.family != VoiceFamily::Clap || !clapEnv_.active());
         const size_t minSamples = static_cast<size_t>(0.015f * sampleRate_);
         if (sampleCounter_ >= maxVoiceSamples_ ||

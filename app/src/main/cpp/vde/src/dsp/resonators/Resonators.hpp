@@ -27,7 +27,7 @@ public:
     void configure(float freqHz, float decayT60Sec, float sampleRate, float gain = 1.0f) noexcept {
         const float sr = clampSampleRate(sampleRate);
         const float f  = clampf(freqHz, 18.0f, sr * 0.46f);
-        r_ = clampf(t60Coeff(clampf(decayT60Sec, 0.002f, 10.0f), sr), 0.1f, 0.99992f);
+        r_ = clampf(t60Coeff(clampf(decayT60Sec, 0.002f, 10.0f), sr), 0.1f, 0.99995f);
         w_ = kTwoPi * f / sr;
         a1_ = -2.0f * r_ * std::cos(w_);
         a2_ = r_ * r_;

@@ -105,6 +105,7 @@ public:
     }
 
     bool active() const noexcept { return stage_ != Stage::Idle; }
+    bool inAttack() const noexcept { return stage_ == Stage::Attack; }
     float value() const noexcept { return value_; }
 
 private:

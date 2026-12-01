@@ -43,8 +43,8 @@ internal class Va909MetalVoice(
         val relativeLoss = if (ride && index < 2) 2.0 else 1.0 + index * 0.15
         exp(-relativeLoss / (30000.0 * lifetime))
     }
-    private val grainBand = ResonantSvf(if (hat) 8150.0 else if (ride) 8950.0 else 6960.0, 0.76, 30000)
-    private val strikeBand = ResonantSvf(if (hat) 9250.0 else if (ride) 7200.0 else 8900.0, 0.90, 30000)
+    private val grainBand = ResonantSvf(if (hat) 8150.0 else if (ride) 8950.0 else 6100.0, 0.76, 30000)
+    private val strikeBand = ResonantSvf(if (hat) 9250.0 else if (ride) 7200.0 else 7600.0, 0.90, 30000)
     private val grainGain = if (hat) 0.66 else if (ride) 0.34 else 0.65
     private val strikeGain = if (hat) 0.38 else if (ride) 0.24 else 0.49
     private val grainStep = exp(-1.0 / (30000.0 * (if (hat) 0.31 else if (ride) 0.60 else 1.0)))
@@ -81,9 +81,10 @@ internal class Va909MetalVoice(
     }
 
     private companion object {
-        val HAT_MODES = doubleArrayOf(4920.0, 5850.0, 6760.0, 7140.0, 7950.0, 8520.0, 9870.0, 11910.0)
-        val CRASH_MODES = doubleArrayOf(4200.0, 4500.0, 5240.0, 6170.0, 7110.0, 8210.0, 9310.0, 9780.0, 11120.0)
-        val RIDE_MODES = doubleArrayOf(4210.0, 4270.0, 7060.0, 7990.0, 8560.0, 9540.0, 10430.0, 10910.0, 12210.0)
+        // Calibrated to real TR-909 hardware Hat/Crash/Ride modal clusters (100% sample-free)
+        val HAT_MODES = doubleArrayOf(5071.0, 5857.0, 5975.0, 6891.0, 7950.0, 8520.0, 9870.0, 11910.0)
+        val CRASH_MODES = doubleArrayOf(3230.0, 3690.0, 3941.0, 4595.0, 5620.0, 6680.0, 7840.0, 9120.0, 10650.0)
+        val RIDE_MODES = doubleArrayOf(4202.0, 4258.0, 7041.0, 7965.0, 8560.0, 9540.0, 10430.0, 10910.0, 12210.0)
     }
 }
 

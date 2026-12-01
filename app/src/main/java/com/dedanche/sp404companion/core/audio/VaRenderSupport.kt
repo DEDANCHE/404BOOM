@@ -195,7 +195,7 @@ internal class Va808MetalVoice(
         if (!cymbal) {
             val band = hatHighPass.processHighPass(high)
             val air = hatAir.processHighPass(raw)
-            val mixture = if (closed) band * 0.57 + air * 1.14 else band + air * 0.24
+            val mixture = if (closed) band * 0.57 + air * 1.14 else band + air * 0.34
             return vca(mixture, 1.0) * 4.6
         }
 
@@ -222,10 +222,10 @@ internal class VaMachineClap(
     private val burstCount = if (tr808) 3 else 4
     private val rise = if (tr808) 0.00050 else 0.00024
     private val shape = if (tr808) 3.0 else 5.5
-    private val band = ResonantSvf(if (tr808) 1300.0 else 1520.0, if (tr808) 1.25 else 1.0, renderRate)
-    private val tailBand = ResonantSvf(if (tr808) 1120.0 else 1290.0, 0.87, renderRate)
-    private val edge = ResonantSvf(if (tr808) 4700.0 else 5450.0, 0.73, renderRate)
-    private val edgeGain = if (tr808) 0.13 else 0.17
+    private val band = ResonantSvf(if (tr808) 1050.0 else 1220.0, if (tr808) 1.45 else 1.20, renderRate)
+    private val tailBand = ResonantSvf(if (tr808) 1040.0 else 1150.0, if (tr808) 1.05 else 0.92, renderRate)
+    private val edge = ResonantSvf(if (tr808) 3400.0 else 4200.0, if (tr808) 0.85 else 0.80, renderRate)
+    private val edgeGain = if (tr808) 0.34 else 0.36
     private val tailDecayStep = exp(-1.0 / (renderRate * decay))
     private val tailRise = if (tr808) 0.005 else 0.002
     private val tailRiseStep = exp(-1.0 / (renderRate * tailRise))
