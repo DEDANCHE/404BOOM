@@ -669,10 +669,13 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     private fun deserializePads(prefix: String, arr: JSONArray?): List<PadSlotUi> {
         if (arr == null || arr.length() != 16) return emptyList()
         val list = ArrayList<PadSlotUi>(16)
+        val seen = BooleanArray(16)
+        val pendingSaved = ArrayList<Pair<String, SavedPad>>(16)
         for (i in 0 until 16) {
             val obj = arr.optJSONObject(i) ?: return emptyList()
             val idx = obj.optInt("index", i)
-            if (idx !in 0..15) return emptyList()
+            if (idx !in 0..15 || seen[idx]) return emptyList()
+            seen[idx] = true
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
             val pcmFile = resolvePadAudio(obj, fileName)
             val pcm = if (pcmFile.exists() && pcmFile.length() == 0L) {
@@ -695,10 +698,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             if (monoFloat != null && monoFloat.size == pcm.size) pad = pad.withFloatAudio(monoFloat)
             if (stereo != null && stereoFloat != null && stereoFloat.size == stereo.size) pad = pad.withStereoFloatAudio(stereoFloat)
             if (versionedPcm.matches(pcmFile.name)) {
-                savedPads["${prefix}_${idx}"] = SavedPad(pcmFile, pcm, stereo, pad.storedMonoFloat(), pad.storedStereoFloat())
+                pendingSaved.add("${prefix}_${idx}" to SavedPad(pcmFile, pcm, stereo, pad.storedMonoFloat(), pad.storedStereoFloat()))
             }
             list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }
+        for ((k, v) in pendingSaved) savedPads[k] = v
         return list
     }
 

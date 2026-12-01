@@ -95,6 +95,9 @@ internal class Sp404UsbTransport(
             return Result.failure(IllegalStateException("USB Bulk endpoints missing"))
         }
 
+        if (!hasPermission(device)) {
+            return Result.failure(SecurityException("USB permission not granted"))
+        }
         val conn = usbManager?.openDevice(device)
             ?: return Result.failure(IllegalStateException("Failed to open USB device"))
 
@@ -355,6 +358,29 @@ internal class Sp404UsbTransport(
         } finally {
             session.fileReplyPending = false
         }
+    }
+
+    suspend fun readRemoteFile(session: UsbSession, path: String, maxBytes: Int): ByteArray {
+        val size = statFileSize(session, path)
+            ?: throw IllegalStateException("File not found on SP-404MKII: $path")
+        check(size in 1L..maxBytes.toLong()) { "Remote file size out of range ($size bytes): $path" }
+        val total = size.toInt()
+        val out = java.io.ByteArrayOutputStream(total)
+        val handle = openRemoteFile(session, path, path, write = false)
+        try {
+            var offset = 0
+            while (offset < total) {
+                val count = minOf(Sp404UsbProtocol.CHUNK_SIZE, total - offset)
+                val ok = readRemoteChunk(session, path, handle, count) { _, data ->
+                    out.write(data)
+                }
+                check(ok) { "Incomplete read on $path at offset $offset" }
+                offset += count
+            }
+        } finally {
+            closeRemoteFileHandle(session, handle, path)
+        }
+        return out.toByteArray()
     }
 
     suspend fun statFileSize(session: UsbSession, remotePath: String): Long? {

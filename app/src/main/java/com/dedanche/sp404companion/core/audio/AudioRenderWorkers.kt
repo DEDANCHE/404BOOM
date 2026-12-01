@@ -89,7 +89,7 @@ internal object AudioRenderWorkers {
                         result[i] = OfflineRenderRate.at(rate) { transform(i, items[i]) }
                     }
                 } finally {
-                    inWorker.set(false)
+                    inWorker.remove()
                 }
             })
             futures.add(task)
@@ -102,7 +102,7 @@ internal object AudioRenderWorkers {
                     result[i] = OfflineRenderRate.at(rate) { transform(i, items[i]) }
                 }
             } finally {
-                inWorker.set(false)
+                inWorker.remove()
             }
             for (f in futures) f.get()
         } catch (e: InterruptedException) {

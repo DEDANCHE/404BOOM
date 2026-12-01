@@ -26,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
@@ -129,8 +131,8 @@ class MainActivity : ComponentActivity() {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (idx >= 0 && c.moveToFirst()) {
-                    val raw = c.getString(idx).orEmpty()
-                    if (raw.isNotBlank()) return raw.substringBeforeLast('.')
+                    val raw = c.getString(idx).orEmpty().substringBeforeLast('.').trim()
+                    if (raw.isNotBlank()) return raw
                 }
             }
         }
@@ -199,18 +201,26 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(viewModel) {
-                viewModel.kitFilePicker.collect { asZip ->
-                    runCatching {
-                        if (asZip) {
-                            val name = viewModel.preparedLocalZipFilename()
-                                ?: error("No ZIP filename prepared")
-                            createZipLauncher.launch(name)
-                        } else {
-                            openUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    viewModel.kitFilePicker.collect { asZip ->
+                        runCatching {
+                            if (asZip) {
+                                val name = viewModel.preparedLocalZipFilename()
+                                    ?: error("No ZIP filename prepared")
+                                createZipLauncher.launch(name)
+                            } else {
+                                openUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
+                            }
+                        }.onFailure { err ->
+                            viewModel.cancelPendingKitFileExport("FILE PICKER UNAVAILABLE: ${err.message ?: "ERROR"}")
                         }
-                    }.onFailure { err ->
-                        viewModel.cancelPendingKitFileExport("FILE PICKER UNAVAILABLE: ${err.message ?: "ERROR"}")
                     }
+                }
+            }
+
+            fun launchSaf(onFailure: (String) -> Unit = { viewModel.cancelPendingSafPickers(it) }, block: () -> Unit) {
+                runCatching(block).onFailure { err ->
+                    onFailure("FILE PICKER UNAVAILABLE: ${err.message ?: "ERROR"}")
                 }
             }
 
@@ -224,29 +234,29 @@ class MainActivity : ComponentActivity() {
                 },
                 onLaunchBatchZipExport = {
                     val filename = viewModel.prepareBatchZipFilename()
-                    createBatchZipLauncher.launch(filename)
+                    launchSaf { createBatchZipLauncher.launch(filename) }
                 },
                 onLaunchBatchUnzippedExport = {
                     viewModel.prepareBatchFolderExport()
-                    openBatchUnzippedDirLauncher.launch(removableExportStart(this@MainActivity))
+                    launchSaf { openBatchUnzippedDirLauncher.launch(removableExportStart(this@MainActivity)) }
                 },
                 onLaunchMidiExport = {
-                    createMidiLauncher.launch(viewModel.preparePatternMidiFilename())
+                    launchSaf { createMidiLauncher.launch(viewModel.preparePatternMidiFilename()) }
                 },
                 onLaunchActiveKitPack = {
-                    viewModel.prepareActiveKitPack()?.let { activeKitPackLauncher.launch(it) }
+                    viewModel.prepareActiveKitPack()?.let { pack -> launchSaf { activeKitPackLauncher.launch(pack) } }
                 },
                 onLaunchVaultBackup = {
-                    backupVaultLauncher.launch("SP404MK2_USER_VAULT_BACKUP.zip")
+                    launchSaf { backupVaultLauncher.launch("SP404MK2_USER_VAULT_BACKUP.zip") }
                 },
                 onLaunchVaultRestore = {
-                    restoreVaultLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                    launchSaf { restoreVaultLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
                 },
                 onLaunchAudioImport = {
-                    importAudioLauncher.launch(arrayOf("audio/*"))
+                    launchSaf { importAudioLauncher.launch(arrayOf("audio/*")) }
                 },
                 onLaunchSmpBankPull = {
-                    pullSmpTreeLauncher.launch(null)
+                    launchSaf { pullSmpTreeLauncher.launch(removableExportStart(this@MainActivity)) }
                 },
                 onRequestHardwareScanUsbPermission = { device, bank ->
                     requestUsbPermission(device, bankToRetry = null, isBatch = false, scanBank = bank)
@@ -264,6 +274,23 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.setPreviewForeground(true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val pending = viewModel.pendingUsbPermission
+        if (pending != null) {
+            val mgr = usbManager
+            val attached = mgr?.deviceList?.get(pending.device.deviceName)?.takeIf {
+                it.deviceId == pending.device.deviceId && it.vendorId == pending.device.vendorId &&
+                    it.productId == pending.device.productId
+            }
+            when {
+                attached == null -> finishUsbPermission(pending, null)
+                mgr.hasPermission(attached) -> finishUsbPermission(pending, attached)
+                System.currentTimeMillis() - pending.requestedAtMs > 10_000L -> finishUsbPermission(pending, null)
+            }
+        }
     }
 
     override fun onStop() {

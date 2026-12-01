@@ -809,6 +809,82 @@ class Sp404UsbBankExporter(context: Context) {
         "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_%02d/SMPL/BANK%d-%02d.SMP"
             .format(Locale.ROOT, projectNum, bank - 'A' + 1, offset + 1)
 
+    private fun flashPatternPath(projectNum: Int, patternIndex0: Int): String =
+        "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_%02d/PTN/PTN%05d.BIN"
+            .format(Locale.ROOT, projectNum, patternIndex0 + 1)
+
+    suspend fun exportPatternBin(
+        device: UsbDevice,
+        projectNum1Based: Int,
+        patternIndex0: Int,
+        binBytes: ByteArray,
+        allowOverwrite: Boolean = false
+    ): Result<Unit> {
+        require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
+        require(patternIndex0 in 0 until 160) { "Invalid pattern slot: $patternIndex0" }
+        require(binBytes.isNotEmpty()) { "Pattern BIN payload is empty" }
+        val targetProj0 = projectNum1Based - 1
+        val bankChar = 'A' + (patternIndex0 / 16)
+        val slotLabel = "$bankChar${(patternIndex0 % 16) + 1}"
+        return withSp404Session(device, recoverFlashCleanup = true) { session ->
+            selectProjectAndCheckProtect(session, targetProj0, listOf(bankChar))
+            val path = flashPatternPath(projectNum1Based, patternIndex0)
+            if (!allowOverwrite) {
+                check(statFileSize(session, path) == null) {
+                    "Pattern slot $slotLabel is already occupied on SP-404MKII"
+                }
+            }
+            requireActiveFlashProject(session, targetProj0)
+            val stagingPath = "$path.PART"
+            runCatching { unlinkRemoteFile(session, stagingPath) }
+            val handle = openFileWrite(session, stagingPath, "pattern $slotLabel")
+            var closed = false
+            var targetUnlinked = false
+            try {
+                transport.writeBatchedChecked(session, handle, binBytes, "write pattern $slotLabel")
+                closeWrittenFileChecked(session, handle, "close pattern $slotLabel")
+                closed = true
+                check(statFileSize(session, stagingPath) == binBytes.size.toLong()) {
+                    "Pattern staging size mismatch on SP-404MKII for $slotLabel"
+                }
+                if (allowOverwrite && statFileSize(session, path) != null) {
+                    unlinkRemoteFile(session, path)
+                    targetUnlinked = true
+                }
+                renameRemotePath(session, stagingPath, path)
+            } catch (t: Throwable) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (!closed) runCatching { closeRemoteFileHandle(session, handle, stagingPath) }
+                    if (!targetUnlinked) runCatching { unlinkRemoteFile(session, stagingPath) }
+                }
+                throw t
+            }
+            requireActiveFlashProject(session, targetProj0)
+            check(statFileSize(session, path) == binBytes.size.toLong() && remoteFileMatches(session, path, binBytes)) {
+                "Pattern verification failed on SP-404MKII for $slotLabel"
+            }
+        }
+    }
+
+    suspend fun importPatternBin(
+        device: UsbDevice,
+        projectNum1Based: Int,
+        patternIndex0: Int,
+        maxBytes: Int
+    ): Result<ByteArray> {
+        require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
+        require(patternIndex0 in 0 until 160) { "Invalid pattern slot: $patternIndex0" }
+        require(maxBytes > 0) { "Invalid maxBytes: $maxBytes" }
+        var payload: ByteArray? = null
+        return withSp404Session(device, recoverFlashCleanup = false) { session ->
+            ensureProjectSelected(session, projectNum1Based - 1)
+            val path = flashPatternPath(projectNum1Based, patternIndex0)
+            payload = transport.readRemoteFile(session, path, maxBytes)
+        }.map {
+            checkNotNull(payload) { "USB pattern read returned no data" }
+        }
+    }
+
     private suspend fun preflightFlashBank(
         session: UsbSession, projectNum: Int, bank: Char, pads: List<KitPad>, plannedPads: MutableSet<Int>,
         receipt: FlashReceipt

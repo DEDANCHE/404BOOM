@@ -14,7 +14,7 @@ internal object SeqPatternBin {
     private const val END = 0x8c
     private const val BASE_PITCH = 0x8d
     private const val MAX_GATE_TICKS = 0x10000
-    private const val MAX_BYTES = (SEQ_MAX_EVENTS + 1024) * RECORD
+    internal const val MAX_BYTES = (SEQ_MAX_EVENTS + 1024) * RECORD
 
     fun read(input: InputStream, bpm: Int): SeqPattern {
         val bytes = ByteArrayOutputStream()
@@ -28,7 +28,7 @@ internal object SeqPatternBin {
         return decode(bytes.toByteArray(), bpm)
     }
 
-    private fun decode(bytes: ByteArray, bpm: Int): SeqPattern {
+    internal fun decode(bytes: ByteArray, bpm: Int): SeqPattern {
         require(bytes.size >= 2 * RECORD && bytes.size % RECORD == 0) { "INVALID MKII BIN LENGTH" }
         fun byte(index: Int): Int = bytes[index].toInt() and 255
         val footer = bytes.size - RECORD
@@ -81,6 +81,12 @@ internal object SeqPatternBin {
     }
 
     fun encode(pattern: SeqPattern): ByteArray {
+        require(pattern.bars in 1..64) { "BIN PATTERN LENGTH OUT OF RANGE" }
+        require(pattern.loopStartBar in 0 until pattern.bars) { "BIN LOOP START OUT OF RANGE" }
+        if (pattern.loopBars == 0) require(pattern.loopStartBar == 0) { "BIN LOOP LENGTH OUT OF RANGE" }
+        require(pattern.playbackBars in 1..(pattern.bars - pattern.loopStartBar)) { "BIN LOOP LENGTH OUT OF RANGE" }
+        require(pattern.events.size < SEQ_MAX_EVENTS) { "BIN TOO MANY EVENTS" }
+        require(pattern.events.toSet().size == pattern.events.size) { "BIN CONTAINS IDENTICAL PAD EVENTS" }
         val meter = pattern.binMeterCode ?: when (pattern.beats) {
             3 -> 1
             4 -> 0
@@ -108,13 +114,19 @@ internal object SeqPatternBin {
         }
 
         for (event in pattern.events.sortedBy(pattern::startOf)) {
-            require(event.pitch in -12..12 && event.duration in 1..MAX_GATE_TICKS) { "BIN NOTE PITCH OR GATE OUT OF RANGE" }
+            require(
+                event.pitch in -12..12 &&
+                    event.duration in 1..MAX_GATE_TICKS &&
+                    event.velocity in 0..127 &&
+                    event.sound.bank in 0 until SEQ_BANKS &&
+                    event.sound.pad in 0 until SEQ_PADS
+            ) { "BIN NOTE OUT OF RANGE" }
             advance(pattern.startOf(event))
             val native = event.nativeNote
             val pad = event.sound.index
             // PTN records count from zero: a 120-tick step ends at tick 119 relative to its onset.
             val gateEnd = event.duration - 1
-            val pitchCode = if (event.pitch == 0 && native?.pitchCode == 0) 0 else BASE_PITCH + event.pitch
+            val pitchCode = if (event.pitch == 0 && (native == null || native.pitchCode == 0)) 0 else BASE_PITCH + event.pitch
             pending = byteArrayOf(0, (PAD_FIRST + pad % PADS_PER_GROUP).toByte(),
                 ((native?.flags ?: 0) or (pad / PADS_PER_GROUP)).toByte(), pitchCode.toByte(),
                 event.velocity.toByte(), (native?.offVelocity ?: 64).toByte(), gateEnd.toByte(), (gateEnd shr 8).toByte())

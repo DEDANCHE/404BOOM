@@ -126,6 +126,21 @@ fun AsciiGeneratorScreen(
     var containerPosInRoot by remember { mutableStateOf(Offset.Zero) }
     var dropZoneBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var activeDrag by remember { mutableStateOf<PadDragState?>(null) }
+    var dragRootPos by remember { mutableStateOf(Offset.Zero) }
+    var clearArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(clearArmed) {
+        if (clearArmed) {
+            kotlinx.coroutines.delay(3000)
+            clearArmed = false
+        }
+    }
+    LaunchedEffect(state.activeTab, state.activeCollectorBankIndex) {
+        clearArmed = false
+        if (state.activeTab == 20 || state.isCuicaTab || state.isClavesGuiroTab ||
+            state.isBassDrumTab || state.isSnareDrumTab || state.isCowbellAgogoTab || state.isHiHatTab) {
+            showGenrePicker = false
+        }
+    }
     val density = LocalDensity.current
     val dropInflatePx = remember(density) { with(density) { 12.dp.toPx() } }
     val latestHapticsEnabled by rememberUpdatedState(state.hapticsEnabled)
@@ -133,8 +148,11 @@ fun AsciiGeneratorScreen(
     val handlePadDragMove: (Int, Long, String, Offset) -> Unit = remember {
         { padIdx, pointerId, label, rootPos ->
             val cur = activeDrag
-            if (cur == null || (cur.padIndex == padIdx && cur.pointerId == pointerId)) {
+            if (cur == null) {
+                dragRootPos = rootPos
                 activeDrag = PadDragState(padIdx, pointerId, label, rootPos)
+            } else if (cur.padIndex == padIdx && cur.pointerId == pointerId) {
+                dragRootPos = rootPos
             }
         }
     }
@@ -159,8 +177,10 @@ fun AsciiGeneratorScreen(
             }
         }
     }
-    val isDropZoneHovered = remember(activeDrag, dropZoneBoundsInRoot, dropInflatePx) {
-        activeDrag?.let { drag -> dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(drag.rootPos) } == true
+    val isDropZoneHovered by remember(dropInflatePx) {
+        derivedStateOf {
+            activeDrag != null && dropZoneBoundsInRoot?.inflate(dropInflatePx)?.contains(dragRootPos) == true
+        }
     }
 
     BackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
@@ -326,12 +346,19 @@ fun AsciiGeneratorScreen(
                             }
                             if (state.currentCollectorBank.any { !it.isEmptyCollectorSlot() }) {
                                 AsciiTabButton(
-                                    label = "[CLR B${state.activeCollectorBankIndex + 1}]",
-                                    selected = false,
-                                    fg = dim,
+                                    label = if (clearArmed) "[CONFIRM CLR?]" else "[CLR B${state.activeCollectorBankIndex + 1}]",
+                                    selected = clearArmed,
+                                    fg = if (clearArmed) accent else dim,
                                     bg = bg
                                 ) {
-                                    if (!state.isExporting) viewModel.clearCollectorBank()
+                                    if (!state.isExporting) {
+                                        if (clearArmed) {
+                                            clearArmed = false
+                                            viewModel.clearCollectorBank()
+                                        } else {
+                                            clearArmed = true
+                                        }
+                                    }
                                 }
                             }
                             AsciiTabButton(
@@ -351,7 +378,7 @@ fun AsciiGeneratorScreen(
                                 if (!state.isExporting) showBlendModal = true
                             }
                             AsciiTabButton(
-                                label = "[SD PULL]",
+                                label = "[SD PULL:${state.hardwareInspectBank}]",
                                 selected = false,
                                 fg = accent,
                                 bg = bg
@@ -546,6 +573,8 @@ fun AsciiGeneratorScreen(
                         onLoadPatternSounds = viewModel::loadPatternSounds,
                         availableBouncePadBytes = viewModel::availableBouncePadBytes,
                         onPlaceBouncePad = viewModel::placeBouncePad,
+                        onExportUsbBin = viewModel::exportSeqBinToUsb,
+                        onImportUsbBin = viewModel::importSeqBinFromUsb,
                         modifier = Modifier.weight(1f).padding(top = 6.dp))
                 }
                 return@Column
@@ -620,8 +649,14 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadChipClockMode()
                         },
-                        onCycleFm = viewModel::cycleSelectedPadFm,
-                        onToggleFmGroove = viewModel::toggleGroovePlay,
+                        onCycleFm = { p, op ->
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadFm(p, op)
+                        },
+                        onToggleFmGroove = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleGroovePlay()
+                        },
                         onCycleMalletInstrument = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletInstrument()
@@ -630,11 +665,23 @@ fun AsciiGeneratorScreen(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletBuzz()
                         },
-                        onCycleMalletStrike = viewModel::cycleSelectedPadMalletStrike,
-                        onCycleMalletMotor = viewModel::cycleSelectedPadMalletMotor,
-                        onCycleMalletTubeTuning = viewModel::cycleSelectedPadMalletTubeTuning,
+                        onCycleMalletStrike = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadMalletStrike()
+                        },
+                        onCycleMalletMotor = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadMalletMotor()
+                        },
+                        onCycleMalletTubeTuning = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadMalletTubeTuning()
+                        },
                         malletPedalOpen = audioPerformance.malletPedalOpen,
-                        onToggleMalletPedal = viewModel::toggleMalletPedal,
+                        onToggleMalletPedal = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleMalletPedal()
+                        },
                         onCycleMalletArticulation = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletArticulation()
@@ -815,16 +862,23 @@ fun AsciiGeneratorScreen(
                                 }
 
                                 AsciiActionButton(
-                                    title = if (isPads) "CLEAR" else "RANDOM",
-                                    subtitle = rollSubtitle,
-                                    fg = btn2Color,
+                                    title = if (isPads) (if (clearArmed) "CONFIRM?" else "CLEAR") else "RANDOM",
+                                    subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
+                                    fg = if (isPads && clearArmed) accent else btn2Color,
                                     bg = bg,
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                     enabled = !state.isExporting && (!isPads || collectorFilledCount > 0)
                                 ) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (isPads) {
-                                        if (!state.isExporting) viewModel.clearCollectorBank()
+                                        if (!state.isExporting) {
+                                            if (clearArmed) {
+                                                clearArmed = false
+                                                viewModel.clearCollectorBank()
+                                            } else {
+                                                clearArmed = true
+                                            }
+                                        }
                                     } else {
                                         viewModel.rollActiveKit()
                                     }
@@ -928,16 +982,23 @@ fun AsciiGeneratorScreen(
                                 }
 
                                 AsciiActionButton(
-                                    title = if (isPads) "CLEAR" else "RANDOM",
-                                    subtitle = rollSubtitle,
-                                    fg = btn2Color,
+                                    title = if (isPads) (if (clearArmed) "CONFIRM?" else "CLEAR") else "RANDOM",
+                                    subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
+                                    fg = if (isPads && clearArmed) accent else btn2Color,
                                     bg = bg,
                                     modifier = Modifier.weight(1f),
                                     enabled = !state.isExporting && (!isPads || collectorFilledCount > 0)
                                 ) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (isPads) {
-                                        if (!state.isExporting) viewModel.clearCollectorBank()
+                                        if (!state.isExporting) {
+                                            if (clearArmed) {
+                                                clearArmed = false
+                                                viewModel.clearCollectorBank()
+                                            } else {
+                                                clearArmed = true
+                                            }
+                                        }
                                     } else {
                                         viewModel.rollActiveKit()
                                     }
@@ -1036,13 +1097,15 @@ fun AsciiGeneratorScreen(
 
 
         activeDrag?.let { drag ->
-            val dragOffsetX = with(density) { 105.dp.toPx() }
-            val dragOffsetY = with(density) { 56.dp.toPx() }
-            val relX = (drag.rootPos.x - containerPosInRoot.x - dragOffsetX).roundToInt().coerceAtLeast(0)
-            val relY = (drag.rootPos.y - containerPosInRoot.y - dragOffsetY).roundToInt().coerceAtLeast(0)
+            val dragOffsetX = remember(density) { with(density) { 105.dp.toPx() } }
+            val dragOffsetY = remember(density) { with(density) { 56.dp.toPx() } }
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(relX, relY) }
+                    .offset {
+                        val relX = (dragRootPos.x - containerPosInRoot.x - dragOffsetX).roundToInt().coerceAtLeast(0)
+                        val relY = (dragRootPos.y - containerPosInRoot.y - dragOffsetY).roundToInt().coerceAtLeast(0)
+                        IntOffset(relX, relY)
+                    }
                     .background(if (isDropZoneHovered) accent else bg)
                     .border(BorderStroke(1.5.dp, if (isDropZoneHovered) fg else accent))
                     .padding(horizontal = 8.dp, vertical = 4.dp)

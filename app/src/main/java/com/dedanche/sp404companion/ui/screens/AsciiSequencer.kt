@@ -165,10 +165,18 @@ internal fun AsciiSequencer(
     onLoadPatternSounds: (Map<Int, Set<Int>>) -> Unit,
     availableBouncePadBytes: () -> Long,
     onPlaceBouncePad: (Int, Int, KitPad) -> Boolean,
+    onExportUsbBin: (SeqAddress, Boolean) -> Unit = { _, _ -> },
+    onImportUsbBin: (SeqAddress, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val project by session.project.collectAsState()
     val status by session.status.collectAsState()
+    val midiDevices by session.midiInputDevices.collectAsState()
+    val usbOccupiedSlot by session.usbOccupiedSlot.collectAsState()
+    DisposableEffect(session) {
+        session.setMidiInputActive(true)
+        onDispose { session.setMidiInputActive(false) }
+    }
     val audioExportProgress by session.audioExportProgress.collectAsState()
     val audioSaveRetry by session.audioSaveRetry.collectAsState()
     val transport by session.transport.collectAsState()
@@ -266,12 +274,23 @@ internal fun AsciiSequencer(
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SeqKey("PAT", colors, selected = page != 1) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SeqKey("PAT", colors, selected = page == 0) {
                 closeBankMap()
                 page = 0
             }
             SeqKey("MIX", colors, selected = page == 1) { page = 1 }
+            SeqKey("GEN", colors, selected = page == 2) {
+                closeBankMap()
+                page = 2
+            }
+            if (midiDevices.isNotEmpty()) {
+                val label = if (midiDevices.size == 1) midiDevices.first() else "${midiDevices.size} DEV"
+                SeqText("MIDI IN: $label", accent, maxLines = 1)
+            }
         }
         transport.playing?.let { SeqText("PLAY ${it.label} · BAR ${transport.bar + 1}", accent) }
         transport.queued?.takeIf { it != transport.playing }?.let {
@@ -282,10 +301,10 @@ internal fun AsciiSequencer(
             SeqText(status ?: "LOADING SEQ PROJECT…", fg)
             return@Column
         }
-        val tab = when {
-            page != 1 -> "pat"
-            mappingBank >= 0 -> "bankMap"
-            else -> "mix"
+        val tab = when (page) {
+            1 -> if (mappingBank >= 0) "bankMap" else "mix"
+            2 -> "gen"
+            else -> "pat"
         }
         tabState.SaveableStateProvider(tab) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -302,6 +321,7 @@ internal fun AsciiSequencer(
                         mappingExportSounds = if (mappingFromExport) audioExportBlocker?.requiredSounds else null,
                         onMappingBank = { mappingBank = it },
                         onCloseBankMap = ::closeBankMap)
+                    2 -> AsciiSeqGenerator(state, loaded, session, transport, soundBank, ::selectSoundBank, colors)
                     else -> SeqPatternEditor(state, loaded, session, transport, soundBank, ::selectSoundBank, colors,
                         onCollectorBank = ::selectCollectorBank,
                         onLoadPatternSounds = onLoadPatternSounds,
@@ -319,7 +339,12 @@ internal fun AsciiSequencer(
                             binImportSlot = address.index
                             binReplace = replace
                             binImport.launch(arrayOf("*/*"))
-                        })
+                        },
+                        onExportUsbBin = onExportUsbBin,
+                        onImportUsbBin = onImportUsbBin,
+                        usbOccupiedSlot = usbOccupiedSlot,
+                        usbTargetProject = state.targetProject,
+                        usbBusy = state.isExporting)
                 }
             }
         }
@@ -517,7 +542,12 @@ private fun SeqPatternEditor(
     onExportBin: (SeqAddress) -> Unit,
     onExportAudio: (SeqAddress, Boolean) -> Unit,
     onBounceChain: (Int, SeqPatternChain) -> Unit,
-    onImportBin: (SeqAddress, Boolean) -> Unit
+    onImportBin: (SeqAddress, Boolean) -> Unit,
+    onExportUsbBin: (SeqAddress, Boolean) -> Unit = { _, _ -> },
+    onImportUsbBin: (SeqAddress, Boolean) -> Unit = { _, _ -> },
+    usbOccupiedSlot: SeqAddress? = null,
+    usbTargetProject: Int = 1,
+    usbBusy: Boolean = false
 ) {
     var mode by rememberSaveable { mutableStateOf(PatternMode.SELECT) }
     var patternBank by rememberSaveable { mutableIntStateOf(0) }
@@ -534,6 +564,15 @@ private fun SeqPatternEditor(
     var chainSlots by rememberSaveable { mutableStateOf(intArrayOf()) }
     var chainRepeat by rememberSaveable { mutableStateOf(SeqChainRepeat.ALL) }
     var chainCursor by rememberSaveable { mutableIntStateOf(0) }
+    DisposableEffect(mode) {
+        onDispose {
+            if (mode == PatternMode.CHAIN) {
+                session.savePatternChain(chainIndex, SeqPatternChain(chainSlots.map {
+                    SeqAddress(it / SEQ_PADS, it % SEQ_PADS)
+                }, chainRepeat))
+            }
+        }
+    }
     var sourceSlot by rememberSaveable { mutableIntStateOf(-1) }
     var destinationSlot by rememberSaveable { mutableIntStateOf(-1) }
     var extractPads by rememberSaveable { mutableStateOf<IntArray?>(null) }
@@ -608,6 +647,7 @@ private fun SeqPatternEditor(
     val countIn by session.countIn.collectAsState()
     val choosingChain = mode == PatternMode.SELECT && (chainHold || chainPicker)
     val quantize = SeqQuantize.entries[quantizeIndex]
+    LaunchedEffect(quantize, strength) { session.setLiveQuantize(quantize, strength) }
     val substep = SeqSubstep.values[substepIndex]
     val stepRecording = when (mode) {
         PatternMode.STEPS, PatternMode.STEP_SETUP, PatternMode.SOUND, PatternMode.MICROSCOPE -> true
@@ -1456,6 +1496,20 @@ private fun SeqPatternEditor(
                 else confirm = SeqConfirmation("REPLACE PATTERN ${target.label} FROM BIN?") { onImportBin(target, true) }
             }
             if (pattern != null) SeqKey("EXPORT BIN", colors) { onExportBin(target) }
+            SeqKey("USB BIN IN P$usbTargetProject", colors, enabled = !usbBusy && target.bank !in project.protectedBanks) {
+                if (pattern == null) onImportUsbBin(target, false)
+                else confirm = SeqConfirmation("REPLACE ${target.label} FROM SP-404 PRJ $usbTargetProject?") { onImportUsbBin(target, true) }
+            }
+            if (pattern != null) {
+                SeqKey("USB BIN OUT P$usbTargetProject", colors, enabled = !usbBusy) { onExportUsbBin(target, false) }
+                if (usbOccupiedSlot == target) {
+                    SeqKey("OVERWRITE USB", colors, enabled = !usbBusy) {
+                        confirm = SeqConfirmation("OVERWRITE ${target.label} ON SP-404 PRJ $usbTargetProject?") {
+                            onExportUsbBin(target, true)
+                        }
+                    }
+                }
+            }
             if (pattern?.events?.isNotEmpty() == true) {
                 SeqKey("EXPORT 404 MID", colors) { onExport(target, SeqMidi.Profile.SP404) }
                 SeqKey("EXPORT MID", colors) { onExport(target, SeqMidi.Profile.STANDARD) }

@@ -26,12 +26,19 @@ internal object StreamingPadPreview {
             .build()
         try {
             if (device != null) track.setPreferredDevice(device)
-            track.setVolume(gain)
-            track.play()
+            track.setVolume(gain.coerceIn(0f, 1f))
+            val totalFrames = pcm.size / channels
             var offset = 0
+            while (offset < pcm.size) {
+                val pre = track.write(pcm, offset, minOf(pcm.size - offset, 4096), AudioTrack.WRITE_NON_BLOCKING)
+                if (pre <= 0) break
+                offset += pre
+            }
+            track.play()
             var lastHead = 0
             var lastProgress = System.nanoTime()
-            while (lastHead < pcm.size / channels) {
+            var stoppedForDrain = false
+            while (lastHead < totalFrames) {
                 coroutineContext.ensureActive()
                 val head = track.playbackHeadPosition
                 if (head > lastHead) {
@@ -46,11 +53,25 @@ internal object StreamingPadPreview {
                         lastProgress = System.nanoTime()
                         continue
                     }
+                    check(System.nanoTime() - lastProgress < 5_000_000_000L) { "Long audio preview stalled" }
+                } else {
+                    if (!stoppedForDrain) {
+                        runCatching { track.stop() }
+                        stoppedForDrain = true
+                    }
+                    // Some HALs stop advancing playbackHeadPosition a few frames before totalFrames during drain.
+                    val idleNs = System.nanoTime() - lastProgress
+                    if (lastHead > 0 && idleNs >= 250_000_000L) break
+                    check(idleNs < 5_000_000_000L) { "Long audio preview stalled" }
                 }
-                check(System.nanoTime() - lastProgress < 5_000_000_000L) { "Long audio preview stalled" }
                 delay(10)
             }
         } finally {
+            runCatching {
+                track.setVolume(0f)
+                track.pause()
+                track.flush()
+            }
             track.release()
         }
     }

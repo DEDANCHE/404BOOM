@@ -16,7 +16,7 @@ import java.util.zip.ZipOutputStream
  */
 internal object PresetVaultZipBackup {
     private const val MAX_ZIP_ENTRY_BYTES = 4 * 1024 * 1024
-    private const val MAX_ZIP_TOTAL_BYTES = 128 * 1024 * 1024
+    private const val MAX_ZIP_TOTAL_BYTES = 256 * 1024 * 1024
     private const val MAX_ZIP_ENTRIES = 4096
     private val VALID_ZIP_PCM_REGEX = Regex("^kit_[A-Za-z0-9_-]+/pad_(0[0-9]|1[0-5])(?:_stereo)?\\.(?:pcm|f32)$")
 
@@ -53,7 +53,7 @@ internal object PresetVaultZipBackup {
                 for (pcm in listOf(mono, stereo)) {
                     val f = PcmStorageIo.floatFile(pcm)
                     if (f.exists()) {
-                        checkNotNull(PcmStorageIo.readFloatAudio(pcm))
+                        check(PcmStorageIo.validateFloatAudioStreaming(pcm))
                         entries["${kit.id}/${f.name}"] = f
                         if (pcm == mono) floatMonoMask = floatMonoMask or (1 shl pad)
                         else floatStereoMask = floatStereoMask or (1 shl pad)
@@ -119,7 +119,7 @@ internal object PresetVaultZipBackup {
         var totalUncompressedBytes = 0
 
         try {
-            ZipInputStream(inputStream).use { zis ->
+            ZipInputStream(java.io.BufferedInputStream(inputStream, 64 * 1024)).use { zis ->
                 var entryCount = 0
                 val seenEntries = mutableSetOf<String>()
                 var entry = zis.nextEntry
@@ -144,10 +144,10 @@ internal object PresetVaultZipBackup {
                         }
                         val remainingBudget = (MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes).coerceAtLeast(0)
                         val maxForEntry = minOf(maxZipEntryBytes(name), remainingBudget)
-                        val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
-                            ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
-                        totalUncompressedBytes += bytes.size
                         if (isIndex) {
+                            val bytes = PcmStorageIo.readBoundedBytes(zis, maxForEntry)
+                                ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
+                            totalUncompressedBytes += bytes.size
                             importedIndexBytes = bytes
                         } else {
                             val stagedFile = File(stagingDir, name)
@@ -155,7 +155,9 @@ internal object PresetVaultZipBackup {
                                 "Unsafe vault staging path: $name"
                             }
                             stagedFile.parentFile?.mkdirs()
-                            PcmStorageIo.writeAtomicBytes(stagedFile, bytes)
+                            val written = PcmStorageIo.copyBoundedToFile(zis, stagedFile, maxForEntry)
+                                ?: throw IllegalArgumentException("Vault backup entry exceeds safety size limit: $name")
+                            totalUncompressedBytes += written
                             stagedFiles[name] = stagedFile
                         }
                     }
@@ -206,8 +208,8 @@ internal object PresetVaultZipBackup {
                 var floatStereoMask = 0
                 for (pad in 0 until 16) {
                     val mono = File(File(stagingDir, id), "pad_%02d.pcm".format(Locale.ROOT, pad))
-                    if (PcmStorageIo.readFloatAudio(mono) != null) floatMonoMask = floatMonoMask or (1 shl pad)
-                    if (PcmStorageIo.readFloatAudio(PcmStorageIo.stereoFile(mono)) != null) floatStereoMask = floatStereoMask or (1 shl pad)
+                    if (PcmStorageIo.validateFloatAudioStreaming(mono)) floatMonoMask = floatMonoMask or (1 shl pad)
+                    if (PcmStorageIo.validateFloatAudioStreaming(PcmStorageIo.stereoFile(mono))) floatStereoMask = floatStereoMask or (1 shl pad)
                 }
                 for ((key, actual) in listOf("floatMonoMask" to floatMonoMask, "floatStereoMask" to floatStereoMask)) {
                     require(!obj.has(key) || obj.getInt(key) == actual) { "Missing or unexpected Float32 audio for $id ($key)" }

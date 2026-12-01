@@ -69,19 +69,99 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val exporter = Sp404UsbBankExporter(app)
     internal val storage = LocalKitStorage(app)
     internal val vaultStorage = PresetVaultStorage(app)
+    internal val vaultMutationMutex = kotlinx.coroutines.sync.Mutex()
     internal val previewPlayer = PadPreviewPlayer(viewModelScope, app)
-    internal val sequencer by lazy {
+    private val sequencerDelegate = lazy {
         SequencerSession(getApplication<Application>(), viewModelScope, previewPlayer) { address ->
             _state.value.collectorBanks.getOrNull(address.bank)?.getOrNull(address.pad)?.kitPad
                 ?.takeIf { it.pcm.isNotEmpty() }
         }
     }
+    internal val sequencer: SequencerSession by sequencerDelegate
     val previewPeakBars: StateFlow<Int> = previewPlayer.peakBars
     val previewPerformance = previewPlayer.settings
 
     internal fun setPreviewForeground(value: Boolean) {
-        if (!value && _state.value.isSequencerTab) sequencer.stop()
+        if (!value) {
+            if (_state.value.isGroovePlaying) stopGroove()
+            if (sequencerDelegate.isInitialized()) {
+                if (_state.value.isSequencerTab) sequencer.stop()
+                sequencer.setMidiInputActive(false)
+            }
+        } else if (sequencerDelegate.isInitialized() && _state.value.isSequencerTab) {
+            sequencer.setMidiInputActive(true)
+        }
         previewPlayer.setForeground(value)
+    }
+
+    internal fun cancelPendingSafPickers(reason: String) {
+        pendingBatchFileExport = null
+        pendingKitPack = null
+        _state.update { it.copy(statusMessage = reason) }
+    }
+
+    private var seqUsbJob: Job? = null
+
+    internal fun exportSeqBinToUsb(address: com.dedanche.sp404companion.core.seq.SeqAddress, allowOverwrite: Boolean = false) {
+        if (seqUsbJob?.isActive == true || _state.value.isExporting) {
+            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
+            return
+        }
+        val device = exporter.findSp404Device() ?: run {
+            sequencer.setStatus("SP-404MKII NOT CONNECTED")
+            return
+        }
+        if (!exporter.hasPermission(device)) {
+            sequencer.setStatus("GRANT USB ACCESS IN [OPT] FIRST")
+            return
+        }
+        val bytes = sequencer.exportPatternBinBytes(address) ?: return
+        val projectNum = _state.value.targetProject
+        sequencer.setUsbOccupiedSlot(null)
+        sequencer.setStatus("USB EXPORTING ${address.label} (PRJ $projectNum)…")
+        seqUsbJob = viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                exporter.exportPatternBin(device, projectNum, address.index, bytes, allowOverwrite)
+            }
+            res.onSuccess {
+                sequencer.setUsbOccupiedSlot(null)
+                sequencer.setStatus("USB BIN WRITTEN TO ${address.label} (PRJ $projectNum)")
+            }.onFailure { err ->
+                if (!allowOverwrite && err.message?.contains("already occupied", ignoreCase = true) == true) {
+                    sequencer.setUsbOccupiedSlot(address)
+                }
+                sequencer.setStatus(err.message ?: "USB BIN EXPORT FAILED")
+            }
+        }
+    }
+
+    internal fun importSeqBinFromUsb(address: com.dedanche.sp404companion.core.seq.SeqAddress, replace: Boolean) {
+        if (seqUsbJob?.isActive == true || _state.value.isExporting) {
+            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
+            return
+        }
+        if (!sequencer.canImportBinSlot(address, replace)) return
+        val device = exporter.findSp404Device() ?: run {
+            sequencer.setStatus("SP-404MKII NOT CONNECTED")
+            return
+        }
+        if (!exporter.hasPermission(device)) {
+            sequencer.setStatus("GRANT USB ACCESS IN [OPT] FIRST")
+            return
+        }
+        val projectNum = _state.value.targetProject
+        sequencer.setUsbOccupiedSlot(null)
+        sequencer.setStatus("USB READING ${address.label} (PRJ $projectNum)…")
+        seqUsbJob = viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                exporter.importPatternBin(device, projectNum, address.index, com.dedanche.sp404companion.core.seq.SeqPatternBin.MAX_BYTES)
+            }
+            res.onSuccess { bytes ->
+                sequencer.importBinBytesSuspend(address, bytes, replace)
+            }.onFailure { err ->
+                sequencer.setStatus(err.message ?: "USB BIN IMPORT FAILED")
+            }
+        }
     }
 
     fun releasePreviewPad(padIndex: Int, tab: Int = _state.value.activeTab) {
@@ -205,8 +285,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val token: String,
         val exportBank: Char?,
         val isBatch: Boolean,
-        val scanBank: Char?
+        val scanBank: Char?,
+        val requestedAtMs: Long = System.currentTimeMillis()
     )
+    internal var blendJob: Job? = null
 
     internal var pendingUsbPermission: UsbPermissionRequest? = null
 
@@ -1085,6 +1167,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun tryBeginExport(statusMessage: String): Boolean {
+        if (seqUsbJob?.isActive == true) return false
         var started = false
         _state.update { st ->
             started = false
@@ -2213,8 +2296,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         mixtapeBuildJob?.cancel()
         sampleImportJob?.cancel()
         sampleChopJob?.cancel()
+        blendJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
         padFlashJobs.clear()
+        seqUsbJob?.cancel()
+        if (sequencerDelegate.isInitialized()) sequencer.close()
         previewPlayer.shutdown()
         midiTrigger.close()
         powerMonitor.cleanup()

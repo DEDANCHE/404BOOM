@@ -99,7 +99,9 @@ internal object PadPatchStorage {
                 val allowedNull = (obj is DrumPatch && field.name == "rhythmModel") ||
                     (obj is Sub808Patch && field.name in sub808NullableFields) ||
                     (obj is MalletBarPatch && field.name in malletNullableFields) ||
-                    (obj is FmDrumPatch && field.name in fmNullableFields)
+                    (obj is FmDrumPatch && field.name in fmNullableFields) ||
+                    (obj is com.dedanche.sp404companion.core.audio.HandPercPatch && field.name == "latReferenceVoice") ||
+                    (obj is com.dedanche.sp404companion.core.audio.AsianPercPatch && field.name == "referenceVoice")
                 if (!allowedNull) return false
             } else if (value is Float && !value.isFinite()) {
                 return false

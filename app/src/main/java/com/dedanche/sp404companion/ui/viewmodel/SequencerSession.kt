@@ -20,6 +20,7 @@ import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqGeneratedDraft
 import com.dedanche.sp404companion.core.seq.SeqMidi
+import com.dedanche.sp404companion.core.seq.SeqMidiInput
 import com.dedanche.sp404companion.core.seq.SeqMix
 import com.dedanche.sp404companion.core.seq.SeqPattern
 import com.dedanche.sp404companion.core.seq.SeqPatternBin
@@ -44,6 +45,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
@@ -144,6 +146,17 @@ internal class SequencerSession(
     private val waitingStrikes = mutableListOf<Strike>()
     private var reloadAfterArming = false
     private var heldSound: SeqAddress? = null
+    private var liveQuantize: SeqQuantize = SeqQuantize.OFF
+    private var liveStrength: Int = 100
+    @Volatile
+    private var midiInputActive: Boolean = false
+    private val _usbOccupiedSlot = MutableStateFlow<SeqAddress?>(null)
+    val usbOccupiedSlot: StateFlow<SeqAddress?> = _usbOccupiedSlot.asStateFlow()
+    private val midiInput = SeqMidiInput(context) { address, velocity, timestampNs ->
+        if (!midiInputActive) return@SeqMidiInput
+        scope.launch { handleExternalMidiNote(address, velocity, timestampNs) }
+    }
+    val midiInputDevices: StateFlow<List<String>> = midiInput.connectedDevices
     val audioSettings = player.settings
     private val requests = LinkedHashMap<Long, PlayRequest>()
     private val pendingDrafts = mutableMapOf<Long, SeqGeneratedDraft>()
@@ -173,6 +186,7 @@ internal class SequencerSession(
     private val loadProject: Job
 
     init {
+        midiInput.start()
         loadProject = scope.launch {
             try {
                 val (loaded, audio) = withContext(Dispatchers.IO) { storage.load() to restorePendingAudioSave() }
@@ -732,7 +746,13 @@ internal class SequencerSession(
 
     fun setGeneratedDraft(draft: SeqGeneratedDraft) {
         if (_transport.value.playingDraft || _transport.value.queuedDraft) {
-            if (draft.pattern.events.isNotEmpty()) previewGenerated(draft)
+            if (draft.pattern.events.isNotEmpty()) {
+                previewGenerated(draft)
+            } else {
+                _generatedDraft.value = draft
+                stop()
+                _status.value = "NO HITS FOR CURRENT STYLE/BANK"
+            }
         } else {
             _generatedDraft.value = draft
         }
@@ -773,7 +793,14 @@ internal class SequencerSession(
     fun beginRecording(address: SeqAddress, draft: SeqPattern? = null): Boolean {
         val pattern = openRecording(address, draft) ?: return false
         reload?.cancel()
-        val count = if (_transport.value.running) CountIn.OFF else _countIn.value
+        val running = _transport.value.running
+        val active = requests[activeId]
+        if (running && active != null && active.address == address &&
+            chainPlayback == null && queuedId == 0L && address !in deferredReloads) {
+            _take.value = Take(address, activeId, RecordMode.RECORDING, CountIn.OFF)
+            return true
+        }
+        val count = if (running) CountIn.OFF else _countIn.value
         val id = if (count == CountIn.WAIT) 0L
         else queuePattern(address, pattern, immediate = false, countInBars = count.bars)
         _take.value = Take(address, id, RecordMode.WAITING, count)
@@ -808,6 +835,7 @@ internal class SequencerSession(
             storage.savePattern(edit.address, pattern)
         }
 
+        edit.pass.revision++
         recording = null
         _recordingSlot.value = null
         setHeldSound(null)
@@ -897,6 +925,33 @@ internal class SequencerSession(
             }
         }
         if (velocity > 0) audition(sound, velocity)
+    }
+
+    fun setLiveQuantize(quantize: SeqQuantize, strength: Int) {
+        liveQuantize = quantize
+        liveStrength = strength.coerceIn(0, 100)
+    }
+
+    fun setMidiInputActive(active: Boolean) {
+        midiInputActive = active
+    }
+
+    fun setUsbOccupiedSlot(address: SeqAddress?) {
+        _usbOccupiedSlot.value = address
+    }
+
+    fun close() {
+        midiInputActive = false
+        midiInput.close()
+    }
+
+    private fun handleExternalMidiNote(address: SeqAddress, velocity: Int, atNs: Long) {
+        if (!midiInputActive) return
+        if (_take.value != null) {
+            strike(address, atNs, velocity, liveQuantize, liveStrength)
+        } else {
+            audition(address, velocity)
+        }
     }
 
     fun strike(sound: SeqAddress, atNs: Long, velocity: Int, quantize: SeqQuantize, strength: Int) {
@@ -1109,7 +1164,10 @@ internal class SequencerSession(
     }
 
     fun prepareMidi(address: SeqAddress, profile: SeqMidi.Profile, openDocument: (String) -> Unit) {
-        if (exportBusy) return
+        if (exportBusy) {
+            _status.value = "EXPORT ALREADY IN PROGRESS"
+            return
+        }
         val project = _project.value ?: return
         val pattern = project.patterns[address] ?: return
         val sp404 = profile == SeqMidi.Profile.SP404
@@ -1134,7 +1192,7 @@ internal class SequencerSession(
             return
         }
         val name = if (sp404) "SP404_${address.label}.mid" else "PAT_${address.label}.mid"
-        prepareExport(PatternFile.MIDI, name, openDocument) { it.write(SeqMidi.encode(pattern, tracks)) }
+        prepareExport(PatternFile.MIDI, name, openDocument) { it.write(SeqMidi.encode(pattern, tracks, profile)) }
     }
 
     fun prepareBin(address: SeqAddress, openDocument: (String) -> Unit) {
@@ -1191,7 +1249,10 @@ internal class SequencerSession(
     }
 
     private fun canPrepareAudioExport(): Boolean {
-        if (exportBusy) return false
+        if (exportBusy) {
+            _status.value = "EXPORT ALREADY IN PROGRESS"
+            return false
+        }
         if (_audioSaveRetry.value == null) return true
         _status.value = "RETRY SAVE OR DISCARD THE PREVIOUS AUDIO EXPORT"
         return false
@@ -1246,6 +1307,62 @@ internal class SequencerSession(
             return false
         }
         return true
+    }
+
+    fun setStatus(message: String) {
+        _status.value = message
+    }
+
+    fun exportPatternBinBytes(address: SeqAddress): ByteArray? {
+        val pattern = _project.value?.patterns?.get(address) ?: return null
+        return try {
+            SeqPatternBin.encode(pattern)
+        } catch (invalid: IllegalArgumentException) {
+            _status.value = invalid.message ?: "INVALID PATTERN FOR BIN"
+            null
+        }
+    }
+
+    fun canImportBinSlot(address: SeqAddress, replace: Boolean): Boolean {
+        val project = _project.value ?: return false
+        if (!canImportBin(address)) return false
+        if (project.patterns[address] != null && !replace) {
+            _status.value = "TARGET PATTERN ALREADY EXISTS"
+            return false
+        }
+        return true
+    }
+
+    suspend fun importBinBytesSuspend(address: SeqAddress, bytes: ByteArray, replace: Boolean) {
+        loadProject.join()
+        val project = _project.value ?: return
+        if (!canImportBin(address)) return
+        val previous = project.patterns[address]
+        if (previous != null && !replace) {
+            _status.value = "TARGET PATTERN ALREADY EXISTS"
+            return
+        }
+        try {
+            val pattern = SeqPatternBin.read(bytes.inputStream(), previous?.bpm ?: 120)
+            if (!canImportBin(address)) return
+            if (_project.value?.patterns?.get(address) != previous) {
+                _status.value = "TARGET PATTERN CHANGED"
+                return
+            }
+            if (!updatePattern(address, pattern)) return
+            _status.value = "USB BIN LOADED ${address.label} · ${pattern.bpm} BPM"
+            _importedBin.value = address
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (invalid: IllegalArgumentException) {
+            _status.value = invalid.message ?: "INVALID MKII BIN"
+        } catch (_: Exception) {
+            _status.value = "USB BIN IMPORT FAILED"
+        }
+    }
+
+    fun importBinBytes(address: SeqAddress, bytes: ByteArray, replace: Boolean) {
+        scope.launch { importBinBytesSuspend(address, bytes, replace) }
     }
 
     fun importBin(uri: Uri, address: SeqAddress, replace: Boolean) {

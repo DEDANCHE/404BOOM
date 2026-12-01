@@ -6,12 +6,18 @@ import java.io.DataOutputStream
 /** Format 0 with sample-bank channels and pad notes. */
 internal object SeqMidi {
     enum class Profile { STANDARD, SP404 }
-    data class Track(val chokeGroup: Int, val hatPriority: Int)
+    data class Track(val chokeGroup: Int, val hatPriority: Int, val muted: Boolean = false)
 
     private data class Message(val tick: Int, val status: Int, val note: Int, val velocity: Int)
     fun supportsSp404(pattern: SeqPattern): Boolean = pattern.playbackBars in SEQ_PLAYBACK_LENGTHS
 
-    fun encode(pattern: SeqPattern, tracks: Map<SeqAddress, Track>? = null): ByteArray {
+    fun encode(
+        pattern: SeqPattern,
+        tracks: Map<SeqAddress, Track>? = null,
+        profile: Profile = Profile.STANDARD
+    ): ByteArray {
+        require(pattern.bpm > 0) { "MIDI BPM MUST BE POSITIVE" }
+        require(profile != Profile.SP404 || supportsSp404(pattern)) { "SP404 MIDI REQUIRES SUPPORTED LOOP LENGTH" }
         val timeline = pattern.loopTimeline()
         val hits = if (tracks == null) timeline else applyChokes(timeline, tracks)
         val messages = ArrayList<Message>(hits.size * 2)
@@ -69,16 +75,18 @@ internal object SeqMidi {
             }
             val address = hit.event.sound
             val track = tracks[address] ?: continue
-            if (track.chokeGroup == 0) {
+            if (track.muted) continue
+            val group = track.chokeGroup
+            if (group == 0) {
                 output += hit
             } else {
-                val previous = winners[track.chokeGroup]?.event?.sound
+                val previous = winners[group]?.event?.sound
                 if (previous == null) {
-                    winners[track.chokeGroup] = hit
+                    winners[group] = hit
                 } else {
                     val priority = tracks.getValue(previous).hatPriority
                     if (track.hatPriority > priority || (track.hatPriority == priority && address.index > previous.index)) {
-                        winners[track.chokeGroup] = hit
+                        winners[group] = hit
                     }
                 }
             }
@@ -97,6 +105,7 @@ internal object SeqMidi {
     }
 
     private fun ByteArrayOutputStream.writeDelta(ticks: Int) {
+        require(ticks >= 0) { "Negative MIDI delta: $ticks" }
         var shift = 0
         while (ticks ushr (shift + 7) != 0) shift += 7
         while (shift > 0) {

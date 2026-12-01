@@ -1,15 +1,15 @@
 # Feuille de route [SEQ]
 
-`[PADS]` contient les sons. Dans `[SEQ]`, `[PAT]` contient les patterns et `[MIX]` donne accès aux réglages des pads. Les contrôles de `[PAT]` suivent les gestes de création et d’édition du SP‑404MKII. `[GEN]` est en pause.
+`[PADS]` contient les sons. Dans `[SEQ]`, `[PAT]` contient les patterns et `[MIX]` donne accès aux réglages des pads. Les contrôles de `[PAT]` suivent les gestes de création et d’édition du SP‑404MKII. `[GEN]` est câblé et l’entrée MIDI externe passe par `SeqMidiInput`.
 
 | Passe | Livraison | Critère de fin |
 | --- | --- | --- |
 | 1 · Édition et sauvegarde | Onglets `[PAT]` et `[MIX]`, banques A–J, matrice 4 × 4, TR‑REC, BPM, swing, signature, longueur, copie, effacement, audition de sons et export MIDI | Programmer plusieurs mesures avec des sons de deux banques, enregistrer une variation, fermer et rouvrir l’app, puis retrouver les deux patterns |
 | 2 · Lecture et mix | Moteur natif multi-mesures, changement de pattern en fin de boucle ou immédiat avec `SUB PAD`, volume, pan et Pad Mute | Enchaîner deux patterns et revenir de `[MIX]` à la même mesure d’édition |
 | 3 · Enregistrement | `REC` en boucle, overdub, métronome, quantification, undo, sous-pas et Microscope pour le placement, la vélocité et la hauteur | Enregistrer une prise, corriger une frappe et réécouter la boucle à tempo constant |
-| 4 · Génération `[GEN]` (en pause) | Choix du genre et de la banque de sons, génération, audition et variations, puis sauvegarde dans un emplacement de `[PAT]` | Générer deux variations d’un style avec les sons chargés, sauvegarder l’une et modifier ses notes dans `[PAT]` |
-| 5 · Arrangement et export | `PATTERN CHAIN`, `BOUNCE` WAV et `MULTIPAD` ZIP de stems WAV dans `[PAT]`, puis validation des exports | Importer les WAV de pads au même point dans un DAW et importer un pattern sur le SP‑404MKII après chargement des sons aux bonnes adresses |
-| 6 · Fichiers et USB natif | Import et export local des fichiers `.BIN` de notes de pads, puis transfert USB | Vérifier l’écriture sur un slot libre, la relecture et l’intégrité des slots voisins sur la machine |
+| 4 · Génération `[GEN]` (câblée) | Choix du genre et de la banque de sons (`BANK MAP`), génération, audition et variations, puis sauvegarde dans un emplacement de `[PAT]` | Générer deux variations d’un style avec les sons chargés, sauvegarder l’une et modifier ses notes dans `[PAT]` |
+| 5 · Arrangement et export | `PATTERN CHAIN`, `BOUNCE` WAV (avec fade-out final 5 ms) et `MULTIPAD` ZIP de stems WAV dans `[PAT]`, puis validation des exports | Importer les WAV de pads au même point dans un DAW et importer un pattern sur le SP‑404MKII après chargement des sons aux bonnes adresses |
+| 6 · Fichiers et USB natif | Import et export local des fichiers `.BIN`, primitives USB natives `exportPatternBin` / `importPatternBin` (`PTN00001.BIN`..`PTN00160.BIN`) dans `Sp404UsbBankExporter` et câblage UI/ViewModel (`USB BIN IN` / `USB BIN OUT` → `exportSeqBinToUsb` / `importSeqBinFromUsb`) ; test aller-retour sur machine ouvert | Vérifier l’écriture sur un slot libre, la relecture et l’intégrité des slots voisins sur la machine |
 
 ## Données et lecture
 
@@ -38,7 +38,7 @@ En TR‑REC, maintenir `SUB PAD` pendant la sélection du son. Un appui bref ouv
 
 Pendant la lecture en TR‑REC, choisir un son via `SUB PAD`, puis toucher `REC` en rythme. Le séquenceur ajoute une note au point entendu, avec la hauteur, la vélocité et la tenue choisies. Dans `RECORD SETTING`, `CTRL 2` règle la quantification TAP, dont `OFF` et `1/32T`, et `CTRL 3` règle le shuffle de la grille TR‑REC. La quantification cherche la position entendue la plus proche sur les subdivisions fines, y compris au raccord de boucle. Le statut indique le son, la mesure et le pas de la frappe. Une position déjà occupée par une note du même pad est signalée. [Manuel Roland — Tap recording](https://static.roland.com/manuals/sp-404mk2_reference_v550/en-US/9359220393615499.html)
 
-`SHIFT` + pad 10 sélectionne le décompte `OFF`, `1MEAS`, `2MEAS` ou `WAIT`. En mode `WAIT`, la première frappe lance la prise et les frappes suivantes sont conservées pendant le démarrage audio. `PATTERN EDIT` règle le BPM, la longueur lue et le début de la boucle sans effacer les mesures hors plage. La validation sur Android et l’entrée MIDI restent à couvrir.
+`SHIFT` + pad 10 sélectionne le décompte `OFF`, `1MEAS`, `2MEAS` ou `WAIT`. En mode `WAIT`, la première frappe lance la prise et les frappes suivantes sont conservées pendant le démarrage audio. `PATTERN EDIT` règle le BPM, la longueur lue et le début de la boucle sans effacer les mesures hors plage. L’entrée MIDI externe (`SeqMidiInput`, canaux 1–10 / notes 36–51) déclenche l’audition ou l’enregistrement `strike` ; la validation matérielle sur Android reste à couvrir.
 
 Dans `PATTERN SELECT`, `SHIFT` + pad 11 ouvre `TAP TEMPO` pour le pattern sélectionné. Taper la pulsation sur `SUB PAD`, puis valider le BPM affiché avec `EXIT`. Dans `RECORD SETTING` et `PATTERN EDIT`, `SUB PAD` applique directement le tempo au pattern en cours. [Manuel Roland — Tap Tempo](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7936961178509451.html)
 

@@ -148,6 +148,7 @@ internal fun RandomPadGeneratorViewModel.stopGrooveImpl() {
     grooveJob = null
     previewPlayer.stopGroove()
     midiTrigger.stopMidiClock()
+    updateLiveGrooveStep(-1)
     _state.update { it.copy(isGroovePlaying = false, currentGrooveStep = -1) }
 }
 
@@ -267,6 +268,10 @@ internal fun RandomPadGeneratorViewModel.toggleMidiClockSyncImpl() {
 }
 
 internal fun RandomPadGeneratorViewModel.toggleHardwareBusFxImpl(bus: Sp404FxBus) {
+    if (!_state.value.usbConnected) {
+        _state.update { it.copy(statusMessage = "SP-404MKII NOT CONNECTED") }
+        return
+    }
     midiTrigger.ensureConnected()
     val next = when (bus) {
         Sp404FxBus.BUS_1 -> !_state.value.hardwareBus1FxOn
@@ -284,12 +289,20 @@ internal fun RandomPadGeneratorViewModel.toggleHardwareBusFxImpl(bus: Sp404FxBus
 }
 
 internal fun RandomPadGeneratorViewModel.sendHardwareBusFxParamImpl(bus: Sp404FxBus, paramIdx: Int, value: Int) {
+    if (!_state.value.usbConnected) {
+        _state.update { it.copy(statusMessage = "SP-404MKII NOT CONNECTED") }
+        return
+    }
     midiTrigger.ensureConnected()
     midiTrigger.setBusFxParam(bus, paramIdx, value)
     _state.update { it.copy(statusMessage = "404 ${bus.shortLabel} CTRL $paramIdx = ${value.coerceIn(0, 127)}") }
 }
 
 internal fun RandomPadGeneratorViewModel.setHardwareBankVolumeImpl(bankIdx: Int, level: Int) {
+    if (!_state.value.usbConnected) {
+        _state.update { it.copy(statusMessage = "SP-404MKII NOT CONNECTED") }
+        return
+    }
     midiTrigger.ensureConnected()
     val clamped = level.coerceIn(0, 127)
     midiTrigger.setBankVolume(bankIdx, clamped)
@@ -303,7 +316,10 @@ internal fun RandomPadGeneratorViewModel.triggerChromaticNoteImpl(note: Int, vel
 
 internal fun RandomPadGeneratorViewModel.selectHardwareInspectBankImpl(bankChar: Char) {
     if (bankChar in 'A'..'J') {
-        _state.update { it.copy(hardwareInspectBank = bankChar) }
+        _state.update {
+            if (it.hardwareInspectBank == bankChar) it
+            else it.copy(hardwareInspectBank = bankChar, hardwareInspectResults = emptyList())
+        }
     }
 }
 
@@ -403,12 +419,24 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
     val sourceSlot = snap.activePads.getOrNull(sourcePadIndex) ?: return
     if (sourceSlot.isEmptyCollectorSlot()) return
 
+    val initial = _state.value
+    if (initial.isExporting) return
+    val initialTab = initial.activeTab
+    if (initialTab !in VALID_ENGINE_TABS) return
+    val initialSrc = initial.activePads.getOrNull(sourcePadIndex) ?: return
+    if (initialSrc.isEmptyCollectorSlot()) return
+    val preCopiedAudio = initialSrc.kitPad.deepCopyAudio(padIndex = 0)
+    var committedTab: Int? = null
+    var committedUnlockedPads: List<PadSlotUi>? = null
+
     _state.update { current ->
+        committedTab = null
+        committedUnlockedPads = null
         if (current.isExporting) return@update current
         val currentTab = current.activeTab
-        if (currentTab !in VALID_ENGINE_TABS) return@update current
+        if (currentTab != initialTab) return@update current
         val src = current.activePads.getOrNull(sourcePadIndex) ?: return@update current
-        if (src.isEmptyCollectorSlot()) return@update current
+        if (src !== initialSrc) return@update current
         collectorGrowthError()?.let { return@update current.copy(statusMessage = it) }
         if (LocalKitStorage.collectorPadPcmBytes(src.kitPad) > collectorPcmAvailable(current)) {
             return@update current.copy(statusMessage = "ERR: [PADS] AUDIO LIMIT (48 MIB). EXPORT OR FREE A BANK.")
@@ -432,7 +460,7 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
         val targetPadIdx = targetBank.indexOfFirst { it.isFreeCollectorSlot() }
         if (targetPadIdx < 0) return@update current
 
-        val copiedPad = src.kitPad.deepCopyAudio(padIndex = targetPadIdx)
+        val copiedPad = preCopiedAudio.copy(padIndex = targetPadIdx)
         targetBank[targetPadIdx] = PadSlotUi(
             index = targetPadIdx,
             kitPad = copiedPad,
@@ -447,7 +475,9 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
             createdNewBank = true
         }
 
-        val unlockedState = withUnlockedSourcePad(current, currentTab, sourcePadIndex)
+        val (unlockedState, unlockedPads) = withUnlockedSourcePadPure(current, currentTab, sourcePadIndex)
+        committedTab = currentTab
+        committedUnlockedPads = unlockedPads
         val srcName = src.kitPad.name.uppercase().take(12)
         val bankNote = if (createdNewBank) " | +B${banks.size} READY" else ""
         unlockedState.copy(
@@ -461,32 +491,58 @@ internal fun RandomPadGeneratorViewModel.dropPadToCollectorImpl(sourcePadIndex: 
             )
         )
     }
+    if (committedTab != null && committedUnlockedPads != null) {
+        updateHistoryForTab(committedTab!!, committedUnlockedPads!!)
+    }
     persistAsync()
 }
 
-internal fun RandomPadGeneratorViewModel.withUnlockedSourcePad(current: GeneratorUiState, tab: Int, padIndex: Int): GeneratorUiState {
+internal fun RandomPadGeneratorViewModel.withUnlockedSourcePadPure(current: GeneratorUiState, tab: Int, padIndex: Int): Pair<GeneratorUiState, List<PadSlotUi>> {
     fun List<PadSlotUi>.unlockPad(): List<PadSlotUi> =
         map { if (it.index == padIndex && it.isLocked) it.copy(isLocked = false) else it }
 
     return when (tab) {
-        1 -> current.sub808Pads.unlockPad().also { sub808History.updateCurrentPads(it) }.let { current.copy(sub808Pads = it) }
-        2 -> current.fmPads.unlockPad().also { fmHistory.updateCurrentPads(it) }.let { current.copy(fmPads = it) }
-        3 -> current.modalPads.unlockPad().also { modalHistory.updateCurrentPads(it) }.let { current.copy(modalPads = it) }
-        4 -> current.chipPads.unlockPad().also { chipHistory.updateCurrentPads(it) }.let { current.copy(chipPads = it) }
-        5 -> current.additivePads.unlockPad().also { additiveHistory.updateCurrentPads(it) }.let { current.copy(additivePads = it) }
-        7 -> current.percPads.unlockPad().also { percHistory.updateCurrentPads(it) }.let { current.copy(percPads = it) }
-        21 -> current.sfx2Pads.unlockPad().also { sfx2History.updateCurrentPads(it) }.let { current.copy(sfx2Pads = it) }
-        CuicaBank.TAB -> current.cuicaPads.unlockPad().also { cuicaHistory.updateCurrentPads(it) }.let { current.copy(cuicaPads = it) }
-        ClavesGuiroBank.TAB -> current.clavesGuiroPads.unlockPad().also { clavesGuiroHistory.updateCurrentPads(it) }.let { current.copy(clavesGuiroPads = it) }
-        DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads.unlockPad().also { bassDrumHistory.updateCurrentPads(it) }.let { current.copy(bassDrumPads = it) }
-        DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads.unlockPad().also { snareDrumHistory.updateCurrentPads(it) }.let { current.copy(snareDrumPads = it) }
-        DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoPads.unlockPad().also { cowbellAgogoHistory.updateCurrentPads(it) }.let { current.copy(cowbellAgogoPads = it) }
-        DrumHitBank.HI_HAT.tab -> current.hiHatPads.unlockPad().also { hiHatHistory.updateCurrentPads(it) }.let { current.copy(hiHatPads = it) }
-        12 -> current.membranePads.unlockPad().also { membraneHistory.updateCurrentPads(it) }.let { current.copy(membranePads = it) }
-        17 -> current.africanPercPads.unlockPad().also { africanPercHistory.updateCurrentPads(it) }.let { current.copy(africanPercPads = it) }
-        18 -> current.asianPercPads.unlockPad().also { asianPercHistory.updateCurrentPads(it) }.let { current.copy(asianPercPads = it) }
-        MalletBarSynth.TAB -> current.malletPads.unlockPad().also { malletHistory.updateCurrentPads(it) }.let { current.copy(malletPads = it) }
-        else -> current.drumPads.unlockPad().also { drumHistory.updateCurrentPads(it) }.let { current.copy(drumPads = it) }
+        1 -> current.sub808Pads.unlockPad().let { current.copy(sub808Pads = it) to it }
+        2 -> current.fmPads.unlockPad().let { current.copy(fmPads = it) to it }
+        3 -> current.modalPads.unlockPad().let { current.copy(modalPads = it) to it }
+        4 -> current.chipPads.unlockPad().let { current.copy(chipPads = it) to it }
+        5 -> current.additivePads.unlockPad().let { current.copy(additivePads = it) to it }
+        7 -> current.percPads.unlockPad().let { current.copy(percPads = it) to it }
+        21 -> current.sfx2Pads.unlockPad().let { current.copy(sfx2Pads = it) to it }
+        CuicaBank.TAB -> current.cuicaPads.unlockPad().let { current.copy(cuicaPads = it) to it }
+        ClavesGuiroBank.TAB -> current.clavesGuiroPads.unlockPad().let { current.copy(clavesGuiroPads = it) to it }
+        DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads.unlockPad().let { current.copy(bassDrumPads = it) to it }
+        DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads.unlockPad().let { current.copy(snareDrumPads = it) to it }
+        DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoPads.unlockPad().let { current.copy(cowbellAgogoPads = it) to it }
+        DrumHitBank.HI_HAT.tab -> current.hiHatPads.unlockPad().let { current.copy(hiHatPads = it) to it }
+        12 -> current.membranePads.unlockPad().let { current.copy(membranePads = it) to it }
+        17 -> current.africanPercPads.unlockPad().let { current.copy(africanPercPads = it) to it }
+        18 -> current.asianPercPads.unlockPad().let { current.copy(asianPercPads = it) to it }
+        MalletBarSynth.TAB -> current.malletPads.unlockPad().let { current.copy(malletPads = it) to it }
+        else -> current.drumPads.unlockPad().let { current.copy(drumPads = it) to it }
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.updateHistoryForTab(tab: Int, pads: List<PadSlotUi>) {
+    when (tab) {
+        1 -> sub808History.updateCurrentPads(pads)
+        2 -> fmHistory.updateCurrentPads(pads)
+        3 -> modalHistory.updateCurrentPads(pads)
+        4 -> chipHistory.updateCurrentPads(pads)
+        5 -> additiveHistory.updateCurrentPads(pads)
+        7 -> percHistory.updateCurrentPads(pads)
+        21 -> sfx2History.updateCurrentPads(pads)
+        CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
+        ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
+        DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
+        DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
+        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
+        DrumHitBank.HI_HAT.tab -> hiHatHistory.updateCurrentPads(pads)
+        12 -> membraneHistory.updateCurrentPads(pads)
+        17 -> africanPercHistory.updateCurrentPads(pads)
+        18 -> asianPercHistory.updateCurrentPads(pads)
+        MalletBarSynth.TAB -> malletHistory.updateCurrentPads(pads)
+        else -> drumHistory.updateCurrentPads(pads)
     }
 }
 
@@ -523,8 +579,12 @@ internal fun RandomPadGeneratorViewModel.reloadCollectorBanks(
     }.filterValues { it.isNotEmpty() }
     if (requested.isEmpty()) return
     if (collectorReloadJob?.isActive == true || smpPullJob?.isActive == true) {
-        if (forPattern) _state.update { it.copy(statusMessage = "WAIT FOR [PADS] LOAD TO FINISH") }
-        return
+        if (!forPattern && smpPullJob?.isActive != true) {
+            collectorReloadJob?.cancel()
+        } else {
+            if (forPattern) _state.update { it.copy(statusMessage = "WAIT FOR [PADS] LOAD TO FINISH") }
+            return
+        }
     }
 
     val total = requested.values.sumOf { it.size }
@@ -685,9 +745,11 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
 ) {
     val slotIdx = targetSlotIndex.coerceIn(0, 15)
     val snapshot = _state.value
+    if (snapshot.isExporting) return
     val bankIdx = snapshot.activeCollectorBankIndex
     val target = snapshot.collectorBanks.getOrNull(bankIdx)?.getOrNull(slotIdx) ?: return
-    launchRender launch@{
+    blendJob?.cancel()
+    blendJob = launchRender launch@{
         val blended = PadBlender.blendPads(
             transientSource = transientPad,
             bodySource = bodyPad,
@@ -698,6 +760,7 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
         var committed = false
         _state.update { current ->
             committed = false
+            if (current.isExporting) return@update current
             val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
             if (banks.getOrNull(bankIdx)?.getOrNull(slotIdx) !== target) {
                 return@update current.copy(statusMessage = "ERR: BLEND TARGET CHANGED")
@@ -741,7 +804,9 @@ internal fun RandomPadGeneratorViewModel.importAudioSampleUriImpl(uri: Uri?, dis
         val decoded = result.getOrNull()
         val importContext = coroutineContext
         val bpmEst = decoded?.let {
-            AudioDecoder.estimateBpm(it.pcmData, it.channels, it.sampleRate, importContext::ensureActive)
+            runCatchingCancellable {
+                AudioDecoder.estimateBpm(it.pcmData, it.channels, it.sampleRate, importContext::ensureActive)
+            }.getOrNull()
         }
         withContext(Dispatchers.Main.immediate) {
             ensureActive()
@@ -773,10 +838,11 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     applyEstimatedBpm: Boolean
 ) {
     val request = _state.value
+    if (sampleChopJob?.isActive == true || request.isExporting) return
     val decoded = request.importedSampleAudio ?: return
     val name = request.importedSampleName.ifBlank { "SMP" }
     val estBpm = request.importedEstimatedBpm
-    sampleChopJob?.cancel()
+    _state.update { it.copy(statusMessage = "CHOPPING ${name.uppercase()}...") }
     sampleChopJob = launchRender launch@{
         val chopContext = coroutineContext
         val pads = sampleChopLock.withLock {
@@ -815,6 +881,25 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
             }
         }
     }
+}
+
+internal fun RandomPadGeneratorViewModel.auditionImportedSample() {
+    val decoded = _state.value.importedSampleAudio ?: return
+    if (decoded.pcmData.isEmpty()) return
+    val stereo = decoded.channels == 2 && decoded.pcmData.size % 2 == 0
+    val mono = if (stereo) {
+        val frames = decoded.pcmData.size / 2
+        ShortArray(frames) { i ->
+            ((decoded.pcmData[i * 2].toInt() + decoded.pcmData[i * 2 + 1].toInt()) / 2).toShort()
+        }
+    } else decoded.pcmData
+    val pad = KitPad(
+        padIndex = 0,
+        name = _state.value.importedSampleName.ifBlank { "SAMPLE" },
+        pcm = mono,
+        stereoPcm = if (stereo) decoded.pcmData else null
+    )
+    previewPlayer.playPad(pad, token = 0, allowLive = false)
 }
 
 internal fun RandomPadGeneratorViewModel.dismissSampleChopModalImpl() {

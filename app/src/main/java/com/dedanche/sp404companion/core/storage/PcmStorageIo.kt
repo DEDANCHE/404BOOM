@@ -41,7 +41,8 @@ internal object PcmStorageIo {
             val hook = writeAtomicPublishHookForTesting
             if (hook != null) hook(tmp, file) else publish(tmp, file)
         } catch (t: Throwable) {
-            if (tmp.isFile) tmp.delete()
+            val rollbackMarker = File(dir, ".${floatFile(file).name}.${tmp.name}.rollback")
+            if (tmp.isFile && !rollbackMarker.isFile) tmp.delete()
             throw t
         }
     }
@@ -260,6 +261,71 @@ internal object PcmStorageIo {
         if (!file.exists()) return null
         check(frames >= 0 && file.length() == frames * 4L) { "Invalid stereo length in ${file.name}" }
         return checkNotNull(readShortArrayLE(file)).also { check(it.size.toLong() == frames * 2L) }
+    }
+
+    /** Streams validation of a Float32 sidecar using a small buffer without allocating a full FloatArray. */
+    fun validateFloatAudioStreaming(pcm: File): Boolean {
+        val file = floatFile(pcm)
+        if (!file.exists()) return false
+        val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) 16 * 1024 * 1024 else 8 * 1024 * 1024
+        val pcmBytes = pcm.length()
+        check(pcm.isFile && pcmBytes % Short.SIZE_BYTES == 0L && pcmBytes <= maxBytes / 2L)
+        FileInputStream(file).use { input ->
+            val bytes = input.channel.size()
+            check(bytes == pcmBytes * 2L && bytes % Float.SIZE_BYTES == 0L)
+            val buf = ByteArray(16 * 1024)
+            val bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
+            var remaining = bytes
+            while (remaining > 0L) {
+                RenderCancellation.checkpoint(0)
+                val want = minOf(buf.size.toLong(), remaining).toInt()
+                var filled = 0
+                while (filled < want) {
+                    val r = input.read(buf, filled, want - filled)
+                    check(r > 0) { "Unexpected EOF in ${file.name}" }
+                    filled += r
+                }
+                bb.clear()
+                bb.limit(filled)
+                val floats = filled / Float.SIZE_BYTES
+                for (i in 0 until floats) {
+                    val v = bb.getFloat(i * Float.SIZE_BYTES)
+                    check(v.isFinite() && v in -1f..1f) { "Non-finite or out-of-range float in ${file.name}" }
+                }
+                remaining -= filled
+            }
+        }
+        return true
+    }
+
+    /** Streams bounded bytes directly from [input] into [destination] with fsync; returns byte count or null if over [maxBytes]. */
+    fun copyBoundedToFile(input: InputStream, destination: File, maxBytes: Int): Int? {
+        require(maxBytes >= 0)
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        try {
+            FileOutputStream(destination).use { fos ->
+                while (true) {
+                    RenderCancellation.checkpoint(0)
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    if (read > maxBytes - total) {
+                        runCatching { fos.close() }
+                        destination.delete()
+                        return null
+                    }
+                    fos.write(buffer, 0, read)
+                    total += read
+                }
+                fos.flush()
+                fos.fd.sync()
+            }
+            return total
+        } catch (t: Throwable) {
+            destination.delete()
+            throw t
+        }
     }
 
     fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {

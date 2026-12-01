@@ -89,7 +89,7 @@ internal object SeqAudioRender {
             } else {
                 val progress = ProgressCounter(frames.toLong()) { onProgress(Phase.RENDER, it) }
                 output.write(Sp404UsbProtocol.wavHeader(frames * CHANNELS, WavBitFormat.PCM_16BIT, rate, CHANNELS))
-                render(handle, frames, IntArray(0), listOf(output), pcm16 = true, onFramesRendered = progress::advance)
+                render(handle, frames, IntArray(0), listOf(output), pcm16 = true, fadeOutFrames = minOf(rate / 200, frames / 4), onFramesRendered = progress::advance)
             }
         } finally {
             NativeAudio.destroy(handle)
@@ -165,7 +165,10 @@ internal object SeqAudioRender {
                 val request = NativeAudio.sequencePosition(handle) ushr NativeAudio.SEQUENCE_TICK_BITS
                 check(request == index.toLong() + 1) { "CHAIN TRANSITION FAILED · ${entries[index].first.label}" }
                 if (index < entries.lastIndex) scheduleEntry(index + 1)
-                render(handle, frames - 1, noStems, outputs, pcm16 = true, onFramesRendered = progress::advance)
+                val fadeOutFrames = if (index == entries.lastIndex) {
+                    minOf(DrumSynth.SAMPLE_RATE / 200, (frames - 1) / 4)
+                } else 0
+                render(handle, frames - 1, noStems, outputs, pcm16 = true, fadeOutFrames = fadeOutFrames, onFramesRendered = progress::advance)
             }
         } finally {
             NativeAudio.destroy(handle)
@@ -290,12 +293,14 @@ internal object SeqAudioRender {
 
     private suspend fun render(
         handle: Long, frames: Int, tracks: IntArray, outputs: List<OutputStream>, pcm16: Boolean,
+        fadeOutFrames: Int = 0,
         onFramesRendered: (Int) -> Unit
     ) {
         val native = ByteBuffer.allocateDirect(CHUNK_FRAMES * CHANNELS * Float.SIZE_BYTES * (tracks.size + 1))
             .order(ByteOrder.nativeOrder())
         val samples = native.asFloatBuffer()
         val wav = ByteBuffer.allocate(CHUNK_FRAMES * CHANNELS * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        var renderedSoFar = 0
         var remaining = frames
         while (remaining > 0) {
             currentCoroutineContext().ensureActive()
@@ -306,12 +311,17 @@ internal object SeqAudioRender {
                 val offset = if (pcm16) 0 else (index + 1) * sampleCount
                 wav.clear()
                 for (sample in offset until offset + sampleCount) {
-                    val value = samples.get(sample)
+                    val frameIndex = renderedSoFar + (sample - offset) / CHANNELS
+                    val fade = if (pcm16 && fadeOutFrames > 0 && frameIndex >= frames - fadeOutFrames) {
+                        ((frames - 1 - frameIndex).coerceAtLeast(0).toFloat() / fadeOutFrames)
+                    } else 1f
+                    val value = samples.get(sample) * fade
                     if (pcm16) wav.putShort((value.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
                     else wav.putFloat(value)
                 }
                 output.write(wav.array(), 0, wav.position())
             }
+            renderedSoFar += count
             remaining -= count
             onFramesRendered(count)
         }

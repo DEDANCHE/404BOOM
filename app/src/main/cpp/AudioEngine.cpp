@@ -565,7 +565,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
             heard=static_cast<double>(rendered)-engine->bufferFrames()+(inputNs-nowNs)*(rate/1e9);
         }
         uint64_t ordinal=0;
-        const auto position=engine->containsRenderedFrame(heard,rendered)?mixer.sequenceTickAt(heard,&ordinal):0;
+        const double maxClamped=static_cast<double>(rendered)+std::max(64.0,static_cast<double>(engine->bufferFrames()));
+        const double captureFrame=(rendered>0 && heard>=static_cast<double>(rendered) && heard<maxClamped)
+            ?static_cast<double>(rendered)-0.5:heard;
+        const auto position=engine->containsRenderedFrame(captureFrame,rendered)?mixer.sequenceTickAt(captureFrame,&ordinal):0;
         if(trace && position) {
             std::array<jlong,34> history{};
             const auto count=mixer.seqClockCount.load();

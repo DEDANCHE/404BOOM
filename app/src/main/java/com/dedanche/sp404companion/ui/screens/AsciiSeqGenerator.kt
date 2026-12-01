@@ -86,7 +86,7 @@ internal fun AsciiSeqGenerator(
             }
         }
     }
-    val source = state.collectorBanks.getOrNull(bank).orEmpty()
+    val source = state.collectorBanks.getOrNull(project.collectorBank(bank)).orEmpty()
     val sounds = remember(source) { source.mapNotNull { slot ->
         slot.kitPad.takeIf { it.pcm.isNotEmpty() }?.let { slot.index to it }
     }.toMap() }
@@ -130,8 +130,10 @@ internal fun AsciiSeqGenerator(
             confirmButton = { TextButton(onClick = { choosingStyle = false }) { Text("CANCEL") } }
         )
     }
-    SeqBankKeys("SOUNDS", bank, onBank, colors)
-    if (sounds.isEmpty()) SeqText("ADD SOUNDS TO THIS BANK IN [PADS]", colors.dim)
+    val mappedCollectorBank = project.collectorBank(bank)
+    val soundsLabel = if (mappedCollectorBank == bank) "SOUNDS" else "SOUNDS (B${mappedCollectorBank + 1})"
+    SeqBankKeys(soundsLabel, bank, onBank, colors)
+    if (sounds.isEmpty()) SeqText("ADD SOUNDS TO B${mappedCollectorBank + 1} IN [PADS]", colors.dim)
     SeqAdjust("BPM", bpm.toString(), colors) { bpm = (bpm + it).coerceIn(40, 200) }
     SeqAdjust("SHUFFLE", swing.toString(), colors) { swing = (swing + it).coerceIn(-50, 50) }
     SeqAdjust("LENGTH", bars.toString(), colors) { bars = (bars + it).coerceIn(1, 64) }
@@ -206,7 +208,8 @@ internal fun AsciiSeqGenerator(
         SeqText("NO DRAFT TO SAVE · GENERATE AGAIN", colors.accent)
     }
     if (showDestination && hasDraft) {
-        val selected = target.takeIf { it >= 0 }?.let { SeqAddress(destinationBank, it) }
+        val bankProtected = destinationBank in project.protectedBanks
+        val selected = target.takeIf { it >= 0 && !bankProtected }?.let { SeqAddress(destinationBank, it) }
         val occupied = selected != null && selected in project.patterns
         AlertDialog(
             onDismissRequest = { showDestination = false },
@@ -219,16 +222,17 @@ internal fun AsciiSeqGenerator(
                         val address = SeqAddress(destinationBank, index)
                         val existing = project.patterns[address]
                         SeqPad(index + 1, index, existing?.let { "${it.bpm} BPM" } ?: "[EMPTY]", colors,
-                            modifier, compact, enabled = true, highlighted = address == selected, filled = existing != null,
+                            modifier, compact, enabled = !bankProtected, highlighted = address == selected, filled = existing != null,
                             lit = false, queued = false) {
                             target = address.pad
                         }
                     }
-                    if (occupied) SeqText("REPLACE EXISTING PATTERN ${selected?.label}?", colors.accent)
+                    if (bankProtected) SeqText("BANK ${'A' + destinationBank} PROTECTED", colors.accent)
+                    else if (occupied) SeqText("REPLACE EXISTING PATTERN ${selected?.label}?", colors.accent)
                 }
             },
             confirmButton = {
-                TextButton(enabled = canSave && selected != null, onClick = {
+                TextButton(enabled = canSave && !bankProtected && selected != null, onClick = {
                     if (selected != null && session.saveGenerated(selected)) showDestination = false
                 }) { Text(if (occupied) "REPLACE" else "SAVE") }
             },

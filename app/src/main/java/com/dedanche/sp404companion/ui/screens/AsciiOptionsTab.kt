@@ -86,15 +86,32 @@ internal fun AsciiOptionsTab(
             viewModel.updateOptions(exportTarget = next)
         }
 
-        OptionRow(
-            label = "TARGET PROJECT",
-            value = "[PROJECT %02d]".format(Locale.ROOT, state.targetProject),
-            fg = fg,
-            valueColor = accent,
-            dim = dim
+        Row(
+            modifier = Modifier.fillMaxWidth().border(1.dp, dim).padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val nextProj = if (state.targetProject >= 16) 1 else state.targetProject + 1
-            viewModel.updateOptions(targetProject = nextProj)
+            Text("TARGET PROJECT", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "[-]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.border(1.dp, dim).clickable {
+                        val prevProj = if (state.targetProject <= 1) 16 else state.targetProject - 1
+                        viewModel.updateOptions(targetProject = prevProj)
+                    }.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Text(
+                    "[PROJECT %02d]".format(Locale.ROOT, state.targetProject),
+                    color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "[+]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.border(1.dp, dim).clickable {
+                        val nextProj = if (state.targetProject >= 16) 1 else state.targetProject + 1
+                        viewModel.updateOptions(targetProject = nextProj)
+                    }.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
 
         OptionRow(
@@ -158,90 +175,105 @@ internal fun AsciiOptionsTab(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
+            val usbReady = state.usbConnected
+            val midiFg = if (usbReady) fg else dim.copy(alpha = 0.5f)
+            val midiAccent = if (usbReady) accent else dim.copy(alpha = 0.5f)
+            val volBankIdx = state.midiLiveTarget.bankIndex ?: (state.hardwareInspectBank - 'A').coerceIn(0, 9)
+            val volBankChar = 'A' + volBankIdx
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = if (state.hardwareBus1FxOn) "[BUS1:ON]" else "[BUS1:BYP]",
-                    color = if (state.hardwareBus1FxOn) bg else fg,
+                    color = if (usbReady && state.hardwareBus1FxOn) bg else midiFg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (state.hardwareBus1FxOn) accent else bg)
-                        .border(1.dp, accent)
-                        .clickable { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
+                        .background(if (usbReady && state.hardwareBus1FxOn) accent else bg)
+                        .border(1.dp, midiAccent)
+                        .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
                         .padding(vertical = 6.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Text(
                     text = if (state.hardwareBus2FxOn) "[BUS2:ON]" else "[BUS2:BYP]",
-                    color = if (state.hardwareBus2FxOn) bg else fg,
+                    color = if (usbReady && state.hardwareBus2FxOn) bg else midiFg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (state.hardwareBus2FxOn) accent else bg)
-                        .border(1.dp, accent)
-                        .clickable { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
+                        .background(if (usbReady && state.hardwareBus2FxOn) accent else bg)
+                        .border(1.dp, midiAccent)
+                        .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
                         .padding(vertical = 6.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Text(
-                    text = "[VOL:${state.hardwareBankVolume}]",
-                    color = fg,
+                    text = "[VOL $volBankChar:${state.hardwareBankVolume}]",
+                    color = midiFg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     modifier = Modifier
-                        .border(1.dp, fg)
-                        .clickable {
-                            val bankIdx = state.midiLiveTarget.bankIndex ?: 0
+                        .border(1.dp, midiFg)
+                        .clickable(enabled = usbReady) {
                             val levels = listOf(40, 75, 100, 127)
                             val cur = levels.indexOfFirst { it >= state.hardwareBankVolume }
                             val next = levels[(cur + 1) % levels.size]
-                            viewModel.setHardwareBankVolume(bankIdx, next)
+                            viewModel.setHardwareBankVolume(volBankIdx, next)
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
                 Text(
                     text = "[CH16:${Sub808Synth.noteName(state.rootNote)}]",
-                    color = accent,
+                    color = midiAccent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     modifier = Modifier
                         .border(1.dp, dim)
-                        .clickable { viewModel.triggerChromaticNote(state.rootNote) }
+                        .clickable(enabled = usbReady) { viewModel.triggerChromaticNote(state.rootNote) }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
             var fxCtrlIdx by remember { mutableIntStateOf(1) }
+            var fxBusSel by remember { mutableStateOf(Sp404FxBus.BUS_1) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "[B1 CTRL$fxCtrlIdx]",
-                    color = fg,
+                    text = if (fxBusSel == Sp404FxBus.BUS_1) "[B1]" else "[B2]",
+                    color = midiAccent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable { fxBusSel = if (fxBusSel == Sp404FxBus.BUS_1) Sp404FxBus.BUS_2 else Sp404FxBus.BUS_1 }
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                )
+                Text(
+                    text = "[CTRL$fxCtrlIdx]",
+                    color = midiFg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     modifier = Modifier
                         .border(1.dp, dim)
                         .clickable { fxCtrlIdx = if (fxCtrlIdx >= 6) 1 else fxCtrlIdx + 1 }
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
                 )
                 HARDWARE_CC_PRESETS.forEach { v ->
                     Text(
                         text = "[$v]",
-                        color = accent,
+                        color = midiAccent,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         modifier = Modifier
                             .weight(1f)
                             .border(1.dp, dim)
-                            .clickable { viewModel.sendHardwareBusFxParam(Sp404FxBus.BUS_1, fxCtrlIdx, v) }
+                            .clickable(enabled = usbReady) { viewModel.sendHardwareBusFxParam(fxBusSel, fxCtrlIdx, v) }
                             .padding(vertical = 5.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -300,15 +332,17 @@ internal fun AsciiOptionsTab(
                 )
             }
             if (state.hardwareInspectResults.isNotEmpty()) {
-                val summary = state.hardwareInspectResults
-                    .chunked(4)
-                    .joinToString("\n") { row ->
-                        row.joinToString(" | ") { meta ->
-                            val idx1 = (meta.padId and 0x0F) + 1
-                            val label = if (meta.isEmpty) "---" else meta.name.take(7)
-                            "%02d:%s".format(Locale.ROOT, idx1, label)
+                val summary = remember(state.hardwareInspectResults) {
+                    state.hardwareInspectResults
+                        .chunked(4)
+                        .joinToString("\n") { row ->
+                            row.joinToString(" | ") { meta ->
+                                val idx1 = (meta.padId and 0x0F) + 1
+                                val label = if (meta.isEmpty) "---" else meta.name.take(7)
+                                "%02d:%-7s".format(Locale.ROOT, idx1, label)
+                            }
                         }
-                    }
+                }
                 Text(
                     text = summary,
                     color = fg,
@@ -318,15 +352,32 @@ internal fun AsciiOptionsTab(
             }
         }
 
-        OptionRow(
-            label = "ROOT KEY (808/BASS)",
-            value = "[${Sub808Synth.noteName(state.rootNote)}]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
+        Row(
+            modifier = Modifier.fillMaxWidth().border(1.dp, dim).padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val nextNote = if (state.rootNote >= 47) 36 else state.rootNote + 1
-            viewModel.updateOptions(rootNote = nextNote)
+            Text("ROOT KEY (808/BASS)", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "[-]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.border(1.dp, dim).clickable {
+                        val prevNote = if (state.rootNote <= 36) 47 else state.rootNote - 1
+                        viewModel.updateOptions(rootNote = prevNote)
+                    }.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Text(
+                    "[${Sub808Synth.noteName(state.rootNote)}]",
+                    color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "[+]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.border(1.dp, dim).clickable {
+                        val nextNote = if (state.rootNote >= 47) 36 else state.rootNote + 1
+                        viewModel.updateOptions(rootNote = nextNote)
+                    }.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
 
         OptionRow(

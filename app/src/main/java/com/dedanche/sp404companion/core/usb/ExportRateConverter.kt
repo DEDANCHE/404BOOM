@@ -10,7 +10,9 @@ internal object ExportRateConverter {
     private const val RADIUS = 16
     private val weights = DoubleArray(RADIUS * 2) { i ->
         val x = i - RADIUS + 0.5
-        sin(PI * x) / (PI * x) * (0.5 + 0.5 * cos(PI * x / RADIUS))
+        val u = x / RADIUS
+        val window = 0.42 + 0.5 * cos(PI * u) + 0.08 * cos(2.0 * PI * u)
+        sin(PI * x) / (PI * x) * window
     }.let { w -> val sum = w.sum(); DoubleArray(w.size) { w[it] / sum } }
 
     private fun safe(v: Float): Double = if (v.isFinite()) v.toDouble() else 0.0
@@ -38,8 +40,10 @@ internal object ExportRateConverter {
     private const val HALF_RADIUS = 31
     private val halfTaps = DoubleArray(2 * HALF_RADIUS + 1) { i ->
         val x = i - HALF_RADIUS
-        val sinc = if (x == 0) 0.46 else sin(PI * 0.46 * x) / (PI * x)
-        sinc * (0.5 + 0.5 * cos(PI * x / (HALF_RADIUS + 1)))
+        val sinc = if (x == 0) 0.43 else sin(PI * 0.43 * x) / (PI * x)
+        val u = x.toDouble() / (HALF_RADIUS + 1)
+        val window = 0.42 + 0.5 * cos(PI * u) + 0.08 * cos(2.0 * PI * u)
+        sinc * window
     }.let { raw -> val s = raw.sum(); DoubleArray(raw.size) { raw[it] / s } }
 
     /** Low-pass FIR before decimation; channels remain independent. */

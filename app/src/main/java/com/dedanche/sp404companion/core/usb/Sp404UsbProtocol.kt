@@ -502,26 +502,19 @@ object Sp404UsbProtocol {
         channels: Int = 1
     ): ByteArray = OfflineFloatAdmission.run {
         val ch = channels
-        val buf = allocateWavBuffer(pcm.size, format, sampleRate, ch)
+        val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate, ceilingDb = -1.0)
+        val buf = allocateWavBuffer(mastered.size, format, sampleRate, ch)
         when (format) {
             WavBitFormat.PCM_16BIT -> {
-                val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate, ceilingDb = -1.0)
                 val dithered = ExportDspMastering.ditherFloatTo16Bit(mastered, ch, noiseShape = true)
                 for (s in dithered) {
                     buf.putShort(s)
                 }
             }
             WavBitFormat.PCM_24BIT -> {
-                val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate, ceilingDb = -1.0)
-                val dithered = ExportDspMastering.ditherFloatTo24BitInt(mastered)
-                for (v24 in dithered) {
-                    buf.put((v24 and 0xFF).toByte())
-                    buf.put(((v24 shr 8) and 0xFF).toByte())
-                    buf.put(((v24 shr 16) and 0xFF).toByte())
-                }
+                ExportDspMastering.writeDithered24BitToBuffer(mastered, buf)
             }
             WavBitFormat.FLOAT_32BIT -> {
-                val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate)
                 for (s in mastered) {
                     buf.putFloat(if (s.isFinite()) s else 0.0f)
                 }

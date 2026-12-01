@@ -20,13 +20,32 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
     }
 
     private val indexFile = File(vaultDir, "vault_index.json")
-    private val ioLock = vaultIoLock
+    private val ioLock = dirLocks.computeIfAbsent(runCatching { vaultDir.canonicalPath }.getOrDefault(vaultDir.absolutePath)) { Any() }
 
     companion object {
-        private val vaultIoLock = Any()
+        private val dirLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
         private val VALID_KIT_ID_REGEX = Regex("^kit_[A-Za-z0-9_-]+$")
         private val VALID_REV_REGEX = Regex("^rev_[0-9a-f-]{36}$")
         private val SAFE_SEED_REGEX = Regex("[^A-Za-z0-9_-]")
+    }
+
+    init {
+        cleanupOrphanStagingAndRevisions()
+    }
+
+    private fun cleanupOrphanStagingAndRevisions() {
+        runCatching {
+            synchronized(ioLock) {
+                vaultDir.listFiles { f -> f.isDirectory && f.name.startsWith(".import_staging_") }
+                    ?.forEach { it.deleteRecursively() }
+                val activeById = runCatching { readIndex() }.getOrNull()?.associateBy { it.id } ?: return
+                vaultDir.listFiles { f -> f.isDirectory && VALID_KIT_ID_REGEX.matches(f.name) }?.forEach { kitFolder ->
+                    val kit = activeById[kitFolder.name] ?: return@forEach
+                    kitFolder.listFiles { sub -> sub.isDirectory && VALID_REV_REGEX.matches(sub.name) && sub.name != kit.audioRevision }
+                        ?.forEach { it.deleteRecursively() }
+                }
+            }
+        }
     }
 
     private fun resolveSafeKitDir(kitId: String): File? {
@@ -151,11 +170,12 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         var createdKitFolder: File? = null
         return runCatching {
             val existing = readIndex()
+            val existingIds = existing.map { it.id }.toHashSet()
             val safeSeed = seedHex.replace(SAFE_SEED_REGEX, "").ifEmpty { "0404" }
             val baseId = "kit_${System.currentTimeMillis()}_${safeSeed}"
             var id = baseId
             var suffix = 1
-            while (File(vaultDir, id).exists()) {
+            while (id in existingIds || File(vaultDir, id).exists()) {
                 id = "${baseId}_${suffix++}"
             }
             val kitFolder = resolveSafeKitDir(id) ?: return null
@@ -170,12 +190,12 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
             sortedPads.forEachIndexed { index, slot ->
                 require(slot.index == index)
                 val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, slot.index))
-                PcmStorageIo.writeShortArrayLE(pcmFile, slot.kitPad.pcm)
-                slot.kitPad.storedMonoFloat()?.let { PcmStorageIo.writeFloatAudio(pcmFile, it) }
+                PcmStorageIo.writeNewSessionPcm(pcmFile, slot.kitPad.pcm)
+                slot.kitPad.storedMonoFloat()?.let { PcmStorageIo.writeNewSessionFloat(pcmFile, it) }
                 slot.kitPad.stereoPcm?.let { stereo ->
                     require(stereo.size.toLong() == slot.kitPad.pcm.size * 2L)
-                    PcmStorageIo.writeShortArrayLE(PcmStorageIo.stereoFile(pcmFile), stereo)
-                    slot.kitPad.storedStereoFloat()?.let { PcmStorageIo.writeFloatAudio(PcmStorageIo.stereoFile(pcmFile), it) }
+                    PcmStorageIo.writeNewSessionPcm(PcmStorageIo.stereoFile(pcmFile), stereo)
+                    slot.kitPad.storedStereoFloat()?.let { PcmStorageIo.writeNewSessionFloat(PcmStorageIo.stereoFile(pcmFile), it) }
                     stereoMask = stereoMask or (1 shl index)
                 }
                 namesArr.put(slot.kitPad.name)

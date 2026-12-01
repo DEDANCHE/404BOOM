@@ -176,7 +176,7 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
         )
     }
 
-    mixtapeBuildJob = viewModelScope.launch(Dispatchers.Default) {
+    mixtapeBuildJob = launchRender {
         _state.update {
             it.copy(
                 statusMessage = "MIXING ${slots.size} BANKS AT $bpm BPM..."
@@ -232,7 +232,8 @@ internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
     mixtapeBuildJob = viewModelScope.launch(Dispatchers.IO) {
         val loaded = mutableMapOf<Char, BatchBankEntry>()
         favorites.forEachIndexed { idx, kit ->
-            val pads = vaultStorage.loadKitPads(kit) ?: return@forEachIndexed
+            ensureActive()
+            val pads = runCatchingCancellable { vaultStorage.loadKitPads(kit) }.getOrNull() ?: return@forEachIndexed
             val bankChar = 'A' + idx
             loaded[bankChar] = BatchBankEntry(
                 bankChar = bankChar,
@@ -244,6 +245,10 @@ internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
                 pads = pads.map { it.kitPad },
                 groovePattern = resolveActiveGroovePattern(current)
             )
+        }
+        if (loaded.isEmpty()) {
+            _state.update { it.copy(statusMessage = "ERR: COULD NOT LOAD STARRED VAULT KITS") }
+            return@launch
         }
         _state.update { st ->
             if (st.isExporting) return@update st
@@ -272,6 +277,7 @@ internal fun RandomPadGeneratorViewModel.removeBankFromQueueImpl(bankChar: Char)
 }
 
 internal fun RandomPadGeneratorViewModel.clearBatchQueueImpl() {
+    mixtapeBuildJob?.cancel()
     viewModelScope.launch {
         startupRestoreJob?.join()
         deferredRestoreJob?.join()
@@ -1006,7 +1012,10 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
             st.copy(isExporting = true, statusMessage = "CONNECTING USB...", verifiedSdFolders = emptyMap())
         }
     }
-    if (!started) return
+    if (!started) {
+        finishKitUsbExport(request, "EXPORT ALREADY RUNNING")
+        return
+    }
     viewModelScope.launch {
         val result = runCatchingCancellable {
             persistKitForUsb(request.kit)

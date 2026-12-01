@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.seq
 
 import android.content.Context
+import android.util.Log
 import java.util.StringTokenizer
 import java.util.concurrent.Executors
 
@@ -23,7 +24,11 @@ internal class SeqProjectStorage(context: Context) {
         val mix = mutableMapOf<SeqAddress, SeqMix>()
         for (bank in 0 until SEQ_BANKS) for (pad in 0 until SEQ_PADS) {
             val address = SeqAddress(bank, pad)
-            (values["pattern_${address.index}"] as? String)?.let(::decodePattern)?.let { patterns[address] = it }
+            (values["pattern_${address.index}"] as? String)?.let { raw ->
+                val decoded = decodePattern(raw)
+                if (decoded != null) patterns[address] = decoded
+                else Log.w("SeqProjectStorage", "Skipped unreadable pattern at ${address.index}")
+            }
             (values["mix_${address.index}"] as? Int)?.let {
                 val current = (it and 512) != 0
                 val pan = values["pan_${address.index}"] as? Int ?: 0
@@ -70,52 +75,71 @@ internal class SeqProjectStorage(context: Context) {
     }
 
     private fun writePendingPatterns() {
-        while (true) {
-            val pending = synchronized(pendingPatterns) {
+        try {
+            while (true) {
+                val pending = synchronized(pendingPatterns) {
+                    if (pendingPatterns.isEmpty()) return
+                    pendingPatterns.toMap().also { pendingPatterns.clear() }
+                }
+                val editor = prefs.edit()
+                for ((address, pattern) in pending) {
+                    val key = "pattern_${address.index}"
+                    if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
+                }
+                if (!editor.commit()) {
+                    Log.w("SeqProjectStorage", "Failed to commit pending patterns")
+                }
+            }
+        } finally {
+            synchronized(pendingPatterns) {
                 if (pendingPatterns.isEmpty()) {
                     writeScheduled = false
-                    return
+                } else {
+                    writer.execute(::writePendingPatterns)
                 }
-                pendingPatterns.toMap().also { pendingPatterns.clear() }
             }
-            val editor = prefs.edit()
-            for ((address, pattern) in pending) {
-                val key = "pattern_${address.index}"
-                if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
-            }
-            editor.apply()
         }
     }
 
     fun saveSoundBank(bank: Int, collector: Int) {
-        val key = "sound_bank_$bank"
-        val editor = prefs.edit()
-        if (bank == collector) editor.remove(key) else editor.putInt(key, collector)
-        editor.apply()
+        if (bank !in 0 until SEQ_BANKS) return
+        writer.execute {
+            val key = "sound_bank_$bank"
+            val editor = prefs.edit()
+            if (bank == collector || collector < 0) editor.remove(key) else editor.putInt(key, collector)
+            editor.commit()
+        }
     }
 
     fun saveChain(index: Int, chain: SeqPatternChain) {
-        prefs.edit().putString("chain_$index", (listOf(chain.repeat.name) + chain.slots.map { it.index.toString() })
-            .joinToString(",")).apply()
+        if (index !in 0 until SEQ_CHAIN_LIMIT) return
+        val bounded = chain.slots.take(SEQ_CHAIN_LIMIT).map { it.index.toString() }
+        writer.execute {
+            prefs.edit().putString("chain_$index", (listOf(chain.repeat.name) + bounded).joinToString(",")).commit()
+        }
     }
 
     fun saveBankProtection(banks: Set<Int>) {
-        val mask = banks.fold(0) { result, bank -> result or (1 shl bank) }
-        prefs.edit().putInt("protected_banks", mask).apply()
+        val mask = banks.filter { it in 0 until SEQ_BANKS }.fold(0) { result, bank -> result or (1 shl bank) }
+        writer.execute {
+            prefs.edit().putInt("protected_banks", mask).commit()
+        }
     }
 
     fun saveMix(address: SeqAddress, mix: SeqMix) {
-        val key = "mix_${address.index}"
-        val panKey = "pan_${address.index}"
-        val editor = prefs.edit()
-        if (mix == SeqMix()) {
-            editor.remove(key)
-        } else {
-            val packed = 512 or mix.level or (if (mix.muted) 128 else 0)
-            editor.putInt(key, packed)
+        writer.execute {
+            val key = "mix_${address.index}"
+            val panKey = "pan_${address.index}"
+            val editor = prefs.edit()
+            if (mix == SeqMix()) {
+                editor.remove(key)
+            } else {
+                val packed = 512 or mix.level.coerceIn(0, 127) or (if (mix.muted) 128 else 0)
+                editor.putInt(key, packed)
+            }
+            if (mix.pan == 0) editor.remove(panKey) else editor.putInt(panKey, mix.pan)
+            editor.commit()
         }
-        if (mix.pan == 0) editor.remove(panKey) else editor.putInt(panKey, mix.pan)
-        editor.apply()
     }
 
     private fun encodePattern(pattern: SeqPattern): String = buildString {
@@ -165,7 +189,7 @@ internal class SeqProjectStorage(context: Context) {
             val address = SeqAddress(sound / SEQ_PADS, sound % SEQ_PADS)
             val event = if (version2) {
                 val pitch = nextInt()?.takeIf { it in -12..12 } ?: return null
-                val offset = nextInt()?.takeIf { it in -215040..215040 } ?: return null
+                val offset = nextInt()?.takeIf { it in -216000..216000 } ?: return null
                 val grid = nextInt()?.takeIf { it == 0 || it == SEQ_STEP || it == SEQ_STEP * 2 } ?: return null
                 val gate = nextInt()?.takeIf { it in 0..1 } ?: return null
                 val native = if (hasNativeMetadata) {

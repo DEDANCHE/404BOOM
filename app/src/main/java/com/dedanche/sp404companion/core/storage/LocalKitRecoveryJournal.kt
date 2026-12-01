@@ -102,16 +102,32 @@ internal class LocalKitRecoveryJournal(
         PcmStorageIo.syncDirectory(filesDir)
     }
 
-    fun archivedAudioFiles(): Set<String>? = runCatching {
-        buildSet {
-            for (archive in checkNotNull(recoveryArchives())) {
-                val entries = JSONObject(archive.readText(Charsets.UTF_8)).getJSONArray("audioFiles")
-                for (index in 0 until entries.length()) {
-                    val name = entries.getString(index)
-                    check(versionedPcm.matches(name))
-                    add(name)
+    fun archivedAudioFiles(): Set<String>? {
+        val archives = recoveryArchives() ?: return null
+        return buildSet {
+            for (archive in archives) {
+                runCatching {
+                    val entries = JSONObject(archive.readText(Charsets.UTF_8)).getJSONArray("audioFiles")
+                    val parsed = ArrayList<String>(entries.length())
+                    for (index in 0 until entries.length()) {
+                        val name = entries.getString(index)
+                        check(versionedPcm.matches(name))
+                        parsed.add(name)
+                    }
+                    addAll(parsed)
+                }.onFailure {
+                    android.util.Log.w("LocalKitRecovery", "Skipping unreadable recovery archive ${archive.name}")
                 }
             }
         }
-    }.getOrNull()
+    }
+
+    fun clearArchives(): Int {
+        val archives = recoveryArchives() ?: return 0
+        var removed = 0
+        for (archive in archives) {
+            if (archive.delete()) removed++
+        }
+        return removed
+    }
 }

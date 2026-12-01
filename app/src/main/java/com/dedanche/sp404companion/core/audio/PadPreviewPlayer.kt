@@ -209,13 +209,19 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             val requestId = requestedGroove?.id
             if (requestId != null) {
                 val count = NativeAudio.drainGrooveEvents(handle, nativeGrooveEvents)
-                val firstFrame = nativeGrooveEvents[0]
-                val firstPresentation = if (count > 0) NativeAudio.presentationTime(handle, firstFrame) else 0L
+                var firstFrame = 0L
+                var firstPresentation = 0L
+                var resolvedFirst = false
                 for (i in 0 until count.coerceIn(0, nativeGrooveEvents.size / GROOVE_EVENT_WORDS)) {
                     val at = i * GROOVE_EVENT_WORDS
                     if (nativeGrooveEvents[at + 2] != requestId) continue
                     val word = nativeGrooveEvents[at + 1]
                     val frame = nativeGrooveEvents[at]
+                    if (!resolvedFirst) {
+                        firstFrame = frame
+                        firstPresentation = NativeAudio.presentationTime(handle, firstFrame)
+                        resolvedFirst = true
+                    }
                     val presentation = if (firstPresentation > 0) {
                         firstPresentation + (frame - firstFrame) * 1_000_000_000L / DrumSynth.SAMPLE_RATE
                     } else 0L
@@ -284,7 +290,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         val bytes = ((mallet?.pcm?.size ?: loadPcm.size) + (layers?.attacks?.size ?: 0)) * 4L
         if (bytes > maxCacheBytes) throw NativeSampleLoadException()
         val maxEntries = maxOf(128, reserved.size)
-        while (cache.isNotEmpty() && (cacheBytes + bytes - (cached?.bytes ?: 0L) > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
+        val extraBytes = if (cached != null) (bytes - cached.bytes).coerceAtLeast(0L) else bytes
+        while (cache.isNotEmpty() && (cacheBytes + extraBytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
             val oldest = checkNotNull(cache.entries.firstOrNull { it.key != key && it.key !in reserved }) {
                 "Groove exceeds audio sample budget"
             }
@@ -298,11 +305,14 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat)
             else -> NativeAudio.load(handle, loadPcm, key.hat, key.stereo)
         }
-        if (id == 0L) return cached?.id ?: throw NativeSampleLoadException()
-        if (cached != null) NativeAudio.retire(handle, cached.id)
+        if (id == 0L) throw NativeSampleLoadException()
+        if (cached != null) {
+            NativeAudio.retire(handle, cached.id)
+            cacheBytes -= cached.bytes
+        }
         if (layers != null) prepared.remove(key)
         cache[key] = CachedSample(id, bytes, hasPreparedAttacks = layers != null)
-        cacheBytes += bytes - (cached?.bytes ?: 0L)
+        cacheBytes += bytes
         return id
     }
     private fun sampleKey(pad: KitPad, renderedOnly: Boolean = false): PcmCacheKey {
@@ -397,9 +407,11 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             accepted(NativeAudio.play(handle, sample(pcm, sampleRate, pad = pad), group, 0, gain))
             return
         }
-        streamingPreview?.cancel()
+        val previousPreview = streamingPreview
+        previousPreview?.cancel()
         val outputDevice = preferredDevice()
         streamingPreview = scope.launch(Dispatchers.IO) {
+            previousPreview?.join()
             try {
                 StreamingPadPreview.play(key.pcm, sampleRate, if (key.stereo) 2 else 1, gain, outputDevice)
             } catch (cancelled: CancellationException) {
@@ -645,12 +657,22 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }
     }
 
-    private fun applyDevice() = NativeAudio.device(handle, preferredDevice()?.id ?: 0)
+    private var lastAppliedDeviceId = Int.MIN_VALUE
+
+    private fun applyDevice() {
+        val id = preferredDevice()?.id ?: 0
+        if (id != lastAppliedDeviceId) {
+            lastAppliedDeviceId = id
+            NativeAudio.device(handle, id)
+        }
+    }
     fun shutdown() {
         if (!released.compareAndSet(false, true)) return
         grooveEvents.close()
         worker.execute {
             try {
+                pendingPoll?.cancel(false)
+                pendingPoll = null
                 streamingPreview?.cancel()
                 val closing = synchronized(handleLifetime) { handle.also { handle = 0L } }
                 if (closing != 0L) NativeAudio.destroy(closing)

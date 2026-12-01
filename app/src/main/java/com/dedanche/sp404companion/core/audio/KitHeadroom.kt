@@ -90,11 +90,15 @@ internal object KitHeadroom {
             }
         }
         if (activeCount == 0) {
-            return if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+            return if (safePostGain < 0.99999) {
+                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
+            } else if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
         }
         val currentRms = kotlin.math.sqrt(sumSq / activeCount)
         if (currentRms <= 1e-5) {
-            return if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+            return if (safePostGain < 0.99999) {
+                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
+            } else if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
         }
 
         val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
@@ -104,6 +108,7 @@ internal object KitHeadroom {
 
         val out = OfflineFloatAdmission.floats(pcm.size)
         for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
             val s = if (pcm[i].isFinite()) pcm[i].toDouble() else 0.0
             val limited = SynthAudioCommon.softLimit(s * gain) * safePostGain
             out[i] = limited.toFloat()

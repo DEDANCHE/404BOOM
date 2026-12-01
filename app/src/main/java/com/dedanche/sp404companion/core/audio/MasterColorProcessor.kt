@@ -79,7 +79,7 @@ object MasterColorProcessor {
         if (ch == 1 || mode == MasterColorMode.CLEAN) return process(pcm, mode, sampleRate, checkCancelled)
         val frames = pcm.size / ch
         val output = ShortArray(pcm.size)
-        if (ch == 2 && (mode == MasterColorMode.SP303_VINYL || mode == MasterColorMode.GLUE_LIMITER)) {
+        if (ch == 2 && (mode == MasterColorMode.SP303_VINYL || mode == MasterColorMode.GLUE_LIMITER || mode == MasterColorMode.SP1200_26KHZ)) {
             val fs = sampleRate.coerceAtLeast(8000)
             val delayScale = (fs / 48000.0).coerceIn(0.25, 2.5)
             val twoPiOverFs = 2.0 * PI / fs
@@ -106,15 +106,60 @@ object MasterColorProcessor {
                     val gain = if (env > 0.20) (0.20 + (env - 0.20) * 0.34) / env else 1.0
                     val compL = xL * gain * 1.28; val compR = xR * gain * 1.28
                     lowShelfL += lowAlpha * (compL - lowShelfL); lowShelfR += lowAlpha * (compR - lowShelfR)
-                    val satL = tanh((compL + lowShelfL * 0.22) * 1.35) / tanh(1.35)
-                    val satR = tanh((compR + lowShelfR * 0.22) * 1.35) / tanh(1.35)
+                    val satL = tanh((compL + lowShelfL * 0.22) * 1.35) * INV_TANH_135
+                    val satR = tanh((compR + lowShelfR * 0.22) * 1.35) * INV_TANH_135
                     delayL[writeIdx] = satL; delayR[writeIdx] = satR
                     val modDelay = (14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)) * delayScale
                     val wL = catmullRomRead(delayL, writeIdx - modDelay)
                     val wR = catmullRomRead(delayR, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
-                    val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
-                    val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
+                    val dcL = SynthAudioCommon.softLimit(wL - dcInL + dcCoeff * dcOutL); dcInL = wL; dcOutL = dcL
+                    val dcR = SynthAudioCommon.softLimit(wR - dcInR + dcCoeff * dcOutR); dcInR = wR; dcOutR = dcR
+                    output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                }
+            } else if (mode == MasterColorMode.SP1200_26KHZ) {
+                val clockStep = 26040.0 / fs
+                var clockPhase = 1.0
+                var heldL = 0.0; var heldR = 0.0
+                var preEmphL = 0.0; var preEmphR = 0.0
+                val preEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / fs)
+                var lowShelfL = 0.0; var lowShelfR = 0.0
+                val lowShelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / fs)
+                val sp12Cut = minOf(9600.0, fs * 0.40)
+                val ssmL1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmL2 = ResonantSvf(sp12Cut, 1.38, fs)
+                val ssmR1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmR2 = ResonantSvf(sp12Cut, 1.38, fs)
+                val envRel = exp(-1.0 / (fs * 0.024))
+                var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
+                for (i in 0 until frames) {
+                    if (i % 4096 == 0) checkCancelled()
+                    val xL = pcm[i * 2] / 32768.0
+                    val xR = pcm[i * 2 + 1] / 32768.0
+                    val linkedAbs = maxOf(abs(xL), abs(xR))
+                    env = if (linkedAbs > env) linkedAbs else env * envRel + linkedAbs * (1.0 - envRel)
+                    preEmphL += preEmphAlpha * (xL - preEmphL); preEmphR += preEmphAlpha * (xR - preEmphR)
+                    val preWarmL = FastDspMath.fastTanh((xL + (xL - preEmphL) * 0.28) * 1.22) * 0.86
+                    val preWarmR = FastDspMath.fastTanh((xR + (xR - preEmphR) * 0.28) * 1.22) * 0.86
+                    clockPhase += clockStep
+                    if (clockPhase >= 1.0) {
+                        clockPhase -= floor(clockPhase)
+                        if (env > 0.02) {
+                            val qL = ((preWarmL * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
+                            val qR = ((preWarmR * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
+                            heldL = qL + 0.0012 * qL * abs(qL)
+                            heldR = qR + 0.0012 * qR * abs(qR)
+                        } else {
+                            heldL = xL; heldR = xR
+                        }
+                    }
+                    val reconL = ssmL2.process(FastDspMath.fastTanh(ssmL1.process(heldL) * 1.12) * 0.90)
+                    val reconR = ssmR2.process(FastDspMath.fastTanh(ssmR1.process(heldR) * 1.12) * 0.90)
+                    lowShelfL += lowShelfAlpha * (reconL - lowShelfL); lowShelfR += lowShelfAlpha * (reconR - lowShelfR)
+                    val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
+                    val satL = SynthAudioCommon.softLimit(xL + ((reconL + lowShelfL * 0.14) - xL) * blend)
+                    val satR = SynthAudioCommon.softLimit(xR + ((reconR + lowShelfR * 0.14) - xR) * blend)
+                    val dcL = satL - dcInL + dcCoeff * dcOutL; dcInL = satL; dcOutL = dcL
+                    val dcR = satR - dcInR + dcCoeff * dcOutR; dcInR = satR; dcOutR = dcR
                     output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                     output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
@@ -140,7 +185,7 @@ object MasterColorProcessor {
                 }
             }
             if (frames >= 4) {
-                val fade = minOf(16, frames / 4)
+                val fade = minOf((16.0 * fs / 48000.0).roundToInt().coerceAtLeast(16), frames / 4)
                 for (f in 0 until fade) {
                     val w = f.toDouble() / fade
                     output[f * 2] = (output[f * 2] * w).roundToInt().toShort()
@@ -185,7 +230,7 @@ object MasterColorProcessor {
             val r = if (right.size == frames) right else OfflineFloatAdmission.copy(right, frames)
             return l to r
         }
-        if (mode != MasterColorMode.SP303_VINYL && mode != MasterColorMode.GLUE_LIMITER) {
+        if (mode != MasterColorMode.SP303_VINYL && mode != MasterColorMode.GLUE_LIMITER && mode != MasterColorMode.SP1200_26KHZ) {
             val lIn = if (left.size == frames) left else OfflineFloatAdmission.copy(left, frames)
             val rIn = if (right.size == frames) right else OfflineFloatAdmission.copy(right, frames)
             return processFloat(lIn, mode, sampleRate, checkCancelled) to processFloat(rIn, mode, sampleRate, checkCancelled)
@@ -218,15 +263,60 @@ object MasterColorProcessor {
                 val gain = if (env > 0.20) (0.20 + (env - 0.20) * 0.34) / env else 1.0
                 val compL = xL * gain * 1.28; val compR = xR * gain * 1.28
                 lowShelfL += lowAlpha * (compL - lowShelfL); lowShelfR += lowAlpha * (compR - lowShelfR)
-                val satL = tanh((compL + lowShelfL * 0.22) * 1.35) / tanh(1.35)
-                val satR = tanh((compR + lowShelfR * 0.22) * 1.35) / tanh(1.35)
+                val satL = tanh((compL + lowShelfL * 0.22) * 1.35) * INV_TANH_135
+                val satR = tanh((compR + lowShelfR * 0.22) * 1.35) * INV_TANH_135
                 delayL[writeIdx] = satL; delayR[writeIdx] = satR
                 val modDelay = (14.0 + 5.5 * sin(0.55 * twoPiOverFs * i) + 2.0 * sin(1.8 * twoPiOverFs * i)) * delayScale
                 val wL = catmullRomRead(delayL, writeIdx - modDelay)
                 val wR = catmullRomRead(delayR, writeIdx - modDelay)
                 writeIdx = (writeIdx + 1) and WOW_BUF_MASK
-                val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
-                val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
+                val dcL = SynthAudioCommon.softLimit(wL - dcInL + dcCoeff * dcOutL); dcInL = wL; dcOutL = dcL
+                val dcR = SynthAudioCommon.softLimit(wR - dcInR + dcCoeff * dcOutR); dcInR = wR; dcOutR = dcR
+                outL[i] = finiteFloat(dcL)
+                outR[i] = finiteFloat(dcR)
+            }
+        } else if (mode == MasterColorMode.SP1200_26KHZ) {
+            val clockStep = 26040.0 / fs
+            var clockPhase = 1.0
+            var heldL = 0.0; var heldR = 0.0
+            var preEmphL = 0.0; var preEmphR = 0.0
+            val preEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / fs)
+            var lowShelfL = 0.0; var lowShelfR = 0.0
+            val lowShelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / fs)
+            val sp12Cut = minOf(9600.0, fs * 0.40)
+            val ssmL1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmL2 = ResonantSvf(sp12Cut, 1.38, fs)
+            val ssmR1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmR2 = ResonantSvf(sp12Cut, 1.38, fs)
+            val envRel = exp(-1.0 / (fs * 0.024))
+            var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
+            for (i in 0 until frames) {
+                if ((i and 4095) == 0) checkCancelled()
+                val xL = left[i].toDouble().let { if (it.isFinite()) it else 0.0 }
+                val xR = right[i].toDouble().let { if (it.isFinite()) it else 0.0 }
+                val linkedAbs = maxOf(abs(xL), abs(xR))
+                env = if (linkedAbs > env) linkedAbs else env * envRel + linkedAbs * (1.0 - envRel)
+                preEmphL += preEmphAlpha * (xL - preEmphL); preEmphR += preEmphAlpha * (xR - preEmphR)
+                val preWarmL = FastDspMath.fastTanh((xL + (xL - preEmphL) * 0.28) * 1.22) * 0.86
+                val preWarmR = FastDspMath.fastTanh((xR + (xR - preEmphR) * 0.28) * 1.22) * 0.86
+                clockPhase += clockStep
+                if (clockPhase >= 1.0) {
+                    clockPhase -= floor(clockPhase)
+                    if (env > 0.02) {
+                        val qL = ((preWarmL * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
+                        val qR = ((preWarmR * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
+                        heldL = qL + 0.0012 * qL * abs(qL)
+                        heldR = qR + 0.0012 * qR * abs(qR)
+                    } else {
+                        heldL = xL; heldR = xR
+                    }
+                }
+                val reconL = ssmL2.process(FastDspMath.fastTanh(ssmL1.process(heldL) * 1.12) * 0.90)
+                val reconR = ssmR2.process(FastDspMath.fastTanh(ssmR1.process(heldR) * 1.12) * 0.90)
+                lowShelfL += lowShelfAlpha * (reconL - lowShelfL); lowShelfR += lowShelfAlpha * (reconR - lowShelfR)
+                val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
+                val satL = SynthAudioCommon.softLimit(xL + ((reconL + lowShelfL * 0.14) - xL) * blend)
+                val satR = SynthAudioCommon.softLimit(xR + ((reconR + lowShelfR * 0.14) - xR) * blend)
+                val dcL = satL - dcInL + dcCoeff * dcOutL; dcInL = satL; dcOutL = dcL
+                val dcR = satR - dcInR + dcCoeff * dcOutR; dcInR = satR; dcOutR = dcR
                 outL[i] = finiteFloat(dcL)
                 outR[i] = finiteFloat(dcR)
             }
@@ -252,7 +342,7 @@ object MasterColorProcessor {
             }
         }
         if (frames >= 4) {
-            val fade = minOf(16, frames / 4)
+            val fade = minOf((16.0 * fs / 48000.0).roundToInt().coerceAtLeast(16), frames / 4)
             for (f in 0 until fade) {
                 val w = (f.toDouble() / fade).toFloat()
                 outL[f] *= w; outR[f] *= w
@@ -345,7 +435,7 @@ object MasterColorProcessor {
                     val wowed = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
-                    val dc = wowed - dcIn + dcCoeff * dcOut
+                    val dc = SynthAudioCommon.softLimit(wowed - dcIn + dcCoeff * dcOut)
                     dcIn = wowed
                     dcOut = dc
                     writeSample(i, dc)
@@ -379,7 +469,7 @@ object MasterColorProcessor {
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
                     lp += lpAlpha * (fluttered - lp)
-                    val dc = lp - dcIn + dcCoeff * dcOut
+                    val dc = SynthAudioCommon.softLimit(lp - dcIn + dcCoeff * dcOut)
                     dcIn = lp
                     dcOut = dc
                     writeSample(i, dc)

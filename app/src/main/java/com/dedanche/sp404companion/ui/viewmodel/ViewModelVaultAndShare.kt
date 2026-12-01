@@ -13,6 +13,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -154,20 +155,22 @@ internal fun RandomPadGeneratorViewModel.writeVaultBackupToUriImpl(uri: Uri?) {
 internal fun RandomPadGeneratorViewModel.restoreVaultFromUriImpl(uri: Uri?) {
     if (uri == null) return
     viewModelScope.launch(Dispatchers.IO) {
-        val res = runCatchingCancellable {
-            val inp = getApplication<Application>().contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Cannot open restore URI")
-            inp.use { vaultStorage.importVaultFromZip(it) }
-        }
-        val updatedList = vaultStorage.listKits()
-        _state.update {
-            it.copy(
-                savedKits = updatedList,
-                statusMessage = res.fold(
-                    onSuccess = { count -> "OK: RESTORED $count KITS TO VAULT" },
-                    onFailure = { err -> "ERR: ${err.message ?: "RESTORE FAIL"}" }
+        vaultMutationMutex.withLock {
+            val res = runCatchingCancellable {
+                val inp = getApplication<Application>().contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Cannot open restore URI")
+                inp.use { vaultStorage.importVaultFromZip(it) }
+            }
+            val updatedList = vaultStorage.listKits()
+            _state.update {
+                it.copy(
+                    savedKits = updatedList,
+                    statusMessage = res.fold(
+                        onSuccess = { count -> "OK: RESTORED $count KITS TO VAULT" },
+                        onFailure = { err -> "ERR: ${err.message ?: "RESTORE FAIL"}" }
+                    )
                 )
-            )
+            }
         }
     }
 }
@@ -259,13 +262,15 @@ internal fun RandomPadGeneratorViewModel.saveActiveKitToVaultImpl(customName: St
     val current = _state.value
     if (!canSaveActiveKit(current)) return
     viewModelScope.launch(Dispatchers.IO) {
-        val saved = saveKitSnapshot(vaultStorage, current, customName, rawTags)
-        val updatedList = vaultStorage.listKits()
-        _state.update {
-            it.copy(
-                savedKits = updatedList,
-                statusMessage = if (saved != null) "SAVED TO VAULT: ${saved.name.uppercase()}" else "ERR: VAULT SAVE FAILED"
-            )
+        vaultMutationMutex.withLock {
+            val saved = saveKitSnapshot(vaultStorage, current, customName, rawTags)
+            val updatedList = vaultStorage.listKits()
+            _state.update {
+                it.copy(
+                    savedKits = updatedList,
+                    statusMessage = if (saved != null) "SAVED TO VAULT: ${saved.name.uppercase()}" else "ERR: VAULT SAVE FAILED"
+                )
+            }
         }
     }
 }
@@ -342,18 +347,21 @@ internal fun RandomPadGeneratorViewModel.setVaultFilterImpl(
 
 internal fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        val result = runCatching { vaultStorage.toggleFavorite(kitId) }
-        val updated = result.getOrNull()
-        val updatedList = vaultStorage.listKits()
-        _state.update {
-            it.copy(
-                savedKits = updatedList,
-                statusMessage = when {
-                    result.isFailure -> "ERR: ${result.exceptionOrNull()?.message}"
-                    updated?.isFavorite == true -> "STARRED: ${updated.name.uppercase()}"
-                    else -> "UPDATED VAULT FAVORITE"
-                }
-            )
+        vaultMutationMutex.withLock {
+            val result = runCatching { vaultStorage.toggleFavorite(kitId) }
+            val updated = result.getOrNull()
+            val updatedList = vaultStorage.listKits()
+            _state.update {
+                it.copy(
+                    savedKits = updatedList,
+                    statusMessage = when {
+                        result.isFailure -> "ERR: ${result.exceptionOrNull()?.message}"
+                        updated == null -> "ERR: COULD NOT UPDATE VAULT FAVORITE"
+                        updated.isFavorite -> "STARRED: ${updated.name.uppercase()}"
+                        else -> "UNSTARRED: ${updated.name.uppercase()}"
+                    }
+                )
+            }
         }
     }
 }
@@ -572,13 +580,15 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
 
 internal fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        val result = vaultStorage.deleteKit(kitId)
-        val updatedList = vaultStorage.listKits()
-        _state.update {
-            it.copy(savedKits = updatedList, statusMessage = result.fold(
-                onSuccess = { "REMOVED KIT FROM VAULT" },
-                onFailure = { error -> "ERR: ${error.message ?: "VAULT DELETE FAILED"}" }
-            ))
+        vaultMutationMutex.withLock {
+            val result = vaultStorage.deleteKit(kitId)
+            val updatedList = vaultStorage.listKits()
+            _state.update {
+                it.copy(savedKits = updatedList, statusMessage = result.fold(
+                    onSuccess = { "REMOVED KIT FROM VAULT" },
+                    onFailure = { error -> "ERR: ${error.message ?: "VAULT DELETE FAILED"}" }
+                ))
+            }
         }
     }
 }
@@ -643,7 +653,8 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                         slot.copy(kitPad = pad)
                     }
                 }
-            }.getOrElse {
+            }.getOrElse { err ->
+                if (err is com.dedanche.sp404companion.core.audio.OfflineAllocationLimitException) throw err
                 _state.update { it.copy(statusMessage = "ERR: SHARE AUDIO MISMATCH. IMPORT VAULT PACK.") }
                 return@launch
             }

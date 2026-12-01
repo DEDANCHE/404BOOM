@@ -138,6 +138,18 @@ internal fun AsciiPadTweakBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = if (state.isGroovePlaying) "[STOP]" else "[PLAY]",
+                    color = if (state.isGroovePlaying) bg else accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, accent)
+                        .background(if (state.isGroovePlaying) accent else Color.Transparent)
+                        .clickable(onClick = onToggleFmGroove)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
                 if (state.canUndoSelectedPad && canEdit) {
                     val isOrig = state.isAbComparingOriginal
                     Text(
@@ -172,7 +184,7 @@ internal fun AsciiPadTweakBar(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .border(1.dp, if (!canEdit) dim.copy(alpha = 0.45f) else if (isChoke) accent else dim)
-                        .background(if (isChoke) accent else Color.Transparent)
+                        .background(if (canEdit && isChoke) accent else Color.Transparent)
                         .clickable(enabled = canEdit, onClick = onToggleMuteGroup)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
@@ -467,14 +479,16 @@ internal fun AsciiPadTweakBar(
                     TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
                     if (!isRegisterApu || hasApuNoiseControl || hasSidFilter) TweakStepGroup(toneLabel, tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!isRegisterApu || hasNoiseBlend) TweakStepGroup(drvLabel, tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -drvStep, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, drvStep, 0f, 0f) })
-                    if (!isRegisterApu) TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
-                    if (!isRegisterApu || hasSidFilter) TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+                if (!isRegisterApu || hasNoiseBlend || hasSidFilter) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!isRegisterApu || hasNoiseBlend) TweakStepGroup(drvLabel, tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -drvStep, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, drvStep, 0f, 0f) })
+                        if (!isRegisterApu) TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                        if (!isRegisterApu || hasSidFilter) TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
+                    }
                 }
             }
         }
@@ -495,6 +509,9 @@ private fun TweakStepGroup(
 ) {
     val controlColor = if (enabled) fg else dim.copy(alpha = 0.4f)
     val valueColor = if (enabled) accent else dim.copy(alpha = 0.4f)
+    val latestMinus by rememberUpdatedState(onMinus)
+    val latestPlus by rememberUpdatedState(onPlus)
+    val scope = rememberCoroutineScope()
     Row(
         modifier = modifier
             .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
@@ -519,11 +536,32 @@ private fun TweakStepGroup(
                 "[-]",
                 color = controlColor,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.clickable(enabled = enabled, onClick = onMinus).padding(horizontal = 1.dp)
+                modifier = Modifier
+                    .pointerInput(enabled) {
+                        if (!enabled) return@pointerInput
+                        androidx.compose.foundation.gestures.detectTapGestures(
+                            onPress = {
+                                latestMinus()
+                                val job = scope.launch {
+                                    kotlinx.coroutines.delay(340)
+                                    while (true) {
+                                        latestMinus()
+                                        kotlinx.coroutines.delay(95)
+                                    }
+                                }
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    job.cancel()
+                                }
+                            }
+                        )
+                    }
+                    .padding(horizontal = 5.dp, vertical = 3.dp)
             )
             Text(
                 value,
@@ -538,11 +576,32 @@ private fun TweakStepGroup(
                 "[+]",
                 color = controlColor,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.clickable(enabled = enabled, onClick = onPlus).padding(horizontal = 1.dp)
+                modifier = Modifier
+                    .pointerInput(enabled) {
+                        if (!enabled) return@pointerInput
+                        androidx.compose.foundation.gestures.detectTapGestures(
+                            onPress = {
+                                latestPlus()
+                                val job = scope.launch {
+                                    kotlinx.coroutines.delay(340)
+                                    while (true) {
+                                        latestPlus()
+                                        kotlinx.coroutines.delay(95)
+                                    }
+                                }
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    job.cancel()
+                                }
+                            }
+                        )
+                    }
+                    .padding(horizontal = 5.dp, vertical = 3.dp)
             )
         }
     }

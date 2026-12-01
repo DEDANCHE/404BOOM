@@ -80,13 +80,14 @@ object ExportDspMastering {
                 queue[(head + count) % queue.size] = next++
                 count++
             }
-            val pk = framePeaks[queue[head]]
+            val peakIdx = queue[head]
+            val pk = framePeaks[peakIdx]
             val minTargetGain = if (pk > ceiling) ceiling / pk else 1.0
             curGain = if (minTargetGain < curGain) {
-                // Linear attack toward lookahead target so gain transitions stay click-free
-                val stepAlpha = 1.0 / (lookahead * 0.35).coerceAtLeast(1.0)
-                val blended = curGain + (minTargetGain - curGain) * stepAlpha
-                min(curGain, max(minTargetGain, blended))
+                // True linear ramp over remaining lookahead frames to peak
+                val framesToPeak = max(1, peakIdx - f)
+                val step = (curGain - minTargetGain) / framesToPeak
+                max(minTargetGain, curGain - step)
             } else {
                 1.0 - (1.0 - curGain) * releaseCoeff
             }
@@ -126,6 +127,7 @@ object ExportDspMastering {
         val out = OfflineFloatAdmission.shorts(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x9E3779B9L else it }
         val errHist = OfflineFloatAdmission.doubles(ch)
+        val silentRun = IntArray(ch)
         val shapeCoeff = if (noiseShape) 0.55 else 0.0
 
         for (i in pcm.indices) {
@@ -133,10 +135,15 @@ object ExportDspMastering {
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
             val c = i % ch
             if (abs(s) < 1e-6) {
-                errHist[c] *= 0.25
-                if (abs(errHist[c]) < 1e-7) errHist[c] = 0.0
-                out[i] = 0
-                continue
+                if (silentRun[c] < 64) silentRun[c]++
+                if (silentRun[c] >= 64) {
+                    errHist[c] *= 0.25
+                    if (abs(errHist[c]) < 1e-7) errHist[c] = 0.0
+                    out[i] = 0
+                    continue
+                }
+            } else {
+                silentRun[c] = 0
             }
             rng = nextRng32(rng)
             val u1 = (rng ushr 8).toDouble() / 16777216.0
@@ -158,12 +165,18 @@ object ExportDspMastering {
     ): IntArray {
         val out = OfflineFloatAdmission.ints(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
+        var silentRun = 0
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
             if (abs(s) < 1e-8) {
-                out[i] = 0
-                continue
+                if (silentRun < 64) silentRun++
+                if (silentRun >= 64) {
+                    out[i] = 0
+                    continue
+                }
+            } else {
+                silentRun = 0
             }
             rng = nextRng32(rng)
             val u1 = (rng ushr 8).toDouble() / 16777216.0
@@ -173,6 +186,33 @@ object ExportDspMastering {
             out[i] = kotlin.math.round(s * 8388607.0 + tpdf).toInt().coerceIn(-8388608, 8388607)
         }
         return out
+    }
+
+    /** Streams TPDF-dithered 24-bit little-endian samples directly into [buf] without an intermediate IntArray. */
+    fun writeDithered24BitToBuffer(
+        pcm: FloatArray,
+        buf: java.nio.ByteBuffer,
+        seed: Int = 0x404D24
+    ) {
+        var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
+        var silentRun = 0
+        for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
+            val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
+            val v24 = if (abs(s) < 1e-8 && (++silentRun >= 64)) {
+                0
+            } else {
+                if (abs(s) >= 1e-8) silentRun = 0
+                rng = nextRng32(rng)
+                val u1 = (rng ushr 8).toDouble() / 16777216.0
+                rng = nextRng32(rng)
+                val u2 = (rng ushr 8).toDouble() / 16777216.0
+                kotlin.math.round(s * 8388607.0 + (u1 - u2)).toInt().coerceIn(-8388608, 8388607)
+            }
+            buf.put((v24 and 0xFF).toByte())
+            buf.put(((v24 shr 8) and 0xFF).toByte())
+            buf.put(((v24 shr 16) and 0xFF).toByte())
+        }
     }
 
     private fun measurePeak(pcm: FloatArray, channels: Int, peaks: DoubleArray? = null): Double {
@@ -187,7 +227,11 @@ object ExportDspMastering {
                 val s3 = if (frame + 2 in 0 until frames) safeSample(pcm[(frame + 2) * channels + channel]) else 0.0
                 val peak = estimateSegmentTruePeak4x(s0, s1, s2, s3)
                 val peakFrame = frame.coerceAtLeast(0)
-                if (peaks != null && peak > peaks[peakFrame]) peaks[peakFrame] = peak
+                if (peaks != null) {
+                    if (peak > peaks[peakFrame]) peaks[peakFrame] = peak
+                    val nextFrame = frame + 1
+                    if (nextFrame in 0 until frames && peak > peaks[nextFrame]) peaks[nextFrame] = peak
+                }
                 if (peak > maximum) maximum = peak
             }
         }

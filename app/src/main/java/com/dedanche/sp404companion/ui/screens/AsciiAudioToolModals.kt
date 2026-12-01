@@ -81,9 +81,11 @@ internal fun AsciiPadBlenderModal(
     var blendColor by remember { mutableStateOf(MasterColorMode.CLEAN) }
     var blendName by remember { mutableStateOf("") }
 
+    val filledIndices = remember(pads) { pads.mapIndexedNotNull { idx, slot -> idx.takeIf { !slot.isEmptyCollectorSlot() } } }
+    val targetOccupied = pads.getOrNull(targetSlot)?.isEmptyCollectorSlot() == false
     val padA = pads.getOrNull(slotA)?.kitPad
     val padB = pads.getOrNull(slotB)?.kitPad
-    val canBlend = padA != null && padB != null && padA.pcm.isNotEmpty() && padB.pcm.isNotEmpty()
+    val canBlend = padA != null && padB != null && padA.pcm.isNotEmpty() && padB.pcm.isNotEmpty() && !state.isExporting
     val blendConfig = PadBlendConfig(
         transientGain = gainA,
         bodyGain = gainB,
@@ -98,6 +100,7 @@ internal fun AsciiPadBlenderModal(
             .background(bg.copy(alpha = 0.97f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .border(BorderStroke(2.dp, headerBorderBrush))
+            .imePadding()
             .padding(10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -132,7 +135,11 @@ internal fun AsciiPadBlenderModal(
                 valueColor = accent,
                 dim = dim
             ) {
-                slotA = (slotA + 1) % 16
+                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                slotA = if (filledIndices.size >= 2) {
+                    val pos = filledIndices.indexOf(slotA)
+                    filledIndices[(pos + 1) % filledIndices.size]
+                } else (slotA + 1) % 16
             }
             OptionRow(
                 label = "B (BODY/SUB)",
@@ -141,7 +148,11 @@ internal fun AsciiPadBlenderModal(
                 valueColor = accent,
                 dim = dim
             ) {
-                slotB = (slotB + 1) % 16
+                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                slotB = if (filledIndices.size >= 2) {
+                    val pos = filledIndices.indexOf(slotB)
+                    filledIndices[(pos + 1) % filledIndices.size]
+                } else (slotB + 1) % 16
             }
             OptionRow(
                 label = "TARGET OUTPUT PAD",
@@ -228,6 +239,7 @@ internal fun AsciiPadBlenderModal(
                         .weight(1f)
                         .border(1.dp, if (canBlend) fg else dim)
                         .clickable(enabled = canBlend) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (padA != null && padB != null) {
                                 viewModel.previewBlendedPad(padA, padB, blendConfig)
                             }
@@ -236,7 +248,7 @@ internal fun AsciiPadBlenderModal(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Text(
-                    text = "[ COMMIT -> P%02d ]".format(Locale.ROOT, targetSlot + 1),
+                    text = "[ COMMIT -> P%02d%s ]".format(Locale.ROOT, targetSlot + 1, if (targetOccupied) "*" else ""),
                     color = bg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
@@ -245,6 +257,7 @@ internal fun AsciiPadBlenderModal(
                         .weight(1f)
                         .background(if (canBlend) accent else dim)
                         .clickable(enabled = canBlend) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (padA != null && padB != null) {
                                 viewModel.commitBlendedPad(padA, padB, targetSlot, blendConfig, blendName)
                                 onDismiss()
@@ -277,16 +290,23 @@ internal fun AsciiSampleChopModal(
     var chokeGroup by remember(importedAudio) { mutableIntStateOf(1) }
     var applyEstBpm by remember(importedAudio) { mutableStateOf(state.importedEstimatedBpm != null) }
 
+    var isChopping by remember(importedAudio) { mutableStateOf(false) }
+
     val waveAscii = remember(importedAudio) {
         val chars = " .:-=+*#%"
         val pts = importedAudio.peaks
-        val step = maxOf(1, pts.size / 34)
-        buildString {
-            var i = 0
-            while (i < pts.size && length < 34) {
-                val idx = (pts[i] * (chars.length - 1)).roundToInt().coerceIn(0, chars.lastIndex)
+        val cols = 34
+        buildString(cols) {
+            if (pts.isEmpty()) return@buildString
+            for (col in 0 until cols) {
+                val start = (col * pts.size) / cols
+                val end = maxOf(start + 1, ((col + 1) * pts.size) / cols).coerceAtMost(pts.size)
+                var maxPeak = 0f
+                for (i in start until end) {
+                    if (pts[i] > maxPeak) maxPeak = pts[i]
+                }
+                val idx = (maxPeak * (chars.length - 1)).roundToInt().coerceIn(0, chars.lastIndex)
                 append(chars[idx])
-                i += step
             }
         }
     }
@@ -297,6 +317,7 @@ internal fun AsciiSampleChopModal(
             .background(bg.copy(alpha = 0.97f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .border(BorderStroke(2.dp, headerBorderBrush))
+            .imePadding()
             .padding(10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -418,15 +439,31 @@ internal fun AsciiSampleChopModal(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
                 Text(
-                    text = "[ CHOP -> COLLECTOR ]",
+                    text = "[ AUDITION ]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .border(1.dp, fg)
+                        .clickable {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.auditionImportedSample()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                Text(
+                    text = if (isChopping) "[ CHOPPING... ]" else "[ CHOP -> COLLECTOR ]",
                     color = bg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .weight(1f)
-                        .background(accent)
-                        .clickable {
+                        .background(if (!isChopping && !state.isExporting) accent else dim)
+                        .clickable(enabled = !isChopping && !state.isExporting) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            isChopping = true
                             viewModel.commitChoppedSampleToCollector(
                                 mode = chopMode,
                                 sensitivity = sensitivity,

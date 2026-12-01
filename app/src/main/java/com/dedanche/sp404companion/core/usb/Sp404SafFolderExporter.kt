@@ -161,7 +161,7 @@ internal class Sp404SafFolderExporter(
                 throw IllegalStateException("Cannot confirm folder publication for $finalName", failure)
             }
             if (published == null) {
-                // A null reply does not prove that the provider left the staging URI intact.
+                if (batchToken == null) publicationStarted = false
                 throw IllegalStateException("Cannot publish folder $finalName")
             }
             if (batchToken == null) {
@@ -220,7 +220,9 @@ internal class Sp404SafFolderExporter(
             kotlin.coroutines.coroutineContext.ensureActive()
             val receiptKey = "local_batch_v1_${operation}_${entry.bankChar}"
             try {
-                val saved = exportPrefs.getString(receiptKey, null)?.let(::parseLocalBankReceipt)
+                val saved = exportPrefs.getString(receiptKey, null)?.let { raw ->
+                    runCatching { parseLocalBankReceipt(raw) }.getOrNull()
+                }
                 if (saved != null) {
                     if (publishedLocalBankMarker(treeUri, root, saved) != null) {
                         completed.add(entry.bankChar)
@@ -271,9 +273,18 @@ internal class Sp404SafFolderExporter(
                 throw IllegalStateException("Bank ${entry.bankChar}: ${failure.message}. Published banks: $savedBanks.", failure)
             }
         }
+        val markerUris = mutableListOf<Uri>()
+        for (entry in entries) {
+            val key = "local_batch_v1_${operation}_${entry.bankChar}"
+            val rec = exportPrefs.getString(key, null)?.let { runCatching { parseLocalBankReceipt(it) }.getOrNull() }
+            if (rec != null) {
+                runCatching { publishedLocalBankMarker(treeUri, root, rec) }.getOrNull()?.let { markerUris.add(it) }
+            }
+        }
         val clearEdit = exportPrefs.edit()
         entries.forEach { clearEdit.remove("local_batch_v1_${operation}_${it.bankChar}") }
         check(clearEdit.commit()) { "Cannot clear completed folder export receipts" }
+        markerUris.forEach { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
         return total
     }
 
@@ -395,7 +406,8 @@ internal class Sp404SafFolderExporter(
         var bankDirectory: String? = null
         val padRegex = Regex("^BANK${bankNum}-(\\d{2})\\.SMP$", RegexOption.IGNORE_CASE)
 
-        fun scanDir(dirDocId: String, depth: Int) {
+        suspend fun scanDir(dirDocId: String, depth: Int) {
+            kotlin.coroutines.coroutineContext.ensureActive()
             if (depth > 2) return
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
             resolver.query(

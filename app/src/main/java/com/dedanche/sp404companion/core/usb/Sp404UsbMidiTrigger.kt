@@ -115,13 +115,16 @@ class Sp404UsbMidiTrigger(
                 true
             } == true
             if (!opened) {
-                synchronized(openLock) {
+                val timedOut = synchronized(openLock) {
                     if (message.generation != ccGeneration) return
                     if (portOpening === opening && inputPort == null) {
-                        reportCcFailure(message, "PORT OPEN TIMED OUT")
                         resetPort()
-                        return
-                    }
+                        true
+                    } else false
+                }
+                if (timedOut) {
+                    reportCcFailure(message, "PORT OPEN TIMED OUT")
+                    return
                 }
             }
         }
@@ -145,9 +148,8 @@ class Sp404UsbMidiTrigger(
     }
 
     private fun reportCcFailure(message: QueuedCc, reason: String) {
-        synchronized(sendLock) {
-            if (message.generation == ccGeneration) onCcFailure(reason)
-        }
+        val shouldReport = synchronized(sendLock) { message.generation == ccGeneration }
+        if (shouldReport) onCcFailure(reason)
     }
 
     fun sendCc(channel0Based: Int, ccNumber: Int, value: Int) {

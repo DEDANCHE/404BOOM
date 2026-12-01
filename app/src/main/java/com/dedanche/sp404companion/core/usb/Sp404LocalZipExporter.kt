@@ -167,23 +167,41 @@ internal class Sp404LocalZipExporter(
         }
         if (!reserved) return
         try {
-            val record = runCatching { JSONObject(value) }.getOrElse {
+            val parsed = runCatching {
+                val record = JSONObject(value)
+                Triple(Uri.parse(record.getString("uri")), record.getString("hash"), record.getInt("newPermissions"))
+            }.getOrElse {
                 zipPublicationLock.withLock { clearZipPublication(key, unverified = true) }
                 return
             }
-            val uri = Uri.parse(record.getString("uri"))
-            val actual = withContext(zipRecoveryDispatcher) {
-                appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)
+            val (uri, expectedHash, newPermissions) = parsed
+            val actual = try {
+                withContext(zipRecoveryDispatcher) {
+                    appContext.contentResolver.openInputStream(uri)?.use(::sha256Stream)
+                }
+            } catch (_: SecurityException) {
+                zipPublicationLock.withLock {
+                    if (exportPrefs.getString(key, null) != value) return
+                    clearZipPublication(key, unverified = true)
+                }
+                releaseZipPermissions(uri, newPermissions)
+                return
+            } catch (_: java.io.FileNotFoundException) {
+                zipPublicationLock.withLock {
+                    if (exportPrefs.getString(key, null) != value) return
+                    clearZipPublication(key, unverified = true)
+                }
+                releaseZipPermissions(uri, newPermissions)
+                return
             }
             if (actual == null) {
                 zipPublicationLock.withLock {
                     if (exportPrefs.getString(key, null) != value) return
                     clearZipPublication(key, unverified = true)
                 }
-                releaseZipPermissions(uri, record.getInt("newPermissions"))
+                releaseZipPermissions(uri, newPermissions)
                 return
             }
-            val expectedHash = record.getString("hash")
             if (expectedHash.isEmpty() && actual == EMPTY_SHA256) {
                 runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
                 zipPublicationLock.withLock {
@@ -196,7 +214,7 @@ internal class Sp404LocalZipExporter(
                     clearZipPublication(key, unverified = actual != expectedHash)
                 }
             }
-            releaseZipPermissions(uri, record.getInt("newPermissions"))
+            releaseZipPermissions(uri, newPermissions)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -274,7 +292,8 @@ internal class Sp404LocalZipExporter(
 
             // Opening a provider stream may truncate before throwing. Preserve the journal.
             wroteDestination = true
-            val output = resolver.openOutputStream(destination, "wt")
+            val output = runCatching { resolver.openOutputStream(destination, "wt") }.getOrNull()
+                ?: resolver.openOutputStream(destination, "w")
                 ?: throw IllegalStateException("Cannot open destination URI")
             output.use { out ->
                 stagedFile.inputStream().use { input ->
@@ -293,7 +312,7 @@ internal class Sp404LocalZipExporter(
             zipPublicationLock.withLock { clearZipPublication(key) }
             releaseZipPermissions(destination, newPermissions)
             return result
-        } catch (failure: Exception) {
+        } catch (failure: Throwable) {
             val resolved = if (wroteDestination) false else {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     zipPublicationLock.withLock { clearZipPublication(key) }
@@ -301,7 +320,7 @@ internal class Sp404LocalZipExporter(
                 releaseZipPermissions(destination, newPermissions)
                 discardEmptyZipDocument(destination)
             }
-            if (!resolved && failure !is CancellationException) {
+            if (!resolved && failure !is CancellationException && failure is Exception) {
                 throw IllegalStateException("${failure.message ?: "ZIP export failed"}. Check the destination ZIP.", failure)
             }
             throw failure
