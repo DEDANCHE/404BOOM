@@ -87,21 +87,25 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     internal fun setPreviewForeground(value: Boolean) {
         if (!value) {
+            previewPlayer.setForeground(false)
             if (_state.value.isGroovePlaying) stopGroove()
             trXsAudioPlayer.stop()
             if (sequencerDelegate.isInitialized()) {
                 if (_state.value.isSequencerTab) sequencer.stop()
                 sequencer.setMidiInputActive(false)
             }
-        } else if (sequencerDelegate.isInitialized() && _state.value.isSequencerTab) {
-            sequencer.setMidiInputActive(true)
+        } else {
+            previewPlayer.setForeground(true)
+            if (sequencerDelegate.isInitialized() && _state.value.isSequencerTab) {
+                sequencer.setMidiInputActive(true)
+            }
         }
-        previewPlayer.setForeground(value)
     }
 
     internal fun cancelPendingSafPickers(reason: String) {
         pendingBatchFileExport = null
         pendingKitPack = null
+        pendingTrXsExportKit = null
         _state.update { it.copy(statusMessage = reason) }
     }
 
@@ -223,7 +227,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val sessionRecoveryArchived = _sessionRecoveryArchived.asStateFlow()
     internal var lastKitTab: Int = 0
     internal val padFlashJobs = mutableMapOf<Int, Job>()
-    val trXsAudioPlayer = TrXsAudioPlayer()
+    val trXsAudioPlayer = TrXsAudioPlayer(previewPlayer)
     val rolandUsbMidi = RolandUsbMidi(app.applicationContext)
     internal val tr6sPersistRequests = Channel<Unit>(Channel.CONFLATED)
     internal val tr8sPersistRequests = Channel<Unit>(Channel.CONFLATED)
@@ -2116,8 +2120,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectTrXsMachine(machine: MachineType) = selectTrXsMachineImpl(machine)
     fun openTrXsTabWithMachine(machine: MachineType) = openTrXsTabWithMachineImpl(machine)
     fun toggleTrDropLinkBoth() = toggleTrDropLinkBothImpl()
+    fun clearPreviewError() = previewPlayer.clearError()
+    fun clearSampleChopError() {
+        _state.update { if (it.sampleChopError != null) it.copy(sampleChopError = null) else it }
+    }
     fun selectTrXsPad(idx: Int) = selectTrXsPadImpl(idx)
-    fun setTrXsKitName(newName: String) = setTrXsKitNameImpl(newName)
+    fun setTrXsKitName(machine: MachineType, newName: String) = setTrXsKitNameImpl(machine, newName)
     fun updateTrXsPadParams(padIndex: Int, level: Int? = null, pan: Int? = null, decay: Int? = null, tune: Int? = null) =
         updateTrXsPadParamsImpl(padIndex, level, pan, decay, tune)
     fun copyTrXsPad(sourceIdx: Int, targetIdx: Int) = copyTrXsPadImpl(sourceIdx, targetIdx)
@@ -2387,9 +2395,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padFlashJobs.clear()
         seqUsbJob?.cancel()
         if (sequencerDelegate.isInitialized()) sequencer.close()
+        previewPlayer.shutdown()
         trXsAudioPlayer.release()
         rolandUsbMidi.closeLiveSession()
-        previewPlayer.shutdown()
         midiTrigger.close()
         powerMonitor.cleanup()
         super.onCleared()

@@ -107,12 +107,12 @@ enum class AsciiTheme(
         label = "BLEU BLANC ROUGE",
         fgHex = 0xFFF5F7FF,
         bgHex = 0xFF050814,
-        dimHex = 0xFF8FA3CC,
-        accentHex = 0xFF2979FF,
+        dimHex = 0xFF94A8D1,
+        accentHex = 0xFF529BFF,
         padPaletteHex = listOf(
-            0xFF1E6BFF,
+            0xFF4A8CFF,
             0xFFF5F7FF,
-            0xFFFF2E43
+            0xFFFF384C
         )
     )
 }

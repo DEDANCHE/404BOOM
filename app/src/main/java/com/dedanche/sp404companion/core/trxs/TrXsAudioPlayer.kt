@@ -4,13 +4,26 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
+import java.util.LinkedHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.tanh
 
-class TrXsAudioPlayer {
+class TrXsAudioPlayer(
+    private val previewPlayer: PadPreviewPlayer? = null
+) {
     companion object {
         private const val MAX_STATIC_BYTES = 512 * 1024 // 512 KB cap for MODE_STATIC; larger clips use MODE_STREAM
+        private const val TR_XS_MUTE_GROUP = 31
+        private const val ROM_SAMPLE_RATE = 44100
+        private const val ROM_CACHE_MAX = 24
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -21,10 +34,28 @@ class TrXsAudioPlayer {
     @Volatile
     private var released = false
 
-    fun play(audio: ShortArray, sampleRate: Int = 44100, channels: Int = 1) {
+    private val romCacheLock = Any()
+    private val romCache = object : LinkedHashMap<String, ShortArray>(ROM_CACHE_MAX + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShortArray>?): Boolean =
+            size > ROM_CACHE_MAX
+    }
+
+    fun play(audio: ShortArray, sampleRate: Int = 44100, channels: Int = 1, gain: Float = 1f) {
         if (audio.isEmpty() || released) return
         val safeSr = sampleRate.coerceIn(8000, 96000)
         val safeCh = channels.coerceIn(1, 2)
+        val safeGain = gain.coerceIn(0.05f, 1.5f)
+        val oboe = previewPlayer
+        if (oboe != null) {
+            oboe.playPcm(
+                pcm = audio,
+                sampleRate = safeSr,
+                channels = safeCh,
+                muteGroup = TR_XS_MUTE_GROUP,
+                gain = safeGain
+            )
+            return
+        }
         val generation = playGeneration.incrementAndGet()
         synchronized(this) {
             if (released) return
@@ -37,6 +68,127 @@ class TrXsAudioPlayer {
                 }
             }.getOrNull()
         }
+    }
+
+    /**
+     * Synthesizes and auditions a lightweight built-in 909-style preview hit for default ROM pads
+     * so every TR-6S / TR-8S pad responds with instant audio even before loading user samples.
+     */
+    fun playRomPreview(padId: String, tune: Int = 0, decay: Int = 64, level: Int = 100) {
+        if (released) return
+        val id = padId.uppercase()
+        val tuneQ = (tune.coerceIn(-100, 100) / 4) * 4
+        val decayQ = (decay.coerceIn(0, 127) / 4) * 4
+        val key = "$id:$tuneQ:$decayQ"
+        val pcm = synchronized(romCacheLock) {
+            romCache[key] ?: synthesize909Preview(id, tuneQ, decayQ).also { romCache[key] = it }
+        }
+        val gain = (level.coerceIn(0, 127) / 127f).coerceAtLeast(0.12f)
+        play(pcm, sampleRate = ROM_SAMPLE_RATE, channels = 1, gain = gain)
+    }
+
+    private fun synthesize909Preview(padId: String, tune: Int, decay: Int): ShortArray {
+        val sr = ROM_SAMPLE_RATE.toDouble()
+        val pitchMult = 2.0.pow((tune / 100.0) * 1.0) // +/- 1 octave range
+        val decayMult = 0.35 + (decay / 127.0) * 1.45
+        val durationSec = when (padId) {
+            "BD" -> (0.34 * decayMult).coerceIn(0.10, 0.75)
+            "SD" -> (0.24 * decayMult).coerceIn(0.08, 0.55)
+            "LT", "MT", "HT" -> (0.30 * decayMult).coerceIn(0.10, 0.65)
+            "RS" -> 0.08
+            "HC" -> (0.22 * decayMult).coerceIn(0.09, 0.45)
+            "CH" -> (0.075 * decayMult).coerceIn(0.03, 0.20)
+            "OH" -> (0.36 * decayMult).coerceIn(0.12, 0.85)
+            "CC", "RC" -> (0.55 * decayMult).coerceIn(0.20, 1.10)
+            else -> 0.18
+        }
+        val frames = (sr * durationSec).roundToInt().coerceIn(512, ROM_SAMPLE_RATE * 2)
+        val out = ShortArray(frames)
+        var phase = 0.0
+        var phase2 = 0.0
+        var rng = 0x9091A3B5.toInt() xor padId.hashCode()
+        fun nextNoise(): Double {
+            rng = rng xor (rng shl 13)
+            rng = rng xor (rng ushr 17)
+            rng = rng xor (rng shl 5)
+            return ((rng and 0xFFFF) / 32768.0) - 1.0
+        }
+        var hpPrev = 0.0
+        var hpOut = 0.0
+
+        for (i in 0 until frames) {
+            val t = i / sr
+            val n = nextNoise()
+            hpOut = 0.86 * (hpOut + n - hpPrev)
+            hpPrev = n
+
+            val sample = when (padId) {
+                "BD" -> {
+                    val freq = (48.0 + 185.0 * exp(-t / 0.022)) * pitchMult
+                    phase += 2.0 * PI * freq / sr
+                    val click = exp(-t / 0.0025) * n * 0.45
+                    val body = sin(phase) * exp(-t / (0.14 * decayMult))
+                    tanh((body * 1.45 + click) * 1.2) * 0.90
+                }
+                "SD" -> {
+                    val freq = (185.0 + 95.0 * exp(-t / 0.014)) * pitchMult
+                    phase += 2.0 * PI * freq / sr
+                    val tone = sin(phase) * exp(-t / 0.065) * 0.65
+                    val snappy = hpOut * exp(-t / (0.095 * decayMult)) * 0.72
+                    tanh((tone + snappy) * 1.25) * 0.85
+                }
+                "LT", "MT", "HT" -> {
+                    val baseHz = when (padId) { "LT" -> 86.0; "MT" -> 122.0; else -> 168.0 }
+                    val freq = (baseHz + baseHz * 0.75 * exp(-t / 0.028)) * pitchMult
+                    phase += 2.0 * PI * freq / sr
+                    val attack = n * exp(-t / 0.004) * 0.25
+                    tanh((sin(phase) * exp(-t / (0.12 * decayMult)) + attack) * 1.25) * 0.85
+                }
+                "RS" -> {
+                    val f1 = 440.0 * pitchMult
+                    val f2 = 1660.0 * pitchMult
+                    phase += 2.0 * PI * f1 / sr
+                    phase2 += 2.0 * PI * f2 / sr
+                    val env = exp(-t / 0.012)
+                    tanh((sin(phase) * 0.55 + sin(phase2) * 0.65 + hpOut * 0.25) * env * 1.8) * 0.82
+                }
+                "HC" -> {
+                    val burst = when {
+                        t < 0.011 -> exp(-t / 0.0045)
+                        t < 0.022 -> exp(-(t - 0.011) / 0.0045)
+                        t < 0.033 -> exp(-(t - 0.022) / 0.005)
+                        else -> 0.75 * exp(-(t - 0.033) / (0.065 * decayMult))
+                    }
+                    tanh(hpOut * burst * 1.65) * 0.82
+                }
+                "CH", "OH" -> {
+                    val tau = if (padId == "CH") 0.024 * decayMult else 0.16 * decayMult
+                    val f1 = 3110.0 * pitchMult
+                    val f2 = 4680.0 * pitchMult
+                    phase += 2.0 * PI * f1 / sr
+                    phase2 += 2.0 * PI * f2 / sr
+                    val metal = (if (sin(phase) >= 0.0) 1.0 else -1.0) * 0.35 +
+                        (if (sin(phase2) >= 0.0) 1.0 else -1.0) * 0.35 + hpOut * 0.55
+                    metal * exp(-t / tau) * 0.62
+                }
+                "CC", "RC" -> {
+                    val tau = (if (padId == "CC") 0.26 else 0.22) * decayMult
+                    val f1 = (if (padId == "CC") 2480.0 else 3420.0) * pitchMult
+                    val f2 = (if (padId == "CC") 3710.0 else 5180.0) * pitchMult
+                    phase += 2.0 * PI * f1 / sr
+                    phase2 += 2.0 * PI * f2 / sr
+                    val metal = (sin(phase) * 0.4 + sin(phase2) * 0.35 + hpOut * 0.6)
+                    metal * exp(-t / tau) * 0.60
+                }
+                else -> {
+                    phase += 2.0 * PI * (220.0 * pitchMult) / sr
+                    sin(phase) * exp(-t / 0.06) * 0.75
+                }
+            }
+            val fadeOut = if (i > frames - 64) (frames - i) / 64.0 else 1.0
+            out[i] = (sample * fadeOut * 30000.0).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
     }
 
     private fun playInternal(audio: ShortArray, sampleRate: Int, channels: Int, generation: Int) {
@@ -184,6 +336,7 @@ class TrXsAudioPlayer {
 
     fun stop() {
         playGeneration.incrementAndGet()
+        previewPlayer?.releaseAll()
         synchronized(this) {
             currentFuture?.cancel(true)
             currentFuture = null

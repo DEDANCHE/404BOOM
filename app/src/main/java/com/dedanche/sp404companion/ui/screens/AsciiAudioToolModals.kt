@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
 import android.hardware.usb.UsbDevice
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -269,13 +270,16 @@ internal fun AsciiPadBlenderModal(
                 )
                 Text(
                     text = "[ COMMIT -> P%02d%s ]".format(Locale.ROOT, targetSlot + 1, if (targetOccupied) "*" else ""),
-                    color = bg,
+                    color = if (canBlend) contrastOnFill(accent, bg) else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (canBlend) accent else dim)
+                        .background(if (canBlend) accent else bg)
+                        .border(1.dp, if (canBlend) accent else dim)
                         .clickable(enabled = canBlend) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (padA != null && padB != null) {
@@ -312,6 +316,26 @@ internal fun AsciiSampleChopModal(
 
     val isChopping = state.isChoppingSample
     val chopError = state.sampleChopError
+    val audioPerf by viewModel.previewPerformance.collectAsState()
+
+    BackHandler {
+        viewModel.dismissSampleChopModal()
+    }
+
+    LaunchedEffect(importedAudio) {
+        viewModel.clearPreviewError()
+    }
+
+    LaunchedEffect(chopMode, sensitivity, pitchSemis, chopColor, chokeGroup) {
+        if (chopError != null) viewModel.clearSampleChopError()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopImportedSampleAudition()
+            viewModel.clearPreviewError()
+        }
+    }
 
     val waveAscii = remember(importedAudio) {
         val chars = " .:-=+*#%"
@@ -350,19 +374,30 @@ internal fun AsciiSampleChopModal(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "+-- SAMPLE IMPORT & CHOPPER --+",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "[X]",
                     color = fg,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { viewModel.dismissSampleChopModal() }
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clickable { viewModel.dismissSampleChopModal() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
@@ -445,9 +480,10 @@ internal fun AsciiSampleChopModal(
                 }
             }
 
-            if (!chopError.isNullOrBlank()) {
+            val displayError = chopError?.takeIf { it.isNotBlank() } ?: audioPerf.error?.takeIf { it.isNotBlank() }
+            if (displayError != null) {
                 Text(
-                    text = chopError,
+                    text = "$displayError  [TAP TO DISMISS]",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
@@ -455,51 +491,90 @@ internal fun AsciiSampleChopModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(1.dp, accent)
+                        .clickable {
+                            viewModel.clearSampleChopError()
+                            viewModel.clearPreviewError()
+                        }
                         .padding(6.dp)
                 )
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "[ PLAY SAMPLE ]",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, fg)
+                        .clickable {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.clearPreviewError()
+                            viewModel.auditionImportedSample(pitchSemis)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 8.dp)
+                )
+                Text(
+                    text = "[ STOP ]",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.stopImportedSampleAudition()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            val canCommitChop = !isChopping && !state.isExporting
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "[ CANCEL ]",
                     color = fg,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier
                         .border(1.dp, dim)
                         .clickable { viewModel.dismissSampleChopModal() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-                Text(
-                    text = "[ AUDITION ]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .border(1.dp, fg)
-                        .clickable {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.auditionImportedSample()
-                        }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
                 Text(
                     text = if (isChopping) "[ CHOPPING... ]" else "[ CHOP -> SP404MK2 ]",
-                    color = bg,
+                    color = if (canCommitChop) contrastOnFill(accent, bg) else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (!isChopping && !state.isExporting) accent else dim)
-                        .clickable(enabled = !isChopping && !state.isExporting) {
+                        .background(if (canCommitChop) accent else bg)
+                        .border(1.dp, if (canCommitChop) accent else dim)
+                        .clickable(enabled = canCommitChop) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.stopImportedSampleAudition()
                             viewModel.commitChoppedSampleToCollector(
                                 mode = chopMode,
                                 sensitivity = sensitivity,
@@ -509,7 +584,7 @@ internal fun AsciiSampleChopModal(
                                 applyEstimatedBpm = applyEstBpm
                             )
                         }
-                        .padding(vertical = 8.dp),
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
             }

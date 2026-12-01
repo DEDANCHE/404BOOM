@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -31,6 +32,15 @@ import kotlinx.coroutines.flow.StateFlow
 internal val SP404_BANKS: List<Char> = ('A'..'J').toList()
 
 internal fun List<Color>.prismAt(index: Int): Color = this[index % size]
+
+/** Picks [Color.White] or [darkBg] for maximum WCAG contrast over a solid [fill]. */
+internal fun contrastOnFill(fill: Color, darkBg: Color): Color {
+    val lFill = fill.luminance().toDouble()
+    val lDark = darkBg.luminance().toDouble()
+    val cWhite = (1.0 + 0.05) / (lFill + 0.05)
+    val cDark = (maxOf(lFill, lDark) + 0.05) / (minOf(lFill, lDark) + 0.05)
+    return if (cWhite > cDark) Color.White else darkBg
+}
 
 internal data class PadDragState(
     val padIndex: Int,
@@ -121,7 +131,7 @@ internal fun AsciiTabButton(
     }
     Text(
         text = label,
-        color = if (selected) bg else fg,
+        color = if (selected) contrastOnFill(fg, bg) else fg,
         fontFamily = FontFamily.Monospace,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
@@ -162,7 +172,7 @@ internal fun AsciiActionButton(
         )
         Text(
             text = subtitle,
-            color = if (enabled) fg.copy(alpha = 0.8f) else fg.copy(alpha = 0.35f),
+            color = if (enabled) fg.copy(alpha = 0.92f) else fg.copy(alpha = 0.35f),
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             maxLines = 1,

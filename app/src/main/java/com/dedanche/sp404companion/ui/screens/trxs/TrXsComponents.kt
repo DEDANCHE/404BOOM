@@ -38,21 +38,63 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.trxs.KitData
 import com.dedanche.sp404companion.core.trxs.PadSlot
+import com.dedanche.sp404companion.ui.screens.contrastOnFill
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.log10
 
-internal fun trPadSignatureColor(padId: String, fg: Color, accent: Color, isMonoTheme: Boolean): Color {
-    if (isMonoTheme) return accent
-    return when (padId.uppercase(Locale.ROOT)) {
-        "BD" -> Color(0xFFFF3D00)
-        "SD" -> Color(0xFFFF9100)
-        "LT", "MT", "HT" -> Color(0xFFFFD600)
-        "RS" -> Color(0xFFFF6D00)
-        "HC" -> Color(0xFF00E676)
-        "CH", "OH" -> Color(0xFF00E5FF)
-        "CC", "RC" -> Color(0xFFD500F9)
-        else -> fg
+internal data class TrXsPalette(
+    val positive: Color,
+    val secondary: Color,
+    val danger: Color,
+    val padColors: List<Color>,
+    val fallbackFg: Color
+) {
+    fun padColor(index: Int): Color =
+        if (padColors.isNotEmpty()) padColors[index.coerceAtLeast(0) % padColors.size] else fallbackFg
+
+    fun slotColor(index: Int): Color = padColor(index)
+}
+
+internal fun buildTrXsPalette(
+    fg: Color,
+    accent: Color,
+    prismColors: List<Color>,
+    isMonoTheme: Boolean
+): TrXsPalette {
+    if (prismColors.isNotEmpty()) {
+        val danger = prismColors.firstOrNull { it.red > 0.75f && it.green < 0.35f && it.blue < 0.45f }
+            ?: prismColors.last()
+        // Pick green when available (RASTA/PRISM); otherwise pick a bright contrast color distinct from accent (BLEU_BLANC_ROUGE -> fg white).
+        val positive = prismColors.firstOrNull { it.green > 0.65f && it.red < 0.45f }
+            ?: fg
+        // Keep secondary distinct from both accent (waveform) and fg (fade-in) where possible.
+        val secondary = prismColors.firstOrNull { it != danger && it != positive && it != accent && it != fg }
+            ?: if (positive == fg) Color(0xFF9EC5FF) else fg
+        return TrXsPalette(
+            positive = positive,
+            secondary = secondary,
+            danger = danger,
+            padColors = prismColors,
+            fallbackFg = fg
+        )
+    }
+    return if (isMonoTheme) {
+        TrXsPalette(
+            positive = fg,
+            secondary = Color(0xFFBDBDBD),
+            danger = fg,
+            padColors = listOf(fg),
+            fallbackFg = fg
+        )
+    } else {
+        TrXsPalette(
+            positive = fg,
+            secondary = if (fg != accent) fg else Color(0xFFFFD54F),
+            danger = Color(0xFFFF4D6A),
+            padColors = listOf(fg, accent),
+            fallbackFg = fg
+        )
     }
 }
 
@@ -63,19 +105,20 @@ internal fun TrXsMemoryMeter(
     bg: Color,
     dim: Color,
     accent: Color,
+    palette: TrXsPalette,
     modifier: Modifier = Modifier
 ) {
     val usedBlocks = kit.totalAllocatedBlocks
     val maxKitBlocks = KitData.MAX_KIT_BLOCKS // 96 blocks = 12 MB per kit file
     val progress = kit.kitLimitPercent.coerceIn(0f, 1f)
     val usedMb = kit.totalAllocatedBytes.toFloat() / (1024f * 1024f)
-    val barWidth = 22
+    val barWidth = 16
     val filled = (progress * barWidth).toInt().coerceIn(0, barWidth)
     val asciiBar = "[" + "#".repeat(filled) + ".".repeat(barWidth - filled) + "]"
     val isOver = kit.exceedsKitLimit
     val barColor = when {
-        isOver -> Color(0xFFFF3B30)
-        progress > 0.85f -> Color(0xFFFFD54F)
+        isOver -> palette.danger
+        progress > 0.85f -> palette.secondary
         else -> accent
     }
 
@@ -83,7 +126,7 @@ internal fun TrXsMemoryMeter(
         modifier = modifier
             .fillMaxWidth()
             .background(bg)
-            .border(1.dp, if (isOver) Color(0xFFFF3B30) else dim)
+            .border(1.dp, if (isOver) palette.danger else dim)
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
         Row(
@@ -92,7 +135,7 @@ internal fun TrXsMemoryMeter(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "+-- ${kit.machine.displayName} KIT MEM",
+                text = "${kit.machine.displayName} MEM",
                 color = dim,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
@@ -101,7 +144,7 @@ internal fun TrXsMemoryMeter(
                 softWrap = false
             )
             Text(
-                text = "$usedBlocks/$maxKitBlocks BLK (${String.format(Locale.US, "%.2f", usedMb)}/12MB) --+",
+                text = "$usedBlocks/$maxKitBlocks BLK (${String.format(Locale.US, "%.2f", usedMb)}/12MB)",
                 color = barColor,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
@@ -118,7 +161,7 @@ internal fun TrXsMemoryMeter(
             } else {
                 "$asciiBar ${(progress * 100).toInt()}% • ${kit.userSampleCount}/${kit.padCount} PADS"
             },
-            color = if (isOver) Color(0xFFFF3B30) else fg,
+            color = if (isOver) palette.danger else fg,
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
@@ -138,7 +181,7 @@ internal fun TrXsDrumPadGrid(
     bg: Color,
     dim: Color,
     accent: Color,
-    isMonoTheme: Boolean,
+    palette: TrXsPalette,
     hapticsEnabled: Boolean,
     onPadSelected: (Int) -> Unit,
     onPadTriggered: (Int) -> Unit,
@@ -225,6 +268,7 @@ internal fun TrXsDrumPadGrid(
                         Box(modifier = Modifier.weight(1f)) {
                             TrXsDrumPadItem(
                                 slot = slot,
+                                padCount = padCount,
                                 isSelected = idx == selectedPadIndex,
                                 isLandscape = isLandscape,
                                 isPendingModeSource = isSwapSource || isCopySource,
@@ -233,7 +277,7 @@ internal fun TrXsDrumPadGrid(
                                 bg = bg,
                                 dim = dim,
                                 accent = accent,
-                                isMonoTheme = isMonoTheme,
+                                palette = palette,
                                 hapticsEnabled = hapticsEnabled,
                                 onTap = {
                                     if (pendingSwapSource != null) {
@@ -330,7 +374,7 @@ internal fun TrXsDrumPadGrid(
                         if (slot.isUserSample) {
                             TrAsciiPillButton(
                                 label = "[RESET TO 909 ROM]",
-                                fg = if (isMonoTheme) fg else Color(0xFFFF3B30),
+                                fg = palette.danger,
                                 bg = bg,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -361,6 +405,7 @@ internal fun TrXsDrumPadGrid(
 @Composable
 private fun TrXsDrumPadItem(
     slot: PadSlot,
+    padCount: Int,
     isSelected: Boolean,
     isLandscape: Boolean,
     isPendingModeSource: Boolean,
@@ -369,17 +414,17 @@ private fun TrXsDrumPadItem(
     bg: Color,
     dim: Color,
     accent: Color,
-    isMonoTheme: Boolean,
+    palette: TrXsPalette,
     hapticsEnabled: Boolean,
     onTap: () -> Unit,
     onLongPress: () -> Unit
 ) {
     var isHit by remember { mutableStateOf(false) }
-    val padColor = trPadSignatureColor(slot.padId, fg, accent, isMonoTheme)
+    val padColor = palette.padColor(slot.index)
     val animatedBg by animateColorAsState(
         targetValue = when {
             isHit -> padColor.copy(alpha = 0.42f)
-            isSelected -> padColor.copy(alpha = 0.16f)
+            isSelected -> padColor.copy(alpha = 0.20f)
             else -> bg
         },
         animationSpec = tween(durationMillis = 70),
@@ -393,16 +438,17 @@ private fun TrXsDrumPadItem(
     val haptic = LocalHapticFeedback.current
 
     val borderColor = when {
-        isPendingModeSource -> if (isMonoTheme) fg else Color(0xFFFFD54F)
-        isSelected -> accent
-        slot.isUserSample -> fg.copy(alpha = 0.65f)
+        isPendingModeSource -> palette.secondary
+        isSelected -> padColor
+        slot.isUserSample -> padColor.copy(alpha = 0.72f)
         else -> dim
     }
     val borderWidth = if (isPendingModeSource || isSelected) 2.dp else 1.dp
 
     Box(
         modifier = Modifier
-            .aspectRatio(if (isLandscape) 1.95f else 1.25f)
+            .aspectRatio(if (isLandscape) (if (padCount == 6) 1.75f else 1.45f) else 1.25f)
+            .heightIn(min = 48.dp)
             .background(animatedBg)
             .border(borderWidth, borderColor)
             .pointerInput(slot.index, slot.padId) {
@@ -432,7 +478,7 @@ private fun TrXsDrumPadItem(
                 role = Role.Button
                 contentDescription = "Pad ${slot.padId}: ${slot.name.ifEmpty { "Default" }}"
             }
-            .padding(5.dp)
+            .padding(if (isLandscape) 3.dp else 5.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -447,7 +493,7 @@ private fun TrXsDrumPadItem(
                     text = slot.padId,
                     color = padColor,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
+                    fontSize = if (isLandscape) 11.sp else 13.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1
                 )
@@ -494,7 +540,7 @@ internal fun TrXsWaveformView(
     bg: Color,
     dim: Color,
     accent: Color,
-    isMonoTheme: Boolean,
+    palette: TrXsPalette,
     hapticsEnabled: Boolean,
     fadeInMs: Float = 0f,
     fadeOutMs: Float = 0f,
@@ -547,9 +593,9 @@ internal fun TrXsWaveformView(
         }
     }
 
-    val startHandleColor = if (isMonoTheme) fg else Color(0xFF00FF66)
-    val endHandleColor = if (isMonoTheme) accent else Color(0xFFFF3B30)
-    val fadeOutColor = if (isMonoTheme) fg else Color(0xFFFFB300)
+    val startHandleColor = palette.positive
+    val endHandleColor = palette.danger
+    val fadeOutColor = palette.secondary
 
     Column(
         modifier = modifier
@@ -562,7 +608,7 @@ internal fun TrXsWaveformView(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(106.dp)
-                .background(Color(0xFF050505))
+                .background(bg)
                 .border(1.dp, dim)
                 .clipToBounds()
                 .then(
@@ -636,7 +682,7 @@ internal fun TrXsWaveformView(
                             val amp = (peaks[c] * (waveH * 0.46f)).coerceAtLeast(1.5f)
                             val cx = (c + 0.5f) * colW
                             drawRect(
-                                color = accent,
+                                color = accent.copy(alpha = 0.50f),
                                 topLeft = Offset(cx - barW * 0.5f, midY - amp),
                                 size = Size(barW, amp * 2f)
                             )
@@ -648,26 +694,37 @@ internal fun TrXsWaveformView(
                         // Shaded cut zones
                         if (xStart > 0f) {
                             drawRect(
-                                color = Color(0x99000000),
+                                color = bg.copy(alpha = 0.72f),
                                 topLeft = Offset(0f, 0f),
                                 size = Size(xStart.coerceAtMost(w), h)
                             )
                         }
                         if (xEnd < w) {
                             drawRect(
-                                color = Color(0x99000000),
+                                color = bg.copy(alpha = 0.72f),
                                 topLeft = Offset(xEnd.coerceAtLeast(0f), 0f),
                                 size = Size((w - xEnd).coerceAtLeast(0f), h)
                             )
                         }
 
-                        // Start & End handles
+                        // Start & End handles with bg halo so handles stay distinct across all themes
                         if (xStart in 0f..w) {
+                            drawLine(
+                                color = bg,
+                                start = Offset(xStart, 0f),
+                                end = Offset(xStart, h),
+                                strokeWidth = 4.dp.toPx()
+                            )
                             drawLine(
                                 color = startHandleColor,
                                 start = Offset(xStart, 0f),
                                 end = Offset(xStart, h),
                                 strokeWidth = 2.dp.toPx()
+                            )
+                            drawCircle(
+                                color = bg,
+                                radius = 6.dp.toPx(),
+                                center = Offset(xStart, topPad + 6.dp.toPx())
                             )
                             drawCircle(
                                 color = startHandleColor,
@@ -677,10 +734,21 @@ internal fun TrXsWaveformView(
                         }
                         if (xEnd in 0f..w) {
                             drawLine(
+                                color = bg,
+                                start = Offset(xEnd, 0f),
+                                end = Offset(xEnd, h),
+                                strokeWidth = 4.dp.toPx()
+                            )
+                            drawLine(
                                 color = endHandleColor,
                                 start = Offset(xEnd, 0f),
                                 end = Offset(xEnd, h),
                                 strokeWidth = 2.dp.toPx()
+                            )
+                            drawCircle(
+                                color = bg,
+                                radius = 6.dp.toPx(),
+                                center = Offset(xEnd, topPad + 6.dp.toPx())
                             )
                             drawCircle(
                                 color = endHandleColor,
@@ -751,25 +819,40 @@ internal fun TrXsWaveformView(
                         " | ${String.format(Locale.US, "%.1f", db)}dB"
                     } else ""
                 }
-                Text(
-                    text = "${slot.padId} ${slot.name} | ${String.format(Locale.US, "%.3f", slot.durationSeconds)}s | ${slot.sampleRate / 1000}k ${if (slot.channels == 2) "ST" else "MO"}$peakDbText",
-                    color = fg,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .background(Color(0xCC0A0A0A))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                )
+                        .background(bg.copy(alpha = 0.85f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "${slot.padId} ${slot.name}",
+                        color = fg,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${String.format(Locale.US, "%.2f", slot.durationSeconds)}s ${slot.sampleRate / 1000}k ${if (slot.channels == 2) "ST" else "MO"}$peakDbText",
+                        color = dim,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
 
                 if (slot.isUserSample) {
                     Row(
                         modifier = Modifier
                             .padding(start = 4.dp)
-                            .background(Color(0xCC0A0A0A)),
+                            .background(bg.copy(alpha = 0.85f)),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         listOf(1f, 2f, 4f, 8f).forEach { z ->
@@ -779,7 +862,7 @@ internal fun TrXsWaveformView(
                                 fontSize = 9.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSel) bg else dim,
+                                color = if (isSel) contrastOnFill(accent, bg) else dim,
                                 modifier = Modifier
                                     .background(if (isSel) accent else Color.Transparent)
                                     .clickable { zoomLevel = z }
@@ -871,12 +954,12 @@ internal fun TrAsciiPillButton(
             .background(if (filled && enabled) effFg else bg)
             .border(1.dp, effFg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 3.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (filled && enabled) bg else effFg,
+            color = if (filled && enabled) contrastOnFill(effFg, bg) else effFg,
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,

@@ -24,7 +24,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -297,7 +296,7 @@ internal fun AsciiCollectorDropZone(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (isTr6sHovered && predTr6sPad != null) ">> 6S [$predTr6sPad] <<" else "[+] TR-6S",
+                text = if (isTr6sHovered && predTr6sPad != null) "> 6S:$predTr6sPad <" else "[+] TR-6S",
                 color = if (isTr6sHovered || activeDrag != null) accent else fg,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
@@ -350,7 +349,7 @@ internal fun AsciiCollectorDropZone(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (isTr8sHovered && predTr8sPad != null) ">> 8S [$predTr8sPad] <<" else "[+] TR-8S",
+                text = if (isTr8sHovered && predTr8sPad != null) "> 8S:$predTr8sPad <" else "[+] TR-8S",
                 color = if (isTr8sHovered || activeDrag != null) accent else fg,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
@@ -390,7 +389,7 @@ internal fun AsciiCollectorDropZone(
         ) {
             Text(
                 text = if (state.trDropLinkBoth) "6+8\nON" else "6+8\nOFF",
-                color = if (state.trDropLinkBoth) bg else dim,
+                color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 8.sp,
                 lineHeight = 10.sp,
@@ -425,64 +424,88 @@ internal fun AsciiPadsCollectorStrip(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, dim)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "[+WAV]",
-                color = if (enabled) accent else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier
-                    .border(1.dp, if (enabled) accent else dim)
-                    .clickable(enabled = enabled, onClick = onLaunchAudioImport)
-                    .padding(horizontal = 5.dp, vertical = 3.dp)
-            )
-            Text(
-                text = "[BLEND]",
-                color = if (enabled) fg else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier
-                    .border(1.dp, if (enabled) fg else dim)
-                    .clickable(enabled = enabled, onClick = onOpenBlend)
-                    .padding(horizontal = 5.dp, vertical = 3.dp)
-            )
-            Text(
-                text = "[SD:${state.hardwareInspectBank}]",
-                color = if (enabled) fg else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier
-                    .border(1.dp, dim)
-                    .clickable(enabled = enabled, onClick = onCyclePullBank)
-                    .padding(horizontal = 4.dp, vertical = 3.dp)
-            )
-            Text(
-                text = "[PULL]",
-                color = if (enabled) accent else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier
-                    .border(1.dp, if (enabled) accent else dim)
-                    .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
-                    .padding(horizontal = 5.dp, vertical = 3.dp)
-            )
-            if (!isLandscape) {
-                Spacer(modifier = Modifier.weight(1f))
+        if (isLandscape) {
+            // Compact 3x2 grid so every action fits comfortably inside the ~150-180dp landscape right column.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[+WAV]",
+                    color = if (enabled) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, if (enabled) accent else dim)
+                        .clickable(enabled = enabled, onClick = onLaunchAudioImport)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[BLEND]",
+                    color = if (enabled) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, if (enabled) fg else dim)
+                        .clickable(enabled = enabled, onClick = onOpenBlend)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[SD:${state.hardwareInspectBank}]",
+                    color = if (enabled) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, dim)
+                        .clickable(enabled = enabled, onClick = onCyclePullBank)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[PULL]",
+                    color = if (enabled) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, if (enabled) accent else dim)
+                        .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = "[->6S]",
                     color = if (canSendSelected) accent else dim,
@@ -490,11 +513,14 @@ internal fun AsciiPadsCollectorStrip(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
+                        .weight(1f)
                         .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
                         .border(1.dp, if (canSendSelected) accent else dim)
                         .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
-                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
                 )
                 Text(
                     text = "[->8S]",
@@ -503,29 +529,76 @@ internal fun AsciiPadsCollectorStrip(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
+                        .weight(1f)
                         .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
                         .border(1.dp, if (canSendSelected) fg else dim)
                         .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
-                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
                 )
             }
-        }
-        if (isLandscape) {
+        } else {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SEND PAD:",
-                    color = dim,
+                    text = "[+WAV]",
+                    color = if (enabled) accent else dim,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .border(1.dp, if (enabled) accent else dim)
+                        .clickable(enabled = enabled, onClick = onLaunchAudioImport)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "[BLEND]",
+                    color = if (enabled) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .border(1.dp, if (enabled) fg else dim)
+                        .clickable(enabled = enabled, onClick = onOpenBlend)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
+                Text(
+                    text = "[SD:${state.hardwareInspectBank}]",
+                    color = if (enabled) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .border(1.dp, dim)
+                        .clickable(enabled = enabled, onClick = onCyclePullBank)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
+                Text(
+                    text = "[PULL]",
+                    color = if (enabled) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .border(1.dp, if (enabled) accent else dim)
+                        .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
                 Text(
                     text = "[->6S]",
                     color = if (canSendSelected) accent else dim,
@@ -533,11 +606,12 @@ internal fun AsciiPadsCollectorStrip(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
                         .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
                         .border(1.dp, if (canSendSelected) accent else dim)
                         .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
                 )
                 Text(
                     text = "[->8S]",
@@ -546,11 +620,12 @@ internal fun AsciiPadsCollectorStrip(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
                         .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
                         .border(1.dp, if (canSendSelected) fg else dim)
                         .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
                 )
             }
         }
@@ -841,7 +916,7 @@ internal fun AsciiPadFace(
         selected -> padPrimary.copy(alpha = 0.18f)
         else -> bg
     }
-    val litText = if (padPrimary.luminance() < 0.34f) Color.White else bg
+    val litText = contrastOnFill(padPrimary, bg)
     val header = when {
         lit -> litText
         empty && !selected -> dim

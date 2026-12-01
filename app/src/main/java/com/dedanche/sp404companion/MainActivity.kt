@@ -373,8 +373,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
-        super.onStart()
         viewModel.setPreviewForeground(true)
+        super.onStart()
     }
 
     override fun onResume() {

@@ -253,7 +253,7 @@ object TrDspProcessor {
             bb.position(nextPos)
         }
 
-        if (!foundFmt || !foundData || sampleRate <= 0 || dataSize <= 0) return null
+        if (!foundFmt || !foundData || sampleRate !in 8000..192000 || dataSize <= 0) return null
         val bytesPerSample = (bitsPerSample / 8).coerceAtLeast(1)
         val totalFrames = dataSize / (bytesPerSample * channels)
         if (totalFrames <= 0) return null

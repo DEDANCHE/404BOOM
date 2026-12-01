@@ -73,7 +73,12 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     private var meterActiveUntilNs = 0L
     private var meterEnvelope = 0f
     private val maxCacheBytes = 32L * 1024 * 1024
+    private val maxDirectPcmCacheBytes = 8L * 1024 * 1024
+    private val maxSyncResampleShorts = 480_000
     private var streamingPreview: Job? = null
+    private var streamingReleaseLatch: java.util.concurrent.CountDownLatch? = null
+    private var streamingPreviewToken = 0L
+    private var streamingSuspendedNative = false
     private class PcmCacheKey(
         val pcm: ShortArray, val sampleRate: Int, val patch: Any? = null, val recipe: PadRenderRecipe? = null,
         val stereo: Boolean = false, val hat: Int = 0
@@ -184,18 +189,57 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }, delayMs, TimeUnit.MILLISECONDS)
     }
 
+    private fun serviceNativeNow() {
+        if (handle == 0L || !foreground || streamingSuspendedNative) return
+        val now = System.nanoTime()
+        val result = NativeAudio.service(handle)
+        nextServiceNs = now + TimeUnit.MILLISECONDS.toNanos(if (result == 0) 50 else 500)
+        if (result != 0) publishError("Audio stream error $result; retrying")
+        else if (performance.error?.startsWith("Audio stream error") == true) {
+            performance = performance.copy(error = null)
+            _performance.value = performance
+        }
+    }
+
+    private fun resumeNativeAudio() {
+        if (handle == 0L || !foreground) return
+        NativeAudio.suspend(handle, false)
+        nextServiceNs = 0L
+        serviceNativeNow()
+        requestedGroove?.clearRetry()
+        needsGrooveInstall = requestedGroove != null
+        if (lastMacroMode != 0) {
+            accepted(NativeAudio.macroFilter(handle, lastMacroMode, lastMacroCutoffHz, lastMacroResonanceQ))
+        }
+        schedulePoll(0)
+    }
+
+    private fun ensureEngineActiveForNativePlay() {
+        val prevLatch = streamingReleaseLatch
+        if (streamingPreview != null) {
+            streamingPreviewToken++
+            streamingPreview?.cancel()
+            streamingPreview = null
+            streamingReleaseLatch = null
+            // Wait briefly for AudioTrack.release() so Oboe Exclusive MMAP reopens cleanly without downgrading to Shared.
+            runCatching { prevLatch?.await(200, TimeUnit.MILLISECONDS) }
+        }
+        if (streamingSuspendedNative) {
+            streamingSuspendedNative = false
+            if (foreground && handle != 0L) {
+                resumeNativeAudio()
+            }
+        } else if (foreground && handle != 0L && nextServiceNs == 0L) {
+            serviceNativeNow()
+        }
+    }
+
     private fun pollAudio() {
         if (released.get() || handle == 0L || !foreground) return
         val now = System.nanoTime()
         runCatching {
-            if (nextServiceNs == 0L || now - nextServiceNs >= 0L) {
-                val result = NativeAudio.service(handle)
-                nextServiceNs = now + TimeUnit.MILLISECONDS.toNanos(if (result == 0) 50 else 500)
-                if (result != 0) publishError("Audio stream error $result; retrying")
-                else if (performance.error?.startsWith("Audio stream error") == true) {
-                    performance = performance.copy(error = null)
-                    _performance.value = performance
-                }
+            if (!streamingSuspendedNative && (nextServiceNs == 0L || now - nextServiceNs >= 0L)) {
+                serviceNativeNow()
             }
             if (needsGrooveInstall) installGroove()
             if (sequencePanelOpen) {
@@ -269,13 +313,19 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }
     }
     private fun publishError(message: String) { performance = performance.copy(error = message); _performance.value = performance }
+    fun clearError() = submit {
+        if (performance.error != null) {
+            performance = performance.copy(error = null)
+            _performance.value = performance
+        }
+    }
     private fun accepted(ok: Boolean) { if (!ok) publishError("Audio command queue full; event skipped") }
     private fun sample(
         pcm: ShortArray, sampleRate: Int = DrumSynth.SAMPLE_RATE, reserved: Set<PcmCacheKey> = emptySet(),
-        pad: KitPad? = null, renderedOnly: Boolean = false
+        pad: KitPad? = null, renderedOnly: Boolean = false, channels: Int = 1
     ): Long {
         require(sampleRate > 0) { "Invalid sample rate" }
-        val key = pad?.let { sampleKey(it, renderedOnly) } ?: PcmCacheKey(pcm, sampleRate)
+        val key = pad?.let { sampleKey(it, renderedOnly) } ?: PcmCacheKey(pcm, sampleRate, stereo = channels == 2)
         val fmPatch = key.patch as? FmDrumPatch
         val layers = prepared[key]
         val fm = layers as? FmPreviewSample
@@ -380,17 +430,33 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     }
 
     fun play(pcm: ShortArray, muteGroup: Int = 0, sampleRate: Int = DrumSynth.SAMPLE_RATE) {
-        if (pcm.isEmpty()) return
+        playPcm(pcm, sampleRate = sampleRate, channels = 1, muteGroup = muteGroup, gain = 1f)
+    }
+
+    fun playPcm(
+        pcm: ShortArray,
+        sampleRate: Int = DrumSynth.SAMPLE_RATE,
+        channels: Int = 1,
+        muteGroup: Int = 0,
+        gain: Float = 1f
+    ) {
+        val safeCh = channels.coerceIn(1, 2)
+        val alignedSize = pcm.size - (pcm.size % safeCh)
+        if (alignedSize <= 0) return
+        val alignedPcm = if (alignedSize == pcm.size) pcm else pcm.copyOf(alignedSize)
+        val safeSr = sampleRate.coerceIn(8000, 96000)
         submit {
             if (!foreground) return@submit
-            playSample(pcm, sampleRate, muteGroup, 1f)
-            wakeMeter(pcm.size, sampleRate)
+            playSample(alignedPcm, safeSr, muteGroup, gain.coerceIn(0f, 1.5f), pad = null, channels = safeCh)
+            wakeMeter(alignedSize / safeCh, safeSr)
         }
     }
+
     fun playPad(pad: KitPad, token: Int = pad.padIndex, allowLive: Boolean = true, velocity: Int = 127) {
         submit {
             if (!foreground) return@submit
             if (performance.live808 && allowLive && pad.sub808Patch != null) {
+                ensureEngineActiveForNativePlay()
                 val patch = pad.sub808Patch
                 accepted(NativeAudio.note(handle, patch.liveValues(), patch.rootNote, token, 1f, performance.legato, performance.hold, 0))
                 wakeMeter(pad.pcm.size)
@@ -401,23 +467,75 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }
     }
 
-    private fun playSample(pcm: ShortArray, sampleRate: Int, group: Int, gain: Float, pad: KitPad? = null) {
-        val key = pad?.let { sampleKey(it) } ?: PcmCacheKey(pcm, sampleRate)
-        if (key.pcm.size * 4L * DrumSynth.SAMPLE_RATE / sampleRate <= maxCacheBytes) {
-            accepted(NativeAudio.play(handle, sample(pcm, sampleRate, pad = pad), group, 0, gain))
-            return
+    private fun playSample(
+        pcm: ShortArray,
+        sampleRate: Int,
+        group: Int,
+        gain: Float,
+        pad: KitPad? = null,
+        channels: Int = 1
+    ) {
+        val key = pad?.let { sampleKey(it) } ?: PcmCacheKey(pcm, sampleRate, stereo = channels == 2)
+        val rawFloatBytes = key.pcm.size.toLong() * 4L
+        val estimatedBytes = rawFloatBytes * DrumSynth.SAMPLE_RATE / sampleRate
+        val shouldStreamDirectly = if (pad == null) {
+            maxOf(rawFloatBytes, estimatedBytes) > maxDirectPcmCacheBytes ||
+                (sampleRate != DrumSynth.SAMPLE_RATE && key.pcm.size > maxSyncResampleShorts)
+        } else {
+            estimatedBytes > maxCacheBytes
         }
+        if (!shouldStreamDirectly) {
+            ensureEngineActiveForNativePlay()
+            try {
+                val id = sample(pcm, sampleRate, pad = pad, channels = channels)
+                accepted(NativeAudio.play(handle, id, group, 0, gain))
+                return
+            } catch (_: NativeSampleLoadException) {
+                // Native cache temporarily full or sample rejected; fall through to streaming AudioTrack.
+            } catch (_: OfflineAllocationLimitException) {
+                // Resampler scratch budget exceeded; fall through to hardware-rate streaming AudioTrack.
+            } catch (_: OutOfMemoryError) {
+                // Avoid failing audition when Oboe cache allocation is tight; stream directly instead.
+            }
+        }
+        launchStreamingPreview(key.pcm, sampleRate, if (key.stereo) 2 else 1, gain)
+    }
+
+    private fun launchStreamingPreview(pcm: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
         val previousPreview = streamingPreview
         previousPreview?.cancel()
+        val myToken = ++streamingPreviewToken
+        val releaseLatch = java.util.concurrent.CountDownLatch(1)
+        streamingReleaseLatch = releaseLatch
         val outputDevice = preferredDevice()
+        // Suspend Oboe's Exclusive MMAP stream while AudioTrack streams long clips so Android HAL
+        // does not mute AudioTrack on devices with Exclusive AAudio (e.g. Pixel 8 Pro).
+        if (!streamingSuspendedNative && handle != 0L) {
+            streamingSuspendedNative = true
+            NativeAudio.suspend(handle, true)
+        }
         streamingPreview = scope.launch(Dispatchers.IO) {
             previousPreview?.join()
             try {
-                StreamingPadPreview.play(key.pcm, sampleRate, if (key.stereo) 2 else 1, gain, outputDevice)
+                StreamingPadPreview.play(pcm, sampleRate, channels, gain, outputDevice)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 submit { publishError(failure.message ?: "Long audio preview failed") }
+            } finally {
+                releaseLatch.countDown()
+                submit {
+                    if (streamingPreviewToken == myToken) {
+                        streamingPreview = null
+                        streamingReleaseLatch = null
+                        if (streamingSuspendedNative) {
+                            streamingSuspendedNative = false
+                            if (foreground && handle != 0L) {
+                                resumeNativeAudio()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -462,6 +580,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             needsGrooveInstall = false
             return
         }
+        ensureEngineActiveForNativePlay()
         val now = System.nanoTime()
         if (request.nextAttemptNs?.let { now - it < 0 } == true) return
         val ids = LongArray(16); val groups = IntArray(16); val notes = IntArray(16) { -1 }; val values = FloatArray(640)
@@ -580,6 +699,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
 
     internal fun playSequencePad(address: SeqAddress, pad: KitPad, velocity: Int) = submit {
         if (!foreground || !sequencePanelOpen || pad.pcm.isEmpty()) return@submit
+        ensureEngineActiveForNativePlay()
         val id = sample(pad.pcm, pad = pad, renderedOnly = true)
         accepted(NativeAudio.playSeqPad(handle, id, pad.muteGroup, address.index, velocity.coerceIn(1, 127) / 127f))
         wakeMeter(pad.pcm.size)
@@ -602,6 +722,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             onFailure("Sequencer audio inactive")
             return@submit
         }
+        ensureEngineActiveForNativePlay()
         try {
             val timeline = pattern.loopTimeline()
             val used = timeline.mapTo(LinkedHashSet()) { it.event.sound }
@@ -633,24 +754,34 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     }
 
     fun releaseAll() = submit {
-        streamingPreview?.cancel()
-        accepted(NativeAudio.command(handle, 0, -1))
+        if (streamingSuspendedNative) {
+            // Cancel without bumping streamingPreviewToken so launchStreamingPreview's finally
+            // resumes Oboe only AFTER AudioTrack.release() completes (and skips if backgrounded).
+            streamingPreview?.cancel()
+        } else {
+            streamingPreview?.cancel()
+            streamingPreview = null
+            if (handle != 0L) accepted(NativeAudio.command(handle, 0, -1))
+        }
     }
     internal fun setForeground(value: Boolean) {
         submit {
             if (foreground == value) return@submit
-            foreground = value; NativeAudio.suspend(handle, !value)
+            foreground = value
             if (value) {
-                nextServiceNs = 0L
-                requestedGroove?.clearRetry()
-                needsGrooveInstall = requestedGroove != null
-                if (lastMacroMode != 0) {
-                    accepted(NativeAudio.macroFilter(handle, lastMacroMode, lastMacroCutoffHz, lastMacroResonanceQ))
+                if (!streamingSuspendedNative) {
+                    resumeNativeAudio()
+                } else {
+                    schedulePoll(0)
                 }
-                schedulePoll(0)
             }
             else {
+                streamingPreviewToken++
                 streamingPreview?.cancel()
+                streamingPreview = null
+                streamingReleaseLatch = null
+                streamingSuspendedNative = false
+                NativeAudio.suspend(handle, true)
                 pendingPoll?.cancel(false)
                 pendingPoll = null
                 meterActiveUntilNs = 0L

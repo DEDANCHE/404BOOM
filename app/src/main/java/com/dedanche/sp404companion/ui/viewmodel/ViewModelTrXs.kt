@@ -248,9 +248,8 @@ internal fun RandomPadGeneratorViewModel.selectTrXsPadImpl(idx: Int) {
     }
 }
 
-internal fun RandomPadGeneratorViewModel.setTrXsKitNameImpl(newName: String) {
+internal fun RandomPadGeneratorViewModel.setTrXsKitNameImpl(machine: MachineType, newName: String) {
     val clean = newName.take(16).uppercase(Locale.ROOT)
-    val machine = _state.value.trXsActiveMachine
     markTrXsUserTouched(machine)
     var changed = false
     _state.update { cur ->
@@ -384,9 +383,16 @@ internal fun RandomPadGeneratorViewModel.runTrXsDspAsyncImpl(
     }
 }
 
+private fun RandomPadGeneratorViewModel.cancelTrXsBackgroundJobs() {
+    trXsDspJob?.cancel()
+    trXsOpenJob?.cancel()
+    trXsSampleLoadJob?.cancel()
+    trXsFolderLoadJob?.cancel()
+}
+
 internal fun RandomPadGeneratorViewModel.convertActiveTrXsKitImpl() {
     trXsAudioPlayer.stop()
-    trXsDspJob?.cancel()
+    cancelTrXsBackgroundJobs()
     val src = _state.value.activeTrXsKit
     val targetMachine = if (src.machine == MachineType.TR_8S) MachineType.TR_6S else MachineType.TR_8S
     val converted = FormatT8kT6k.convertKitMachine(src, targetMachine)
@@ -401,7 +407,7 @@ internal fun RandomPadGeneratorViewModel.convertActiveTrXsKitImpl() {
 
 internal fun RandomPadGeneratorViewModel.clearActiveTrXsKitImpl() {
     trXsAudioPlayer.stop()
-    trXsDspJob?.cancel()
+    cancelTrXsBackgroundJobs()
     val machine = _state.value.trXsActiveMachine
     val fresh = KitData(
         machine = machine,
@@ -565,8 +571,7 @@ internal fun RandomPadGeneratorViewModel.openTrXsKitUriImpl(
     switchToTrXsTab: Boolean = false
 ) {
     if (uri == null) return
-    trXsDspJob?.cancel()
-    trXsOpenJob?.cancel()
+    cancelTrXsBackgroundJobs()
     _state.update { it.copy(statusMessage = "OPENING TR-Xs KIT...") }
     trXsOpenJob = viewModelScope.launch(Dispatchers.IO) {
         val app = getApplication<Application>()
@@ -723,6 +728,12 @@ private suspend fun decodeUriForTrXs(
     }
     checkCancelled()
     val targetSr = if (srcRate == 22050) 22050 else 44100
+    val srcFrames = rawAudio.size.toLong() / channels
+    val estDstShorts = ((srcFrames * targetSr + srcRate - 1L) / srcRate) * channels
+    val estAllocBytes = ((estDstShorts * 2L + FormatT8kT6k.BLOCK_SIZE - 1L) / FormatT8kT6k.BLOCK_SIZE) * FormatT8kT6k.BLOCK_SIZE
+    require(estAllocBytes <= KitData.MAX_SAMPLE_BYTES.toLong()) {
+        "SAMPLE EXCEEDS 4 MB HARDWARE LIMIT (${estAllocBytes / 1024L} KB)"
+    }
     val resampled = if (srcRate != targetSr) {
         TrDspProcessor.resample(rawAudio, srcRate, targetSr, channels, checkCancelled)
     } else rawAudio
@@ -737,8 +748,7 @@ private suspend fun decodeUriForTrXs(
 
 internal fun RandomPadGeneratorViewModel.loadTrXsSampleUriImpl(uri: Uri?) {
     if (uri == null) return
-    trXsDspJob?.cancel()
-    trXsSampleLoadJob?.cancel()
+    cancelTrXsBackgroundJobs()
     val snap = _state.value
     val targetMachine = snap.trXsActiveMachine
     val targetPadIdx = snap.trXsSelectedPadIndex
@@ -796,8 +806,7 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleUriImpl(uri: Uri?) {
 
 internal fun RandomPadGeneratorViewModel.loadTrXsSampleFolderTreeUriImpl(treeUri: Uri?) {
     if (treeUri == null) return
-    trXsDspJob?.cancel()
-    trXsFolderLoadJob?.cancel()
+    cancelTrXsBackgroundJobs()
     val targetMachine = _state.value.trXsActiveMachine
     _state.update { it.copy(statusMessage = "SCANNING SAMPLE FOLDER...") }
     trXsFolderLoadJob = viewModelScope.launch(Dispatchers.IO) {

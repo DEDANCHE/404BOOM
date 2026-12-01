@@ -526,14 +526,16 @@ object SampleSlicer {
             val slicePcm = ShortArray(sliceFrames * ch)
             System.arraycopy(decoded.pcmData, start * ch, slicePcm, 0, sliceFrames * ch)
 
-            // De-click 2 ms fade-in & 8 ms fade-out
-            applyMicroFades(slicePcm, ch, fadeInFrames = min(96, sliceFrames / 8), fadeOutFrames = min(384, sliceFrames / 3))
-
-            val pitched = if (abs(pitchSemitones) >= 0.05f) {
+            val rawPitched = if (abs(pitchSemitones) >= 0.05f) {
                 AudioDecoder.pitchShiftPcm(slicePcm, ch, pitchSemitones, checkCancelled)
             } else {
                 slicePcm
             }
+            val maxPitchedShorts = maxPadFrames * ch
+            val pitched = if (rawPitched.size > maxPitchedShorts) rawPitched.copyOf(maxPitchedShorts) else rawPitched
+            val pitchedFrames = pitched.size / ch
+            // De-click 2 ms fade-in & 8 ms fade-out after pitch-shift and 8 s cap (matches float path)
+            applyMicroFades(pitched, ch, fadeInFrames = min(96, pitchedFrames / 8), fadeOutFrames = min(384, pitchedFrames / 3))
 
             val colored = AudioDecoder.matchHeadroom(
                 MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate, checkCancelled),

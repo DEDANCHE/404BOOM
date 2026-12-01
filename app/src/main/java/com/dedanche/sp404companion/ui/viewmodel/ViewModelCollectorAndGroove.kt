@@ -869,6 +869,7 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                         grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
                     )
                 }
+                previewPlayer.releaseAll()
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
@@ -880,28 +881,31 @@ internal fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     }
 }
 
-internal fun RandomPadGeneratorViewModel.auditionImportedSample() {
+internal fun RandomPadGeneratorViewModel.auditionImportedSample(pitchSemitones: Float = 0f) {
     val decoded = _state.value.importedSampleAudio ?: return
     if (decoded.pcmData.isEmpty()) return
-    val stereo = decoded.channels == 2 && decoded.pcmData.size % 2 == 0
-    val mono = if (stereo) {
-        val frames = decoded.pcmData.size / 2
-        ShortArray(frames) { i ->
-            ((decoded.pcmData[i * 2].toInt() + decoded.pcmData[i * 2 + 1].toInt()) / 2).toShort()
-        }
-    } else decoded.pcmData
-    val pad = KitPad(
-        padIndex = 0,
-        name = _state.value.importedSampleName.ifBlank { "SAMPLE" },
-        pcm = mono,
-        stereoPcm = if (stereo) decoded.pcmData else null
+    val ch = decoded.channels.coerceIn(1, 2)
+    val baseSr = decoded.sampleRate.coerceIn(8000, 96000)
+    val effectiveSr = if (kotlin.math.abs(pitchSemitones) >= 0.01f) {
+        (baseSr * Math.pow(2.0, pitchSemitones.coerceIn(-12f, 12f) / 12.0)).roundToInt().coerceIn(8000, 96000)
+    } else baseSr
+    previewPlayer.playPcm(
+        pcm = decoded.pcmData,
+        sampleRate = effectiveSr,
+        channels = ch,
+        muteGroup = 30,
+        gain = 1f
     )
-    previewPlayer.playPad(pad, token = 0, allowLive = false)
+}
+
+internal fun RandomPadGeneratorViewModel.stopImportedSampleAudition() {
+    previewPlayer.releaseAll()
 }
 
 internal fun RandomPadGeneratorViewModel.dismissSampleChopModalImpl() {
     sampleImportJob?.cancel()
     sampleChopJob?.cancel()
+    previewPlayer.releaseAll()
     _state.update {
         it.copy(
             showSampleChopModal = false,

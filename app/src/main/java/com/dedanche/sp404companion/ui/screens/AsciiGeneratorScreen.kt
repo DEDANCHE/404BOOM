@@ -525,7 +525,7 @@ fun AsciiGeneratorScreen(
                             }
                             Text(
                                 text = "[Q:${state.batchQueue.size}]",
-                                color = if (state.batchQueue.isNotEmpty()) bg else accent,
+                                color = if (state.batchQueue.isNotEmpty()) contrastOnFill(accent, bg) else accent,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -541,7 +541,7 @@ fun AsciiGeneratorScreen(
                             if (state.canPrevActive) {
                                 Text(
                                     text = "[PREV]",
-                                    color = bg,
+                                    color = contrastOnFill(accent, bg),
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -557,7 +557,7 @@ fun AsciiGeneratorScreen(
                             if (state.canNextActive) {
                                 Text(
                                     text = "[NEXT]",
-                                    color = bg,
+                                    color = contrastOnFill(accent, bg),
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -623,6 +623,7 @@ fun AsciiGeneratorScreen(
                     bg = bg,
                     dim = dim,
                     accent = accent,
+                    prismColors = prismColors,
                     isMonoTheme = isMonoTheme,
                     hapticsEnabled = state.hapticsEnabled,
                     audioPlayer = viewModel.trXsAudioPlayer,
@@ -792,8 +793,8 @@ fun AsciiGeneratorScreen(
                     }
                     val primaryGridColor = if ((is808 || isModal) && !isPrism) accent else fg
                     val btn1Color = if (isPrism) prismColors.prismAt(0) else primaryGridColor
-                    val btn2Color = if (isPrism) prismColors.prismAt(3) else primaryGridColor
-                    val btn3Color = if (isPrism) prismColors.prismAt(5) else if (is808 || isModal) fg else accent
+                    val btn2Color = if (isPrism) prismColors.prismAt(if (prismColors.size <= 3) 1 else 3) else primaryGridColor
+                    val btn3Color = if (isPrism) prismColors.prismAt(if (prismColors.size <= 3) 2 else 5) else if (is808 || isModal) fg else accent
                     val activeGenreLabel = when {
                         isPads -> "B${state.activeCollectorBankIndex + 1} $collectorFilledCount/16"
                         is808 -> state.selected808Genre.shortLabel.uppercase()
@@ -1231,7 +1232,7 @@ fun AsciiGeneratorScreen(
                     } else {
                         "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
                     },
-                    color = if (isAnyHovered) bg else accent,
+                    color = if (isAnyHovered) contrastOnFill(accent, bg) else accent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,

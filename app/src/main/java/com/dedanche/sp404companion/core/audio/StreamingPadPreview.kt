@@ -13,8 +13,11 @@ internal object StreamingPadPreview {
     suspend fun play(pcm: ShortArray, sampleRate: Int, channels: Int, gain: Float, device: AudioDeviceInfo?) {
         require(channels in 1..2 && pcm.isNotEmpty() && pcm.size % channels == 0)
         val mask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+        val frameBytes = channels * 2
         val minimum = AudioTrack.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
         check(minimum > 0) { "Long audio preview format is unavailable" }
+        val rawBuf = maxOf(minimum, sampleRate * frameBytes / 10)
+        val bufferBytes = ((rawBuf + frameBytes - 1) / frameBytes) * frameBytes
         val format = AudioFormat.Builder().setSampleRate(sampleRate)
             .setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
         val track = AudioTrack.Builder()
@@ -22,12 +25,13 @@ internal object StreamingPadPreview {
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(format)
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(minimum, sampleRate * channels * 2 / 10))
+            .setBufferSizeInBytes(bufferBytes)
             .build()
         try {
             if (device != null) track.setPreferredDevice(device)
             track.setVolume(gain.coerceIn(0f, 1f))
             val totalFrames = pcm.size / channels
+            val expectedClipNs = (totalFrames.toLong() * 1_000_000_000L) / sampleRate.coerceAtLeast(1)
             var offset = 0
             while (offset < pcm.size) {
                 val pre = track.write(pcm, offset, minOf(pcm.size - offset, 4096), AudioTrack.WRITE_NON_BLOCKING)
@@ -35,8 +39,9 @@ internal object StreamingPadPreview {
                 offset += pre
             }
             track.play()
+            val playStartedNs = System.nanoTime()
             var lastHead = 0
-            var lastProgress = System.nanoTime()
+            var lastProgress = playStartedNs
             var stoppedForDrain = false
             while (lastHead < totalFrames) {
                 coroutineContext.ensureActive()
@@ -59,9 +64,12 @@ internal object StreamingPadPreview {
                         runCatching { track.stop() }
                         stoppedForDrain = true
                     }
-                    // Some HALs stop advancing playbackHeadPosition a few frames before totalFrames during drain.
-                    val idleNs = System.nanoTime() - lastProgress
-                    if (lastHead > 0 && idleNs >= 250_000_000L) break
+                    // Some HALs stop advancing playbackHeadPosition a few frames before totalFrames during drain,
+                    // or complete tiny clips before playbackHeadPosition is ever polled > 0.
+                    val nowNs = System.nanoTime()
+                    val idleNs = nowNs - lastProgress
+                    if (track.playState == AudioTrack.PLAYSTATE_STOPPED) break
+                    if (idleNs >= 250_000_000L && (lastHead > 0 || nowNs - playStartedNs >= expectedClipNs + 350_000_000L)) break
                     check(idleNs < 5_000_000_000L) { "Long audio preview stalled" }
                 }
                 delay(10)

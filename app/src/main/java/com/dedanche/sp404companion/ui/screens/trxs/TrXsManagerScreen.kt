@@ -15,6 +15,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -42,6 +43,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private class TrKitNameDraft(
+    val machine: MachineType,
+    val originalName: String,
+    var draft: String
+)
 
 private data class TrPadUndoSnapshot(
     val audio: ShortArray?,
@@ -74,12 +82,13 @@ internal fun TrXsManagerScreen(
     bg: Color,
     dim: Color,
     accent: Color,
+    prismColors: List<Color> = emptyList(),
     isMonoTheme: Boolean,
     hapticsEnabled: Boolean,
     audioPlayer: TrXsAudioPlayer,
     usbMidi: RolandUsbMidi,
     onSelectPad: (Int) -> Unit,
-    onKitNameCommit: (String) -> Unit,
+    onKitNameCommit: (MachineType, String) -> Unit,
     onUpdatePadParams: (Int, Int?, Int?, Int?, Int?) -> Unit,
     onCopyPad: (Int, Int) -> Unit,
     onKitUpdated: (KitData, String?, Boolean) -> Unit,
@@ -97,35 +106,46 @@ internal fun TrXsManagerScreen(
     val haptics = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val palette = remember(fg, accent, prismColors, isMonoTheme) {
+        buildTrXsPalette(fg = fg, accent = accent, prismColors = prismColors, isMonoTheme = isMonoTheme)
+    }
+    val kitNameDraft = remember(kit.machine, kitRevision, kit.name) {
+        TrKitNameDraft(kit.machine, kit.name, kit.name)
+    }
     var kitName by remember(kit.machine, kitRevision, kit.name) { mutableStateOf(kit.name) }
-    var showUsbDialog by remember { mutableStateOf(false) }
+    var showUsbDialog by rememberSaveable { mutableStateOf(false) }
     var showSwapDialog by remember { mutableStateOf(false) }
     var clearArmed by remember(kit.machine) { mutableStateOf(false) }
     var previewPlayJob by remember { mutableStateOf<Job?>(null) }
+    var isRenderingPreview by remember { mutableStateOf(false) }
 
     val undoStack = remember(kit.machine, kitRevision) { mutableStateListOf<TrKitUndoEntry>() }
     val redoStack = remember(kit.machine, kitRevision) { mutableStateListOf<TrKitUndoEntry>() }
 
     val latestKit by rememberUpdatedState(kit)
-    val latestKitName by rememberUpdatedState(kitName)
     val latestOnKitNameCommit by rememberUpdatedState(onKitNameCommit)
 
-    fun commitKitNameIfDirty(clearFocus: Boolean = false) {
-        val clean = latestKitName.trim().take(16).uppercase(Locale.ROOT).ifEmpty {
-            if (latestKit.machine == MachineType.TR_6S) "TR6S KIT" else "TR8S KIT"
+    fun commitDraft(holder: TrKitNameDraft, clearFocus: Boolean = false) {
+        val clean = holder.draft.trim().take(16).uppercase(Locale.ROOT).ifEmpty {
+            if (holder.machine == MachineType.TR_6S) "TR6S KIT" else "TR8S KIT"
         }
-        if (clean != kitName) kitName = clean
-        if (clean != latestKit.name) {
-            latestOnKitNameCommit(clean)
+        holder.draft = clean
+        if (holder === kitNameDraft && clean != kitName) kitName = clean
+        if (clean != holder.originalName) {
+            latestOnKitNameCommit(holder.machine, clean)
         }
         if (clearFocus) focusManager.clearFocus()
     }
 
-    DisposableEffect(kit.machine, kitRevision) {
+    fun commitKitNameIfDirty(clearFocus: Boolean = false) = commitDraft(kitNameDraft, clearFocus)
+
+    DisposableEffect(kit.machine, kitRevision, kitNameDraft) {
         onDispose {
             previewPlayJob?.cancel()
             previewPlayJob = null
-            commitKitNameIfDirty(clearFocus = false)
+            isRenderingPreview = false
+            audioPlayer.stop()
+            commitDraft(kitNameDraft, clearFocus = false)
         }
     }
 
@@ -145,12 +165,43 @@ internal fun TrXsManagerScreen(
     LaunchedEffect(kit.machine, clampedIndex, activeSlot.audio) {
         previewPlayJob?.cancel()
         previewPlayJob = null
+        isRenderingPreview = false
     }
 
     fun pushUndoEntry(entry: TrKitUndoEntry) {
         undoStack.add(entry)
         if (undoStack.size > 6) undoStack.removeAt(0)
         redoStack.clear()
+    }
+
+    fun swapPadsWithUndo(a: Int, b: Int) {
+        commitKitNameIfDirty()
+        val live = latestKit
+        val slotA = live.slots.getOrNull(a) ?: return
+        val slotB = live.slots.getOrNull(b) ?: return
+        if (a == b) return
+        pushUndoEntry(
+            TrKitUndoEntry(
+                mapOf(a to captureSlotSnapshot(slotA), b to captureSlotSnapshot(slotB)),
+                "SWAP ${slotA.padId}<->${slotB.padId}"
+            )
+        )
+        val copy = live.deepCopy()
+        copy.swapPads(a, b)
+        onKitUpdated(copy, "SWAPPED ${copy.slots[a].padId} <-> ${copy.slots[b].padId}", false)
+    }
+
+    fun copyPadWithUndo(src: Int, dst: Int) {
+        commitKitNameIfDirty()
+        val live = latestKit
+        val srcSlot = live.slots.getOrNull(src) ?: return
+        val dstSlot = live.slots.getOrNull(dst) ?: return
+        if (src == dst) return
+        val projected = live.totalAllocatedBytes - dstSlot.allocatedBytes + srcSlot.allocatedBytes
+        if (projected <= KitData.MAX_KIT_BYTES) {
+            pushUndoEntry(TrKitUndoEntry(mapOf(dst to captureSlotSnapshot(dstSlot)), "COPY ${srcSlot.padId}->${dstSlot.padId}"))
+        }
+        onCopyPad(src, dst)
     }
 
     fun applyUndoOrRedo(isUndo: Boolean) {
@@ -223,7 +274,7 @@ internal fun TrXsManagerScreen(
             )
             TrAsciiPillButton(
                 label = "[SD ZIP]",
-                fg = if (isMonoTheme) fg else Color(0xFF00E676),
+                fg = palette.positive,
                 bg = bg,
                 enabled = canExportKit,
                 modifier = Modifier.weight(1f),
@@ -234,7 +285,7 @@ internal fun TrXsManagerScreen(
             )
             TrAsciiPillButton(
                 label = "[SHARE]",
-                fg = if (isMonoTheme) fg else Color(0xFFFFD54F),
+                fg = palette.secondary,
                 bg = bg,
                 enabled = canExportKit,
                 modifier = Modifier.weight(0.95f),
@@ -245,7 +296,7 @@ internal fun TrXsManagerScreen(
             )
             TrAsciiPillButton(
                 label = "[USB]",
-                fg = accent,
+                fg = palette.danger,
                 bg = bg,
                 modifier = Modifier.weight(0.85f),
                 onClick = {
@@ -266,19 +317,24 @@ internal fun TrXsManagerScreen(
                         kit = kit,
                         kitName = kitName,
                         isLandscape = true,
-                        onKitNameDraft = { kitName = it.take(16) },
+                        onKitNameDraft = {
+                            val trimmed = it.take(16)
+                            kitName = trimmed
+                            kitNameDraft.draft = trimmed
+                        },
                         onKitNameCommit = { commitKitNameIfDirty(clearFocus = false) },
                         clampedIndex = clampedIndex,
                         fg = fg,
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        isMonoTheme = isMonoTheme,
+                        palette = palette,
                         hapticsEnabled = hapticsEnabled,
                         audioPlayer = audioPlayer,
                         onCancelPreview = {
                             previewPlayJob?.cancel()
                             previewPlayJob = null
+                            isRenderingPreview = false
                         },
                         onSelectPad = { idx ->
                             onSelectPad(idx)
@@ -286,10 +342,8 @@ internal fun TrXsManagerScreen(
                             endTrim = 1f
                             pitchSemitones = 0f
                         },
-                        onCopyPad = { src, dst ->
-                            commitKitNameIfDirty()
-                            onCopyPad(src, dst)
-                        },
+                        onSwapPads = ::swapPadsWithUndo,
+                        onCopyPad = ::copyPadWithUndo,
                         onResetPadToRomWithUndo = { idx ->
                             commitKitNameIfDirty()
                             val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
@@ -345,12 +399,27 @@ internal fun TrXsManagerScreen(
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        isMonoTheme = isMonoTheme,
+                        palette = palette,
                         hapticsEnabled = hapticsEnabled,
                         audioPlayer = audioPlayer,
+                        isRenderingPreview = isRenderingPreview,
+                        onCancelPreview = {
+                            previewPlayJob?.cancel()
+                            previewPlayJob = null
+                            isRenderingPreview = false
+                            audioPlayer.stop()
+                        },
                         onLaunchPreview = { block ->
                             previewPlayJob?.cancel()
-                            previewPlayJob = scope.launch(Dispatchers.Default) { block(this) }
+                            isRenderingPreview = true
+                            val job = scope.launch(Dispatchers.Default) {
+                                try {
+                                    block(this)
+                                } finally {
+                                    isRenderingPreview = false
+                                }
+                            }
+                            previewPlayJob = job
                         },
                         onPickAudioSample = {
                             commitKitNameIfDirty(clearFocus = true)
@@ -390,19 +459,24 @@ internal fun TrXsManagerScreen(
                         kit = kit,
                         kitName = kitName,
                         isLandscape = false,
-                        onKitNameDraft = { kitName = it.take(16) },
+                        onKitNameDraft = {
+                            val trimmed = it.take(16)
+                            kitName = trimmed
+                            kitNameDraft.draft = trimmed
+                        },
                         onKitNameCommit = { commitKitNameIfDirty(clearFocus = false) },
                         clampedIndex = clampedIndex,
                         fg = fg,
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        isMonoTheme = isMonoTheme,
+                        palette = palette,
                         hapticsEnabled = hapticsEnabled,
                         audioPlayer = audioPlayer,
                         onCancelPreview = {
                             previewPlayJob?.cancel()
                             previewPlayJob = null
+                            isRenderingPreview = false
                         },
                         onSelectPad = { idx ->
                             onSelectPad(idx)
@@ -410,10 +484,8 @@ internal fun TrXsManagerScreen(
                             endTrim = 1f
                             pitchSemitones = 0f
                         },
-                        onCopyPad = { src, dst ->
-                            commitKitNameIfDirty()
-                            onCopyPad(src, dst)
-                        },
+                        onSwapPads = ::swapPadsWithUndo,
+                        onCopyPad = ::copyPadWithUndo,
                         onResetPadToRomWithUndo = { idx ->
                             commitKitNameIfDirty()
                             val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
@@ -465,12 +537,27 @@ internal fun TrXsManagerScreen(
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        isMonoTheme = isMonoTheme,
+                        palette = palette,
                         hapticsEnabled = hapticsEnabled,
                         audioPlayer = audioPlayer,
+                        isRenderingPreview = isRenderingPreview,
+                        onCancelPreview = {
+                            previewPlayJob?.cancel()
+                            previewPlayJob = null
+                            isRenderingPreview = false
+                            audioPlayer.stop()
+                        },
                         onLaunchPreview = { block ->
                             previewPlayJob?.cancel()
-                            previewPlayJob = scope.launch(Dispatchers.Default) { block(this) }
+                            isRenderingPreview = true
+                            val job = scope.launch(Dispatchers.Default) {
+                                try {
+                                    block(this)
+                                } finally {
+                                    isRenderingPreview = false
+                                }
+                            }
+                            previewPlayJob = job
                         },
                         onPickAudioSample = {
                             commitKitNameIfDirty(clearFocus = true)
@@ -508,7 +595,7 @@ internal fun TrXsManagerScreen(
             bg = bg,
             dim = dim,
             accent = accent,
-            isMonoTheme = isMonoTheme,
+            palette = palette,
             onKitFetched = { fetched ->
                 onSelectPad(0)
                 onKitUpdated(fetched, "USB FETCHED ${fetched.machine.displayName} '${fetched.name}'", true)
@@ -526,14 +613,12 @@ internal fun TrXsManagerScreen(
             dim = dim,
             accent = accent,
             onSwap = { a, b ->
-                val copy = kit.deepCopy()
-                copy.swapPads(a, b)
                 if (hapticsEnabled) runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                onKitUpdated(copy, "SWAPPED ${copy.slots[a].padId} <-> ${copy.slots[b].padId}", false)
+                swapPadsWithUndo(a, b)
             },
             onCopy = { a, b ->
                 if (hapticsEnabled) runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                onCopyPad(a, b)
+                copyPadWithUndo(a, b)
             },
             onDismiss = { showSwapDialog = false }
         )
@@ -552,11 +637,12 @@ private fun TrXsKitPadsSection(
     bg: Color,
     dim: Color,
     accent: Color,
-    isMonoTheme: Boolean,
+    palette: TrXsPalette,
     hapticsEnabled: Boolean,
     audioPlayer: TrXsAudioPlayer,
     onCancelPreview: () -> Unit,
     onSelectPad: (Int) -> Unit,
+    onSwapPads: (Int, Int) -> Unit,
     onCopyPad: (Int, Int) -> Unit,
     onResetPadToRomWithUndo: (Int) -> Unit,
     onKitUpdated: (KitData, String?, Boolean) -> Unit,
@@ -629,7 +715,7 @@ private fun TrXsKitPadsSection(
             if (kit.userSampleCount > 0) {
                 TrAsciiPillButton(
                     label = if (clearArmed) "[CLR?]" else "[CLR]",
-                    fg = if (clearArmed) (if (isMonoTheme) fg else Color(0xFFFF3B30)) else dim,
+                    fg = if (clearArmed) palette.danger else dim,
                     bg = bg,
                     filled = clearArmed,
                     onClick = onClearClick
@@ -637,7 +723,7 @@ private fun TrXsKitPadsSection(
             }
         }
 
-        TrXsMemoryMeter(kit = kit, fg = fg, bg = bg, dim = dim, accent = accent)
+        TrXsMemoryMeter(kit = kit, fg = fg, bg = bg, dim = dim, accent = accent, palette = palette)
 
         TrXsDrumPadGrid(
             kit = kit,
@@ -647,21 +733,20 @@ private fun TrXsKitPadsSection(
             bg = bg,
             dim = dim,
             accent = accent,
-            isMonoTheme = isMonoTheme,
+            palette = palette,
             hapticsEnabled = hapticsEnabled,
             onPadSelected = onSelectPad,
             onPadTriggered = { idx ->
                 onCancelPreview()
                 val slot = kit.slots.getOrNull(idx) ?: return@TrXsDrumPadGrid
                 if (slot.isUserSample && slot.audio != null) {
-                    audioPlayer.play(slot.audio!!, slot.sampleRate, slot.channels)
+                    val gain = (slot.level.coerceIn(0, 127) / 127f).coerceAtLeast(0.12f)
+                    audioPlayer.play(slot.audio!!, slot.sampleRate, slot.channels, gain = gain)
+                } else {
+                    audioPlayer.playRomPreview(slot.padId, tune = slot.tune, decay = slot.decay, level = slot.level)
                 }
             },
-            onSwapPads = { a, b ->
-                val copy = kit.deepCopy()
-                copy.swapPads(a, b)
-                onKitUpdated(copy, "SWAPPED ${copy.slots[a].padId} <-> ${copy.slots[b].padId}", false)
-            },
+            onSwapPads = onSwapPads,
             onCopyPad = onCopyPad,
             onResetPadToRom = onResetPadToRomWithUndo
         )
@@ -686,9 +771,11 @@ private fun TrXsPadEditorSection(
     bg: Color,
     dim: Color,
     accent: Color,
-    isMonoTheme: Boolean,
+    palette: TrXsPalette,
     hapticsEnabled: Boolean,
     audioPlayer: TrXsAudioPlayer,
+    isRenderingPreview: Boolean,
+    onCancelPreview: () -> Unit,
     onLaunchPreview: (suspend (kotlinx.coroutines.CoroutineScope) -> Unit) -> Unit,
     onPickAudioSample: () -> Unit,
     onPickSampleFolder: () -> Unit,
@@ -737,7 +824,7 @@ private fun TrXsPadEditorSection(
             bg = bg,
             dim = dim,
             accent = accent,
-            isMonoTheme = isMonoTheme,
+            palette = palette,
             hapticsEnabled = hapticsEnabled,
             fadeInMs = fadeInMs,
             fadeOutMs = fadeOutMs
@@ -749,38 +836,62 @@ private fun TrXsPadEditorSection(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             TrAsciiPillButton(
-                label = "[PLAY]",
+                label = if (isRenderingPreview) "[...]" else "[PLAY]",
                 fg = fg,
                 bg = bg,
-                enabled = activeSlot.isUserSample && activeSlot.audio != null,
+                enabled = true,
                 modifier = Modifier.weight(1f)
             ) {
-                val raw = activeSlot.audio?.clone() ?: return@TrAsciiPillButton
+                if (!activeSlot.isUserSample || activeSlot.audio == null) {
+                    onCancelPreview()
+                    audioPlayer.playRomPreview(
+                        padId = activeSlot.padId,
+                        tune = activeSlot.tune,
+                        decay = activeSlot.decay,
+                        level = activeSlot.level
+                    )
+                    return@TrAsciiPillButton
+                }
+                val raw = activeSlot.audio ?: return@TrAsciiPillButton
                 val sr = activeSlot.sampleRate
                 val ch = activeSlot.channels
+                val gain = (activeSlot.level.coerceIn(0, 127) / 127f).coerceAtLeast(0.12f)
                 val sTrim = startTrim
                 val eTrim = endTrim
                 val pitch = pitchSemitones
                 val fi = fadeInMs
                 val fo = fadeOutMs
-                onLaunchPreview { playScope ->
-                    var preview = raw
-                    playScope.ensureActive()
-                    if (sTrim > 0.001f || eTrim < 0.999f) {
-                        preview = TrDspProcessor.trim(preview, ch, sTrim, eTrim)
+                val needsDsp = sTrim > 0.001f || eTrim < 0.999f || abs(pitch) >= 1f || fi > 0.5f || fo > 0.5f
+                if (!needsDsp) {
+                    onCancelPreview()
+                    audioPlayer.play(raw, sr, ch, gain = gain)
+                } else {
+                    onLaunchPreview { playScope ->
+                        var preview = raw
+                        playScope.ensureActive()
+                        if (sTrim > 0.001f || eTrim < 0.999f) {
+                            preview = TrDspProcessor.trim(preview, ch, sTrim, eTrim)
+                        }
+                        playScope.ensureActive()
+                        if (abs(pitch) >= 1f) {
+                            preview = TrDspProcessor.pitchShift(preview, ch, pitch)
+                        }
+                        playScope.ensureActive()
+                        if (fi > 0.5f || fo > 0.5f) {
+                            preview = TrDspProcessor.applyFade(preview, sr, ch, fi, fo)
+                        }
+                        playScope.ensureActive()
+                        audioPlayer.play(preview, sr, ch, gain = gain)
                     }
-                    playScope.ensureActive()
-                    if (abs(pitch) >= 1f) {
-                        preview = TrDspProcessor.pitchShift(preview, ch, pitch)
-                    }
-                    playScope.ensureActive()
-                    if (fi > 0.5f || fo > 0.5f) {
-                        preview = TrDspProcessor.applyFade(preview, sr, ch, fi, fo)
-                    }
-                    playScope.ensureActive()
-                    audioPlayer.play(preview, sr, ch)
                 }
             }
+            TrAsciiPillButton(
+                label = "[STOP]",
+                fg = dim,
+                bg = bg,
+                modifier = Modifier.weight(0.85f),
+                onClick = onCancelPreview
+            )
             TrAsciiPillButton(
                 label = "[LOAD]",
                 fg = accent,
@@ -801,7 +912,7 @@ private fun TrXsPadEditorSection(
                 val padId = activeSlot.padId
                 TrAsciiPillButton(
                     label = "[TRIM]",
-                    fg = if (isMonoTheme) fg else Color(0xFF00E676),
+                    fg = palette.positive,
                     bg = bg,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -842,12 +953,16 @@ private fun TrXsPadEditorSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val pitchInt = pitchSemitones.roundToInt()
                     Text(
-                        text = "PITCH ${if (pitchSemitones > 0) "+${pitchSemitones.toInt()}" else "${pitchSemitones.toInt()}"}st",
+                        text = "PITCH ${if (pitchInt > 0) "+$pitchInt" else "$pitchInt"}st",
                         color = fg,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.widthIn(min = 78.dp)
                     )
                     Slider(
                         value = pitchSemitones,
@@ -861,9 +976,9 @@ private fun TrXsPadEditorSection(
                         label = "[APPLY]",
                         fg = accent,
                         bg = bg,
-                        enabled = abs(pitchSemitones) >= 1f
+                        enabled = abs(pitchInt) >= 1
                     ) {
-                        val semi = pitchSemitones
+                        val semi = pitchInt.toFloat()
                         val undoEntry = TrKitUndoEntry(mapOf(padIdx to captureSlotSnapshot(activeSlot)), "PITCH $padId")
                         onRunDspAsync(
                             "PITCH SHIFTING $padId...",
@@ -872,7 +987,7 @@ private fun TrXsPadEditorSection(
                                 val s = copy.slots.getOrNull(padIdx) ?: return@onRunDspAsync null
                                 val aud = s.audio ?: return@onRunDspAsync null
                                 s.audio = TrDspProcessor.pitchShift(aud, s.channels, semi)
-                                copy to "PITCH ${if (semi > 0) "+${semi.toInt()}" else "${semi.toInt()}"}st -> $padId"
+                                copy to "PITCH ${if (pitchInt > 0) "+$pitchInt" else "$pitchInt"}st -> $padId"
                             },
                             {
                                 onPushUndo(undoEntry)
@@ -1029,15 +1144,15 @@ private fun TrXsPadEditorSection(
                     }
                 }
 
-                // Fade In / Out + Undo/Redo
+                // Fade In / Out sliders (full-width row) + dedicated Fade/Undo/Redo row below
+                val foColor = palette.secondary
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val foColor = if (isMonoTheme) fg else Color(0xFFFFB300)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("FI:${fadeInMs.toInt()}ms", color = accent, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                        Text("FI:${fadeInMs.roundToInt()}ms", color = accent, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
                         Slider(
                             value = fadeInMs,
                             onValueChange = { fadeInMs = it },
@@ -1046,7 +1161,7 @@ private fun TrXsPadEditorSection(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("FO:${fadeOutMs.toInt()}ms", color = foColor, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                        Text("FO:${fadeOutMs.roundToInt()}ms", color = foColor, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
                         Slider(
                             value = fadeOutMs,
                             onValueChange = { fadeOutMs = it },
@@ -1054,11 +1169,18 @@ private fun TrXsPadEditorSection(
                             colors = SliderDefaults.colors(thumbColor = foColor, activeTrackColor = foColor, inactiveTrackColor = dim)
                         )
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     TrAsciiPillButton(
-                        label = "[FADE]",
+                        label = "[APPLY FADE]",
                         fg = fg,
                         bg = bg,
-                        enabled = fadeInMs > 0.5f || fadeOutMs > 0.5f
+                        enabled = fadeInMs > 0.5f || fadeOutMs > 0.5f,
+                        modifier = Modifier.weight(1f)
                     ) {
                         val fi = fadeInMs
                         val fo = fadeOutMs
@@ -1079,8 +1201,8 @@ private fun TrXsPadEditorSection(
                             }
                         )
                     }
-                    TrAsciiPillButton("[<]", fg, bg, enabled = canUndo, onClick = onUndo)
-                    TrAsciiPillButton("[>]", fg, bg, enabled = canRedo, onClick = onRedo)
+                    TrAsciiPillButton("[< UNDO]", fg, bg, enabled = canUndo, modifier = Modifier.weight(0.75f), onClick = onUndo)
+                    TrAsciiPillButton("[REDO >]", fg, bg, enabled = canRedo, modifier = Modifier.weight(0.75f), onClick = onRedo)
                 }
             }
         } else if (canUndo || canRedo) {
@@ -1116,8 +1238,10 @@ private fun TrXsPadEditorSection(
         var localPan by remember(kit.machine, activeSlot.index, activeSlot.pan) { mutableFloatStateOf(activeSlot.pan.toFloat()) }
         var localDecay by remember(kit.machine, activeSlot.index, activeSlot.decay) { mutableFloatStateOf(activeSlot.decay.toFloat()) }
         var localTune by remember(kit.machine, activeSlot.index, activeSlot.tune) { mutableFloatStateOf(activeSlot.tune.toFloat()) }
-        val decayColor = if (isMonoTheme) fg else Color(0xFF00E676)
-        val tuneColor = if (isMonoTheme) accent else Color(0xFFFFD54F)
+        val levelColor = palette.slotColor(0)
+        val panColor = palette.slotColor(1)
+        val decayColor = palette.slotColor(2)
+        val tuneColor = accent
 
         Column(
             modifier = Modifier
@@ -1130,33 +1254,33 @@ private fun TrXsPadEditorSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("LVL", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = dim)
-                        Text("${localLevel.toInt()}", fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                        Text("${localLevel.roundToInt()}", fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = levelColor)
                     }
                     Slider(
                         value = localLevel,
                         onValueChange = { localLevel = it },
-                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, localLevel.toInt(), null, null, null) },
+                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, localLevel.roundToInt(), null, null, null) },
                         valueRange = 0f..127f,
-                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = dim)
+                        colors = SliderDefaults.colors(thumbColor = levelColor, activeTrackColor = levelColor, inactiveTrackColor = dim)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("PAN", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = dim)
-                        val pInt = localPan.toInt()
+                        val pInt = localPan.roundToInt()
                         val panLabel = when {
                             pInt < 64 -> "L${64 - pInt}"
                             pInt > 64 -> "R${pInt - 64}"
                             else -> "C"
                         }
-                        Text(panLabel, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = fg)
+                        Text(panLabel, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = panColor)
                     }
                     Slider(
                         value = localPan,
                         onValueChange = { localPan = it },
-                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, null, localPan.toInt(), null, null) },
+                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, null, localPan.roundToInt(), null, null) },
                         valueRange = 0f..127f,
-                        colors = SliderDefaults.colors(thumbColor = fg, activeTrackColor = fg, inactiveTrackColor = dim)
+                        colors = SliderDefaults.colors(thumbColor = panColor, activeTrackColor = panColor, inactiveTrackColor = dim)
                     )
                 }
             }
@@ -1165,12 +1289,12 @@ private fun TrXsPadEditorSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("DCY", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = dim)
-                        Text("${localDecay.toInt()}", fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = decayColor)
+                        Text("${localDecay.roundToInt()}", fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = decayColor)
                     }
                     Slider(
                         value = localDecay,
                         onValueChange = { localDecay = it },
-                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, null, null, localDecay.toInt(), null) },
+                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, null, null, localDecay.roundToInt(), null) },
                         valueRange = 0f..127f,
                         colors = SliderDefaults.colors(thumbColor = decayColor, activeTrackColor = decayColor, inactiveTrackColor = dim)
                     )
@@ -1178,14 +1302,14 @@ private fun TrXsPadEditorSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("TUN", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = dim)
-                        val tInt = localTune.toInt()
+                        val tInt = localTune.roundToInt()
                         val tuneStr = if (tInt > 0) "+$tInt" else "$tInt"
                         Text(tuneStr, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = tuneColor)
                     }
                     Slider(
                         value = localTune,
                         onValueChange = { localTune = it },
-                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, null, null, null, localTune.toInt()) },
+                        onValueChangeFinished = { onUpdatePadParams(activeSlot.index, null, null, null, localTune.roundToInt()) },
                         valueRange = -100f..100f,
                         colors = SliderDefaults.colors(thumbColor = tuneColor, activeTrackColor = tuneColor, inactiveTrackColor = dim)
                     )
@@ -1196,7 +1320,7 @@ private fun TrXsPadEditorSection(
         if (activeSlot.isUserSample && activeSlot.audio != null) {
             TrAsciiPillButton(
                 label = "[CLEAR PAD ${activeSlot.padId} -> 909 ROM]",
-                fg = if (isMonoTheme) fg else Color(0xFFFF3B30),
+                fg = palette.danger,
                 bg = bg,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1256,6 +1380,9 @@ private fun TrXsSwapCopyPadDialog(
                 for (i in 0 until kit.padCount) {
                     if (i == activeSlotIndex) continue
                     val target = kit.slots[i]
+                    val projectedCopyBytes = kit.totalAllocatedBytes - target.allocatedBytes + activeSlot.allocatedBytes
+                    val canCopyToTarget = projectedCopyBytes <= KitData.MAX_KIT_BYTES
+                    val blkTag = if (target.isUserSample) " (${target.allocatedBlocks}B)" else " (ROM)"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1265,7 +1392,7 @@ private fun TrXsSwapCopyPadDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${target.padId}: ${target.name.ifEmpty { if (target.isUserSample) "USER" else "ROM" }}",
+                            text = "${target.padId}: ${target.name.ifEmpty { if (target.isUserSample) "USER" else "ROM" }}$blkTag",
                             color = fg,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
@@ -1275,11 +1402,11 @@ private fun TrXsSwapCopyPadDialog(
                             modifier = Modifier.weight(1f)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TrAsciiPillButton("[SWAP]", accent, bg) {
+                            TrAsciiPillButton("[SWAP]", accent, bg, filled = true) {
                                 onSwap(activeSlotIndex, i)
                                 onDismiss()
                             }
-                            TrAsciiPillButton("[COPY]", fg, bg, filled = true) {
+                            TrAsciiPillButton("[COPY]", fg, bg, enabled = canCopyToTarget) {
                                 onCopy(activeSlotIndex, i)
                                 onDismiss()
                             }
@@ -1312,16 +1439,24 @@ private fun TrXsUsbTransferDialog(
     bg: Color,
     dim: Color,
     accent: Color,
-    isMonoTheme: Boolean,
+    palette: TrXsPalette,
     onKitFetched: (KitData) -> Unit,
     onDismiss: () -> Unit
 ) {
     var devices by remember { mutableStateOf(usbMidi.listMidiDevices()) }
     var selectedDeviceIdx by remember { mutableIntStateOf(0) }
-    var targetSlot by remember { mutableIntStateOf(1) }
+    var targetSlot by rememberSaveable { mutableIntStateOf(1) }
     var isTransferring by remember { mutableStateOf(false) }
+    var fetchArmed by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var statusText by remember { mutableStateOf("SELECT HW SLOT (1-128) & CONNECT USB-OTG MIDI.") }
+
+    LaunchedEffect(fetchArmed) {
+        if (fetchArmed) {
+            kotlinx.coroutines.delay(3500)
+            fetchArmed = false
+        }
+    }
 
     AlertDialog(
         onDismissRequest = { if (!isTransferring) onDismiss() },
@@ -1355,7 +1490,7 @@ private fun TrXsUsbTransferDialog(
                 }
 
                 if (devices.isEmpty()) {
-                    val warnColor = if (isMonoTheme) fg else Color(0xFFFF3B30)
+                    val warnColor = palette.danger
                     Text(
                         text = "NO USB MIDI DEVICE DETECTED. CONNECT ${kit.machine.displayName} VIA USB-OTG THEN TAP [REFRESH].",
                         color = warnColor,
@@ -1398,9 +1533,12 @@ private fun TrXsUsbTransferDialog(
                 ) {
                     Text("HW SLOT:", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        TrAsciiPillButton("[-10]", dim, bg, enabled = !isTransferring && targetSlot > 1) {
+                            targetSlot = (targetSlot - 10).coerceAtLeast(1)
+                        }
                         TrAsciiPillButton("[-]", fg, bg, enabled = !isTransferring && targetSlot > 1) {
                             if (targetSlot > 1) targetSlot--
                         }
@@ -1409,12 +1547,29 @@ private fun TrXsUsbTransferDialog(
                             color = accent,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            fontSize = 13.sp
                         )
                         TrAsciiPillButton("[+]", fg, bg, enabled = !isTransferring && targetSlot < 128) {
                             if (targetSlot < 128) targetSlot++
                         }
+                        TrAsciiPillButton("[+10]", dim, bg, enabled = !isTransferring && targetSlot < 128) {
+                            targetSlot = (targetSlot + 10).coerceAtMost(128)
+                        }
                     }
+                }
+
+                val uploadBlockReason = when {
+                    kit.userSampleCount == 0 -> "UPLOAD DISABLED: LOAD AT LEAST 1 USER SAMPLE FIRST."
+                    kit.exceedsKitLimit -> "UPLOAD DISABLED: KIT EXCEEDS 12 MB (96 BLK) — TAP [AUTO-FIT]."
+                    else -> null
+                }
+                if (uploadBlockReason != null) {
+                    Text(
+                        text = uploadBlockReason,
+                        color = palette.secondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp
+                    )
                 }
 
                 Text(
@@ -1436,11 +1591,18 @@ private fun TrXsUsbTransferDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TrAsciiPillButton(
-                    label = "[FETCH]",
-                    fg = accent,
+                    label = if (fetchArmed) "[FETCH?]" else "[FETCH]",
+                    fg = if (fetchArmed) palette.danger else accent,
                     bg = bg,
+                    filled = fetchArmed,
                     enabled = devices.isNotEmpty() && !isTransferring
                 ) {
+                    if (kit.userSampleCount > 0 && !fetchArmed) {
+                        fetchArmed = true
+                        statusText = "TAP [FETCH?] AGAIN TO OVERWRITE CURRENT ${kit.userSampleCount} PAD(S)."
+                        return@TrAsciiPillButton
+                    }
+                    fetchArmed = false
                     val safeIdx = selectedDeviceIdx.coerceIn(0, devices.lastIndex)
                     isTransferring = true
                     usbMidi.requestHardwareKit(
