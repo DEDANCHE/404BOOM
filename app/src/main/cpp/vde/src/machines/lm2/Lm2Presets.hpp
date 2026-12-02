@@ -333,7 +333,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // Automated scalar calibration (dual-slope, EPROM gate, 3-band body EQ) for LM2
         // ID 21 (BD Lindrum Orig.wav): 64.58 -> 70.97
         arr[0].fastDecayMs = 69.217f; arr[0].fastDecayMix = 0.075f; arr[0].epromGateMs = 131.673f; arr[0].transientLevel = 1.432f;
-        arr[0].noiseMix = 0.723f; arr[0].eq1Hz = 320.327f; arr[0].eq1Db = 0.371f; arr[0].eq2Hz = 4941.028f;
+        arr[0].noiseMix = 0.723f; arr[0].eq1Hz = 320.327f; arr[0].eq1Db = -9.629f; arr[0].eq2Hz = 4941.028f;
         arr[0].eq2Db = -2.099f; arr[0].eqHighDb = -0.733f;
         // ID 22 (SD Lindrum Orig 17.wav): 62.38 -> 77.26
         arr[1].fastDecayMs = 89.055f; arr[1].fastDecayMix = 0.119f; arr[1].noiseMix = 1.560f; arr[1].noiseDecayMs = 294.644f;
@@ -360,12 +360,12 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[9].transientLevel = 0.920f; arr[9].eq1Hz = 1399.980f; arr[9].eq1Db = -3.541f; arr[9].eq2Hz = 5199.985f;
         arr[9].eq2Db = -0.427f; arr[9].eqHighDb = 0.833f;
         // ID 31 (Cabasa Lindrum Orig.wav): 62.41 -> 78.93
-        arr[10].attackMs = 34.342f; arr[10].fastDecayMs = 31.144f; arr[10].fastDecayMix = 0.388f; arr[10].epromGateMs = 115.201f;
+        arr[10].attackMs = 38.602f; arr[10].fastDecayMs = 31.144f; arr[10].fastDecayMix = 0.388f; arr[10].epromGateMs = 115.201f;
         arr[10].noiseMix = 1.084f; arr[10].eq1Hz = 5144.491f; arr[10].eq1Db = 6.129f; arr[10].eq2Hz = 8805.493f;
         arr[10].eq2Db = -5.178f; arr[10].eqHighDb = 2.383f;
         // ID 32 (Tamb Lindrum Orig.wav): 64.85 -> 68.04
-        arr[11].attackMs = 16.034f; arr[11].fastDecayMs = 32.051f; arr[11].fastDecayMix = 0.084f; arr[11].epromGateMs = 378.694f;
-        arr[11].noiseMix = 1.268f; arr[11].eq1Hz = 3116.457f; arr[11].eq1Db = -5.509f; arr[11].eq2Hz = 6823.878f;
+        arr[11].attackMs = 1.194f; arr[11].fastDecayMs = 32.051f; arr[11].fastDecayMix = 0.084f; arr[11].epromGateMs = 378.694f;
+        arr[11].noiseMix = 0.938f; arr[11].eq1Hz = 3116.457f; arr[11].eq1Db = -5.509f; arr[11].eq2Hz = 6823.878f;
         arr[11].eq2Db = 10.453f; arr[11].eqHighDb = -10.699f;
         // ID 33 (Clap Lindrum Orig.wav): 56.65 -> 71.75
         for (size_t c = 0; c < arr[12].clapCount && c < 5u; ++c) arr[12].clapOffsetsMs[c] *= 1.160f; arr[12].clapBurstDecayMs = 17.090f; arr[12].clapTailDecayMs = 288.371f; arr[12].reverbMix = 0.485f;
@@ -386,16 +386,16 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // === OPTION-C-STAGE3-BEGIN ===
         // Option C Stage-3 MelFormantEq + DynamicSpectralTilt + PiecewiseLogContour (LM2)
         // ID 21 (BD Lindrum Orig.wav): 70.97 -> 71.75
-        arr[0].melEqDb = {0.000f, -3.100f, -3.100f, 3.100f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 3.100f};
+        arr[0].melEqDb = {0.000f, -8.600f, -3.100f, 3.100f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 3.100f};
         // ID 22 (SD Lindrum Orig 17.wav): 77.26 -> 82.24
         arr[1].melEqDb = {-1.191f, 0.483f, 2.801f, -3.278f, -2.423f, 3.695f, -3.045f, 1.381f, -1.849f, 1.786f};
         arr[1].tiltHz = 8999.97f; arr[1].tiltStartDb = -7.932f; arr[1].tiltTauMs = 61.28f; arr[1].envT0Ms = 9.955f;
-        arr[1].envDb0 = -1.126f; arr[1].envT1Ms = 49.025f; arr[1].envDb1 = 5.586f; arr[1].envT2Ms = 127.465f;
+        arr[1].envDb0 = -4.126f; arr[1].envT1Ms = 49.025f; arr[1].envDb1 = 5.586f; arr[1].envT2Ms = 127.465f;
         arr[1].envDb2 = 8.500f; arr[1].envT3Ms = 257.381f;
         // ID 23 (SS Lindrum Orig 11.wav): 68.55 -> 70.65
-        arr[2].melEqDb = {3.100f, 0.000f, -0.900f, 0.000f, 0.000f, 2.200f, 0.900f, -1.300f, 0.000f, -2.200f};
+        arr[2].melEqDb = {8.600f, 0.000f, -0.900f, 0.000f, 0.000f, 2.200f, 0.900f, -1.300f, 0.000f, -2.200f};
         arr[2].tiltHz = 8999.97f; arr[2].tiltStartDb = 2.800f; arr[2].tiltEndDb = 5.914f; arr[2].tiltTauMs = 92.24f;
-        arr[2].envT0Ms = 4.853f; arr[2].envDb0 = -0.556f; arr[2].envT1Ms = 68.707f; arr[2].envDb1 = 2.444f;
+        arr[2].envT0Ms = 4.853f; arr[2].envDb0 = -3.556f; arr[2].envT1Ms = 68.707f; arr[2].envDb1 = 2.444f;
         arr[2].envT2Ms = 178.639f; arr[2].envDb2 = 8.500f; arr[2].envT3Ms = 360.714f;
         // ID 24 (CH Lindrum Orig Decay 06.wav): 70.26 -> 73.44
         arr[3].melEqDb = {1.300f, 0.000f, 2.200f, -0.900f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
@@ -410,7 +410,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // ID 29 (Conga Lindrum Orig 36 F#4.wav): 73.95 -> 83.67
         arr[8].melEqDb = {-4.551f, -5.231f, -13.000f, -7.855f, 1.037f, -6.477f, 1.273f, 4.696f, 5.051f, 8.448f};
         arr[8].tiltHz = 1600.00f; arr[8].tiltStartDb = -1.258f; arr[8].tiltEndDb = 0.339f; arr[8].tiltTauMs = 54.30f;
-        arr[8].envT0Ms = 3.038f; arr[8].envDb0 = -1.035f; arr[8].envT1Ms = 43.438f; arr[8].envDb1 = 7.002f;
+        arr[8].envT0Ms = 3.038f; arr[8].envDb0 = -4.035f; arr[8].envT1Ms = 43.438f; arr[8].envDb1 = 7.002f;
         arr[8].envT2Ms = 112.938f; arr[8].envDb2 = 8.500f; arr[8].envT3Ms = 228.048f;
         // ID 30 (Conga Lindrum Orig 24 F#3.wav): 73.92 -> 86.40
         arr[9].melEqDb = {-7.812f, -10.120f, -9.234f, -0.787f, -6.884f, -0.800f, 4.668f, 5.996f, 8.291f, 1.612f};
@@ -418,22 +418,22 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[9].envT0Ms = 3.469f; arr[9].envDb0 = -15.862f; arr[9].envT1Ms = 87.800f; arr[9].envDb1 = 6.080f;
         arr[9].envT2Ms = 228.281f; arr[9].envDb2 = 8.500f; arr[9].envT3Ms = 460.952f;
         // ID 31 (Cabasa Lindrum Orig.wav): 78.93 -> 83.19
-        arr[10].melEqDb = {-1.342f, -4.879f, -3.081f, -4.059f, -0.685f, 3.365f, 1.945f, -0.717f, 2.827f, 0.578f};
+        arr[10].melEqDb = {-6.842f, -4.879f, -3.081f, -4.059f, -0.685f, 3.365f, 1.945f, -0.717f, 2.827f, 0.578f};
         arr[10].tiltHz = 8999.97f; arr[10].tiltStartDb = 7.163f; arr[10].tiltEndDb = -1.614f; arr[10].tiltTauMs = 20.36f;
         arr[10].envT0Ms = 22.000f; arr[10].envDb0 = -7.533f; arr[10].envT1Ms = 28.000f; arr[10].envDb1 = -0.432f;
         arr[10].envT2Ms = 42.496f; arr[10].envDb2 = 7.697f; arr[10].envT3Ms = 85.810f; arr[10].envDb3 = 8.500f;
         // ID 32 (Tamb Lindrum Orig.wav): 68.06 -> 76.71
-        arr[11].melEqDb = {1.369f, -1.047f, -1.821f, -0.616f, -0.917f, 4.234f, 4.086f, -2.598f, -5.220f, 6.143f};
+        arr[11].melEqDb = {1.369f, -1.047f, 3.679f, -0.616f, -0.917f, 4.234f, 4.086f, -2.598f, -5.220f, 6.143f};
         arr[11].tiltHz = 5439.10f; arr[11].tiltStartDb = 2.884f; arr[11].tiltEndDb = 5.234f; arr[11].tiltTauMs = 88.52f;
-        arr[11].envT0Ms = 0.000f; arr[11].envT1Ms = 70.812f; arr[11].envDb1 = -0.339f; arr[11].envT2Ms = 184.111f;
+        arr[11].envT0Ms = 0.000f; arr[11].envT1Ms = 70.812f; arr[11].envDb1 = -4.339f; arr[11].envT2Ms = 184.111f;
         arr[11].envDb2 = 8.500f; arr[11].envT3Ms = 371.762f;
         // ID 33 (Clap Lindrum Orig.wav): 71.75 -> 73.71
         arr[12].melEqDb = {7.100f, 7.100f, 7.100f, -3.100f, 0.000f, 0.900f, -2.200f, 0.000f, -0.900f, 0.000f};
         // ID 34 (Cowbell Lindrum Orig.wav): 70.36 -> 74.90
         arr[13].melEqDb = {4.894f, 3.782f, -1.044f, -2.278f, 0.610f, 8.304f, -0.774f, -1.612f, -2.391f, 1.462f};
         arr[13].tiltHz = 8999.97f; arr[13].tiltStartDb = 11.834f; arr[13].tiltEndDb = 11.969f; arr[13].tiltTauMs = 46.70f;
-        arr[13].envT0Ms = 10.544f; arr[13].envDb0 = -3.668f; arr[13].envT1Ms = 37.361f; arr[13].envDb1 = 8.500f;
-        arr[13].envT2Ms = 97.137f; arr[13].envDb2 = 8.500f; arr[13].envT3Ms = 196.143f;
+        arr[13].envT0Ms = 10.544f; arr[13].envDb0 = -11.468f; arr[13].envT1Ms = 37.361f; arr[13].envDb1 = 8.500f;
+        arr[13].envT2Ms = 97.137f; arr[13].envDb2 = 12.000f; arr[13].envT3Ms = 196.143f;
         // === OPTION-C-STAGE3-END ===
 
 
@@ -441,20 +441,20 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // Fidelity-locked physical Toms, Cymbals & OHH (LM2)
         // ID 26 (Tom Lindrum Orig 22.wav): fidelity-locked 48k=78.61 96k=77.05 E2ms=-5.9dB flat=0.565
         arr[5].melEqDb = {-0.700f, -2.500f, -2.500f, -2.500f, -1.100f, 0.700f, 0.700f, 1.800f, 1.800f, 1.800f};
-        arr[5].attackMs = 0.450f; arr[5].decayMs = 715.993f; arr[5].epromGateMs = 400.589f; arr[5].transientLevel = 1.117f;
+        arr[5].attackMs = 0.684f; arr[5].decayMs = 715.993f; arr[5].epromGateMs = 400.589f; arr[5].transientLevel = 1.117f;
         arr[5].noiseMix = 0.244f; arr[5].damping = 0.620f; arr[5].electronics.filterCutoffHz = 8979.503f; arr[5].tiltHz = 1600.000f;
         arr[5].tiltStartDb = 6.000f; arr[5].tiltEndDb = 6.000f; arr[5].tiltTauMs = 132.778f; arr[5].envT0Ms = 0.000f;
         arr[5].envT1Ms = 95.600f; arr[5].envDb1 = 2.000f; arr[5].envT2Ms = 254.933f; arr[5].envDb2 = 3.500f;
         arr[5].envT3Ms = 504.556f;
         // ID 27 (Tom Lindrum Orig 18.wav): fidelity-locked 48k=75.66 96k=75.85 E2ms=-5.4dB flat=0.419
-        arr[6].melEqDb = {-1.100f, 0.000f, 0.000f, 1.800f, 1.800f, 2.500f, 2.500f, 2.500f, 2.500f, 2.500f};
+        arr[6].melEqDb = {-1.100f, 0.000f, 0.000f, 1.800f, 1.800f, 2.500f, 2.500f, 2.500f, 6.000f, 6.000f};
         arr[6].attackMs = 0.450f; arr[6].decayMs = 870.765f; arr[6].epromGateMs = 470.224f; arr[6].transientLevel = 1.152f;
-        arr[6].noiseMix = 0.451f; arr[6].damping = 0.150f; arr[6].electronics.filterCutoffHz = 8987.364f; arr[6].envT0Ms = 0.000f;
+        arr[6].noiseMix = 0.451f; arr[6].damping = 0.053f; arr[6].electronics.filterCutoffHz = 10551.166f; arr[6].envT0Ms = 0.000f;
         arr[6].envT1Ms = 116.106f; arr[6].envDb1 = 3.107f; arr[6].envT2Ms = 309.616f; arr[6].envDb2 = 3.500f;
         arr[6].envT3Ms = 612.782f;
         // ID 28 (Tom Lindrum Orig 09.wav): fidelity-locked 48k=73.80 96k=69.83 E2ms=-4.9dB flat=0.583
-        arr[7].melEqDb = {-0.700f, 0.000f, 1.800f, 0.000f, -1.800f, -2.500f, -2.500f, -1.800f, 0.000f, 2.500f};
-        arr[7].attackMs = 0.450f; arr[7].decayMs = 1220.857f; arr[7].epromGateMs = 783.611f; arr[7].transientLevel = 1.133f;
+        arr[7].melEqDb = {-0.700f, 0.000f, 1.800f, 0.000f, 1.500f, -2.500f, -2.500f, -1.800f, 3.500f, 11.500f};
+        arr[7].attackMs = 0.450f; arr[7].decayMs = 1220.857f; arr[7].epromGateMs = 1062.268f; arr[7].transientLevel = 1.133f;
         arr[7].noiseMix = 0.312f; arr[7].damping = 0.150f; arr[7].electronics.filterCutoffHz = 8966.867f; arr[7].tiltHz = 1600.000f;
         arr[7].tiltStartDb = 6.000f; arr[7].tiltEndDb = 6.000f; arr[7].tiltTauMs = 180.000f; arr[7].envT0Ms = 0.000f;
         arr[7].envT1Ms = 120.000f; arr[7].envDb1 = 1.470f; arr[7].envT2Ms = 340.000f; arr[7].envDb2 = 3.500f;
@@ -496,6 +496,48 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[15].tiltStartDb = 0.000f; arr[15].tiltEndDb = 0.000f; arr[15].envT0Ms = 0.000f; arr[15].envDb0 = 0.000f;
         arr[15].envT1Ms = 140.000f; arr[15].envT2Ms = 440.000f; arr[15].envT3Ms = 1150.000f;
         // === BRONZE-CYMBALS-8-END ===
+
+
+        // Per-voice calibration against local reference measurements.
+        arr[0].baseFreqHz = 41.860f;
+        arr[0].modalMix = 1.144f;
+        arr[1].pitchFastTauMs = 2.160f;
+        arr[2].decayMs = 378.200f;
+        arr[2].noiseDecayMs = 140.300f;
+        arr[5].envDb0 = -3.000f;
+        arr[6].modalMix = 1.248f;
+        arr[7].baseFreqHz = 105.730f;
+        arr[8].attackMs = 1.292f;
+        arr[12].envDb1 = -4.000f;
+        arr[12].decayMs = 286.700f;
+        arr[12].noiseDecayMs = 268.400f;
+        arr[13].pitchFastTauMs = 1.458f;
+
+        // Factory reference pass (sample-free synthesis parameters).
+        // LM-2 Bass Drum
+        arr[0].envDb1 = 4.800f;
+
+        // LM-2 Sidestick
+        arr[2].envDb3 = 8.000f;
+        arr[2].noiseHighHz = 2728.000f;
+
+        // LM-2 Closed HH
+        arr[3].attackMs = 5.512f;
+        arr[3].noiseMidGain = 1.387f;
+
+        // LM-2 High Tom
+        arr[5].baseFreqHz = 188.028f;
+        arr[5].eq2Db = -6.000f;
+
+        // LM-2 Mid Tom
+        arr[6].baseFreqHz = 154.192f;
+        arr[6].noiseDecayMs = 15.180f;
+
+        // LM-2 Cabasa
+        arr[10].noiseMidHz = 3712.000f;
+
+        // LM-2 Cowbell
+        arr[13].damping = 0.112f;
 
         return arr;
     }();

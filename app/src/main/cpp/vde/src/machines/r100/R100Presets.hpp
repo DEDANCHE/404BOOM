@@ -44,7 +44,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseHighHz = 5800.0f; p.noiseHighGain = 0.80f;
             p.noiseDecayMs = 25.0f; p.noiseMix = noiseMix;
             p.reverbMix = revMix; p.reverbDecayMs = 420.0f; p.reverbDampHz = 4600.0f; p.reverbGateMs = revGateMs;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, cutoffHz, presenceDb, 0.70f);
+            p.electronics = ElectronicsConfig::forR100(cutoffHz, presenceDb, 0.70f);
             return p;
         };
         arr[0] = makeR100Kick(37, "R-100 BD 1 (Tight)",        47.0f, 16.0f, 145.0f, 0.18f, 0.26f, 0.00f,   0.0f, 1.8f,  9800.0f);
@@ -77,7 +77,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseHighHz = 6800.0f; p.noiseHighQ = 0.85f; p.noiseHighGain = 0.48f;
             p.noiseDecayMs = decayMs * 0.90f; p.noiseMix = noiseMix;
             p.reverbMix = revMix; p.reverbDecayMs = 360.0f; p.reverbDampHz = 4600.0f; p.reverbGateMs = revGateMs;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, cutoffHz, presenceDb, 0.72f);
+            p.electronics = ElectronicsConfig::forR100(cutoffHz, presenceDb, 0.72f);
             return p;
         };
         arr[3] = makeR100Snare(40, "R-100 SD 1 (Crack)",        188.0f, 258.0f, 0.52f, 0.88f, 0.56f, 0.05f,   0.0f, 2.0f, 9200.0f);
@@ -109,7 +109,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseHighHz = 5000.0f; p.noiseHighGain = 0.55f;
             p.noiseDecayMs = 32.0f; p.noiseMix = 0.14f;
             p.reverbMix = 0.06f; p.reverbDecayMs = 220.0f; p.reverbDampHz = 4400.0f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 9600.0f, 1.8f, 0.68f);
+            p.electronics = ElectronicsConfig::forR100(9600.0f, 1.8f, 0.68f);
             return p;
         };
         arr[6] = makeR100Tom(43, "R-100 High Tom", 161.0f, 1.640f, 0.42f, 415.0f, 0.36f);
@@ -141,7 +141,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseMidHz = midHz; p.noiseMidGain = 1.02f;
             p.noiseHighHz = 10400.0f; p.noiseHighGain = highGain;
             p.noiseDecayMs = decayMs; p.noiseMix = 0.86f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, cutoffHz, 2.2f, 0.68f);
+            p.electronics = ElectronicsConfig::forR100(cutoffHz, 2.2f, 0.68f);
             return p;
         };
         arr[9]  = makeR100Hat(46, "R-100 Closed HH", 3885.0f, 198.0f, 0.88f, 12200.0f, 4200.0f, 0.46f, 7200.0f, 0.88f);
@@ -173,7 +173,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseMidHz = midHz; p.noiseMidGain = 0.96f;
             p.noiseHighHz = 8600.0f; p.noiseHighGain = highGain;
             p.noiseDecayMs = decayMs * 0.92f; p.noiseMix = noiseMix;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, cutoffHz, presenceDb, 0.70f);
+            p.electronics = ElectronicsConfig::forR100(cutoffHz, presenceDb, 0.70f);
             return p;
         };
         arr[11] = makeR100Cymbal(48, "R-100 Crash 1",      2180.0f, 1720.0f, 0.88f, 2.2f, 0.44f, 2.0f, 7800.0f, 1650.0f, 0.98f, 4400.0f, 0.28f);
@@ -199,7 +199,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseHighHz = 6800.0f; p.noiseHighQ = 0.9f; p.noiseHighGain = 0.52f;
             p.noiseDecayMs = 175.0f; p.noiseMix = 1.00f;
             p.reverbMix = 0.30f; p.reverbDecayMs = 310.0f; p.reverbDampHz = 5000.0f; p.reverbGateMs = 175.0f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 10400.0f, 2.6f, 0.72f);
+            p.electronics = ElectronicsConfig::forR100(10400.0f, 2.6f, 0.72f);
             arr[16] = p;
         }
 
@@ -219,7 +219,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.damping = 0.28f; p.modalMix = 0.88f;
             p.fmRatio = 2.171f; p.fmIndex = 1.45f; p.fmFeedback = 0.16f; p.fmDecayMs = 75.0f; p.fmMix = 0.48f;
             p.transientLevel = 0.65f; p.transientDecayMs = 1.5f; p.transientCutoffHz = 4200.0f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 8200.0f, 2.0f, 0.70f);
+            p.electronics = ElectronicsConfig::forR100(8200.0f, 2.0f, 0.70f);
             arr[17] = p;
         }
 
@@ -242,7 +242,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseMidHz = 7800.0f; p.noiseMidGain = 1.30f;
             p.noiseHighHz = 10800.0f; p.noiseHighGain = 1.20f;
             p.noiseDecayMs = 156.0f; p.noiseMix = 0.94f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 13400.0f, 2.0f, 0.65f);
+            p.electronics = ElectronicsConfig::forR100(13400.0f, 2.0f, 0.65f);
             arr[18] = p;
         }
 
@@ -263,7 +263,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.damping = 0.18f; p.modalMix = 0.86f;
             p.fmRatio = 1.396f; p.fmIndex = 2.0f; p.fmFeedback = 0.20f; p.fmDecayMs = 135.0f; p.fmMix = 0.66f;
             p.transientLevel = 0.80f; p.transientDecayMs = 1.4f; p.transientCutoffHz = 6200.0f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 11800.0f, 2.2f, 0.68f);
+            p.electronics = ElectronicsConfig::forR100(11800.0f, 2.2f, 0.68f);
             arr[19] = p;
         }
 
@@ -287,7 +287,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.transientLevel = 0.42f; p.transientDecayMs = 2.8f; p.transientCutoffHz = 2600.0f;
             p.noiseLowHz = 850.0f; p.noiseMidHz = 2200.0f; p.noiseHighHz = 4800.0f;
             p.noiseDecayMs = 16.0f; p.noiseMix = 0.06f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 9400.0f, 1.6f, 0.66f);
+            p.electronics = ElectronicsConfig::forR100(9400.0f, 1.6f, 0.66f);
             arr[20] = p;
         }
 
@@ -312,7 +312,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.noiseMidHz = 7800.0f; p.noiseMidGain = 1.00f;
             p.noiseHighHz = 10800.0f; p.noiseHighGain = 0.86f;
             p.noiseDecayMs = 185.0f; p.noiseMix = 0.72f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 12600.0f, 2.2f, 0.68f);
+            p.electronics = ElectronicsConfig::forR100(12600.0f, 2.2f, 0.68f);
             arr[21] = p;
         }
 
@@ -338,7 +338,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.transientLevel = 0.90f; p.transientDecayMs = 1.6f; p.transientCutoffHz = 6200.0f;
             p.noiseLowHz = 1600.0f; p.noiseMidHz = 4200.0f; p.noiseHighHz = 8200.0f;
             p.noiseDecayMs = 24.0f; p.noiseMix = 0.20f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 11800.0f, 2.5f, 0.70f);
+            p.electronics = ElectronicsConfig::forR100(11800.0f, 2.5f, 0.70f);
             arr[22] = p;
         }
 
@@ -361,7 +361,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
             p.transientLevel = 0.88f; p.transientDecayMs = 0.9f; p.transientCutoffHz = 7200.0f;
             p.noiseLowHz = 2200.0f; p.noiseMidHz = 5200.0f; p.noiseHighHz = 8800.0f;
             p.noiseDecayMs = 8.0f; p.noiseMix = 0.10f;
-            p.electronics = ElectronicsConfig::forR100(32000.0f, 12200.0f, 2.0f, 0.68f);
+            p.electronics = ElectronicsConfig::forR100(12200.0f, 2.0f, 0.68f);
             arr[23] = p;
         }
 
@@ -372,16 +372,16 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[0].noiseMix = 0.295f; arr[0].eq1Hz = 899.979f; arr[0].eq1Db = 5.773f; arr[0].eq2Hz = 5199.986f;
         arr[0].eq2Db = -1.744f; arr[0].eqHighDb = -13.883f;
         // ID 38 (BassDrum2--Ch3.wav): 70.96 -> 81.06
-        arr[1].fastDecayMs = 77.451f; arr[1].fastDecayMix = 0.000f; arr[1].epromGateMs = 128.492f; arr[1].transientLevel = 0.555f;
+        arr[1].fastDecayMs = 77.451f; arr[1].fastDecayMix = 0.000f; arr[1].epromGateMs = 485.000f; arr[1].transientLevel = 0.460f;
         arr[1].noiseMix = 0.122f; arr[1].eq1Hz = 459.529f; arr[1].eq1Db = -6.974f; arr[1].eq2Hz = 1181.810f;
         arr[1].eq2Db = -11.656f; arr[1].eqHighDb = 3.880f;
         // ID 40 (SnareDrum_1--Ch3.wav): 75.57 -> 76.08
-        arr[3].fastDecayMs = 89.977f; arr[3].fastDecayMix = 0.196f; arr[3].noiseMix = 0.848f; arr[3].noiseDecayMs = 164.205f;
-        arr[3].transientLevel = 1.681f; arr[3].eq1Hz = 2599.976f; arr[3].eq1Db = -0.371f; arr[3].eq2Hz = 8499.985f;
+        arr[3].fastDecayMs = 89.977f; arr[3].fastDecayMix = 0.196f; arr[3].noiseMix = 0.848f; arr[3].noiseDecayMs = 310.000f;
+        arr[3].transientLevel = 0.380f; arr[3].eq1Hz = 2599.976f; arr[3].eq1Db = -0.371f; arr[3].eq2Hz = 8499.985f;
         arr[3].eq2Db = 0.797f; arr[3].eqHighDb = -1.262f;
         // ID 41 (SnareDrum_2--Ch3.wav): 65.72 -> 71.10
-        arr[4].fastDecayMs = 89.977f; arr[4].fastDecayMix = 0.000f; arr[4].noiseMix = 0.343f; arr[4].noiseDecayMs = 293.416f;
-        arr[4].transientLevel = 1.507f; arr[4].eq1Hz = 2370.015f; arr[4].eq1Db = 7.912f; arr[4].eq2Hz = 5698.456f;
+        arr[4].fastDecayMs = 89.977f; arr[4].fastDecayMix = 0.000f; arr[4].noiseMix = 0.254f; arr[4].noiseDecayMs = 800.000f;
+        arr[4].transientLevel = 0.900f; arr[4].eq1Hz = 2370.015f; arr[4].eq1Db = 7.912f; arr[4].eq2Hz = 5698.456f;
         arr[4].eq2Db = -6.989f; arr[4].eqHighDb = 5.204f;
         // ID 43 (Tomh-Ch3.wav): 66.66 -> 73.07
         arr[6].fastDecayMs = 122.159f; arr[6].fastDecayMix = 0.622f; arr[6].epromGateMs = 225.575f; arr[6].noiseMix = 0.179f;
@@ -392,20 +392,20 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[8].transientLevel = 0.452f; arr[8].eq1Hz = 536.704f; arr[8].eq1Db = 3.543f; arr[8].eq2Hz = 4709.714f;
         arr[8].eq2Db = 12.000f; arr[8].eqHighDb = 7.901f;
         // ID 46 (HH_cl-Ch3.wav): 61.42 -> 75.90
-        arr[9].fastDecayMs = 18.852f; arr[9].fastDecayMix = 0.654f; arr[9].epromGateMs = 97.875f; arr[9].noiseMix = 0.779f;
+        arr[9].fastDecayMs = 18.852f; arr[9].fastDecayMix = 0.654f; arr[9].epromGateMs = 112.255f; arr[9].noiseMix = 0.779f;
         arr[9].electronics.filterCutoffHz = 8964.130f; arr[9].eq1Hz = 4710.598f; arr[9].eq1Db = -9.404f; arr[9].eq2Hz = 9461.567f;
         arr[9].eq2Db = 3.734f; arr[9].eqHighDb = 10.100f;
         // ID 47 (HH_op-Ch3.wav): 61.76 -> 68.15
-        arr[10].fastDecayMs = 137.975f; arr[10].fastDecayMix = 0.396f; arr[10].epromGateMs = 596.817f; arr[10].noiseMix = 1.385f;
-        arr[10].electronics.filterCutoffHz = 10397.717f; arr[10].eq1Hz = 3442.659f; arr[10].eq1Db = -5.240f; arr[10].eq2Hz = 7372.018f;
+        arr[10].fastDecayMs = 137.975f; arr[10].fastDecayMix = 0.396f; arr[10].epromGateMs = 0.000f; arr[10].noiseMix = 1.385f;
+        arr[10].electronics.filterCutoffHz = 10397.717f; arr[10].eq1Hz = 3442.659f; arr[10].eq1Db = -14.000f; arr[10].eq2Hz = 7372.018f;
         arr[10].eq2Db = -11.899f; arr[10].eqHighDb = -3.263f;
         // ID 48 (Crashch3.wav): 59.99 -> 63.67
         arr[11].fastDecayMs = 259.986f; arr[11].fastDecayMix = 0.083f; arr[11].epromGateMs = 1390.383f; arr[11].noiseMix = 0.634f;
         arr[11].electronics.filterCutoffHz = 9189.372f; arr[11].eq1Hz = 4799.975f; arr[11].eq1Db = -2.523f; arr[11].eq2Hz = 10499.984f;
         arr[11].eq2Db = -1.934f; arr[11].eqHighDb = 0.000f;
         // ID 50 (Ride1ch3.wav): 50.05 -> 62.75
-        arr[13].fastDecayMs = 16.626f; arr[13].fastDecayMix = 0.682f; arr[13].epromGateMs = 924.636f; arr[13].noiseMix = 0.278f;
-        arr[13].electronics.filterCutoffHz = 9295.020f; arr[13].eq1Hz = 4092.571f; arr[13].eq1Db = -0.962f; arr[13].eq2Hz = 5758.549f;
+        arr[13].fastDecayMs = 16.626f; arr[13].fastDecayMix = 0.682f; arr[13].epromGateMs = 1109.563f; arr[13].noiseMix = 0.278f;
+        arr[13].electronics.filterCutoffHz = 9295.020f; arr[13].eq1Hz = 4092.571f; arr[13].eq1Db = -10.962f; arr[13].eq2Hz = 5758.549f;
         arr[13].eq2Db = -10.227f; arr[13].eqHighDb = 11.841f;
         // ID 51 (Ride2ch3.wav): 58.78 -> 62.59
         arr[14].fastDecayMs = 259.986f; arr[14].fastDecayMix = 0.000f; arr[14].epromGateMs = 600.402f; arr[14].noiseMix = 0.779f;
@@ -416,9 +416,9 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[17].transientLevel = 0.851f; arr[17].eq1Hz = 1817.283f; arr[17].eq1Db = -0.522f; arr[17].eq2Hz = 7293.418f;
         arr[17].eq2Db = 5.631f; arr[17].eqHighDb = 2.363f;
         // ID 55 (Shakech3.wav): 57.67 -> 72.97
-        arr[18].attackMs = 30.353f; arr[18].fastDecayMs = 26.959f; arr[18].fastDecayMix = 0.545f; arr[18].epromGateMs = 148.521f;
-        arr[18].noiseMix = 0.733f; arr[18].eq1Hz = 2544.537f; arr[18].eq1Db = -0.677f; arr[18].eq2Hz = 9346.781f;
-        arr[18].eq2Db = 6.495f; arr[18].eqHighDb = -8.255f;
+        arr[18].attackMs = 30.353f; arr[18].fastDecayMs = 26.959f; arr[18].fastDecayMix = 0.545f; arr[18].epromGateMs = 0.000f;
+        arr[18].noiseMix = 0.542f; arr[18].eq1Hz = 2544.537f; arr[18].eq1Db = -10.677f; arr[18].eq2Hz = 9346.781f;
+        arr[18].eq2Db = 6.495f; arr[18].eqHighDb = 1.745f;
         // ID 57 (Conglch3.wav): 73.75 -> 79.36
         arr[20].fastDecayMs = 14.894f; arr[20].fastDecayMix = 0.209f; arr[20].epromGateMs = 188.311f; arr[20].noiseMix = 0.229f;
         arr[20].transientLevel = 0.116f; arr[20].eq1Hz = 360.956f; arr[20].eq1Db = 6.277f; arr[20].eq2Hz = 2297.904f;
@@ -442,24 +442,24 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[1].melEqDb = {-1.414f, 3.864f, -4.868f, -3.750f, 5.717f, -2.105f, -2.502f, 0.487f, -3.594f, 9.807f};
         // ID 40 (SnareDrum_1--Ch3.wav): 76.08 -> 78.84
         arr[3].tiltHz = 8999.97f; arr[3].tiltStartDb = -2.593f; arr[3].tiltEndDb = 0.430f; arr[3].tiltTauMs = 42.31f;
-        arr[3].envT0Ms = 5.348f; arr[3].envDb0 = -0.888f; arr[3].envT1Ms = 34.100f; arr[3].envDb1 = 6.958f;
-        arr[3].envT2Ms = 88.660f; arr[3].envDb2 = 8.500f; arr[3].envT3Ms = 179.025f;
+        arr[3].envT0Ms = 5.348f; arr[3].envDb0 = -3.888f; arr[3].envT1Ms = 33.000f; arr[3].envDb1 = -4.000f;
+        arr[3].envT2Ms = 111.000f; arr[3].envDb2 = 8.000f; arr[3].envT3Ms = 264.000f;
         // ID 41 (SnareDrum_2--Ch3.wav): 71.10 -> 82.74
         arr[4].melEqDb = {3.205f, 12.960f, -9.197f, 10.798f, 1.359f, 1.256f, -3.375f, 7.568f, -4.161f, -6.692f};
         arr[4].tiltHz = 8999.97f; arr[4].tiltStartDb = 1.918f; arr[4].tiltEndDb = -3.026f; arr[4].tiltTauMs = 214.39f;
-        arr[4].envT0Ms = 2.525f; arr[4].envDb0 = -1.061f; arr[4].envT1Ms = 48.183f; arr[4].envDb1 = 3.997f;
-        arr[4].envT2Ms = 125.277f; arr[4].envDb2 = 4.978f; arr[4].envT3Ms = 252.963f;
+        arr[4].envT0Ms = 2.525f; arr[4].envDb0 = -1.061f; arr[4].envT1Ms = 34.000f; arr[4].envDb1 = -8.000f;
+        arr[4].envT2Ms = 102.000f; arr[4].envDb2 = 3.000f; arr[4].envT3Ms = 238.000f;
         // ID 43 (Tomh-Ch3.wav): 73.06 -> 76.17
-        arr[6].melEqDb = {0.000f, -1.300f, 0.000f, -3.100f, -0.900f, 0.000f, 3.100f, 3.100f, -1.300f, -2.200f};
+        arr[6].melEqDb = {0.000f, -1.300f, 0.000f, -3.100f, -0.900f, 0.000f, 11.100f, 11.100f, 6.700f, 5.800f};
         arr[6].tiltHz = 8999.97f; arr[6].tiltStartDb = 8.196f; arr[6].tiltTauMs = 70.35f; arr[6].envT0Ms = 12.792f;
-        arr[6].envDb0 = -2.186f; arr[6].envT1Ms = 56.283f; arr[6].envDb1 = 8.500f; arr[6].envT2Ms = 146.337f;
+        arr[6].envDb0 = -5.186f; arr[6].envT1Ms = 56.283f; arr[6].envDb1 = 8.500f; arr[6].envT2Ms = 146.337f;
         arr[6].envDb2 = 8.500f; arr[6].envT3Ms = 295.488f;
         // ID 45 (Toml-Ch3.wav): 72.96 -> 74.06
-        arr[8].melEqDb = {0.000f, -0.900f, 3.100f, -2.200f, 0.900f, 0.000f, 0.000f, 2.200f, 0.000f, 0.000f};
+        arr[8].melEqDb = {0.000f, -0.900f, 3.100f, -2.200f, 0.900f, 0.000f, 8.000f, 10.200f, 8.000f, 8.000f};
         // ID 46 (HH_cl-Ch3.wav): 75.90 -> 79.29
-        arr[9].melEqDb = {4.537f, -2.844f, 5.033f, 0.999f, -1.572f, -4.714f, 0.338f, 2.852f, -5.584f, 10.090f};
+        arr[9].melEqDb = {4.537f, -2.844f, 5.033f, 0.999f, -1.572f, -4.714f, -5.162f, -2.648f, -5.584f, 10.090f};
         arr[9].tiltHz = 8999.97f; arr[9].tiltStartDb = -1.637f; arr[9].tiltTauMs = 35.27f; arr[9].envT0Ms = 0.000f;
-        arr[9].envT1Ms = 28.217f; arr[9].envDb1 = 2.261f; arr[9].envT2Ms = 73.363f; arr[9].envDb2 = 0.878f;
+        arr[9].envT1Ms = 28.217f; arr[9].envDb1 = -5.739f; arr[9].envT2Ms = 73.363f; arr[9].envDb2 = 0.878f;
         arr[9].envT3Ms = 148.137f;
         // ID 47 (HH_op-Ch3.wav): 68.14 -> 76.18
         arr[10].melEqDb = {-1.073f, -0.110f, 4.394f, 3.508f, 0.457f, 0.000f, -2.120f, 0.278f, -0.343f, 0.975f};
@@ -477,11 +477,11 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[14].melEqDb = {8.249f, -1.961f, 13.500f, 12.287f, 6.855f, -10.153f, -5.526f, -2.622f, 2.971f, -4.533f};
         arr[14].postHpfHz = 260.00f; arr[14].tiltHz = 8999.97f; arr[14].tiltStartDb = -11.859f; arr[14].tiltEndDb = -13.088f;
         arr[14].tiltTauMs = 194.72f; arr[14].envT0Ms = 10.695f; arr[14].envDb0 = 3.000f; arr[14].envT1Ms = 117.967f;
-        arr[14].envDb1 = 4.647f; arr[14].envT2Ms = 306.713f; arr[14].envDb2 = 8.500f; arr[14].envT3Ms = 619.325f;
+        arr[14].envDb1 = -3.353f; arr[14].envT2Ms = 306.713f; arr[14].envDb2 = 8.500f; arr[14].envT3Ms = 619.325f;
         // ID 54 (Cowb-Ch3.wav): 64.28 -> 65.38
         arr[17].melEqDb = {7.100f, 6.200f, 4.000f, 0.000f, 0.000f, 0.000f, 0.000f, -0.900f, 0.900f, 0.000f};
         // ID 55 (Shakech3.wav): 72.97 -> 81.20
-        arr[18].melEqDb = {11.360f, 3.497f, -8.518f, -5.545f, -4.487f, 1.776f, 5.305f, 0.706f, 2.452f, 2.044f};
+        arr[18].melEqDb = {11.360f, 3.497f, -8.518f, -5.545f, -4.487f, 1.776f, -2.695f, -7.294f, -5.548f, -2.756f};
         arr[18].postHpfHz = 380.00f;
         // ID 57 (Conglch3.wav): 79.34 -> 84.09
         arr[20].melEqDb = {0.000f, 0.000f, -1.300f, -0.900f, -0.900f, 0.000f, -0.900f, 3.100f, 3.100f, -2.200f};
@@ -499,24 +499,180 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[11].melEqDb = {-3.300f, -3.300f, -1.700f, -1.200f, -2.000f, 0.000f, -2.000f, 2.000f, 0.000f, -2.000f};
         arr[11].attackMs = 2.500f; arr[11].decayMs = 1512.950f; arr[11].noiseDecayMs = 1904.898f; arr[11].fastDecayMix = 0.000f;
         arr[11].epromGateMs = 1232.408f; arr[11].cymbalRingMix = 0.764f; arr[11].cymbalPlateMix = 0.845f; arr[11].modalMix = 0.779f;
-        arr[11].harmonicMix = 1.172f; arr[11].noiseMix = 0.730f; arr[11].fmIndex = 1.377f; arr[11].fmDecayMs = 868.685f;
-        arr[11].metallicPulse = 0.438f; arr[11].damping = 0.214f; arr[11].transientLevel = 0.411f; arr[11].electronics.filterCutoffHz = 14924.467f;
-        arr[11].postHpfHz = 132.745f; arr[11].eq1Db = 0.000f; arr[11].eq2Db = 0.000f; arr[11].eqHighDb = 0.000f;
+        arr[11].harmonicMix = 1.172f; arr[11].noiseMix = 1.752f; arr[11].fmIndex = 1.377f; arr[11].fmDecayMs = 868.685f;
+        arr[11].metallicPulse = 0.438f; arr[11].damping = 0.214f; arr[11].transientLevel = 0.411f; arr[11].electronics.filterCutoffHz = 11193.350f;
+        arr[11].postHpfHz = 132.745f; arr[11].eq1Db = 0.000f; arr[11].eq2Db = 10.000f; arr[11].eqHighDb = 0.000f;
         arr[11].tiltHz = 4262.097f; arr[11].tiltStartDb = 2.588f; arr[11].tiltEndDb = 8.280f; arr[11].tiltTauMs = 150.808f;
-        arr[11].envT0Ms = 0.000f; arr[11].envDb0 = 0.000f; arr[11].envT1Ms = 120.000f; arr[11].envDb1 = -3.927f;
+        arr[11].envT0Ms = 0.000f; arr[11].envDb0 = 0.000f; arr[11].envT1Ms = 120.000f; arr[11].envDb1 = -7.927f;
         arr[11].envT2Ms = 380.000f; arr[11].envDb2 = -3.944f; arr[11].envT3Ms = 1100.000f; arr[11].envDb3 = -0.501f;
         // ID 50 (Ride1ch3.wav): bronze-plate 48k=70.69 96k=69.56 flat=0.522
-        arr[13].cymbalRingMix = 0.100f; arr[13].cymbalPlateMix = 0.000f; arr[13].postHpfHz = 0.000f;
+        arr[13].cymbalRingMix = 0.100f; arr[13].cymbalPlateMix = 0.000f; arr[13].postHpfHz = 490.000f;
         // ID 51 (Ride2ch3.wav): bronze-plate 48k=63.78 96k=63.25 flat=0.385
-        arr[14].melEqDb = {5.800f, 5.800f, 5.000f, -2.800f, -0.800f, -2.000f, 0.000f, 2.800f, 2.800f, -2.800f};
+        arr[14].melEqDb = {9.300f, 9.300f, 8.500f, -2.800f, -0.800f, -2.000f, 0.000f, 2.800f, 8.300f, -2.800f};
         arr[14].attackMs = 0.550f; arr[14].decayMs = 766.611f; arr[14].noiseDecayMs = 843.361f; arr[14].fastDecayMix = 0.000f;
         arr[14].epromGateMs = 459.318f; arr[14].cymbalRingMix = 0.972f; arr[14].cymbalPlateMix = 0.755f; arr[14].modalMix = 0.804f;
-        arr[14].harmonicMix = 0.635f; arr[14].noiseMix = 0.787f; arr[14].fmIndex = 2.131f; arr[14].fmDecayMs = 597.596f;
+        arr[14].harmonicMix = 0.222f; arr[14].noiseMix = 0.787f; arr[14].fmIndex = 2.131f; arr[14].fmDecayMs = 597.596f;
         arr[14].metallicPulse = 0.532f; arr[14].damping = 0.322f; arr[14].transientLevel = 1.369f; arr[14].electronics.filterCutoffHz = 7257.177f;
         arr[14].postHpfHz = 425.750f; arr[14].eq1Db = 0.000f; arr[14].eq2Db = 0.000f; arr[14].eqHighDb = 0.000f;
-        arr[14].tiltStartDb = 0.000f; arr[14].tiltEndDb = 0.000f; arr[14].envT0Ms = 0.000f; arr[14].envDb0 = 0.000f;
+        arr[14].tiltStartDb = 4.800f; arr[14].tiltEndDb = 0.000f; arr[14].envT0Ms = 0.000f; arr[14].envDb0 = 0.000f;
         arr[14].envT1Ms = 70.780f; arr[14].envT2Ms = 224.137f; arr[14].envT3Ms = 519.053f;
         // === BRONZE-CYMBALS-8-END ===
+
+
+        // Per-voice calibration against local reference measurements.
+        arr[0].decayMs = 176.900f;
+        arr[0].noiseDecayMs = 30.500f;
+        arr[0].pitchFastTauMs = 2.736f;
+        arr[3].envDb3 = 11.000f;
+        arr[4].pitchFastTauMs = 1.872f;
+        arr[6].decayMs = 369.599f;
+        arr[6].noiseDecayMs = 70.272f;
+        arr[8].baseFreqHz = 215.820f;
+        arr[8].envDb0 = -3.000f;
+        arr[10].envDb3 = 5.000f;
+        arr[10].attackMs = 0.186f;
+        arr[14].envDb3 = 5.000f;
+        arr[17].envDb1 = -4.000f;
+        arr[17].attackMs = 0.380f;
+        arr[18].decayMs = 190.320f;
+        arr[18].noiseDecayMs = 190.320f;
+
+        // Factory reference pass (sample-free synthesis parameters).
+        // R-100 BD 1 (Tight)
+        arr[0].attackMs = 2.400f;
+        arr[0].baseFreqHz = 59.248f;
+        arr[0].envDb2 = -8.000f;
+
+        // R-100 BD 2 (Gated Cavern)
+        arr[1].attackMs = 3.000f;
+        arr[1].baseFreqHz = 53.950f;
+        arr[1].decayMs = 464.000f;
+        arr[1].envDb1 = -4.000f;
+        arr[1].envDb2 = 8.000f;
+        arr[1].envDb3 = 11.000f;
+        arr[1].envT1Ms = 33.000f;
+        arr[1].envT2Ms = 111.000f;
+        arr[1].envT3Ms = 264.000f;
+        arr[1].noiseDecayMs = 152.000f;
+        arr[1].pitchFastSt = 4.000f;
+        arr[1].reverbDecayMs = 1309.500f;
+        arr[1].reverbGateMs = 339.500f;
+        arr[1].reverbMix = 2.100f;
+
+        // R-100 BD 3 (Heavy)
+        arr[2].baseFreqHz = 66.337f;
+        arr[2].noiseDecayMs = 45.000f;
+        arr[2].pitchFastSt = 0.000f;
+        arr[2].melEqDb = {-8.000f, -8.000f, -8.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
+
+        // R-100 SD 1 (Crack)
+        arr[3].attackMs = 9.000f;
+        arr[3].baseFreqHz = 125.700f;
+        arr[3].decayMs = 385.000f;
+        arr[3].epromGateMs = 340.000f;
+        arr[3].pitchFastSt = 3.000f;
+        arr[3].reverbDecayMs = 918.000f;
+        arr[3].reverbGateMs = 238.000f;
+        arr[3].reverbMix = 0.400f;
+
+        // R-100 SD 2 (Gated Cavern)
+        arr[4].attackMs = 1.000f;
+        arr[4].baseFreqHz = 176.350f;
+        arr[4].decayMs = 672.000f;
+        arr[4].envDb3 = 11.000f;
+        arr[4].epromGateMs = 505.000f;
+        arr[4].pitchFastSt = 4.000f;
+        arr[4].reverbDecayMs = 1363.500f;
+        arr[4].reverbGateMs = 353.500f;
+        arr[4].reverbMix = 0.850f;
+
+        // R-100 SD 3 (Punch)
+        arr[5].decayMs = 253.500f;
+        arr[5].envDb1 = -8.000f;
+        arr[5].electronics.filterCutoffHz = 7546.000f;
+        arr[5].noiseDecayMs = 228.150f;
+        arr[5].melEqDb = {0.000f, 0.000f, 0.000f, 8.000f, 8.000f, 8.000f, 0.000f, 0.000f, 0.000f, 0.000f};
+
+        // R-100 High Tom
+        arr[6].baseFreqHz = 216.989f;
+
+        // R-100 Mid Tom
+        arr[7].baseFreqHz = 114.244f;
+        arr[7].pitchFastSt = 2.200f;
+        arr[7].melEqDb = {0.000f, -5.500f, 0.000f, 8.000f, 8.000f, 8.000f, 8.000f, 8.000f, 8.000f, 8.000f};
+
+        // R-100 Low Tom
+        arr[8].decayMs = 714.000f;
+        arr[8].noiseDecayMs = 57.600f;
+
+        // R-100 Closed HH
+        arr[9].postHpfHz = 165.000f;
+
+        // R-100 Open HH
+        arr[10].noiseMidHz = 7904.000f;
+        arr[10].postHpfHz = 850.000f;
+
+        // R-100 Crash 2
+        arr[12].envDb3 = -8.000f;
+        arr[12].eq2Db = -10.000f;
+        arr[12].modalMix = 0.462f;
+
+        // R-100 Ride 1
+        arr[13].noiseDecayMs = 1226.176f;
+
+        // R-100 Handclap
+        arr[16].electronics.filterCutoffHz = 9200.000f;
+        arr[16].noiseHighGain = 0.270f;
+        arr[16].melEqDb = {0.000f, 0.000f, 0.000f, 8.000f, 5.500f, 8.000f, 0.000f, 0.000f, 0.000f, 0.000f};
+
+        // R-100 Cowbell
+        arr[17].baseFreqHz = 424.022f;
+        arr[17].decayMs = 210.900f;
+        arr[17].fmFeedback = 0.030f;
+        arr[17].fmIndex = 4.200f;
+        arr[17].fmRatio = 2.400f;
+        arr[17].noiseDecayMs = 203.500f;
+
+        // R-100 Shaker
+        arr[18].noiseMidGain = 0.325f;
+        arr[18].noiseMidHz = 11856.000f;
+
+        // R-100 Agogo
+        arr[19].baseFreqHz = 1320.255f;
+        arr[19].fmFeedback = 0.040f;
+        arr[19].fmRatio = 2.120f;
+        arr[19].pitchFastSt = 0.000f;
+
+        // R-100 Conga
+        arr[20].baseFreqHz = 240.108f;
+        arr[20].modalMix = 0.355f;
+        arr[20].pitchFastSt = 9.000f;
+
+        // R-100 Tambourine
+        arr[21].decayMs = 245.590f;
+        arr[21].envDb1 = -8.000f;
+        arr[21].melEqDb = {0.000f, 0.000f, 0.000f, -8.000f, -8.000f, -8.000f, 8.000f, 8.000f, 8.000f, 8.000f};
+
+        // R-100 Timbale
+        arr[22].baseFreqHz = 353.521f;
+        arr[22].decayMs = 453.250f;
+        arr[22].envDb1 = -8.000f;
+        arr[22].envDb2 = 3.000f;
+        arr[22].envDb3 = 11.000f;
+        arr[22].envT1Ms = 34.000f;
+        arr[22].envT2Ms = 102.000f;
+        arr[22].envT3Ms = 238.000f;
+        arr[22].eq1Db = -10.000f;
+        arr[22].modalMix = 1.880f;
+        arr[22].noiseDecayMs = 44.400f;
+
+        // R-100 Claves
+        arr[23].baseFreqHz = 2129.600f;
+        arr[23].decayMs = 88.800f;
+        arr[23].envDb2 = 8.000f;
+        arr[23].noiseDecayMs = 14.800f;
+        arr[23].noiseHighHz = 12584.000f;
+        arr[23].melEqDb = {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 5.500f, 0.000f, 0.000f, 0.000f, 0.000f};
 
         return arr;
     }();
