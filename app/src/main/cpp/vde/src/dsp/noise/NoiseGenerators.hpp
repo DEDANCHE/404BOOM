@@ -57,6 +57,7 @@ public:
     void reset(uint64_t seed) noexcept {
         noise_.reset(seed);
         for (auto& f : bands_) f.reset();
+        airBandLimit_.reset();
     }
 
     void configure(float fLow, float qLow, float gLow,
@@ -64,6 +65,11 @@ public:
                    float fHigh, float qHigh, float gHigh,
                    float sampleRate) noexcept {
         const float sr = clampSampleRate(sampleRate);
+        srNoiseScale_  = std::sqrt(sr / 48000.0f);
+        useAirLimit_   = (sr > 52000.0f);
+        if (useAirLimit_) {
+            airBandLimit_.configure(20500.0f, 0.70710678f, sr);
+        }
         bands_[0].configure(fLow,  qLow,  sr);
         bands_[1].configure(fMid,  qMid,  sr);
         bands_[2].configure(fHigh, qHigh, sr);
@@ -73,17 +79,24 @@ public:
     }
 
     float next(float lowEnv = 1.0f, float midEnv = 1.0f, float highEnv = 1.0f) noexcept {
-        const float w  = noise_.nextWhite();
+        const float w  = noise_.nextWhite() * srNoiseScale_;
         const float b0 = bands_[0].process(w, TptSvf::Mode::BandPass) * gains_[0] * sanitizeFinite(lowEnv);
         const float b1 = bands_[1].process(w, TptSvf::Mode::BandPass) * gains_[1] * sanitizeFinite(midEnv);
-        const float b2 = bands_[2].process(w, TptSvf::Mode::HighPass) * gains_[2] * sanitizeFinite(highEnv);
+        float       b2 = bands_[2].process(w, TptSvf::Mode::HighPass);
+        if (useAirLimit_) {
+            b2 = airBandLimit_.process(b2, TptSvf::Mode::LowPass);
+        }
+        b2 *= gains_[2] * sanitizeFinite(highEnv);
         return sanitizeFinite(b0 + b1 + b2);
     }
 
 private:
     WhitePinkNoise        noise_{};
     std::array<TptSvf, 3> bands_{};
+    TptSvf                airBandLimit_{};
     std::array<float, 3>  gains_{0.4f, 0.7f, 0.5f};
+    float                 srNoiseScale_ = 1.0f;
+    bool                  useAirLimit_  = false;
 };
 
 /**

@@ -119,6 +119,8 @@ public:
 
         envEstCoeff_     = expDecayCoeff(0.005f, sampleRate_);
         stealCoeff_      = t60Coeff(0.0012f, sampleRate_);
+        srNoiseScale_    = std::sqrt(sampleRate_ / 48000.0f);
+        srImpulseScale_  = sampleRate_ / 48000.0f;
         maxVoiceSamples_ = static_cast<size_t>(12.0f * sampleRate_);
 
         rng_.reseed(seed ^ (static_cast<uint64_t>(preset.id) * 0x9E3779B97F4A7C15ULL));
@@ -247,15 +249,16 @@ public:
             }
             additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
 
-            // Dedicated 4-pole 24 dB/oct Butterworth HPF tracks calibrated baseFreqHz so <250 Hz bleed
-            // is eliminated without attenuating primary measured modal peaks (3.3-4.8 kHz HH, 1.8-4.7 kHz Cymbals)
+            // Dedicated 4-pole 24 dB/oct Butterworth HPF:
+            // Hi-Hats cut sharply below 1.8-3.4 kHz; Cymbals preserve authentic 350-700 Hz bronze plate body
+            // while still stripping <250 Hz sub bleed.
             cymbalHpf_.reset();
             cymbalHpf2_.reset();
             const bool isHiHat = (preset.chokeGroup == ChokeGroup::HiHat);
             const float baseHpfHz = isHiHat
                 ? clampf(targetBaseHz_ * 0.78f, 1800.0f, 3400.0f)
-                : clampf(targetBaseHz_ * 0.72f, 1200.0f, 2600.0f);
-            const float safeHpf = clampf(baseHpfHz, 600.0f, sampleRate_ * 0.40f);
+                : clampf(targetBaseHz_ * 0.22f, 260.0f, 1100.0f);
+            const float safeHpf = clampf(baseHpfHz, 260.0f, sampleRate_ * 0.40f);
             cymbalHpf_.configure(safeHpf, 0.541196f, sampleRate_);
             cymbalHpf2_.configure(safeHpf, 1.306563f, sampleRate_);
         }
@@ -495,11 +498,11 @@ private:
             choke(7.0f);
         }
 
-        // Procedural micro-impact exciter pulse + filtered transient click
+        // Procedural micro-impact exciter pulse + filtered transient click (sample-rate invariant 44.1-96 kHz)
         // trGate smoothly fades in during slow attack ramps without double-decaying on release
-        const float clickImpulse = (sampleCounter_ == 0u) ? 1.0f : ((sampleCounter_ == 1u) ? -0.45f : 0.0f);
+        const float clickImpulse = ((sampleCounter_ == 0u) ? 1.0f : ((sampleCounter_ == 1u) ? -0.45f : 0.0f)) * srImpulseScale_;
         const float trGate = ampEnv_.inAttack() ? env : 1.0f;
-        const float trRaw  = (clickImpulse * 0.7f + noise_.nextWhite() * 0.65f) * trEnv * trGate;
+        const float trRaw  = (clickImpulse * 0.7f + noise_.nextWhite() * 0.65f * srNoiseScale_) * trEnv * trGate;
         const float transient = transientLpf_.processLowPass(trRaw) * transientGain_;
 
         float rawMono = 0.0f;
@@ -536,13 +539,17 @@ private:
             }
             case VoiceFamily::CymbalHiHat: {
                 const float pitchRel = curBaseHz / std::max(20.0f, preset_.baseFreqHz);
+                const bool isCymbal  = (preset_.chokeGroup == ChokeGroup::Cymbal);
                 const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_) * harmonicBalance_ * 0.56f;
-                const float shimmer  = additive_.next(pitchRel, sampleRate_) * 0.44f;
-                const float bellMode = modal_.process(transient * 0.22f) * modalBalance_ * 0.28f;
+                const float shimmer  = additive_.next(pitchRel, sampleRate_) * (isCymbal ? 0.62f : 0.44f);
+                const float bellExc  = isCymbal
+                    ? (transient * 0.72f + clickImpulse * 0.48f * transientGain_ * trGate)
+                    : (transient * 0.22f);
+                const float bellMode = modal_.process(bellExc) * modalBalance_ * (isCymbal ? 0.92f : 0.28f);
                 const float airEnv   = nEnv * (0.55f + 0.45f * nEnv);
                 const float sizzle   = bandNoise_.next(nEnv * 0.50f, nEnv * 1.15f, airEnv * 1.25f) * noiseBalance_ * 0.95f;
-                // Route metal + sizzle + attack transient through 24 dB/oct HPF to eliminate <250 Hz bleed
-                const float preHp    = (metal + shimmer + bellMode) * 1.35f * env + sizzle + transient * 0.55f;
+                // Route metal + shimmer + bronze bell modes + sizzle + stick attack through 24 dB/oct HPF
+                const float preHp    = (metal + shimmer + bellMode) * 1.35f * env + sizzle + transient * (isCymbal ? 0.85f : 0.55f);
                 const float hp1      = cymbalHpf_.process(preHp, dsp::TptSvf::Mode::HighPass);
                 rawMono              = cymbalHpf2_.process(hp1, dsp::TptSvf::Mode::HighPass);
                 break;
@@ -654,6 +661,8 @@ private:
     float    fastMix_          = 0.0f;
     float    envEstCoeff_      = 0.996f;
     float    stealCoeff_       = 0.90f;
+    float    srNoiseScale_     = 1.0f;
+    float    srImpulseScale_   = 1.0f;
     float    envelopeEstimate_ = 0.0f;
     float    lastOutL_         = 0.0f;
     float    lastOutR_         = 0.0f;
