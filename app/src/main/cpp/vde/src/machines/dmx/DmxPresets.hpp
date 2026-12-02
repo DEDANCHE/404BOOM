@@ -351,7 +351,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[16].noiseMix = 1.403f; arr[16].eq1Hz = 5741.234f; arr[16].eq1Db = 6.214f; arr[16].eq2Hz = 10986.805f;
         arr[16].eq2Db = 8.587f; arr[16].eqHighDb = -8.151f;
         // ID 17 (DMX_Clap_A1.wav): 64.14 -> 69.70
-        for (size_t c = 0; c < arr[17].clapCount && c < 5u; ++c) arr[17].clapOffsetsMs[c] *= 0.733f; arr[17].clapBurstDecayMs = 25.264f; arr[17].clapTailDecayMs = 185.578f; arr[17].reverbMix = 0.447f;
+        for (size_t c = 0; c < arr[17].clapCount && c < 5u; ++c) arr[17].clapOffsetsMs[c] *= 0.733f; arr[17].clapBurstDecayMs = 25.264f; arr[17].clapTailDecayMs = 256.098f; arr[17].reverbMix = 0.447f;
         arr[17].electronics.filterCutoffHz = 9203.790f; arr[17].eq1Hz = 1529.711f; arr[17].eq1Db = 5.299f; arr[17].eq2Hz = 1433.755f;
         arr[17].eq2Db = -9.621f; arr[17].eqHighDb = -7.400f;
         // ID 18 (DMX_Rim_A1.wav): 62.35 -> 76.68
@@ -429,7 +429,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[16].envDb1 = 0.471f; arr[16].envT2Ms = 42.237f; arr[16].envDb2 = 0.901f; arr[16].envT3Ms = 85.286f;
         arr[16].envDb3 = 8.500f;
         // ID 17 (DMX_Clap_A1.wav): 69.59 -> 70.81
-        arr[17].melEqDb = {0.220f, 1.083f, 0.380f, 1.480f, 0.531f, -0.631f, -0.138f, -2.038f, -2.486f, 2.633f};
+        arr[17].melEqDb = {-3.780f, -2.917f, -3.620f, 1.480f, 0.531f, -0.631f, -0.138f, -2.038f, -2.486f, 2.633f};
         arr[17].tiltHz = 2400.00f; arr[17].tiltStartDb = 0.410f; arr[17].tiltEndDb = 0.861f; arr[17].tiltTauMs = 33.42f;
         // ID 18 (DMX_Rim_A1.wav): 76.67 -> 80.29
         arr[18].melEqDb = {3.100f, 3.100f, 3.100f, 0.900f, 0.000f, 0.000f, 2.200f, 0.000f, 0.000f, 2.200f};
@@ -437,9 +437,9 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[18].envT0Ms = 0.000f; arr[18].envT1Ms = 27.102f; arr[18].envDb1 = -1.411f; arr[18].envT2Ms = 70.465f;
         arr[18].envDb2 = 7.231f; arr[18].envT3Ms = 142.286f;
         // ID 19 (DMX_Tamb_A1_V1.wav): 62.90 -> 74.12
-        arr[19].melEqDb = {12.600f, 4.192f, -4.738f, -11.209f, -9.981f, -8.908f, -0.492f, 9.998f, -3.021f, 6.161f};
+        arr[19].melEqDb = {8.600f, 0.192f, -8.738f, -11.209f, -9.981f, -8.908f, -0.492f, 9.998f, -3.021f, 6.161f};
         arr[19].postHpfHz = 260.00f; arr[19].tiltHz = 8999.97f; arr[19].tiltStartDb = -1.092f; arr[19].tiltTauMs = 28.65f;
-        arr[19].envT0Ms = 0.000f; arr[19].envT1Ms = 22.921f; arr[19].envDb1 = 4.360f; arr[19].envT2Ms = 59.594f;
+        arr[19].envT0Ms = 0.000f; arr[19].envT1Ms = 22.921f; arr[19].envDb1 = -5.000f; arr[19].envT2Ms = 59.594f;
         arr[19].envDb2 = 8.500f; arr[19].envT3Ms = 120.333f;
         // === OPTION-C-STAGE3-END ===
 
@@ -517,15 +517,15 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[13].tiltStartDb = 0.000f; arr[13].tiltEndDb = 0.000f; arr[13].envT0Ms = 0.000f; arr[13].envDb0 = 0.000f;
         arr[13].envT1Ms = 140.000f; arr[13].envT2Ms = 440.000f; arr[13].envT3Ms = 1150.000f;
         // ID 14 (DMX_Crash_A1.wav): bronze-plate 48k=68.27 96k=61.38 flat=0.613
-        arr[14].melEqDb = {2.800f, 2.800f, 2.800f, -0.800f, -2.000f, -2.000f, -2.000f, 0.000f, 0.000f, 0.000f};
-        arr[14].attackMs = 2.500f; arr[14].decayMs = 1819.374f; arr[14].noiseDecayMs = 1730.204f; arr[14].fastDecayMix = 0.000f;
+        arr[14].melEqDb = {2.800f, 2.800f, 2.800f, -0.800f, -2.000f, -2.000f, -2.000f, 0.000f, 2.500f, 2.500f};
+        arr[14].attackMs = 2.500f; arr[14].decayMs = 1309.949f; arr[14].noiseDecayMs = 1730.204f; arr[14].fastDecayMix = 0.000f;
         arr[14].epromGateMs = 2341.636f; arr[14].cymbalRingMix = 0.967f; arr[14].cymbalPlateMix = 0.028f; arr[14].modalMix = 0.963f;
         arr[14].harmonicMix = 0.740f; arr[14].noiseMix = 0.682f; arr[14].fmIndex = 2.717f; arr[14].fmDecayMs = 479.752f;
-        arr[14].metallicPulse = 0.171f; arr[14].damping = 0.114f; arr[14].transientLevel = 0.808f; arr[14].electronics.filterCutoffHz = 12649.302f;
+        arr[14].metallicPulse = 0.171f; arr[14].damping = 0.114f; arr[14].transientLevel = 0.808f; arr[14].electronics.filterCutoffHz = 14167.218f;
         arr[14].postHpfHz = 337.072f; arr[14].eq1Db = 0.000f; arr[14].eq2Db = 0.000f; arr[14].eqHighDb = 0.000f;
         arr[14].tiltHz = 1418.688f; arr[14].tiltStartDb = -3.417f; arr[14].tiltEndDb = 1.306f; arr[14].tiltTauMs = 150.808f;
-        arr[14].envT0Ms = 0.000f; arr[14].envDb0 = -2.500f; arr[14].envT1Ms = 120.000f; arr[14].envDb1 = -0.456f;
-        arr[14].envT2Ms = 380.000f; arr[14].envDb2 = -0.104f; arr[14].envT3Ms = 1100.000f; arr[14].envDb3 = 1.611f;
+        arr[14].envT0Ms = 0.000f; arr[14].envDb0 = -5.500f; arr[14].envT1Ms = 120.000f; arr[14].envDb1 = -4.456f;
+        arr[14].envT2Ms = 380.000f; arr[14].envDb2 = -3.254f; arr[14].envT3Ms = 1100.000f; arr[14].envDb3 = -5.389f;
         // === BRONZE-CYMBALS-8-END ===
 
         return arr;
