@@ -345,11 +345,11 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[2].eq2Db = 5.722f; arr[2].eqHighDb = 1.408f;
         // ID 24 (CH Lindrum Orig Decay 06.wav): 63.82 -> 70.26
         arr[3].fastDecayMs = 258.558f; arr[3].fastDecayMix = 0.601f; arr[3].epromGateMs = 96.020f; arr[3].noiseMix = 0.927f;
-        arr[3].electronics.filterCutoffHz = 10848.800f; arr[3].eq1Hz = 699.566f; arr[3].eq1Db = 2.143f; arr[3].eq2Hz = 5835.633f;
+        arr[3].electronics.filterCutoffHz = 9600.000f; arr[3].eq1Hz = 699.566f; arr[3].eq1Db = 2.143f; arr[3].eq2Hz = 5835.633f;
         arr[3].eq2Db = -4.817f; arr[3].eqHighDb = 13.630f;
         // ID 25 (OH Lindrum Orig.wav): 56.43 -> 59.52
-        arr[4].fastDecayMs = 37.402f; arr[4].fastDecayMix = 0.198f; arr[4].epromGateMs = 1036.353f; arr[4].noiseMix = 1.585f;
-        arr[4].electronics.filterCutoffHz = 16432.606f; arr[4].eq1Hz = 2480.503f; arr[4].eq1Db = 5.051f; arr[4].eq2Hz = 3790.405f;
+        arr[4].fastDecayMs = 37.402f; arr[4].fastDecayMix = 0.198f; arr[4].epromGateMs = 1036.353f; arr[4].noiseMix = 2.000f;
+        arr[4].electronics.filterCutoffHz = 13474.737f; arr[4].eq1Hz = 2480.503f; arr[4].eq1Db = 5.051f; arr[4].eq2Hz = 3790.405f;
         arr[4].eq2Db = -11.196f; arr[4].eqHighDb = -12.312f;
         // ID 29 (Conga Lindrum Orig 36 F#4.wav): 72.63 -> 74.01
         arr[8].fastDecayMs = 159.974f; arr[8].fastDecayMix = 0.248f; arr[8].epromGateMs = 212.430f; arr[8].noiseMix = 0.420f;
@@ -399,7 +399,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[2].envT2Ms = 178.639f; arr[2].envDb2 = 8.500f; arr[2].envT3Ms = 360.714f;
         // ID 24 (CH Lindrum Orig Decay 06.wav): 70.26 -> 73.44
         arr[3].melEqDb = {1.300f, 0.000f, 2.200f, -0.900f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
-        arr[3].postHpfHz = 260.00f; arr[3].tiltHz = 8999.97f; arr[3].tiltStartDb = -1.385f; arr[3].tiltTauMs = 30.06f;
+        arr[3].postHpfHz = 260.00f; arr[3].tiltHz = 8999.97f; arr[3].tiltStartDb = -6.000f; arr[3].tiltTauMs = 30.06f;
         arr[3].envT0Ms = 8.481f; arr[3].envDb0 = -0.960f; arr[3].envT1Ms = 24.045f; arr[3].envDb1 = 1.956f;
         arr[3].envT2Ms = 62.518f; arr[3].envDb2 = 3.346f; arr[3].envT3Ms = 126.238f;
         // ID 25 (OH Lindrum Orig.wav): 60.71 -> 70.05
@@ -428,7 +428,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[11].envT0Ms = 0.000f; arr[11].envT1Ms = 70.812f; arr[11].envDb1 = -0.339f; arr[11].envT2Ms = 184.111f;
         arr[11].envDb2 = 8.500f; arr[11].envT3Ms = 371.762f;
         // ID 33 (Clap Lindrum Orig.wav): 71.75 -> 73.71
-        arr[12].melEqDb = {3.100f, 3.100f, 3.100f, -3.100f, 0.000f, 0.900f, -2.200f, 0.000f, -0.900f, 0.000f};
+        arr[12].melEqDb = {7.100f, 7.100f, 7.100f, -3.100f, 0.000f, 0.900f, -2.200f, 0.000f, -0.900f, 0.000f};
         // ID 34 (Cowbell Lindrum Orig.wav): 70.36 -> 74.90
         arr[13].melEqDb = {4.894f, 3.782f, -1.044f, -2.278f, 0.610f, 8.304f, -0.774f, -1.612f, -2.391f, 1.462f};
         arr[13].tiltHz = 8999.97f; arr[13].tiltStartDb = 11.834f; arr[13].tiltEndDb = 11.969f; arr[13].tiltTauMs = 46.70f;
@@ -462,7 +462,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // ID 35 (Crash Lindrum Orig.wav): fidelity-locked 48k=65.47 96k=64.06 E2ms=-7.7dB flat=0.617
         arr[14].melEqDb = {2.500f, 2.500f, -1.100f, -1.100f, -1.800f, -2.500f, -1.800f, 1.800f, 0.000f, 0.000f};
         arr[14].attackMs = 2.200f; arr[14].decayMs = 2733.725f; arr[14].noiseDecayMs = 2592.063f; arr[14].epromGateMs = 1645.787f;
-        arr[14].transientLevel = 0.700f; arr[14].noiseMix = 0.891f; arr[14].modalMix = 1.251f; arr[14].harmonicMix = 0.734f;
+        arr[14].transientLevel = 0.700f; arr[14].noiseMix = 1.823f; arr[14].modalMix = 1.251f; arr[14].harmonicMix = 0.734f;
         arr[14].damping = 0.130f; arr[14].fmIndex = 1.711f; arr[14].metallicPulse = 0.340f; arr[14].postHpfHz = 0.000f;
         arr[14].envT0Ms = 0.000f; arr[14].envT1Ms = 120.000f; arr[14].envDb1 = 1.000f; arr[14].envT2Ms = 420.000f;
         arr[14].envDb2 = 3.000f; arr[14].envT3Ms = 1150.000f; arr[14].envDb3 = 4.500f;
@@ -471,8 +471,8 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[15].attackMs = 0.550f; arr[15].decayMs = 3312.200f; arr[15].noiseDecayMs = 3307.040f; arr[15].epromGateMs = 1951.621f;
         arr[15].transientLevel = 0.820f; arr[15].noiseMix = 0.380f; arr[15].modalMix = 1.436f; arr[15].harmonicMix = 0.770f;
         arr[15].damping = 0.130f; arr[15].fmIndex = 1.700f; arr[15].metallicPulse = 0.340f; arr[15].postHpfHz = 0.000f;
-        arr[15].envT0Ms = 0.000f; arr[15].envT1Ms = 120.000f; arr[15].envDb1 = 1.000f; arr[15].envT2Ms = 420.000f;
-        arr[15].envDb2 = 2.500f; arr[15].envT3Ms = 1150.000f; arr[15].envDb3 = 3.500f;
+        arr[15].envT0Ms = 0.000f; arr[15].envT1Ms = 120.000f; arr[15].envDb1 = -4.000f; arr[15].envT2Ms = 420.000f;
+        arr[15].envDb2 = 3.400f; arr[15].envT3Ms = 1150.000f; arr[15].envDb3 = 5.500f;
         // === FIDELITY-12-END ===
 
 
@@ -482,7 +482,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // Bronze-plate ring-mod + 4-stage all-pass dispersion calibration (LM2)
         // ID 35 (Crash Lindrum Orig.wav): bronze-plate 48k=61.88 96k=63.06 flat=0.594
         arr[14].melEqDb = {2.800f, 2.800f, 0.000f, 0.000f, -0.800f, -2.800f, 0.000f, 1.200f, 2.000f, 2.800f};
-        arr[14].attackMs = 2.200f; arr[14].fastDecayMix = 0.000f; arr[14].cymbalRingMix = 0.650f; arr[14].cymbalPlateMix = 0.720f;
+        arr[14].attackMs = 2.200f; arr[14].fastDecayMix = 0.000f; arr[14].cymbalRingMix = 0.650f; arr[14].cymbalPlateMix = 0.900f;
         arr[14].eq1Db = 0.000f; arr[14].eq2Db = 0.000f; arr[14].eqHighDb = 0.000f; arr[14].tiltStartDb = 0.000f;
         arr[14].tiltEndDb = 0.000f; arr[14].envT0Ms = 0.000f; arr[14].envDb0 = 0.000f; arr[14].envT1Ms = 140.000f;
         arr[14].envT2Ms = 440.000f; arr[14].envT3Ms = 1150.000f;
@@ -490,8 +490,8 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[15].melEqDb = {2.800f, 2.800f, 2.000f, -2.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
         arr[15].attackMs = 0.550f; arr[15].decayMs = 3428.059f; arr[15].noiseDecayMs = 3248.079f; arr[15].fastDecayMix = 0.000f;
         arr[15].epromGateMs = 1823.785f; arr[15].cymbalRingMix = 0.871f; arr[15].cymbalPlateMix = 0.351f; arr[15].modalMix = 1.143f;
-        arr[15].harmonicMix = 0.795f; arr[15].noiseMix = 0.220f; arr[15].fmIndex = 2.212f; arr[15].fmDecayMs = 665.830f;
-        arr[15].metallicPulse = 0.347f; arr[15].damping = 0.104f; arr[15].transientLevel = 1.290f; arr[15].electronics.filterCutoffHz = 15717.258f;
+        arr[15].harmonicMix = 0.795f; arr[15].noiseMix = 0.290f; arr[15].fmIndex = 2.212f; arr[15].fmDecayMs = 665.830f;
+        arr[15].metallicPulse = 0.347f; arr[15].damping = 0.434f; arr[15].transientLevel = 1.290f; arr[15].electronics.filterCutoffHz = 17603.329f;
         arr[15].postHpfHz = 132.958f; arr[15].eq1Db = 0.000f; arr[15].eq2Db = 0.000f; arr[15].eqHighDb = 0.000f;
         arr[15].tiltStartDb = 0.000f; arr[15].tiltEndDb = 0.000f; arr[15].envT0Ms = 0.000f; arr[15].envDb0 = 0.000f;
         arr[15].envT1Ms = 140.000f; arr[15].envT2Ms = 440.000f; arr[15].envT3Ms = 1150.000f;
