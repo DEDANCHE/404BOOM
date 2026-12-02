@@ -49,10 +49,10 @@ internal object MembraneVoiceRenderer {
         private val chachaRng = FastAudioRng(p.seed.toLong() xor 0x731F29L)
         private val chachaGourd = if (p.caribbeanChacha) ResonantSvf(p.fundamentalHz.toDouble(), 1.8, renderRate) else null
         private val wireRng = FastAudioRng(p.seed.toLong() xor 0x52A96F3471L)
-        private val ratios = if (rim) doubleArrayOf(1.0, 2.756, 5.404, 8.93, 12.1, 16.2, 20.1, 24.0) else DoubleArray(8) {
+        private val ratios = p.reference?.ratios ?: if (rim) doubleArrayOf(1.0, 2.756, 5.404, 8.93, 12.1, 16.2, 20.1, 24.0) else DoubleArray(8) {
             RATIOS[it] + (HARMONICS[it] - RATIOS[it]) * p.syahiHarmonic
         }
-        private val profile = when (p.role) {
+        private val profile = p.reference?.weights ?: when (p.role) {
             MembranePadRole.TAIKO_BOOM -> doubleArrayOf(1.15, .46, .24, .20, .12, .08, .05, .03)
             MembranePadRole.DEEP_TOM -> doubleArrayOf(1.0, .65, .40, .28, .19, .12, .08, .05)
             MembranePadRole.MID_FRAME -> doubleArrayOf(.85, .76, .55, .40, .30, .20, .14, .09)
@@ -66,13 +66,18 @@ internal object MembraneVoiceRenderer {
             val radial = if (rim) .35 + .65 * abs(cos(PI * radius * (i + 1))) else {
                 bessel(ORDERS[i], RATIOS[i] * 2.4048 * radius) / RADIAL_PEAKS[ORDERS[i]]
             }
-            profile[i] * radial * (.45 + .55 * p.malletHardness).pow(i * .30) * (.65 + .35 * vel).pow(i * .25)
+            val strikeWeight = if (p.reference != null) .54 + .46 * abs(radial).coerceAtMost(1.0) else radial
+            profile[i] * strikeWeight * (.45 + .55 * p.malletHardness).pow(i * .30) * (.65 + .35 * vel).pow(i * .25)
         }
         private val phases = DoubleArray(8) { if (it == 0) 0.0 else rng.nextUnitDouble() }
         private val env = DoubleArray(8) { if (isRoll) 0.62 else 1.0 }
         private val steps = DoubleArray(8) {
-            val rimDamp = if (rim) 1.55 else 1.0
-            exp(-1.0 / (renderRate * (decay / (DAMPING[it] * rimDamp)).coerceAtLeast(.002)))
+            val profileDamping = when {
+                rim -> 1.55
+                p.reference == MembraneReference.TIMPANI && it > 0 -> 1.35
+                else -> 1.0
+            }
+            exp(-1.0 / (renderRate * (decay / (DAMPING[it] * profileDamping)).coerceAtLeast(.002)))
         }
         private val baseFrequencies = DoubleArray(8) { p.fundamentalHz * ratios[it] }
         private val tone = ResonantSvf((p.cutoffHz * (.65 + .35 * vel)).coerceIn(200.0, 16000.0), p.resonanceQ.toDouble(), renderRate)
@@ -111,9 +116,12 @@ internal object MembraneVoiceRenderer {
         private var clickLp = 0.0
         private val clickAlpha = 1.0 - exp(-2.0 * PI * (1200.0 + 5000.0 * p.malletHardness) * (.65 + .35 * vel) / renderRate)
         // Coupled resonant bottom head doublet on two-headed drums
-        private val useBottomHead = !p.caribbeanCavity && p.role in setOf(MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.SNARE_MEMBRANE)
+        private val bottomGain = if (p.caribbeanCavity) 0.0 else p.reference?.bottomHeadGain ?: when (p.role) {
+            MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.SNARE_MEMBRANE -> 0.16
+            else -> 0.0
+        }
         private var bottomPhase = rng.nextUnitDouble()
-        private var bottomEnv = if (useBottomHead) 1.0 else 0.0
+        private var bottomEnv = if (bottomGain > 0.0) 1.0 else 0.0
         private val bottomStep = exp(-1.0 / (renderRate * (decay * 0.85).coerceAtLeast(0.015)))
         // Damped 3-tap studio room early-reflection halo
         private val roomTap1 = (0.0068 * renderRate).roundToInt().coerceAtLeast(16)
@@ -185,10 +193,10 @@ internal object MembraneVoiceRenderer {
                 }
                 env[i] *= steps[i] * if (p.caribbeanHeel) CaribbeanHeel.damping(pressure, i, renderRate.toDouble()) else 1.0
             }
-            if (useBottomHead && bottomEnv > 1e-7) {
+            if (bottomEnv > 1e-7) {
                 bottomPhase += (p.fundamentalHz * 0.972 * pitch) / renderRate
                 if (bottomPhase >= 1.0) bottomPhase -= floor(bottomPhase)
-                body += SynthAudioCommon.fastSinNorm(bottomPhase) * 0.16 * bottomEnv
+                body += SynthAudioCommon.fastSinNorm(bottomPhase) * bottomGain * bottomEnv
                 bottomEnv *= bottomStep
             }
             return body

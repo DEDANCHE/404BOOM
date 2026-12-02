@@ -80,9 +80,8 @@ def load_aligned_mono(path: Path, target_sr: int | None = None) -> tuple[int, np
     elif data.dtype == np.int16:
         x = data.astype(np.float64) / 32768.0
     elif data.dtype == np.int32:
-        max_abs = float(np.max(np.abs(data))) if data.size > 0 else 1.0
-        scale = 2147483648.0 if max_abs > 8388608.0 else 8388608.0
-        x = data.astype(np.float64) / scale
+        # SciPy returns PCM24 left-justified in the same int32 range as PCM32.
+        x = data.astype(np.float64) / 2147483648.0
     elif np.issubdtype(data.dtype, np.floating):
         x = data.astype(np.float64)
     else:

@@ -124,8 +124,9 @@ internal object SeqPatternBin {
             advance(pattern.startOf(event))
             val native = event.nativeNote
             val pad = event.sound.index
-            // PTN records count from zero: a 120-tick step ends at tick 119 relative to its onset.
-            val gateEnd = event.duration - 1
+            // Zero is a free trigger. A held note stores its final tick relative to the onset.
+            require(!event.gate || event.duration > 1) { "BIN HOLD REQUIRES AT LEAST TWO TICKS" }
+            val gateEnd = if (event.gate) event.duration - 1 else 0
             val pitchCode = if (event.pitch == 0 && (native == null || native.pitchCode == 0)) 0 else BASE_PITCH + event.pitch
             pending = byteArrayOf(0, (PAD_FIRST + pad % PADS_PER_GROUP).toByte(),
                 ((native?.flags ?: 0) or (pad / PADS_PER_GROUP)).toByte(), pitchCode.toByte(),

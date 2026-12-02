@@ -300,16 +300,17 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     }
 
     private fun submit(onUnavailable: (() -> Unit)? = null, block: () -> Unit) {
-        if (released.get()) return
+        if (released.get()) {
+            onUnavailable?.invoke()
+            return
+        }
         try {
             worker.execute {
-                if (!released.get()) {
-                    if (handle == 0L) onUnavailable?.invoke()
-                    else runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") }
-                }
+                if (released.get() || handle == 0L) onUnavailable?.invoke()
+                else runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") }
             }
         } catch (_: RejectedExecutionException) {
-            // Shutdown raced with submit(); ignore safely.
+            onUnavailable?.invoke()
         }
     }
     private fun publishError(message: String) { performance = performance.copy(error = message); _performance.value = performance }
@@ -678,7 +679,12 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
 
     internal fun captureSequence(timeNs: Long, trace: LongArray? = null, onPosition: (SequencePosition?) -> Unit) =
         submit(onUnavailable = { onPosition(null) }) {
-            val position = NativeAudio.sequenceCapture(handle, timeNs, trace)
+            val position = try {
+                NativeAudio.sequenceCapture(handle, timeNs, trace)
+            } catch (error: Exception) {
+                onPosition(null)
+                throw error
+            }
             onPosition(if (position == 0L) null else SequencePosition(position ushr NativeAudio.SEQUENCE_TICK_BITS,
                 (position and ((1L shl NativeAudio.SEQUENCE_TICK_BITS) - 1)).toInt()))
         }

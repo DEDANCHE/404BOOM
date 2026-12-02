@@ -1,19 +1,34 @@
 package com.dedanche.sp404companion.core.seq
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import java.util.StringTokenizer
+import java.util.WeakHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Project metadata lives separately from the collector's audio. */
 internal class SeqProjectStorage(context: Context) {
+    private class PatternWrite(val pattern: SeqPattern?)
+
+    private class PatternWrites {
+        val pending = mutableMapOf<SeqAddress, PatternWrite>()
+        val failed = MutableStateFlow(false)
+        var scheduled = false
+        var retryDelayMs = 1_000L
+    }
+
     private companion object {
-        val writer = Executors.newSingleThreadExecutor()
+        val writer = Executors.newSingleThreadScheduledExecutor()
+        val writesByPrefs = WeakHashMap<SharedPreferences, PatternWrites>()
     }
 
     private val prefs = context.getSharedPreferences("seq_project_v1", Context.MODE_PRIVATE)
-    private val pendingPatterns = mutableMapOf<SeqAddress, SeqPattern?>()
-    private var writeScheduled = false
+    private val writes = synchronized(writesByPrefs) { writesByPrefs.getOrPut(prefs, ::PatternWrites) }
+    val patternSaveFailed = writes.failed.asStateFlow()
 
     // A recreated session reads after the previous session's already queued edits.
     fun load(): SeqProject = writer.submit<SeqProject>(::readProject).get()
@@ -60,43 +75,55 @@ internal class SeqProjectStorage(context: Context) {
                 if (collector != bank) put(bank, collector)
             }
         }
+        synchronized(writes) {
+            for ((address, write) in writes.pending) {
+                val pattern = write.pattern
+                if (pattern == null) patterns.remove(address) else patterns[address] = pattern
+            }
+        }
         return SeqProject(patterns, mix, protectedBanks, chains, soundBanks)
     }
 
     fun savePattern(address: SeqAddress, pattern: SeqPattern?) = savePatterns(mapOf(address to pattern))
 
     fun savePatterns(patterns: Map<SeqAddress, SeqPattern?>) {
-        synchronized(pendingPatterns) {
-            pendingPatterns.putAll(patterns)
-            if (writeScheduled) return
-            writeScheduled = true
+        if (patterns.isEmpty()) return
+        synchronized(writes) {
+            for ((address, pattern) in patterns) writes.pending[address] = PatternWrite(pattern)
+            if (writes.scheduled) return
+            writes.scheduled = true
             writer.execute(::writePendingPatterns)
         }
     }
 
     private fun writePendingPatterns() {
-        try {
-            while (true) {
-                val pending = synchronized(pendingPatterns) {
-                    if (pendingPatterns.isEmpty()) return
-                    pendingPatterns.toMap().also { pendingPatterns.clear() }
-                }
-                val editor = prefs.edit()
-                for ((address, pattern) in pending) {
-                    val key = "pattern_${address.index}"
-                    if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
-                }
-                if (!editor.commit()) {
-                    Log.w("SeqProjectStorage", "Failed to commit pending patterns")
-                }
+        val batch = synchronized(writes) { writes.pending.toMap() }
+        val saved = try {
+            val editor = prefs.edit()
+            for ((address, write) in batch) {
+                val key = "pattern_${address.index}"
+                val pattern = write.pattern
+                if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
             }
-        } finally {
-            synchronized(pendingPatterns) {
-                if (pendingPatterns.isEmpty()) {
-                    writeScheduled = false
-                } else {
-                    writer.execute(::writePendingPatterns)
+            editor.commit()
+        } catch (error: Exception) {
+            Log.w("SeqProjectStorage", "Could not write patterns", error)
+            false
+        }
+        synchronized(writes) {
+            if (saved) {
+                for ((address, write) in batch) {
+                    if (writes.pending[address] === write) writes.pending.remove(address)
                 }
+                writes.retryDelayMs = 1_000L
+                writes.failed.value = false
+                writes.scheduled = writes.pending.isNotEmpty()
+                if (writes.scheduled) writer.execute(::writePendingPatterns)
+            } else {
+                if (!writes.failed.value) Log.w("SeqProjectStorage", "Pattern save failed; retrying")
+                writes.failed.value = true
+                writer.schedule(Runnable(::writePendingPatterns), writes.retryDelayMs, TimeUnit.MILLISECONDS)
+                writes.retryDelayMs = (writes.retryDelayMs * 2).coerceAtMost(8_000L)
             }
         }
     }

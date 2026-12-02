@@ -63,7 +63,8 @@ data class MembraneDrumPatch(
     val bloomDirection: Float = 1f,
     val caribbeanHeel: Boolean = false,
     val caribbeanChacha: Boolean = false,
-    val caribbeanCavity: Boolean = false
+    val caribbeanCavity: Boolean = false,
+    val reference: MembraneReference? = null
 ) {
     fun validated(): MembraneDrumPatch = copy(
         fundamentalHz = (if (fundamentalHz.isFinite()) fundamentalHz else 68f).coerceIn(32f, if (role == MembranePadRole.RIM_CLICK) 1600f else 920f),
@@ -237,8 +238,7 @@ object MembraneDrumSynth {
             val renderedMidi = (69.0 + 12.0 * log2(patch.fundamentalHz / 440.0)).roundToInt()
             val name = buildName(g, role, renderedMidi, idx)
             val pcm = ShortArray(0)
-            val mg = if (role == MembranePadRole.RIM_CLICK) ChokeGroups.HATS else 0
-            KitPad(padIndex = idx, name = name, pcm = pcm, muteGroup = mg, membranePatch = patch)
+            KitPad(padIndex = idx, name = name, pcm = pcm, membranePatch = patch)
         }
         val render: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
@@ -412,7 +412,7 @@ object MembraneDrumSynth {
         )
         val effectiveWire = if (role == MembranePadRole.SNARE_MEMBRANE && !wireFreeGenre) maxOf(wire, 0.44f) else wire
 
-        return MembraneDrumPatch(
+        val patch = MembraneDrumPatch(
             role = role,
             fundamentalHz = f0,
             strikeRadius = strikeRadius,
@@ -460,6 +460,7 @@ object MembraneDrumSynth {
                 else -> if (arche == 1 && role == MembranePadRole.DEEP_TOM) -1f else 1f
             }
         )
+        return MembraneCalibration.apply(patch, genre, midi, root, scale)
     }
 
     private fun buildName(genre: MembraneDrumGenre, role: MembranePadRole, midi: Int, idx: Int): String {

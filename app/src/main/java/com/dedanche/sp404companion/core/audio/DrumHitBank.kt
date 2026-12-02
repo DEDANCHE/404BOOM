@@ -226,7 +226,6 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
 }
 
 private val BASS_FOUNDATION_ENGINES = setOf("LAT", "AFR", "ASI")
-private val ALL_OLD_PAD_INDICES = (0 until 16).toSet()
 private val OLD_COWBELL_IDS = setOf(20, 34, 54)
 private const val OLD_AGOGO_ID = 56
 private val OLD_CLOSED_HAT_IDS = setOf(9, 10, 24, 46)
@@ -243,7 +242,7 @@ private fun oldDrumKit(
 ): List<KitPad> = VintageDrumSynth.generateRandomKit(
     genre = genre,
     rng = random,
-    lockedPads = ALL_OLD_PAD_INDICES,
+    activePadIndices = emptySet(),
     checkCancelled = checkCancelled
 ).second
 

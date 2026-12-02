@@ -41,6 +41,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -103,6 +107,8 @@ internal class SequencerSession(
     }
     private class Recording(val address: SeqAddress, val original: SeqPattern?, initial: SeqPattern) {
         var pass = CapturePass(initial.events)
+        var closing = false
+        var discardIfEmpty = false
     }
     private data class Strike(
         val sound: SeqAddress, val timeNs: Long, val velocity: Int, val quantize: SeqQuantize, val strength: Int
@@ -118,6 +124,7 @@ internal class SequencerSession(
         }
     }
     private val storage = SeqProjectStorage(context)
+    val patternSaveFailed = storage.patternSaveFailed
     private val _project = MutableStateFlow<SeqProject?>(null)
     val project = _project.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)
@@ -141,6 +148,9 @@ internal class SequencerSession(
     private val _countIn = MutableStateFlow(CountIn.OFF)
     val countIn = _countIn.asStateFlow()
     private var recording: Recording? = null
+    // Captures already submitted to the audio worker also finish when the ViewModel closes.
+    private val recordEditScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var onClose: (() -> Unit)? = null
     private val pendingRecordEdits = IntArray(SEQ_TRACKS)
     private var waitStart: WaitStart? = null
     private val waitingStrikes = mutableListOf<Strike>()
@@ -406,14 +416,21 @@ internal class SequencerSession(
         return true
     }
 
-    fun updatePattern(address: SeqAddress, pattern: SeqPattern?): Boolean {
+    fun updatePattern(address: SeqAddress, pattern: SeqPattern?): Boolean =
+        updatePattern(address, pattern, finishingTake = false)
+
+    private fun updatePattern(address: SeqAddress, pattern: SeqPattern?, finishingTake: Boolean): Boolean {
         val current = _project.value ?: return false
         if (!canWritePattern(address)) return false
+        val edit = recording?.takeIf { it.address == address }
+        if (edit?.closing == true && !finishingTake) {
+            _status.value = "FINISHING RECORDING"
+            return false
+        }
         if (current.patterns[address] == pattern) return true
         // The editor and transport read the working pattern. Only a finished take replaces the saved copy.
-        val edit = recording?.takeIf { it.address == address }
         if (edit == null) storage.savePattern(address, pattern)
-        else _canUndo.value = pattern != null && pattern.events != edit.pass.baseline
+        else if (!edit.closing) _canUndo.value = pattern != null && pattern.events != edit.pass.baseline
         val patterns = if (pattern == null) current.patterns - address else current.patterns + (address to pattern)
         _project.value = current.copy(patterns = patterns)
         val scheduled = _transport.value
@@ -780,6 +797,10 @@ internal class SequencerSession(
     private fun openRecording(address: SeqAddress, draft: SeqPattern?): SeqPattern? {
         if (!canWritePattern(address)) return null
         finishRecording()
+        if (recording != null) {
+            _status.value = "FINISHING RECORDING"
+            return null
+        }
         val project = _project.value ?: return null
         val original = project.patterns[address]
         if (original != null && draft != null) return null
@@ -824,26 +845,34 @@ internal class SequencerSession(
 
     fun finishRecording() {
         val edit = recording ?: return
+        if (edit.closing) return
         val take = _take.value
+        edit.closing = true
+        edit.discardIfEmpty = take?.mode == RecordMode.WAITING && edit.original == null
         if (take != null) flushWaitingStrikes(take.address)
         _take.value = null
+        _recordingSlot.value = null
+        setHeldSound(null)
+        _canUndo.value = false
+        completeRecordingIfReady(edit)
+    }
 
+    private fun completeRecordingIfReady(edit: Recording) {
+        if (recording !== edit || !edit.closing || pendingRecordEdits[edit.address.index] != 0) return
         val pattern = _project.value?.patterns?.get(edit.address)
-        if (take?.mode == RecordMode.WAITING && edit.original == null && pattern?.events?.isEmpty() == true) {
-            updatePattern(edit.address, null)
+        if (edit.discardIfEmpty && pattern?.events?.isEmpty() == true) {
+            updatePattern(edit.address, null, finishingTake = true)
         } else if (pattern != edit.original) {
             storage.savePattern(edit.address, pattern)
         }
 
         edit.pass.revision++
         recording = null
-        _recordingSlot.value = null
-        setHeldSound(null)
         if (reloadAfterArming && shouldReload(edit.address)) scheduleReload(edit.address)
         waitStart = null
         waitingStrikes.clear()
         reloadAfterArming = false
-        _canUndo.value = false
+        closeIfReady()
     }
 
     private fun flushWaitingStrikes(address: SeqAddress) {
@@ -865,12 +894,15 @@ internal class SequencerSession(
     }
 
     private fun launchRecordEdit(address: SeqAddress, edit: suspend () -> Unit) {
+        val current = recording?.takeIf { it.address == address && !it.closing } ?: return
         pendingRecordEdits[address.index]++
-        scope.launch {
+        // Submit the capture before a following UI action can queue a native stop.
+        recordEditScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 edit()
             } finally {
                 pendingRecordEdits[address.index]--
+                completeRecordingIfReady(current)
             }
         }
     }
@@ -940,9 +972,20 @@ internal class SequencerSession(
         _usbOccupiedSlot.value = address
     }
 
-    fun close() {
+    fun close(onClosed: () -> Unit) {
         midiInputActive = false
         midiInput.close()
+        onClose = onClosed
+        finishRecording()
+        closeIfReady()
+    }
+
+    private fun closeIfReady() {
+        if (recording != null) return
+        val closed = onClose ?: return
+        onClose = null
+        recordEditScope.cancel()
+        closed()
     }
 
     private fun handleExternalMidiNote(address: SeqAddress, velocity: Int, atNs: Long) {
@@ -1035,8 +1078,9 @@ internal class SequencerSession(
         // Late arrivals belong to the pass in which the input was made.
         val currentPass = recording?.takeIf { it.address == address }?.pass
         if (currentPass != null && currentPass !== pass) currentPass.baseline += additions
-        return if (updatePattern(address, pattern.copy(events = pattern.events + additions))) CaptureResult.RECORDED
-        else CaptureResult.REJECTED
+        return if (updatePattern(address, pattern.copy(events = pattern.events + additions), finishingTake = true)) {
+            CaptureResult.RECORDED
+        } else CaptureResult.REJECTED
     }
 
     class EraseGesture internal constructor(val finish: (Long) -> Unit, val cancel: () -> Unit)
@@ -1091,7 +1135,7 @@ internal class SequencerSession(
             val firstPoint = erasePoint(startNs) ?: return@launch
             if (!trace(firstPoint)) return@launch
             // Keep timing changes across long holds while the audio engine retains only recent loops.
-            while (revision == pass.revision && recording?.pass === pass) {
+            while (revision == pass.revision && recording?.let { !it.closing && it.pass === pass } == true) {
                 delay(250)
                 val point = erasePoint(System.nanoTime()) ?: continue
                 if (!trace(point)) break
@@ -1101,9 +1145,13 @@ internal class SequencerSession(
             sampling.cancel()
             if (endNs >= startNs && recording?.pass === pass && pass.revision == revision) launchRecordEdit(take.address) {
                 if (pass.revision != revision) return@launchRecordEdit
-                if (first == null) erasePoint(startNs)?.let { trace(it) }
+                val end = coroutineScope {
+                    val begin = if (first == null) async(start = CoroutineStart.UNDISPATCHED) { erasePoint(startNs) } else null
+                    val last = erasePoint(endNs)
+                    begin?.await()?.let { trace(it) }
+                    last
+                }
                 val start = first
-                val end = erasePoint(endNs)
                 if (pass.revision != revision) return@launchRecordEdit
                 if (start == null || end == null || !trace(end)) {
                     _status.value = "ERASE POSITION UNAVAILABLE"
@@ -1140,7 +1188,7 @@ internal class SequencerSession(
                 if (events.size != pattern.events.size) {
                     val currentPass = recording?.takeIf { it.address == take.address }?.pass
                     if (currentPass != null && currentPass !== pass) currentPass.baseline = currentPass.baseline.filterNot(erase)
-                    if (updatePattern(take.address, pattern.copy(events = events))) {
+                    if (updatePattern(take.address, pattern.copy(events = events), finishingTake = true)) {
                         _status.value = "ERASED ${pattern.events.size - events.size} NOTES · ${sound.label}"
                     }
                 }

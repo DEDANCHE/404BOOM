@@ -2030,7 +2030,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 VintageDrumSynth.TAB -> VintageDrumSynth.generateRandomKit(
                     if (snap.selectedVintageDrumGenre != VintageDrumGenre.ANY) snap.selectedVintageDrumGenre else snap.resolvedVintageDrumGenre,
-                    rng, lockedPads = emptySet(), checkCancelled = checkCancel
+                    rng, activePadIndices = emptySet(), checkCancelled = checkCancel
                 ).second
                 else -> {
                     val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
@@ -2470,8 +2470,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padFlashJobs.values.forEach { it.cancel() }
         padFlashJobs.clear()
         seqUsbJob?.cancel()
-        if (sequencerDelegate.isInitialized()) sequencer.close()
-        previewPlayer.shutdown()
+        if (sequencerDelegate.isInitialized()) sequencer.close(previewPlayer::shutdown)
+        else previewPlayer.shutdown()
         trXsAudioPlayer.release()
         rolandUsbMidi.closeLiveSession()
         midiTrigger.close()
