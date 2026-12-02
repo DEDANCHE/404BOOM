@@ -88,10 +88,14 @@ internal object AtariPokeyKit {
     }
 
     private fun clockMode(patch: ChipDrumPatch): Int = when {
-        patch.waveform == short -> AtariPokey.SHORT_NOISE
+        patch.waveform == short -> if (pedalHat(patch)) AtariPokey.SHORT_NOISE and 0x7f else AtariPokey.SHORT_NOISE
+        patch.waveform == long && pedalHat(patch) -> AtariPokey.GATED_NOISE
         patch.voice == DrumVoice.SNARE && patch.waveform == long -> AtariPokey.GATED_NOISE
         else -> AtariPokey.LONG_NOISE
     }
+
+    private fun pedalHat(patch: ChipDrumPatch): Boolean =
+        patch.voice == DrumVoice.CLOSED_HAT && patch.articulation == VoiceArticulation.PEDAL
 
     private fun poly9(patch: ChipDrumPatch): Boolean = patch.waveform == long && patch.voice == DrumVoice.SHAKER
     private fun xor(patch: ChipDrumPatch): Boolean =
@@ -100,17 +104,25 @@ internal object AtariPokeyKit {
 
     private fun dualTone(patch: ChipDrumPatch): Boolean = patch.waveform == square && !xor(patch) &&
         patch.articulation != VoiceArticulation.MUTED && (patch.voice in dualToneVoices ||
+            patch.voice == DrumVoice.RIMSHOT && patch.articulation == VoiceArticulation.SIDESTICK ||
             patch.voice == DrumVoice.PERC && patch.articulation == VoiceArticulation.RIDE)
 
     private const val LASER_CARRIER_HZ = 28_000.0
     private val laserClock = AtariPokey.fastDivisor(LASER_CARRIER_HZ, linked = false)
     private val laserCarrier = AtariPokey.CLOCK_HZ / (laserClock + 4.0)
-    private fun laserDivisor(hz: Double): Int =
-        AtariPokey.fastDivisor(laserCarrier + hz.coerceAtMost(12_000.0), linked = false)
-            .coerceAtMost(laserClock - 1)
+    private fun laserBeatHz(divisor: Int): Double =
+        AtariPokey.CLOCK_HZ / (divisor + 4.0) - laserCarrier
+
+    private fun laserDivisor(hz: Double): Int {
+        val target = hz.coerceAtMost(12_000.0)
+        val ideal = AtariPokey.CLOCK_HZ / (laserCarrier + target) - 4.0
+        val lower = ideal.toInt().coerceIn(0, laserClock - 1)
+        val upper = (lower + 1).coerceAtMost(laserClock - 1)
+        return if (abs(laserBeatHz(lower) - target) <= abs(laserBeatHz(upper) - target)) lower else upper
+    }
 
     fun toneHz(patch: ChipDrumPatch): Float = if (xor(patch)) {
-        (AtariPokey.CLOCK_HZ / (laserDivisor(patch.baseHz.toDouble()) + 4.0) - laserCarrier).toFloat()
+        laserBeatHz(laserDivisor(patch.baseHz.toDouble())).toFloat()
     } else AtariPokey.toneHz(patch.baseHz)
 
     fun waveformTag(patch: ChipDrumPatch): String = when {
@@ -118,7 +130,7 @@ internal object AtariPokeyKit {
         dualTone(patch) -> "2SQ16"
         patch.waveform == square -> "SQ16"
         patch.waveform == layer -> "SQ+N17"
-        patch.waveform == short -> "P4"
+        patch.waveform == short -> if (pedalHat(patch)) "P5+4" else "P4"
         poly9(patch) -> "P9"
         clockMode(patch) == AtariPokey.GATED_NOISE -> "P5+17"
         else -> "P17"
@@ -210,12 +222,20 @@ internal object AtariPokeyKit {
             if (useXor) at(0.0, 4, laserClock)
             val sweepTime = minOf(duration * .82, p.pitchDecayMs.toDouble())
             if (!useXor && p.arpSemitones.size > 1) {
-                val spacing = minOf(13.0, duration * .41 / (p.arpSemitones.size - 1))
-                for ((step, semitones) in p.arpSemitones.withIndex()) {
-                    val target = (p.baseHz * 2.0.pow(semitones / 12.0)).coerceAtMost(18_000.0)
+                val notes = when (p.arpMode) {
+                    1 -> p.arpSemitones.reversedArray()
+                    2 -> p.arpSemitones.toList().shuffled(Random(p.seed)).toIntArray()
+                    else -> p.arpSemitones
+                }
+                val spacing = minOf(13.0 * p.arpTickDiv, duration * .72 / (notes.size - 1))
+                for ((step, semitones) in notes.withIndex()) {
+                    val time = spacing * step
+                    val remainingSweep = 1.0 - (time / sweepTime).coerceAtMost(1.0)
+                    val pitch = semitones + p.pitchSweepSemi * remainingSweep * remainingSweep
+                    val target = (p.baseHz * 2.0.pow(pitch / 12.0)).coerceAtMost(18_000.0)
                     val word = AtariPokey.fastDivisor(2 * target, linked = true)
-                    at(spacing * step, 0, word and 255)
-                    at(spacing * step, 2, word ushr 8)
+                    at(time, 0, word and 255)
+                    at(time, 2, word ushr 8)
                 }
             } else {
                 sweep(0, 1.0, sweepTime, p.pitchSweepSemi.toDouble(), xorClock = useXor)
@@ -227,36 +247,68 @@ internal object AtariPokeyKit {
                 combined && p.voice == DrumVoice.RIMSHOT -> duration * .66
                 else -> duration
             }
-            fade(if (useXor) 0 else 1, AtariPokey.SQUARE, 0.0, body, toneLevel,
-                curve = 1.45 + p.transientPunch * .33)
+            val bodyCurve = when (p.voice) {
+                DrumVoice.KICK -> 1.16
+                DrumVoice.TOM -> 1.34
+                DrumVoice.COWBELL -> 1.62
+                DrumVoice.RIMSHOT -> if (p.articulation == VoiceArticulation.SIDESTICK) 1.06 else 1.38
+                else -> 1.45
+            }
+            var bodyLevel = toneLevel
             if (dualTone) {
                 val ratio = when (p.voice) {
                     DrumVoice.KICK -> 2.09
                     DrumVoice.TOM -> if (p.articulation == VoiceArticulation.SLAP) 2.36 else 1.63
+                    DrumVoice.RIMSHOT -> 2.71
                     else -> 1.52
                 }
                 val time = when (p.voice) {
                     DrumVoice.KICK -> minOf(19.0, duration * .22)
                     DrumVoice.TOM -> duration * .32
+                    DrumVoice.RIMSHOT -> minOf(10.0, duration * .23)
                     else -> duration * .68
                 }
                 val mix = when (p.voice) {
                     DrumVoice.KICK -> .16
                     DrumVoice.TOM -> if (p.articulation == VoiceArticulation.SLAP) .39 else .28
+                    DrumVoice.RIMSHOT -> .32
                     else -> .53
                 }
                 val peak = (toneLevel * (mix + p.transientPunch * .12).coerceIn(0.0, .68)).roundToInt()
-                sweep(2, ratio, minOf(sweepTime, time * .75), p.pitchSweepSemi * .68)
-                fade(3, AtariPokey.SQUARE, 0.0, time, peak, curve = 1.32)
+                    .coerceAtMost(toneLevel - 1)
+                // Reserve part of the DAC budget for the overtone at high velocities.
+                bodyLevel = minOf(toneLevel, 15 - peak)
+                if (peak > 0) {
+                    val sweepAmount = when (p.voice) {
+                        DrumVoice.KICK -> p.pitchSweepSemi * .84
+                        DrumVoice.TOM -> p.pitchSweepSemi * .57
+                        else -> p.pitchSweepSemi * .24
+                    }
+                    val overtoneCurve = if (p.voice == DrumVoice.COWBELL) 1.10 else 1.64
+                    sweep(2, ratio, minOf(sweepTime, time * .75), sweepAmount)
+                    fade(3, AtariPokey.SQUARE, 0.0, time, peak, curve = overtoneCurve)
+                }
             }
+            fade(if (useXor) 0 else 1, AtariPokey.SQUARE, 0.0, body, bodyLevel,
+                curve = bodyCurve + p.transientPunch * .33)
         }
         if (withNoise) {
-            val divider = when {
-                fastNoise -> noisePeriod - 4
-                slowNoise -> noisePeriod / AtariPokey.SLOW_DIVIDER - 1
-                else -> noisePeriod / AtariPokey.AUDIO_DIVIDER - 1
+            val prescaler = if (slowNoise) AtariPokey.SLOW_DIVIDER else AtariPokey.AUDIO_DIVIDER
+            fun noiseDivider(period: Int): Int = if (fastNoise) period - 4 else period / prescaler - 1
+            fun darkenNoise(stages: List<Pair<Double, Float>>) {
+                // Keep AUDCTL fixed so retuning does not disturb the other voices.
+                val reachable = periods.filter {
+                    if (fastNoise) it <= 259 else it % prescaler == 0 && it / prescaler in 1..256
+                }
+                var previous = noisePeriod
+                for ((position, ratio) in stages) {
+                    val period = reachable[noiseIndex(reachable, rate(noisePeriod) * ratio)]
+                    if (period <= previous) continue
+                    at(duration * position, 4, noiseDivider(period))
+                    previous = period
+                }
             }
-            at(0.0, 4, divider)
+            at(0.0, 4, noiseDivider(noisePeriod))
             val mode = clockMode(p)
             val level = noiseLevel
             when (p.voice) {
@@ -278,20 +330,32 @@ internal object AtariPokeyKit {
                 }
                 DrumVoice.CLAP -> {
                     val gated = mode and 0x7f
-                    fade(2, gated, 0.0, duration * .055, (level * .73).roundToInt())
-                    fade(2, gated, duration * .072, duration * .072, (level * .88).roundToInt())
-                    fade(2, mode, duration * .17, duration * .83, level, curve = 1.68 + p.transientPunch * .35)
+                    // Keep the attacks grouped even when the tail is lengthened.
+                    val spacing = minOf(11.0, duration * .075)
+                    fade(2, gated, 0.0, spacing * .72, (level * .72).roundToInt())
+                    fade(2, gated, spacing, spacing * .76, (level * .90).roundToInt())
+                    fade(2, gated, spacing * 2, spacing * .74, level)
+                    val tail = spacing * 2.85
+                    fade(2, mode, tail, duration - tail, (level * .78).roundToInt(),
+                        curve = 1.60 + p.transientPunch * .35)
                 }
                 DrumVoice.CYMBAL -> {
-                    if (fastNoise && p.articulation != VoiceArticulation.RIDE) {
-                        val fastPeriods = periods.filter { it <= 259 }
-                        for ((time, factor) in listOf(.24 to .83f, .52 to .65f, .76 to .49f)) {
-                            val period = fastPeriods[noiseIndex(fastPeriods, rate(noisePeriod) * factor)]
-                            at(duration * time, 4, period - 4)
-                        }
-                    }
-                    val curve = if (p.articulation == VoiceArticulation.RIDE) .86 else 1.35
+                    val ride = p.articulation == VoiceArticulation.RIDE
+                    if (!ride) darkenNoise(listOf(.24 to .83f, .52 to .65f, .76 to .49f))
+                    val curve = if (ride) .86 else 1.35
                     fade(2, mode, 0.0, duration, level, curve = curve + p.transientPunch * .32)
+                }
+                DrumVoice.OPEN_HAT -> {
+                    darkenNoise(listOf(.31 to .88f, .65 to .73f))
+                    fade(2, mode, 0.0, duration, level, curve = 1.48 + p.transientPunch * .32)
+                }
+                DrumVoice.CLOSED_HAT -> {
+                    if (pedalHat(p)) {
+                        fade(2, mode, 0.0, duration * .56, level, curve = 1.78 + p.transientPunch * .24)
+                    } else {
+                        val contour = if (p.waveform == short) 1.10 else 1.72
+                        fade(2, mode, 0.0, duration, level, curve = contour + p.transientPunch * .30)
+                    }
                 }
                 DrumVoice.SHAKER -> {
                     // Shape the grain's rise with successive 4-bit AUDC writes.
@@ -300,16 +364,30 @@ internal object AtariPokeyKit {
                         VoiceArticulation.BACKWARD -> .47
                         else -> .29
                     } * duration
-                    val start = (level * (.25 + p.transientPunch * .15).coerceIn(.08, .55)).roundToInt()
+                    val backward = p.articulation == VoiceArticulation.BACKWARD
+                    val startFraction = if (backward) .10 else .25
+                    val start = (level * (startFraction + p.transientPunch * .15).coerceIn(.04, .55))
+                        .roundToInt()
+                    val riseCurve = if (backward) .63 else 1.38
                     if (level > 0) for (value in start until level) {
-                        volume(2, mode, rise * (value - start) / (level - start), value)
+                        val progress = (value - start).toDouble() / (level - start)
+                        volume(2, mode, rise * progress.pow(riseCurve), value)
                     }
-                    fade(2, mode, rise, duration - rise, level, curve = .85)
+                    darkenNoise(listOf((rise / duration + .12) to .84f, .77 to .67f))
+                    fade(2, mode, rise, duration - rise, level, curve = if (backward) 1.46 else .91)
+                }
+                DrumVoice.RIMSHOT -> {
+                    val tail = if (combined) minOf(15.0, duration * .34) else duration
+                    fade(2, mode, 0.0, tail, level, curve = 1.55 + p.transientPunch * .24)
+                }
+                DrumVoice.PERC -> {
+                    // A poly4 block keeps a short pitched grain before dropping to zero.
+                    val curve = if (p.waveform == short) .82 else 1.12
+                    fade(2, mode, 0.0, duration, level, curve = curve + p.transientPunch * .36)
                 }
                 else -> {
                     val tail = when {
                         combined && p.voice == DrumVoice.KICK -> duration * .24
-                        p.voice == DrumVoice.CLOSED_HAT && p.articulation == VoiceArticulation.PEDAL -> duration * .56
                         else -> duration
                     }
                     fade(2, mode, 0.0, tail, level, curve = 1.12 + p.transientPunch * .36)
@@ -354,26 +432,32 @@ internal object AtariPokeyKit {
         val rate = OfflineRenderRate.current
         if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
         val master = ExportRateConverter.halfRate(sample(patch, velocity, checkCancelled), 1)
-        val pcm = if (rate == OfflineRenderRate.HIGH) master else ExportRateConverter.halfRate(master, 1)
-        val attack = (rate * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
-        val release = rate / 200
+        // Shape and level the 96 kHz master before deriving the 48 kHz version.
+        val attack = (OfflineRenderRate.HIGH * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
+        val release = OfflineRenderRate.HIGH / 200
         var peak = .86f
-        for (i in pcm.indices) {
+        for (i in master.indices) {
             if (i and 1023 == 0) checkCancelled()
-            pcm[i] *= patch.level * minOf(1f, i.toFloat() / attack, (pcm.lastIndex - i).toFloat() / release)
-            peak = maxOf(peak, abs(pcm[i]))
+            val rise = (i.toFloat() / attack).coerceAtMost(1f)
+            val tail = ((master.lastIndex - i).toFloat() / release).coerceAtMost(1f)
+            // Smooth both endpoints so the gain ramps do not add a sharp edge.
+            val ramp = minOf(rise, tail)
+            master[i] *= patch.level * ramp * ramp * (3f - 2f * ramp)
+            peak = maxOf(peak, abs(master[i]))
         }
+        val pcm = if (rate == OfflineRenderRate.HIGH) master else ExportRateConverter.halfRate(master, 1)
         val gain = .86f / peak
+        fun output(i: Int): Float = (pcm[i] * gain).coerceIn(-1f, 1f)
         if (FloatRenderCapture.nativeOnly()) {
             for (i in pcm.indices) {
                 if (i and 1023 == 0) checkCancelled()
-                FloatRenderCapture.record((pcm[i] * gain).toDouble())
+                FloatRenderCapture.record(output(i).toDouble())
             }
             FloatRenderCapture.finishNative(pcm.size, exactLength = true, fadeEnd = false)
             ShortArray(0)
         } else OfflineFloatAdmission.shorts(pcm.size) { i ->
             if (i and 1023 == 0) checkCancelled()
-            (pcm[i] * gain * 32767f).roundToInt().toShort()
+            (output(i) * 32767f).roundToInt().toShort()
         }
     }
 }
