@@ -132,4 +132,48 @@ private:
     float gateGain_      = 1.0f;
 };
 
+/**
+ * 4-stage cascaded Schroeder All-Pass bronze plate dispersion diffuser.
+ * Models nonlinear 2D cymbal plate wave dispersion (crisp stick impact blooming into dense
+ * shimmering metallic wash) using mutually prime millisecond delays, strictly energy-conserving
+ * all-pass coefficients, zero heap allocation, and 100% sample-rate invariance (44.1..96 kHz).
+ */
+class BronzePlateDispersion final {
+public:
+    void reset() noexcept {
+        for (size_t i = 0; i < 4u; ++i) {
+            lines_[i].clear();
+        }
+        damp_.reset();
+    }
+
+    void configure(float dampHz, float sampleRate) noexcept {
+        const float sr = clampSampleRate(sampleRate);
+        // Mutually prime short plate wave travel delays (2.83 .. 9.83 ms -> fits <1024 @ 96 kHz)
+        static constexpr float kDelayMs[4] = {2.83f, 4.57f, 6.91f, 9.83f};
+        for (size_t i = 0; i < 4u; ++i) {
+            delays_[i] = clampf(kDelayMs[i] * 0.001f * sr, 8.0f, 1000.0f);
+        }
+        damp_.setCutoff(clampf(dampHz, 2500.0f, std::min(16500.0f, sr * 0.42f)), sr);
+        reset();
+    }
+
+    float process(float input) noexcept {
+        static constexpr float kG[4] = {0.64f, -0.62f, 0.60f, -0.58f};
+        float x = sanitizeFinite(input);
+        for (size_t i = 0; i < 4u; ++i) {
+            const float d = lines_[i].readFrac(delays_[i]);
+            const float y = -kG[i] * x + d;
+            lines_[i].write(flushDenormal(x + kG[i] * y));
+            x = y;
+        }
+        return sanitizeFinite(damp_.processLowPass(x));
+    }
+
+private:
+    std::array<CircularDelayLine<1024>, 4> lines_{};
+    OnePoleTpt                             damp_{};
+    std::array<float, 4>                   delays_{136.0f, 219.0f, 332.0f, 472.0f};
+};
+
 } // namespace vde::dsp

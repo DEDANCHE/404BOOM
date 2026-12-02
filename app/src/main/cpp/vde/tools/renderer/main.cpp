@@ -402,6 +402,9 @@ void applyPresetField(vde::DrumPreset& p, const std::string& k, float v) {
     else if (k == "eqHighDb") p.eqHighDb = vde::clampf(v, -16.0f, 16.0f);
     else if (k == "damping")       p.damping = vde::clampf(v, 0.0f, 0.95f);
     else if (k == "metallicPulse") p.metallicPulse = vde::clampf(v, 0.0f, 1.0f);
+    else if (k == "cymbalRingMix") p.cymbalRingMix = vde::clampf(v, 0.0f, 1.0f);
+    else if (k == "cymbalPlateMix") p.cymbalPlateMix = vde::clampf(v, 0.0f, 0.95f);
+    else if (k == "fmDecayMs")     p.fmDecayMs = vde::clampf(v, 10.0f, 2500.0f);
     else if (k == "fmIndex")       p.fmIndex = vde::clampf(v, 0.0f, 8.0f);
     else if (k == "fmMix")         p.fmMix = vde::clampf(v, 0.0f, 2.0f);
     else if (k == "mode1Ratio")    p.modes[1].freqRatio = vde::clampf(v, 0.3f, 8.0f);

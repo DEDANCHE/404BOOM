@@ -100,6 +100,9 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
             addSource("MDL", ModalDrumGenre.entries, ModalDrumSynth::generateRandomModalKit)
             addSource("ADD", AdditiveDrumGenre.entries, AdditiveDrumSynth::generateRandomAdditiveKit)
             addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY || it.registerFamily == ChipDrumGenre.NES_NTSC }, ChipDrumSynth::generateRandomChipKit)
+            if (group != Group.PEDAL_HAT) {
+                addSource("OLD", VintageDrumGenre.entries, ::oldDrumKit)
+            }
         }
         if (group == Group.DEFAULT) {
             addSource("PRC", MembraneDrumGenre.entries, MembraneDrumSynth::generateRandomMembraneKit)
@@ -110,6 +113,7 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         if (group == Group.AGOGO) {
             addSource("LAT", HandPercGenre.entries, ::latinAgogos)
             addSource("AFR", AfricanPercGenre.entries, AfricanPercSynth::generateRandomAfricanPercKit)
+            addSource("OLD", VintageDrumGenre.entries.filter { it.machineGroup == VintageMachineGroup.R100 }, ::oldAgogos)
         }
         if (this == BASS_DRUM) {
             addSource("AFR", AfricanPercGenre.entries, AfricanPercSynth::generateRandomAfricanPercKit)
@@ -185,7 +189,9 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         val isAgogo = name.contains("Agogo", ignoreCase = true)
         val latinBell = percPatch?.body == HandPercBody.CAMPANA_AGOGO
         val africanBell = africanPercPatch?.voiceType == AfricanPercVoice.GANKOGUI_BELL
+        val vintageAgogo = vintageDrumPatch?.presetId == OLD_AGOGO_ID
         return when {
+            vintageAgogo -> Group.AGOGO
             isAgogo && (latinBell || africanBell) -> Group.AGOGO
             drumVoice() == DrumVoice.COWBELL -> Group.COWBELL
             latinBell && (name.contains("Bell", ignoreCase = true) || name.contains("Campana", ignoreCase = true)) -> Group.COWBELL
@@ -200,13 +206,79 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
     }
 
     private fun KitPad.drumVoice(): DrumVoice? = drumPatch?.voice ?: fmPatch?.voice
-        ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
+        ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice ?: vintageDrumVoice()
+
+    private fun KitPad.vintageDrumVoice(): DrumVoice? {
+        val patch = vintageDrumPatch ?: return null
+        val info = VintageDrumSynth.presetInfo(patch.presetId)
+        return when {
+            info.familyId == 0 -> DrumVoice.KICK
+            info.familyId == 1 -> DrumVoice.SNARE
+            patch.presetId in OLD_COWBELL_IDS -> DrumVoice.COWBELL
+            patch.presetId in OLD_CLOSED_HAT_IDS -> DrumVoice.CLOSED_HAT
+            patch.presetId in OLD_OPEN_HAT_IDS -> DrumVoice.OPEN_HAT
+            else -> null
+        }
+    }
 
     private fun KitPad.hatArticulation(): VoiceArticulation? = drumPatch?.articulation ?: fmPatch?.articulation
         ?: modalPatch?.articulation ?: chipPatch?.articulation ?: additivePatch?.articulation
 }
 
 private val BASS_FOUNDATION_ENGINES = setOf("LAT", "AFR", "ASI")
+private val ALL_OLD_PAD_INDICES = (0 until 16).toSet()
+private val OLD_COWBELL_IDS = setOf(20, 34, 54)
+private const val OLD_AGOGO_ID = 56
+private val OLD_CLOSED_HAT_IDS = setOf(9, 10, 24, 46)
+private val OLD_OPEN_HAT_IDS = setOf(11, 25, 47)
+
+@Suppress("UNUSED_PARAMETER")
+private fun oldDrumKit(
+    genre: VintageDrumGenre,
+    rootNote: Int,
+    scale: MusicalScale,
+    random: Random,
+    activePadIndices: Set<Int>,
+    checkCancelled: () -> Unit
+): List<KitPad> = VintageDrumSynth.generateRandomKit(
+    genre = genre,
+    rng = random,
+    lockedPads = ALL_OLD_PAD_INDICES,
+    checkCancelled = checkCancelled
+).second
+
+@Suppress("UNUSED_PARAMETER")
+private fun oldAgogos(
+    genre: VintageDrumGenre,
+    rootNote: Int,
+    scale: MusicalScale,
+    random: Random,
+    activePadIndices: Set<Int>,
+    checkCancelled: () -> Unit
+): List<KitPad> {
+    checkCancelled()
+    val info = VintageDrumSynth.presetInfo(OLD_AGOGO_ID)
+    val jitter = if (genre.isModern) (random.nextFloat() * 2f - 1f) * 1.2f else 0f
+    val decayScale = if (genre.isModern) 0.90f + random.nextFloat() * 0.22f else 1f
+    val low = VintageDrumPatch(
+        presetId = OLD_AGOGO_ID,
+        machineId = info.machineId,
+        modernMode = genre.isModern,
+        modernStyle = genre.styleId,
+        pitchSemitones = -2.0f + jitter,
+        decayScale = decayScale,
+        seed = random.nextInt(1, Int.MAX_VALUE)
+    ).validated()
+    val high = low.copy(
+        pitchSemitones = 3.5f + jitter,
+        decayScale = (decayScale * 0.86f).coerceIn(0.25f, 4f),
+        seed = random.nextInt(1, Int.MAX_VALUE)
+    ).validated()
+    return listOf(
+        KitPad(0, "R100 Agogo Low", ShortArray(0), vintageDrumPatch = low),
+        KitPad(1, "R100 Agogo High", ShortArray(0), vintageDrumPatch = high)
+    )
+}
 
 private fun latinAgogos(
     genre: HandPercGenre,

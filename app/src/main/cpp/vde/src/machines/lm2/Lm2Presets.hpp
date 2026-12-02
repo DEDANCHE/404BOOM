@@ -475,6 +475,28 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[15].envDb2 = 2.500f; arr[15].envT3Ms = 1150.000f; arr[15].envDb3 = 3.500f;
         // === FIDELITY-12-END ===
 
+
+
+
+        // === BRONZE-CYMBALS-8-BEGIN ===
+        // Bronze-plate ring-mod + 4-stage all-pass dispersion calibration (LM2)
+        // ID 35 (Crash Lindrum Orig.wav): bronze-plate 48k=61.88 96k=63.06 flat=0.594
+        arr[14].melEqDb = {2.800f, 2.800f, 0.000f, 0.000f, -0.800f, -2.800f, 0.000f, 1.200f, 2.000f, 2.800f};
+        arr[14].attackMs = 2.200f; arr[14].fastDecayMix = 0.000f; arr[14].cymbalRingMix = 0.650f; arr[14].cymbalPlateMix = 0.720f;
+        arr[14].eq1Db = 0.000f; arr[14].eq2Db = 0.000f; arr[14].eqHighDb = 0.000f; arr[14].tiltStartDb = 0.000f;
+        arr[14].tiltEndDb = 0.000f; arr[14].envT0Ms = 0.000f; arr[14].envDb0 = 0.000f; arr[14].envT1Ms = 140.000f;
+        arr[14].envT2Ms = 440.000f; arr[14].envT3Ms = 1150.000f;
+        // ID 36 (Ride Lindrum Orig.wav): bronze-plate 48k=70.83 96k=68.42 flat=0.426
+        arr[15].melEqDb = {2.800f, 2.800f, 2.000f, -2.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
+        arr[15].attackMs = 0.550f; arr[15].decayMs = 3428.059f; arr[15].noiseDecayMs = 3248.079f; arr[15].fastDecayMix = 0.000f;
+        arr[15].epromGateMs = 1823.785f; arr[15].cymbalRingMix = 0.871f; arr[15].cymbalPlateMix = 0.351f; arr[15].modalMix = 1.143f;
+        arr[15].harmonicMix = 0.795f; arr[15].noiseMix = 0.220f; arr[15].fmIndex = 2.212f; arr[15].fmDecayMs = 665.830f;
+        arr[15].metallicPulse = 0.347f; arr[15].damping = 0.104f; arr[15].transientLevel = 1.290f; arr[15].electronics.filterCutoffHz = 15717.258f;
+        arr[15].postHpfHz = 132.958f; arr[15].eq1Db = 0.000f; arr[15].eq2Db = 0.000f; arr[15].eqHighDb = 0.000f;
+        arr[15].tiltStartDb = 0.000f; arr[15].tiltEndDb = 0.000f; arr[15].envT0Ms = 0.000f; arr[15].envDb0 = 0.000f;
+        arr[15].envT1Ms = 140.000f; arr[15].envT2Ms = 440.000f; arr[15].envT3Ms = 1150.000f;
+        // === BRONZE-CYMBALS-8-END ===
+
         return arr;
     }();
     return kPresets;

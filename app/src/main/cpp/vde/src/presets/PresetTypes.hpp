@@ -63,6 +63,8 @@ struct DrumPreset {
     float fmDecayMs      = 65.0f;
     float fmMix          = 0.0f;
     float metallicPulse  = 0.45f;
+    float cymbalRingMix  = 0.0f;   // [0..1] pairwise bronze ring-mod density for Crash/Ride cymbals
+    float cymbalPlateMix = 0.0f;   // [0..0.95] 4-stage all-pass bronze plate dispersion blend
 
     // Procedural impact / beater / stick transient
     float transientLevel    = 0.65f;
@@ -523,6 +525,8 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     out.fmDecayMs        = lerpf(a.fmDecayMs,        b.fmDecayMs,        t);
     out.fmMix            = lerpf(a.fmMix,            b.fmMix,            t);
     out.metallicPulse    = lerpf(a.metallicPulse,    b.metallicPulse,    t);
+    out.cymbalRingMix    = lerpf(a.cymbalRingMix,    b.cymbalRingMix,    t);
+    out.cymbalPlateMix   = lerpf(a.cymbalPlateMix,   b.cymbalPlateMix,   t);
     out.transientLevel   = lerpf(a.transientLevel,   b.transientLevel,   t);
     out.transientDecayMs = lerpf(a.transientDecayMs, b.transientDecayMs, t);
     out.transientCutoffHz = lerpf(a.transientCutoffHz, b.transientCutoffHz, t);

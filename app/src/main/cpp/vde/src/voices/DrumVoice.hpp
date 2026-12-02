@@ -67,6 +67,8 @@ public:
         envContour_.reset();
         sideWidthFilter_.reset();
         waveguide_.reset();
+        bronzePlate_.reset();
+        useBronzePlate_ = false;
         reverb_.reset();
         electronics_.reset();
         fastMix_         = 0.0f;
@@ -249,18 +251,29 @@ public:
             }
             additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
 
-            // Dedicated 4-pole 24 dB/oct Butterworth HPF:
-            // Hi-Hats cut sharply below 1.8-3.4 kHz; Cymbals preserve authentic 350-700 Hz bronze plate body
-            // while still stripping <250 Hz sub bleed.
+            // Dedicated HPF:
+            // Hi-Hats use a steep 24 dB/oct (4-pole) Butterworth HPF at 1.8-3.4 kHz.
+            // Crash & Ride cymbals use a gentle 12 dB/oct (2-pole) console HPF at 95-220 Hz so natural
+            // 120-250 Hz bronze plate warmth & overhead mic body match real hardware EPROM recordings.
             cymbalHpf_.reset();
             cymbalHpf2_.reset();
             const bool isHiHat = (preset.chokeGroup == ChokeGroup::HiHat);
             const float baseHpfHz = isHiHat
                 ? clampf(targetBaseHz_ * 0.78f, 1800.0f, 3400.0f)
-                : clampf(targetBaseHz_ * 0.22f, 260.0f, 1100.0f);
-            const float safeHpf = clampf(baseHpfHz, 260.0f, sampleRate_ * 0.40f);
-            cymbalHpf_.configure(safeHpf, 0.541196f, sampleRate_);
-            cymbalHpf2_.configure(safeHpf, 1.306563f, sampleRate_);
+                : clampf(targetBaseHz_ * 0.08f, 95.0f, 220.0f);
+            const float safeHpf = clampf(baseHpfHz, 95.0f, sampleRate_ * 0.40f);
+            if (isHiHat) {
+                cymbalHpf_.configure(safeHpf, 0.541196f, sampleRate_);
+                cymbalHpf2_.configure(safeHpf, 1.306563f, sampleRate_);
+            } else {
+                cymbalHpf_.configure(safeHpf, 0.70710678f, sampleRate_);
+            }
+
+            useBronzePlate_ = (!isHiHat && preset.cymbalPlateMix > 0.01f);
+            if (useBronzePlate_) {
+                const float plateDampHz = clampf(14500.0f * (1.0f - effDamping * 0.55f), 4200.0f, 16000.0f);
+                bronzePlate_.configure(plateDampHz, sampleRate_);
+            }
         }
 
         // Clap multi-pulse flam & palm resonance filter
@@ -540,7 +553,8 @@ private:
             case VoiceFamily::CymbalHiHat: {
                 const float pitchRel = curBaseHz / std::max(20.0f, preset_.baseFreqHz);
                 const bool isCymbal  = (preset_.chokeGroup == ChokeGroup::Cymbal);
-                const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_) * harmonicBalance_ * 0.56f;
+                const float ringMix  = isCymbal ? preset_.cymbalRingMix : 0.0f;
+                const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_, ringMix) * harmonicBalance_ * 0.56f;
                 const float shimmer  = additive_.next(pitchRel, sampleRate_) * (isCymbal ? 0.62f : 0.44f);
                 const float bellExc  = isCymbal
                     ? (transient * 0.72f + clickImpulse * 0.48f * transientGain_ * trGate)
@@ -548,10 +562,17 @@ private:
                 const float bellMode = modal_.process(bellExc) * modalBalance_ * (isCymbal ? 0.92f : 0.28f);
                 const float airEnv   = nEnv * (0.55f + 0.45f * nEnv);
                 const float sizzle   = bandNoise_.next(nEnv * 0.50f, nEnv * 1.15f, airEnv * 1.25f) * noiseBalance_ * 0.95f;
-                // Route metal + shimmer + bronze bell modes + sizzle + stick attack through 24 dB/oct HPF
-                const float preHp    = (metal + shimmer + bellMode) * 1.35f * env + sizzle + transient * (isCymbal ? 0.85f : 0.55f);
+                float preHp = (metal + shimmer + bellMode) * 1.35f * env + sizzle + transient * (isCymbal ? 0.85f : 0.55f);
+                if (useBronzePlate_) {
+                    // Preserve direct stick ping while dispersing bronze plate body & shimmer across 4 all-pass stages
+                    const float pMix     = clampf(preset_.cymbalPlateMix, 0.0f, 0.95f);
+                    const float direct   = bellMode * (0.65f + 0.70f * fEnv) * env + transient * 0.75f;
+                    const float plateIn  = (metal + shimmer + bellMode * 0.52f) * 1.35f * env + sizzle + transient * 0.45f;
+                    const float dispersed = bronzePlate_.process(plateIn);
+                    preHp = lerpf(preHp, direct * (1.0f - pMix * 0.65f) + dispersed * (0.55f + 0.65f * pMix), pMix);
+                }
                 const float hp1      = cymbalHpf_.process(preHp, dsp::TptSvf::Mode::HighPass);
-                rawMono              = cymbalHpf2_.process(hp1, dsp::TptSvf::Mode::HighPass);
+                rawMono              = isCymbal ? hp1 : cymbalHpf2_.process(hp1, dsp::TptSvf::Mode::HighPass);
                 break;
             }
             case VoiceFamily::Clap: {
@@ -676,6 +697,7 @@ private:
     bool     choking_          = false;
     bool     useReverb_        = false;
     bool     usePostMetalHpf_  = false;
+    bool     useBronzePlate_   = false;
 
     // Reverse mode borrows a preallocated buffer from the parent engine's pool (zero heap)
     bool   reverseActive_  = false;
@@ -715,6 +737,7 @@ private:
     dsp::DynamicSpectralTilt                  spectralTilt_{};
     dsp::PiecewiseLogContour                  envContour_{};
     dsp::ShortWaveguide                       waveguide_{};
+    dsp::BronzePlateDispersion                bronzePlate_{};
     dsp::ProceduralMicroReverb                reverb_{};
     dsp::electronics::VintageElectronicsStage electronics_{};
 };

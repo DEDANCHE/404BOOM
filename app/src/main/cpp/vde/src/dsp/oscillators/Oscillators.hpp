@@ -82,7 +82,7 @@ public:
         baseHz_   = clampf(baseHz, 40.0f, 12000.0f);
         pulseMix_ = clampf(pulseMix, 0.0f, 1.0f);
         for (size_t i = 0; i < count_; ++i) {
-            ratios_[i] = clampf(ratios[i], 0.25f, 16.0f);
+            ratios_[i] = clampf(ratios[i], 0.10f, 16.0f);
             amps_[i]   = clampf(amps[i], 0.0f, 2.0f);
         }
     }
@@ -94,31 +94,58 @@ public:
         }
     }
 
-    float next(float pitchMult, float fmAmount, float sampleRate) noexcept {
+    float next(float pitchMult, float fmAmount, float sampleRate, float ringMix = 0.0f) noexcept {
         if (count_ == 0) return 0.0f;
         const float sr = clampSampleRate(sampleRate);
         const float pm = clampf(pitchMult, 0.05f, 16.0f);
         const float fm = clampf(fmAmount, 0.0f, 8.0f);
+        const float rm = clampf(ringMix, 0.0f, 1.0f);
 
         float sum  = 0.0f;
         float prev = 0.0f;
         size_t activeCount = 0;
+        float sVals[kMaxPartials]{};
+        float fVals[kMaxPartials]{};
+        float aVals[kMaxPartials]{};
         for (size_t i = 0; i < count_; ++i) {
             const float f = baseHz_ * ratios_[i] * pm;
             if (f >= sr * 0.46f) continue;
-            // Smoothly taper odd-harmonic pulse saturation & cross-FM above 0.10*sr
-            // so calibrated 3-8 kHz hi-hat/cymbal partials never fold back across Nyquist
-            const float fNorm     = f / sr;
-            const float safeFm    = fm * clampf((0.30f - fNorm) / 0.18f, 0.15f, 1.0f);
-            const float safePulse = pulseMix_ * clampf((0.26f - fNorm) / 0.16f, 0.0f, 1.0f);
+            // Anchor anti-aliasing FM/pulse taper to 48 kHz nominal frequency so 48 kHz and 96 kHz
+            // produce identical harmonic spectra without ultrasonic foldback into vintage ZOH clocks
+            const float fNom      = f / 48000.0f;
+            const float safeFm    = fm * clampf((0.30f - fNom) / 0.18f, 0.15f, 1.0f);
+            const float safePulse = pulseMix_ * clampf((0.26f - fNom) / 0.16f, 0.0f, 1.0f);
             const float s         = oscs_[i].nextSine(f, sr, prev * safeFm);
             const float p         = fastTanh(s * 3.8f);
             const float val       = lerpf(s, p, safePulse);
             prev = s;
             sum += val * amps_[i];
+            sVals[activeCount] = s;
+            fVals[activeCount] = f;
+            aVals[activeCount] = amps_[i];
             ++activeCount;
         }
         if (activeCount == 0) return 0.0f;
+
+        // Optional pairwise bronze ring-modulation generates 15..28 extra inharmonic sum/diff
+        // partials (f_i +/- f_j) strictly band-limited below 20.5 kHz for dense metallic plate shimmer
+        if (rm > 0.005f && activeCount >= 2u) {
+            float ringSum = 0.0f;
+            float ringW   = 0.0f;
+            for (size_t i = 0; i < activeCount; ++i) {
+                for (size_t j = i + 1u; j < activeCount; ++j) {
+                    if (fVals[i] + fVals[j] > 20500.0f) continue;
+                    const float w = aVals[i] * aVals[j];
+                    ringSum += sVals[i] * sVals[j] * w;
+                    ringW   += w;
+                }
+            }
+            if (ringW > 1.0e-5f) {
+                const float normRing = (ringSum / std::sqrt(ringW)) * 1.45f;
+                sum = lerpf(sum, sum * 0.72f + normRing * static_cast<float>(activeCount) * 0.55f, rm);
+            }
+        }
+
         const float invN = 1.0f / static_cast<float>(activeCount);
         return sanitizeFinite(sum * invN * 2.2f);
     }
