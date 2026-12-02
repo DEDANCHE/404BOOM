@@ -11,10 +11,10 @@ class RegisterChipKitsTest {
     private val scale = MusicalScale.NATURAL_MINOR
     private val families = setOf(
         ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.NES_NTSC,
-        ChipDrumGenre.MEGA_DRIVE_PSG, ChipDrumGenre.SID_6581_PAL
+        ChipDrumGenre.MEGA_DRIVE_PSG, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.ATARI_POKEY_NTSC
     )
 
-    @Test fun everyChipOffersFiveStylesAndRerollsReproduceTheSelectedStyle() {
+    @Test fun eachChipOffersItsStylesAndRerollsReproduceTheSelectedStyle() {
         val byFamily = ChipDrumGenre.entries.filter { it.registerFamily != null }.groupBy { it.registerFamily }
         assertEquals(families, byFamily.keys)
         for ((family, genres) in byFamily) {
@@ -40,6 +40,8 @@ class RegisterChipKitsTest {
                         ChipDrumGenre.NES_NTSC -> patch.nesProgramVersion != 0 && NesChipKit.supports(patch.waveform)
                         ChipDrumGenre.MEGA_DRIVE_PSG -> patch.megaDrivePsg && MegaDrivePsgKit.supports(patch.waveform)
                         ChipDrumGenre.SID_6581_PAL -> patch.sid6581 && Sid6581Kit.supports(patch.waveform)
+                        ChipDrumGenre.ATARI_POKEY_NTSC ->
+                            patch.pokeyProgramVersion == AtariPokeyKit.VERSION && AtariPokeyKit.supports(patch.waveform)
                         else -> false
                     })
                     assertNotEquals(patch.copy(seed = 0), after.chipPatch?.copy(seed = 0))

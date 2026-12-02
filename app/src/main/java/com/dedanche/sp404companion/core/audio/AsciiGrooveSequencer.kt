@@ -43,6 +43,40 @@ data class GroovePattern(
 )
 
 object AsciiGrooveSequencer {
+    // POKEY grooves address the kit's physical pad slots (zero-based).
+    private val pokeyGrooves = mapOf(
+        ChipDrumGenre.ATARI_POKEY_NTSC to GroovePattern("POKEY ORIGINAL", 53, listOf(
+            listOf(0, 4), emptyList(), listOf(5), listOf(7),
+            listOf(2, 4), listOf(13), listOf(1, 6), listOf(12),
+            listOf(0, 4), listOf(10), listOf(5), listOf(8),
+            listOf(2, 4), listOf(13), listOf(6, 9), listOf(11)
+        )),
+        ChipDrumGenre.POKEY_ARCADE to GroovePattern("POKEY COIN & LASER", 50, listOf(
+            listOf(0, 4, 10), emptyList(), listOf(6), listOf(14),
+            listOf(0, 2, 4), emptyList(), listOf(6, 8), listOf(5),
+            listOf(0, 4), listOf(12), listOf(6, 10), emptyList(),
+            listOf(0, 3, 4), listOf(5), listOf(6, 9), emptyList()
+        )),
+        ChipDrumGenre.POKEY_PHONK to GroovePattern("POKEY PHONK", 51, listOf(
+            listOf(0, 4, 10), emptyList(), listOf(4, 11), listOf(5),
+            listOf(2, 4), listOf(10), listOf(6), listOf(1, 5),
+            listOf(4, 11), listOf(10), listOf(0, 4), listOf(12),
+            listOf(2, 4, 11), listOf(5), listOf(6, 10), listOf(5, 11)
+        )),
+        ChipDrumGenre.POKEY_DANCEHALL to GroovePattern("POKEY DANCEHALL", 54, listOf(
+            listOf(0, 4), emptyList(), listOf(5, 14), listOf(9),
+            listOf(4, 7), listOf(13), listOf(1, 6), listOf(8),
+            listOf(0, 4), listOf(14), listOf(5), listOf(9),
+            listOf(2, 4), listOf(13), listOf(6, 11), listOf(7, 14)
+        )),
+        ChipDrumGenre.POKEY_BOOM_BAP to GroovePattern("POKEY BOOM BAP", 57, listOf(
+            listOf(0, 4, 15), emptyList(), listOf(5), listOf(12),
+            listOf(2, 4), emptyList(), listOf(1, 5), listOf(13),
+            listOf(4, 15), listOf(0), listOf(5, 7), emptyList(),
+            listOf(2, 4), listOf(12), listOf(1, 6), listOf(9)
+        ))
+    )
+
 
     private val BASS_DRUM_GROOVE = GroovePattern(
         name = DrumHitBank.BASS_DRUM.label,
@@ -709,6 +743,8 @@ object AsciiGrooveSequencer {
             name = "SFX FX",
             swingPercent = 50
         )
+
+        if (activeTab == 4) pokeyGrooves[chipGenre]?.let { return it }
 
         val pattern = when (activeTab) {
             0 -> when (drumGenre.baseStyle ?: drumGenre) {
