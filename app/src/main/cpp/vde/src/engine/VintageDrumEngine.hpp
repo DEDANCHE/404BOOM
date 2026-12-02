@@ -136,6 +136,17 @@ public:
         handleTrigger(presetId, velocity, pan, seed);
     }
 
+    /** Offline calibration helper: triggers a caller-supplied DrumPreset with exact engine parity. */
+    void triggerCustomPresetDirect(const DrumPreset& customPreset,
+                                   float velocity, float pan, uint32_t seed) noexcept {
+        const ModernParams eff = (mode_ == EngineMode::Modern)
+            ? modern_.withStyleOverlay(style_, customPreset.family, customPreset.machine, customPreset.chokeGroup)
+            : modern_;
+        const uint64_t seed64 = (static_cast<uint64_t>(seed) << 1) ^ 0xA5A5A5A55A5A5A5AULL;
+        triggerSinglePreset(customPreset, eff, clampf(velocity, 0.0f, 1.0f),
+                            clampf(pan, -1.0f, 1.0f), seed64, 1.0f, true);
+    }
+
     void chokeGroupDirect(ChokeGroup group) noexcept {
         handleChokeGroup(group);
     }
@@ -211,7 +222,7 @@ private:
                     mode_ = (cmd.i0 == 1) ? EngineMode::Modern : EngineMode::Original;
                     break;
                 case CmdType::SetStyle:
-                    if (cmd.i0 >= 0 && cmd.i0 <= 5) {
+                    if (cmd.i0 >= 0 && cmd.i0 <= 6) {
                         style_ = static_cast<ModernStyle>(cmd.i0);
                     }
                     break;
@@ -262,8 +273,10 @@ private:
         if (mode_ == EngineMode::Modern) {
             for (auto& v : voices_) {
                 if (v.active()) {
-                    const VoiceFamily fam = PresetRegistry::family(v.presetId());
-                    v.updateLiveModern(modern_.withStyleOverlay(style_, fam));
+                    const int pid = v.presetId();
+                    v.updateLiveModern(modern_.withStyleOverlay(
+                        style_, PresetRegistry::family(pid),
+                        PresetRegistry::machine(pid), PresetRegistry::chokeGroup(pid)));
                 }
             }
         }
@@ -395,7 +408,7 @@ private:
         }
 
         const ModernParams effModern = isModern
-            ? modern_.withStyleOverlay(style_, primary.family)
+            ? modern_.withStyleOverlay(style_, primary.family, primary.machine, primary.chokeGroup)
             : modern_;
 
         // Modern Mode Layering (equal-power blend with secondary preset)

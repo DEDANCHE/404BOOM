@@ -67,7 +67,7 @@ void vde_set_mode(vde_engine_t* engine, vde_engine_mode_t mode) {
 }
 
 void vde_set_modern_style(vde_engine_t* engine, int style_id) {
-    if (engine != nullptr && style_id >= 0 && style_id <= 5) {
+    if (engine != nullptr && style_id >= 0 && style_id <= 6) {
         engine->impl.enqueueSetModernStyle(static_cast<vde::ModernStyle>(style_id));
     }
 }

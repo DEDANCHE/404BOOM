@@ -140,7 +140,7 @@ Java_com_dedanche_sp404companion_core_audio_NativeVdeAudio_nativeRenderPreset(
     auto& eng = *renderer.engine;
     eng.reset();
     eng.setModeDirect(modeInt == 1 ? vde::EngineMode::Modern : vde::EngineMode::Original);
-    if (styleId >= 0 && styleId <= 5) {
+    if (styleId >= 0 && styleId <= 6) {
         eng.setModernStyleDirect(static_cast<vde::ModernStyle>(styleId));
     } else {
         eng.setModernStyleDirect(vde::ModernStyle::None);
@@ -275,7 +275,7 @@ Java_com_dedanche_sp404companion_core_audio_NativeVdeAudio_nativeRenderPresetFlo
     auto& eng = *renderer.engine;
     eng.reset();
     eng.setModeDirect(modeInt == 1 ? vde::EngineMode::Modern : vde::EngineMode::Original);
-    eng.setModernStyleDirect((styleId >= 0 && styleId <= 5) ? static_cast<vde::ModernStyle>(styleId) : vde::ModernStyle::None);
+    eng.setModernStyleDirect((styleId >= 0 && styleId <= 6) ? static_cast<vde::ModernStyle>(styleId) : vde::ModernStyle::None);
     eng.setModernParamsDirect(modern);
     eng.triggerDirect(static_cast<int>(presetId),
                       vde::clampf(static_cast<float>(velocity), 0.02f, 1.0f),

@@ -420,26 +420,30 @@ bool testModernModeFeatures() {
     constexpr size_t kN = 8192u;
     std::vector<float> L(kN), R(kN);
 
-    // 5 Modern styles
-    const vde::ModernStyle styles[5] = {
+    // 6 Modern styles across all 3 vintage machines (DMX=0, LM-2=21, R-100=37)
+    const vde::ModernStyle styles[6] = {
         vde::ModernStyle::Trap,
         vde::ModernStyle::Drill,
         vde::ModernStyle::Hoodtrap,
         vde::ModernStyle::Phonk,
-        vde::ModernStyle::BoomBap
+        vde::ModernStyle::BoomBap,
+        vde::ModernStyle::Dancehall90s
     };
+    const int machineRoots[3] = {0, 21, 37};
     for (auto st : styles) {
-        eng->reset();
-        eng->setModeDirect(vde::EngineMode::Modern);
-        eng->setModernStyleDirect(st);
-        eng->triggerDirect(0, 1.0f, 0.0f, 99u);
-        eng->processStereo(L.data(), R.data(), kN);
-        float pk = 0.0f;
-        for (size_t i = 0; i < kN; ++i) {
-            VDE_CHECK(std::isfinite(L[i]) && std::isfinite(R[i]), "Modern style finite");
-            pk = std::max(pk, std::max(std::fabs(L[i]), std::fabs(R[i])));
+        for (int pid : machineRoots) {
+            eng->reset();
+            eng->setModeDirect(vde::EngineMode::Modern);
+            eng->setModernStyleDirect(st);
+            eng->triggerDirect(pid, 1.0f, 0.0f, 99u);
+            eng->processStereo(L.data(), R.data(), kN);
+            float pk = 0.0f;
+            for (size_t i = 0; i < kN; ++i) {
+                VDE_CHECK(std::isfinite(L[i]) && std::isfinite(R[i]), "Modern style finite");
+                pk = std::max(pk, std::max(std::fabs(L[i]), std::fabs(R[i])));
+            }
+            VDE_CHECK(pk > 0.05f && pk <= 1.15f, "Modern style audible & bounded");
         }
-        VDE_CHECK(pk > 0.05f && pk <= 1.15f, "Modern style audible & bounded");
     }
 
     // Extreme pitch +-48 st + Reverse + Morph + Layering

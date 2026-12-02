@@ -144,7 +144,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         // 9..11: Hi-Hat Closed / Closed Acc / Open
         arr[9]  = makeHat(9,  "DMX HH Closed",     185.0f, 0.45f, 0.86f);
         arr[10] = makeHat(10, "DMX HH Closed Acc", 190.0f, 0.85f, 0.96f);
-        arr[11] = makeHat(11, "DMX HH Open",       155.0f, 0.60f, 0.92f);
+        arr[11] = makeHat(11, "DMX HH Open",        96.0f, 0.60f, 0.92f);
 
         // 12..14: Ride Soft / Ride Loud / Crash
         auto makeCymbal = [](int id, const char* name, float baseHz, float decayMs,
@@ -305,6 +305,213 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             p.electronics = ElectronicsConfig::forDmx(24400.0f, 8600.0f, 0.65f);
             arr[20] = p;
         }
+
+
+        // Automated scalar calibration (dual-slope, EPROM gate, 3-band body EQ) for DMX
+        // ID 0 (DMX_BD_A_V1.wav): 73.99 -> 76.27
+        arr[0].fastDecayMs = 79.980f; arr[0].fastDecayMix = 0.234f; arr[0].epromGateMs = 127.898f; arr[0].transientLevel = 0.803f;
+        arr[0].noiseMix = 0.392f; arr[0].eq1Hz = 899.979f; arr[0].eq1Db = 2.489f; arr[0].eq2Hz = 5199.986f;
+        arr[0].eq2Db = -0.939f; arr[0].eqHighDb = -7.862f;
+        // ID 1 (DMX_BD_A_V2.wav): 73.72 -> 74.13
+        arr[1].fastDecayMs = 79.980f; arr[1].fastDecayMix = 0.497f; arr[1].epromGateMs = 124.430f; arr[1].transientLevel = 1.786f;
+        arr[1].noiseMix = 0.286f; arr[1].eq1Hz = 899.979f; arr[1].eq1Db = 0.272f; arr[1].eq2Hz = 5199.986f;
+        arr[1].eq2Db = -0.003f; arr[1].eqHighDb = -0.329f;
+        // ID 2 (DMX_BD_A_V3.wav): 74.55 -> 75.51
+        arr[2].fastDecayMs = 74.144f; arr[2].fastDecayMix = 0.168f; arr[2].epromGateMs = 126.957f; arr[2].transientLevel = 1.673f;
+        arr[2].noiseMix = 0.679f; arr[2].eq1Hz = 566.684f; arr[2].eq1Db = -5.566f; arr[2].eq2Hz = 2913.727f;
+        arr[2].eq2Db = -9.831f; arr[2].eqHighDb = -3.960f;
+        // ID 3 (DMX_SD_A1_V1.wav): 69.78 -> 75.83
+        arr[3].fastDecayMs = 89.977f; arr[3].fastDecayMix = 0.000f; arr[3].noiseMix = 0.671f; arr[3].noiseDecayMs = 449.986f;
+        arr[3].transientLevel = 1.153f; arr[3].eq1Hz = 2599.976f; arr[3].eq1Db = -4.365f; arr[3].eq2Hz = 8499.985f;
+        arr[3].eq2Db = -0.275f; arr[3].eqHighDb = 0.000f;
+        // ID 4 (DMX_SD_A1_V2.wav): 77.30 -> 80.82
+        arr[4].fastDecayMs = 89.977f; arr[4].fastDecayMix = 0.000f; arr[4].noiseMix = 0.636f; arr[4].noiseDecayMs = 449.986f;
+        arr[4].transientLevel = 0.797f; arr[4].eq1Hz = 2599.976f; arr[4].eq1Db = -3.941f; arr[4].eq2Hz = 8499.985f;
+        arr[4].eq2Db = -0.335f; arr[4].eqHighDb = 0.000f;
+        // ID 5 (DMX_SD_A1_V3.wav): 80.88 -> 82.89
+        arr[5].fastDecayMs = 89.977f; arr[5].fastDecayMix = 0.000f; arr[5].noiseMix = 0.616f; arr[5].noiseDecayMs = 449.986f;
+        arr[5].transientLevel = 0.638f; arr[5].eq1Hz = 2599.976f; arr[5].eq1Db = -4.018f; arr[5].eq2Hz = 8499.985f;
+        arr[5].eq2Db = -0.307f; arr[5].eqHighDb = 0.000f;
+        // ID 6 (DMX_Tom_001.wav): 66.59 -> 66.90
+        arr[6].fastDecayMs = 159.974f; arr[6].fastDecayMix = 0.000f; arr[6].epromGateMs = 630.679f; arr[6].noiseMix = 0.503f;
+        arr[6].transientLevel = 0.520f; arr[6].eq1Hz = 320.000f; arr[6].eq1Db = 0.000f; arr[6].eq2Hz = 1800.000f;
+        arr[6].eq2Db = 0.000f; arr[6].eqHighDb = 0.000f;
+        // ID 7 (DMX_Tom_004.wav): 61.65 -> 61.85
+        arr[7].fastDecayMs = 67.806f; arr[7].fastDecayMix = 0.057f; arr[7].epromGateMs = 812.239f; arr[7].noiseMix = 0.232f;
+        arr[7].transientLevel = 0.458f; arr[7].eq1Hz = 1297.159f; arr[7].eq1Db = -3.555f; arr[7].eq2Hz = 2420.202f;
+        arr[7].eq2Db = 7.963f; arr[7].eqHighDb = -0.027f;
+        // ID 8 (DMX_Tom_006.wav): 59.36 -> 59.58
+        arr[8].fastDecayMs = 159.974f; arr[8].fastDecayMix = 0.000f; arr[8].epromGateMs = 1293.616f; arr[8].noiseMix = 0.524f;
+        arr[8].transientLevel = 1.028f; arr[8].eq1Hz = 1399.980f; arr[8].eq1Db = -5.807f; arr[8].eq2Hz = 1800.000f;
+        arr[8].eq2Db = 0.000f; arr[8].eqHighDb = 0.000f;
+        // ID 10 (DMX_HH_A1_accent.wav): 63.65 -> 66.92
+        arr[10].fastDecayMs = 41.914f; arr[10].fastDecayMix = 0.730f; arr[10].epromGateMs = 145.110f; arr[10].noiseMix = 1.585f;
+        arr[10].electronics.filterCutoffHz = 15290.303f; arr[10].eq1Hz = 3323.441f; arr[10].eq1Db = -2.172f; arr[10].eq2Hz = 6840.207f;
+        arr[10].eq2Db = -9.986f; arr[10].eqHighDb = 4.113f;
+        // ID 11 (DMX_HH_A1_open.wav): calibrated clean 96 ms decay without hard choke
+        arr[11].attackMs = 8.000f; arr[11].decayMs = 96.000f; arr[11].noiseDecayMs = 96.000f; arr[11].epromGateMs = 0.000f;
+        arr[11].fastDecayMs = 45.000f; arr[11].fastDecayMix = 0.250f; arr[11].noiseMix = 1.150f; arr[11].electronics.filterCutoffHz = 15200.000f;
+        arr[11].eq1Hz = 2694.332f; arr[11].eq1Db = 3.046f; arr[11].eq2Hz = 5447.160f; arr[11].eq2Db = -2.864f;
+        arr[11].eqHighDb = 1.613f;
+        // ID 12 (DMX_Ride_A1_V1.wav): 63.75 -> 67.24
+        arr[12].fastDecayMs = 259.986f; arr[12].fastDecayMix = 0.000f; arr[12].epromGateMs = 1427.240f; arr[12].noiseMix = 1.066f;
+        arr[12].electronics.filterCutoffHz = 10091.628f; arr[12].eq1Hz = 4799.975f; arr[12].eq1Db = 1.469f; arr[12].eq2Hz = 10499.984f;
+        arr[12].eq2Db = -2.833f; arr[12].eqHighDb = 0.000f;
+        // ID 13 (DMX_Ride_A1_V2.wav): 58.38 -> 66.30
+        arr[13].fastDecayMs = 259.986f; arr[13].fastDecayMix = 0.000f; arr[13].epromGateMs = 1459.376f; arr[13].noiseMix = 0.833f;
+        arr[13].electronics.filterCutoffHz = 11422.732f; arr[13].eq1Hz = 4799.975f; arr[13].eq1Db = -2.149f; arr[13].eq2Hz = 10499.984f;
+        arr[13].eq2Db = -2.833f; arr[13].eqHighDb = 0.000f;
+        // ID 14 (DMX_Crash_A1.wav): 56.90 -> 58.34
+        arr[14].fastDecayMs = 259.986f; arr[14].fastDecayMix = 0.489f; arr[14].epromGateMs = 1429.355f; arr[14].noiseMix = 0.511f;
+        arr[14].electronics.filterCutoffHz = 12289.919f; arr[14].eq1Hz = 4799.975f; arr[14].eq1Db = 0.773f; arr[14].eq2Hz = 10499.984f;
+        arr[14].eq2Db = 0.383f; arr[14].eqHighDb = 0.000f;
+        // ID 15 (DMX_Shaker_A1_V1.wav): 51.63 -> 59.66
+        arr[15].attackMs = 26.467f; arr[15].fastDecayMs = 9.952f; arr[15].fastDecayMix = 0.730f; arr[15].epromGateMs = 108.436f;
+        arr[15].noiseMix = 0.416f; arr[15].eq1Hz = 4213.770f; arr[15].eq1Db = 6.663f; arr[15].eq2Hz = 6186.738f;
+        arr[15].eq2Db = 4.364f; arr[15].eqHighDb = -7.494f;
+        // ID 16 (DMX_Shaker_A1_V2.wav): 51.52 -> 62.54
+        arr[16].attackMs = 30.981f; arr[16].fastDecayMs = 113.662f; arr[16].fastDecayMix = 0.735f; arr[16].epromGateMs = 117.540f;
+        arr[16].noiseMix = 1.403f; arr[16].eq1Hz = 5741.234f; arr[16].eq1Db = 6.214f; arr[16].eq2Hz = 10986.805f;
+        arr[16].eq2Db = 8.587f; arr[16].eqHighDb = -8.151f;
+        // ID 17 (DMX_Clap_A1.wav): 64.14 -> 69.70
+        for (size_t c = 0; c < arr[17].clapCount && c < 5u; ++c) arr[17].clapOffsetsMs[c] *= 0.733f; arr[17].clapBurstDecayMs = 25.264f; arr[17].clapTailDecayMs = 185.578f; arr[17].reverbMix = 0.447f;
+        arr[17].electronics.filterCutoffHz = 9203.790f; arr[17].eq1Hz = 1529.711f; arr[17].eq1Db = 5.299f; arr[17].eq2Hz = 1433.755f;
+        arr[17].eq2Db = -9.621f; arr[17].eqHighDb = -7.400f;
+        // ID 18 (DMX_Rim_A1.wav): 62.35 -> 76.68
+        arr[18].fastDecayMs = 109.984f; arr[18].fastDecayMix = 0.000f; arr[18].epromGateMs = 162.062f; arr[18].noiseMix = 0.156f;
+        arr[18].transientLevel = 0.619f; arr[18].eq1Hz = 550.000f; arr[18].eq1Db = 0.000f; arr[18].eq2Hz = 3200.000f;
+        arr[18].eq2Db = 0.000f; arr[18].eqHighDb = 0.000f;
+        // ID 19 (DMX_Tamb_A1_V1.wav): 60.66 -> 63.23
+        arr[19].attackMs = 5.686f; arr[19].fastDecayMs = 106.866f; arr[19].fastDecayMix = 0.353f; arr[19].epromGateMs = 122.591f;
+        arr[19].noiseMix = 0.270f; arr[19].eq1Hz = 4059.288f; arr[19].eq1Db = -4.458f; arr[19].eq2Hz = 9286.152f;
+        arr[19].eq2Db = 6.288f; arr[19].eqHighDb = 6.365f;
+
+
+        // Stage-2 timbre/attack refinement on weak presets (DMX)
+        // ID 7 stage-2: 61.92 -> 70.87
+        arr[7].attackMs = 38.735f; arr[7].electronics.filterCutoffHz = 3378.837f; arr[7].damping = 0.367f; arr[7].noiseMix = 0.333f;
+        arr[7].eq1Db = -4.411f; arr[7].eq2Db = 1.493f;
+        // ID 8 stage-2: 59.58 -> 65.61
+        arr[8].attackMs = 53.210f; arr[8].electronics.filterCutoffHz = 2288.708f; arr[8].damping = 0.763f; arr[8].noiseMix = 0.286f;
+        arr[8].eq1Db = -4.899f; arr[8].eq2Db = -8.134f;
+        // ID 11 stage-2: 53.39 -> 58.94
+        arr[11].attackMs = 12.929f; arr[11].decayMs = 114.135f; arr[11].noiseDecayMs = 93.338f; arr[11].damping = 0.450f;
+        arr[11].metallicPulse = 0.855f; arr[11].fmIndex = 3.799f; arr[11].eq1Db = -2.604f; arr[11].eq2Db = -7.080f;
+        arr[11].eqHighDb = 1.040f;
+        // ID 13 stage-2: 59.01 -> 66.90
+        arr[13].attackMs = 3.293f; arr[13].metallicPulse = 0.830f; arr[13].fmIndex = 1.834f; arr[13].damping = 0.199f;
+        arr[13].modes[1].amplitude = 1.040f; arr[13].modes[2].amplitude = 0.706f;
+        // ID 14 stage-2: 58.80 -> 62.04
+        arr[14].attackMs = 81.125f; arr[14].decayMs = 1474.334f; arr[14].noiseDecayMs = 1679.860f; arr[14].metallicPulse = 0.816f;
+        arr[14].fmIndex = 1.115f; arr[14].eq1Db = 0.322f; arr[14].eqHighDb = -1.377f;
+        // ID 15 stage-2: 57.00 -> 60.07
+        arr[15].attackMs = 28.319f; arr[15].decayMs = 75.271f; arr[15].noiseDecayMs = 111.893f; arr[15].damping = 0.215f;
+        arr[15].eq1Db = -1.015f; arr[15].eq2Db = 9.122f; arr[15].eqHighDb = 2.911f;
+        // ID 16 stage-2: 63.62 -> 64.56
+        arr[16].attackMs = 30.174f; arr[16].decayMs = 93.831f; arr[16].noiseDecayMs = 113.501f; arr[16].damping = 0.328f;
+        arr[16].eq1Db = 9.354f; arr[16].eq2Db = 9.816f; arr[16].eqHighDb = -3.649f;
+        // ID 19 stage-2: 62.10 -> 63.71
+        arr[19].attackMs = 3.231f; arr[19].damping = 0.171f; arr[19].modes[1].freqRatio = 1.348f; arr[19].modes[2].freqRatio = 1.227f;
+        arr[19].eq1Db = -0.097f; arr[19].eq2Db = 5.379f; arr[19].eqHighDb = 8.975f;
+
+
+        // === OPTION-C-STAGE3-BEGIN ===
+        // Option C Stage-3 MelFormantEq + DynamicSpectralTilt + PiecewiseLogContour (DMX)
+        // ID 0 (DMX_BD_A_V1.wav): 76.27 -> 78.99
+        arr[0].melEqDb = {2.200f, 0.000f, 2.200f, -3.100f, 3.100f, 2.200f, 2.200f, 0.000f, 3.100f, -2.200f};
+        arr[0].tiltHz = 8999.97f; arr[0].tiltStartDb = 11.927f; arr[0].tiltEndDb = 2.577f; arr[0].tiltTauMs = 33.55f;
+        arr[0].envT0Ms = 21.390f; arr[0].envT1Ms = 24.263f; arr[0].envDb1 = 8.500f; arr[0].envT2Ms = 63.084f;
+        arr[0].envDb2 = 8.500f; arr[0].envT3Ms = 127.381f;
+        // ID 1 (DMX_BD_A_V2.wav): 74.14 -> 80.00
+        arr[1].melEqDb = {0.000f, 0.000f, 0.000f, 0.000f, 0.900f, 0.000f, -3.100f, 0.000f, 3.100f, 3.100f};
+        arr[1].tiltHz = 553.72f; arr[1].tiltStartDb = 3.488f; arr[1].tiltEndDb = 6.833f; arr[1].tiltTauMs = 29.08f;
+        arr[1].envT0Ms = 4.603f; arr[1].envDb0 = -0.652f; arr[1].envT1Ms = 23.265f; arr[1].envDb1 = 8.061f;
+        arr[1].envT2Ms = 60.490f; arr[1].envDb2 = 8.500f; arr[1].envT3Ms = 122.143f;
+        // ID 2 (DMX_BD_A_V3.wav): 75.51 -> 78.73
+        arr[2].melEqDb = {0.000f, -0.900f, 0.000f, 0.000f, 0.900f, 0.000f, 0.000f, -3.100f, 3.100f, 3.100f};
+        arr[2].tiltHz = 482.66f; arr[2].tiltStartDb = 4.040f; arr[2].tiltEndDb = 4.641f; arr[2].tiltTauMs = 33.55f;
+        arr[2].envT0Ms = 10.695f; arr[2].envDb0 = -1.078f; arr[2].envT1Ms = 23.737f; arr[2].envDb1 = 6.533f;
+        arr[2].envT2Ms = 61.716f; arr[2].envDb2 = 7.396f; arr[2].envT3Ms = 124.619f;
+        // ID 3 (DMX_SD_A1_V1.wav): 75.83 -> 80.39
+        arr[3].melEqDb = {3.100f, 0.000f, 0.000f, 3.100f, 0.900f, 0.000f, 0.000f, 0.000f, 0.000f, 3.100f};
+        arr[3].tiltHz = 8999.97f; arr[3].tiltStartDb = -7.660f; arr[3].tiltTauMs = 50.33f; arr[3].envT0Ms = 3.872f;
+        arr[3].envDb0 = -0.307f; arr[3].envT1Ms = 38.857f; arr[3].envDb1 = 6.402f; arr[3].envT2Ms = 101.029f;
+        arr[3].envDb2 = 8.500f; arr[3].envT3Ms = 204.000f;
+        // ID 4 (DMX_SD_A1_V2.wav): 80.82 -> 84.02
+        arr[4].melEqDb = {0.900f, 0.000f, 0.000f, 0.900f, 0.000f, -2.200f, 0.000f, 0.000f, 0.000f, 0.900f};
+        arr[4].tiltHz = 8999.97f; arr[4].tiltStartDb = -7.771f; arr[4].tiltEndDb = 0.083f; arr[4].tiltTauMs = 48.27f;
+        arr[4].envT0Ms = 2.106f; arr[4].envT1Ms = 38.268f; arr[4].envDb1 = 3.369f; arr[4].envT2Ms = 99.496f;
+        arr[4].envDb2 = 8.393f; arr[4].envT3Ms = 200.905f;
+        // ID 5 (DMX_SD_A1_V3.wav): 82.89 -> 84.68
+        arr[5].melEqDb = {0.000f, 0.000f, 0.000f, 0.000f, 2.200f, -2.200f, 0.000f, 0.000f, 0.000f, 0.000f};
+        arr[5].tiltHz = 8999.97f; arr[5].tiltStartDb = -9.659f; arr[5].tiltTauMs = 47.87f; arr[5].envT0Ms = 3.537f;
+        arr[5].envT1Ms = 38.295f; arr[5].envDb1 = 1.632f; arr[5].envT2Ms = 99.566f; arr[5].envDb2 = 6.691f;
+        arr[5].envT3Ms = 201.048f;
+        // ID 6 (DMX_Tom_001.wav): 66.90 -> 73.69
+        arr[6].melEqDb = {0.900f, 0.000f, -0.900f, 3.100f, 3.100f, -0.900f, 0.000f, 0.000f, 0.000f, 0.000f};
+        arr[6].tiltHz = 8999.97f; arr[6].tiltStartDb = -11.720f; arr[6].tiltEndDb = -3.995f; arr[6].tiltTauMs = 156.14f;
+        arr[6].envT0Ms = 17.836f; arr[6].envDb0 = -0.449f; arr[6].envT1Ms = 120.000f; arr[6].envDb1 = 8.500f;
+        arr[6].envT2Ms = 330.300f; arr[6].envDb2 = 8.500f; arr[6].envT3Ms = 666.952f;
+        // ID 7 (DMX_Tom_004.wav): 70.87 -> 79.04
+        arr[7].melEqDb = {-6.966f, -7.743f, 9.371f, 12.715f, 3.514f, -6.864f, -4.218f, -1.972f, -2.162f, 3.950f};
+        arr[7].tiltHz = 8999.97f; arr[7].tiltStartDb = -9.973f; arr[7].tiltEndDb = -4.752f; arr[7].tiltTauMs = 180.00f;
+        arr[7].envT0Ms = 22.000f; arr[7].envDb0 = 3.000f; arr[7].envT1Ms = 120.000f; arr[7].envDb1 = -1.391f;
+        arr[7].envT2Ms = 380.000f; arr[7].envDb2 = 6.782f; arr[7].envT3Ms = 1021.857f;
+        // ID 8 (DMX_Tom_006.wav): 65.60 -> 71.30
+        arr[8].melEqDb = {-4.127f, -6.178f, 12.600f, 8.657f, 2.395f, -5.806f, -1.475f, -4.307f, -0.543f, -3.121f};
+        // ID 9 (DMX_HH_A1_closed.wav): 71.82 -> 81.13
+        arr[9].melEqDb = {12.599f, 2.892f, -4.014f, 3.737f, -3.791f, -0.800f, -1.391f, 0.898f, -1.105f, 1.137f};
+        arr[9].postHpfHz = 380.00f; arr[9].tiltHz = 6981.64f; arr[9].tiltStartDb = -1.649f; arr[9].tiltEndDb = -0.252f;
+        arr[9].tiltTauMs = 52.11f; arr[9].envT0Ms = 0.000f; arr[9].envT1Ms = 41.687f; arr[9].envDb1 = 0.236f;
+        arr[9].envT2Ms = 108.386f; arr[9].envDb2 = 3.176f; arr[9].envT3Ms = 218.857f;
+        // ID 10 (DMX_HH_A1_accent.wav): 66.92 -> 76.50
+        arr[10].melEqDb = {1.300f, 2.200f, 2.200f, -1.300f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
+        arr[10].postHpfHz = 520.00f; arr[10].tiltHz = 8999.97f; arr[10].tiltStartDb = -2.616f; arr[10].tiltEndDb = 5.412f;
+        arr[10].tiltTauMs = 231.37f; arr[10].envT0Ms = 6.252f; arr[10].envDb0 = -12.069f; arr[10].envT1Ms = 37.488f;
+        arr[10].envDb1 = 2.881f; arr[10].envT2Ms = 97.468f; arr[10].envDb2 = 4.332f; arr[10].envT3Ms = 196.809f;
+        // ID 11 (DMX_HH_A1_open.wav): 53.33 -> 60.02
+        arr[11].melEqDb = {3.100f, 3.100f, 2.200f, -2.200f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f};
+        arr[11].postHpfHz = 720.00f;
+        // ID 12 (DMX_Ride_A1_V1.wav): 67.24 -> 80.50
+        arr[12].melEqDb = {11.700f, -4.266f, -2.239f, 6.262f, -3.593f, -8.122f, 1.299f, -0.202f, -13.500f, 13.500f};
+        arr[12].postHpfHz = 380.00f; arr[12].tiltHz = 6773.89f; arr[12].tiltStartDb = 7.585f; arr[12].tiltEndDb = 0.830f;
+        arr[12].tiltTauMs = 23.01f; arr[12].envT0Ms = 0.000f; arr[12].envT1Ms = 120.000f; arr[12].envDb1 = 1.634f;
+        arr[12].envT2Ms = 380.000f; arr[12].envT3Ms = 1100.000f; arr[12].envDb3 = 3.365f;
+        // ID 13 (DMX_Ride_A1_V2.wav): 67.87 -> 82.78
+        arr[13].melEqDb = {9.960f, -3.666f, -0.380f, 7.912f, -3.137f, -4.200f, 0.794f, 3.178f, -12.505f, 10.255f};
+        arr[13].postHpfHz = 260.00f; arr[13].tiltHz = 6605.36f; arr[13].tiltStartDb = 3.685f; arr[13].tiltEndDb = 1.822f;
+        arr[13].tiltTauMs = 229.93f; arr[13].envT0Ms = 0.000f; arr[13].envT1Ms = 120.000f; arr[13].envDb1 = -0.361f;
+        arr[13].envT2Ms = 380.000f; arr[13].envDb2 = -1.057f; arr[13].envT3Ms = 1100.000f; arr[13].envDb3 = 2.458f;
+        // ID 14 (DMX_Crash_A1.wav): 60.32 -> 70.66
+        arr[14].melEqDb = {9.900f, -2.998f, -1.640f, 8.135f, -5.730f, -1.145f, 1.466f, 4.157f, -13.500f, 9.175f};
+        arr[14].postHpfHz = 380.00f; arr[14].tiltHz = 8999.97f; arr[14].tiltStartDb = 1.065f; arr[14].tiltEndDb = 2.309f;
+        arr[14].tiltTauMs = 180.00f; arr[14].envT0Ms = 22.000f; arr[14].envDb0 = 3.000f; arr[14].envT1Ms = 120.000f;
+        arr[14].envDb1 = 1.637f; arr[14].envT2Ms = 380.000f; arr[14].envDb2 = 7.629f; arr[14].envT3Ms = 1100.000f;
+        arr[14].envDb3 = 8.500f;
+        // ID 15 (DMX_Shaker_A1_V1.wav): 59.12 -> 67.12
+        arr[15].melEqDb = {-1.300f, -1.300f, 0.900f, -3.100f, -2.200f, 0.000f, -0.900f, 2.200f, 1.300f, 0.000f};
+        arr[15].postHpfHz = 260.00f; arr[15].tiltHz = 3800.00f; arr[15].tiltStartDb = 0.822f; arr[15].tiltEndDb = 1.280f;
+        arr[15].tiltTauMs = 20.33f;
+        // ID 16 (DMX_Shaker_A1_V2.wav): 61.12 -> 69.29
+        arr[16].melEqDb = {3.100f, 3.100f, 0.000f, -3.100f, -2.200f, 0.000f, 0.900f, 0.000f, 0.000f, 0.000f};
+        arr[16].postHpfHz = 380.00f; arr[16].tiltHz = 8999.97f; arr[16].tiltStartDb = -1.648f; arr[16].tiltEndDb = 0.891f;
+        arr[16].tiltTauMs = 20.31f; arr[16].envT0Ms = 20.136f; arr[16].envDb0 = -0.699f; arr[16].envT1Ms = 26.136f;
+        arr[16].envDb1 = 0.471f; arr[16].envT2Ms = 42.237f; arr[16].envDb2 = 0.901f; arr[16].envT3Ms = 85.286f;
+        arr[16].envDb3 = 8.500f;
+        // ID 17 (DMX_Clap_A1.wav): 69.59 -> 70.81
+        arr[17].melEqDb = {0.220f, 1.083f, 0.380f, 1.480f, 0.531f, -0.631f, -0.138f, -2.038f, -2.486f, 2.633f};
+        arr[17].tiltHz = 2400.00f; arr[17].tiltStartDb = 0.410f; arr[17].tiltEndDb = 0.861f; arr[17].tiltTauMs = 33.42f;
+        // ID 18 (DMX_Rim_A1.wav): 76.67 -> 80.29
+        arr[18].melEqDb = {3.100f, 3.100f, 3.100f, 0.900f, 0.000f, 0.000f, 2.200f, 0.000f, 0.000f, 2.200f};
+        arr[18].tiltHz = 8523.55f; arr[18].tiltStartDb = -6.827f; arr[18].tiltEndDb = 2.765f; arr[18].tiltTauMs = 33.88f;
+        arr[18].envT0Ms = 0.000f; arr[18].envT1Ms = 27.102f; arr[18].envDb1 = -1.411f; arr[18].envT2Ms = 70.465f;
+        arr[18].envDb2 = 7.231f; arr[18].envT3Ms = 142.286f;
+        // ID 19 (DMX_Tamb_A1_V1.wav): 62.90 -> 74.12
+        arr[19].melEqDb = {12.600f, 4.192f, -4.738f, -11.209f, -9.981f, -8.908f, -0.492f, 9.998f, -3.021f, 6.161f};
+        arr[19].postHpfHz = 260.00f; arr[19].tiltHz = 8999.97f; arr[19].tiltStartDb = -1.092f; arr[19].tiltTauMs = 28.65f;
+        arr[19].envT0Ms = 0.000f; arr[19].envT1Ms = 22.921f; arr[19].envDb1 = 4.360f; arr[19].envT2Ms = 59.594f;
+        arr[19].envDb2 = 8.500f; arr[19].envT3Ms = 120.333f;
+        // === OPTION-C-STAGE3-END ===
 
         return arr;
     }();

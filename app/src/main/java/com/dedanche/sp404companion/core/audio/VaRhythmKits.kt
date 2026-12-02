@@ -43,7 +43,7 @@ internal object VaRhythmKits {
         pad("Closed Hat", CLOSED_HAT, 360f, 21f, 16600f, choke = ChokeGroups.HATS),
         pad("Maracas", SHAKER, 10500f, 20f, 16800f, noise = .95f),
         pad("Open Hat", OPEN_HAT, 360f, 185f, 15200f, choke = ChokeGroups.HATS),
-        pad("Rim Shot", RIMSHOT, 445f, 20f, 5200f, noise = .025f, bridge = .92f),
+        pad("Rim Shot", RIMSHOT, 445f, 20f, 7600f, noise = .035f, bridge = .92f),
         pad("Hand Clap", CLAP, 350f, 42f, 7600f, noise = .95f).let {
             it.copy(patch = it.patch.copy(clapSpreadMs = 12.8f, noiseDecayMs = 31f))
         },
@@ -64,40 +64,41 @@ internal object VaRhythmKits {
         }
 
     private fun kick909(name: String, pitch: Float, decay: Float, click: Float): Pad =
-        pad(name, KICK, pitch, decay, 3600f, .72f, .08f, choke = ChokeGroups.BASS).let {
+        pad(name, KICK, pitch, decay, 3600f, .72f, .10f, choke = ChokeGroups.BASS).let {
             it.copy(patch = it.patch.copy(
-                pitchDecayMs = 17f, clickType = Sub808Click.ANALOG_TICK, clickLevel = click, transientPunch = .14f
+                pitchDecayMs = 17f, clickType = Sub808Click.ANALOG_TICK, clickLevel = click,
+                drive = 0.14f, transientPunch = .18f
             ))
         }
 
     // Calibrated to 64 real TR-909 hardware measurements (pure scalar circuit/envelope parameters, 0 samples)
     private val tr909 = listOf(
-        kick909("Long Bass Drum", 54f, 92f, .16f),
-        kick909("Short Bass Drum", 57f, 40f, .28f),
-        kick909("Bass Drum", 54f, 62f, .24f),
+        kick909("Long Bass Drum", 54f, 92f, .28f),
+        kick909("Short Bass Drum", 57f, 40f, .44f),
+        kick909("Bass Drum", 54f, 62f, .38f),
         pad("Snare Drum", SNARE, 178f, 44f, 11400f, .44f, .94f).let {
             it.copy(patch = it.patch.copy(pitchDecayMs = 7f, noiseDecayMs = 46f, snareSnappy = .76f))
         },
-        pad("Closed Hat", CLOSED_HAT, 360f, 36f, 14600f, choke = ChokeGroups.HATS),
-        pad("Tight Closed Hat", CLOSED_HAT, 360f, 24f, 14000f, choke = ChokeGroups.HATS),
-        pad("Open Hat", OPEN_HAT, 360f, 115f, 14600f, choke = ChokeGroups.HATS),
-        pad("Rim Shot", RIMSHOT, 215f, 20f, 1850f, noise = .015f),
+        pad("Closed Hat", CLOSED_HAT, 360f, 36f, 16800f, choke = ChokeGroups.HATS),
+        pad("Tight Closed Hat", CLOSED_HAT, 360f, 24f, 16400f, choke = ChokeGroups.HATS),
+        pad("Open Hat", OPEN_HAT, 360f, 115f, 16800f, choke = ChokeGroups.HATS),
+        pad("Rim Shot", RIMSHOT, 215f, 20f, 2600f, noise = .030f),
         pad("Hand Clap", CLAP, 315f, 48f, 8800f, noise = .96f).let {
             it.copy(patch = it.patch.copy(clapSpreadMs = 9.8f, noiseDecayMs = 36f))
         },
-        pad("Low Tom", TOM, 102f, 82f, 2600f, .22f, .045f),
-        pad("High Tom", TOM, 170f, 62f, 3800f, .26f, .045f),
-        pad("Ride", CYMBAL, 4200f, 255f, 15200f).let {
+        pad("Low Tom", TOM, 102f, 82f, 1850f, .22f, .14f),
+        pad("High Tom", TOM, 170f, 62f, 2600f, .26f, .14f),
+        pad("Ride", CYMBAL, 4200f, 295f, 15800f).let {
             it.copy(patch = it.patch.copy(articulation = VoiceArticulation.RIDE))
         },
         pad("Soft Snare", SNARE, 175f, 28f, 8600f, .38f, .82f).let {
             it.copy(patch = it.patch.copy(pitchDecayMs = 7f, noiseDecayMs = 34f, snareSnappy = .48f, level = .57f))
         },
-        pad("Mid Tom", TOM, 132f, 68f, 3200f, .24f, .045f),
-        pad("Soft Rim Shot", RIMSHOT, 215f, 20f, 1650f, noise = .012f).let {
+        pad("Mid Tom", TOM, 132f, 68f, 2200f, .24f, .14f),
+        pad("Soft Rim Shot", RIMSHOT, 215f, 20f, 2200f, noise = .024f).let {
             it.copy(patch = it.patch.copy(level = .57f))
         },
-        pad("Crash", CYMBAL, 4400f, 315f, 12800f)
+        pad("Crash", CYMBAL, 4400f, 350f, 14800f)
     )
 
     private fun pads(model: VaRhythmModel): List<Pad> = when (model) {

@@ -99,6 +99,43 @@ struct DrumPreset {
     float waveguideFeedback = 0.88f;
     float waveguideDampHz   = 5600.0f;
 
+    // Optional dual-slope punch/sustain envelope & hardware EPROM end-gate (0 = disabled)
+    float fastDecayMs  = 0.0f;
+    float fastDecayMix = 0.0f;   // [0..0.85]
+    float epromGateMs  = 0.0f;   // >0 models finite 4-8 KB hardware EPROM length (smooth VCA shutoff)
+
+    // Compact 3-band analog body/mic coloration EQ (0 dB = exact bypass, 100% sample-free)
+    float eq1Hz    = 450.0f;
+    float eq1Q     = 1.0f;
+    float eq1Db    = 0.0f;
+    float eq2Hz    = 2800.0f;
+    float eq2Q     = 1.0f;
+    float eq2Db    = 0.0f;
+    float eqHighHz = 8200.0f;
+    float eqHighDb = 0.0f;
+
+    // Post-electronics per-preset Butterworth HPF (0 = disabled; avoids over-attenuating warm LM-2/R-100 hats)
+    float postHpfHz = 0.0f;
+
+    // 10-band Mel-spaced acoustic body & vintage console coloration (0 dB = exact bypass, 100% sample-free)
+    std::array<float, 10> melEqDb{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+
+    // Time-varying dynamic spectral tilt (attack brilliance -> tail damping, 0 dB = exact bypass)
+    float tiltHz      = 2400.0f;
+    float tiltStartDb = 0.0f;
+    float tiltEndDb   = 0.0f;
+    float tiltTauMs   = 45.0f;
+
+    // 4-knot parametric piecewise-log amplitude contour (0 dB = exact unity bypass)
+    float envT0Ms = 0.0f;
+    float envDb0  = 0.0f;
+    float envT1Ms = 20.0f;
+    float envDb1  = 0.0f;
+    float envT2Ms = 80.0f;
+    float envDb2  = 0.0f;
+    float envT3Ms = 220.0f;
+    float envDb3  = 0.0f;
+
     // Dedicated vintage hardware electronics stage
     dsp::electronics::ElectronicsConfig electronics{};
 };
@@ -139,89 +176,294 @@ struct ModernParams {
     bool  bypassElectronics = false;
 
     /**
-     * Applies genre-specific production transforms (Trap, Drill, Hoodtrap, Phonk, Boom Bap)
-     * as a non-destructive Modern Mode macro overlay tailored to the voice family.
+     * Applies genre-specific production transforms (Trap, Drill, Hoodtrap, Phonk, Boom Bap,
+     * 90's Digital Dancehall) as a non-destructive Modern Mode macro overlay tailored to each
+     * machine (DMX / LM-2 / R-100), voice family (all 8 families), and choke group (HiHat vs Cymbal).
      */
-    ModernParams withStyleOverlay(ModernStyle style, VoiceFamily family) const noexcept {
+    ModernParams withStyleOverlay(ModernStyle style,
+                                  VoiceFamily family,
+                                  MachineId machine = MachineId::DMX,
+                                  ChokeGroup choke = ChokeGroup::None) const noexcept {
         ModernParams p = *this;
+        const bool isDmx  = (machine == MachineId::DMX);
+        const bool isLm2  = (machine == MachineId::LM2);
+        const bool isR100 = (machine == MachineId::R100);
+        const bool isHat  = (family == VoiceFamily::CymbalHiHat && choke == ChokeGroup::HiHat);
+
+        auto setBitIfDefault = [&](float bits) noexcept {
+            if (p.bitDepth < 4.0f) p.bitDepth = bits;
+        };
+        auto setClockIfDefault = [&](float hz) noexcept {
+            if (p.clockHz <= 100.0f) p.clockHz = hz;
+        };
+
         switch (style) {
             case ModernStyle::None:
                 return p;
+
             case ModernStyle::Trap:
                 if (family == VoiceFamily::Kick) {
-                    p.pitchSemitones = clampf(p.pitchSemitones - 5.0f, -48.0f, 48.0f);
-                    p.decayScale     = clampf(p.decayScale * 2.4f, 0.05f, 6.0f);
-                    p.sustainLevel   = std::max(p.sustainLevel, 0.35f);
-                    p.harmonicBalance = clampf(p.harmonicBalance * 1.35f, 0.0f, 2.0f);
-                    p.saturation     = clampf(p.saturation + 0.38f, 0.0f, 1.0f);
-                    p.softClip       = clampf(p.softClip + 0.25f, 0.0f, 1.0f);
+                    const float pitchDrop = isR100 ? -3.5f : -2.5f;
+                    const float decMult   = isDmx ? 3.0f : (isLm2 ? 2.6f : 2.1f);
+                    const float susMin    = isR100 ? 0.36f : (isDmx ? 0.42f : 0.40f);
+                    p.pitchSemitones    = clampf(p.pitchSemitones + pitchDrop, -48.0f, 48.0f);
+                    p.pitchEnvSemitones = clampf(p.pitchEnvSemitones + (isR100 ? 6.0f : 4.5f), -48.0f, 48.0f);
+                    p.decayScale        = clampf(p.decayScale * decMult, 0.05f, 6.0f);
+                    p.sustainLevel      = std::max(p.sustainLevel, susMin);
+                    p.harmonicBalance   = clampf(p.harmonicBalance * (isDmx ? 1.45f : 1.38f), 0.0f, 2.0f);
+                    p.saturation        = clampf(p.saturation + (isR100 ? 0.34f : 0.38f), 0.0f, 1.0f);
+                    p.softClip          = clampf(p.softClip + (isR100 ? 0.24f : 0.28f), 0.0f, 1.0f);
                 } else if (family == VoiceFamily::Snare || family == VoiceFamily::Clap) {
-                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.0f, -48.0f, 48.0f);
-                    p.transientShaper = clampf(p.transientShaper + 0.45f, -1.0f, 1.0f);
-                    p.hardClip        = clampf(p.hardClip + 0.22f, 0.0f, 1.0f);
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isR100 ? 1.5f : 2.0f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.78f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.48f, -1.0f, 1.0f);
+                    p.noiseLevel      = clampf(p.noiseLevel * 1.18f, 0.0f, 2.0f);
+                    p.hardClip        = clampf(p.hardClip + (isR100 ? 0.16f : 0.22f), 0.0f, 1.0f);
                 } else if (family == VoiceFamily::CymbalHiHat) {
-                    p.decayScale      = clampf(p.decayScale * 0.55f, 0.05f, 6.0f);
-                    p.pitchSemitones  = clampf(p.pitchSemitones + 3.0f, -48.0f, 48.0f);
+                    if (isHat) {
+                        p.decayScale      = clampf(p.decayScale * 0.52f, 0.05f, 6.0f);
+                        p.pitchSemitones  = clampf(p.pitchSemitones + 3.0f, -48.0f, 48.0f);
+                        p.transientShaper = clampf(p.transientShaper + 0.25f, -1.0f, 1.0f);
+                        p.damping         = clampf(p.damping + 0.08f, 0.0f, 1.0f);
+                    } else {
+                        p.decayScale      = clampf(p.decayScale * 0.85f, 0.05f, 6.0f);
+                        p.pitchSemitones  = clampf(p.pitchSemitones + 1.5f, -48.0f, 48.0f);
+                        p.damping         = clampf(p.damping + 0.12f, 0.0f, 1.0f);
+                    }
+                } else if (family == VoiceFamily::TomConga) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones - 3.0f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.72f, 0.05f, 6.0f);
+                    p.saturation      = clampf(p.saturation + 0.22f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::WoodRim) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.70f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.42f, -1.0f, 1.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.18f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::Metallic) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 1.5f, -48.0f, 48.0f);
+                    p.fmAmount        = clampf(p.fmAmount * 1.20f, 0.0f, 2.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.80f, 0.05f, 6.0f);
+                    p.saturation      = clampf(p.saturation + 0.22f, 0.0f, 1.0f);
+                } else { // Shaker
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.68f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.20f, -1.0f, 1.0f);
                 }
                 break;
+
             case ModernStyle::Drill:
                 if (family == VoiceFamily::Kick) {
-                    p.pitchSemitones  = clampf(p.pitchSemitones - 4.0f, -48.0f, 48.0f);
-                    p.decayScale      = clampf(p.decayScale * 2.8f, 0.05f, 6.0f);
-                    p.sustainLevel    = std::max(p.sustainLevel, 0.40f);
-                    p.glideMs         = std::max(p.glideMs, 48.0f);
-                    p.saturation      = clampf(p.saturation + 0.48f, 0.0f, 1.0f);
-                    p.hardClip        = clampf(p.hardClip + 0.20f, 0.0f, 1.0f);
+                    const float pitchDrop = isR100 ? -3.0f : -2.0f;
+                    const float decMult   = isDmx ? 3.1f : (isLm2 ? 2.7f : 2.2f);
+                    const float susMin    = isR100 ? 0.38f : (isDmx ? 0.44f : 0.42f);
+                    p.pitchSemitones    = clampf(p.pitchSemitones + pitchDrop, -48.0f, 48.0f);
+                    p.pitchEnvSemitones = clampf(p.pitchEnvSemitones + (isR100 ? 10.0f : 8.8f), -48.0f, 48.0f);
+                    p.decayScale        = clampf(p.decayScale * decMult, 0.05f, 6.0f);
+                    p.sustainLevel      = std::max(p.sustainLevel, susMin);
+                    p.glideMs           = std::max(p.glideMs, 48.0f);
+                    p.saturation        = clampf(p.saturation + (isDmx ? 0.48f : 0.43f), 0.0f, 1.0f);
+                    p.hardClip          = clampf(p.hardClip + (isR100 ? 0.18f : 0.22f), 0.0f, 1.0f);
                 } else if (family == VoiceFamily::Snare || family == VoiceFamily::WoodRim) {
-                    p.pitchSemitones  = clampf(p.pitchSemitones + 3.5f, -48.0f, 48.0f);
-                    p.decayScale      = clampf(p.decayScale * 0.72f, 0.05f, 6.0f);
-                    p.transientShaper = clampf(p.transientShaper + 0.55f, -1.0f, 1.0f);
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isR100 ? 2.5f : 3.5f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.65f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.58f, -1.0f, 1.0f);
+                    p.noiseLevel      = clampf(p.noiseLevel * 1.15f, 0.0f, 2.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.24f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::Clap) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 3.0f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.68f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.45f, -1.0f, 1.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.18f, 0.0f, 1.0f);
                 } else if (family == VoiceFamily::CymbalHiHat) {
-                    p.decayScale      = clampf(p.decayScale * 0.42f, 0.05f, 6.0f);
-                    p.damping         = clampf(p.damping + 0.25f, 0.0f, 1.0f);
+                    if (isHat) {
+                        p.pitchSemitones  = clampf(p.pitchSemitones + 2.0f, -48.0f, 48.0f);
+                        p.decayScale      = clampf(p.decayScale * 0.38f, 0.05f, 6.0f);
+                        p.damping         = clampf(p.damping + 0.26f, 0.0f, 1.0f);
+                        p.transientShaper = clampf(p.transientShaper + 0.30f, -1.0f, 1.0f);
+                    } else {
+                        p.decayScale      = clampf(p.decayScale * 0.78f, 0.05f, 6.0f);
+                        p.damping         = clampf(p.damping + 0.22f, 0.0f, 1.0f);
+                    }
+                } else if (family == VoiceFamily::TomConga) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones - 2.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.60f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.35f, -1.0f, 1.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.16f, 0.0f, 1.0f);
+                } else { // Metallic / Shaker
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.0f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.62f, 0.05f, 6.0f);
+                    p.damping         = clampf(p.damping + 0.20f, 0.0f, 1.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.25f, -1.0f, 1.0f);
                 }
                 break;
+
             case ModernStyle::Hoodtrap:
                 if (family == VoiceFamily::Kick) {
-                    p.pitchSemitones  = clampf(p.pitchSemitones - 2.0f, -48.0f, 48.0f);
-                    p.decayScale      = clampf(p.decayScale * 1.45f, 0.05f, 6.0f);
-                    p.transientShaper = clampf(p.transientShaper + 0.50f, -1.0f, 1.0f);
-                    p.hardClip        = clampf(p.hardClip + 0.42f, 0.0f, 1.0f);
+                    p.pitchSemitones    = clampf(p.pitchSemitones + (isR100 ? -2.0f : -1.5f), -48.0f, 48.0f);
+                    p.pitchEnvSemitones = clampf(p.pitchEnvSemitones + 7.0f, -48.0f, 48.0f);
+                    p.decayScale        = clampf(p.decayScale * (isDmx ? 1.65f : (isLm2 ? 1.45f : 1.25f)), 0.05f, 6.0f);
+                    p.transientShaper   = clampf(p.transientShaper + 0.52f, -1.0f, 1.0f);
+                    p.saturation        = clampf(p.saturation + 0.30f, 0.0f, 1.0f);
+                    p.hardClip          = clampf(p.hardClip + (isR100 ? 0.38f : 0.45f), 0.0f, 1.0f);
+                    if (isR100) p.damping = clampf(p.damping + 0.14f, 0.0f, 1.0f);
                 } else if (family == VoiceFamily::Snare || family == VoiceFamily::Clap) {
                     p.pitchSemitones  = clampf(p.pitchSemitones + 4.0f, -48.0f, 48.0f);
-                    p.decayScale      = clampf(p.decayScale * 0.65f, 0.05f, 6.0f);
-                    p.saturation      = clampf(p.saturation + 0.35f, 0.0f, 1.0f);
-                } else {
-                    p.clockHz = (p.clockHz > 100.0f) ? p.clockHz : 18500.0f;
+                    p.decayScale      = clampf(p.decayScale * 0.62f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.48f, -1.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.38f, 0.0f, 1.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.26f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::WoodRim) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 4.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.58f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.50f, -1.0f, 1.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.32f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::CymbalHiHat) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isHat ? 4.0f : 2.0f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * (isHat ? 0.45f : 0.72f), 0.05f, 6.0f);
+                    p.hardClip        = clampf(p.hardClip + (isHat ? 0.18f : 0.12f), 0.0f, 1.0f);
+                    setClockIfDefault(18500.0f);
+                } else { // TomConga / Metallic / Shaker
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.68f, 0.05f, 6.0f);
+                    p.saturation      = clampf(p.saturation + 0.28f, 0.0f, 1.0f);
+                    p.hardClip        = clampf(p.hardClip + 0.20f, 0.0f, 1.0f);
+                    setClockIfDefault(18500.0f);
                 }
                 break;
+
             case ModernStyle::Phonk:
                 if (family == VoiceFamily::Metallic) {
-                    p.fmAmount        = clampf(p.fmAmount * 1.45f, 0.0f, 2.0f);
-                    p.saturation      = clampf(p.saturation + 0.45f, 0.0f, 1.0f);
-                    p.softClip        = clampf(p.softClip + 0.35f, 0.0f, 1.0f);
+                    p.fmAmount        = clampf(p.fmAmount * 1.50f, 0.0f, 2.0f);
+                    p.decayScale      = clampf(p.decayScale * 1.25f, 0.05f, 6.0f);
+                    p.saturation      = clampf(p.saturation + 0.52f, 0.0f, 1.0f);
+                    p.softClip        = clampf(p.softClip + 0.38f, 0.0f, 1.0f);
+                    setBitIfDefault(9.0f);
+                    setClockIfDefault(16500.0f);
                 } else if (family == VoiceFamily::Kick) {
-                    p.pitchSemitones  = clampf(p.pitchSemitones - 3.0f, -48.0f, 48.0f);
-                    p.saturation      = clampf(p.saturation + 0.55f, 0.0f, 1.0f);
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isR100 ? -2.5f : -2.0f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * (isDmx ? 1.85f : (isLm2 ? 1.65f : 1.45f)), 0.05f, 6.0f);
+                    p.sustainLevel    = std::max(p.sustainLevel, 0.20f);
+                    p.saturation      = clampf(p.saturation + 0.56f, 0.0f, 1.0f);
                     p.softClip        = clampf(p.softClip + 0.40f, 0.0f, 1.0f);
-                } else {
-                    p.bitDepth        = (p.bitDepth >= 4.0f) ? p.bitDepth : 9.0f;
-                    p.clockHz         = (p.clockHz > 100.0f) ? p.clockHz : 16500.0f;
-                    p.saturation      = clampf(p.saturation + 0.32f, 0.0f, 1.0f);
-                }
-                break;
-            case ModernStyle::BoomBap:
-                if (family == VoiceFamily::Kick || family == VoiceFamily::Snare) {
-                    p.transientShaper = clampf(p.transientShaper + 0.30f, -1.0f, 1.0f);
+                    setBitIfDefault(9.5f);
+                    setClockIfDefault(16500.0f);
+                } else if (family == VoiceFamily::Snare || family == VoiceFamily::Clap) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 1.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.78f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.35f, -1.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.42f, 0.0f, 1.0f);
+                    p.softClip        = clampf(p.softClip + 0.28f, 0.0f, 1.0f);
+                    setBitIfDefault(9.0f);
+                    setClockIfDefault(16500.0f);
+                } else if (family == VoiceFamily::CymbalHiHat) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isHat ? 2.5f : 0.0f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * (isHat ? 0.55f : 0.78f), 0.05f, 6.0f);
                     p.saturation      = clampf(p.saturation + 0.28f, 0.0f, 1.0f);
-                    p.softClip        = clampf(p.softClip + 0.22f, 0.0f, 1.0f);
-                    p.bitDepth        = (p.bitDepth >= 4.0f) ? p.bitDepth : 12.0f;
-                    p.clockHz         = (p.clockHz > 100.0f) ? p.clockHz : 26040.0f;
-                } else {
-                    p.damping         = clampf(p.damping + 0.18f, 0.0f, 1.0f);
-                    p.clockHz         = (p.clockHz > 100.0f) ? p.clockHz : 26040.0f;
+                    setBitIfDefault(9.0f);
+                    setClockIfDefault(16500.0f);
+                } else { // TomConga / WoodRim / Shaker
+                    p.pitchSemitones  = clampf(p.pitchSemitones - 1.0f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.75f, 0.05f, 6.0f);
+                    p.saturation      = clampf(p.saturation + 0.35f, 0.0f, 1.0f);
+                    p.softClip        = clampf(p.softClip + 0.24f, 0.0f, 1.0f);
+                    setBitIfDefault(9.0f);
+                    setClockIfDefault(16500.0f);
                 }
                 break;
+
+            case ModernStyle::BoomBap: {
+                // Authentic SP-1200 / MPC60 repitch dust: keep DMX gritty below native 20.2 kHz
+                const float bbClockHz = isDmx ? 18500.0f : 26040.0f;
+                setBitIfDefault(12.0f);
+                setClockIfDefault(bbClockHz);
+                if (family == VoiceFamily::Kick) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isDmx ? -1.5f : -2.0f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 1.05f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.38f, -1.0f, 1.0f);
+                    p.damping         = clampf(p.damping + 0.22f, 0.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.34f, 0.0f, 1.0f);
+                    p.softClip        = clampf(p.softClip + 0.26f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::Snare) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isR100 ? -2.0f : -1.5f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.90f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.35f, -1.0f, 1.0f);
+                    p.noiseLevel      = clampf(p.noiseLevel * 1.12f, 0.0f, 2.0f);
+                    p.damping         = clampf(p.damping + 0.18f, 0.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.30f, 0.0f, 1.0f);
+                    p.softClip        = clampf(p.softClip + 0.24f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::CymbalHiHat) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isHat ? -2.0f : -1.5f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * (isHat ? 0.68f : 0.82f), 0.05f, 6.0f);
+                    p.damping         = clampf(p.damping + 0.26f, 0.0f, 1.0f);
+                } else { // Clap / TomConga / WoodRim / Metallic / Shaker
+                    p.pitchSemitones  = clampf(p.pitchSemitones - 2.0f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.82f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.24f, -1.0f, 1.0f);
+                    p.damping         = clampf(p.damping + 0.22f, 0.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.22f, 0.0f, 1.0f);
+                }
+                break;
+            }
+
+            case ModernStyle::Dancehall90s: {
+                // 90's Digital Dancehall (Steely & Clevie / King Jammy / Penthouse / Madhouse / Dave Kelly)
+                // Round chest-punching yard kick, high-pitched cracking digital snare, cutting rims/timbales,
+                // swept digital tom zaps, bright cutting cowbell & tight ticking 12-bit/24 kHz hats.
+                const float dhClockHz = isDmx ? 20200.0f : 24000.0f;
+                setBitIfDefault(12.0f);
+                setClockIfDefault(dhClockHz);
+                if (family == VoiceFamily::Kick) {
+                    const float pitchShift = isR100 ? -1.0f : 0.5f;
+                    const float decMult    = isDmx ? 1.35f : (isLm2 ? 1.22f : 0.96f);
+                    p.pitchSemitones    = clampf(p.pitchSemitones + pitchShift, -48.0f, 48.0f);
+                    p.pitchEnvSemitones = clampf(p.pitchEnvSemitones + 8.0f, -48.0f, 48.0f);
+                    p.decayScale        = clampf(p.decayScale * decMult, 0.05f, 6.0f);
+                    p.harmonicBalance   = clampf(p.harmonicBalance * 1.25f, 0.0f, 2.0f);
+                    p.transientShaper   = clampf(p.transientShaper + 0.42f, -1.0f, 1.0f);
+                    p.saturation        = clampf(p.saturation + 0.34f, 0.0f, 1.0f);
+                    p.softClip          = clampf(p.softClip + 0.26f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::Snare) {
+                    const float snPitch = isLm2 ? 4.5f : (isDmx ? 3.5f : 2.5f);
+                    p.pitchSemitones  = clampf(p.pitchSemitones + snPitch, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.72f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.52f, -1.0f, 1.0f);
+                    p.noiseLevel      = clampf(p.noiseLevel * 1.22f, 0.0f, 2.0f);
+                    p.saturation      = clampf(p.saturation + 0.28f, 0.0f, 1.0f);
+                    p.softClip        = clampf(p.softClip + 0.20f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::WoodRim) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isR100 ? 2.0f : 3.0f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.78f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.58f, -1.0f, 1.0f);
+                    p.resonance       = clampf(p.resonance + 0.18f, 0.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.26f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::TomConga) {
+                    p.pitchSemitones    = clampf(p.pitchSemitones + 2.5f, -48.0f, 48.0f);
+                    p.pitchEnvSemitones = clampf(p.pitchEnvSemitones + 9.0f, -48.0f, 48.0f);
+                    p.decayScale        = clampf(p.decayScale * 0.70f, 0.05f, 6.0f);
+                    p.transientShaper   = clampf(p.transientShaper + 0.35f, -1.0f, 1.0f);
+                    p.saturation        = clampf(p.saturation + 0.24f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::Clap) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.76f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.38f, -1.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.24f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::Metallic) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 2.0f, -48.0f, 48.0f);
+                    p.fmAmount        = clampf(p.fmAmount * 1.25f, 0.0f, 2.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.82f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.32f, -1.0f, 1.0f);
+                    p.saturation      = clampf(p.saturation + 0.30f, 0.0f, 1.0f);
+                } else if (family == VoiceFamily::CymbalHiHat) {
+                    p.pitchSemitones  = clampf(p.pitchSemitones + (isHat ? 2.0f : 1.5f), -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * (isHat ? 0.56f : 0.80f), 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + (isHat ? 0.30f : 0.15f), -1.0f, 1.0f);
+                } else { // Shaker
+                    p.pitchSemitones  = clampf(p.pitchSemitones + 1.5f, -48.0f, 48.0f);
+                    p.decayScale      = clampf(p.decayScale * 0.72f, 0.05f, 6.0f);
+                    p.transientShaper = clampf(p.transientShaper + 0.25f, -1.0f, 1.0f);
+                }
+                break;
+            }
         }
         return p;
     }
@@ -310,6 +552,33 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     out.collisionDecayMs = lerpf(a.collisionDecayMs, b.collisionDecayMs, t);
     out.waveguideFeedback = lerpf(a.waveguideFeedback, b.waveguideFeedback, t);
     out.waveguideDampHz  = lerpf(a.waveguideDampHz,  b.waveguideDampHz,  t);
+    out.fastDecayMs      = lerpf(a.fastDecayMs,      b.fastDecayMs,      t);
+    out.fastDecayMix     = lerpf(a.fastDecayMix,     b.fastDecayMix,     t);
+    out.epromGateMs      = lerpf(a.epromGateMs,      b.epromGateMs,      t);
+    out.eq1Hz            = lerpf(a.eq1Hz,            b.eq1Hz,            t);
+    out.eq1Q             = lerpf(a.eq1Q,             b.eq1Q,             t);
+    out.eq1Db            = lerpf(a.eq1Db,            b.eq1Db,            t);
+    out.eq2Hz            = lerpf(a.eq2Hz,            b.eq2Hz,            t);
+    out.eq2Q             = lerpf(a.eq2Q,             b.eq2Q,             t);
+    out.eq2Db            = lerpf(a.eq2Db,            b.eq2Db,            t);
+    out.eqHighHz         = lerpf(a.eqHighHz,         b.eqHighHz,         t);
+    out.eqHighDb         = lerpf(a.eqHighDb,         b.eqHighDb,         t);
+    out.postHpfHz        = lerpf(a.postHpfHz,        b.postHpfHz,        t);
+    for (size_t i = 0; i < 10u; ++i) {
+        out.melEqDb[i]   = lerpf(a.melEqDb[i],       b.melEqDb[i],       t);
+    }
+    out.tiltHz           = lerpf(a.tiltHz,           b.tiltHz,           t);
+    out.tiltStartDb      = lerpf(a.tiltStartDb,      b.tiltStartDb,      t);
+    out.tiltEndDb        = lerpf(a.tiltEndDb,        b.tiltEndDb,        t);
+    out.tiltTauMs        = lerpf(a.tiltTauMs,        b.tiltTauMs,        t);
+    out.envT0Ms          = lerpf(a.envT0Ms,          b.envT0Ms,          t);
+    out.envDb0           = lerpf(a.envDb0,           b.envDb0,           t);
+    out.envT1Ms          = lerpf(a.envT1Ms,          b.envT1Ms,          t);
+    out.envDb1           = lerpf(a.envDb1,           b.envDb1,           t);
+    out.envT2Ms          = lerpf(a.envT2Ms,          b.envT2Ms,          t);
+    out.envDb2           = lerpf(a.envDb2,           b.envDb2,           t);
+    out.envT3Ms          = lerpf(a.envT3Ms,          b.envT3Ms,          t);
+    out.envDb3           = lerpf(a.envDb3,           b.envDb3,           t);
 
     out.modalCount = std::max(a.modalCount, b.modalCount);
     for (size_t i = 0; i < DrumPreset::kPresetMaxModes; ++i) {

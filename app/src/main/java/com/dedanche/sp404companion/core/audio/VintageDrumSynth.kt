@@ -40,26 +40,29 @@ enum class VintageDrumGenre(
     // Oberheim DMX (1981)
     DMX_ORIGINAL("DMX 81 — Original", "DMX 81", "Original 1981 8-bit AM6070 + CEM3320/3360 kit", 112, false, 0, VintageMachineGroup.DMX, "Original (1981)"),
     DMX_TRAP("DMX 81 — Trap", "DMX TRAP", "DMX 81 voices with Modern Trap sub + snap", 140, true, 1, VintageMachineGroup.DMX, "Trap (Sub + Snap)"),
-    DMX_DRILL("DMX 81 — Drill", "DMX DRILL", "DMX 81 voices with Modern Drill glide + tight hats", 142, true, 2, VintageMachineGroup.DMX, "Drill (Glide + Tight)"),
+    DMX_DRILL("DMX 81 — Drill", "DMX DRILL", "DMX 81 voices with Modern Drill punch + tight hats", 142, true, 2, VintageMachineGroup.DMX, "Drill (Punch + Tight)"),
     DMX_HOODTRAP("DMX 81 — Hoodtrap", "DMX HOOD", "DMX 81 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.DMX, "Hoodtrap (Hard Clip)"),
     DMX_PHONK("DMX 81 — Phonk", "DMX PHONK", "DMX 81 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.DMX, "Phonk (Cowbell + 9-bit)"),
-    DMX_BOOMBAP("DMX 81 — Boom Bap", "DMX B-BAP", "DMX 81 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.DMX, "Boom Bap (12-bit 26kHz)"),
+    DMX_BOOMBAP("DMX 81 — Boom Bap", "DMX B-BAP", "DMX 81 voices with Boom Bap 12-bit 18.5kHz dust", 92, true, 5, VintageMachineGroup.DMX, "Boom Bap (12-bit Dust)"),
+    DMX_DANCEHALL_90S("DMX 81 — 90's Digital Dancehall", "DMX DH90", "DMX 81 voices with 90's Digital Dancehall yard punch + crack", 94, true, 6, VintageMachineGroup.DMX, "90's Digital Dancehall"),
 
     // LinnDrum LM-2 (1982)
     LM2_ORIGINAL("LM-2 82 — Original", "LM-2 82", "Original 1982 AM6070 + dynamic CEM3320 kit", 116, false, 0, VintageMachineGroup.LM2, "Original (1982)"),
     LM2_TRAP("LM-2 82 — Trap", "LM2 TRAP", "LM-2 82 voices with Modern Trap sub + snap", 140, true, 1, VintageMachineGroup.LM2, "Trap (Sub + Snap)"),
-    LM2_DRILL("LM-2 82 — Drill", "LM2 DRILL", "LM-2 82 voices with Modern Drill glide + tight hats", 142, true, 2, VintageMachineGroup.LM2, "Drill (Glide + Tight)"),
+    LM2_DRILL("LM-2 82 — Drill", "LM2 DRILL", "LM-2 82 voices with Modern Drill punch + tight hats", 142, true, 2, VintageMachineGroup.LM2, "Drill (Punch + Tight)"),
     LM2_HOODTRAP("LM-2 82 — Hoodtrap", "LM2 HOOD", "LM-2 82 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.LM2, "Hoodtrap (Hard Clip)"),
     LM2_PHONK("LM-2 82 — Phonk", "LM2 PHONK", "LM-2 82 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.LM2, "Phonk (Cowbell + 9-bit)"),
     LM2_BOOMBAP("LM-2 82 — Boom Bap", "LM2 B-BAP", "LM-2 82 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap (12-bit 26kHz)"),
+    LM2_DANCEHALL_90S("LM-2 82 — 90's Digital Dancehall", "LM2 DH90", "LM-2 82 voices with 90's Digital Dancehall yard punch + crack", 94, true, 6, VintageMachineGroup.LM2, "90's Digital Dancehall"),
 
     // Kawai R-100 (1986)
     R100_ORIGINAL("R-100 86 — Original", "R-100 86", "Original 1986 12-bit/32kHz + gated cavern kit", 120, false, 0, VintageMachineGroup.R100, "Original (1986)"),
     R100_TRAP("R-100 86 — Trap", "R100 TRAP", "R-100 86 voices with Modern Trap sub + snap", 140, true, 1, VintageMachineGroup.R100, "Trap (Sub + Snap)"),
-    R100_DRILL("R-100 86 — Drill", "R100 DRILL", "R-100 86 voices with Modern Drill glide + tight hats", 142, true, 2, VintageMachineGroup.R100, "Drill (Glide + Tight)"),
+    R100_DRILL("R-100 86 — Drill", "R100 DRILL", "R-100 86 voices with Modern Drill punch + tight hats", 142, true, 2, VintageMachineGroup.R100, "Drill (Punch + Tight)"),
     R100_HOODTRAP("R-100 86 — Hoodtrap", "R100 HOOD", "R-100 86 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.R100, "Hoodtrap (Hard Clip)"),
     R100_PHONK("R-100 86 — Phonk", "R100 PHONK", "R-100 86 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.R100, "Phonk (Cowbell + 9-bit)"),
-    R100_BOOMBAP("R-100 86 — Boom Bap", "R100 B-BAP", "R-100 86 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.R100, "Boom Bap (12-bit 26kHz)");
+    R100_BOOMBAP("R-100 86 — Boom Bap", "R100 B-BAP", "R-100 86 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.R100, "Boom Bap (12-bit 26kHz)"),
+    R100_DANCEHALL_90S("R-100 86 — 90's Digital Dancehall", "R100 DH90", "R-100 86 voices with 90's Digital Dancehall yard punch + timbale", 94, true, 6, VintageMachineGroup.R100, "90's Digital Dancehall");
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -68,7 +71,7 @@ data class VintageDrumPatch(
     val presetId: Int = 1,
     val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100
     val modernMode: Boolean = false,
-    val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap
+    val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap, 6=Dancehall90s
     val pitchSemitones: Float = 0f,
     val decayScale: Float = 1f,
     val damping: Float = 0f,
@@ -98,7 +101,7 @@ data class VintageDrumPatch(
         return copy(
             presetId = pid,
             machineId = info.machineId,
-            modernStyle = modernStyle.coerceIn(0, 5),
+            modernStyle = modernStyle.coerceIn(0, 6),
             pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-48f, 48f) ?: 0f,
             decayScale = decayScale.takeIf { it.isFinite() }?.coerceIn(0.05f, 6f) ?: 1f,
             damping = damping.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
@@ -181,7 +184,7 @@ object VintageDrumSynth {
     const val TAB: Int = 31
     const val PRESET_COUNT: Int = 61
 
-    val STYLE_LABELS: List<String> = listOf("ORIG", "TRAP", "DRIL", "HOOD", "PHNK", "BBAP")
+    val STYLE_LABELS: List<String> = listOf("ORIG", "TRAP", "DRIL", "HOOD", "PHNK", "BBAP", "DH90")
 
     /** Exact 1-to-1 metadata mirror of C++ `vde::PresetRegistry` (IDs 0..60). */
     val PRESETS: List<VintagePresetInfo> = listOf(
@@ -264,6 +267,7 @@ object VintageDrumSynth {
             "HOODTRAP_MODERN" -> VintageDrumGenre.DMX_HOODTRAP
             "PHONK_MODERN" -> VintageDrumGenre.DMX_PHONK
             "BOOMBAP_MODERN" -> VintageDrumGenre.DMX_BOOMBAP
+            "DANCEHALL_90S_MODERN" -> VintageDrumGenre.DMX_DANCEHALL_90S
             else -> runCatching { VintageDrumGenre.valueOf(name) }.getOrElse { fallback }
         }
     }
@@ -289,15 +293,19 @@ object VintageDrumSynth {
         checkCancelled: () -> Unit = {}
     ): Pair<VintageDrumGenre, List<KitPad>> {
         val resolved = resolveGenre(genre, rng)
+        val st = resolved.styleId
+        val isDancehall = (st == 6)
+        val isPhonk = (st == 4)
+        val isTrapOrDrill = (st == 1 || st == 2)
         val presetIds: List<Int> = when (resolved.machineGroup) {
             VintageMachineGroup.DMX -> listOf(
-                2, if (rng.nextBoolean()) 1 else 0, 5, 17,     // 0..3: Kick A, Kick M/S, Snare A, Clap
-                9, 10, 11, 18,                                  // 4..7: CHH, CHH Acc, OHH, Rimshot
-                6, 7, 8, 20,                                    // 8..11: Tom H/M/L, Cowbell
-                if (rng.nextBoolean()) 4 else 3,                // 12: Ghost Snare M/S
-                if (rng.nextBoolean()) 15 else 19,              // 13: Shaker / Tambourine
-                if (rng.nextBoolean()) 12 else 13,              // 14: Ride Soft / Loud
-                14                                              // 15: Crash
+                2, if (isDancehall || isPhonk || rng.nextBoolean()) 1 else 0, 5, 17, // 0..3: Kick A, Kick M/S, Snare A, Clap
+                9, 10, 11, 18,                                                       // 4..7: CHH, CHH Acc, OHH, Rimshot
+                6, 7, 8, 20,                                                         // 8..11: Tom H/M/L, Cowbell
+                if (isDancehall || rng.nextBoolean()) 4 else 3,                      // 12: Ghost Snare M/S
+                if (isDancehall) 19 else if (rng.nextBoolean()) 15 else 19,          // 13: Tambourine / Shaker
+                if (isDancehall || rng.nextBoolean()) 13 else 12,                    // 14: Ride Loud / Soft
+                14                                                                   // 15: Crash
             )
             VintageMachineGroup.LM2 -> listOf(
                 21, 21, 22, 33, // 0..3: Bass Drum, Alt Bass, Snare, Hand Clap
@@ -308,14 +316,15 @@ object VintageDrumSynth {
                 if (idx == 12 && rng.nextBoolean()) 30 else base // Alternate High/Low Conga
             }
             VintageMachineGroup.R100 -> listOf(
-                37, if (rng.nextBoolean()) 38 else 39,          // 0..1: BD1 Tight, BD2 Gated / BD3 Heavy
-                40, 53,                                         // 2..3: SD1 Crack, Handclap
-                46, 59, 47, if (rng.nextBoolean()) 41 else 60,  // 4..7: CHH, Timbale, OHH, SD2 Gated / Claves
-                43, 44, 45, if (rng.nextBoolean()) 54 else 56,  // 8..11: Tom H/M/L, Cowbell / Agogo
-                if (rng.nextBoolean()) 57 else 42,              // 12: Conga / SD3 Punch
-                if (rng.nextBoolean()) 55 else 58,              // 13: Shaker / Tambourine
-                if (rng.nextBoolean()) 50 else 51,              // 14: Ride 1 / Ride 2
-                listOf(48, 49, 52)[rng.nextInt(3)]              // 15: Crash 1 / Crash 2 / China
+                if (isPhonk) 39 else 37,                                                         // 0: Main Kick (BD3 Heavy for Phonk, BD1 Tight else)
+                if (isTrapOrDrill || isDancehall) 39 else if (rng.nextBoolean()) 38 else 39,     // 1: Alt Kick (avoid 80s gated cavern BD2 in Trap/Drill/DH90)
+                40, 53,                                                                          // 2..3: SD1 Crack, Handclap
+                46, 59, 47, if (isDancehall) 60 else if (isTrapOrDrill) 42 else if (rng.nextBoolean()) 41 else 60, // 4..7: CHH, Timbale, OHH, Claves/SD
+                43, 44, 45, if (isPhonk || isDancehall) 54 else if (rng.nextBoolean()) 54 else 56,                 // 8..11: Tom H/M/L, Cowbell (guaranteed Phonk/DH90) / Agogo
+                if (isDancehall) 57 else if (rng.nextBoolean()) 57 else 42,                      // 12: Conga / SD3 Punch
+                if (isDancehall) (if (rng.nextBoolean()) 58 else 55) else if (rng.nextBoolean()) 55 else 58,       // 13: Tambourine / Shaker
+                if (rng.nextBoolean()) 50 else 51,                                               // 14: Ride 1 / Ride 2
+                if (isDancehall) 48 else listOf(48, 49, 52)[rng.nextInt(3)]                      // 15: Crash 1 / Crash 2 / China
             )
             null -> listOf(
                 listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
@@ -382,7 +391,8 @@ object VintageDrumSynth {
         val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
         val sr = OfflineRenderRate.current.toFloat()
         val info = presetInfo(p.presetId)
-        val estSec = ((info.nominalDecayMs * p.decayScale + p.releaseMs + 250f) / 1000f).coerceIn(0.18f, 3.5f)
+        val styleDecayBoost = if (p.modernMode && info.familyId == 0 && p.modernStyle in setOf(1, 2, 4)) 3.2f else 1.4f
+        val estSec = ((info.nominalDecayMs * p.decayScale * styleDecayBoost + p.releaseMs + 280f) / 1000f).coerceIn(0.20f, 3.5f)
         val maxFrames = (estSec * sr).roundToInt().coerceIn(2048, (sr * 3.5f).roundToInt())
 
         if (NativeVdeAudio.isAvailable) {
@@ -420,7 +430,8 @@ object VintageDrumSynth {
         val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
         val sr = OfflineRenderRate.current.toFloat()
         val info = presetInfo(p.presetId)
-        val estSec = ((info.nominalDecayMs * p.decayScale + p.releaseMs + 250f) / 1000f).coerceIn(0.18f, 3.5f)
+        val styleDecayBoost = if (p.modernMode && info.familyId == 0 && p.modernStyle in setOf(1, 2, 4)) 3.2f else 1.4f
+        val estSec = ((info.nominalDecayMs * p.decayScale * styleDecayBoost + p.releaseMs + 280f) / 1000f).coerceIn(0.20f, 3.5f)
         val maxFrames = (estSec * sr).roundToInt().coerceIn(2048, (sr * 3.5f).roundToInt())
 
         if (NativeVdeAudio.isAvailable) {

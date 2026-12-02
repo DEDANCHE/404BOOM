@@ -11,9 +11,14 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 
@@ -291,6 +296,10 @@ bool parseStyle(const char* v, vde::ModernStyle& out) {
     if (std::strcmp(v, "hoodtrap") == 0 || std::strcmp(v, "3") == 0) { out = vde::ModernStyle::Hoodtrap; return true; }
     if (std::strcmp(v, "phonk") == 0    || std::strcmp(v, "4") == 0) { out = vde::ModernStyle::Phonk;    return true; }
     if (std::strcmp(v, "boombap") == 0  || std::strcmp(v, "5") == 0) { out = vde::ModernStyle::BoomBap;  return true; }
+    if (std::strcmp(v, "dancehall") == 0 || std::strcmp(v, "dancehall90s") == 0 || std::strcmp(v, "6") == 0) {
+        out = vde::ModernStyle::Dancehall90s;
+        return true;
+    }
     return false;
 }
 
@@ -304,7 +313,7 @@ void printUsage() {
         << "Options:\n"
         << "  --sr <44100|48000|88200|96000>          Sample rate (default: 48000)\n"
         << "  --mode <original|modern>                Engine mode (default: original)\n"
-        << "  --style <none|trap|drill|hoodtrap|phonk|boombap|0..5>\n"
+        << "  --style <none|trap|drill|hoodtrap|phonk|boombap|dancehall|0..6>\n"
         << "  --vel <0.05..1.0>                       Velocity (default: 0.95)\n"
         << "  --pan <-1.0..1.0>                       Pan (default: 0.0)\n"
         << "  --seed <uint32>                         Deterministic PRNG seed (default: 1981)\n"
@@ -352,6 +361,139 @@ bool renderSingle(vde::VintageDrumEngine& eng,
     return writeWavPcm16(outPath, bufL, bufR, srU32, stereo);
 }
 
+void applyPresetField(vde::DrumPreset& p, const std::string& k, float v) {
+    if (!std::isfinite(v)) return;
+    if      (k == "baseFreqHz")       p.baseFreqHz = vde::clampf(v, 20.0f, 14000.0f);
+    else if (k == "attackMs")         p.attackMs = vde::clampf(v, 0.02f, 80.0f);
+    else if (k == "decayMs")          p.decayMs = vde::clampf(v, 10.0f, 4000.0f);
+    else if (k == "fastDecayMs")      p.fastDecayMs = vde::clampf(v, 0.0f, 1500.0f);
+    else if (k == "fastDecayMix")     p.fastDecayMix = vde::clampf(v, 0.0f, 0.85f);
+    else if (k == "epromGateMs")      p.epromGateMs = vde::clampf(v, 0.0f, 4000.0f);
+    else if (k == "pitchFastSt")      p.pitchFastSt = vde::clampf(v, -12.0f, 36.0f);
+    else if (k == "pitchFastTauMs")   p.pitchFastTauMs = vde::clampf(v, 0.5f, 40.0f);
+    else if (k == "modalMix")         p.modalMix = vde::clampf(v, 0.0f, 2.0f);
+    else if (k == "harmonicMix")      p.harmonicMix = vde::clampf(v, 0.0f, 2.0f);
+    else if (k == "noiseMix")         p.noiseMix = vde::clampf(v, 0.0f, 2.0f);
+    else if (k == "noiseDecayMs")     p.noiseDecayMs = vde::clampf(v, 4.0f, 4000.0f);
+    else if (k == "noiseLowHz")       p.noiseLowHz = vde::clampf(v, 80.0f, 12000.0f);
+    else if (k == "noiseLowGain")     p.noiseLowGain = vde::clampf(v, 0.0f, 2.5f);
+    else if (k == "noiseMidHz")       p.noiseMidHz = vde::clampf(v, 300.0f, 14000.0f);
+    else if (k == "noiseMidGain")     p.noiseMidGain = vde::clampf(v, 0.0f, 2.5f);
+    else if (k == "noiseHighHz")      p.noiseHighHz = vde::clampf(v, 1500.0f, 16000.0f);
+    else if (k == "noiseHighGain")    p.noiseHighGain = vde::clampf(v, 0.0f, 3.0f);
+    else if (k == "transientLevel")   p.transientLevel = vde::clampf(v, 0.0f, 2.0f);
+    else if (k == "transientDecayMs") p.transientDecayMs = vde::clampf(v, 0.5f, 20.0f);
+    else if (k == "transientCutoffHz") p.transientCutoffHz = vde::clampf(v, 400.0f, 16000.0f);
+    else if (k == "filterCutoffHz")   p.electronics.filterCutoffHz = vde::clampf(v, 500.0f, 18000.0f);
+    else if (k == "reverbMix")        p.reverbMix = vde::clampf(v, 0.0f, 0.75f);
+    else if (k == "clapTailDecayMs")  p.clapTailDecayMs = vde::clampf(v, 25.0f, 800.0f);
+    else if (k == "clapBurstDecayMs") p.clapBurstDecayMs = vde::clampf(v, 3.0f, 40.0f);
+    else if (k == "clapSpreadScale") {
+        const float sc = vde::clampf(v, 0.35f, 2.5f);
+        for (size_t i = 0; i < p.clapCount && i < 5u; ++i) p.clapOffsetsMs[i] *= sc;
+    }
+    else if (k == "eq1Hz")    p.eq1Hz    = vde::clampf(v, 40.0f, 6000.0f);
+    else if (k == "eq1Q")     p.eq1Q     = vde::clampf(v, 0.4f, 5.0f);
+    else if (k == "eq1Db")    p.eq1Db    = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "eq2Hz")    p.eq2Hz    = vde::clampf(v, 300.0f, 12000.0f);
+    else if (k == "eq2Q")     p.eq2Q     = vde::clampf(v, 0.4f, 5.0f);
+    else if (k == "eq2Db")    p.eq2Db    = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "eqHighHz") p.eqHighHz = vde::clampf(v, 1500.0f, 14000.0f);
+    else if (k == "eqHighDb") p.eqHighDb = vde::clampf(v, -16.0f, 16.0f);
+    else if (k == "damping")       p.damping = vde::clampf(v, 0.0f, 0.95f);
+    else if (k == "metallicPulse") p.metallicPulse = vde::clampf(v, 0.0f, 1.0f);
+    else if (k == "fmIndex")       p.fmIndex = vde::clampf(v, 0.0f, 8.0f);
+    else if (k == "fmMix")         p.fmMix = vde::clampf(v, 0.0f, 2.0f);
+    else if (k == "mode1Ratio")    p.modes[1].freqRatio = vde::clampf(v, 0.3f, 8.0f);
+    else if (k == "mode2Ratio")    p.modes[2].freqRatio = vde::clampf(v, 0.3f, 8.0f);
+    else if (k == "mode3Ratio")    p.modes[3].freqRatio = vde::clampf(v, 0.3f, 8.0f);
+    else if (k == "mode1Amp")      p.modes[1].amplitude = vde::clampf(v, 0.0f, 1.5f);
+    else if (k == "mode2Amp")      p.modes[2].amplitude = vde::clampf(v, 0.0f, 1.5f);
+    else if (k == "mode3Amp")      p.modes[3].amplitude = vde::clampf(v, 0.0f, 1.5f);
+    else if (k == "postHpfHz")     p.postHpfHz   = vde::clampf(v, 0.0f, 2400.0f);
+    else if (k == "mel0")          p.melEqDb[0]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel1")          p.melEqDb[1]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel2")          p.melEqDb[2]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel3")          p.melEqDb[3]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel4")          p.melEqDb[4]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel5")          p.melEqDb[5]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel6")          p.melEqDb[6]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel7")          p.melEqDb[7]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel8")          p.melEqDb[8]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "mel9")          p.melEqDb[9]  = vde::clampf(v, -14.0f, 14.0f);
+    else if (k == "tiltHz")        p.tiltHz      = vde::clampf(v, 350.0f, 12000.0f);
+    else if (k == "tiltStartDb")   p.tiltStartDb = vde::clampf(v, -15.0f, 15.0f);
+    else if (k == "tiltEndDb")     p.tiltEndDb   = vde::clampf(v, -15.0f, 15.0f);
+    else if (k == "tiltTauMs")     p.tiltTauMs   = vde::clampf(v, 4.0f, 2500.0f);
+    else if (k == "envT0Ms")       p.envT0Ms     = vde::clampf(v, 0.0f, 40.0f);
+    else if (k == "envDb0")        p.envDb0      = vde::clampf(v, -24.0f, 6.0f);
+    else if (k == "envT1Ms")       p.envT1Ms     = vde::clampf(v, 2.0f, 2000.0f);
+    else if (k == "envDb1")        p.envDb1      = vde::clampf(v, -24.0f, 12.0f);
+    else if (k == "envT2Ms")       p.envT2Ms     = vde::clampf(v, 6.0f, 4000.0f);
+    else if (k == "envDb2")        p.envDb2      = vde::clampf(v, -28.0f, 12.0f);
+    else if (k == "envT3Ms")       p.envT3Ms     = vde::clampf(v, 12.0f, 8000.0f);
+    else if (k == "envDb3")        p.envDb3      = vde::clampf(v, -36.0f, 12.0f);
+}
+
+int runPipeEval(vde::VintageDrumEngine& eng, float vel) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    const float sr = eng.sampleRate();
+    std::string line;
+    std::vector<float> bufL;
+    std::vector<float> bufR;
+    while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        std::istringstream iss(line);
+        int pid = 0;
+        float durSec = 1.5f;
+        uint32_t seed = 1981u;
+        if (!(iss >> pid >> durSec >> seed)) continue;
+        if (pid < 0 || pid >= vde::PresetRegistry::count()) {
+            const uint32_t zero = 0u;
+            std::fwrite(&zero, sizeof(uint32_t), 1, stdout);
+            std::fflush(stdout);
+            continue;
+        }
+        vde::DrumPreset p = vde::PresetRegistry::get(pid);
+        std::string tok;
+        while (iss >> tok) {
+            const size_t eq = tok.find('=');
+            if (eq == std::string::npos || eq == 0 || eq + 1 >= tok.size()) continue;
+            const std::string key = tok.substr(0, eq);
+            const float val = std::strtof(tok.substr(eq + 1).c_str(), nullptr);
+            applyPresetField(p, key, val);
+        }
+        const size_t totalFrames = static_cast<size_t>(std::lrintf(vde::clampf(durSec, 0.08f, 4.0f) * sr));
+        bufL.assign(totalFrames, 0.0f);
+        bufR.assign(totalFrames, 0.0f);
+
+        eng.reset();
+        eng.setModeDirect(vde::EngineMode::Original);
+        eng.setModernStyleDirect(vde::ModernStyle::None);
+        eng.setModernParamsDirect(vde::ModernParams{});
+        eng.triggerCustomPresetDirect(p, vde::clampf(vel, 0.02f, 1.0f), 0.0f, seed);
+
+        constexpr size_t kBlock = 256u;
+        size_t rendered = 0;
+        const size_t minFrames = static_cast<size_t>(std::lrintf(sr * 0.05f));
+        while (rendered < totalFrames) {
+            const size_t chunk = std::min(kBlock, totalFrames - rendered);
+            eng.processStereo(bufL.data() + rendered, bufR.data() + rendered, chunk);
+            rendered += chunk;
+            if (rendered >= minFrames && eng.getActiveVoiceCount() == 0) break;
+        }
+        const uint32_t nOut = static_cast<uint32_t>(rendered);
+        std::fwrite(&nOut, sizeof(uint32_t), 1, stdout);
+        if (nOut > 0u) {
+            std::fwrite(bufL.data(), sizeof(float), nOut, stdout);
+        }
+        std::fflush(stdout);
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -361,6 +503,7 @@ int main(int argc, char** argv) {
     }
 
     bool listOnly = false;
+    bool pipeEval = false;
     int presetId = 0;
     std::string outPath;
     std::string batchDir;
@@ -397,6 +540,8 @@ int main(int argc, char** argv) {
             return 0;
         } else if (arg == "--list") {
             listOnly = true;
+        } else if (arg == "--pipe-eval") {
+            pipeEval = true;
         } else if (arg == "--preset") {
             if (!needVal(v)) return 1;
             presetId = std::atoi(v);
@@ -502,6 +647,10 @@ int main(int argc, char** argv) {
     sanitizeModernParams(modern);
 
     auto engine = std::make_unique<vde::VintageDrumEngine>(sr);
+
+    if (pipeEval) {
+        return runPipeEval(*engine, vel);
+    }
 
     if (!batchDir.empty()) {
         const int n = vde::PresetRegistry::count();

@@ -216,4 +216,110 @@ private:
     bool   active_     = false;
 };
 
+/**
+ * 4-knot parametric piecewise-log amplitude contour shaper (attack/early/mid/tail).
+ * Smoothly interpolates dB gain across (0, db0) -> (t0, 0) -> (t1, db1) -> (t2, db2) -> (t3, db3)
+ * with smooth tail slope continuation when db3 < db2. Exact unity 1.0 bypass when all dB == 0.
+ * Zero heap, sample-rate invariant (times in ms), strictly bounded linear gain.
+ */
+class PiecewiseLogContour final {
+public:
+    void reset() noexcept {
+        active_ = false;
+        samplePos_ = 0u;
+        curGain_ = 1.0f;
+        gainStep_ = 0.0f;
+        strideCounter_ = 0u;
+    }
+
+    void trigger(float t0Ms, float db0,
+                 float t1Ms, float db1,
+                 float t2Ms, float db2,
+                 float t3Ms, float db3,
+                 float sampleRate) noexcept {
+        const float d0 = clampf(db0, -24.0f, 6.0f);
+        const float d1 = clampf(db1, -24.0f, 12.0f);
+        const float d2 = clampf(db2, -28.0f, 12.0f);
+        const float d3 = clampf(db3, -36.0f, 12.0f);
+        if (std::fabs(d0) < 0.05f && std::fabs(d1) < 0.05f &&
+            std::fabs(d2) < 0.05f && std::fabs(d3) < 0.05f) {
+            reset();
+            return;
+        }
+        const float sr = clampSampleRate(sampleRate);
+        invSrMs_ = 1000.0f / sr;
+        t0_ = clampf(t0Ms, 0.0f, 40.0f);
+        t1_ = std::max(t0_ + 2.0f, clampf(t1Ms, 2.0f, 2000.0f));
+        t2_ = std::max(t1_ + 4.0f, clampf(t2Ms, 6.0f, 4000.0f));
+        t3_ = std::max(t2_ + 6.0f, clampf(t3Ms, 12.0f, 8000.0f));
+        db0_ = d0;
+        db1_ = d1;
+        db2_ = d2;
+        db3_ = d3;
+        // Negative tail continuation slope (dB/ms) when tail is decaying faster than underlying env
+        tailSlopeDbPerMs_ = (db3_ < db2_)
+            ? clampf((db3_ - db2_) / std::max(1.0f, t3_ - t2_), -0.6f, 0.0f)
+            : 0.0f;
+        samplePos_ = 0u;
+        curGain_ = evalGain(0.0f);
+        gainStep_ = 0.0f;
+        strideCounter_ = 0u;
+        active_ = true;
+    }
+
+    float next() noexcept {
+        if (!active_) return 1.0f;
+        if (strideCounter_ == 0u) {
+            const float nextMs   = static_cast<float>(samplePos_ + kControlStride) * invSrMs_;
+            const float nextGain = evalGain(nextMs);
+            gainStep_            = (nextGain - curGain_) * (1.0f / static_cast<float>(kControlStride));
+            strideCounter_       = kControlStride;
+        }
+        const float out = curGain_;
+        curGain_ += gainStep_;
+        --strideCounter_;
+        ++samplePos_;
+        return out;
+    }
+
+private:
+    float evalGain(float ms) const noexcept {
+        float db = 0.0f;
+        if (t0_ > 0.05f && ms < t0_) {
+            const float u = ms / t0_;
+            db = lerpf(db0_, 0.0f, u);
+        } else if (ms < t1_) {
+            const float startDb = (t0_ > 0.05f) ? 0.0f : db0_;
+            const float u = (ms - t0_) / std::max(0.5f, t1_ - t0_);
+            db = lerpf(startDb, db1_, u);
+        } else if (ms < t2_) {
+            const float u = (ms - t1_) / std::max(0.5f, t2_ - t1_);
+            db = lerpf(db1_, db2_, u);
+        } else if (ms < t3_) {
+            const float u = (ms - t2_) / std::max(0.5f, t3_ - t2_);
+            db = lerpf(db2_, db3_, u);
+        } else {
+            db = std::max(-48.0f, db3_ + (ms - t3_) * tailSlopeDbPerMs_);
+        }
+        return clampf(dbToLinear(db), 0.004f, 3.8f);
+    }
+
+    static constexpr uint32_t kControlStride = 16u;
+    float    invSrMs_          = 1000.0f / 48000.0f;
+    float    t0_               = 0.0f;
+    float    t1_               = 20.0f;
+    float    t2_               = 80.0f;
+    float    t3_               = 220.0f;
+    float    db0_              = 0.0f;
+    float    db1_              = 0.0f;
+    float    db2_              = 0.0f;
+    float    db3_              = 0.0f;
+    float    tailSlopeDbPerMs_ = 0.0f;
+    float    curGain_          = 1.0f;
+    float    gainStep_         = 0.0f;
+    uint32_t strideCounter_    = 0u;
+    uint32_t samplePos_        = 0u;
+    bool     active_           = false;
+};
+
 } // namespace vde::dsp

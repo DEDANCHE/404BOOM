@@ -58,10 +58,19 @@ public:
         transientLpf_.reset();
         clapBodyFilter_.reset();
         cymbalHpf_.reset();
+        cymbalHpf2_.reset();
+        postMetalHpf_.reset();
+        usePostMetalHpf_ = false;
+        bodyEq_.reset();
+        melEq_.reset();
+        spectralTilt_.reset();
+        envContour_.reset();
         sideWidthFilter_.reset();
         waveguide_.reset();
         reverb_.reset();
         electronics_.reset();
+        fastMix_         = 0.0f;
+        epromGateSample_ = 0u;
     }
 
     /**
@@ -152,9 +161,18 @@ public:
         fmBalance_       = preset.fmMix       * (isModern ? clampf(modern.fmAmount,        0.0f, 2.0f) : 1.0f);
         transientGain_   = preset.transientLevel * (isModern ? dbToLinear(clampf(modern.transientShaper, -1.0f, 1.0f) * 9.0f) : 1.0f);
 
-        // Main ADSR + pitch + transient + noise + FM envelopes
+        // Main ADSR + optional dual-slope fast punch envelope + EPROM end-gate
         const float holdMs = (effSustain > 0.01f) ? clampf(effDecay * 0.55f, 15.0f, 2500.0f) : effDecay;
         ampEnv_.trigger(effAttackMs_, effDecay, effSustain, effRelease, holdMs, sampleRate_);
+        fastMix_ = (preset.fastDecayMix > 0.005f && preset.fastDecayMs > 2.0f)
+            ? clampf(preset.fastDecayMix, 0.0f, 0.85f)
+            : 0.0f;
+        if (fastMix_ > 0.0f) {
+            fastEnv_.trigger(effAttackMs_, clampf(preset.fastDecayMs * decayScale, 2.0f, 4000.0f), sampleRate_, 1.0f);
+        }
+        epromGateSample_ = (!isModern && preset.epromGateMs > 8.0f)
+            ? static_cast<size_t>(clampf(preset.epromGateMs, 8.0f, 6000.0f) * 0.001f * sampleRate_)
+            : 0u;
 
         const float pitchEnvExtra = isModern ? modern.pitchEnvSemitones : 0.0f;
         pitchEnv_.trigger(preset.pitchFastSt + pitchEnvExtra, preset.pitchFastTauMs,
@@ -229,14 +247,17 @@ public:
             }
             additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
 
-            // Dedicated 2-pole metallic HPF tracks calibrated baseFreqHz so low-mid mud is stripped
-            // without attenuating primary measured modal peaks (3.3-4.8 kHz HH, 1.8-4.7 kHz Cymbals)
+            // Dedicated 4-pole 24 dB/oct Butterworth HPF tracks calibrated baseFreqHz so <250 Hz bleed
+            // is eliminated without attenuating primary measured modal peaks (3.3-4.8 kHz HH, 1.8-4.7 kHz Cymbals)
             cymbalHpf_.reset();
+            cymbalHpf2_.reset();
             const bool isHiHat = (preset.chokeGroup == ChokeGroup::HiHat);
             const float baseHpfHz = isHiHat
                 ? clampf(targetBaseHz_ * 0.78f, 1800.0f, 3400.0f)
                 : clampf(targetBaseHz_ * 0.72f, 1200.0f, 2600.0f);
-            cymbalHpf_.configure(clampf(baseHpfHz, 600.0f, sampleRate_ * 0.40f), 0.78f, sampleRate_);
+            const float safeHpf = clampf(baseHpfHz, 600.0f, sampleRate_ * 0.40f);
+            cymbalHpf_.configure(safeHpf, 0.541196f, sampleRate_);
+            cymbalHpf2_.configure(safeHpf, 1.306563f, sampleRate_);
         }
 
         // Clap multi-pulse flam & palm resonance filter
@@ -247,14 +268,16 @@ public:
             clapBodyFilter_.configure(clampf(targetBaseHz_, 320.0f, 5200.0f), 1.85f, sampleRate_);
         }
 
-        // Stochastic particle collisions (Shaker / Cabasa / Tambourine) + pitch-tracked HPF
+        // Stochastic particle collisions (Shaker / Cabasa / Tambourine) + 24 dB/oct pitch-tracked HPF
         if (preset.family == VoiceFamily::Shaker) {
             collisions_.trigger(0.85f + 0.35f * velRaw_,
                                 clampf(preset.collisionDecayMs * 2.2f * decayScale, 25.0f, 3600.0f),
                                 preset.collisionProb, sampleRate_);
             cymbalHpf_.reset();
+            cymbalHpf2_.reset();
             const float shHpf = clampf(targetBaseHz_ * 0.72f, 1600.0f, sampleRate_ * 0.38f);
-            cymbalHpf_.configure(shHpf, 0.75f, sampleRate_);
+            cymbalHpf_.configure(shHpf, 0.541196f, sampleRate_);
+            cymbalHpf2_.configure(shHpf, 1.306563f, sampleRate_);
         }
 
         // Physical wood / rim waveguide
@@ -276,6 +299,34 @@ public:
                               effRevDamp,
                               (preset.reverbGateMs > 1.0f) ? preset.reverbGateMs * decayScale : 0.0f,
                               sampleRate_);
+        }
+
+        // Compact 3-band analog body/mic coloration EQ (zero-cost bypass when all gains == 0 dB)
+        bodyEq_.configure(preset.eq1Hz, preset.eq1Q, preset.eq1Db,
+                          preset.eq2Hz, preset.eq2Q, preset.eq2Db,
+                          preset.eqHighHz, preset.eqHighDb, sampleRate_);
+
+        // 10-band Mel-spaced acoustic body/console coloration, dynamic spectral tilt,
+        // and 4-knot piecewise-log amplitude contour (all zero-cost bypass when 0 dB)
+        melEq_.configure(preset.melEqDb.data(), sampleRate_);
+        spectralTilt_.trigger(preset.tiltHz, preset.tiltStartDb, preset.tiltEndDb,
+                              preset.tiltTauMs * decayScale, sampleRate_);
+        if (isModern && effSustain > 0.05f) {
+            envContour_.reset();
+        } else {
+            envContour_.trigger(preset.envT0Ms, preset.envDb0,
+                                preset.envT1Ms * decayScale, preset.envDb1,
+                                preset.envT2Ms * decayScale, preset.envDb2,
+                                preset.envT3Ms * decayScale, preset.envDb3,
+                                sampleRate_);
+        }
+
+        // Optional per-preset post-electronics 12 dB/oct Butterworth HPF (0 = disabled)
+        postMetalHpf_.reset();
+        usePostMetalHpf_ = (preset.postHpfHz > 20.0f);
+        if (usePostMetalHpf_) {
+            const float postHpHz = clampf(preset.postHpfHz, 25.0f, std::min(2400.0f, sampleRate_ * 0.40f));
+            postMetalHpf_.configure(postHpHz, 0.70710678f, sampleRate_);
         }
 
         // Dedicated vintage electronics stage (DMX / LM-2 / R-100)
@@ -431,12 +482,18 @@ private:
     }
 
     void synthesizeOneSample(float& outL, float& outR) noexcept {
-        const float env       = ampEnv_.next();
+        const float baseEnv   = ampEnv_.next();
+        const float env       = (fastMix_ > 0.0f) ? lerpf(baseEnv, fastEnv_.next(), fastMix_) : baseEnv;
         const float pitchMult = pitchEnv_.nextMultiplier();
         const float curBaseHz = glideSmoother_.next();
         const float trEnv     = transientEnv_.next();
         const float nEnv      = noiseEnv_.next();
         const float fEnv      = fmEnv_.next();
+
+        // Hardware finite-EPROM smooth VCA end-gate (Original Mode only, 0 = disabled)
+        if (epromGateSample_ > 0u && !choking_ && sampleCounter_ >= epromGateSample_) {
+            choke(7.0f);
+        }
 
         // Procedural micro-impact exciter pulse + filtered transient click
         // trGate smoothly fades in during slow attack ramps without double-decaying on release
@@ -482,11 +539,12 @@ private:
                 const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_) * harmonicBalance_ * 0.56f;
                 const float shimmer  = additive_.next(pitchRel, sampleRate_) * 0.44f;
                 const float bellMode = modal_.process(transient * 0.22f) * modalBalance_ * 0.28f;
-                const float rawMetal = cymbalHpf_.process(metal + shimmer + bellMode, dsp::TptSvf::Mode::HighPass);
-                // Sizzle follows noiseEnv_ (exact T60 & attack) without double-decaying against ampEnv_
                 const float airEnv   = nEnv * (0.55f + 0.45f * nEnv);
                 const float sizzle   = bandNoise_.next(nEnv * 0.50f, nEnv * 1.15f, airEnv * 1.25f) * noiseBalance_ * 0.95f;
-                rawMono = rawMetal * 1.35f * env + sizzle + transient * 0.55f;
+                // Route metal + sizzle + attack transient through 24 dB/oct HPF to eliminate <250 Hz bleed
+                const float preHp    = (metal + shimmer + bellMode) * 1.35f * env + sizzle + transient * 0.55f;
+                const float hp1      = cymbalHpf_.process(preHp, dsp::TptSvf::Mode::HighPass);
+                rawMono              = cymbalHpf2_.process(hp1, dsp::TptSvf::Mode::HighPass);
                 break;
             }
             case VoiceFamily::Clap: {
@@ -507,11 +565,12 @@ private:
             }
             case VoiceFamily::Shaker: {
                 const float grainRaw = collisions_.next();
-                const float grainHp  = cymbalHpf_.process(grainRaw, dsp::TptSvf::Mode::HighPass);
                 const float jingles  = modal_.process(grainRaw * 0.45f + transient * 0.25f) * modalBalance_ * 0.56f;
-                // Wash uses noiseEnv_ (exact attack swell & T60) without double-decaying against ampEnv_
+                // Wash uses noiseEnv_ (exact attack swell & T60) and full mix passes through 24 dB/oct HPF
                 const float wash     = bandNoise_.next(nEnv * 0.35f, nEnv * 1.15f, nEnv * 1.15f) * noiseBalance_ * 0.68f;
-                rawMono = (grainHp * 0.42f + jingles) * env + wash;
+                const float preHp    = (grainRaw * 0.42f + jingles) * env + wash;
+                const float hp1      = cymbalHpf_.process(preHp, dsp::TptSvf::Mode::HighPass);
+                rawMono              = cymbalHpf2_.process(hp1, dsp::TptSvf::Mode::HighPass);
                 break;
             }
             case VoiceFamily::WoodRim: {
@@ -524,8 +583,15 @@ private:
             }
         }
 
-        // Dedicated vintage hardware electronics stage (DMX / LM-2 / R-100)
-        const float processed = electronics_.process(rawMono * preset_.outputGain, rng_);
+        // Compact 3-band body coloration EQ -> Dedicated vintage hardware electronics stage
+        const float colored   = bodyEq_.process(rawMono);
+        float processed       = electronics_.process(colored * preset_.outputGain, rng_);
+        processed             = spectralTilt_.process(processed);
+        processed             = melEq_.process(processed);
+        if (usePostMetalHpf_) {
+            processed = postMetalHpf_.process(processed, dsp::TptSvf::Mode::HighPass);
+        }
+        processed            *= envContour_.next();
 
         // Equal-power stereo placement + optional Modern Mode mono-compatible HF stereo width
         float monoL = processed * panL_;
@@ -585,6 +651,7 @@ private:
     float    transientGain_    = 0.7f;
     float    chokeGain_        = 1.0f;
     float    chokeCoeff_       = 1.0f;
+    float    fastMix_          = 0.0f;
     float    envEstCoeff_      = 0.996f;
     float    stealCoeff_       = 0.90f;
     float    envelopeEstimate_ = 0.0f;
@@ -594,10 +661,12 @@ private:
     float    stealResidR_      = 0.0f;
     uint64_t age_              = 0;
     size_t   sampleCounter_    = 0;
+    size_t   epromGateSample_  = 0;
     size_t   maxVoiceSamples_  = 576000u;
     bool     active_           = false;
     bool     choking_          = false;
     bool     useReverb_        = false;
+    bool     usePostMetalHpf_  = false;
 
     // Reverse mode borrows a preallocated buffer from the parent engine's pool (zero heap)
     bool   reverseActive_  = false;
@@ -611,6 +680,7 @@ private:
     DeterministicRng                          rng_{};
     ParamSmoother                             glideSmoother_{};
     dsp::PercussionAdsrEnv                    ampEnv_{};
+    dsp::ExpDecayEnv                          fastEnv_{};
     dsp::NonlinearPitchEnv                    pitchEnv_{};
     dsp::ExpDecayEnv                          transientEnv_{};
     dsp::ExpDecayEnv                          noiseEnv_{};
@@ -629,6 +699,12 @@ private:
     dsp::OnePoleTpt                           sideWidthFilter_{};
     dsp::TptSvf                               clapBodyFilter_{};
     dsp::TptSvf                               cymbalHpf_{};
+    dsp::TptSvf                               cymbalHpf2_{};
+    dsp::TptSvf                               postMetalHpf_{};
+    dsp::BodyColorEq                          bodyEq_{};
+    dsp::MelFormantEq                         melEq_{};
+    dsp::DynamicSpectralTilt                  spectralTilt_{};
+    dsp::PiecewiseLogContour                  envContour_{};
     dsp::ShortWaveguide                       waveguide_{};
     dsp::ProceduralMicroReverb                reverb_{};
     dsp::electronics::VintageElectronicsStage electronics_{};

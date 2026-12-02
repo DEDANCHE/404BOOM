@@ -56,12 +56,13 @@ enum class VoiceFamily : uint8_t {
 };
 
 enum class ModernStyle : uint8_t {
-    None     = 0,
-    Trap     = 1,
-    Drill    = 2,
-    Hoodtrap = 3,
-    Phonk    = 4,
-    BoomBap  = 5
+    None         = 0,
+    Trap         = 1,
+    Drill        = 2,
+    Hoodtrap     = 3,
+    Phonk        = 4,
+    BoomBap      = 5,
+    Dancehall90s = 6
 };
 
 enum class ChokeGroup : uint8_t {

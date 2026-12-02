@@ -34,22 +34,25 @@ internal class Va909MetalVoice(
     })
     private val phases = DoubleArray(cluster.size) { rng.nextUnitDouble() * 2.0 * PI }
     private val modeGains = DoubleArray(cluster.size) { index ->
-        if (ride) {
-            if (index < 2) 0.075 else 0.15 / (1.0 + (index - 2) * 0.08)
-        } else 0.14 / (1.0 + index * 0.10)
+        when {
+            ride -> if (index < 2) 0.085 else 0.16 / (1.0 + (index - 2) * 0.06)
+            hat -> 0.14 + index * 0.012
+            else -> 0.14 / (1.0 + index * 0.06)
+        }
     }
     private val modeDecay = DoubleArray(cluster.size) { index ->
-        val lifetime = if (hat) 0.21 else if (ride) 0.91 else 1.04
-        val relativeLoss = if (ride && index < 2) 2.0 else 1.0 + index * 0.15
+        val lifetime = if (hat) 0.28 else if (ride) 1.55 else 1.85
+        val relativeLoss = if (ride && index < 2) 1.6 else 1.0 + index * 0.08
         exp(-relativeLoss / (30000.0 * lifetime))
     }
-    private val grainBand = ResonantSvf(if (hat) 8150.0 else if (ride) 8950.0 else 6100.0, 0.76, 30000)
-    private val strikeBand = ResonantSvf(if (hat) 9250.0 else if (ride) 7200.0 else 7600.0, 0.90, 30000)
-    private val grainGain = if (hat) 0.66 else if (ride) 0.34 else 0.65
-    private val strikeGain = if (hat) 0.38 else if (ride) 0.24 else 0.49
-    private val grainStep = exp(-1.0 / (30000.0 * (if (hat) 0.31 else if (ride) 0.60 else 1.0)))
-    private val strikeStep = exp(-1.0 / (30000.0 * (if (hat) 0.017 else if (ride) 0.027 else 0.052)))
-    private val dacFilter = ResonantSvf(if (hat) 12400.0 else 14100.0, 0.68, renderRate)
+    private val grainBand = ResonantSvf(if (hat) 9800.0 else if (ride) 8950.0 else 7200.0, 0.72, 30000)
+    private val strikeBand = ResonantSvf(if (hat) 11400.0 else if (ride) 7200.0 else 8800.0, 0.85, 30000)
+    private val grainGain = if (hat) 0.84 else if (ride) 0.36 else 0.72
+    private val strikeGain = if (hat) 0.52 else if (ride) 0.24 else 0.52
+    private val grainStep = exp(-1.0 / (30000.0 * (if (hat) 0.38 else if (ride) 0.95 else 1.65)))
+    private val strikeStep = exp(-1.0 / (30000.0 * (if (hat) 0.022 else if (ride) 0.027 else 0.065)))
+    private val dacFilter = ResonantSvf(if (hat) 16800.0 else 15800.0, 0.68, renderRate)
+    private val subCleanHpf = ResonantSvf(if (hat) 2600.0 else 1800.0, 0.71, renderRate)
     private var grainEnvelope = 1.0
     private var strikeEnvelope = 1.0
     private var position = 1.0
@@ -77,7 +80,7 @@ internal class Va909MetalVoice(
             held = quantized * abs(quantized)
         }
         position += clockStep
-        return dacFilter.process(held)
+        return subCleanHpf.processHighPass(dacFilter.process(held))
     }
 
     private companion object {
