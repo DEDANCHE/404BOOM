@@ -168,10 +168,13 @@ internal object PadTweakEngine {
                         registerApu && clockSteps == 0 -> orig.lfsrRateHz
                         orig.dmgApu -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, clockSteps)
                         orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         else -> orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f)
                     }
-                    val nextSweep = if (punchDelta != 0f && (kotlin.math.abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM)) {
+                    val nextSweep = if (orig.pokeyProgramVersion == 0 && punchDelta != 0f &&
+                        (abs(orig.pitchSweepSemi) > 0.1f || orig.voice == DrumVoice.KICK || orig.voice == DrumVoice.TOM)
+                    ) {
                         val sw = orig.pitchSweepSemi + punchDelta * 14f
                         when {
                             orig.pitchSweepSemi > 0f -> sw.coerceAtLeast(0f)
@@ -531,6 +534,7 @@ internal object PadTweakEngine {
                             val direction = if (rng.nextBoolean()) 1 else -1
                             when {
                                 orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, direction)
+                                orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, direction)
                                 orig.sid6581 -> orig.lfsrRateHz * if (direction > 0) 1.059463f else 0.943874f
                                 orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 else -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, direction)

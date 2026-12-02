@@ -49,7 +49,13 @@ enum class ChipDrumGenre(
     SID_ARCADE(SID_6581_PAL, RegisterChipStyle.ARCADE),
     SID_PHONK(SID_6581_PAL, RegisterChipStyle.PHONK),
     SID_DANCEHALL(SID_6581_PAL, RegisterChipStyle.DANCEHALL),
-    SID_BOOM_BAP(SID_6581_PAL, RegisterChipStyle.BOOM_BAP);
+    SID_BOOM_BAP(SID_6581_PAL, RegisterChipStyle.BOOM_BAP),
+    ATARI_POKEY_NTSC("Atari POKEY NTSC", "POKEY", "Four-channel Atari tone, polynomial noise and XOR percussion",
+        RegisterChipStyle.ORIGINAL),
+    POKEY_ARCADE(ATARI_POKEY_NTSC, RegisterChipStyle.ARCADE),
+    POKEY_PHONK(ATARI_POKEY_NTSC, RegisterChipStyle.PHONK),
+    POKEY_DANCEHALL(ATARI_POKEY_NTSC, RegisterChipStyle.DANCEHALL),
+    POKEY_BOOM_BAP(ATARI_POKEY_NTSC, RegisterChipStyle.BOOM_BAP);
 
     constructor(hardware: ChipDrumGenre, style: RegisterChipStyle) : this(
         "${hardware.label} / ${style.label}", "${hardware.shortLabel} ${style.shortLabel}",
@@ -93,14 +99,17 @@ data class ChipDrumPatch(
     val dmgApu: Boolean = false,
     val megaDrivePsg: Boolean = false,
     val sid6581: Boolean = false,
-    val sidProgramVersion: Int = 0
+    val sidProgramVersion: Int = 0,
+    val pokeyProgramVersion: Int = 0,
+    val pokeyXor: Boolean = false
 ) {
-    internal val usesRegisterChip: Boolean get() = nesProgramVersion != 0 || dmgApu || megaDrivePsg || sid6581
+    internal val usesRegisterChip: Boolean
+        get() = nesProgramVersion != 0 || dmgApu || megaDrivePsg || sid6581 || pokeyProgramVersion != 0
     internal val usesRefinedSid: Boolean
         get() = sid6581 && sidProgramVersion in Sid6581.REFINED_PROGRAM..Sid6581.CYCLE_TIMED_PROGRAM
     internal val usesCycleTimedSid: Boolean get() = sid6581 && sidProgramVersion == Sid6581.CYCLE_TIMED_PROGRAM
     internal val hasRegisterNoiseBlend: Boolean
-        get() = (megaDrivePsg || sid6581) && waveform == ChipWaveform.HYBRID_TRI_LFSR
+        get() = (megaDrivePsg || sid6581 || pokeyProgramVersion != 0) && waveform == ChipWaveform.HYBRID_TRI_LFSR
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -133,7 +142,9 @@ data class ChipDrumPatch(
             ringModRatio == other.ringModRatio &&
             sidNonlinearFilter == other.sidNonlinearFilter && articulation == other.articulation &&
             nesProgramVersion == other.nesProgramVersion && dmgApu == other.dmgApu &&
-            megaDrivePsg == other.megaDrivePsg && sid6581 == other.sid6581 && sidProgramVersion == other.sidProgramVersion
+            megaDrivePsg == other.megaDrivePsg && sid6581 == other.sid6581 &&
+            sidProgramVersion == other.sidProgramVersion && pokeyProgramVersion == other.pokeyProgramVersion &&
+            pokeyXor == other.pokeyXor
     }
 
     override fun hashCode(): Int {
@@ -170,6 +181,8 @@ data class ChipDrumPatch(
         if (megaDrivePsg) result = 31 * result + megaDrivePsg.hashCode()
         if (sid6581) result = 31 * result + sid6581.hashCode()
         if (sidProgramVersion != 0) result = 31 * result + sidProgramVersion
+        if (pokeyProgramVersion != 0) result = 31 * result + pokeyProgramVersion
+        if (pokeyXor) result = 31 * result + pokeyXor.hashCode()
         return result
     }
 }
@@ -210,6 +223,7 @@ object ChipDrumSynth {
     fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = chipCancellation(checkCancelled)
         checked()
+        if (patch.pokeyProgramVersion != 0) return AtariPokeyKit.render(patch.validated(), velocity, checked)
         if (patch.dmgApu) return DmgChipKit.render(patch.validated(), velocity, checked)
         if (patch.megaDrivePsg) return MegaDrivePsgKit.render(patch.validated(), velocity, checked)
         if (patch.sid6581) return Sid6581Kit.render(patch.validated(), velocity, checked)
@@ -709,6 +723,7 @@ object ChipDrumSynth {
             ChipDrumGenre.GAMEBOY_DMG -> DmgChipKit.patches(rootNote, scale, random)
             ChipDrumGenre.MEGA_DRIVE_PSG -> MegaDrivePsgKit.patches(rootNote, scale, random)
             ChipDrumGenre.SID_6581_PAL -> Sid6581Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.ATARI_POKEY_NTSC -> AtariPokeyKit.patches(rootNote, scale, random)
             else -> error("No register engine for ${targetGenre.name}")
         }
         val pads = RegisterChipKits.applyStyle(targetGenre, rootNote, scale, registerPads, random)

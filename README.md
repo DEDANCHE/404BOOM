@@ -223,7 +223,10 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 - `AudioCore.h`: smooth-attack bus limiter + continuous `tanh` soft knee above `0.70f` and a dedicated mallet bus with a knee at `0.46f`. Choke fades last `10 ms`.
 - `AudioEngine.cpp`: the initial Oboe buffer requests eight bursts, with a minimum of 768 frames.
 
+### `[CHP]` Atari POKEY NTSC
+In `[CHP]`, choose **Atari POKEY NTSC**, then pick Original Drum / Percussion, Arcade 80s Coin & Laser, Phonk 8-Bit, 90s Dancehall Casio / 8-Bit, or Boom Bap. Each kit has 16 pads synthesized from POKEY register writes. The `AUTO` groove uses the selected kit's own pad layout.
+
 ### Caribbean & Engine Notes
-- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[CHP]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves; `[OLD]` adds **90's Digital Dancehall** (94 BPM) across DMX, LM-2, and R-100.
+- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves; `[OLD]` adds **90's Digital Dancehall** (94 BPM) across DMX, LM-2, and R-100.
 - `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
 - See [VDE Roadmap](docs/vde/ROADMAP.md), [VDE Changelog](docs/vde/CHANGELOG.md), [Audio Validation](docs/vde/AUDIO_VALIDATION.md), and [SEQ Roadmap](docs/SEQ-roadmap.md) for engine architecture, validation metrics, and pass history.

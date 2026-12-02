@@ -154,6 +154,9 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 }
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
+    require(!pokeyXor || pokeyProgramVersion == AtariPokeyKit.VERSION)
+    require(pokeyProgramVersion == 0 || (pokeyProgramVersion == AtariPokeyKit.VERSION &&
+        nesProgramVersion == 0 && !dmgApu && !megaDrivePsg && !sid6581 && AtariPokeyKit.supports(waveform)))
     require(!dmgApu || (nesProgramVersion == 0 && DmgChipKit.supports(waveform)))
     require(!megaDrivePsg || (!dmgApu && nesProgramVersion == 0 && MegaDrivePsgKit.supports(waveform)))
     require(!sid6581 || (!dmgApu && !megaDrivePsg && nesProgramVersion == 0 && Sid6581Kit.supports(waveform)))
@@ -181,6 +184,7 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         lfsrRateHz = when {
             dmgApu -> DmgChipKit.noiseClockHz(lfsrRateHz)
             megaDrivePsg -> MegaDrivePsgKit.noiseClockHz(lfsrRateHz)
+            pokeyProgramVersion != 0 -> AtariPokeyKit.noiseClockHz(this)
             sid6581 -> Sid6581Kit.noiseClockHz(lfsrRateHz.coerceIn(300f, if (usesRefinedSid) Sid6581.MAX_NOISE_HZ else 48000f))
             else -> lfsrRateHz.coerceIn(300f, 48000f)
         },

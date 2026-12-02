@@ -121,6 +121,9 @@ internal object RegisterChipKits {
         check(pads.size == voices.size)
         return pads.zip(voices) { pad, voice ->
             val base = checkNotNull(pad.chipPatch)
+            if (base.pokeyProgramVersion != 0) {
+                return@zip stylePokey(style, pad, base, voice, rootNote, scale, random)
+            }
             val waveform = waveform(voice.sound, base, random)
             val degree = voice.semitones % 12
             val scaleNote = scale.intervals.minByOrNull { abs(it - degree) } ?: degree
@@ -148,6 +151,75 @@ internal object RegisterChipKits {
             ).validated()
             pad.copy(name = voice.name, chipPatch = patch)
         }
+    }
+
+    private fun stylePokey(
+        style: RegisterChipStyle, pad: KitPad, base: ChipDrumPatch, voice: Voice,
+        rootNote: Int, scale: MusicalScale, random: Random
+    ): KitPad {
+        val index = pad.padIndex
+        val arcade = style == RegisterChipStyle.ARCADE
+        val phonk = style == RegisterChipStyle.PHONK
+        val dancehall = style == RegisterChipStyle.DANCEHALL
+        val boomBap = style == RegisterChipStyle.BOOM_BAP
+        val xor = arcade && (index == 8 || index == 9)
+        val waveform = when (voice.sound) {
+            Sound.BODY, Sound.PULSE, Sound.SQUARE, Sound.BELL -> ChipWaveform.PULSE_50
+            Sound.NOISE -> ChipWaveform.LFSR_15BIT
+            Sound.METAL -> ChipWaveform.LFSR_7BIT
+            Sound.LAYER -> ChipWaveform.HYBRID_TRI_LFSR
+            Sound.DIGITAL -> if (phonk) ChipWaveform.HYBRID_TRI_LFSR else ChipWaveform.LFSR_15BIT
+        }
+        val tuning = voice.semitones + when {
+            base.voice == DrumVoice.KICK && phonk -> -5
+            base.voice == DrumVoice.KICK && !arcade -> -3
+            else -> 0
+        }
+        val degree = Math.floorMod(tuning, 12)
+        val scaleNote = scale.intervals.minByOrNull { abs(it - degree) } ?: degree
+        val midi = (rootNote + tuning - degree + scaleNote).coerceIn(21, 108)
+        val detune = if (base.voice == DrumVoice.KICK || xor) 0.0 else random.nextDouble(-0.25, 0.25)
+        val punch = when {
+            arcade -> .46f
+            phonk && index in 0..3 -> .50f
+            dancehall && (index == 2 || index == 7 || index == 9) -> .35f
+            boomBap -> -.16f
+            else -> .16f
+        }
+        val articulation = when {
+            index == 5 && (dancehall || boomBap) -> VoiceArticulation.PEDAL
+            index == 7 && (dancehall || boomBap) -> VoiceArticulation.SIDESTICK
+            index == 9 && dancehall -> VoiceArticulation.SLAP
+            index == 10 && phonk -> VoiceArticulation.RIDE
+            index == 13 && dancehall -> VoiceArticulation.FORWARD
+            index == 13 && boomBap -> VoiceArticulation.BACKWARD
+            index == 15 && boomBap -> VoiceArticulation.RIDE
+            else -> VoiceArticulation.STANDARD
+        }
+        val duration = voice.decay * random.nextDouble(.86, 1.16).toFloat()
+        val noiseColor = if (boomBap) .82f else 1f
+        val patch = base.copy(
+            baseHz = (440.0 * StrictMath.pow(2.0, (midi - 69 + detune) / 12)).toFloat(),
+            waveform = waveform,
+            decayMs = duration,
+            pitchSweepSemi = voice.sweep * random.nextDouble(.86, 1.16).toFloat(),
+            pitchDecayMs = (duration * when {
+                xor -> .86f
+                phonk && index == 0 -> .53f
+                else -> .26f
+            }).coerceIn(3f, 260f),
+            lfsrRateHz = voice.noiseHz * noiseColor * random.nextDouble(.86, 1.14).toFloat(),
+            noiseMix = voice.mix + random.nextDouble(-.07, .07).toFloat(),
+            lfsr7Bit = waveform == ChipWaveform.LFSR_7BIT,
+            articulation = articulation,
+            transientPunch = punch + random.nextDouble(-.08, .08).toFloat(),
+            attackMs = (if (boomBap) .75f else .24f) * random.nextDouble(.85, 1.15).toFloat(),
+            level = base.level * random.nextDouble(.92, 1.05).toFloat(),
+            arpSemitones = if (arcade && index == 10) intArrayOf(0, 7, 12) else base.arpSemitones,
+            seed = random.nextInt(),
+            pokeyXor = xor
+        ).validated()
+        return pad.copy(name = voice.name, chipPatch = patch)
     }
 
     private fun waveform(sound: Sound, base: ChipDrumPatch, random: Random): ChipWaveform = when (sound) {

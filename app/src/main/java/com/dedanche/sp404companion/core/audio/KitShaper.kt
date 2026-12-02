@@ -127,6 +127,7 @@ fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
     ChipDrumGenre.NES_NTSC -> 130
     ChipDrumGenre.SID_6581_PAL -> 118
     ChipDrumGenre.MEGA_DRIVE_PSG -> 128
+    ChipDrumGenre.ATARI_POKEY_NTSC -> 124
     ChipDrumGenre.ANY -> 128
     else -> checkNotNull(registerStyle?.bpm)
 }
@@ -373,7 +374,8 @@ object KitShaper {
     private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
         if (size < 64 || pad.sub808Patch != null || pad.vintageDrumPatch != null || pad.drumPatch?.rhythmModel != null ||
             pad.chipPatch?.let {
-                it.dmgApu || it.megaDrivePsg || it.sid6581 || it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
+                it.dmgApu || it.megaDrivePsg || it.sid6581 || it.pokeyProgramVersion != 0 ||
+                    it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
             } == true
         ) return null
         val voice = pad.drumPatch?.voice

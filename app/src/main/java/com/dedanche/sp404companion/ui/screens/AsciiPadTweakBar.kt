@@ -301,6 +301,7 @@ internal fun AsciiPadTweakBar(
                         chipPatch.dmgApu -> "[DMG-01]"
                         chipPatch.megaDrivePsg -> "[MD PSG]"
                         chipPatch.sid6581 -> "[SID 6581]"
+                        chipPatch.pokeyProgramVersion != 0 -> "[POKEY NTSC]"
                         isRegisterApu -> "[2A03 NTSC]"
                         else -> "[DAC: ${chipPatch.bitDepth}B]"
                     },
@@ -501,6 +502,7 @@ internal fun AsciiPadTweakBar(
         val hasSidFilter = chipPatch?.sid6581 == true
         val hasApuNoiseControl = isRegisterApu && !hasSidFilter && chipPatch?.waveform == ChipWaveform.HYBRID_TRI_LFSR
         val hasNoiseBlend = chipPatch?.hasRegisterNoiseBlend == true
+        val hasPunchControl = !isRegisterApu || (chipPatch?.pokeyProgramVersion ?: 0) != 0
         val pitchLabel = if (isRegisterApu && chipPatch?.waveform?.isNoiseOnly == true) "NCLK" else "PIT"
         val toneLabel = when {
             hasSidFilter -> "CUT"
@@ -528,7 +530,7 @@ internal fun AsciiPadTweakBar(
                 TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
                 if (!isRegisterApu || hasApuNoiseControl || hasSidFilter) TweakStepGroup(toneLabel, tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
                 if (!isRegisterApu || hasNoiseBlend) TweakStepGroup(drvLabel, tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -drvStep, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, drvStep, 0f, 0f) })
-                if (!isRegisterApu) TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                if (hasPunchControl) TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
                 if (!isRegisterApu || hasSidFilter) TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
             }
         } else {
@@ -545,14 +547,14 @@ internal fun AsciiPadTweakBar(
                     TweakStepGroup("DEC", tweakVals.dec, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) })
                     if (!isRegisterApu || hasApuNoiseControl || hasSidFilter) TweakStepGroup(toneLabel, tweakVals.ton, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
                 }
-                if (!isRegisterApu || hasNoiseBlend || hasSidFilter) {
+                if (hasPunchControl || hasNoiseBlend || hasSidFilter) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!isRegisterApu || hasNoiseBlend) TweakStepGroup(drvLabel, tweakVals.drv, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, -drvStep, 0f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, drvStep, 0f, 0f) })
-                        if (!isRegisterApu) TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
+                        if (hasPunchControl) TweakStepGroup(pncLabel, tweakVals.pnc, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, -0.15f, 0f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0.15f, 0f) })
                         if (!isRegisterApu || hasSidFilter) TweakStepGroup("RES", tweakVals.res, fg, dim, accent, Modifier.weight(1f), enabled = canTweak, onMinus = { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, onPlus = { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
                     }
                 }

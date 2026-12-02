@@ -1867,11 +1867,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             p.dmgApu -> ChipWaveform.entries.filter(DmgChipKit::supports)
             p.megaDrivePsg -> ChipWaveform.entries.filter(MegaDrivePsgKit::supports)
             p.sid6581 -> ChipWaveform.entries.filter(Sid6581Kit::supports)
+            p.pokeyProgramVersion != 0 -> ChipWaveform.entries.filter(AtariPokeyKit::supports)
             p.nesProgramVersion != 0 -> ChipWaveform.entries.filter(NesChipKit::supports)
             else -> ChipWaveform.entries
         }
         val nextWave = waves[(waves.indexOf(p.waveform) + 1) % waves.size]
-        val nextNoise = if (!p.megaDrivePsg && !p.sid6581 &&
+        val nextNoise = if (!p.megaDrivePsg && !p.sid6581 && p.pokeyProgramVersion == 0 &&
             nextWave == ChipWaveform.HYBRID_TRI_LFSR && p.noiseMix < 0.25f
         ) 0.55f else p.noiseMix
         val nextPatch = p.copy(

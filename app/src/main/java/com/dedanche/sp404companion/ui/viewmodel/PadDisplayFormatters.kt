@@ -84,6 +84,7 @@ fun KitPad.telemetrySummary(): String = when {
                 chipPatch.dmgApu -> "DMG"
                 chipPatch.megaDrivePsg -> "MD PSG"
                 chipPatch.sid6581 -> "SID PAL"
+                chipPatch.pokeyProgramVersion != 0 -> "POKEY"
                 else -> "NTSC"
             }
             "%s %s | %dHZ | %dMS".format(
@@ -255,7 +256,8 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         res = "Q%d".format(Locale.ROOT, modalPatch.resonanceQ.roundToInt())
     )
     chipPatch != null -> TweakDisplayValues(
-        pit = formatCompactHz(chipPitchControlHz(chipPatch), fine = chipPatch.megaDrivePsg && chipPatch.waveform.isNoiseOnly),
+        pit = formatCompactHz(chipPitchControlHz(chipPatch),
+            fine = (chipPatch.megaDrivePsg || chipPatch.pokeyProgramVersion != 0) && chipPatch.waveform.isNoiseOnly),
         dec = formatCompactMs(chipPatch.decayMs),
         ton = formatCompactHz(
             if (chipPatch.usesRegisterChip && !chipPatch.sid6581 && chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR)
@@ -347,6 +349,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
 private fun chipNoiseClockHz(patch: ChipDrumPatch): Float = when {
     patch.dmgApu -> DmgChipKit.noiseClockHz(patch.lfsrRateHz)
     patch.megaDrivePsg -> MegaDrivePsgKit.noiseClockHz(patch.lfsrRateHz)
+    patch.pokeyProgramVersion != 0 -> AtariPokeyKit.noiseClockHz(patch)
     patch.nesProgramVersion != 0 -> NesChipKit.noiseClockHz(patch.lfsrRateHz)
     else -> patch.lfsrRateHz
 }
@@ -354,11 +357,13 @@ private fun chipNoiseClockHz(patch: ChipDrumPatch): Float = when {
 private fun chipPitchControlHz(patch: ChipDrumPatch): Float = when {
     patch.waveform.isNoiseOnly -> chipNoiseClockHz(patch)
     patch.megaDrivePsg -> MegaDrivePsgKit.toneClockHz(patch.baseHz)
+    patch.pokeyProgramVersion != 0 -> AtariPokeyKit.toneHz(patch)
     patch.sid6581 -> Sid6581.frequencyHz(Sid6581.frequencyWord(patch.baseHz.toDouble())).toFloat()
     else -> patch.baseHz
 }
 
 internal fun chipWaveformTag(patch: ChipDrumPatch): String = when {
+    patch.pokeyProgramVersion != 0 -> AtariPokeyKit.waveformTag(patch)
     patch.dmgApu && patch.waveform == ChipWaveform.TRIANGLE_4BIT -> "WAV"
     patch.dmgApu && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "W+N"
     patch.megaDrivePsg && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "SQ+N"
