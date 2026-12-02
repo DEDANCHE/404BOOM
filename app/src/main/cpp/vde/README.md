@@ -3,7 +3,7 @@
 Portable, real-time, **100% sample-free** C++17 drum synthesis engine emulating:
 - **Oberheim DMX (1981)** — 21 presets (`AM6070` µ-255 DAC, CD4040 variable clock ZOH, `CEM3320` 24 dB/oct LPF, `CEM3360` 3-step VCA)
 - **LinnDrum LM-2 (1982)** — 16 presets (`AM6070` µ-255 DAC, `LM556 + TL082` dynamic CV `CEM3320` filter on Bass/Toms/Congas, 12 dB/oct LPF on Snare/Hats/Cymbals/Perc)
-- **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 32 kHz clock, 12-bit non-linear companding DAC, 80s gated cavern FDN micro-reverb)
+- **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 31.25 kHz playback clock, logarithmic quantization fitted to the KAA ROM code spacing, gated FDN micro-reverb). The [CP1 decoding documentation](https://zine.r-massive.com/kawai-r50-r100-series-roms/) and [R100Builder manual](https://www.musictechnologiesgroup.com/files/R100Builder.pdf) provide independent references for the factory bank and playback rate.
 
 Plus machine-aware **Modern Mode** transformations tailored for **Trap**, **Drill**, **Hoodtrap**, **Phonk**, **Boom Bap**, and **90's Digital Dancehall (`DH90`)**.
 

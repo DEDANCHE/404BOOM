@@ -43,7 +43,6 @@ struct ElectronicsConfig {
     float componentTolerance  = 0.02f;  // +/-2% vintage resistor/capacitor spread
 
     // Kawai R-100 specific 12-bit non-linear law & output presence
-    float r100CompandMu       = 15.0f;
     float r100PresenceDb      = 1.8f;
 
     // Anti double-application flag for offline reference calibration
@@ -99,11 +98,11 @@ struct ElectronicsConfig {
     }
 
     /** Calibrated factory defaults for a Kawai R-100 (1986/1987) voice channel. */
-    static ElectronicsConfig forR100(float clockHz = 32000.0f, float cutoffHz = 14500.0f,
+    static ElectronicsConfig forR100(float cutoffHz = 14500.0f,
                                      float presenceDb = 1.8f, float accent = 0.5f) noexcept {
         ElectronicsConfig c{};
         c.machine            = MachineId::R100;
-        c.clockHz            = clockHz;
+        c.clockHz            = 31250.0f;
         c.clockJitter        = 0.0005f;
         c.filterCutoffHz     = cutoffHz;
         c.filterResonance    = 0.02f;
@@ -113,7 +112,6 @@ struct ElectronicsConfig {
         c.noiseFloorDb       = -89.0f;
         c.dacDnl             = 0.010f;
         c.componentTolerance = 0.012f;
-        c.r100CompandMu      = 15.0f;
         c.r100PresenceDb     = presenceDb;
         return c;
     }
@@ -472,7 +470,7 @@ public:
 
         zoh_.reset();
         zoh_.configure(clk, sampleRate_, cfg.clockJitter * 0.25f);
-        dac_.configure(cfg.r100CompandMu, cfg.dacDnl, unitSeed);
+        dac_.configure(cfg.dacDnl, unitSeed);
         lpfStage1_.reset();
         lpfStage2_.reset();
         presenceBand_.reset();

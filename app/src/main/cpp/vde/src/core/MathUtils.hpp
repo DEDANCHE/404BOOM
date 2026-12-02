@@ -3,6 +3,7 @@
 #include "Types.hpp"
 #include <cmath>
 #include <algorithm>
+#include <cstddef>
 
 namespace vde {
 
@@ -22,6 +23,21 @@ inline float sanitizeFinite(float x, float fallback = 0.0f) noexcept {
 inline float clampf(float x, float lo, float hi) noexcept {
     if (!std::isfinite(x)) return lo;
     return (x < lo) ? lo : ((x > hi) ? hi : x);
+}
+
+/** Shared attenuation for offline PCM so over-range peaks retain their shape. */
+inline float pcmHeadroomGain(const float* left, const float* right, std::size_t frames, bool stereo) noexcept {
+    float peak = 1.0f;
+    if (stereo) {
+        for (std::size_t i = 0; i < frames; ++i) {
+            peak = std::max({peak, std::fabs(left[i]), std::fabs(right[i])});
+        }
+    } else {
+        for (std::size_t i = 0; i < frames; ++i) {
+            peak = std::max(peak, std::fabs(0.5f * (left[i] + right[i])));
+        }
+    }
+    return 1.0f / peak;
 }
 
 inline float lerpf(float a, float b, float t) noexcept {

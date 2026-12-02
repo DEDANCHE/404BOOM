@@ -191,15 +191,16 @@ Java_com_dedanche_sp404companion_core_audio_NativeVdeAudio_nativeRenderPreset(
         return nullptr;
     }
 
+    const float pcmGain = vde::pcmHeadroomGain(renderer.bufL.data(), renderer.bufR.data(), rendered, outStereo);
     std::vector<jshort> pcm(outSamples);
     if (outStereo) {
         for (size_t i = 0; i < rendered; ++i) {
-            pcm[i * 2u]      = floatToPcm16(renderer.bufL[i]);
-            pcm[i * 2u + 1u] = floatToPcm16(renderer.bufR[i]);
+            pcm[i * 2u]      = floatToPcm16(renderer.bufL[i] * pcmGain);
+            pcm[i * 2u + 1u] = floatToPcm16(renderer.bufR[i] * pcmGain);
         }
     } else {
         for (size_t i = 0; i < rendered; ++i) {
-            pcm[i] = floatToPcm16(0.5f * (renderer.bufL[i] + renderer.bufR[i]));
+            pcm[i] = floatToPcm16(0.5f * (renderer.bufL[i] + renderer.bufR[i]) * pcmGain);
         }
     }
 
@@ -317,15 +318,16 @@ Java_com_dedanche_sp404companion_core_audio_NativeVdeAudio_nativeRenderPresetFlo
         return nullptr;
     }
 
+    const float pcmGain = vde::pcmHeadroomGain(renderer.bufL.data(), renderer.bufR.data(), rendered, outStereo);
     std::vector<jfloat> pcm(outSamples);
     if (outStereo) {
         for (size_t i = 0; i < rendered; ++i) {
-            pcm[i * 2u]      = vde::clampf(renderer.bufL[i], -1.0f, 1.0f);
-            pcm[i * 2u + 1u] = vde::clampf(renderer.bufR[i], -1.0f, 1.0f);
+            pcm[i * 2u]      = vde::clampf(renderer.bufL[i] * pcmGain, -1.0f, 1.0f);
+            pcm[i * 2u + 1u] = vde::clampf(renderer.bufR[i] * pcmGain, -1.0f, 1.0f);
         }
     } else {
         for (size_t i = 0; i < rendered; ++i) {
-            pcm[i] = vde::clampf(0.5f * (renderer.bufL[i] + renderer.bufR[i]), -1.0f, 1.0f);
+            pcm[i] = vde::clampf(0.5f * (renderer.bufL[i] + renderer.bufR[i]) * pcmGain, -1.0f, 1.0f);
         }
     }
 

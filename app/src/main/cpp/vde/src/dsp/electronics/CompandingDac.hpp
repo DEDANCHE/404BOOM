@@ -99,22 +99,13 @@ private:
 /**
  * Kawai R-100 12-bit non-linear compressed PCM DAC model.
  *
- * [DOCUMENTÉ] Kawai R-100 (1986/1987) stores 12-bit non-linear compressed PCM on
- * MN234001 mask ROMs clocked around ~31.25-32 kHz.
- * [ESTIMÉ] Because Kawai's exact proprietary compression LUT is unpublished, this stage
- * models a calibrated 12-bit logarithmic companded quantizer (default mu = 15.0)
- * plus continuous R-2R ladder INL/DNL (zero discontinuity at half-scale or silence):
- * noticeably cleaner than 8-bit AM6070 while preserving the crisp 1986 12-bit punch.
+ * Analytical approximation of the KAA ROM code spacing, checked against the public
+ * R-Massive R-series decoder. Magnitude doubles every 128 codes before linear 12-bit
+ * rounding. The modeled output is centered at zero before the analog ladder errors.
  */
 class KawaiR100Dac final {
 public:
-    static constexpr float kHalfLevels = 2047.0f; // 12-bit signed (-2047..+2047)
-    static constexpr float kInvHalf    = 1.0f / kHalfLevels;
-
-    void configure(float compandMu, float dnlAmount, uint64_t unitSeed) noexcept {
-        mu_ = clampf(compandMu, 0.0f, 64.0f);
-        log1pMu_ = (mu_ > 1.0e-4f) ? std::log(1.0f + mu_) : 1.0f;
-        invLog1pMu_ = 1.0f / log1pMu_;
+    void configure(float dnlAmount, uint64_t unitSeed) noexcept {
         dnlAmount_ = clampf(dnlAmount, 0.0f, 0.08f);
 
         DeterministicRng rng(unitSeed ^ 0x4B574952313030ULL);
@@ -127,22 +118,15 @@ public:
         const float sign = (in < 0.0f) ? -1.0f : 1.0f;
         const float mag  = std::fabs(in);
 
-        float compressed = mag;
-        if (mu_ > 1.0e-4f) {
-            compressed = std::log(1.0f + mu_ * mag) * invLog1pMu_;
-        }
+        constexpr float kLinearHalfLevels = 2048.0f;
+        constexpr float kCodesPerOctave = 128.0f;
+        constexpr float kZeroExponent = 16.0f;
+        if (mag < 0.5f / kLinearHalfLevels) return 0.0f;
 
-        // Quantize to 12-bit signed code
-        const int code = static_cast<int>(compressed * kHalfLevels + 0.5f);
-        if (code == 0) {
-            return 0.0f;
-        }
-        const float qCode = static_cast<float>(code) * kInvHalf;
-
-        float expanded = qCode;
-        if (mu_ > 1.0e-4f) {
-            expanded = (std::exp(qCode * log1pMu_) - 1.0f) / mu_;
-        }
+        const float rawCode = (std::log2(mag) + kZeroExponent) * kCodesPerOctave;
+        const float code = clampf(std::floor(rawCode + 0.5f), 0.0f, 2047.0f);
+        const float decoded = std::exp2(code / kCodesPerOctave - kZeroExponent);
+        const float expanded = std::floor(decoded * kLinearHalfLevels + 0.5f) / kLinearHalfLevels;
 
         float y = sign * expanded;
         if (dnlAmount_ > 1.0e-5f) {
@@ -154,9 +138,6 @@ public:
     }
 
 private:
-    float mu_           = 15.0f;
-    float log1pMu_      = 2.7725887f;
-    float invLog1pMu_   = 0.36067376f;
     float dnlAmount_    = 0.01f;
     float msbCrossover_ = 0.0f;
     float ladderInl_    = 0.0f;

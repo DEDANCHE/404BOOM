@@ -28,6 +28,7 @@ bool writeWavPcm16(const std::string& path,
                    uint32_t sampleRate,
                    bool stereo) {
     const size_t frames = std::min(left.size(), right.size());
+    const float pcmGain = vde::pcmHeadroomGain(left.data(), right.data(), frames, stereo);
     const uint16_t channels = stereo ? 2u : 1u;
     const uint16_t bitsPerSample = 16u;
     const uint32_t byteRate = sampleRate * static_cast<uint32_t>(channels) * static_cast<uint32_t>(bitsPerSample / 8u);
@@ -73,12 +74,12 @@ bool writeWavPcm16(const std::string& path,
 
     for (size_t i = 0; i < frames; ++i) {
         if (stereo) {
-            const int16_t l = toI16(left[i]);
-            const int16_t r = toI16(right[i]);
+            const int16_t l = toI16(left[i] * pcmGain);
+            const int16_t r = toI16(right[i] * pcmGain);
             writeU16(static_cast<uint16_t>(l));
             writeU16(static_cast<uint16_t>(r));
         } else {
-            const int16_t m = toI16(0.5f * (left[i] + right[i]));
+            const int16_t m = toI16(0.5f * (left[i] + right[i]) * pcmGain);
             writeU16(static_cast<uint16_t>(m));
         }
     }
@@ -375,6 +376,8 @@ void applyPresetField(vde::DrumPreset& p, const std::string& k, float v) {
     else if (k == "harmonicMix")      p.harmonicMix = vde::clampf(v, 0.0f, 2.0f);
     else if (k == "noiseMix")         p.noiseMix = vde::clampf(v, 0.0f, 2.0f);
     else if (k == "noiseDecayMs")     p.noiseDecayMs = vde::clampf(v, 4.0f, 4000.0f);
+    else if (k == "fmRatio")          p.fmRatio = vde::clampf(v, 0.25f, 8.0f);
+    else if (k == "fmFeedback")       p.fmFeedback = vde::clampf(v, 0.0f, 0.95f);
     else if (k == "noiseLowHz")       p.noiseLowHz = vde::clampf(v, 80.0f, 12000.0f);
     else if (k == "noiseLowGain")     p.noiseLowGain = vde::clampf(v, 0.0f, 2.5f);
     else if (k == "noiseMidHz")       p.noiseMidHz = vde::clampf(v, 300.0f, 14000.0f);
@@ -385,7 +388,10 @@ void applyPresetField(vde::DrumPreset& p, const std::string& k, float v) {
     else if (k == "transientDecayMs") p.transientDecayMs = vde::clampf(v, 0.5f, 20.0f);
     else if (k == "transientCutoffHz") p.transientCutoffHz = vde::clampf(v, 400.0f, 16000.0f);
     else if (k == "filterCutoffHz")   p.electronics.filterCutoffHz = vde::clampf(v, 500.0f, 18000.0f);
-    else if (k == "reverbMix")        p.reverbMix = vde::clampf(v, 0.0f, 0.75f);
+    else if (k == "reverbMix")        p.reverbMix = vde::clampf(v, 0.0f, 2.5f);
+    else if (k == "reverbDecayMs")    p.reverbDecayMs = vde::clampf(v, 40.0f, 2400.0f);
+    else if (k == "reverbDampHz")     p.reverbDampHz = vde::clampf(v, 800.0f, 18000.0f);
+    else if (k == "reverbGateMs")     p.reverbGateMs = vde::clampf(v, 0.0f, 4000.0f);
     else if (k == "clapTailDecayMs")  p.clapTailDecayMs = vde::clampf(v, 25.0f, 800.0f);
     else if (k == "clapBurstDecayMs") p.clapBurstDecayMs = vde::clampf(v, 3.0f, 40.0f);
     else if (k == "clapSpreadScale") {
@@ -490,6 +496,9 @@ int runPipeEval(vde::VintageDrumEngine& eng, float vel) {
         const uint32_t nOut = static_cast<uint32_t>(rendered);
         std::fwrite(&nOut, sizeof(uint32_t), 1, stdout);
         if (nOut > 0u) {
+            for (size_t i = 0; i < rendered; ++i) {
+                bufL[i] = 0.5f * (bufL[i] + bufR[i]);
+            }
             std::fwrite(bufL.data(), sizeof(float), nOut, stdout);
         }
         std::fflush(stdout);

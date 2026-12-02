@@ -138,6 +138,13 @@ bool testCorePrimitives() {
     VDE_CHECK(vde::sanitizeFinite(-infVal) == 0.0f, "-Inf sanitized to 0");
     VDE_CHECK(vde::clampf(5.0f, -1.0f, 1.0f) == 1.0f, "clampf upper");
     VDE_CHECK(vde::clampf(-5.0f, -1.0f, 1.0f) == -1.0f, "clampf lower");
+    const float hotLeft[]{1.1f, 0.4f};
+    const float hotRight[]{-1.05f, 0.2f};
+    const float stereoGain = vde::pcmHeadroomGain(hotLeft, hotRight, 2u, true);
+    VDE_CHECK(std::fabs(hotLeft[0] * stereoGain - 1.0f) < 1.0e-6f, "over-range stereo gets shared attenuation");
+    VDE_CHECK(vde::pcmHeadroomGain(hotLeft, hotRight, 2u, false) == 1.0f, "in-range downmix is unchanged");
+    VDE_CHECK(std::fabs(vde::pcmHeadroomGain(hotLeft, hotLeft, 2u, false) - stereoGain) < 1.0e-6f,
+              "over-range downmix gets the same headroom");
 
     const float smallIn = 0.001f;
     VDE_CHECK(std::fabs(vde::analogSaturate(smallIn, 0.0f) - smallIn) < 1.0e-6f, "analogSaturate drive=0 exact bypass");
@@ -281,10 +288,14 @@ bool testVintageElectronics() {
 
     // Kawai R-100 12-bit DAC continuity across +/- 0.5 (no discontinuity jump)
     vde::dsp::electronics::KawaiR100Dac r100Dac;
-    r100Dac.configure(0.35f, 0.1f, 1986ULL);
+    r100Dac.configure(0.0f, 1986ULL);
     const float yBelow = r100Dac.process(0.499f);
     const float yAbove = r100Dac.process(0.501f);
     VDE_CHECK(std::fabs(yAbove - yBelow) < 0.02f, "R-100 DAC continuous around +0.5");
+    VDE_CHECK(r100Dac.process(0.0f) == 0.0f, "R-100 DAC exact silence");
+    VDE_CHECK(r100Dac.process(0.5f) == 0.5f && r100Dac.process(-0.25f) == -0.25f,
+              "R-100 DAC octave anchors reproduce the decoded levels");
+    VDE_CHECK(r100Dac.process(0.0001f) == 0.0f, "R-100 DAC linear output has a half-LSB silence threshold");
 
     // VariableClockZoh n=0 immediate transient latch
     vde::dsp::electronics::VariableClockZoh zoh;
