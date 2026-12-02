@@ -108,6 +108,7 @@
 Lors de l'optimisation automatique des paramètres contre des enregistrements de référence déjà passés dans le DAC et les filtres analogiques d'une vraie machine, l'optimiseur doit éviter d'empiler deux fois la perte de bande passante et la distorsion de quantification :
 - En **mode de calibrage sur enregistrements matériels** : `calibrationBypassElectronics = false` est conservé dans la boucle de rendu afin que le synthétiseur physique optimise uniquement l'excitation acoustique *pré-DAC*, tandis que l'étage électronique fixe (`DmxElectronics` / `Lm2Electronics` / `R100Electronics`) reproduit la coloration du DAC, de l'horloge et du filtre.
 - En **mode d'analyse purement acoustique** (ou diagnostic isolé d'une voix) : `calibrationBypassElectronics = true` permet de mesurer séparément la contribution du modèle physique et celle de l'étage électronique.
+- **Observations acoustiques issues des calibrations locales `[MESURÉ]`** : les cymbales Crash/Ride EPROM (DMX, LM-2, R-100) conservent un corps bas-médium naturel (`-20` à `-32 dB` dans `20–250 Hz` dû aux micros overhead de studio, modélisé par un HPF console 2 pôles `12 dB/oct` à `95–220 Hz` + dispersion all-pass 4 étages `BronzePlateDispersion`), alors que les Hi-Hats coupent nettement sous `1.8–3.4 kHz` (`24 dB/oct`). À `96 kHz`, les résonateurs modaux nécessitent un calcul des pôles en `double` (`r <= 0.999995`) ainsi qu'un filtrage air `20.5 kHz` sur le bruit et un ancrage `f / 48000` de la bande FM/pulse pour éviter tout repliement ultrasonique dans les horloges ZOH `20–32 kHz`.
 
 ---
 

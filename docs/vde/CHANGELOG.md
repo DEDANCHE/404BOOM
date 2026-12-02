@@ -1,5 +1,38 @@
 # Vintage Drum Engine — CHANGELOG
 
+## [0.9.0] — Passe 9 : Modélisation Cymbales Bronze Plate, Parité Modale 96 kHz & `[OLD]` dans `[ENG3]` (2026-12-02)
+### Ajouté / Modifié
+- **DSP Cymbales Bronze Plate (`Oscillators.hpp`, `WaveguideAndReverb.hpp`, `DrumVoice.hpp`, `PresetTypes.hpp`)** :
+  - `MetallicBank` : abaissement du clamp de ratio `0.25f → 0.10f` (restauration des modes plaque 366–380 Hz des cymbales LM-2), ancrage de l'anti-aliasing FM/pulse sur `f / 48000.0f` (parité 48/96 kHz), et ajout de la **ring-modulation bronze par paires** (`cymbalRingMix`, strictement band-limitée `< 20.5 kHz`, 15–28 partiels inharmoniques supplémentaires).
+  - `BronzePlateDispersion` : diffuseur 4 étages all-pass Schroeder en cascade à délais premiers (`2.83 / 4.57 / 6.91 / 9.83 ms`, `CircularDelayLine<1024>`, zéro heap, invariant 44.1–96 kHz) avec séparation impact baguette direct vs halo de plaque (`cymbalPlateMix`).
+  - HPF cymbale Crash/Ride passé en **2 pôles 12 dB/oct doux (95–220 Hz)** pour préserver le corps bas-médium naturel (20–250 Hz) des enregistrements EPROM sans modifier le HPF 24 dB/oct des Hi-Hats.
+- **Parité 96 kHz des résonateurs modaux (`Resonators.hpp`)** :
+  - Passage de `SecondOrderResonator` en précision `double` interne avec plafond de pôle relevé (`0.99995f → 0.999995`), corrigeant la troncature du T60 modal à `1.44 s` à 96 kHz (`dt60` ramené de `381 ms` à `3.5 ms`, parité 48k/96k `77.4 → 88.3`).
+- **Calibration des 8 Crash & Ride (`DmxPresets.hpp`, `Lm2Presets.hpp`, `R100Presets.hpp`)** :
+  - Moyenne compilée des 8 Crash & Ride portée à **`68.18 / 100` (48 kHz)** et **`65.98 / 100` (96 kHz)** (`DMX Ride Soft 75.98 / 73.65`, `LM-2 Ride 70.83 / 68.44`, `R-100 Ride 1 70.68 / 69.55`, `R-100 Crash 1 62.90 / 63.75`) ; moyenne globale 50 paires `[OLD]` : **`73.72 / 100` (48 kHz)** | **`72.16 / 100` (96 kHz)** ; `vde_tests.exe` **9/9 PASS** (`-Wall -Wextra -Werror`).
+- **Intégration `[OLD]` dans `[ENG3]` (`DrumHitBank.kt`)** :
+  - Ajout de la source `"OLD"` dans `[BD]` (Kicks DMX/LM-2/R-100), `[SN]` (Snares DMX/LM-2/R-100), `[CB]` (Cowbells DMX/LM-2/R-100 + R-100 Agogo Low/High) et `[HH]` (Closed & Open HH DMX/LM-2/R-100) en Original et tous les styles Modern, avec génération métadonnées-seules sans surcoût au roll (`KitShaper.shapeKit` rend uniquement les pads retenus).
+
+## [0.8.0] — Passe 8 : Parité Bruit/Transitoire 96 kHz & Fidélité Physique DMX / LM-2 (2026-12-02)
+### Corrigé / Calibré
+- **Parité 96 kHz bruit & transitoires (`NoiseGenerators.hpp`, `DrumVoice.hpp`)** :
+  - Normalisation PSD `srNoiseScale_ = sqrt(sr / 48000)` + LPF air `20.5 kHz` sur `bands_[2]` lorsque `sr > 52 kHz` pour éliminer le repliement ultrasonique (24–48 kHz) dans les horloges ZOH 20–32 kHz ; `srImpulseScale_ = sr / 48000` sur `clickImpulse`.
+  - Abaissement du plancher HPF cymbales et excitation dédiée des modes de cloche (`bellMode`).
+- **Reconstruction fidélité physique de 12 voix DMX & LM-2 (`DmxPresets.hpp`, `Lm2Presets.hpp`)** :
+  - Verrouillage physique des attaques (`0.45–0.50 ms` sur les 6 Toms DMX/LM-2, `0.55–0.70 ms` sur Rides/OHH, `2.2–2.5 ms` sur Crashes ; `envT0Ms = 0, envDb0 = 0`) supprimant tout effet de fade-in artificiel.
+  - **DMX Open HH** corrigé de `48.11` à **`71.91`** à 96 kHz (`69.77` confirmé sur export Android réel).
+
+## [0.7.0] — Passe 7 : Calibration Option C (`[OLD]` + `[VA]`), Styles Modernes par Machine & `90's Digital Dancehall` (2026-12-01 / 2026-12-02)
+### Ajouté / Modifié
+- **Sous-menus par machine (`[ENG2] -> [OLD]`)** :
+  - Organisation du sélecteur `VintageDrumGenre` par machine (**Oberheim DMX 81**, **LinnDrum LM-2 82**, **Kawai R-100 86**) avec mode Original et **6 styles Modern** dédiés par machine.
+- **Briques DSP Option C (100 % sans samples, zéro heap)** :
+  - C++17 `[OLD]` (`TptFilters.hpp`, `Envelopes.hpp`, `DrumVoice.hpp`, `PresetTypes.hpp`) : `MelFormantEq` (10 bandes espacées Mel à 0 dB DC exact), `DynamicSpectralTilt`, `PiecewiseLogContour` (4 nœuds log-dB), `postHpfHz` par preset, et parité de graine PRNG dans `triggerCustomPresetDirect`.
+  - Kotlin `[VA]` (`VaRenderSupport.kt`, `VaVoiceRenderer.kt`) : `VaColorContourShaper` et 32 profils calibrés `VaMachineColorProfiles` sans casser la sérialisation `DrumPatch` (**`8X8` = `81.87 / 100`**, **`9X9` = `72.52 / 100`**).
+- **Styles Modernes différenciés par machine + 6e style `90's Digital Dancehall` (`styleId = 6` / `DH90`, 94 BPM)** :
+  - `withStyleOverlay(style, family, machine, choke)` dans `PresetTypes.hpp` couvrant les 8 familles de voix et les 3 machines ; ajout de `ModernStyle::Dancehall90s = 6` dans `Types.hpp`, `PresetTypes.hpp`, `VintageDrumEngine.hpp`, `DrumVoice.hpp`, `VdeCApi.cpp`, `VintageDrumJni.cpp`, `main.cpp`, `vde_tests.cpp`, `VintageDrumSynth.kt` (`DMX_DANCEHALL_90S`, `LM2_DANCEHALL_90S`, `R100_DANCEHALL_90S`, label `"DH90"`) et `AsciiGrooveSequencer.kt` (`DANCEHALL_90S_GROOVE`).
+  - Vérification complète : Gradle `testDebugUnitTest` **35 suites / 255 tests / 0 échec**, C++ `vde_tests.exe` **9/9 PASS**, build APK `:app:assembleDebug` OK.
+
 ## [0.6.0] — Passe 6 (2026-12-01)
 ### Ajouté / Corrigé & Vérifié en local
 - **Suite de tests C++17 autonome (`app/src/main/cpp/vde/tests/vde_tests.cpp`)** :

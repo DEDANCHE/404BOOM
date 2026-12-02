@@ -24,7 +24,7 @@ Flags de compilation utilisés (stricts, **0 warning**, **0 erreur**) :
 3. **Dedicated Vintage Electronics** : `Am6070MuLawDac` (zéro exact au silence + monotonicité), `KawaiR100Dac` (continuité autour de ±0,5), `VariableClockZoh` (latch immédiat `n=0`), `VintageElectronicsStage` (coloration active vs `calibrationBypassElectronics`).
 4. **All 61 Presets × 4 Sample Rates** : 21 DMX + 16 LM-2 + 24 R-100 testés à `44.1 / 48 / 88.2 / 96 kHz` (finis, non silencieux, bornés ≤ 1.15, DC maîtrisé).
 5. **Bit-Exact Determinism** : `memcmp == 0` à graine identique, micro-variations stochastiques à graines distinctes.
-6. **Modern Mode Features & Choke** : 5 styles (`Trap`, `Drill`, `Hoodtrap`, `Phonk`, `BoomBap`), pitch extrême `-48/+24 st`, `Reverse`, `Morph`, `Layering`, et choke hardware Open/Closed Hi-Hat.
+6. **Modern Mode Features & Choke** : **6 styles** (`Trap`, `Drill`, `Hoodtrap`, `Phonk`, `BoomBap`, `Dancehall90s`), pitch extrême `-48/+24 st`, `Reverse`, `Morph`, `Layering`, et choke hardware Open/Closed Hi-Hat.
 7. **Strict Real-Time 0-Allocation Proof** : hook global `::operator new` / `new[]` autour de toute la chaîne lock-free + `processStereo` (Normal, Modern, Reverse, Layer, Morph, Choke) → **`0` allocation dynamique**.
 8. **32-Voice Polyphony, Stress & Hostile Inputs** : rafale 64 voix (voice stealing ≤ 32 actives), 2 s de stress aléatoire avec modulation live, `NaN`/`Inf`/`NULL`/IDs hors bornes.
 9. **Complete C ABI (18 Functions)** : couverture intégrale de `include/vde/vde_c_api.h` + 0-alloc RT + sécurité pointeurs `NULL` et bornes.
@@ -115,3 +115,33 @@ python tools/vde/comparison/validate_audio.py abx-score \
 | `f0_err_cents` (Fondamentale pitchée) | ≤ 25 cents | ≤ 60 cents |
 | `band_low / mid / high / air` | ≤ 3.0 / 3.0 / 3.5 / 4.5 dB | ≤ 6.0 / 6.0 / 7.0 / 8.5 dB |
 | Score composite perceptif | **≥ 78 / 100** (0 FAIL) | **≥ 60 / 100** (≤ 2 FAIL) |
+
+---
+
+## 6. Mesures Locales de Calibration Matérielle (Passes 7–9, 2026-12-02)
+
+> **Transparence** : Aucun sample de référence n'est committé ni embarqué dans le dépôt. Les chiffres ci-dessous proviennent de mesures exécutées en local via `vde_render.exe` (C++17 compilé `-O2 -Wall -Wextra -Werror`, zéro override, `vde_tests.exe` **9/9 PASS**) et d'audits de ZIP WAV 96 kHz exportés depuis l'APK Android réel (`5c9d8c0`).
+
+### 6.1 Suite complète `[OLD]` compilée (50 paires de référence locales, 48 kHz & 96 kHz)
+| Machine | Voix mesurées | Moyenne 48 kHz | Moyenne 96 kHz | Moyenne globale |
+|---|---:|---:|---:|---:|
+| **LinnDrum LM-2** | 16 | `74.34` | `72.36` | **`73.35`** |
+| **Oberheim DMX** | 20 | `73.50` | `72.87` | **`73.19`** |
+| **Kawai R-100** | 14 | `73.31` | `70.91` | **`72.11`** |
+| **Total `[OLD]`** | **50** | **`73.72`** | **`72.16`** | **`72.94`** |
+
+- `33/50` voix dépassent `70 / 100` (top : `LM-2 Low Conga 86.32`, `DMX Snare Accent 85.53`, `R-100 BD 2 84.31`, `DMX Snare Med 84.06`, `R-100 Conga 83.34`).
+- **8 cymbales Crash & Ride (après Passe 9 Bronze Plate)** : moyenne portée à **`68.18 / 100` (48 kHz)** | **`65.98 / 100` (96 kHz)** (`DMX Ride Soft 75.98 / 73.65`, `DMX Ride Loud 71.08 / 64.75`, `DMX Crash 68.28 / 61.38`, `LM-2 Ride 70.83 / 68.44`, `LM-2 Crash 61.88 / 63.06`, `R-100 Ride 1 70.68 / 69.55`, `R-100 Ride 2 63.78 / 63.25`, `R-100 Crash 1 62.90 / 63.75`).
+
+### 6.2 Calibration `[VA]` Kotlin (32 paires locales, Passe 7)
+- **Roland TR-808 (`8X8`)** : **`81.87 / 100`** (`81.74 / 100` avec limiteur master).
+- **Roland TR-909 (`9X9`)** : **`72.52 / 100`**.
+
+### 6.3 Audit des exports Android réels 96 kHz (APK `5c9d8c0`)
+| Export Android (`96 kHz`) | Moyenne (réfs locales) | `max \|DC\|` | Faits marquants |
+|---|---:|---:|---|
+| `SP404_OLD_BANK_A_DMX81_62B8.zip` | **`71.50`** (15 réfs) | `0.000000` | `DMX OHH 48.11 → 69.77` (`+21.66`), `DMX CHH 75.35` (`+8.28`), `DMX Tom High 75.03` (`-4.5 dB` à 2 ms) |
+| `SP404_OLD_BANK_A_LM282_A068.zip` | **`71.37`** (16 réfs) | `0.000000` | `LM-2 Low Conga 85.09`, `LM-2 Snare 80.81`, `LM-2 Ride 69.76` (`+3.44`), `LM-2 Clap 71.90` (`+5.72`) |
+| `SP404_OLD_BANK_A_R10086_6632.zip` | **`71.55`** (10 réfs) | `0.000000` | `R-100 Conga 79.11`, `R-100 SD1 78.79`, `R-100 Crash 1 63.21` (`+4.76`), `R-100 OHH 71.48` |
+
+*(Écarts 48 kHz vs 96 kHz identifiés pour la passe suivante : `R-100 Closed HH 78.99 → 65.46`, `LM-2 Closed HH 69.49 → 60.68`, `DMX Ride Loud 71.08 → 61.41`.)*

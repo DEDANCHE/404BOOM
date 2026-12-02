@@ -1,15 +1,15 @@
 # VintageDrumEngine (C++17 Sample-Free DSP Core)
 
 Portable, real-time, **100% sample-free** C++17 drum synthesis engine emulating:
-- **Oberheim DMX (1981)**
-- **LinnDrum LM-2 (1982)**
-- **Kawai R-100 (1986)**
+- **Oberheim DMX (1981)** — 21 presets (`AM6070` µ-255 DAC, CD4040 variable clock ZOH, `CEM3320` 24 dB/oct LPF, `CEM3360` 3-step VCA)
+- **LinnDrum LM-2 (1982)** — 16 presets (`AM6070` µ-255 DAC, `LM556 + TL082` dynamic CV `CEM3320` filter on Bass/Toms/Congas, 12 dB/oct LPF on Snare/Hats/Cymbals/Perc)
+- **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 32 kHz clock, 12-bit non-linear companding DAC, 80s gated cavern FDN micro-reverb)
 
-Plus **Modern Mode** transformations tailored for Trap, Drill, Hoodtrap, Phonk, and Boom Bap.
+Plus machine-aware **Modern Mode** transformations tailored for **Trap**, **Drill**, **Hoodtrap**, **Phonk**, **Boom Bap**, and **90's Digital Dancehall (`DH90`)**.
 
 ## Highlights
-- **Zero samples, zero PCM ROMs, zero embedded WAVs** — pure hybrid physical, modal, additive, FM/PM, waveguide, stochastic, and analog/digital electronics modeling.
-- **Zero external DSP dependencies** — pure C++17 header/source library integrable in 404BOOM (Android JNI), JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2, Linux, Windows, and macOS.
-- **Strict real-time safety** — no dynamic allocation, no mutex, no exceptions, FTZ/DAZ denormal protection, deterministic PRNG, 32-voice polyphony, 44.1 / 48 / 88.2 / 96 kHz.
+- **Zero samples, zero PCM ROMs, zero embedded WAVs** — pure hybrid physical, modal (double-precision `SecondOrderResonator`), additive, FM/PM, waveguide, stochastic, bronze-plate dispersion (`BronzePlateDispersion` 4-stage Schroeder all-pass + band-limited pairwise ring-modulation), spectral/contour (`MelFormantEq`, `DynamicSpectralTilt`, `PiecewiseLogContour`), and analog/digital electronics modeling.
+- **Zero external DSP dependencies** — pure C++17 header/source library integrable in 404BOOM (Android JNI `[ENG2] -> [OLD]` & `[ENG3]`), JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2, Linux, Windows, and macOS.
+- **Strict real-time safety** — 0 dynamic allocation (verified via global `::operator new` hook), 0 mutex, 0 exceptions, FTZ/DAZ denormal protection, deterministic PRNG, 32-voice polyphony, sample-rate invariant across **44.1 / 48 / 88.2 / 96 kHz**.
 
-See `docs/vde/RESEARCH.md`, `docs/vde/ROADMAP.md`, and `docs/vde/API.md` for full technical documentation.
+See `docs/vde/RESEARCH.md`, `docs/vde/ROADMAP.md`, `docs/vde/API.md`, `docs/vde/CHANGELOG.md`, and `docs/vde/AUDIO_VALIDATION.md` for full technical documentation and verified local benchmarks.

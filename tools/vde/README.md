@@ -17,11 +17,12 @@ Permet de rendre en WAV PCM 16-bit n'importe lequel des **61 presets** (`0..60` 
 - `--preset <0..60> --out <file.wav>` : rend un preset unique.
 - `--batch-all <dir>` : rend les 61 presets dans `<dir>` (le répertoire doit exister).
 - `--sr <44100|48000|88200|96000>` : fréquence d'échantillonnage (défaut `48000`).
-- `--mode <original|modern>` & `--style <none|trap|drill|hoodtrap|phonk|boombap|0..5>` : mode Original (électronique vintage) ou Modern (5 styles + `none`).
+- `--mode <original|modern>` & `--style <none|trap|drill|hoodtrap|phonk|boombap|dancehall90s|0..6>` : mode Original (électronique vintage) ou Modern (**6 styles** + `none`).
 - `--vel <0.05..1.0>`, `--pan <-1.0..1.0>`, `--seed <uint32>`, `--duration <sec>`, `--stereo <0|1>`.
 - `--bypass-electronics <0|1>` : **mode calibration anti-double-application** (`VDE_PARAM_BYPASS_ELECTRONICS = 27`) — court-circuite l'électronique machine (`1`) pour isoler la synthèse pure, ou la laisse active (`0`) par défaut.
 - `--override-json <file.json>` : charge un fichier JSON de paramètres scalaires (JSON plat ou sortie `"optimized_params"` de `optimize_preset.py`).
 - `--param <id>=<val>` (répétable, `id` dans `0..27`) : surcharges explicites prioritaires sur `--override-json`.
+- `--pipe-eval` : serveur de rendu persistant sur `stdin`/`stdout` (sortie Float32 binaire sans relancer le processus) acceptant des surcharges scalaires par ligne (`cymbalRingMix`, `cymbalPlateMix`, `fmDecayMs`, `mel0..mel9`, `tiltHz/Start/End/Tau`, `envT0..3/Db0..3`, `postHpfHz`, paramètres physiques).
 
 ---
 

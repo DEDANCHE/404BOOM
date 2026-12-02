@@ -2,8 +2,8 @@
 
 ## 1. Objectif de portabilité
 Le cœur DSP dans `app/src/main/cpp/vde/` ne dépend d'aucune bibliothèque externe (uniquement la STL C++17 sans allocation temps réel). Deux façades sont exposées :
-- **API C++17** (`src/engine/VintageDrumEngine.hpp`, disponible en Passe 3) : intégration directe dans JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2 ou applications standalone.
-- **API C ABI** (`include/vde/vde_c_api.h`) : liaison FFI universelle (JNI Android, Python `ctypes`, Rust, Swift, C).
+- **API C++17** (`src/engine/VintageDrumEngine.hpp`) : intégration directe dans JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2 ou applications standalone (incluant `triggerCustomPresetDirect()` pour le rendu de presets modifiés en calibration hors ligne).
+- **API C ABI** (`include/vde/vde_c_api.h`) : liaison FFI universelle (JNI Android, Python `ctypes`, Rust, Swift, C) exposant 18 fonctions stables.
 
 ## 2. Cycle de vie temps réel (C ABI)
 ```c
@@ -33,4 +33,5 @@ vde_destroy(eng);
 
 ## 4. Intégration embarquée (Daisy Seed / Korg logueSDK v2)
 - Définir `VDE_MAX_VOICES` (défaut `32`, réductible à `8` ou `12` sur MCU Cortex-M7) et `VDE_DEFAULT_MODE_BUDGET` (défaut `12`, nombre adaptatif de modes modaux par voix) à la compilation pour ajuster l'empreinte RAM et CPU sans modifier le code source.
-- Inspection de presets et macros de style Modern Mode exposés en C ABI : `vde_get_preset_family()`, `vde_get_preset_choke_group()`, `vde_set_modern_style()` (`0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap`).
+- Inspection de presets et macros de style Modern Mode exposés en C ABI : `vde_get_preset_family()`, `vde_get_preset_choke_group()`, `vde_set_modern_style()` (**`0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap, 6=Dancehall90s`**).
+- Paramètres scalaires compacts additionnels dans `DrumPreset` (`PresetTypes.hpp`) : `melEqDb[10]` (`MelFormantEq`), `tiltHz`/`tiltStartDb`/`tiltEndDb`/`tiltTauMs` (`DynamicSpectralTilt`), `envT0..3Ms`/`envDb0..3` (`PiecewiseLogContour`), `postHpfHz`, `cymbalRingMix` (ring-mod bronze par paires `< 20.5 kHz`) et `cymbalPlateMix` (`BronzePlateDispersion` 4 all-pass Schroeder). Tous les résonateurs modaux (`SecondOrderResonator`) utilisent des pôles en `double` pour une parité exacte de `44.1` à `96 kHz`.

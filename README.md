@@ -4,17 +4,17 @@
 
 ## Get started
 
-1. Open `[ENG1]` or `[ENG2]` for an engine kit, or `[ENG3]` for a bank dedicated to a particular instrument. Choose a genre where available.
-2. Play the pads and collect sounds from different banks in `[PADS]`. Use `[+IMP WAV]` to add an audio file, `[BLEND]` to combine two pads, or `[SD PULL]` to read an existing SP-404MKII sample bank from accessible SD storage.
+1. Open `[ENG1]` or `[ENG2]` for an engine kit, or `[ENG3]` for a bank dedicated to a particular instrument. Choose a machine/genre where available.
+2. Play the pads and collect sounds from different banks in `[PADS]` — split between **`[SP404MK2]`** (16-pad collector banks with `[+IMP WAV]`, `[BLEND]`, and `[SD PULL]`) and **`[TR-Xs]`** (Roland **TR-6S** 6-pad / **TR-8S** 11-pad `.t6k` / `.t8k` kit manager with drag-and-drop zones and native Oboe preview).
 3. Save kits in the User Kit Vault, or use `[OPT]` → **EXPORT MODE** and then **EXPORT** to send a kit to the sampler or save it as files.
-4. Open `[SEQ]` to record and edit patterns in `[PAT]` or mix the sounds in `[MIX]`. [Sequencer controls](#sequencer-seq)
+4. Open `[SEQ]` to record, generate (`[GEN]`), and edit patterns in `[PAT]` or mix the sounds in `[MIX]`. [Sequencer controls](#sequencer-seq)
 
 ## Engines and instrument banks
 
 | Group | Tabs |
 | --- | --- |
-| `[ENG1]` | `[VA]` virtual analog drums, `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[SFX]` Battle FX (SFX2), including its independent NJD siren |
+| `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles), `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[OLD]` 100% sample-free C++17 VintageDrumEngine (Oberheim DMX 1981, LinnDrum LM-2 1982, Kawai R-100 1986 — Original + 6 Modern styles) |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -26,11 +26,11 @@
 | `[CUI]` | 16 cuíca articulations |
 | `[CLG]` | 8 claves followed by 8 güiros |
 
-`[BD]`, `[SN]`, `[CB]` and `[HH]` use the cross-engine `ANY` genre pool to select sounds that match the bank's instrument family.
+`[BD]`, `[SN]`, `[CB]` and `[HH]` draw from the cross-engine `ANY` genre pool — including **`[OLD]`** (DMX, LM-2, and R-100 kicks, snares, cowbells, R-100 agogôs, and closed/open hi-hats in both Original and Modern styles) alongside `VA`, `FM`, `MDL`, `ADD`, `CHP`, `PRC`, `LAT`, `AFR`, `ASI`, and `808`.
 
 ## Sequencer [SEQ]
 
-Load sounds in `[PADS]`, then open `[SEQ]`. `[PAT]` stores up to 160 patterns across banks A–J. `[MIX]` controls the sounds those patterns trigger. A pattern slot and a sound address are independent. For example, pattern B02 can trigger sounds A03 and J16. Sound banks A–J use `[PADS]` banks B1–B10 by default. Any `[PADS]` bank can be assigned to an A–J sound bank. `[GEN]` is paused.
+Load sounds in `[PADS]`, then open `[SEQ]`. `[PAT]` stores up to 160 patterns across banks A–J. `[MIX]` controls the sounds those patterns trigger. `[GEN]` generates multi-bar patterns from your loaded sound banks, and external MIDI input (`SeqMidiInput`) maps channels 1–10 / notes 36–51 to banks A–J. A pattern slot and a sound address are independent. For example, pattern B02 can trigger sounds A03 and J16. Sound banks A–J use `[PADS]` banks B1–B10 by default. Any `[PADS]` bank can be assigned to an A–J sound bank.
 
 Tap `A/F`, `B/G`, `C/H`, `D/I` or `E/J` to choose a bank. Tap the active pair again to switch to its other letter. Check the `PATTERNS` or `SOUNDS` label to see what the pads address. In the tables, `→` means tap the controls in order. In `[PAT]`, hold `SHIFT` while pressing the other control, or tap `SHIFT` briefly to engage it for one-handed use. For the two bank commands marked **hold**, keep the first button pressed while tapping `EXIT`. Use the `−` and `+` buttons beside a control to adjust it.
 
@@ -191,7 +191,17 @@ Copyright © 2026 DEDANCHE.
 
 404BOOM is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`).
 
-SFX2 is the active sound-effects engine.
+### `[OLD]` VintageDrumEngine (100% Sample-Free C++17)
+
+`[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and is also wired directly into `[ENG3]` (`[BD]`, `[SN]`, `[CB]`, `[HH]`).
+
+- **3 classic hardware drum machines, 61 presets, 0 samples / 0 ROMs**:
+  - **Oberheim DMX (1981)** — 21 presets (`AM6070` 8-bit µ-255 DAC, per-voice CD4040 variable clock ZOH, `CEM3320` 24 dB/oct LPF, `CEM3360` 3-step VCA accents).
+  - **LinnDrum LM-2 (1982)** — 16 presets (`AM6070` 8-bit µ-255 DAC, `LM556 + TL082` dynamic transient CV opening `CEM3320` on Bass/Toms/Congas, 12 dB/oct LPF on Snares/Hats/Cymbals/Perc).
+  - **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 32 kHz variable clock, 12-bit non-linear companding DAC, 80s gated cavern FDN micro-reverb on BD 2 / SD 2 / Handclap).
+- **Per-machine submenus & 6 Modern styles**: each machine offers its authentic **Original** mode plus **Trap**, **Drill**, **Hoodtrap**, **Phonk**, **Boom Bap**, and **90's Digital Dancehall (`DH90`, 94 BPM)** with machine-aware DSP overlays, `[VOX]`, `[ORIG/MOD]`, `[STY]`, and zero-allocation `[REV]` pad tweaks.
+- **Physical bronze-plate cymbal modeling & 44.1–96 kHz parity**: pairwise band-limited bronze ring-modulation (`cymbalRingMix`), 4-stage cascaded Schroeder all-pass plate dispersion (`BronzePlateDispersion`), gentle 12 dB/oct console cymbal HPF, double-precision `SecondOrderResonator` poles, and 10-band `MelFormantEq` + `DynamicSpectralTilt` + `PiecewiseLogContour`.
+- Full technical documentation: [VDE README](app/src/main/cpp/vde/README.md) · [VDE Roadmap](docs/vde/ROADMAP.md) · [VDE Changelog](docs/vde/CHANGELOG.md) · [VDE API](docs/vde/API.md) · [Audio Validation](docs/vde/AUDIO_VALIDATION.md) · [Hardware Research](docs/vde/RESEARCH.md) · [Offline Tools](tools/vde/README.md).
 
 ### `[FM]` Four-Operator Percussion
 
@@ -214,5 +224,6 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 - `AudioEngine.cpp`: the initial Oboe buffer requests eight bursts, with a minimum of 768 frames.
 
 ### Caribbean & Engine Notes
-- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[CHP]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.
-- Legacy host DSP validation scratch files under `validation/` were removed during repository cleanup; see [DSP roadmap](404BOOM-CODEX-DSP-ROADMAP.md) for architecture and pass history.
+- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[CHP]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves; `[OLD]` adds **90's Digital Dancehall** (94 BPM) across DMX, LM-2, and R-100.
+- `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
+- See [VDE Roadmap](docs/vde/ROADMAP.md), [VDE Changelog](docs/vde/CHANGELOG.md), [Audio Validation](docs/vde/AUDIO_VALIDATION.md), and [SEQ Roadmap](docs/SEQ-roadmap.md) for engine architecture, validation metrics, and pass history.
