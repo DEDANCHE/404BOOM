@@ -908,9 +908,11 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             12 -> {
                 val g = runCatching { MembraneDrumGenre.valueOf(decoded.genreName) }.getOrElse { MembraneDrumGenre.ANY }
                 val resG = MembraneDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
-                val rawPads = MembraneDrumSynth.generateRandomMembraneKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
-                val slots = shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                val slots = exactPads ?: run {
+                    val rawPads = MembraneDrumSynth.generateRandomMembraneKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
+                }
                 withContext(Dispatchers.Main.immediate) {
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = membraneHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
@@ -959,7 +961,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val g = VintageDrumSynth.parseGenre(decoded.genreName, VintageDrumGenre.ANY)
                 val resG = VintageDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
-                    val (_, raw) = VintageDrumSynth.generateRandomKit(resG, seededRandom, emptySet(), checkCancelled)
+                    val (_, raw) = VintageDrumSynth.generateRandomKit(resG, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
                     val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }

@@ -735,7 +735,7 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
         val seededRandom = Random(seedInt)
         val resolvedGenre = VintageDrumSynth.resolveGenre(current.selectedVintageDrumGenre, Random(seedInt xor 0x404B00))
-        val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, emptySet()) { ensureActive() }
+        val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, activePadIndices = emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
         withContext(Dispatchers.Main.immediate) {

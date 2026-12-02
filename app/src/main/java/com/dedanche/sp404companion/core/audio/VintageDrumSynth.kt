@@ -289,7 +289,7 @@ object VintageDrumSynth {
     fun generateRandomKit(
         genre: VintageDrumGenre,
         rng: Random,
-        lockedPads: Set<Int> = emptySet(),
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         checkCancelled: () -> Unit = {}
     ): Pair<VintageDrumGenre, List<KitPad>> {
         val resolved = resolveGenre(genre, rng)
@@ -367,7 +367,7 @@ object VintageDrumSynth {
                 seed = seed
             ).validated()
 
-            val pcm = if (i in lockedPads) ShortArray(0) else render(patch, velocity = 127, checkCancelled = checkCancelled)
+            val pcm = if (i in activePadIndices) render(patch, velocity = 127, checkCancelled = checkCancelled) else ShortArray(0)
             pads.add(
                 KitPad(
                     padIndex = i,

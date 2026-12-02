@@ -177,6 +177,7 @@ internal fun AsciiSequencer(
 ) {
     val project by session.project.collectAsState()
     val status by session.status.collectAsState()
+    val patternSaveFailed by session.patternSaveFailed.collectAsState()
     val midiDevices by session.midiInputDevices.collectAsState()
     val usbOccupiedSlot by session.usbOccupiedSlot.collectAsState()
     DisposableEffect(session) {
@@ -298,6 +299,7 @@ internal fun AsciiSequencer(
                 SeqText("MIDI IN: $label", accent, maxLines = 1)
             }
         }
+        if (patternSaveFailed) SeqText("PATTERN SAVE FAILED · RETRYING", accent)
         transport.playing?.let { SeqText("PLAY ${it.label} · BAR ${transport.bar + 1}", accent) }
         transport.queued?.takeIf { it != transport.playing }?.let {
             SeqText(if (transport.playing == null) "PREPARE ${it.label}" else "NEXT ${it.label}", fg)
