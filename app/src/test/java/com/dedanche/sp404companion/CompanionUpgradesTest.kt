@@ -39,7 +39,7 @@ class CompanionUpgradesTest {
             rawBlock1E = rawReply,
             fileSize = 65536,
             padName = "404BOOM_SUB",
-            muteGroup = 2,
+            muteGroup = 10,
             busFxAssign = 1
         )
         // Extract payload from longControl (16-byte header)
@@ -49,7 +49,7 @@ class CompanionUpgradesTest {
         assertEquals(0x13, parsedMeta!!.padId)
         assertEquals("404BOOM_SUB", parsedMeta.name)
         assertEquals(65536, parsedMeta.fileSize)
-        assertEquals(2, parsedMeta.muteGroup)
+        assertEquals(10, parsedMeta.muteGroup)
         assertEquals(1, parsedMeta.busFxAssign)
 
         val pcm = ShortArray(1024) { i -> (sin(i * 0.09) * 18000.0).roundToInt().toShort() }

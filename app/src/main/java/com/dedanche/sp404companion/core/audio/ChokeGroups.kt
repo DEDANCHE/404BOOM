@@ -8,6 +8,10 @@ object ChokeGroups {
 
 internal fun KitPad.hatPriority(): Int {
     if (muteGroup != ChokeGroups.HATS) return 0
+    when (vintageDrumPatch?.presetId) {
+        68 -> return 2 // TR-707 closed hi-hat cuts the open hi-hat.
+        69 -> return 1
+    }
     val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
     val articulation = drumPatch?.articulation ?: fmPatch?.articulation
     return when (voice) {

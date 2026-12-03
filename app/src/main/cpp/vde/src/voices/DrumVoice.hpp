@@ -126,9 +126,14 @@ public:
         maxVoiceSamples_ = static_cast<size_t>(12.0f * sampleRate_);
 
         rng_.reseed(seed ^ (static_cast<uint64_t>(preset.id) * 0x9E3779B97F4A7C15ULL));
-        noise_.reset(seed ^ 0x51A2E3F4B5C6D7E8ULL);
-        bandNoise_.reset(seed ^ 0xA1B2C3D4E5F60718ULL);
-        collisions_.reset(seed ^ 0xC0111510ABCD1234ULL);
+        // The original Roland source restarts at the same address on each hit.
+        // Keep DAC jitter independent of the synthesized source texture.
+        const bool roland = isRolandMachine(preset.machine);
+        const uint64_t sourceSeed = roland && mode == EngineMode::Original && preset.roland.sourceId != 0
+            ? static_cast<uint64_t>(preset.roland.sourceId) * 0x9E3779B97F4A7C15ULL : seed;
+        noise_.reset(sourceSeed ^ 0x51A2E3F4B5C6D7E8ULL);
+        bandNoise_.reset(sourceSeed ^ 0xA1B2C3D4E5F60718ULL);
+        collisions_.reset(sourceSeed ^ 0xC0111510ABCD1234ULL);
 
         const bool isModern = (mode == EngineMode::Modern);
         velRaw_    = clampf(velocity, 0.02f, 1.0f);
@@ -174,8 +179,10 @@ public:
         if (fastMix_ > 0.0f) {
             fastEnv_.trigger(effAttackMs_, clampf(preset.fastDecayMs * decayScale, 2.0f, 4000.0f), sampleRate_, 1.0f);
         }
-        epromGateSample_ = (!isModern && preset.epromGateMs > 8.0f)
-            ? static_cast<size_t>(clampf(preset.epromGateMs, 8.0f, 6000.0f) * 0.001f * sampleRate_)
+        // Roland pad edits keep the source cutoff and let decay stretch or shorten it.
+        const bool useEpromGate = !isModern || isRolandMachine(preset.machine);
+        epromGateSample_ = (useEpromGate && preset.epromGateMs > 8.0f)
+            ? static_cast<size_t>(clampf(preset.epromGateMs * decayScale, 8.0f, 6000.0f) * 0.001f * sampleRate_)
             : 0u;
 
         const float pitchEnvExtra = isModern ? modern.pitchEnvSemitones : 0.0f;
@@ -201,6 +208,22 @@ public:
         // composite modal*ampEnv T60 matches preset.decayMs while keeping HF mode damping.
         modal_.reset();
         const size_t budget = (cpuModeBudget < 2u) ? 2u : ((cpuModeBudget > 8u) ? 8u : cpuModeBudget);
+        useRolandStrikes_ = false;
+        whistleMix_ = roland && preset.family == VoiceFamily::Metallic ? preset.roland.whistleMix : 0.0f;
+        if (roland) {
+            rolandStrikes_.trigger(preset.roland, decayScale, effDecay, sampleRate_, budget);
+            useRolandStrikes_ = rolandStrikes_.active();
+            if (useRolandStrikes_) {
+                // Each mode already has its own measured attack. Apply only the
+                // user's additional attack time here, notably for the star chime.
+                strikeVca_.trigger(effAttackMs_ - preset.attackMs, effDecay, effSustain,
+                                   effRelease, holdMs, sampleRate_);
+            }
+            if (whistleMix_ > 0.0f)
+                whistle_.trigger(preset.roland.longWhistle, decayScale, preset.decayMs, preset.attackMs, sampleRate_);
+            if (preset.roland.toothDepth > 0.0f)
+                jaw_.trigger(decayScale * sampleRate_ * 0.001f);
+        }
         const float modalDecaySec = clampf(effDecay * 0.001f * 3.2f, 0.015f, 8.0f);
         modal_.configureAndStrike(preset.modes.data(), preset.modalCount,
                                   targetBaseHz_, modalDecaySec, effDamping,
@@ -237,8 +260,10 @@ public:
                 ratios[i] = preset.modes[i].freqRatio;
                 amps[i]   = preset.modes[i].amplitude;
             }
-            metallic_.configure(ratios, amps, n, targetBaseHz_, preset.metallicPulse);
-            metallic_.reset(static_cast<uint32_t>(seed & 0xFFFFu));
+            // Roland banks receive the full pitch/glide ratio during playback.
+            const float bankBaseHz = roland ? preset.baseFreqHz : targetBaseHz_;
+            metallic_.configure(ratios, amps, n, bankBaseHz, preset.metallicPulse);
+            metallic_.reset(static_cast<uint32_t>(sourceSeed & 0xFFFFu));
 
             // Keep additive shimmer below Nyquist when calibrated baseFreqHz sits in 1.8-4.8 kHz
             const float shimmerScale = (targetBaseHz_ > 1200.0f) ? 1.18f : 2.15f;
@@ -249,7 +274,7 @@ public:
                 addSpecs[i].decaySec  = clampf(effDecay * 0.001f * 2.4f * preset.modes[i].decayMult, 0.01f, 8.0f);
                 addSpecs[i].phaseRad  = preset.modes[i].phaseRad;
             }
-            additive_.trigger(addSpecs, n, targetBaseHz_, 1.0f, sampleRate_, budget);
+            additive_.trigger(addSpecs, n, bankBaseHz, 1.0f, sampleRate_, budget);
 
             // Dedicated HPF:
             // Hi-Hats use a steep 24 dB/oct (4-pole) Butterworth HPF at 1.8-3.4 kHz.
@@ -362,6 +387,7 @@ public:
             for (size_t i = 0; i < desiredFrames; ++i) {
                 float sL = 0.0f, sR = 0.0f;
                 synthesizeOneSample(sL, sR);
+                if (!applyChokeGain(sL, sR)) break;
                 reverseBufL[i] = sL;
                 reverseBufR[i] = sR;
                 ++written;
@@ -381,6 +407,10 @@ public:
             reverseActive_    = (written > 0u);
             active_           = reverseActive_;
             envelopeEstimate_ = 1.0f;
+            // The source cutoff has already been applied to the captured hit.
+            choking_         = false;
+            chokeGain_       = 1.0f;
+            chokeCoeff_      = 1.0f;
         }
     }
 
@@ -441,15 +471,9 @@ public:
             synthesizeOneSample(sL, sR);
         }
 
-        if (choking_) {
-            sL *= chokeGain_;
-            sR *= chokeGain_;
-            chokeGain_ = flushDenormal(chokeGain_ * chokeCoeff_);
-            if (chokeGain_ < 1.0e-4f) {
-                active_ = false;
-                lastOutL_ = lastOutR_ = 0.0f;
-                return;
-            }
+        if (!applyChokeGain(sL, sR)) {
+            lastOutL_ = lastOutR_ = 0.0f;
+            return;
         }
 
         // Smooth 1.2 ms residual fade-out when this slot stole an active voice
@@ -469,6 +493,7 @@ public:
     bool       active() const noexcept           { return active_; }
     bool       choking() const noexcept          { return choking_; }
     ChokeGroup chokeGroup() const noexcept       { return preset_.chokeGroup; }
+    MachineId  machine() const noexcept         { return preset_.machine; }
     int        presetId() const noexcept         { return preset_.id; }
     uint64_t   age() const noexcept              { return age_; }
     float      energyEstimate() const noexcept   { return envelopeEstimate_; }
@@ -497,6 +522,16 @@ private:
         return cfg;
     }
 
+    bool applyChokeGain(float& left, float& right) noexcept {
+        if (!choking_) return true;
+        left *= chokeGain_;
+        right *= chokeGain_;
+        chokeGain_ = flushDenormal(chokeGain_ * chokeCoeff_);
+        if (chokeGain_ >= 1.0e-4f) return true;
+        active_ = false;
+        return false;
+    }
+
     void synthesizeOneSample(float& outL, float& outR) noexcept {
         const float baseEnv   = ampEnv_.next();
         const float env       = (fastMix_ > 0.0f) ? lerpf(baseEnv, fastEnv_.next(), fastMix_) : baseEnv;
@@ -506,14 +541,20 @@ private:
         const float nEnv      = noiseEnv_.next();
         const float fEnv      = fmEnv_.next();
 
-        // Hardware finite-EPROM smooth VCA end-gate (Original Mode only, 0 = disabled)
+        // Smooth VCA cutoff at the end of the source clock window.
         if (epromGateSample_ > 0u && !choking_ && sampleCounter_ >= epromGateSample_) {
             choke(7.0f);
         }
 
         // Procedural micro-impact exciter pulse + filtered transient click (sample-rate invariant 44.1-96 kHz)
         // trGate smoothly fades in during slow attack ramps without double-decaying on release
-        const float clickImpulse = ((sampleCounter_ == 0u) ? 1.0f : ((sampleCounter_ == 1u) ? -0.45f : 0.0f)) * srImpulseScale_;
+        float clickImpulse = 0.0f;
+        if (sampleCounter_ <= 3u) {
+            // Keep the negative lobe one 48 kHz sample after the impact in physical time.
+            const float distance = std::fabs(static_cast<float>(sampleCounter_) - srImpulseScale_);
+            const float negativeLobe = 0.45f * std::max(0.0f, 1.0f - distance);
+            clickImpulse = ((sampleCounter_ == 0u ? 1.0f : 0.0f) - negativeLobe) * srImpulseScale_;
+        }
         const float trGate = ampEnv_.inAttack() ? env : 1.0f;
         const float trRaw  = (clickImpulse * 0.7f + noise_.nextWhite() * 0.65f * srNoiseScale_) * trEnv * trGate;
         const float transient = transientLpf_.processLowPass(trRaw) * transientGain_;
@@ -552,7 +593,7 @@ private:
             }
             case VoiceFamily::CymbalHiHat: {
                 const float pitchRel = curBaseHz / std::max(20.0f, preset_.baseFreqHz);
-                const bool isCymbal  = (preset_.chokeGroup == ChokeGroup::Cymbal);
+                const bool isCymbal  = (preset_.chokeGroup != ChokeGroup::HiHat);
                 const float ringMix  = isCymbal ? preset_.cymbalRingMix : 0.0f;
                 const float metal    = metallic_.next(pitchRel, preset_.fmIndex * 0.45f * fEnv, sampleRate_, ringMix) * harmonicBalance_ * 0.56f;
                 const float shimmer  = additive_.next(pitchRel, sampleRate_) * (isCymbal ? 0.62f : 0.44f);
@@ -583,12 +624,26 @@ private:
                 break;
             }
             case VoiceFamily::Metallic: {
-                const float instHz   = clampf(curBaseHz * pitchMult, 80.0f, sampleRate_ * 0.44f);
+                float instHz = curBaseHz * pitchMult;
+                float carrierEnv = env;
+                float breath = 0.0f;
+                if (whistleMix_ > 0.0f) {
+                    float jetHz, jetPressure;
+                    whistle_.next(jetHz, jetPressure);
+                    instHz *= lerpf(1.0f, jetHz / preset_.baseFreqHz, whistleMix_);
+                    // A long Modern sustain can hold the VCA open. Cap its jet
+                    // level after VCA compensation, before the vintage DAC.
+                    carrierEnv = lerpf(env, std::min(1.0f, jetPressure * env), whistleMix_);
+                    breath = bandNoise_.next() * noiseBalance_ * whistleMix_;
+                }
+                instHz = clampf(instHz, 80.0f, sampleRate_ * 0.44f);
                 const float fmRaw    = fmOsc_.next(instHz, preset_.fmRatio, preset_.fmIndex * (0.40f + 0.65f * fEnv),
                                                    preset_.fmFeedback, sampleRate_) * fmBalance_ * 0.60f;
                 const float fmSig    = fastTanh(fmRaw * 1.55f) * 0.85f;
                 const float modalOut = modal_.process(transient * 0.48f) * modalBalance_ * 0.50f;
-                rawMono = (fmSig + modalOut) * env + transient * 0.95f;
+                rawMono = whistleMix_ > 0.0f
+                    ? (fmSig + breath) * carrierEnv + modalOut * env + transient * 0.95f
+                    : (fmSig + modalOut) * env + transient * 0.95f;
                 break;
             }
             case VoiceFamily::Shaker: {
@@ -610,6 +665,15 @@ private:
                 break;
             }
         }
+
+        if (useRolandStrikes_) {
+            float pitch = curBaseHz / preset_.baseFreqHz;
+            if (preset_.machine == MachineId::TR707 && preset_.family == VoiceFamily::TomConga)
+                pitch *= pitchMult;
+            rawMono += rolandStrikes_.next(pitch, sampleRate_) * strikeVca_.next() * modalBalance_;
+        }
+        if (preset_.roland.toothDepth > 0.0f && isRolandMachine(preset_.machine))
+            rawMono *= lerpf(1.0f, jaw_.next(), preset_.roland.toothDepth);
 
         // Compact 3-band body coloration EQ -> Dedicated vintage hardware electronics stage
         const float colored   = bodyEq_.process(rawMono);
@@ -698,6 +762,12 @@ private:
     bool     useReverb_        = false;
     bool     usePostMetalHpf_  = false;
     bool     useBronzePlate_   = false;
+    bool     useRolandStrikes_ = false;
+    float    whistleMix_ = 0.0f;
+    machines::roland::StrikeBank rolandStrikes_{};
+    dsp::PercussionAdsrEnv strikeVca_{};
+    machines::roland::WhistleGesture whistle_{};
+    machines::roland::JawRattle jaw_{};
 
     // Reverse mode borrows a preallocated buffer from the parent engine's pool (zero heap)
     bool   reverseActive_  = false;

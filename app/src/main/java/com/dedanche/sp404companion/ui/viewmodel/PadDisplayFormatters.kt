@@ -189,16 +189,22 @@ fun KitPad.telemetrySummary(): String = when {
         )
     }
     vintageDrumPatch != null -> {
-        val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
-        val modeTag = if (vintageDrumPatch.modernMode) VintageDrumSynth.STYLE_LABELS.getOrElse(vintageDrumPatch.modernStyle) { "MOD" } else "ORIG"
-        val revTag = if (vintageDrumPatch.modernMode && vintageDrumPatch.reverse) " REV" else ""
+        val patch = vintageDrumPatch
+        val info = VintageDrumSynth.presetInfo(patch.presetId)
+        val edit = patch.takeIf { it.modernMode }
+        val modeTag = when {
+            edit == null -> "ORIG"
+            edit.modernStyle == 0 -> "MOD"
+            else -> VintageDrumSynth.STYLE_LABELS.getOrElse(edit.modernStyle) { "MOD" }
+        }
+        val revTag = if (edit?.reverse == true) " REV" else ""
         "%s | %s%s | %+.0fST | %d%%".format(
             Locale.ROOT,
             info.machineTag,
             modeTag,
             revTag,
-            vintageDrumPatch.pitchSemitones,
-            (vintageDrumPatch.decayScale * 100f).roundToInt()
+            edit?.pitchSemitones ?: 0f,
+            ((edit?.decayScale ?: 1f) * 100f).roundToInt()
         )
     }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
@@ -327,13 +333,14 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
     )
     vintageDrumPatch != null -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
+        val edit = vintageDrumPatch.takeIf { it.modernMode }
         TweakDisplayValues(
-            pit = "%+.0fst".format(Locale.ROOT, vintageDrumPatch.pitchSemitones),
-            dec = formatCompactMs(info.nominalDecayMs * vintageDrumPatch.decayScale),
-            ton = "%d%%".format(Locale.ROOT, ((1f - vintageDrumPatch.damping) * 100f).roundToInt()),
-            drv = "%d%%".format(Locale.ROOT, (vintageDrumPatch.saturation * 100f).roundToInt()),
-            pnc = "%+d%%".format(Locale.ROOT, (vintageDrumPatch.transientShaper * 100f).roundToInt()),
-            res = "%d%%".format(Locale.ROOT, (vintageDrumPatch.resonance * 100f).roundToInt())
+            pit = "%+.0fst".format(Locale.ROOT, edit?.pitchSemitones ?: 0f),
+            dec = formatCompactMs(info.nominalDecayMs * (edit?.decayScale ?: 1f)),
+            ton = "%d%%".format(Locale.ROOT, ((1f - (edit?.damping ?: 0f)) * 100f).roundToInt()),
+            drv = "%d%%".format(Locale.ROOT, ((edit?.saturation ?: 0f) * 100f).roundToInt()),
+            pnc = "%+d%%".format(Locale.ROOT, ((edit?.transientShaper ?: 0f) * 100f).roundToInt()),
+            res = "%d%%".format(Locale.ROOT, ((edit?.resonance ?: 0f) * 100f).roundToInt())
         )
     }
     else -> TweakDisplayValues(

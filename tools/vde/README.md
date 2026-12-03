@@ -10,12 +10,12 @@ Outils 100 % hors-ligne pour analyser des enregistrements de référence, calibr
 
 Source : [`app/src/main/cpp/vde/tools/renderer/main.cpp`](../../app/src/main/cpp/vde/tools/renderer/main.cpp)
 
-Permet de rendre en WAV PCM 16-bit n'importe lequel des **61 presets** (`0..60` : Oberheim DMX, LinnDrum LM-2, Kawai R-100) directement depuis le moteur C++17 sans dépendance externe.
+Le moteur C++17 autonome rend en WAV PCM 16 bits les **91 presets** (`0..90`) des DMX, LM‑2, R‑100, TR‑707 et TR‑727.
 
 ### Options principales
-- `--list` : affiche les 61 presets (`id | machine | family | choke | name`).
-- `--preset <0..60> --out <file.wav>` : rend un preset unique.
-- `--batch-all <dir>` : rend les 61 presets dans `<dir>` (le répertoire doit exister).
+- `--list` : affiche les presets (`id | machine | family | choke | name`).
+- `--preset <0..90> --out <file.wav>` : rend un preset unique.
+- `--batch-all <dir>` : rend tous les presets dans un répertoire existant.
 - `--sr <44100|48000|88200|96000>` : fréquence d'échantillonnage (défaut `48000`).
 - `--mode <original|modern>` & `--style <none|trap|drill|hoodtrap|phonk|boombap|dancehall90s|0..6>` : mode Original (électronique vintage) ou Modern (**6 styles** + `none`).
 - `--vel <0.05..1.0>`, `--pan <-1.0..1.0>`, `--seed <uint32>`, `--duration <sec>`, `--stereo <0|1>`.
@@ -93,7 +93,7 @@ Source : [`tools/vde/comparison/validate_audio.py`](comparison/validate_audio.py
 # Comparer une paire WAV (15 métriques + score composite 0..100)
 python tools/vde/comparison/validate_audio.py compare ref.wav syn.wav --out report.json
 
-# Comparer un dossier entier (61 presets)
+# Comparer un dossier de rendus
 python tools/vde/comparison/validate_audio.py compare-batch --ref-dir refs/ --syn-dir renders/ --out bank_report.json
 
 # Générer un pack d'écoute aveugle ABX (égalisé RMS, crête <= -1 dBFS, fade-out 2 ms anti-clic)

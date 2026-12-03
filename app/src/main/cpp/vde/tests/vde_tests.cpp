@@ -9,7 +9,7 @@
  *   1. Core RT primitives (MathUtils, DeterministicRng, LockFreeRingBuffer, CircularDelayLine)
  *   2. Hybrid DSP primitives (Resonators, CoupledResonatorPair, TptSvf, Cem3320, Envelopes, MicroReverb)
  *   3. Dedicated vintage electronics (AM6070 u-law, R-100 12-bit DAC, VariableClockZoh, DMX/LM-2/R-100, bypass)
- *   4. Preset registry & all 61 presets across 44.1 / 48 / 88.2 / 96 kHz (finite, non-silent, bounded, low DC)
+ *   4. Preset registry across 44.1 / 48 / 88.2 / 96 kHz (finite, non-silent, bounded, low DC)
  *   5. Bit-exact determinism & seed sensitivity
  *   6. Modern Mode (5 styles, +-48 st pitch, Reverse, Glide, Morphing, Layering, Choke, live updates)
  *   7. Strict Real-Time 0-Allocation proof via global operator new hook
@@ -334,27 +334,46 @@ bool testVintageElectronics() {
         bypassDiff += std::fabs(yByp - yRef);
     }
     VDE_CHECK(bypassDiff < 1.0e-5f, "calibrationBypassElectronics matches pure 15 Hz DC-blocked dry signal");
+
+    auto roland = vde::dsp::electronics::ElectronicsConfig::forRoland(vde::MachineId::TR707, 3000.0f);
+    roland.modernMode = true;
+    stage.trigger(roland, 48000.0f, 707ULL);
+    const auto measureRolandEnergy = [&stage, &rng2]() {
+        float energy = 0.0f;
+        for (int i = 0; i < 2048; ++i) {
+            const float x = 0.24f * std::sin(vde::kTwoPi * static_cast<float>(i) / 16.0f);
+            const float y = stage.process(x, rng2);
+            if (i >= 256) energy += y * y;
+        }
+        return energy;
+    };
+    const float dryRolandEnergy = measureRolandEnergy();
+    roland.filterResonance = 0.6f;
+    stage.updateLiveConfig(roland);
+    VDE_CHECK(measureRolandEnergy() > dryRolandEnergy * 1.5f,
+              "Roland live resonance changes the reconstruction filter at cutoff");
     return true;
 }
 
 // ---------------------------------------------------------------------------
-// 4. All 61 Presets x 4 Sample Rates (Integrity, Finiteness, Energy, Bounds)
+// 4. All Presets x 4 Sample Rates (Integrity, Finiteness, Energy, Bounds)
 // ---------------------------------------------------------------------------
 
-bool testAll61PresetsAcrossSampleRates() {
+bool testAllPresetsAcrossSampleRates() {
     const int count = vde::PresetRegistry::count();
-    VDE_CHECK(count == 61, "exactly 61 presets in registry");
+    VDE_CHECK(count == 91, "exactly 91 presets in registry");
 
-    int dmxCount = 0, lm2Count = 0, r100Count = 0;
+    std::array<int, 5> machineCounts{};
     for (int i = 0; i < count; ++i) {
         const auto& p = vde::PresetRegistry::get(i);
         VDE_CHECK(p.id == i, "contiguous preset IDs");
         VDE_CHECK(p.name != nullptr && p.name[0] != '\0', "non-empty preset name");
-        if (p.machine == vde::MachineId::DMX) ++dmxCount;
-        else if (p.machine == vde::MachineId::LM2) ++lm2Count;
-        else if (p.machine == vde::MachineId::R100) ++r100Count;
+        const auto machineIndex = static_cast<size_t>(p.machine);
+        VDE_CHECK(machineIndex < machineCounts.size(), "known preset machine");
+        ++machineCounts[machineIndex];
     }
-    VDE_CHECK(dmxCount == 21 && lm2Count == 16 && r100Count == 24, "21 DMX + 16 LM-2 + 24 R-100");
+    const std::array<int, 5> expectedCounts{21, 16, 24, 15, 15};
+    VDE_CHECK(machineCounts == expectedCounts, "21 DMX, 16 LM-2, 24 R-100 and 15 per Roland machine");
 
     const float srs[4] = {44100.0f, 48000.0f, 88200.0f, 96000.0f};
     auto eng = std::make_unique<vde::VintageDrumEngine>(48000.0f);
@@ -509,6 +528,84 @@ bool testModernModeFeatures() {
     eng->triggerDirect(closedHh, 1.0f, 0.0f, 11u);
     eng->processStereo(L.data(), R.data(), 1024u); // ~21 ms: open HH choked, closed HH active/tailing
     VDE_CHECK(eng->getActiveVoiceCount() <= 1, "open HH choked by closed HH");
+
+    constexpr int tr707 = vde::PresetRegistry::kTr707Start;
+    constexpr int tr727 = vde::PresetRegistry::kTr727Start;
+    const std::array<std::array<int, 2>, 3> sharedPairs{{
+        {tr707 + 8, tr707 + 7}, {tr727 + 3, tr727 + 2}, {tr727 + 12, tr727 + 11}
+    }};
+    for (const auto& pair : sharedPairs) {
+        eng->reset();
+        eng->triggerDirect(pair[0], 1.0f, 0.0f, 15u);
+        eng->processStereo(L.data(), R.data(), 256u);
+        VDE_CHECK(eng->getActiveVoiceCount() == 1, "first Roland voice active");
+        eng->triggerDirect(pair[1], 1.0f, 0.0f, 16u);
+        eng->processStereo(L.data(), R.data(), 1024u);
+        VDE_CHECK(eng->getActiveVoiceCount() == 1, "Roland shared voice releases its paired sound");
+    }
+
+    eng->reset();
+    eng->triggerDirect(tr707 + 13, 1.0f, 0.0f, 17u);
+    eng->triggerDirect(tr707 + 14, 1.0f, 0.0f, 18u);
+    eng->processStereo(L.data(), R.data(), 1024u);
+    VDE_CHECK(eng->getActiveVoiceCount() == 2, "TR-707 ride and crash have independent circuits");
+    eng->triggerDirect(tr707 + 13, 1.0f, 0.0f, 19u);
+    eng->processStereo(L.data(), R.data(), 1024u);
+    VDE_CHECK(eng->getActiveVoiceCount() == 2, "retrigger replaces the previous ride on its channel");
+
+    eng->reset();
+    eng->triggerDirect(tr707 + 13, 1.0f, 0.0f, 20u);
+    eng->triggerDirect(tr727 + 13, 1.0f, 0.0f, 21u);
+    eng->processStereo(L.data(), R.data(), 1024u);
+    VDE_CHECK(eng->getActiveVoiceCount() == 2, "Roland machines own separate hardware channels");
+
+    const auto& sharedDac = vde::PresetRegistry::get(tr707);
+    const auto& dedicatedDac = vde::PresetRegistry::get(tr707 + 13);
+    VDE_CHECK(vde::morphPresets(sharedDac, dedicatedDac, 0.35f).electronics.rolandBitDepth == 8.0f,
+              "morph retains the shared 8-bit DAC below its midpoint");
+    VDE_CHECK(vde::morphPresets(sharedDac, dedicatedDac, 0.65f).electronics.rolandBitDepth == 6.0f,
+              "morph switches to the dedicated 6-bit DAC above its midpoint");
+
+    // A pitch edit activates Modern mode. The calibrated cutoff must still apply
+    // and follow the decay control when the player shortens or stretches a hit.
+    for (const int id : {tr707 + 8, tr727 + 12}) {
+        const auto& preset = vde::PresetRegistry::get(id);
+        for (const float decayScale : {0.72f, 1.28f}) {
+            eng->reset();
+            eng->setModeDirect(vde::EngineMode::Modern);
+            eng->setModernStyleDirect(vde::ModernStyle::None);
+            vde::ModernParams edit{};
+            edit.pitchSemitones = 1.0f;
+            edit.decayScale = decayScale;
+            eng->setModernParamsDirect(edit);
+            eng->triggerDirect(id, 1.0f, 0.0f, 727u);
+
+            const auto renderFrames = [&](size_t frames) {
+                while (frames > 0) {
+                    const size_t block = std::min(frames, kN);
+                    eng->processStereo(L.data(), R.data(), block);
+                    frames -= block;
+                }
+            };
+            const float cutoffMs = preset.epromGateMs * decayScale;
+            renderFrames(static_cast<size_t>((cutoffMs - 12.0f) * 48.0f));
+            VDE_CHECK(eng->getActiveVoiceCount() == 1, "Edited Roland voice plays until its scaled cutoff");
+            renderFrames(40u * 48u);
+            VDE_CHECK(eng->getActiveVoiceCount() == 0, "Edited Roland voice stops after its scaled cutoff");
+        }
+    }
+
+    eng->reset();
+    eng->setModeDirect(vde::EngineMode::Modern);
+    eng->setModernStyleDirect(vde::ModernStyle::None);
+    vde::ModernParams reverseWhistle{};
+    reverseWhistle.reverse = true;
+    eng->setModernParamsDirect(reverseWhistle);
+    eng->triggerDirect(tr727 + 12, 1.0f, 0.0f, 727u);
+    eng->processStereo(L.data(), R.data(), 2400u);
+    VDE_CHECK(eng->getActiveVoiceCount() == 1, "Reverse Roland hit is audible beyond the source cutoff fade");
+    eng->processStereo(L.data(), R.data(), kN);
+    VDE_CHECK(eng->getActiveVoiceCount() == 0, "Reverse Roland hit ends after playing its gated buffer");
     return true;
 }
 
@@ -535,7 +632,8 @@ bool testZeroAllocRealTime() {
     eng->enqueueSetModernParam(VDE_PARAM_MORPH_TARGET_ID, 37.0f);
 
     for (int step = 0; step < 48; ++step) {
-        eng->enqueueTrigger(step % 61, 0.9f, (step % 2 == 0) ? -0.3f : 0.3f, static_cast<uint32_t>(step + 1));
+        eng->enqueueTrigger(step % vde::PresetRegistry::count(), 0.9f,
+                            (step % 2 == 0) ? -0.3f : 0.3f, static_cast<uint32_t>(step + 1));
         if (step == 20) eng->enqueueSetModernParam(VDE_PARAM_REVERSE, 0.0f);
         if (step == 35) eng->enqueueChokeGroup(vde::ChokeGroup::HiHat);
         eng->processStereo(outL, outR, kBlock);
@@ -560,7 +658,7 @@ bool testPolyphonyStressAndHostileInputs() {
 
     // Trigger 64 simultaneous voices (2x polyphony limit) -> voice stealing active
     for (int i = 0; i < 64; ++i) {
-        eng->triggerDirect(i % 61, 0.9f, 0.0f, static_cast<uint32_t>(i + 100));
+        eng->triggerDirect(i % vde::PresetRegistry::count(), 0.9f, 0.0f, static_cast<uint32_t>(i + 100));
     }
     eng->processStereo(outL, outR, kBlock);
     VDE_CHECK(eng->getActiveVoiceCount() <= 32, "active voice count <= 32");
@@ -612,13 +710,15 @@ bool testPolyphonyStressAndHostileInputs() {
 // ---------------------------------------------------------------------------
 
 bool testCApiComplete() {
-    VDE_CHECK(vde_get_preset_count() == 61, "C ABI preset count == 61");
+    VDE_CHECK(vde_get_preset_count() == 91, "C ABI preset count == 91");
     VDE_CHECK(vde_get_preset_name(0) != nullptr, "C ABI valid preset name");
     VDE_CHECK(vde_get_preset_name(-1) == nullptr, "C ABI OOB name -> NULL");
-    VDE_CHECK(vde_get_preset_name(61) == nullptr, "C ABI OOB name -> NULL");
+    VDE_CHECK(vde_get_preset_name(91) == nullptr, "C ABI OOB name -> NULL");
     VDE_CHECK(vde_get_preset_machine(0) == VDE_MACHINE_DMX, "C ABI preset 0 is DMX");
     VDE_CHECK(vde_get_preset_machine(21) == VDE_MACHINE_LM2, "C ABI preset 21 is LM-2");
     VDE_CHECK(vde_get_preset_machine(37) == VDE_MACHINE_R100, "C ABI preset 37 is R-100");
+    VDE_CHECK(vde_get_preset_machine(61) == VDE_MACHINE_TR707, "C ABI preset 61 is TR-707");
+    VDE_CHECK(vde_get_preset_machine(76) == VDE_MACHINE_TR727, "C ABI preset 76 is TR-727");
     VDE_CHECK(vde_get_preset_machine(99) == -1, "C ABI OOB machine -> -1");
     VDE_CHECK(vde_get_preset_family(0) >= 0 && vde_get_preset_family(99) == -1, "C ABI family bounds");
     VDE_CHECK(vde_get_preset_choke_group(0) >= 0 && vde_get_preset_choke_group(-2) == -1, "C ABI choke bounds");
@@ -670,7 +770,7 @@ int main() {
     runTest("1. Core RT Primitives",                    testCorePrimitives);
     runTest("2. Hybrid DSP Primitives",                 testDspPrimitives);
     runTest("3. Dedicated Vintage Electronics",         testVintageElectronics);
-    runTest("4. All 61 Presets x 4 Sample Rates",       testAll61PresetsAcrossSampleRates);
+    runTest("4. All Presets x 4 Sample Rates",          testAllPresetsAcrossSampleRates);
     runTest("5. Bit-Exact Determinism",                 testDeterminism);
     runTest("6. Modern Mode Features & Choke",          testModernModeFeatures);
     runTest("7. Strict Real-Time 0-Allocation Proof",   testZeroAllocRealTime);

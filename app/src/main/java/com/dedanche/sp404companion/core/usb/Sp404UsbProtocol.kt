@@ -49,6 +49,7 @@ object Sp404UsbProtocol {
     const val PAD_BLOCK_WRITE_LEN = 199
     const val PROJECT_SETTINGS_LEN = 147
     const val BANK_TEMPO_BASE = 0x21
+    internal const val MAX_MUTE_GROUP = 10
 
     const val CLOSE_AFTER_WRITE_TIMEOUT_MS = 20_000L
 
@@ -549,7 +550,7 @@ object Sp404UsbProtocol {
         buf.putInt(3 + 4 * 4, 0)
         buf.putInt(3 + 5 * 4, 0)
         buf.putInt(3 + 6 * 4, 1)
-        buf.putInt(3 + 7 * 4, muteGroup.coerceIn(0, 10))
+        buf.putInt(3 + 7 * 4, muteGroup.coerceIn(0, MAX_MUTE_GROUP))
         buf.putInt(3 + 11 * 4, SMP_HEADER_LEN)
         buf.putInt(3 + 20 * 4, busFxAssign.coerceIn(0, 2))
 
@@ -565,7 +566,7 @@ object Sp404UsbProtocol {
         val padId = (rawBlock1E[1].toInt() and 0xFF) or ((rawBlock1E[2].toInt() and 0xFF) shl 8)
         val buf = ByteBuffer.wrap(rawBlock1E).order(ByteOrder.LITTLE_ENDIAN)
         val fileSize = buf.getInt(3 + 0 * 4)
-        val muteGroup = buf.getInt(3 + 7 * 4).coerceIn(0, 10)
+        val muteGroup = buf.getInt(3 + 7 * 4).coerceIn(0, MAX_MUTE_GROUP)
         val busFxAssign = buf.getInt(3 + 20 * 4).coerceIn(0, 2)
         val nameEnd = (175 until 199).firstOrNull { rawBlock1E[it] == 0.toByte() } ?: 199
         val name = String(rawBlock1E, 175, (nameEnd - 175).coerceAtLeast(0), Charsets.US_ASCII)

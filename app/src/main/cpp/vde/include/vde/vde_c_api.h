@@ -13,7 +13,9 @@ typedef struct vde_engine vde_engine_t;
 typedef enum vde_machine_id {
     VDE_MACHINE_DMX  = 0,
     VDE_MACHINE_LM2  = 1,
-    VDE_MACHINE_R100 = 2
+    VDE_MACHINE_R100 = 2,
+    VDE_MACHINE_TR707 = 3,
+    VDE_MACHINE_TR727 = 4
 } vde_machine_id_t;
 
 typedef enum vde_engine_mode {

@@ -230,7 +230,7 @@ class Sp404UsbBankExporter(context: Context) {
             fields.clear()
             fields.putInt(name.size).putInt(channels).putInt(pcm.size)
             digest.update(fields.array())
-            digest.update(pad.muteGroup.coerceIn(0, 10).toByte())
+            digest.update(pad.muteGroup.coerceIn(0, Sp404UsbProtocol.MAX_MUTE_GROUP).toByte())
             digest.update(name)
             digest.update(Sp404UsbProtocol.pcmToBigEndianBytes(pcm))
         }
@@ -943,7 +943,8 @@ class Sp404UsbBankExporter(context: Context) {
         val expectedName = pad.name.filter { it.code in 0x20..0x7E }.take(23).trim()
         val expectedBus = receipt.routing.resolveForPad(offset, is808Kit = receipt.bass).coerceIn(0, 2)
         val expectedMetadata = attempt.metadataStarted && metadata.fileSize == expectedSize &&
-            metadata.name == expectedName && metadata.muteGroup == pad.muteGroup.coerceIn(0, 10) &&
+            metadata.name == expectedName &&
+            metadata.muteGroup == pad.muteGroup.coerceIn(0, Sp404UsbProtocol.MAX_MUTE_GROUP) &&
             metadata.busFxAssign == expectedBus
         check((expectedMetadata || (!confirmed && unchanged && metadata.fileSize >= 0 && metadata.isEmpty)) &&
             size == expectedSize.toLong() && remoteFileMatches(session, path, header, pcmBytes)) {

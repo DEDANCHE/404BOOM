@@ -91,6 +91,8 @@ const char* machineName(vde::MachineId m) {
         case vde::MachineId::DMX:  return "DMX";
         case vde::MachineId::LM2:  return "LM-2";
         case vde::MachineId::R100: return "R-100";
+        case vde::MachineId::TR707: return "TR-707";
+        case vde::MachineId::TR727: return "TR-727";
     }
     return "UNK";
 }
@@ -309,7 +311,7 @@ void printUsage() {
         << "VintageDrumEngine Offline CLI Renderer (100% Sample-Free C++17)\n"
         << "Usage:\n"
         << "  vde_render --list\n"
-        << "  vde_render --preset <0..60> --out <file.wav> [options]\n"
+        << "  vde_render --preset <0.." << (vde::PresetRegistry::count() - 1) << "> --out <file.wav> [options]\n"
         << "  vde_render --batch-all <dir> [options]\n"
         << "Options:\n"
         << "  --sr <44100|48000|88200|96000>          Sample rate (default: 48000)\n"
@@ -388,6 +390,7 @@ void applyPresetField(vde::DrumPreset& p, const std::string& k, float v) {
     else if (k == "transientDecayMs") p.transientDecayMs = vde::clampf(v, 0.5f, 20.0f);
     else if (k == "transientCutoffHz") p.transientCutoffHz = vde::clampf(v, 400.0f, 16000.0f);
     else if (k == "filterCutoffHz")   p.electronics.filterCutoffHz = vde::clampf(v, 500.0f, 18000.0f);
+    else if (k == "sourceClockHz")   p.electronics.clockHz = vde::clampf(v, 2000.0f, 48000.0f);
     else if (k == "reverbMix")        p.reverbMix = vde::clampf(v, 0.0f, 2.5f);
     else if (k == "reverbDecayMs")    p.reverbDecayMs = vde::clampf(v, 40.0f, 2400.0f);
     else if (k == "reverbDampHz")     p.reverbDampHz = vde::clampf(v, 800.0f, 18000.0f);

@@ -4,6 +4,7 @@
 #include "../core/Types.hpp"
 #include "../dsp/electronics/MachineElectronics.hpp"
 #include "../dsp/modal/ModalBank.hpp"
+#include "../machines/roland/RolandArticulation.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -140,6 +141,7 @@ struct DrumPreset {
 
     // Dedicated vintage hardware electronics stage
     dsp::electronics::ElectronicsConfig electronics{};
+    machines::roland::Articulation roland{};
 };
 
 /**
@@ -500,6 +502,9 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
         DrumPreset out = b;
         out.id         = a.id;
         out.chokeGroup = a.chokeGroup;
+        if (isRolandMachine(a.machine) || isRolandMachine(b.machine)) {
+            out.machine = a.machine;
+        }
         return out;
     }
 
@@ -585,6 +590,25 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     out.envDb3           = lerpf(a.envDb3,           b.envDb3,           t);
 
     out.modalCount = std::max(a.modalCount, b.modalCount);
+    if (isRolandMachine(a.machine)) {
+        out.roland.whistleMix = lerpf(a.roland.whistleMix, b.roland.whistleMix, t);
+        out.roland.toothDepth = lerpf(a.roland.toothDepth, b.roland.toothDepth, t);
+        const float longWeight = lerpf(a.roland.longWhistle * a.roland.whistleMix,
+                                       b.roland.longWhistle * b.roland.whistleMix, t);
+        out.roland.longWhistle = out.roland.whistleMix > 0.0f ? longWeight / out.roland.whistleMix : 0.0f;
+        for (size_t i = 0; i < out.roland.strikes.size(); ++i) {
+            const auto& left = a.roland.strikes[i];
+            const auto& right = b.roland.strikes[i];
+            auto& dst = out.roland.strikes[i];
+            if (left.gain == 0.0f) dst = right;
+            else if (right.gain > 0.0f) {
+                dst.hz = lerpf(left.hz, right.hz, t);
+                dst.peakMs = lerpf(left.peakMs, right.peakMs, t);
+                dst.t60Ms = lerpf(left.t60Ms, right.t60Ms, t);
+            }
+            dst.gain = lerpf(left.gain, right.gain, t);
+        }
+    }
     for (size_t i = 0; i < DrumPreset::kPresetMaxModes; ++i) {
         out.modes[i].freqRatio = lerpf(a.modes[i].freqRatio, b.modes[i].freqRatio, t);
         out.modes[i].amplitude = lerpf(a.modes[i].amplitude, b.modes[i].amplitude, t);
@@ -594,6 +618,7 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
 
     // Blend electronics clock, filter cutoff/resonance, LM-2 CV, R-100 presence, drive & asymmetry
     out.electronics.machine          = (t < 0.5f) ? a.electronics.machine : b.electronics.machine;
+    out.electronics.rolandBitDepth   = (t < 0.5f) ? a.electronics.rolandBitDepth : b.electronics.rolandBitDepth;
     out.electronics.hasDynamicFilterEnv = (t < 0.5f) ? a.electronics.hasDynamicFilterEnv : b.electronics.hasDynamicFilterEnv;
     out.electronics.clockHz          = lerpf(a.electronics.clockHz,          b.electronics.clockHz,          t);
     out.electronics.filterCutoffHz   = lerpf(a.electronics.filterCutoffHz,   b.electronics.filterCutoffHz,   t);

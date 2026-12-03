@@ -16,13 +16,14 @@ enum class VintageMachineGroup(
 ) {
     DMX("Oberheim DMX (1981)", "DMX 81"),
     LM2("LinnDrum LM-2 (1982)", "LM-2 82"),
-    R100("Kawai R-100 (1986)", "R-100 86")
+    R100("Kawai R-100 (1986)", "R-100 86"),
+    TR707("Roland TR-707 (1985)", "TR-707"),
+    TR727("Roland TR-727 (1985)", "TR-727")
 }
 
 /**
  * Genre / machine bank selector for the `[OLD]` VintageDrumEngine tab inside `[ENG2]`.
- * Organized into per-machine submenus (DMX, LM-2, R-100), each offering its authentic
- * Original Mode plus non-destructive Modern Mode genres (Trap, Drill, Hoodtrap, Phonk, Boom Bap).
+ * Original kits and available Modern Mode genres are grouped by machine.
  */
 enum class VintageDrumGenre(
     val label: String,
@@ -62,14 +63,17 @@ enum class VintageDrumGenre(
     R100_HOODTRAP("R-100 86 — Hoodtrap", "R100 HOOD", "R-100 86 voices with Hoodtrap hard clip + grit", 146, true, 3, VintageMachineGroup.R100, "Hoodtrap (Hard Clip)"),
     R100_PHONK("R-100 86 — Phonk", "R100 PHONK", "R-100 86 voices with Phonk cowbell + 9-bit crunch", 130, true, 4, VintageMachineGroup.R100, "Phonk (Cowbell + 9-bit)"),
     R100_BOOMBAP("R-100 86 — Boom Bap", "R100 B-BAP", "R-100 86 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.R100, "Boom Bap (12-bit 26kHz)"),
-    R100_DANCEHALL_90S("R-100 86 — 90's Digital Dancehall", "R100 DH90", "R-100 86 voices with 90's Digital Dancehall yard punch + timbale", 94, true, 6, VintageMachineGroup.R100, "90's Digital Dancehall");
+    R100_DANCEHALL_90S("R-100 86 — 90's Digital Dancehall", "R100 DH90", "R-100 86 voices with 90's Digital Dancehall yard punch + timbale", 94, true, 6, VintageMachineGroup.R100, "90's Digital Dancehall"),
+
+    TR707_ORIGINAL("TR-707 — Original", "TR-707", "15 Roland drum voices", 120, false, 0, VintageMachineGroup.TR707, "Original (1985)"),
+    TR727_ORIGINAL("TR-727 — Original", "TR-727", "15 Roland Latin percussion voices", 108, false, 0, VintageMachineGroup.TR727, "Original (1985)");
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
 
 data class VintageDrumPatch(
     val presetId: Int = 1,
-    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100
+    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727
     val modernMode: Boolean = false,
     val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap, 6=Dancehall90s
     val pitchSemitones: Float = 0f,
@@ -161,9 +165,9 @@ data class VintagePresetInfo(
     val id: Int,
     val name: String,
     val padLabel: String,
-    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100
+    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727
     val familyId: Int,   // 0=Kick, 1=Snare, 2=TomConga, 3=CymbalHH, 4=Clap, 5=Metallic, 6=Shaker, 7=WoodRim
-    val muteGroup: Int,  // 0=None, 1=HiHat, 2=Cymbal
+    val muteGroup: Int,  // 0 = independent, 1–10 = shared playback channels
     val nominalHz: Float,
     val nominalDecayMs: Float
 ) {
@@ -171,6 +175,8 @@ data class VintagePresetInfo(
         get() = when (machineId) {
             0 -> "DMX"
             1 -> "LM2"
+            3 -> "TR-707"
+            4 -> "TR-727"
             else -> "R100"
         }
 }
@@ -182,11 +188,11 @@ data class VintagePresetInfo(
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = 61
+    const val PRESET_COUNT: Int = 91
 
     val STYLE_LABELS: List<String> = listOf("ORIG", "TRAP", "DRIL", "HOOD", "PHNK", "BBAP", "DH90")
 
-    /** Exact 1-to-1 metadata mirror of C++ `vde::PresetRegistry` (IDs 0..60). */
+    /** Metadata mirror of C++ `vde::PresetRegistry`. */
     val PRESETS: List<VintagePresetInfo> = listOf(
         // 0..20: Oberheim DMX (1981) — 21 presets (calibrated to DMX_Raw)
         VintagePresetInfo(0, "DMX Kick Soft", "DMX BD S", 0, 0, 0, 45f, 104f),
@@ -253,7 +259,39 @@ object VintageDrumSynth {
         VintagePresetInfo(57, "R-100 Conga", "R100 CNG", 2, 2, 0, 182f, 385f),
         VintagePresetInfo(58, "R-100 Tambourine", "R100 TMB", 2, 6, 0, 4580f, 205f),
         VintagePresetInfo(59, "R-100 Timbale", "R100 TIM", 2, 7, 0, 345f, 245f),
-        VintagePresetInfo(60, "R-100 Claves", "R100 CLV", 2, 7, 0, 2420f, 48f)
+        VintagePresetInfo(60, "R-100 Claves", "R100 CLV", 2, 7, 0, 2420f, 48f),
+
+        VintagePresetInfo(61, "TR-707 Kick 1", "707 BD1", 3, 0, 4, 60.5f, 103f),
+        VintagePresetInfo(62, "TR-707 Kick 2", "707 BD2", 3, 0, 4, 60.6f, 116f),
+        VintagePresetInfo(63, "TR-707 Snare 1", "707 SD1", 3, 1, 5, 149.3f, 287.00001f),
+        VintagePresetInfo(64, "TR-707 Snare 2", "707 SD2", 3, 1, 5, 147.63f, 226.76839f),
+        VintagePresetInfo(65, "TR-707 High Tom", "707 TOM H", 3, 2, 8, 149.84f, 1470f),
+        VintagePresetInfo(66, "TR-707 Mid Tom", "707 TOM M", 3, 2, 3, 114.46f, 1512f),
+        VintagePresetInfo(67, "TR-707 Low Tom", "707 TOM L", 3, 2, 2, 92.88f, 1442f),
+        VintagePresetInfo(68, "TR-707 Closed Hi-Hat", "707 CHH", 3, 3, 1, 3750f, 157.76f),
+        VintagePresetInfo(69, "TR-707 Open Hi-Hat", "707 OHH", 3, 3, 1, 3750f, 520.8f),
+        VintagePresetInfo(70, "TR-707 Rimshot", "707 RIM", 3, 7, 6, 943f, 119f),
+        VintagePresetInfo(71, "TR-707 Handclap", "707 CLAP", 3, 4, 7, 1190f, 194f),
+        VintagePresetInfo(72, "TR-707 Cowbell", "707 COWBELL", 3, 5, 6, 546f, 210.1f),
+        VintagePresetInfo(73, "TR-707 Tambourine", "707 TAMB", 3, 6, 7, 4669f, 276.08f),
+        VintagePresetInfo(74, "TR-707 Ride Cymbal", "707 RIDE", 3, 3, 9, 6342f, 1764f),
+        VintagePresetInfo(75, "TR-707 Crash Cymbal", "707 CRASH", 3, 3, 10, 3900f, 2800f),
+
+        VintagePresetInfo(76, "TR-727 High Bongo", "727 BONGO H", 4, 2, 4, 758.66f, 170.52f),
+        VintagePresetInfo(77, "TR-727 Low Bongo", "727 BONGO L", 4, 2, 4, 265f, 255.55f),
+        VintagePresetInfo(78, "TR-727 Muted High Conga", "727 CONGA MUTE", 4, 2, 5, 650.16f, 151f),
+        VintagePresetInfo(79, "TR-727 Open High Conga", "727 CONGA OPEN", 4, 2, 5, 324f, 243.56f),
+        VintagePresetInfo(80, "TR-727 Low Conga", "727 CONGA LOW", 4, 2, 2, 215f, 527.47862f),
+        VintagePresetInfo(81, "TR-727 High Timbale", "727 TIMBALE H", 4, 2, 3, 360f, 1313.19f),
+        VintagePresetInfo(82, "TR-727 Low Timbale", "727 TIMBALE L", 4, 2, 1, 285f, 1240.34f),
+        VintagePresetInfo(83, "TR-727 High Agogo", "727 AGOGO H", 4, 5, 6, 1316.52f, 207f),
+        VintagePresetInfo(84, "TR-727 Low Agogo", "727 AGOGO L", 4, 5, 6, 1058f, 238f),
+        VintagePresetInfo(85, "TR-727 Cabasa", "727 CABASA", 4, 6, 7, 5100f, 169.4f),
+        VintagePresetInfo(86, "TR-727 Maracas", "727 MARACAS", 4, 6, 7, 6050f, 145f),
+        VintagePresetInfo(87, "TR-727 Short Whistle", "727 WHISTLE S", 4, 5, 8, 2620f, 330f),
+        VintagePresetInfo(88, "TR-727 Long Whistle", "727 WHISTLE L", 4, 5, 8, 2620f, 434f),
+        VintagePresetInfo(89, "TR-727 Quijada", "727 QUIJADA", 4, 6, 9, 1731f, 2370.04f),
+        VintagePresetInfo(90, "TR-727 Star Chime", "727 STAR CHIME", 4, 3, 10, 3365f, 2065f)
     )
 
     fun presetInfo(presetId: Int): VintagePresetInfo =
@@ -326,6 +364,12 @@ object VintageDrumSynth {
                 if (rng.nextBoolean()) 50 else 51,                                               // 14: Ride 1 / Ride 2
                 if (isDancehall) 48 else listOf(48, 49, 52)[rng.nextInt(3)]                      // 15: Crash 1 / Crash 2 / China
             )
+            VintageMachineGroup.TR707 -> listOf(
+                61, 62, 63, 71, 68, 64, 69, 70, 65, 66, 67, 72, 64, 73, 74, 75
+            )
+            VintageMachineGroup.TR727 -> listOf(
+                80, 77, 81, 76, 85, 86, 88, 78, 79, 82, 87, 84, 83, 89, 87, 90
+            )
             null -> listOf(
                 listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
                 listOf(1, 38, 21)[rng.nextInt(3)],              // 1: Alt Kick
@@ -353,6 +397,7 @@ object VintageDrumSynth {
             val info = presetInfo(pid)
             val seed = rng.nextInt(1, Int.MAX_VALUE)
             val isModern = resolved.isModern
+            val ghostSnare = resolved.machineGroup == VintageMachineGroup.TR707 && i == 12
 
             // Slight tasteful variation in Modern Mode; 100% pure hardware calibration in Original Mode
             val pitchJitter = if (isModern) (rng.nextFloat() * 2f - 1f) * 1.5f else 0f
@@ -364,6 +409,7 @@ object VintageDrumSynth {
                 modernStyle = resolved.styleId,
                 pitchSemitones = pitchJitter,
                 decayScale = decayJitter,
+                level = if (ghostSnare) 0.62f else 0.95f,
                 seed = seed
             ).validated()
 
@@ -371,7 +417,7 @@ object VintageDrumSynth {
             pads.add(
                 KitPad(
                     padIndex = i,
-                    name = info.padLabel,
+                    name = if (ghostSnare) "707 SD2 GHOST" else info.padLabel,
                     pcm = pcm,
                     muteGroup = info.muteGroup,
                     vintageDrumPatch = patch
@@ -405,7 +451,9 @@ object VintageDrumSynth {
                 velocity = velNorm,
                 pan = 0f,
                 seed = p.seed,
-                maxFrames = maxFrames,
+                // Native rendering stops when the voice ends. The Kotlin metadata only estimates
+                // decay and does not include calibrated EPROM gates or effects tails.
+                maxFrames = (sr * 3.5f).roundToInt(),
                 outStereo = false
             )
             if (nativeFloat != null && nativeFloat.isNotEmpty()) {
@@ -444,7 +492,7 @@ object VintageDrumSynth {
                 velocity = velNorm,
                 pan = 0f,
                 seed = p.seed,
-                maxFrames = maxFrames,
+                maxFrames = (sr * 3.5f).roundToInt(),
                 outStereo = false
             )
             if (nativePcm != null && nativePcm.isNotEmpty()) {
@@ -472,7 +520,18 @@ object VintageDrumSynth {
         maxFrames: Int,
         checkCancelled: () -> Unit
     ): ShortArray {
-        val rng = Random(p.seed xor (p.presetId * 2654435761L).toInt())
+        val sourceSeed = if (!p.modernMode && info.machineId in 3..4) {
+            val sourceId = when (info.id) {
+                62 -> 61 // second kick
+                69 -> 68 // open hi-hat
+                88 -> 87 // long whistle
+                else -> info.id
+            }
+            (sourceId * 2654435761L).toInt()
+        } else {
+            p.seed xor (p.presetId * 2654435761L).toInt()
+        }
+        val rng = Random(sourceSeed)
         val pitchMult = if (p.modernMode) 2.0.pow(p.pitchSemitones / 12.0) else 1.0
         val baseHz = (info.nominalHz * pitchMult).coerceIn(24.0, sr * 0.42)
         val decaySec = ((info.nominalDecayMs * (if (p.modernMode) p.decayScale else 1f)) / 1000.0).coerceIn(0.02, 2.5)

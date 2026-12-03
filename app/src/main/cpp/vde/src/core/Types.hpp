@@ -36,8 +36,14 @@ constexpr int   kMaxModalModes = 16;
 enum class MachineId : uint8_t {
     DMX  = 0,
     LM2  = 1,
-    R100 = 2
+    R100 = 2,
+    TR707 = 3,
+    TR727 = 4
 };
+
+constexpr bool isRolandMachine(MachineId machine) noexcept {
+    return machine == MachineId::TR707 || machine == MachineId::TR727;
+}
 
 enum class EngineMode : uint8_t {
     Original = 0,
@@ -69,7 +75,14 @@ enum class ChokeGroup : uint8_t {
     None    = 0,
     HiHat   = 1,
     Cymbal  = 2,
-    Perc    = 3
+    Perc    = 3,
+    SharedVoice1 = 4,
+    SharedVoice2 = 5,
+    SharedVoice3 = 6,
+    SharedVoice4 = 7,
+    SharedVoice5 = 8,
+    SharedVoice6 = 9,
+    SharedVoice7 = 10
 };
 
 inline bool isSupportedSampleRate(float sr) noexcept {

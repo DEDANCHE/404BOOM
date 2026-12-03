@@ -360,6 +360,11 @@ private:
 #endif
     }
 
+    // Each Roland owns its assigned hardware channels even while another machine plays.
+    static bool shareChokeDomain(MachineId a, MachineId b) noexcept {
+        return a == b || (!isRolandMachine(a) && !isRolandMachine(b));
+    }
+
     void triggerSinglePreset(const DrumPreset& preset,
                              const ModernParams& effModern,
                              float velocity,
@@ -369,7 +374,12 @@ private:
                              bool enforceChoke) noexcept {
         // Hardware choke enforcement (disabled on paired layer voice to prevent self-choking)
         if (enforceChoke && preset.chokeGroup != ChokeGroup::None) {
-            handleChokeGroup(preset.chokeGroup);
+            for (auto& voice : voices_) {
+                if (voice.active() && voice.chokeGroup() == preset.chokeGroup &&
+                    shareChokeDomain(voice.machine(), preset.machine)) {
+                    voice.choke(8.0f);
+                }
+            }
         }
 
         const size_t slot = allocateVoiceSlot();
@@ -425,8 +435,10 @@ private:
 
         if (doLayer) {
             const DrumPreset& layerPreset = PresetRegistry::get(effModern.layerPresetId);
-            const ModernParams layerModern = modern_.withStyleOverlay(style_, layerPreset.family);
-            const bool layerChoke = (layerPreset.chokeGroup != primary.chokeGroup);
+            const ModernParams layerModern = modern_.withStyleOverlay(
+                style_, layerPreset.family, layerPreset.machine, layerPreset.chokeGroup);
+            const bool layerChoke = layerPreset.chokeGroup != primary.chokeGroup ||
+                !shareChokeDomain(layerPreset.machine, primary.machine);
             triggerSinglePreset(layerPreset, layerModern, velocity, pan, seed64 ^ 0x13579BDF2468ACE0ULL, layerGain, layerChoke);
         }
     }

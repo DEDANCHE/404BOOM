@@ -86,7 +86,7 @@ void vde_trigger(vde_engine_t* engine, int preset_id, float velocity, float pan,
 }
 
 void vde_choke_group(vde_engine_t* engine, int choke_group) {
-    if (engine != nullptr && choke_group >= 0 && choke_group <= 3) {
+    if (engine != nullptr && choke_group >= 0 && choke_group <= static_cast<int>(vde::ChokeGroup::SharedVoice7)) {
         engine->impl.enqueueChokeGroup(static_cast<vde::ChokeGroup>(choke_group));
     }
 }

@@ -45,6 +45,8 @@ struct ElectronicsConfig {
     // Kawai R-100 specific 12-bit non-linear law & output presence
     float r100PresenceDb      = 1.8f;
 
+    float rolandBitDepth      = 8.0f;
+
     // Anti double-application flag for offline reference calibration
     bool  calibrationBypassElectronics = false;
 
@@ -113,6 +115,22 @@ struct ElectronicsConfig {
         c.dacDnl             = 0.010f;
         c.componentTolerance = 0.012f;
         c.r100PresenceDb     = presenceDb;
+        return c;
+    }
+
+    static ElectronicsConfig forRoland(MachineId machine, float cutoffHz,
+                                       bool dedicatedRom = false) noexcept {
+        ElectronicsConfig c{};
+        c.machine = machine;
+        // The multiplexed channels share the DAC and hold their output between scans.
+        // Dedicated cymbal/percussion channels have their own faster, lower-resolution DAC.
+        c.clockHz = dedicatedRom ? 25000.0f : 12500.0f;
+        c.rolandBitDepth = dedicatedRom ? 6.0f : 8.0f;
+        c.clockJitter = 0.0007f;
+        c.filterCutoffHz = cutoffHz;
+        c.filterResonance = 0.0f;
+        c.vcaDrive = 0.12f;
+        c.analogAsymmetry = 0.025f;
         return c;
     }
 };
@@ -565,6 +583,52 @@ private:
  * supports live click-free parameter modulation, anti-double-application calibration bypass,
  * and non-destructive Modern Mode post-shaping (saturation, soft clip, hard clip).
  */
+class RolandElectronics final {
+public:
+    void reset() noexcept {
+        hold_.reset();
+        reconstruction_.reset();
+        dcBlocker_.reset();
+    }
+
+    void trigger(const ElectronicsConfig& cfg, float rate) noexcept {
+        sampleRate_ = clampSampleRate(rate);
+        reset();
+        hold_.configure(cfg.clockHz, sampleRate_, cfg.clockJitter);
+        dcBlocker_.setCutoff(18.0f, sampleRate_);
+        updateLiveConfig(cfg);
+    }
+
+    void updateLiveConfig(const ElectronicsConfig& cfg) noexcept {
+        hold_.setClockHz(cfg.modernMode && cfg.overrideClockHz > 100.0f
+            ? cfg.overrideClockHz : cfg.clockHz);
+        bits_ = cfg.modernMode && cfg.overrideBitDepth >= 4.0f
+            ? cfg.overrideBitDepth : cfg.rolandBitDepth;
+        accentGain_ = lerpf(0.65f, 1.19f, clampf(cfg.accentLevel, 0.0f, 1.0f));
+        const float q = 0.70710678f * (1.0f + clampf(cfg.filterResonance, 0.0f, 0.92f) * 1.6f);
+        reconstruction_.configure(
+            clampf(cfg.filterCutoffHz, 300.0f, sampleRate_ * 0.44f), q, sampleRate_);
+    }
+
+    float process(float x, const ElectronicsConfig& cfg, DeterministicRng& rng) noexcept {
+        if (hold_.advanceClock(rng)) {
+            const float input = detail::preDacSoftLimit(x, cfg.preDacTrim);
+            hold_.latch(quantizer_.process(input, bits_, false, rng) * accentGain_);
+        }
+        const float y = reconstruction_.process(hold_.held(), TptSvf::Mode::LowPass);
+        return dcBlocker_.processHighPass(analogSaturate(y, cfg.vcaDrive, cfg.analogAsymmetry));
+    }
+
+private:
+    VariableClockZoh hold_{};
+    VariableBitQuantizer quantizer_{};
+    TptSvf reconstruction_{};
+    OnePoleTpt dcBlocker_{};
+    float sampleRate_ = 48000.0f;
+    float bits_ = 8.0f;
+    float accentGain_ = 1.0f;
+};
+
 class VintageElectronicsStage final {
 public:
     VintageElectronicsStage() noexcept {
@@ -575,6 +639,7 @@ public:
         dmx_.reset();
         lm2_.reset();
         r100_.reset();
+        roland_.reset();
         bypassDc_.reset();
     }
 
@@ -587,6 +652,8 @@ public:
             case MachineId::DMX:  dmx_.trigger(cfg, sampleRate, unitSeed);  break;
             case MachineId::LM2:  lm2_.trigger(cfg, sampleRate, unitSeed);  break;
             case MachineId::R100: r100_.trigger(cfg, sampleRate, unitSeed); break;
+            case MachineId::TR707:
+            case MachineId::TR727: roland_.trigger(cfg, sampleRate); break;
         }
     }
 
@@ -597,6 +664,8 @@ public:
             case MachineId::DMX:  dmx_.updateLiveConfig(cfg);  break;
             case MachineId::LM2:  lm2_.updateLiveConfig(cfg);  break;
             case MachineId::R100: r100_.updateLiveConfig(cfg); break;
+            case MachineId::TR707:
+            case MachineId::TR727: roland_.updateLiveConfig(cfg); break;
         }
     }
 
@@ -613,6 +682,8 @@ public:
             case MachineId::DMX:  y = dmx_.process(y, config_, rng);  break;
             case MachineId::LM2:  y = lm2_.process(y, config_, rng);  break;
             case MachineId::R100: y = r100_.process(y, config_, rng); break;
+            case MachineId::TR707:
+            case MachineId::TR727: y = roland_.process(y, config_, rng); break;
         }
 
         // Modern Mode post-electronics creative shaping (Trap / Drill / Phonk / Boom Bap)
@@ -638,6 +709,7 @@ private:
     DmxElectronics    dmx_{};
     Lm2Electronics    lm2_{};
     R100Electronics   r100_{};
+    RolandElectronics roland_{};
     OnePoleTpt        bypassDc_{};
 };
 
