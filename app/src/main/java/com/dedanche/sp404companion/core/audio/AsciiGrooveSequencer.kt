@@ -88,8 +88,10 @@ object AsciiGrooveSequencer {
         steps = List(16) { step -> if (step == 4 || step == 12) listOf(0) else emptyList() }
     )
 
-    private val COWBELL_AGOGO_GROOVE = GroovePattern(
-        name = DrumHitBank.COWBELL_AGOGO.label,
+    private val HANDCLAP_GROOVE = SNARE_DRUM_GROOVE.copy(name = DrumHitBank.HANDCLAP.label)
+
+    private val COWBELL_GROOVE = GroovePattern(
+        name = DrumHitBank.COWBELL.label,
         steps = listOf(
             listOf(0), emptyList(), emptyList(), listOf(8),
             listOf(0), emptyList(), listOf(9), emptyList(),
@@ -701,8 +703,9 @@ object AsciiGrooveSequencer {
         if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
         if (activeTab == DrumHitBank.BASS_DRUM.tab) return BASS_DRUM_GROOVE
         if (activeTab == DrumHitBank.SNARE_DRUM.tab) return SNARE_DRUM_GROOVE
-        if (activeTab == DrumHitBank.COWBELL_AGOGO.tab) return COWBELL_AGOGO_GROOVE
+        if (activeTab == DrumHitBank.COWBELL.tab) return COWBELL_GROOVE
         if (activeTab == DrumHitBank.HI_HAT.tab) return HI_HAT_GROOVE
+        if (activeTab == DrumHitBank.HANDCLAP.tab) return HANDCLAP_GROOVE
         if (activeTab == 1) return when (sub808Genre) {
             Sub808Genre.SHATTA -> SHATTA_BASS_GROOVE
             Sub808Genre.BELE, Sub808Genre.GWO_KA -> {

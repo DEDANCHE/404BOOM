@@ -61,8 +61,9 @@ internal fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
         ClavesGuiroBank.TAB -> clavesGuiroHistory.prevPads()
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.prevPads()
         DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.prevPads()
-        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.prevPads()
+        DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.prevPads()
         DrumHitBank.HI_HAT.tab -> hiHatHistory.prevPads()
+        DrumHitBank.HANDCLAP.tab -> handclapHistory.prevPads()
         12 -> membraneHistory.prevPads()
         17 -> africanPercHistory.prevPads()
         18 -> asianPercHistory.prevPads()
@@ -97,8 +98,9 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
         ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
         DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
-        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
+        DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
         DrumHitBank.HI_HAT.tab -> hiHatHistory.updateCurrentPads(pads)
+        DrumHitBank.HANDCLAP.tab -> handclapHistory.updateCurrentPads(pads)
         12 -> membraneHistory.updateCurrentPads(pads)
         17 -> africanPercHistory.updateCurrentPads(pads)
         18 -> asianPercHistory.updateCurrentPads(pads)
@@ -119,8 +121,9 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
             ClavesGuiroBank.TAB -> cur.copy(clavesGuiroPads = pads, statusMessage = msg)
             DrumHitBank.BASS_DRUM.tab -> cur.copy(bassDrumPads = pads, statusMessage = msg)
             DrumHitBank.SNARE_DRUM.tab -> cur.copy(snareDrumPads = pads, statusMessage = msg)
-            DrumHitBank.COWBELL_AGOGO.tab -> cur.copy(cowbellAgogoPads = pads, statusMessage = msg)
+            DrumHitBank.COWBELL.tab -> cur.copy(cowbellAgogoPads = pads, statusMessage = msg)
             DrumHitBank.HI_HAT.tab -> cur.copy(hiHatPads = pads, statusMessage = msg)
+            DrumHitBank.HANDCLAP.tab -> cur.copy(handclapPads = pads, statusMessage = msg)
             12 -> cur.copy(membranePads = pads, statusMessage = msg)
             17 -> cur.copy(africanPercPads = pads, statusMessage = msg)
             18 -> cur.copy(asianPercPads = pads, statusMessage = msg)
@@ -192,8 +195,9 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
         ClavesGuiroBank.TAB -> Triple("CLG", "CLAVES_GUIRO", current.clavesGuiroSeedHex)
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.GENRE, current.bassDrumSeedHex)
         DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.GENRE, current.snareDrumSeedHex)
-        DrumHitBank.COWBELL_AGOGO.tab -> Triple("CB", DrumHitBank.GENRE, current.cowbellAgogoSeedHex)
+        DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, current.cowbellAgogoSeedHex)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, current.hiHatSeedHex)
+        DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, current.handclapSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.name, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
@@ -297,8 +301,9 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
         ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, "CLAVES_GUIRO")
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.GENRE, DrumHitBank.GENRE)
-        DrumHitBank.COWBELL_AGOGO.tab -> Triple("CB", DrumHitBank.GENRE, DrumHitBank.GENRE)
+        DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, DrumHitBank.GENRE)
+        DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, DrumHitBank.GENRE)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.resolvedMembraneGenre.name)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
@@ -318,8 +323,9 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
         ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
-        DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoSeedHex
+        DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
+        DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
         12 -> current.membraneSeedHex
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
@@ -393,8 +399,9 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
             "CLG" -> ClavesGuiroBank.TAB
             "BD" -> DrumHitBank.BASS_DRUM.tab
             "SN" -> DrumHitBank.SNARE_DRUM.tab
-            "CB" -> DrumHitBank.COWBELL_AGOGO.tab
+            "CB" -> DrumHitBank.COWBELL.tab
             "HH" -> DrumHitBank.HI_HAT.tab
+            "HC" -> DrumHitBank.HANDCLAP.tab
             "PRC", "DRM" -> 12
             "AFR" -> 17
             "ASI" -> 18
@@ -405,7 +412,9 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
         val decodedGenreName = kit.genreEnumName.ifEmpty {
             KitShareCodec.decode(kit.shareCode)?.genreName.orEmpty()
         }
-        if (!acceptsBankPads(targetTab, loadedPads)) {
+        val matchesBank = acceptsBankPads(targetTab, loadedPads)
+        val legacyBellKit = targetTab == DrumHitBank.COWBELL.tab && !matchesBank
+        if (!matchesBank && !legacyBellKit) {
             _state.update { it.copy(statusMessage = "ERR: CORRUPT ${kit.engineTag.uppercase(Locale.ROOT)} KIT") }
             return@launch
         }
@@ -413,7 +422,7 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
             val snap = _state.value
             tweakJob?.cancel()
             clearPadUndoForTab(targetTab)
-            if (targetTab !in VALID_ENGINE_TABS) {
+            if (legacyBellKit || targetTab !in VALID_ENGINE_TABS) {
                 placeSlotsIntoCollectorBank(loadedPads, "LOADED ${kit.engineTag.uppercase()}: ${kit.name.uppercase()} -> [PADS]")
                 return@withContext
             }
@@ -518,13 +527,13 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                         )
                     }
                 }
-                DrumHitBank.COWBELL_AGOGO.tab -> {
+                DrumHitBank.COWBELL.tab -> {
                     cowbellAgogoRollJob?.cancel()
                     val (prev, next) = cowbellAgogoHistory.push(kit.seedHex, Unit, loadedPads, kit.rootNote, kit.scale)
                     _state.update {
                         it.copy(
-                            kitTuning = it.kitTuning + (DrumHitBank.COWBELL_AGOGO.tab to KitTuning(kit.rootNote, kit.scale)),
-                            activeTab = DrumHitBank.COWBELL_AGOGO.tab, cowbellAgogoSeedHex = kit.seedHex, cowbellAgogoPads = loadedPads,
+                            kitTuning = it.kitTuning + (DrumHitBank.COWBELL.tab to KitTuning(kit.rootNote, kit.scale)),
+                            activeTab = DrumHitBank.COWBELL.tab, cowbellAgogoSeedHex = kit.seedHex, cowbellAgogoPads = loadedPads,
                             canPrevCowbellAgogoKit = prev, canNextCowbellAgogoKit = next, rootNote = kit.rootNote,
                             selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm,
                             statusMessage = "LOADED CB: ${kit.name.uppercase()}"
@@ -541,6 +550,19 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                             canPrevHiHatKit = prev, canNextHiHatKit = next, rootNote = kit.rootNote,
                             selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm,
                             statusMessage = "LOADED HH: ${kit.name.uppercase()}"
+                        )
+                    }
+                }
+                DrumHitBank.HANDCLAP.tab -> {
+                    handclapRollJob?.cancel()
+                    val (prev, next) = handclapHistory.push(kit.seedHex, Unit, loadedPads, kit.rootNote, kit.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(kit.rootNote, kit.scale)),
+                            activeTab = DrumHitBank.HANDCLAP.tab, handclapSeedHex = kit.seedHex, handclapPads = loadedPads,
+                            canPrevHandclapKit = prev, canNextHandclapKit = next, rootNote = kit.rootNote,
+                            selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm,
+                            statusMessage = "LOADED HC: ${kit.name.uppercase()}"
                         )
                     }
                 }
@@ -636,8 +658,9 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
         "CLG" -> ClavesGuiroBank.TAB
         "BD" -> DrumHitBank.BASS_DRUM.tab
         "SN" -> DrumHitBank.SNARE_DRUM.tab
-        "CB" -> DrumHitBank.COWBELL_AGOGO.tab
+        "CB" -> DrumHitBank.COWBELL.tab
         "HH" -> DrumHitBank.HI_HAT.tab
+        "HC" -> DrumHitBank.HANDCLAP.tab
         "PRC", "DRM" -> 12
         "AFR" -> 17
         "ASI" -> 18
@@ -650,7 +673,9 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
     }
 
     val snapshot = decoded.padSnapshot
-    if (snapshot != null && !acceptsBankPads(targetTab, snapshot.map { it.slot })) {
+    val matchesBank = snapshot == null || acceptsBankPads(targetTab, snapshot.map { it.slot })
+    val legacyBellKit = targetTab == DrumHitBank.COWBELL.tab && !matchesBank
+    if (!matchesBank && !legacyBellKit) {
         _state.update { it.copy(statusMessage = "ERR: SHARE PADS DO NOT MATCH BANK") }
         return false
     }
@@ -674,6 +699,12 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 return@launch
             }
         } else null
+        if (legacyBellKit && exactPads != null) {
+            withContext(Dispatchers.Main.immediate) {
+                placeSlotsIntoCollectorBank(exactPads, "IMPORTED CB: #${decoded.seedHex} -> [PADS]")
+            }
+            return@launch
+        }
         when (targetTab) {
             1 -> {
                 val g = runCatching { Sub808Genre.valueOf(decoded.genreName) }.getOrElse { Sub808Genre.ANY }
@@ -857,9 +888,9 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                     }
                 }
             }
-            DrumHitBank.COWBELL_AGOGO.tab -> {
+            DrumHitBank.COWBELL.tab -> {
                 val slots = exactPads ?: run {
-                    val raw = DrumHitBank.COWBELL_AGOGO.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
+                    val raw = DrumHitBank.COWBELL.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
                     val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
@@ -871,8 +902,8 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                     val (prev, next) = cowbellAgogoHistory.push(decoded.seedHex, Unit, slots, decoded.rootNote, decoded.scale)
                     _state.update {
                         it.copy(
-                            kitTuning = it.kitTuning + (DrumHitBank.COWBELL_AGOGO.tab to KitTuning(decoded.rootNote, decoded.scale)),
-                            activeTab = DrumHitBank.COWBELL_AGOGO.tab, cowbellAgogoSeedHex = decoded.seedHex, cowbellAgogoPads = slots,
+                            kitTuning = it.kitTuning + (DrumHitBank.COWBELL.tab to KitTuning(decoded.rootNote, decoded.scale)),
+                            activeTab = DrumHitBank.COWBELL.tab, cowbellAgogoSeedHex = decoded.seedHex, cowbellAgogoPads = slots,
                             canPrevCowbellAgogoKit = prev, canNextCowbellAgogoKit = next, rootNote = decoded.rootNote,
                             selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
                             masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm,
@@ -901,6 +932,30 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                             selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
                             masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm,
                             statusMessage = "IMPORTED HH: #${decoded.seedHex}"
+                        )
+                    }
+                }
+            }
+            DrumHitBank.HANDCLAP.tab -> {
+                val slots = exactPads ?: run {
+                    val raw = DrumHitBank.HANDCLAP.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
+                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    cancelRollForTab(targetTab)
+                    tweakJob?.cancel()
+                    clearPadUndoForTab(targetTab)
+                    lastKitTab = targetTab
+                    val (prev, next) = handclapHistory.push(decoded.seedHex, Unit, slots, decoded.rootNote, decoded.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(decoded.rootNote, decoded.scale)),
+                            activeTab = DrumHitBank.HANDCLAP.tab, handclapSeedHex = decoded.seedHex, handclapPads = slots,
+                            canPrevHandclapKit = prev, canNextHandclapKit = next, rootNote = decoded.rootNote,
+                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
+                            masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm,
+                            statusMessage = "IMPORTED HC: #${decoded.seedHex}"
                         )
                     }
                 }

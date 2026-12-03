@@ -7,9 +7,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Synthesized replacement for the TR-909 metal sound sources. Inharmonic modes
- * and filtered noise feed a clocked, low-resolution DAC model. The envelope
- * stays at the render rate, as it was applied downstream of the clocked source.
+ * The strike, inharmonic modes, noise tail and low resonance feed a clocked,
+ * low-resolution DAC. The voice's amplitude envelope is applied downstream
+ * at the render rate.
  */
 internal class Va909MetalVoice(
     voice: DrumVoice,
@@ -18,11 +18,13 @@ internal class Va909MetalVoice(
     renderRate: Int
 ) {
     private val hat = voice != DrumVoice.CYMBAL
-    private val cluster = when {
-        hat -> HAT_MODES
-        ride -> RIDE_MODES
-        else -> CRASH_MODES
+    private val response = when {
+        voice == DrumVoice.CLOSED_HAT -> CLOSED_HAT
+        voice == DrumVoice.OPEN_HAT -> OPEN_HAT
+        ride -> RIDE
+        else -> CRASH
     }
+    private val cluster = response.modes
     private val referencePitch = if (hat) 360.0 else if (ride) 4200.0 else 4400.0
     private val clock = (30000.0 * pitch / referencePitch).coerceIn(17000.0, 42000.0)
     private val clockStep = clock / renderRate
@@ -34,27 +36,29 @@ internal class Va909MetalVoice(
     })
     private val phases = DoubleArray(cluster.size) { rng.nextUnitDouble() * 2.0 * PI }
     private val modeGains = DoubleArray(cluster.size) { index ->
-        when {
+        response.modeGain * when {
             ride -> if (index < 2) 0.085 else 0.16 / (1.0 + (index - 2) * 0.06)
             hat -> 0.14 + index * 0.012
             else -> 0.14 / (1.0 + index * 0.06)
         }
     }
     private val modeDecay = DoubleArray(cluster.size) { index ->
-        val lifetime = if (hat) 0.28 else if (ride) 1.55 else 1.85
         val relativeLoss = if (ride && index < 2) 1.6 else 1.0 + index * 0.08
-        exp(-relativeLoss / (30000.0 * lifetime))
+        exp(-relativeLoss / (30000.0 * response.modeSeconds))
     }
-    private val grainBand = ResonantSvf(if (hat) 9800.0 else if (ride) 8950.0 else 7200.0, 0.72, 30000)
-    private val strikeBand = ResonantSvf(if (hat) 11400.0 else if (ride) 7200.0 else 8800.0, 0.85, 30000)
-    private val grainGain = if (hat) 0.84 else if (ride) 0.36 else 0.72
-    private val strikeGain = if (hat) 0.52 else if (ride) 0.24 else 0.52
-    private val grainStep = exp(-1.0 / (30000.0 * (if (hat) 0.38 else if (ride) 0.95 else 1.65)))
-    private val strikeStep = exp(-1.0 / (30000.0 * (if (hat) 0.022 else if (ride) 0.027 else 0.065)))
+    private val grainBand = ResonantSvf(response.grainHz, 0.72, 30000)
+    private val strikeBand = ResonantSvf(response.strikeHz, 0.85, 30000)
+    private val bodyBand = if (response.bodyGain > 0.0) ResonantSvf(320.0, 0.68, 30000) else null
+    private val grainStep = decayStep(response.grainSeconds)
+    private val strikeStep = decayStep(response.strikeSeconds)
+    private val bodyStep = decayStep(if (hat) 0.054 else 0.32)
+    private val bloomStep = response.bloomSeconds.takeIf { it > 0.0 }?.let(::decayStep) ?: 0.0
     private val dacFilter = ResonantSvf(if (hat) 16800.0 else 15800.0, 0.68, renderRate)
-    private val subCleanHpf = ResonantSvf(if (hat) 2600.0 else 1800.0, 0.71, renderRate)
+    private val subCleanHpf = ResonantSvf(response.highPassHz, 0.71, renderRate)
     private var grainEnvelope = 1.0
     private var strikeEnvelope = 1.0
+    private var bodyEnvelope = 1.0
+    private var bloom = if (bloomStep > 0.0) 1.0 else 0.0
     private var position = 1.0
     private var held = 0.0
 
@@ -69,11 +73,14 @@ internal class Va909MetalVoice(
                 if (phases[i] >= 2.0 * PI) phases[i] -= 2.0 * PI
             }
             val noise = rng.nextSignedDouble()
-            val grain = grainBand.processBandPass(noise) * grainGain * grainEnvelope
-            val strike = strikeBand.processBandPass(noise) * strikeGain * strikeEnvelope
+            val grain = grainBand.processBandPass(noise) * response.grainGain * grainEnvelope
+            val strike = strikeBand.processBandPass(noise) * response.strikeGain * strikeEnvelope
+            val body = (bodyBand?.processBandPass(noise) ?: 0.0) * response.bodyGain * bodyEnvelope
             grainEnvelope *= grainStep
             strikeEnvelope *= strikeStep
-            val source = (modes + grain + strike).coerceIn(-1.0, 1.0)
+            bodyEnvelope *= bodyStep
+            bloom *= bloomStep
+            val source = ((modes + grain) * (1.0 - bloom) + strike + body).coerceIn(-1.0, 1.0)
             // Approximate the compressed digital source and its analog expansion.
             val encoded = sqrt(abs(source)) * if (source >= 0.0) 1.0 else -1.0
             val quantized = (encoded * 31.0).roundToInt() / 31.0
@@ -83,11 +90,52 @@ internal class Va909MetalVoice(
         return subCleanHpf.processHighPass(dacFilter.process(held))
     }
 
+    private class MetalResponse(
+        val modes: DoubleArray,
+        val modeSeconds: Double,
+        val grainHz: Double,
+        val grainGain: Double,
+        val grainSeconds: Double,
+        val strikeHz: Double,
+        val strikeGain: Double,
+        val strikeSeconds: Double,
+        val highPassHz: Double,
+        val modeGain: Double = 1.0,
+        val bodyGain: Double = 0.0,
+        val bloomSeconds: Double = 0.0
+    )
+
     private companion object {
-        // Calibrated to real TR-909 hardware Hat/Crash/Ride modal clusters (100% sample-free)
-        val HAT_MODES = doubleArrayOf(5071.0, 5857.0, 5975.0, 6891.0, 7950.0, 8520.0, 9870.0, 11910.0)
-        val CRASH_MODES = doubleArrayOf(3230.0, 3690.0, 3941.0, 4595.0, 5620.0, 6680.0, 7840.0, 9120.0, 10650.0)
-        val RIDE_MODES = doubleArrayOf(4202.0, 4258.0, 7041.0, 7965.0, 8560.0, 9540.0, 10430.0, 10910.0, 12210.0)
+        fun decayStep(seconds: Double) = exp(-1.0 / (30000.0 * seconds))
+
+        private val hatModes = doubleArrayOf(5071.0, 5857.0, 5975.0, 6891.0, 7950.0, 8520.0, 9870.0, 11910.0)
+
+        val CLOSED_HAT = MetalResponse(
+            modes = hatModes, modeSeconds = 0.065,
+            grainHz = 9800.0, grainGain = 0.84, grainSeconds = 0.22,
+            strikeHz = 11400.0, strikeGain = 0.52, strikeSeconds = 0.022,
+            highPassHz = 2600.0, bodyGain = 0.45
+        )
+        val OPEN_HAT = MetalResponse(
+            modes = hatModes, modeSeconds = 0.28, modeGain = 0.70,
+            grainHz = 10600.0, grainGain = 0.42, grainSeconds = 0.50,
+            strikeHz = 11400.0, strikeGain = 0.52, strikeSeconds = 0.04,
+            highPassHz = 1800.0, bodyGain = 0.45, bloomSeconds = 0.0004
+        )
+        val CRASH = MetalResponse(
+            modes = doubleArrayOf(3230.0, 3690.0, 3941.0, 4595.0, 5620.0, 6680.0, 7840.0, 9120.0, 10650.0),
+            modeSeconds = 3.30, modeGain = 0.50,
+            grainHz = 8000.0, grainGain = 0.72, grainSeconds = 1.65,
+            strikeHz = 9600.0, strikeGain = 0.52, strikeSeconds = 0.065,
+            highPassHz = 800.0, bodyGain = 0.28, bloomSeconds = 0.0025
+        )
+        val RIDE = MetalResponse(
+            modes = doubleArrayOf(4202.0, 4258.0, 7041.0, 7965.0, 8560.0, 9540.0, 10430.0, 10910.0, 12210.0),
+            modeSeconds = 1.55,
+            grainHz = 8950.0, grainGain = 0.36, grainSeconds = 0.95,
+            strikeHz = 7200.0, strikeGain = 0.24, strikeSeconds = 0.027,
+            highPassHz = 1800.0
+        )
     }
 }
 

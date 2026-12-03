@@ -21,12 +21,11 @@
 | --- | --- |
 | `[BD]` | 16 bass drums and kicks |
 | `[SN]` | 16 snares |
-| `[CB]` | 8 cowbells followed by 8 agogôs |
 | `[HH]` | 16 closed, open and pedal hi-hats |
-| `[CUI]` | 16 cuíca articulations |
-| `[CLG]` | 8 claves followed by 8 güiros |
+| `[CB]` | 16 cowbells and bells |
+| `[HC]` | 16 handclaps |
 
-`[BD]`, `[SN]`, `[CB]` and `[HH]` draw from the cross-engine `ANY` genre pool — including **`[OLD]`** (DMX, LM-2, and R-100 kicks, snares, cowbells, R-100 agogôs, and closed/open hi-hats in both Original and Modern styles) alongside `VA`, `FM`, `MDL`, `ADD`, `CHP`, `PRC`, `LAT`, `AFR`, `ASI`, and `808`.
+The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesized cowbells, campanas and African bells. `[HC]` includes handclaps from `[VA]`, the TR-808/TR-909 models and `[OLD]`, alongside clap patches from the other synthesis engines.
 
 ## Sequencer [SEQ]
 
@@ -193,13 +192,15 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` VintageDrumEngine (100% Sample-Free C++17)
 
-`[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and is also wired directly into `[ENG3]` (`[BD]`, `[SN]`, `[CB]`, `[HH]`).
+`[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks.
 
-- **3 classic hardware drum machines, 61 presets, 0 samples / 0 ROMs**:
+- **5 classic hardware drum machines, 91 synthetic presets**.
   - **Oberheim DMX (1981)** — 21 presets (`AM6070` 8-bit µ-255 DAC, per-voice CD4040 variable clock ZOH, `CEM3320` 24 dB/oct LPF, `CEM3360` 3-step VCA accents).
   - **LinnDrum LM-2 (1982)** — 16 presets (`AM6070` 8-bit µ-255 DAC, `LM556 + TL082` dynamic transient CV opening `CEM3320` on Bass/Toms/Congas, 12 dB/oct LPF on Snares/Hats/Cymbals/Perc).
   - **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 32 kHz variable clock, 12-bit non-linear companding DAC, 80s gated cavern FDN micro-reverb on BD 2 / SD 2 / Handclap).
-- **Per-machine submenus & 6 Modern styles**: each machine offers its authentic **Original** mode plus **Trap**, **Drill**, **Hoodtrap**, **Phonk**, **Boom Bap**, and **90's Digital Dancehall (`DH90`, 94 BPM)** with machine-aware DSP overlays, `[VOX]`, `[ORIG/MOD]`, `[STY]`, and zero-allocation `[REV]` pad tweaks.
+  - **Roland TR-707 (1985)** — all 15 drum voices, with closed/open hi-hat choke and separate ride and crash outputs.
+  - **Roland TR-727 (1985)** — all 15 percussion voices, from bongos and congas to agogos, whistles, quijada and star chime.
+- Each machine has an **Original** kit under `[OLD]` → `[GENRE]`. DMX, LM‑2 and R‑100 also have **Trap**, **Drill**, **Hoodtrap**, **Phonk**, **Boom Bap** and **90's Digital Dancehall (`DH90`)** kits.
 - **Physical bronze-plate cymbal modeling & 44.1–96 kHz parity**: pairwise band-limited bronze ring-modulation (`cymbalRingMix`), 4-stage cascaded Schroeder all-pass plate dispersion (`BronzePlateDispersion`), gentle 12 dB/oct console cymbal HPF, double-precision `SecondOrderResonator` poles, and 10-band `MelFormantEq` + `DynamicSpectralTilt` + `PiecewiseLogContour`.
 - Full technical documentation: [VDE README](app/src/main/cpp/vde/README.md) · [VDE Roadmap](docs/vde/ROADMAP.md) · [VDE Changelog](docs/vde/CHANGELOG.md) · [VDE API](docs/vde/API.md) · [Audio Validation](docs/vde/AUDIO_VALIDATION.md) · [Hardware Research](docs/vde/RESEARCH.md) · [Offline Tools](tools/vde/README.md).
 

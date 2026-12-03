@@ -17,6 +17,7 @@ import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
 import com.dedanche.sp404companion.core.usb.Sp404UsbMidiTrigger
+import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.UsbPowerMonitor
@@ -195,6 +196,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var snareDrumRollJob: Job? = null
     internal var cowbellAgogoRollJob: Job? = null
     internal var hiHatRollJob: Job? = null
+    internal var handclapRollJob: Job? = null
     internal var membraneRollJob: Job? = null
     internal var africanPercRollJob: Job? = null
     internal var asianPercRollJob: Job? = null
@@ -257,8 +259,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             ClavesGuiroBank.TAB -> clavesGuiroRollJob?.cancel()
             DrumHitBank.BASS_DRUM.tab -> bassDrumRollJob?.cancel()
             DrumHitBank.SNARE_DRUM.tab -> snareDrumRollJob?.cancel()
-            DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoRollJob?.cancel()
+            DrumHitBank.COWBELL.tab -> cowbellAgogoRollJob?.cancel()
             DrumHitBank.HI_HAT.tab -> hiHatRollJob?.cancel()
+            DrumHitBank.HANDCLAP.tab -> handclapRollJob?.cancel()
             12 -> membraneRollJob?.cancel()
             17 -> africanPercRollJob?.cancel()
             18 -> asianPercRollJob?.cancel()
@@ -301,6 +304,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val snareDrumHistory = EngineHistory<Unit>(MAX_HISTORY)
     internal val cowbellAgogoHistory = EngineHistory<Unit>(MAX_HISTORY)
     internal val hiHatHistory = EngineHistory<Unit>(MAX_HISTORY)
+    internal val handclapHistory = EngineHistory<Unit>(MAX_HISTORY)
     internal val membraneHistory = EngineHistory<MembraneDrumGenre>(MAX_HISTORY)
     internal val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     internal val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
@@ -456,6 +460,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         snareDrumSeedHex = restored.snareDrumSeedHex,
                         cowbellAgogoSeedHex = restored.cowbellAgogoSeedHex,
                         hiHatSeedHex = restored.hiHatSeedHex,
+                        handclapSeedHex = restored.handclapSeedHex,
                         selectedMembraneGenre = restored.selectedMembraneGenre,
                         resolvedMembraneGenre = resMembrane,
                         membraneSeedHex = restored.membraneSeedHex,
@@ -648,8 +653,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 ClavesGuiroBank.TAB -> if (current.clavesGuiroPads.size != 16) "ROLLING CLG..." else "CLG: #${current.clavesGuiroSeedHex}"
                 DrumHitBank.BASS_DRUM.tab -> if (current.bassDrumPads.size != 16) "ROLLING BD..." else "BD: #${current.bassDrumSeedHex}"
                 DrumHitBank.SNARE_DRUM.tab -> if (current.snareDrumPads.size != 16) "ROLLING SN..." else "SN: #${current.snareDrumSeedHex}"
-                DrumHitBank.COWBELL_AGOGO.tab -> if (current.cowbellAgogoPads.size != 16) "ROLLING CB..." else "CB: #${current.cowbellAgogoSeedHex}"
+                DrumHitBank.COWBELL.tab -> if (current.cowbellAgogoPads.size != 16) "ROLLING CB..." else "CB: #${current.cowbellAgogoSeedHex}"
                 DrumHitBank.HI_HAT.tab -> if (current.hiHatPads.size != 16) "ROLLING HH..." else "HH: #${current.hiHatSeedHex}"
+                DrumHitBank.HANDCLAP.tab -> if (current.handclapPads.size != 16) "ROLLING HC..." else "HC: #${current.handclapSeedHex}"
                 12 -> "PRC: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
                 17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
                 18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
@@ -686,12 +692,32 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun restoreEngineTab(tab: EngineTab) = engineRestoreLock.withLock {
         if (tab !in pendingEngineTabs) return@withLock
         val manifest = checkNotNull(savedEngineManifest)
+        var migratedCowbells = false
         if (_state.value.padsForTab(tab.tabId).isEmpty()) {
-            val pads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab) }
-            if (pads.size == 16 && _state.value.padsForTab(tab.tabId).isEmpty()) installRestoredEngine(tab, pads)
+            val savedPads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab) }
+            val replacedIndices = if (tab == EngineTab.CB && savedPads.size == 16) {
+                savedPads.filterNot { DrumHitBank.COWBELL.acceptsAt(it.index, it.kitPad) }.map { it.index }.toSet()
+            } else emptySet()
+            val pads = if (replacedIndices.isEmpty()) savedPads else withContext(Dispatchers.Default) {
+                val current = _state.value
+                val tuning = current.kitTuning[tab.tabId] ?: savedEngineTuning
+                val seed = current.cowbellAgogoSeedHex.toIntOrNull(16) ?: 0x0404
+                val raw = DrumHitBank.COWBELL.generate(tuning.rootNote, tuning.scale, Random(seed)) { ensureActive() }
+                val replacements = KitShaper.shapeKit(
+                    raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, replacedIndices
+                ) { ensureActive() }
+                savedPads.map { slot ->
+                    if (slot.index in replacedIndices) slot.copy(kitPad = replacements[slot.index]) else slot
+                }
+            }
+            if (pads.size == 16 && _state.value.padsForTab(tab.tabId).isEmpty()) {
+                installRestoredEngine(tab, pads)
+                migratedCowbells = replacedIndices.isNotEmpty()
+            }
         }
         pendingEngineTabs.remove(tab)
         if (pendingEngineTabs.isEmpty()) savedEngineManifest = null
+        if (migratedCowbells) persistAsync()
     }
 
     private val pendingUnlockAllTabs = mutableSetOf<EngineTab>()
@@ -721,6 +747,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             EngineTab.SN -> install(snareDrumHistory, current.snareDrumSeedHex, Unit) { it.copy(snareDrumPads = pads) }
             EngineTab.CB -> install(cowbellAgogoHistory, current.cowbellAgogoSeedHex, Unit) { it.copy(cowbellAgogoPads = pads) }
             EngineTab.HH -> install(hiHatHistory, current.hiHatSeedHex, Unit) { it.copy(hiHatPads = pads) }
+            EngineTab.HC -> install(handclapHistory, current.handclapSeedHex, Unit) { it.copy(handclapPads = pads) }
             EngineTab.PRC -> install(membraneHistory, current.membraneSeedHex, current.resolvedMembraneGenre) { it.copy(membranePads = pads) }
             EngineTab.AFR -> install(africanPercHistory, current.africanPercSeedHex, current.resolvedAfricanPercGenre) { it.copy(africanPercPads = pads) }
             EngineTab.ASI -> install(asianPercHistory, current.asianPercSeedHex, current.resolvedAsianPercGenre) { it.copy(asianPercPads = pads) }
@@ -751,8 +778,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             ClavesGuiroBank.TAB -> if (st.clavesGuiroPads.size != 16) rollClavesGuiroKit(initial = true)
             DrumHitBank.BASS_DRUM.tab -> if (st.bassDrumPads.size != 16) rollBassDrumKit(initial = true)
             DrumHitBank.SNARE_DRUM.tab -> if (st.snareDrumPads.size != 16) rollSnareDrumKit(initial = true)
-            DrumHitBank.COWBELL_AGOGO.tab -> if (st.cowbellAgogoPads.size != 16) rollCowbellAgogoKit(initial = true)
+            DrumHitBank.COWBELL.tab -> if (st.cowbellAgogoPads.size != 16) rollCowbellAgogoKit(initial = true)
             DrumHitBank.HI_HAT.tab -> if (st.hiHatPads.size != 16) rollHiHatKit(initial = true)
+            DrumHitBank.HANDCLAP.tab -> if (st.handclapPads.size != 16) rollHandclapKit(initial = true)
             12 -> if (st.membranePads.size != 16) rollMembraneKit(initial = true)
             17 -> if (st.africanPercPads.size != 16) rollAfricanPercKit(initial = true)
             18 -> if (st.asianPercPads.size != 16) rollAsianPercKit(initial = true)
@@ -950,7 +978,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
                     current.copy(snareDrumPads = updated, statusMessage = "SN PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
                 }
-                DrumHitBank.COWBELL_AGOGO.tab -> {
+                DrumHitBank.COWBELL.tab -> {
                     val updated = current.cowbellAgogoPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     cowbellAgogoHistory.updateCurrentPads(updated)
                     val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
@@ -961,6 +989,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     hiHatHistory.updateCurrentPads(updated)
                     val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
                     current.copy(hiHatPads = updated, statusMessage = "HH PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
+                }
+                DrumHitBank.HANDCLAP.tab -> {
+                    val updated = current.handclapPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    handclapHistory.updateCurrentPads(updated)
+                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
+                    current.copy(handclapPads = updated, statusMessage = "HC PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
                 }
                 12 -> {
                     val updated = current.membranePads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
@@ -1034,6 +1068,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val unlockedSnareDrum = current.snareDrumPads.map { it.copy(isLocked = false) }
             val unlockedCowbellAgogo = current.cowbellAgogoPads.map { it.copy(isLocked = false) }
             val unlockedHiHat = current.hiHatPads.map { it.copy(isLocked = false) }
+            val unlockedHandclap = current.handclapPads.map { it.copy(isLocked = false) }
             val u12 = current.membranePads.map { it.copy(isLocked = false) }
             val u17 = current.africanPercPads.map { it.copy(isLocked = false) }
             val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
@@ -1054,6 +1089,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             snareDrumHistory.updateCurrentPads(unlockedSnareDrum)
             cowbellAgogoHistory.updateCurrentPads(unlockedCowbellAgogo)
             hiHatHistory.updateCurrentPads(unlockedHiHat)
+            handclapHistory.updateCurrentPads(unlockedHandclap)
             membraneHistory.updateCurrentPads(u12)
             africanPercHistory.updateCurrentPads(u17)
             asianPercHistory.updateCurrentPads(u18)
@@ -1074,6 +1110,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 snareDrumPads = unlockedSnareDrum,
                 cowbellAgogoPads = unlockedCowbellAgogo,
                 hiHatPads = unlockedHiHat,
+                handclapPads = unlockedHandclap,
                 membranePads = u12,
                 africanPercPads = u17,
                 asianPercPads = u18,
@@ -1256,8 +1293,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         ClavesGuiroBank.TAB -> st.clavesGuiroPads
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumPads
         DrumHitBank.SNARE_DRUM.tab -> st.snareDrumPads
-        DrumHitBank.COWBELL_AGOGO.tab -> st.cowbellAgogoPads
+        DrumHitBank.COWBELL.tab -> st.cowbellAgogoPads
         DrumHitBank.HI_HAT.tab -> st.hiHatPads
+        DrumHitBank.HANDCLAP.tab -> st.handclapPads
         12 -> st.membranePads
         17 -> st.africanPercPads
         18 -> st.asianPercPads
@@ -1281,8 +1319,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
             DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
             DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
-            DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
+            DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
             DrumHitBank.HI_HAT.tab -> hiHatHistory.updateCurrentPads(pads)
+            DrumHitBank.HANDCLAP.tab -> handclapHistory.updateCurrentPads(pads)
             12 -> membraneHistory.updateCurrentPads(pads)
             17 -> africanPercHistory.updateCurrentPads(pads)
             18 -> asianPercHistory.updateCurrentPads(pads)
@@ -1415,6 +1454,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padUndoKeysOverride: Set<PadUndoKey>? = null,
         padAbKeysOverride: Set<PadUndoKey>? = null
     ): Boolean {
+        val bank = DrumHitBank.forTab(tab)
+        if (bank != null && (bank == DrumHitBank.COWBELL || bank == DrumHitBank.HANDCLAP) &&
+            !bank.acceptsAt(padIdx, newPad)) {
+            return false
+        }
         var applied = false
         var updatedListForHistory: List<PadSlotUi>? = null
         var previousPadForUndo: KitPad? = null
@@ -1441,8 +1485,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedPads, statusMessage = statusMessage)
                 DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedPads, statusMessage = statusMessage)
                 DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedPads, statusMessage = statusMessage)
-                DrumHitBank.COWBELL_AGOGO.tab -> st.copy(cowbellAgogoPads = updatedPads, statusMessage = statusMessage)
+                DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedPads, statusMessage = statusMessage)
                 DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedPads, statusMessage = statusMessage)
+                DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedPads, statusMessage = statusMessage)
                 12 -> st.copy(membranePads = updatedPads, statusMessage = statusMessage)
                 17 -> st.copy(africanPercPads = updatedPads, statusMessage = statusMessage)
                 18 -> st.copy(asianPercPads = updatedPads, statusMessage = statusMessage)
@@ -1559,7 +1604,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
         val slot = snap.activePads.getOrNull(padIdx) ?: return
         if (slot.isEmptyCollectorSlot()) return
-        val nextMg = (slot.kitPad.muteGroup + 1) % 5
+        val nextMg = (slot.kitPad.muteGroup.coerceIn(0, Sp404UsbProtocol.MAX_MUTE_GROUP) + 1) %
+            (Sp404UsbProtocol.MAX_MUTE_GROUP + 1)
         val updatedPad = slot.kitPad.copy(muteGroup = nextMg)
         val mgLabel = if (nextMg == 0) "OFF" else "MUTE GRP $nextMg"
         val msg = "PAD %02d: %s".format(Locale.ROOT, padIdx + 1, mgLabel)
@@ -1789,14 +1835,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         kp.copy(sfx2Patch = nextPatch, pcm = ShortArray(0)) to "SFX MODE -> V${nextVar + 1}"
     }
 
-    /** Cycles through all 61 DMX / LM-2 / R-100 presets on the selected `[OLD]` pad. */
+    /** Cycles through the vintage drum presets on the selected `[OLD]` pad. */
     fun cycleSelectedPadVintagePreset() = transformSelectedPadPatch { kp ->
         val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
-        val nextId = (p.presetId + 1) % VintageDrumSynth.PRESET_COUNT
-        val info = VintageDrumSynth.presetInfo(nextId)
-        val nextPatch = p.copy(presetId = nextId, machineId = info.machineId).validated()
-        kp.copy(name = info.padLabel, muteGroup = info.muteGroup, vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
-            "OLD -> ${info.name.uppercase()}"
+        val bank = DrumHitBank.forTab(_state.value.activeTab)
+        val restricted = bank == DrumHitBank.COWBELL || bank == DrumHitBank.HANDCLAP
+        val candidateCount = if (restricted) VintageDrumSynth.PRESET_COUNT - 1 else 1
+        (1..candidateCount).firstNotNullOfOrNull { offset ->
+            val nextId = (p.presetId + offset) % VintageDrumSynth.PRESET_COUNT
+            val info = VintageDrumSynth.presetInfo(nextId)
+            val nextPatch = p.copy(presetId = nextId, machineId = info.machineId).validated()
+            val pad = kp.copy(
+                name = info.padLabel, muteGroup = if (restricted) kp.muteGroup else info.muteGroup,
+                vintageDrumPatch = nextPatch, pcm = ShortArray(0)
+            )
+            if (restricted && bank?.accepts(pad) != true) null else pad to "OLD -> ${info.name.uppercase()}"
+        }
     }
 
     /** Toggles Original Mode (historical accuracy) vs Modern Mode on the selected `[OLD]` pad. */
@@ -2005,13 +2059,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val t = snap.kitTuning[tab]
                     DrumHitBank.SNARE_DRUM.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
                 }
-                DrumHitBank.COWBELL_AGOGO.tab -> {
+                DrumHitBank.COWBELL.tab -> {
                     val t = snap.kitTuning[tab]
-                    DrumHitBank.COWBELL_AGOGO.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
+                    DrumHitBank.COWBELL.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
                 }
                 DrumHitBank.HI_HAT.tab -> {
                     val t = snap.kitTuning[tab]
                     DrumHitBank.HI_HAT.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
+                }
+                DrumHitBank.HANDCLAP.tab -> {
+                    val t = snap.kitTuning[tab]
+                    DrumHitBank.HANDCLAP.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)
                 }
                 12 -> MembraneDrumSynth.generateRandomMembraneKit(
                     if (snap.selectedMembraneGenre != MembraneDrumGenre.ANY) snap.selectedMembraneGenre else snap.resolvedMembraneGenre,
@@ -2361,7 +2419,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             18 -> current.asianPercSeedHex; 21 -> current.sfx2SeedHex
             CuicaBank.TAB -> current.cuicaSeedHex; ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
             DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex; DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
-            DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
+            DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
+            DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
             MalletBarSynth.TAB -> current.malletSeedHex
             VintageDrumSynth.TAB -> current.vintageDrumSeedHex
             else -> "4040"
@@ -2407,8 +2466,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedSlots)
                         DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedSlots)
                         DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedSlots)
-                        DrumHitBank.COWBELL_AGOGO.tab -> st.copy(cowbellAgogoPads = updatedSlots)
+                        DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedSlots)
                         DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
+                        DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedSlots)
                         MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
                         VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedSlots)
                         else -> st
@@ -2454,6 +2514,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         snareDrumRollJob?.cancel()
         cowbellAgogoRollJob?.cancel()
         hiHatRollJob?.cancel()
+        handclapRollJob?.cancel()
         membraneRollJob?.cancel()
         africanPercRollJob?.cancel()
         asianPercRollJob?.cancel()

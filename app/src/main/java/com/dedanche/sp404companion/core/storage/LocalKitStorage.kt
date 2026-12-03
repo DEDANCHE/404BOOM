@@ -151,6 +151,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     put("snareDrumSeedHex", state.snareDrumSeedHex)
                     put("cowbellAgogoSeedHex", state.cowbellAgogoSeedHex)
                     put("hiHatSeedHex", state.hiHatSeedHex)
+                    put("handclapSeedHex", state.handclapSeedHex)
                     put("membraneSeedHex", state.membraneSeedHex)
                     put("africanPercSeedHex", state.africanPercSeedHex)
                     put("asianPercSeedHex", state.asianPercSeedHex)
@@ -415,6 +416,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val snareDrumSeedHex = json.optString("snareDrumSeedHex", "5A12")
             val cowbellAgogoSeedHex = json.optString("cowbellAgogoSeedHex", "C8A0")
             val hiHatSeedHex = json.optString("hiHatSeedHex", "A817")
+            val handclapSeedHex = json.optString("handclapSeedHex", "C1A9")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
@@ -483,6 +485,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 snareDrumSeedHex = snareDrumSeedHex,
                 cowbellAgogoSeedHex = cowbellAgogoSeedHex,
                 hiHatSeedHex = hiHatSeedHex,
+                handclapSeedHex = handclapSeedHex,
                 membraneSeedHex = membraneSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
@@ -523,6 +526,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 snareDrumPads = emptyList(),
                 cowbellAgogoPads = emptyList(),
                 hiHatPads = emptyList(),
+                handclapPads = emptyList(),
                 membranePads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
@@ -594,6 +598,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             snareDrumPads = loadEnginePads(json, EngineTab.SN),
             cowbellAgogoPads = loadEnginePads(json, EngineTab.CB),
             hiHatPads = loadEnginePads(json, EngineTab.HH),
+            handclapPads = loadEnginePads(json, EngineTab.HC),
             membranePads = loadEnginePads(json, EngineTab.PRC),
             africanPercPads = loadEnginePads(json, EngineTab.AFR),
             asianPercPads = loadEnginePads(json, EngineTab.ASI),

@@ -35,8 +35,9 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         ClavesGuiroBank.TAB -> rollClavesGuiroKit(initial = false)
         DrumHitBank.BASS_DRUM.tab -> rollBassDrumKit(initial = false)
         DrumHitBank.SNARE_DRUM.tab -> rollSnareDrumKit(initial = false)
-        DrumHitBank.COWBELL_AGOGO.tab -> rollCowbellAgogoKit(initial = false)
+        DrumHitBank.COWBELL.tab -> rollCowbellAgogoKit(initial = false)
         DrumHitBank.HI_HAT.tab -> rollHiHatKit(initial = false)
+        DrumHitBank.HANDCLAP.tab -> rollHandclapKit(initial = false)
         12 -> rollMembraneKit(initial = false)
         17 -> rollAfricanPercKit(initial = false)
         18 -> rollAsianPercKit(initial = false)
@@ -499,7 +500,7 @@ internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = 
             current.cowbellAgogoPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = DrumHitBank.COWBELL_AGOGO.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val raw = DrumHitBank.COWBELL.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.cowbellAgogoPads
@@ -509,7 +510,7 @@ internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = 
             _state.update {
                 it.copy(
                     cowbellAgogoSeedHex = seedHex,
-                    kitTuning = it.kitTuning + (DrumHitBank.COWBELL_AGOGO.tab to KitTuning(current.rootNote, current.selectedScale)),
+                    kitTuning = it.kitTuning + (DrumHitBank.COWBELL.tab to KitTuning(current.rootNote, current.selectedScale)),
                     cowbellAgogoPads = merged,
                     canPrevCowbellAgogoKit = prev,
                     canNextCowbellAgogoKit = next,
@@ -548,6 +549,40 @@ internal fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) 
                     canPrevHiHatKit = prev,
                     canNextHiHatKit = next,
                     statusMessage = if (it.isHiHatTab) "HH: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
+                )
+            }
+        }
+        persistAsync()
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
+    handclapRollJob?.cancel()
+    handclapRollJob = launchRender launch@{
+        val current = _state.value
+        val seed = Random.nextInt(0x1000, 0x10000)
+        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val unlocked = if (initial || current.handclapPads.isEmpty()) {
+            Sub808KitGenerator.ALL_PADS
+        } else {
+            current.handclapPads.filterNot { it.isLocked }.map { it.index }.toSet()
+        }
+        if (unlocked.isEmpty()) return@launch
+        val raw = DrumHitBank.HANDCLAP.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        withContext(Dispatchers.Main.immediate) {
+            val livePads = _state.value.handclapPads
+            val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
+            if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
+            val (prev, next) = handclapHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
+            _state.update {
+                it.copy(
+                    handclapSeedHex = seedHex,
+                    kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(current.rootNote, current.selectedScale)),
+                    handclapPads = merged,
+                    canPrevHandclapKit = prev,
+                    canNextHandclapKit = next,
+                    statusMessage = if (it.isHandclapTab) "HC: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
                 )
             }
         }
@@ -804,11 +839,14 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
         DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.SNARE_DRUM.tab to KitTuning(e.rootNote, e.scale)), snareDrumSeedHex = e.seedHex, snareDrumPads = e.pads, canPrevSnareDrumKit = prev, canNextSnareDrumKit = next, statusMessage = "PREV SN: #${e.seedHex}") }
         } }
-        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.COWBELL_AGOGO.tab to KitTuning(e.rootNote, e.scale)), cowbellAgogoSeedHex = e.seedHex, cowbellAgogoPads = e.pads, canPrevCowbellAgogoKit = prev, canNextCowbellAgogoKit = next, statusMessage = "PREV CB: #${e.seedHex}") }
+        DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.COWBELL.tab to KitTuning(e.rootNote, e.scale)), cowbellAgogoSeedHex = e.seedHex, cowbellAgogoPads = e.pads, canPrevCowbellAgogoKit = prev, canNextCowbellAgogoKit = next, statusMessage = "PREV CB: #${e.seedHex}") }
         } }
         DrumHitBank.HI_HAT.tab -> hiHatHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HI_HAT.tab to KitTuning(e.rootNote, e.scale)), hiHatSeedHex = e.seedHex, hiHatPads = e.pads, canPrevHiHatKit = prev, canNextHiHatKit = next, statusMessage = "PREV HH: #${e.seedHex}") }
+        } }
+        DrumHitBank.HANDCLAP.tab -> handclapHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(e.rootNote, e.scale)), handclapSeedHex = e.seedHex, handclapPads = e.pads, canPrevHandclapKit = prev, canNextHandclapKit = next, statusMessage = "PREV HC: #${e.seedHex}") }
         } }
         12 -> membraneHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -877,11 +915,14 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
         DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.SNARE_DRUM.tab to KitTuning(e.rootNote, e.scale)), snareDrumSeedHex = e.seedHex, snareDrumPads = e.pads, canPrevSnareDrumKit = prev, canNextSnareDrumKit = next, statusMessage = "NEXT SN: #${e.seedHex}") }
         } }
-        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.COWBELL_AGOGO.tab to KitTuning(e.rootNote, e.scale)), cowbellAgogoSeedHex = e.seedHex, cowbellAgogoPads = e.pads, canPrevCowbellAgogoKit = prev, canNextCowbellAgogoKit = next, statusMessage = "NEXT CB: #${e.seedHex}") }
+        DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.COWBELL.tab to KitTuning(e.rootNote, e.scale)), cowbellAgogoSeedHex = e.seedHex, cowbellAgogoPads = e.pads, canPrevCowbellAgogoKit = prev, canNextCowbellAgogoKit = next, statusMessage = "NEXT CB: #${e.seedHex}") }
         } }
         DrumHitBank.HI_HAT.tab -> hiHatHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HI_HAT.tab to KitTuning(e.rootNote, e.scale)), hiHatSeedHex = e.seedHex, hiHatPads = e.pads, canPrevHiHatKit = prev, canNextHiHatKit = next, statusMessage = "NEXT HH: #${e.seedHex}") }
+        } }
+        DrumHitBank.HANDCLAP.tab -> handclapHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(e.rootNote, e.scale)), handclapSeedHex = e.seedHex, handclapPads = e.pads, canPrevHandclapKit = prev, canNextHandclapKit = next, statusMessage = "NEXT HC: #${e.seedHex}") }
         } }
         12 -> membraneHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

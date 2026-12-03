@@ -37,8 +37,9 @@ internal fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState
         ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> st.snareDrumSeedHex
-        DrumHitBank.COWBELL_AGOGO.tab -> st.cowbellAgogoSeedHex
+        DrumHitBank.COWBELL.tab -> st.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
+        DrumHitBank.HANDCLAP.tab -> st.handclapSeedHex
         12 -> st.membraneSeedHex
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
@@ -78,8 +79,9 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
         ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, current.clavesGuiroSeedHex)
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.BASS_DRUM.label, current.bassDrumSeedHex)
         DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.SNARE_DRUM.label, current.snareDrumSeedHex)
-        DrumHitBank.COWBELL_AGOGO.tab -> Triple("CB", DrumHitBank.COWBELL_AGOGO.label, current.cowbellAgogoSeedHex)
+        DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.COWBELL.label, current.cowbellAgogoSeedHex)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.HI_HAT.label, current.hiHatSeedHex)
+        DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.HANDCLAP.label, current.handclapSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
@@ -441,8 +443,9 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
         DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
         DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.label
-        DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.COWBELL_AGOGO.label
+        DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
+        DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
         12 -> st.resolvedMembraneGenre.shortLabel
         17 -> st.resolvedAfricanPercGenre.shortLabel
         18 -> st.resolvedAsianPercGenre.shortLabel
@@ -463,8 +466,9 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> st.snareDrumSeedHex
-        DrumHitBank.COWBELL_AGOGO.tab -> st.cowbellAgogoSeedHex
+        DrumHitBank.COWBELL.tab -> st.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
+        DrumHitBank.HANDCLAP.tab -> st.handclapSeedHex
         12 -> st.membraneSeedHex
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
@@ -485,8 +489,9 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         ClavesGuiroBank.TAB -> "SP404_CLG"
         DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
         DrumHitBank.SNARE_DRUM.tab -> "SP404_SN"
-        DrumHitBank.COWBELL_AGOGO.tab -> "SP404_CB"
+        DrumHitBank.COWBELL.tab -> "SP404_CB"
         DrumHitBank.HI_HAT.tab -> "SP404_HH"
+        DrumHitBank.HANDCLAP.tab -> "SP404_HC"
         12 -> "SP404_PRC"
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
@@ -520,8 +525,9 @@ internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: 
         ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
         DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.SNARE_DRUM.label, DrumHitBank.BPM, "SN")
-        DrumHitBank.COWBELL_AGOGO.tab -> Triple(DrumHitBank.COWBELL_AGOGO.label, DrumHitBank.BPM, "CB")
+        DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
+        DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -847,8 +853,9 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
         DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
         DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.label
-        DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.COWBELL_AGOGO.label
+        DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
+        DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
         12 -> current.resolvedMembraneGenre.shortLabel
         17 -> current.resolvedAfricanPercGenre.shortLabel
         18 -> current.resolvedAsianPercGenre.shortLabel
@@ -869,8 +876,9 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
-        DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoSeedHex
+        DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
+        DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
         12 -> current.membraneSeedHex
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
@@ -891,8 +899,9 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         ClavesGuiroBank.TAB -> "SP404_CLG"
         DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
         DrumHitBank.SNARE_DRUM.tab -> "SP404_SN"
-        DrumHitBank.COWBELL_AGOGO.tab -> "SP404_CB"
+        DrumHitBank.COWBELL.tab -> "SP404_CB"
         DrumHitBank.HI_HAT.tab -> "SP404_HH"
+        DrumHitBank.HANDCLAP.tab -> "SP404_HC"
         12 -> "SP404_PRC"
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
@@ -932,8 +941,9 @@ internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
         ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
         DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.SNARE_DRUM.label, DrumHitBank.BPM, "SN")
-        DrumHitBank.COWBELL_AGOGO.tab -> Triple(DrumHitBank.COWBELL_AGOGO.label, DrumHitBank.BPM, "CB")
+        DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
+        DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -1002,8 +1012,9 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
         ClavesGuiroBank.TAB -> Triple(ClavesGuiroBank.BPM, "CLAVES_GUIRO", "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.BASS_DRUM.label, "BD")
         DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.SNARE_DRUM.label, "SN")
-        DrumHitBank.COWBELL_AGOGO.tab -> Triple(DrumHitBank.BPM, DrumHitBank.COWBELL_AGOGO.label, "CB")
+        DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.BPM, DrumHitBank.COWBELL.label, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HI_HAT.label, "HH")
+        DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HANDCLAP.label, "HC")
         12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "PRC_${current.resolvedMembraneGenre.shortLabel}", "PRC")
         17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
         18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")
