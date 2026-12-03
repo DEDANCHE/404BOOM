@@ -217,6 +217,7 @@ data class GeneratorUiState(
     val snareDrumSeedHex: String = "5A12",
     val cowbellAgogoSeedHex: String = "C8A0",
     val hiHatSeedHex: String = "A817",
+    val handclapSeedHex: String = "C1A9",
     val sfx2Pads: List<PadSlotUi> = emptyList(),
     val cuicaPads: List<PadSlotUi> = emptyList(),
     val clavesGuiroPads: List<PadSlotUi> = emptyList(),
@@ -224,6 +225,7 @@ data class GeneratorUiState(
     val snareDrumPads: List<PadSlotUi> = emptyList(),
     val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
     val hiHatPads: List<PadSlotUi> = emptyList(),
+    val handclapPads: List<PadSlotUi> = emptyList(),
     val canPrevSfx2Kit: Boolean = false,
     val canPrevCuicaKit: Boolean = false,
     val canPrevClavesGuiroKit: Boolean = false,
@@ -231,6 +233,7 @@ data class GeneratorUiState(
     val canPrevSnareDrumKit: Boolean = false,
     val canPrevCowbellAgogoKit: Boolean = false,
     val canPrevHiHatKit: Boolean = false,
+    val canPrevHandclapKit: Boolean = false,
     val canNextSfx2Kit: Boolean = false,
     val canNextCuicaKit: Boolean = false,
     val canNextClavesGuiroKit: Boolean = false,
@@ -238,6 +241,7 @@ data class GeneratorUiState(
     val canNextSnareDrumKit: Boolean = false,
     val canNextCowbellAgogoKit: Boolean = false,
     val canNextHiHatKit: Boolean = false,
+    val canNextHandclapKit: Boolean = false,
     // Tab 12: 2D Bessel Membrane & Taiko/Frame-Drum Engine State
     val selectedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
     val resolvedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
@@ -436,8 +440,9 @@ data class GeneratorUiState(
     val isClavesGuiroTab: Boolean get() = activeTab == ClavesGuiroBank.TAB
     val isBassDrumTab: Boolean get() = activeTab == DrumHitBank.BASS_DRUM.tab
     val isSnareDrumTab: Boolean get() = activeTab == DrumHitBank.SNARE_DRUM.tab
-    val isCowbellAgogoTab: Boolean get() = activeTab == DrumHitBank.COWBELL_AGOGO.tab
+    val isCowbellAgogoTab: Boolean get() = activeTab == DrumHitBank.COWBELL.tab
     val isHiHatTab: Boolean get() = activeTab == DrumHitBank.HI_HAT.tab
+    val isHandclapTab: Boolean get() = activeTab == DrumHitBank.HANDCLAP.tab
     val isMembraneTab: Boolean get() = activeTab == 12
     val isAfricanPercTab: Boolean get() = activeTab == 17
     val isAsianPercTab: Boolean get() = activeTab == 18
@@ -457,8 +462,9 @@ data class GeneratorUiState(
             ClavesGuiroBank.TAB -> ClavesGuiroBank.BPM
             DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BPM
             DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.BPM
-            DrumHitBank.COWBELL_AGOGO.tab -> DrumHitBank.BPM
+            DrumHitBank.COWBELL.tab -> DrumHitBank.BPM
             DrumHitBank.HI_HAT.tab -> DrumHitBank.BPM
+            DrumHitBank.HANDCLAP.tab -> DrumHitBank.BPM
             12 -> resolvedMembraneGenre.suggestedBpm()
             17 -> resolvedAfricanPercGenre.suggestedBpm()
             18 -> resolvedAsianPercGenre.suggestedBpm()
@@ -482,8 +488,9 @@ data class GeneratorUiState(
         ClavesGuiroBank.TAB -> clavesGuiroPads
         DrumHitBank.BASS_DRUM.tab -> bassDrumPads
         DrumHitBank.SNARE_DRUM.tab -> snareDrumPads
-        DrumHitBank.COWBELL_AGOGO.tab -> cowbellAgogoPads
+        DrumHitBank.COWBELL.tab -> cowbellAgogoPads
         DrumHitBank.HI_HAT.tab -> hiHatPads
+        DrumHitBank.HANDCLAP.tab -> handclapPads
         12 -> membranePads
         17 -> africanPercPads
         18 -> asianPercPads
@@ -510,8 +517,9 @@ data class GeneratorUiState(
             ClavesGuiroBank.TAB -> canPrevClavesGuiroKit
             DrumHitBank.BASS_DRUM.tab -> canPrevBassDrumKit
             DrumHitBank.SNARE_DRUM.tab -> canPrevSnareDrumKit
-            DrumHitBank.COWBELL_AGOGO.tab -> canPrevCowbellAgogoKit
+            DrumHitBank.COWBELL.tab -> canPrevCowbellAgogoKit
             DrumHitBank.HI_HAT.tab -> canPrevHiHatKit
+            DrumHitBank.HANDCLAP.tab -> canPrevHandclapKit
             12 -> canPrevMembraneKit
             17 -> canPrevAfricanPercKit
             18 -> canPrevAsianPercKit
@@ -533,8 +541,9 @@ data class GeneratorUiState(
             ClavesGuiroBank.TAB -> canNextClavesGuiroKit
             DrumHitBank.BASS_DRUM.tab -> canNextBassDrumKit
             DrumHitBank.SNARE_DRUM.tab -> canNextSnareDrumKit
-            DrumHitBank.COWBELL_AGOGO.tab -> canNextCowbellAgogoKit
+            DrumHitBank.COWBELL.tab -> canNextCowbellAgogoKit
             DrumHitBank.HI_HAT.tab -> canNextHiHatKit
+            DrumHitBank.HANDCLAP.tab -> canNextHandclapKit
             12 -> canNextMembraneKit
             17 -> canNextAfricanPercKit
             18 -> canNextAsianPercKit

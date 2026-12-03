@@ -96,7 +96,7 @@ internal fun AsciiVaultModal(
         state.modalSeedHex, state.chipSeedHex, state.additiveSeedHex,
         state.percSeedHex, state.sfx2SeedHex,
         state.cuicaSeedHex, state.clavesGuiroSeedHex, state.bassDrumSeedHex,
-        state.snareDrumSeedHex, state.cowbellAgogoSeedHex, state.hiHatSeedHex,
+        state.snareDrumSeedHex, state.cowbellAgogoSeedHex, state.hiHatSeedHex, state.handclapSeedHex,
         state.resolvedDrumGenre, state.resolved808Genre,
         state.resolvedFmGenre, state.resolvedModalGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
         state.resolvedPercGenre, state.resolvedSfx2Genre,

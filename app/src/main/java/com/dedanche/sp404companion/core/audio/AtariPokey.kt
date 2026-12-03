@@ -108,7 +108,12 @@ internal class AtariPokey(private val noisePhase: Int = 0) {
         val joined = linked(low)
         scheduled[low] = if (fastClock) halfCycle + 2 * (frequency[low] + 4) else slowDeadline(frequency[low] + 1)
         val word = if (joined) frequency[low] or (frequency[high] shl 8) else frequency[high]
-        scheduled[high] = if (joined && fastClock) halfCycle + 2 * (word + 7) else slowDeadline(word + 1)
+        scheduled[high] = when {
+            joined && fastClock -> halfCycle + 2 * (word + 7)
+            // The high half fires three machine cycles after the low half even on a prescaled clock.
+            joined -> slowDeadline(word + 1) + 6
+            else -> slowDeadline(word + 1)
+        }
     }
 
     private fun slowDeadline(ticks: Int): Int {

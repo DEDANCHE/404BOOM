@@ -674,6 +674,145 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[23].noiseHighHz = 12584.000f;
         arr[23].melEqDb = {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 5.500f, 0.000f, 0.000f, 0.000f, 0.000f};
 
+        // Local reference tuning at 48 and 96 kHz, checked with a held-out render seed.
+        // BD 1
+        arr[0].decayMs = 208.7420f;
+        arr[0].noiseDecayMs = 35.9900f;
+        arr[0].epromGateMs = 132.9636f;
+        arr[0].noiseMix = 0.3835f;
+        arr[0].eqHighDb = -10.8830f;
+        arr[0].envDb3 = -3.0000f;
+        arr[0].baseFreqHz = 47.0000f;
+
+        // BD 2
+        arr[1].noiseMix = 0.0952f;
+        arr[1].tiltStartDb = -3.0000f;
+        arr[1].envDb2 = 11.0000f;
+        arr[1].envDb3 = 8.0000f;
+
+        // SD 1
+        arr[3].decayMs = 269.5000f;
+        arr[3].noiseDecayMs = 217.0000f;
+        arr[3].epromGateMs = 238.0000f;
+        arr[3].envT1Ms = 23.1000f;
+        arr[3].envT2Ms = 77.7000f;
+        arr[3].envT3Ms = 184.8000f;
+        arr[3].envDb2 = 11.0000f;
+        arr[3].envDb3 = 8.0000f;
+        arr[3].baseFreqHz = 140.7840f;
+        arr[3].reverbMix = 0.0000f;
+
+        // SD 2
+        arr[4].decayMs = 470.4000f;
+        arr[4].noiseDecayMs = 560.0000f;
+        arr[4].epromGateMs = 353.5000f;
+        arr[4].envT1Ms = 23.8000f;
+        arr[4].envT2Ms = 71.4000f;
+        arr[4].envT3Ms = 166.6000f;
+        arr[4].noiseMix = 0.4064f;
+        arr[4].eqHighDb = 8.2040f;
+        arr[4].tiltStartDb = 4.9180f;
+        arr[4].envDb2 = 6.0000f;
+        arr[4].envDb3 = 8.0000f;
+        arr[4].baseFreqHz = 285.0000f;
+        arr[4].attackMs = 1.8000f;
+
+        // High Tom
+        arr[6].noiseMix = 0.1038f;
+        arr[6].transientLevel = 0.7761f;
+        arr[6].eqHighDb = 6.2820f;
+        arr[6].tiltStartDb = 5.1960f;
+        arr[6].envDb2 = 11.5000f;
+        arr[6].envDb3 = 3.0000f;
+        arr[6].baseFreqHz = 161.0000f;
+
+        // Low Tom
+        arr[8].decayMs = 599.7600f;
+        arr[8].noiseDecayMs = 48.3840f;
+        arr[8].epromGateMs = 262.0288f;
+        arr[8].noiseMix = 0.3086f;
+        arr[8].eqHighDb = 4.9010f;
+        arr[8].tiltStartDb = -3.0000f;
+        arr[8].envDb2 = 3.0000f;
+
+        // Closed Hi-Hat
+        arr[9].epromGateMs = 97.8750f;
+        arr[9].envT1Ms = 23.7023f;
+        arr[9].envT2Ms = 61.6249f;
+        arr[9].envT3Ms = 124.4351f;
+        arr[9].noiseMix = 0.4518f;
+        arr[9].electronics.filterCutoffHz = 7888.4344f;
+        arr[9].eqHighDb = 7.1000f;
+        arr[9].tiltStartDb = -4.6370f;
+        arr[9].noiseMidGain = 2.0000f;
+        arr[9].noiseHighGain = 0.8000f;
+
+        // Open Hi-Hat
+        arr[10].envT1Ms = 100.8000f;
+        arr[10].envT2Ms = 319.2000f;
+        arr[10].envT3Ms = 710.2670f;
+        arr[10].noiseMix = 0.8033f;
+        arr[10].electronics.filterCutoffHz = 7902.2649f;
+        arr[10].eqHighDb = -6.2630f;
+        arr[10].envDb2 = 11.5000f;
+        arr[10].epromGateMs = 596.8170f;
+        arr[10].postHpfHz = 160.0000f;
+
+        // Crash 1
+        arr[11].noiseMix = 1.0162f;
+        arr[11].electronics.filterCutoffHz = 8506.9460f;
+        arr[11].harmonicMix = 1.5822f;
+        arr[11].eqHighDb = -3.0000f;
+        arr[11].noiseMidGain = 0.5000f;
+        arr[11].noiseHighGain = 1.2500f;
+
+        // Ride 1
+        arr[13].noiseDecayMs = 1029.9878f;
+        arr[13].epromGateMs = 932.0329f;
+        arr[13].envT1Ms = 100.8000f;
+        arr[13].envT2Ms = 319.2000f;
+        arr[13].envT3Ms = 873.0330f;
+        arr[13].noiseMix = 0.1612f;
+        arr[13].cymbalRingMix = 0.0500f;
+        arr[13].eqHighDb = 14.8410f;
+        arr[13].tiltStartDb = -2.0490f;
+        arr[13].postHpfHz = 0.0000f;
+
+        // Ride 2
+        arr[14].electronics.filterCutoffHz = 6386.3158f;
+        arr[14].cymbalPlateMix = 0.8456f;
+        arr[14].harmonicMix = 0.2997f;
+        arr[14].tiltStartDb = 1.8000f;
+        arr[14].postHpfHz = 160.0000f;
+
+        // Cowbell
+        arr[17].decayMs = 248.8620f;
+        arr[17].noiseDecayMs = 240.1300f;
+        arr[17].epromGateMs = 137.7449f;
+        arr[17].eqHighDb = -0.6370f;
+        arr[17].tiltStartDb = -3.0000f;
+        arr[17].envDb3 = -3.0000f;
+        arr[17].baseFreqHz = 451.0000f;
+        arr[17].attackMs = 0.8500f;
+
+        // Shaker
+        arr[18].decayMs = 159.8688f;
+        arr[18].noiseDecayMs = 159.8688f;
+        arr[18].noiseMix = 0.3144f;
+        arr[18].eqHighDb = -1.2550f;
+        arr[18].envDb3 = 3.0000f;
+        arr[18].epromGateMs = 148.5210f;
+        arr[18].electronics.filterCutoffHz = 10000.0000f;
+        arr[18].noiseMidGain = 2.0000f;
+        arr[18].noiseHighGain = 0.8000f;
+
+        // Conga
+        arr[20].noiseMix = 0.1328f;
+        arr[20].tiltStartDb = 3.4340f;
+        arr[20].envDb2 = 1.4240f;
+        arr[20].baseFreqHz = 182.0000f;
+        arr[20].attackMs = 1.8000f;
+
         return arr;
     }();
     return kPresets;

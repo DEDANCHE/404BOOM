@@ -508,8 +508,9 @@ internal fun RandomPadGeneratorViewModel.withUnlockedSourcePadPure(current: Gene
         ClavesGuiroBank.TAB -> current.clavesGuiroPads.unlockPad().let { current.copy(clavesGuiroPads = it) to it }
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads.unlockPad().let { current.copy(bassDrumPads = it) to it }
         DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads.unlockPad().let { current.copy(snareDrumPads = it) to it }
-        DrumHitBank.COWBELL_AGOGO.tab -> current.cowbellAgogoPads.unlockPad().let { current.copy(cowbellAgogoPads = it) to it }
+        DrumHitBank.COWBELL.tab -> current.cowbellAgogoPads.unlockPad().let { current.copy(cowbellAgogoPads = it) to it }
         DrumHitBank.HI_HAT.tab -> current.hiHatPads.unlockPad().let { current.copy(hiHatPads = it) to it }
+        DrumHitBank.HANDCLAP.tab -> current.handclapPads.unlockPad().let { current.copy(handclapPads = it) to it }
         12 -> current.membranePads.unlockPad().let { current.copy(membranePads = it) to it }
         17 -> current.africanPercPads.unlockPad().let { current.copy(africanPercPads = it) to it }
         18 -> current.asianPercPads.unlockPad().let { current.copy(asianPercPads = it) to it }

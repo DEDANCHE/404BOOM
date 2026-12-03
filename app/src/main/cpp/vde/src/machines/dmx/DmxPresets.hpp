@@ -534,42 +534,79 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[17].decayMs = 195.300f;
         arr[18].modalMix = 0.546f;
 
-        // Factory reference pass (sample-free synthesis parameters).
-        // DMX Kick Soft
-        arr[0].attackMs = 16.566f;
-        arr[0].baseFreqHz = 58.565f;
-        arr[0].decayMs = 192.400f;
-        arr[0].noiseDecayMs = 48.100f;
+        // Per-voice calibration against factory DMX and compatible DX EPROM references.
+        // Accent variants share the body tuning and keep separate envelopes.
+        constexpr float kickBodyHz = 54.5f;
+        constexpr float snareBodyHz = 176.0f;
 
-        // DMX Kick Med
-        arr[1].attackMs = 5.126f;
-        arr[1].baseFreqHz = 58.565f;
-        arr[1].decayMs = 203.500f;
-        arr[1].noiseDecayMs = 48.100f;
+        // Kick Soft
+        arr[0].attackMs = 16.566f; arr[0].decayMs = 177.008f; arr[0].noiseDecayMs = 44.252f;
+        arr[0].noiseMix = 0.5408f; arr[0].envDb0 = 3.0f; arr[0].baseFreqHz = kickBodyHz;
 
-        // DMX Kick Accent
-        arr[2].baseFreqHz = 58.565f;
-        arr[2].decayMs = 150.800f;
-        arr[2].noiseDecayMs = 33.800f;
+        // Kick Med
+        arr[1].attackMs = 5.126f; arr[1].decayMs = 203.5f; arr[1].noiseDecayMs = 48.1f;
+        arr[1].pitchFastSt = 14.25f; arr[1].pitchFastTauMs = 3.15f; arr[1].eq1Db = 3.272f;
+        arr[1].eq2Db = 2.997f; arr[1].baseFreqHz = kickBodyHz;
 
-        // DMX Snare Soft
-        arr[3].baseFreqHz = 172.500f;
+        // Kick Accent
+        arr[2].decayMs = 171.912f; arr[2].noiseDecayMs = 38.532f; arr[2].baseFreqHz = kickBodyHz;
+        arr[2].pitchFastSt = 14.25f; arr[2].pitchFastTauMs = 3.15f;
+        arr[2].melEqDb = {-2.0f, -2.9f, -2.0f, 0.0f, 0.9f, 0.0f, 0.0f, -3.1f, 3.1f, 3.1f};
 
-        // DMX Snare Med
-        arr[4].baseFreqHz = 172.500f;
+        // Snare Soft
+        arr[3].decayMs = 213.0f; arr[3].baseFreqHz = snareBodyHz;
 
-        // DMX Snare Accent
-        arr[5].baseFreqHz = 172.500f;
+        // Snare Med
+        arr[4].decayMs = 225.0f; arr[4].baseFreqHz = snareBodyHz;
 
-        // DMX Tom High
-        arr[6].envDb3 = -8.000f;
+        // Snare Accent
+        arr[5].decayMs = 237.0f; arr[5].baseFreqHz = snareBodyHz;
 
-        // DMX Cowbell (EPROM)
-        arr[20].baseFreqHz = 1085.337f;
-        arr[20].decayMs = 273.000f;
-        arr[20].eq2Db = 10.000f;
-        arr[20].noiseDecayMs = 143.000f;
-        arr[20].pitchFastSt = 0.000f;
+        // Tom High
+        arr[6].envDb3 = -8.0f; arr[6].decayMs = 745.3269f; arr[6].envT1Ms = 102.9015f;
+        arr[6].envT2Ms = 274.4028f; arr[6].envT3Ms = 543.0897f; arr[6].pitchFastSt = 8.45f;
+        arr[6].pitchFastTauMs = 6.5f; arr[6].electronics.filterCutoffHz = 5825.6508f;
+        arr[6].harmonicMix = 0.468f;
+        arr[6].melEqDb = {-4.7f, -4.0f, -5.8f, 9.8f, 6.6f, 8.0f, -4.2f, 2.0f, 2.7f, 2.5f};
+
+        // Tom Mid
+        arr[7].decayMs = 674.4164f; arr[7].envT1Ms = 67.2f; arr[7].envT2Ms = 190.4f;
+        arr[7].envT3Ms = 517.7407f; arr[7].baseFreqHz = 120.64f;
+        arr[7].electronics.filterCutoffHz = 3923.7252f; arr[7].envDb2 = -7.5f; arr[7].modalMix = 0.576f;
+        arr[7].harmonicMix = 0.468f;
+        arr[7].melEqDb = {-5.8f, -5.8f, -2.2f, 0.0f, -0.7f, -1.8f, 2.2f, 5.1f, 4.7f, 2.5f};
+
+        // Tom Low
+        arr[8].decayMs = 775.777f; arr[8].envT1Ms = 67.2f; arr[8].envT2Ms = 190.4f; arr[8].envT3Ms = 532.0f;
+        arr[8].electronics.filterCutoffHz = 3027.1992f; arr[8].envDb2 = 0.5f;
+        arr[8].melEqDb = {-4.0f, -3.3f, -1.5f, 2.5f, 2.5f, 0.0f, 1.5f, 1.5f, 1.5f, -2.5f};
+
+        // HH Open
+        arr[11].decayMs = 966.4382f; arr[11].noiseDecayMs = 1044.9101f; arr[11].epromGateMs = 170.1545f;
+        arr[11].melEqDb = {-2.5f, -2.5f, -2.5f, -4.5f, -4.5f, -3.8f, 0.0f, 0.0f, -1.8f, 0.0f};
+
+        // Ride Soft
+        arr[12].decayMs = 1002.9207f; arr[12].noiseDecayMs = 1225.2914f; arr[12].epromGateMs = 721.7249f;
+        arr[12].melEqDb = {0.8f, 2.8f, 2.0f, -2.0f, -2.0f, -6.0f, -4.0f, 4.7f, 2.5f, 2.5f};
+
+        // Ride Loud
+        arr[13].cymbalRingMix = 0.416f; arr[13].cymbalPlateMix = 0.5295f; arr[13].envDb2 = 6.5f;
+        arr[13].envDb3 = 7.5f;
+        arr[13].melEqDb = {2.8f, -3.2f, -4.0f, -4.8f, -4.8f, -2.8f, -4.0f, -2.8f, 0.0f, 0.0f};
+
+        // Crash
+        arr[14].cymbalRingMix = 0.6962f;
+
+        // Shaker
+        arr[15].decayMs = 90.3252f; arr[15].noiseDecayMs = 134.2716f; arr[15].noiseMix = 0.4992f;
+        arr[15].envDb2 = 5.0f; arr[15].envDb3 = 5.0f;
+        arr[15].melEqDb = {-5.3f, -5.3f, -3.1f, -7.1f, -6.2f, 0.0f, -0.9f, 0.2f, 1.3f, 0.0f};
+
+        // Cowbell
+        arr[20].baseFreqHz = 1085.337f; arr[20].decayMs = 273.0f; arr[20].noiseDecayMs = 143.0f;
+        arr[20].pitchFastSt = 0.0f; arr[20].modalMix = 0.975f; arr[20].fmIndex = 2.94f;
+        arr[20].eq2Db = 14.0f;
+        arr[20].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f, 4.0f, 0.0f, 0.0f};
 
         return arr;
     }();

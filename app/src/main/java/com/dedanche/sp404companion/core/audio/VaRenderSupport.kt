@@ -794,26 +794,26 @@ internal object VaMachineColorProfiles {
     )
 
     // 16 TR-909 calibrated profiles (100% sample-free scalars)
-    // TR-909Kick 10.wav: 71.65 -> 78.74
+    // Reference: TR-909Kick 10.wav.
     private val tr909LongBassDrum = VaColorProfile(
-        melDb = doubleArrayOf(-10.658, -9.865, 4.004, 2.214, 1.239, -2.527, 0.439, 0.667, 2.256, 1.143),
+        melDb = doubleArrayOf(-2.658, -1.865, 12.004, 6.214, 5.239, 1.473, 4.439, 6.667, 8.256, 7.143),
         tiltHz = 8999.97,
         tiltStartDb = -2.803,
         tiltEndDb = -1.408,
         tiltTauMs = 122.64,
         envT0Ms = 26.522,
         envDb0 = 0.000,
-        envT1Ms = 73.941,
-        envDb1 = 5.367,
-        envT2Ms = 192.247,
-        envDb2 = 3.605,
-        envT3Ms = 388.190,
-        envDb3 = 0.000,
+        envT1Ms = 44.3646,
+        envDb1 = -0.633,
+        envT2Ms = 115.3482,
+        envDb2 = -2.395,
+        envT3Ms = 232.914,
+        envDb3 = -6.0,
         refDecayMs = 92.0
     )
-    // TR-909Kick 05.wav: 74.07 -> 80.64
+    // Reference: TR-909Kick 05.wav.
     private val tr909ShortBassDrum = VaColorProfile(
-        melDb = doubleArrayOf(-12.001, -5.139, 6.465, 4.092, 2.357, 0.193, -1.029, -2.762, -2.977, -6.085),
+        melDb = doubleArrayOf(-4.001, 2.861, 14.0, 8.092, 6.357, 4.193, 2.971, 3.238, 3.023, -0.085),
         tiltHz = 8999.97,
         tiltStartDb = -11.153,
         tiltEndDb = -13.778,
@@ -828,9 +828,11 @@ internal object VaMachineColorProfiles {
         envDb3 = 0.000,
         refDecayMs = 40.0
     )
-    // TR-909Kick 10.wav: 76.72 -> 81.68
+    // Reference: TR-909Kick 10.wav.
     private val tr909BassDrum = VaColorProfile(
-        melDb = doubleArrayOf(-5.470, -8.137, 0.367, 3.320, 3.879, -1.679, 0.783, -0.235, 0.391, -2.659),
+        melDb = doubleArrayOf(-1.47, -4.137, 4.367, 11.32, 11.879, 6.321, 8.783, 2.765, 3.391, 0.341),
+        tiltStartDb = 5.0,
+        tiltEndDb = 5.0,
         refDecayMs = 62.0
     )
     // TR-909Snare 27.wav: 69.24 -> 72.91
@@ -850,73 +852,73 @@ internal object VaMachineColorProfiles {
         envDb3 = 0.000,
         refDecayMs = 44.0
     )
-    // TR-909Hat C 02.wav: 49.99 -> 66.28
+    // Reference: TR-909Hat C 02.wav.
     private val tr909ClosedHat = VaColorProfile(
-        melDb = doubleArrayOf(13.500, 13.500, 13.500, 13.500, 3.446, -4.933, -5.769, -6.465, -12.600, -13.500),
-        tiltHz = 3970.66,
-        tiltStartDb = 3.171,
-        tiltEndDb = -13.919,
+        melDb = doubleArrayOf(14.0, 14.0, 14.0, 9.5, -0.554, -8.933, -9.769, -12.465, -14.0, -14.0),
+        tiltHz = 4800.0,
+        tiltStartDb = -6.829,
+        tiltEndDb = -15.0,
         tiltTauMs = 21.29,
         envT0Ms = 0.000,
-        envDb0 = 0.000,
-        envT1Ms = 35.964,
-        envDb1 = 2.747,
-        envT2Ms = 93.506,
+        envDb0 = -3.0,
+        envT1Ms = 26.973,
+        envDb1 = 0.747,
+        envT2Ms = 70.1295,
         envDb2 = 5.057,
-        envT3Ms = 188.810,
-        envDb3 = 0.000,
+        envT3Ms = 141.6075,
+        envDb3 = -3.0,
         refDecayMs = 36.0
     )
-    // TR-909Hat C 01.wav: 50.51 -> 65.62
+    // Reference: TR-909Hat C 01.wav.
     private val tr909TightClosedHat = VaColorProfile(
-        melDb = doubleArrayOf(13.500, 13.500, 13.500, 13.500, 6.727, -0.891, -4.417, -7.021, -12.712, -10.759),
+        melDb = doubleArrayOf(13.5, 13.5, 13.5, 9.5, 2.727, -4.891, -8.417, -13.021, -14.0, -14.0),
         tiltHz = 5734.22,
         tiltStartDb = -11.975,
         tiltEndDb = -13.958,
         tiltTauMs = 26.46,
         envT0Ms = 0.000,
-        envDb0 = 0.000,
-        envT1Ms = 21.170,
-        envDb1 = 0.605,
-        envT2Ms = 55.042,
-        envDb2 = 2.244,
-        envT3Ms = 111.143,
-        envDb3 = 0.000,
+        envDb0 = 3.0,
+        envT1Ms = 12.702,
+        envDb1 = 2.605,
+        envT2Ms = 33.0252,
+        envDb2 = 4.244,
+        envT3Ms = 66.6858,
+        envDb3 = -6.0,
         refDecayMs = 24.0
     )
-    // TR-909Hat O 03.wav: 47.88 -> 66.72
+    // Reference: TR-909Hat O 03.wav.
     private val tr909OpenHat = VaColorProfile(
-        melDb = doubleArrayOf(13.500, 13.500, 13.500, 12.600, 4.278, -0.319, -5.832, -6.772, -11.003, -7.019),
-        tiltHz = 5339.80,
-        tiltStartDb = -11.978,
-        tiltEndDb = -12.952,
+        melDb = doubleArrayOf(14.0, 14.0, 14.0, 8.6, 0.278, -4.319, -9.832, -6.772, -11.003, -7.019),
+        tiltHz = 2800.0,
+        tiltStartDb = -9.978,
+        tiltEndDb = -10.952,
         tiltTauMs = 156.49,
         envT0Ms = 11.451,
-        envDb0 = -1.428,
+        envDb0 = -11.0,
         envT1Ms = 120.000,
-        envDb1 = 6.160,
+        envDb1 = 4.160,
         envT2Ms = 325.489,
         envDb2 = 8.500,
         envT3Ms = 657.238,
         envDb3 = 0.000,
         refDecayMs = 115.0
     )
-    // TR-909Rim.wav: 61.82 -> 75.11
+    // Reference: TR-909Rim.wav.
     private val tr909RimShot = VaColorProfile(
-        melDb = doubleArrayOf(8.892, 6.251, 0.605, -5.233, 8.997, 7.823, 2.844, 0.990, 0.274, -9.850),
+        melDb = doubleArrayOf(8.892, 6.251, 0.605, 2.767, 14.0, 14.0, 10.844, 6.99, 6.274, -3.85),
         tiltHz = 8999.97,
         tiltStartDb = 11.510,
         tiltEndDb = 5.914,
         tiltTauMs = 18.95,
         postHpfHz = 1100.00,
         envT0Ms = 26.440,
-        envDb0 = -0.000,
+        envDb0 = 4.0,
         envT1Ms = 11.211,
-        envDb1 = 8.500,
+        envDb1 = 11.5,
         envT2Ms = 29.148,
-        envDb2 = 0.000,
+        envDb2 = 3.0,
         envT3Ms = 58.857,
-        envDb3 = 0.000,
+        envDb3 = 3.0,
         refDecayMs = 20.0
     )
     // TR-909Clap.wav: 57.49 -> 65.88
@@ -936,9 +938,9 @@ internal object VaMachineColorProfiles {
         envDb3 = 0.000,
         refDecayMs = 48.0
     )
-    // TR-909Tom Low 02.wav: 66.62 -> 74.02
+    // Reference: TR-909Tom Low 02.wav.
     private val tr909LowTom = VaColorProfile(
-        melDb = doubleArrayOf(-4.433, -13.000, 5.951, 6.852, -3.416, -5.197, 0.095, 0.285, -1.126, 0.968),
+        melDb = doubleArrayOf(-4.433, -13.0, 5.951, 6.852, -3.416, -5.197, 0.095, 3.285, 1.874, 3.968),
         tiltHz = 6848.85,
         tiltStartDb = 11.831,
         tiltEndDb = -10.834,
@@ -946,33 +948,34 @@ internal object VaMachineColorProfiles {
         envT0Ms = 2.525,
         envDb0 = -3.657,
         envT1Ms = 120.000,
-        envDb1 = 8.500,
+        envDb1 = 12.0,
         envT2Ms = 337.682,
-        envDb2 = 8.500,
+        envDb2 = 12.0,
         envT3Ms = 681.857,
-        envDb3 = 0.000,
+        envDb3 = 6.0,
         refDecayMs = 82.0
     )
-    // TR-909Tom Hi 01.wav: 70.88 -> 79.87
+    // Reference: TR-909Tom Hi 01.wav.
     private val tr909HighTom = VaColorProfile(
-        melDb = doubleArrayOf(-9.287, -13.500, -2.142, 10.205, 4.037, -1.473, -2.383, 0.535, 4.704, -0.102),
+        melDb = doubleArrayOf(-9.287, -13.5, -2.142, 10.205, 4.037, -1.473, -2.383, 0.535, 4.704, -0.102),
         tiltHz = 8999.97,
         tiltStartDb = 11.825,
         tiltEndDb = -8.236,
         tiltTauMs = 120.31,
         envT0Ms = 0.592,
-        envDb0 = -0.000,
-        envT1Ms = 73.243,
-        envDb1 = 8.500,
-        envT2Ms = 190.431,
-        envDb2 = 8.500,
-        envT3Ms = 384.524,
-        envDb3 = 0.000,
+        envDb0 = -8.0,
+        envT1Ms = 60.0593,
+        envDb1 = 11.5,
+        envT2Ms = 156.1534,
+        envDb2 = 11.5,
+        envT3Ms = 315.3097,
+        envDb3 = 3.0,
+        postHpfHz = 150.0,
         refDecayMs = 62.0
     )
-    // TR-909Ride.wav: 49.91 -> 63.88
+    // Reference: TR-909Ride.wav.
     private val tr909Ride = VaColorProfile(
-        melDb = doubleArrayOf(13.500, 13.500, 13.325, 13.500, 5.213, -1.477, -3.105, -2.633, -9.450, -4.541),
+        melDb = doubleArrayOf(13.5, 13.5, 13.325, 13.5, 5.213, -1.477, -3.105, -5.633, -12.45, -7.541),
         tiltHz = 2468.40,
         tiltStartDb = 11.972,
         tiltEndDb = -2.712,
@@ -1004,55 +1007,55 @@ internal object VaMachineColorProfiles {
         envDb3 = 0.000,
         refDecayMs = 28.0
     )
-    // TR-909Tom Mid 01.wav: 67.43 -> 75.88
+    // Reference: TR-909Tom Mid 01.wav.
     private val tr909MidTom = VaColorProfile(
-        melDb = doubleArrayOf(-13.408, -13.500, 10.128, 8.153, 3.849, -0.906, -2.320, -0.218, 1.386, -0.180),
+        melDb = doubleArrayOf(-13.408, -13.5, 10.128, 8.153, 3.849, -0.906, -2.32, 2.782, 4.386, 2.82),
         tiltHz = 8999.97,
         tiltStartDb = 11.705,
         tiltEndDb = -13.296,
         tiltTauMs = 111.95,
         envT0Ms = 2.525,
-        envDb0 = -0.479,
-        envT1Ms = 88.880,
-        envDb1 = 8.500,
-        envT2Ms = 231.088,
-        envDb2 = 8.500,
-        envT3Ms = 466.619,
-        envDb3 = 0.000,
+        envDb0 = -8.0,
+        envT1Ms = 53.328,
+        envDb1 = 11.5,
+        envT2Ms = 138.6528,
+        envDb2 = 11.5,
+        envT3Ms = 279.9714,
+        envDb3 = 3.0,
         refDecayMs = 68.0
     )
-    // TR-909Rim.wav: 62.58 -> 75.73
+    // Reference: TR-909Rim.wav.
     private val tr909SoftRimShot = VaColorProfile(
-        melDb = doubleArrayOf(11.188, -1.129, -5.564, -13.500, 8.793, 13.500, 3.224, -1.533, -1.881, -13.500),
+        melDb = doubleArrayOf(11.188, -1.129, -5.564, -13.5, 8.793, 13.5, 3.224, 4.467, 4.119, -7.5),
         tiltHz = 8999.97,
-        tiltStartDb = 11.510,
-        tiltEndDb = 5.689,
+        tiltStartDb = 15.0,
+        tiltEndDb = 10.689,
         tiltTauMs = 23.01,
         postHpfHz = 680.00,
         envT0Ms = 3.492,
-        envDb0 = -0.000,
-        envT1Ms = 11.211,
-        envDb1 = 7.796,
-        envT2Ms = 29.148,
-        envDb2 = 0.000,
-        envT3Ms = 58.857,
-        envDb3 = 0.000,
+        envDb0 = -8.0,
+        envT1Ms = 17.3771,
+        envDb1 = 1.796,
+        envT2Ms = 45.1794,
+        envDb2 = -6.0,
+        envT3Ms = 91.2284,
+        envDb3 = -6.0,
         refDecayMs = 20.0
     )
-    // TR-909Crash.wav: 49.42 -> 64.34
+    // Reference: TR-909Crash.wav.
     private val tr909Crash = VaColorProfile(
-        melDb = doubleArrayOf(13.500, 13.500, 13.000, 13.500, -3.276, -4.834, -7.590, -6.412, -9.306, -9.833),
+        melDb = doubleArrayOf(13.5, 13.5, 13.0, 13.5, -3.276, -4.834, -7.59, -3.412, -6.306, -6.833),
         tiltHz = 8777.27,
         tiltStartDb = 2.667,
         tiltEndDb = -1.373,
         tiltTauMs = 180.00,
         envT0Ms = 10.181,
         envDb0 = -3.140,
-        envT1Ms = 120.000,
+        envT1Ms = 72.0,
         envDb1 = 3.209,
-        envT2Ms = 380.000,
+        envT2Ms = 228.0,
         envDb2 = 5.692,
-        envT3Ms = 1100.000,
+        envT3Ms = 660.0,
         envDb3 = 0.000,
         refDecayMs = 350.0
     )

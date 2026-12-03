@@ -270,7 +270,9 @@ internal fun AsciiStatusText(
 internal fun AsciiOledPeakMeter(
     peakBars: StateFlow<Int>,
     fg: Color,
-    accent: Color
+    accent: Color,
+    groovePlaying: Boolean,
+    onToggleGroove: (() -> Unit)?
 ) {
     val vuBars by peakBars.collectAsState()
     val vuAscii = remember(vuBars) {
@@ -285,6 +287,7 @@ internal fun AsciiOledPeakMeter(
     Text(
         text = vuAscii,
         color = when {
+            groovePlaying -> accent
             vuBars <= 0 -> fg.copy(alpha = 0.25f)
             vuBars >= 7 -> fg
             else -> accent
@@ -294,7 +297,9 @@ internal fun AsciiOledPeakMeter(
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier.padding(start = 4.dp)
+        modifier = if (onToggleGroove == null) Modifier.padding(start = 4.dp) else Modifier
+            .clickable(onClickLabel = if (groovePlaying) "Stop groove" else "Start groove", onClick = onToggleGroove)
+            .padding(start = 4.dp)
     )
 }
 

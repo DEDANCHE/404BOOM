@@ -539,6 +539,30 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // LM-2 Cowbell
         arr[13].damping = 0.112f;
 
+        // Local reference tuning at 48 and 96 kHz, checked with a held-out render seed.
+        // Bass Drum
+        arr[0].noiseMix = 0.9399f;
+        arr[0].envDb2 = 3.0000f;
+
+        // Sidestick
+        arr[2].decayMs = 446.2760f;
+        arr[2].noiseDecayMs = 165.5540f;
+        arr[2].epromGateMs = 433.5721f;
+        arr[2].envT1Ms = 81.0743f;
+        arr[2].envT2Ms = 210.7940f;
+        arr[2].envT3Ms = 425.6425f;
+        arr[2].envDb2 = 5.5000f;
+
+        // Ride
+        arr[15].noiseMix = 0.4640f;
+        arr[15].cymbalRingMix = 1.0000f;
+        arr[15].harmonicMix = 0.5327f;
+        arr[15].eqHighDb = 3.0000f;
+        arr[15].tiltStartDb = 3.0000f;
+        arr[15].postHpfHz = 0.0000f;
+        arr[15].noiseMidGain = 0.5000f;
+        arr[15].noiseHighGain = 1.2500f;
+
         return arr;
     }();
     return kPresets;

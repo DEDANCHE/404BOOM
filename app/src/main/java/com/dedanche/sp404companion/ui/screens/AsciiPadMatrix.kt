@@ -661,7 +661,7 @@ internal fun AsciiPadMatrix(
     val viewConfig = LocalViewConfiguration.current
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
-    AsciiPadGrid(modifier, isLandscape) { idx, cellModifier, compactPad ->
+    AsciiPadGrid(modifier, isLandscape, fullWidth = true) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
             idx = idx,
@@ -689,6 +689,7 @@ internal fun AsciiPadMatrix(
 internal fun AsciiPadGrid(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
+    fullWidth: Boolean = false,
     cell: @Composable (index: Int, modifier: Modifier, compact: Boolean) -> Unit
 ) {
     val rows = if (isLandscape) 2 else 4
@@ -704,8 +705,13 @@ internal fun AsciiPadGrid(
         } else {
             squareGridSize < 260.dp
         }
+        val gridSize = when {
+            isLandscape -> Modifier.fillMaxSize()
+            fullWidth -> Modifier.fillMaxWidth().height(squareGridSize)
+            else -> Modifier.size(squareGridSize)
+        }
         Column(
-            modifier = if (isLandscape) Modifier.fillMaxSize() else Modifier.size(squareGridSize),
+            modifier = gridSize,
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (row in 0 until rows) {

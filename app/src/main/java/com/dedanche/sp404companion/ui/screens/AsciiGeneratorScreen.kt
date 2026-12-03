@@ -150,7 +150,7 @@ fun AsciiGeneratorScreen(
     LaunchedEffect(state.activeTab, state.activeCollectorBankIndex) {
         clearArmed = false
         if (state.activeTab == 20 || state.isTrXsTab || state.isCuicaTab || state.isClavesGuiroTab ||
-            state.isBassDrumTab || state.isSnareDrumTab || state.isCowbellAgogoTab || state.isHiHatTab) {
+            DrumHitBank.forTab(state.activeTab) != null) {
             showGenrePicker = false
         }
     }
@@ -232,7 +232,8 @@ fun AsciiGeneratorScreen(
                 containerWidthPx = it.size.width
             }
     ) {
-        val isLandscape = maxWidth > maxHeight
+        val screenWidth = maxWidth
+        val isLandscape = screenWidth > maxHeight
         LaunchedEffect(
             state.activeTab,
             isLandscape,
@@ -273,10 +274,9 @@ fun AsciiGeneratorScreen(
                         Triple(2, "[ENG3]", listOf(
                             Triple(DrumHitBank.BASS_DRUM.tab, "[BD]", if (isPrism) prismColors.prismAt(2) else fg),
                             Triple(DrumHitBank.SNARE_DRUM.tab, "[SN]", if (isPrism) prismColors.prismAt(3) else accent),
-                            Triple(DrumHitBank.COWBELL_AGOGO.tab, "[CB]", if (isPrism) prismColors.prismAt(1) else accent),
                             Triple(DrumHitBank.HI_HAT.tab, "[HH]", if (isPrism) prismColors.prismAt(5) else fg),
-                            Triple(CuicaBank.TAB, "[CUI]", if (isPrism) prismColors.prismAt(3) else accent),
-                            Triple(ClavesGuiroBank.TAB, "[CLG]", if (isPrism) prismColors.prismAt(3) else accent)
+                            Triple(DrumHitBank.COWBELL.tab, "[CB]", if (isPrism) prismColors.prismAt(1) else accent),
+                            Triple(DrumHitBank.HANDCLAP.tab, "[HC]", if (isPrism) prismColors.prismAt(3) else accent)
                         ))
                     )
                 }
@@ -500,7 +500,14 @@ fun AsciiGeneratorScreen(
                     AsciiOledPeakMeter(
                         peakBars = viewModel.previewPeakBars,
                         fg = fg,
-                        accent = accent
+                        accent = accent,
+                        groovePlaying = state.isGroovePlaying,
+                        onToggleGroove = if (state.isEngineTab || state.isPadsTab) {
+                            {
+                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleGroovePlay()
+                            }
+                        } else null
                     )
 
                     if ((state.isEngineTab || state.isPadsTab) && !state.isExporting) {
@@ -658,6 +665,7 @@ fun AsciiGeneratorScreen(
                     AsciiPadTweakBar(
                         state = state,
                         isLandscape = isLandscape,
+                        panelWidth = screenWidth,
                         fg = fg,
                         bg = bg,
                         dim = dim,
@@ -720,10 +728,6 @@ fun AsciiGeneratorScreen(
                         onCycleFm = { p, op ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadFm(p, op)
-                        },
-                        onToggleFmGroove = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleGroovePlay()
                         },
                         onCycleMalletInstrument = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1170,7 +1174,7 @@ fun AsciiGeneratorScreen(
             )
         }
         if (showGenrePicker && state.activeTab != 20 && !state.isCuicaTab && !state.isClavesGuiroTab &&
-            !state.isBassDrumTab && !state.isSnareDrumTab && !state.isCowbellAgogoTab && !state.isHiHatTab) {
+            DrumHitBank.forTab(state.activeTab) == null) {
             AsciiGenrePickerModal(
                 state = state, fg = fg, bg = bg, dim = dim, accent = accent,
                 prismColors = prismColors, headerBorderBrush = headerBorderBrush, viewModel = viewModel,
