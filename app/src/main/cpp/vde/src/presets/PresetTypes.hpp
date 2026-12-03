@@ -120,6 +120,12 @@ struct DrumPreset {
     // Post-electronics per-preset Butterworth HPF (0 = disabled; avoids over-attenuating warm LM-2/R-100 hats)
     float postHpfHz = 0.0f;
 
+    // Optional low-frequency hi-hat resonance, independent of the filtered sizzle.
+    float hatBodyHz = 0.0f;
+    float hatBodyGain = 0.0f;
+    float hatBodyDecayMs = 100.0f;
+    bool fixedNoiseAirBandwidth = false;
+
     // 10-band Mel-spaced acoustic body & vintage console coloration (0 dB = exact bypass, 100% sample-free)
     std::array<float, 10> melEqDb{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -573,6 +579,11 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     out.eqHighHz         = lerpf(a.eqHighHz,         b.eqHighHz,         t);
     out.eqHighDb         = lerpf(a.eqHighDb,         b.eqHighDb,         t);
     out.postHpfHz        = lerpf(a.postHpfHz,        b.postHpfHz,        t);
+    out.hatBodyHz = lerpf(a.hatBodyHz > 0.0f ? a.hatBodyHz : b.hatBodyHz,
+                         b.hatBodyHz > 0.0f ? b.hatBodyHz : a.hatBodyHz, t);
+    out.hatBodyGain = lerpf(a.hatBodyGain, b.hatBodyGain, t);
+    out.hatBodyDecayMs = lerpf(a.hatBodyDecayMs, b.hatBodyDecayMs, t);
+    out.fixedNoiseAirBandwidth = t < 0.5f ? a.fixedNoiseAirBandwidth : b.fixedNoiseAirBandwidth;
     for (size_t i = 0; i < 10u; ++i) {
         out.melEqDb[i]   = lerpf(a.melEqDb[i],       b.melEqDb[i],       t);
     }

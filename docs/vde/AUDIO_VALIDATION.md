@@ -379,3 +379,90 @@ Les observations ci-dessous viennent des WAV de référence de la section 12. Le
 | TR‑727, quijada et star chime | Sur la quijada, les maxima d’énergie se répètent à environ 22 ms d’intervalle. Sur le star chime, le pic à 8,17 kHz précède celui à 10,95 kHz. | La quijada articule ensemble les impacts et les résonances de la mâchoire. Les trois modes du star chime atteignent leur maximum à des instants distincts. |
 
 Le moteur stocke des fréquences, des gains et des durées. Il calcule le signal des oscillateurs et des générateurs de bruit à chaque frappe. En mode Original, chaque source Roland redémarre avec la même excitation procédurale. La graine du déclenchement continue de piloter les variations d’horloge du convertisseur.
+
+## 17. Première passe vers 80/100 sur le LM‑2 et la TR‑707
+
+Le moteur recompilé a été comparé à `723c8e3` sur les 16 voix du LM‑2 et les 15 voix de la TR‑707. Les deux graines de validation, 3061 et 7951, ont été rendues à 44,1, 48, 88,2 et 96 kHz, en mode Original, à vélocité maximale et avec les mêmes WAV de référence que dans les sections 7 et 12.
+
+| Voix | Avant | Après |
+|---|---:|---:|
+| LM‑2 Charleston ouvert | 68,58 | 74,86 |
+| LM‑2 Ride | 74,52 | 75,62 |
+| TR‑707 Tom aigu | 73,34 | 80,88 |
+| TR‑707 Tom médium | 74,35 | 78,55 |
+| TR‑707 Tom grave | 69,25 | 77,86 |
+| **Moyenne LM‑2** | **77,64** | **78,10** |
+| **Moyenne TR‑707** | **76,14** | **77,50** |
+
+À 96 kHz, le LM‑2 passe de 77,63 à 78,04 et la TR‑707 de 76,78 à 78,16. La moyenne progresse aux quatre fréquences sur les deux machines. Le charleston ouvert reçoit une résonance amortie à 358 Hz distincte du bruit métallique. Les trois toms reprennent une descente de hauteur plus proche des prises et un niveau de résonances secondaires propre à chaque peau.
+
+Sur le charleston ouvert, l’essentiel du gain vient de la détection du pic grave présent dans la référence. L’erreur d’enveloppe passe de 6,73 à 6,86 dB et l’erreur de T60 de 21,69 à 18,20 ms. L’écoute à niveau égal et les exports Android restent à vérifier.
+
+Les essais de filtrage du charleston fermé et les réglages de la crash LM‑2 ont été écartés après validation. Les 86 autres presets produisent les mêmes échantillons flottants sur les cas comparés, à 48 et 96 kHz au minimum. La cible de 80 pour les deux machines reste à atteindre.
+
+## 18. Deuxième passe sur le LM‑2 et la TR‑707
+
+Le moteur recompilé a été comparé au moteur de la section 17 sur 31 voix et 248 cas en mode Original, à vélocité maximale. Les graines 2203 et 8513 ont été rendues à 44,1, 48, 88,2 et 96 kHz.
+
+| Voix | Avant | Après |
+|---|---:|---:|
+| LM‑2 Charleston fermé | 69,99 | 72,76 |
+| TR‑707 Charleston ouvert | 67,97 | 72,59 |
+| TR‑707 Rimshot | 73,15 | 75,13 |
+| TR‑707 Ride | 70,68 | 73,35 |
+| **Moyenne LM‑2** | **77,87** | **78,04** |
+| **Moyenne TR‑707** | **77,45** | **78,07** |
+
+À 96 kHz, le charleston fermé LM‑2 passe de 66,12 à 70,91 après recalage du bruit, du filtre de reconstruction et de la résonance à 364 Hz. Le charleston ouvert TR‑707 gagne 7,97 points à 48 kHz et 1,64 à 96 kHz. Les candidats pour la crash LM‑2 et le clap TR‑707 ont été écartés. Les 87 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum.
+
+Les neuf suites natives passent sous Windows et sur un Pixel 8 Pro avec un exécutable ARM64 autonome. Huit WAV PCM16 des voix modifiées, aux fréquences 48 et 96 kHz, donnent les mêmes scores à deux décimales sur le Pixel et sous Windows. Sept fichiers ont des échantillons identiques. Pour le charleston fermé à 96 kHz, l’écart maximal est de 99 unités PCM16. L’APK installé a été conservé.
+
+## 19. Troisième passe sur la TR‑727
+
+Les 15 voix Original ont été comparées au moteur de la section 18 avec les graines de validation 3989 et 8147 à 44,1, 48, 88,2 et 96 kHz, à vélocité maximale. La validation compte 120 comparaisons par version.
+
+| Voix | Avant | Après |
+|---|---:|---:|
+| Cabasa | 75,00 | 76,24 |
+| Maracas | 71,66 | 72,37 |
+| Sifflet court | 72,72 | 73,42 |
+| Sifflet long | 60,69 | 70,92 |
+| Quijada | 70,10 | 71,12 |
+| Star chime | 62,49 | 65,11 |
+| **Moyenne TR‑727** | **74,66** | **75,76** |
+
+Le WAV du sifflet long comporte encore une note vers 250 ms. La coupure de la source est passée de 186 à 266 ms, avec une trajectoire de hauteur et de pression prolongée. Le T60 synthétique passe de 88 à 182 ms pour une référence à 187 ms, et l’erreur d’enveloppe passe de 28,35 à 5,63 dB. Le réglage du star chime retarde le mode à 10,95 kHz de 113 à 145 ms et ajuste son amortissement. Les 85 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum. La moyenne progresse aux quatre fréquences et reste sous 80/100.
+
+Les neuf suites natives passent sous Windows et sur le Pixel 8 Pro. Le test de lecture inversée vérifie la durée à partir de la coupure du preset. Les deux sifflets, la quijada et le star chime ont été rendus à 48 et 96 kHz avec l’exécutable ARM64 autonome, sans reconstruction de l’APK. Sept des huit WAV sont identiques aux rendus Windows. La quijada à 48 kHz obtient 70,63 sur le Pixel et 70,50 sous Windows, avec un écart maximal de 472 unités PCM16.
+
+## 20. Quatrième passe sur le Kawai R‑100
+
+Les 24 voix Original ont été comparées aux prises publiques de Denhaku et quatre voix ont également été vérifiées sur les WAV locaux `Ch3`. Le moteur de départ est celui de la section 19. Les graines 1657 et 5849 ont été rendues à 44,1, 48, 88,2 et 96 kHz, à vélocité maximale. Le tableau couvre 192 comparaisons par version sur le corpus public. [Prises R‑100 de Denhaku](https://www.denhaku.com/r_box/r100/r100.htm)
+
+| Voix | Prises publiques avant → après | Prises locales avant → après |
+|---|---:|---:|
+| BD 2 | 61,72 → 64,51 | 63,18 → 61,69 |
+| SD 2 | 46,79 → 61,20 | 55,92 → 53,93 |
+| Charleston ouvert | 51,10 → 55,11 | 71,31 → 71,59 |
+| China | 55,00 → 67,23 | |
+| **Moyenne des 24 voix** | **64,67 → 66,06** | |
+
+La moyenne publique progresse aux quatre fréquences. Sur le cas SD 2 à 44,1 kHz avec la graine 1657, le pic du corps passe de 285,77 à 176,43 Hz pour une référence à 176,34 Hz. Le T60 synthétique moyen descend de 500 à 420 ms, pour 912 ms dans la prise publique. La traîne de la China se rapproche de la cible, de 887 à 597 ms pour 576 ms dans le WAV. Les candidats pour la SD 1 ont été écartés. Les 87 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum.
+
+Les neuf suites natives passent sous Windows et sur le Pixel 8 Pro. Les huit rendus PCM16 à 48 et 96 kHz des quatre voix modifiées donnent les mêmes scores à deux décimales sur le Pixel et sous Windows. Quatre fichiers sont identiques et l’écart maximal sur les autres est de 72 unités PCM16. Le Pixel a utilisé des exécutables ARM64 autonomes et l’APK installé a été conservé.
+
+## 21. Cinquième passe sur l’Oberheim DMX
+
+Les 19 presets appariés ont été comparés au moteur de la section 20 en mode Original, à vélocité maximale, avec les graines 2333 et 9187 à 44,1, 48, 88,2 et 96 kHz. Les 248 comparaisons par version utilisent le corpus mixte EPROM et WAV locaux de l’audit. Chaque preset compte une fois dans la moyenne. Les deux charlestons fermés restent sans référence appariée.
+
+| Voix | Avant | Après |
+|---|---:|---:|
+| Tom médium | 66,74 | 73,79 |
+| Tom grave | 65,13 | 73,35 |
+| Crash | 60,31 | 61,59 |
+| Shaker accentué | 60,54 | 62,43 |
+| **Moyenne des 19 presets** | **70,10** | **71,07** |
+
+Le T60 du tom médium passe de 599 à 293 ms pour une cible de 262 ms. Le tom grave passe de 314 à 289 ms pour une cible de 224 ms. Sur la crash, le score monte de 54,00 à 56,65 face à `CRASH.wav` et passe de 66,62 à 66,54 face à `DXCRASH.wav`. Pour le shaker accentué, `DXSHK.wav` passe de 65,81 à 70,35 et `SHAKE6B.wav` de 55,26 à 54,51. Les candidats pour le shaker normal et le clap ont été écartés. Les 87 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum. La moyenne progresse aux quatre fréquences et reste sous 80/100.
+
+Les neuf suites natives passent sous Windows et sur le Pixel 8 Pro. Les huit rendus PCM16 à 48 et 96 kHz des quatre voix modifiées donnent les mêmes scores à deux décimales sur le Pixel et sous Windows. Sept fichiers sont identiques. La crash à 96 kHz présente un écart maximal de 264 unités PCM16. Les tests utilisent des exécutables ARM64 autonomes sur le Pixel, avec l’APK installé conservé.

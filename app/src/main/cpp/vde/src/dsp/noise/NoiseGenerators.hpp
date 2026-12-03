@@ -63,10 +63,10 @@ public:
     void configure(float fLow, float qLow, float gLow,
                    float fMid, float qMid, float gMid,
                    float fHigh, float qHigh, float gHigh,
-                   float sampleRate) noexcept {
+                   float sampleRate, bool fixedAirBandwidth = false) noexcept {
         const float sr = clampSampleRate(sampleRate);
         srNoiseScale_  = std::sqrt(sr / 48000.0f);
-        useAirLimit_   = (sr > 52000.0f);
+        useAirLimit_   = fixedAirBandwidth || (sr > 52000.0f);
         if (useAirLimit_) {
             airBandLimit_.configure(20500.0f, 0.70710678f, sr);
         }

@@ -568,6 +568,13 @@ bool testModernModeFeatures() {
 
     // A pitch edit activates Modern mode. The calibrated cutoff must still apply
     // and follow the decay control when the player shortens or stretches a hit.
+    const auto renderFrames = [&](size_t frames) {
+        while (frames > 0) {
+            const size_t block = std::min(frames, kN);
+            eng->processStereo(L.data(), R.data(), block);
+            frames -= block;
+        }
+    };
     for (const int id : {tr707 + 8, tr727 + 12}) {
         const auto& preset = vde::PresetRegistry::get(id);
         for (const float decayScale : {0.72f, 1.28f}) {
@@ -580,13 +587,6 @@ bool testModernModeFeatures() {
             eng->setModernParamsDirect(edit);
             eng->triggerDirect(id, 1.0f, 0.0f, 727u);
 
-            const auto renderFrames = [&](size_t frames) {
-                while (frames > 0) {
-                    const size_t block = std::min(frames, kN);
-                    eng->processStereo(L.data(), R.data(), block);
-                    frames -= block;
-                }
-            };
             const float cutoffMs = preset.epromGateMs * decayScale;
             renderFrames(static_cast<size_t>((cutoffMs - 12.0f) * 48.0f));
             VDE_CHECK(eng->getActiveVoiceCount() == 1, "Edited Roland voice plays until its scaled cutoff");
@@ -601,10 +601,12 @@ bool testModernModeFeatures() {
     vde::ModernParams reverseWhistle{};
     reverseWhistle.reverse = true;
     eng->setModernParamsDirect(reverseWhistle);
-    eng->triggerDirect(tr727 + 12, 1.0f, 0.0f, 727u);
-    eng->processStereo(L.data(), R.data(), 2400u);
-    VDE_CHECK(eng->getActiveVoiceCount() == 1, "Reverse Roland hit is audible beyond the source cutoff fade");
-    eng->processStereo(L.data(), R.data(), kN);
+    const int longWhistleId = tr727 + 12;
+    eng->triggerDirect(longWhistleId, 1.0f, 0.0f, 727u);
+    const float cutoffMs = vde::PresetRegistry::get(longWhistleId).epromGateMs;
+    renderFrames(static_cast<size_t>((cutoffMs - 12.0f) * 48.0f));
+    VDE_CHECK(eng->getActiveVoiceCount() == 1, "Reverse Roland hit preserves the full source window");
+    renderFrames(40u * 48u);
     VDE_CHECK(eng->getActiveVoiceCount() == 0, "Reverse Roland hit ends after playing its gated buffer");
     return true;
 }
