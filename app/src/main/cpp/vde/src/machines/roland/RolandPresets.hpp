@@ -263,26 +263,25 @@ inline const std::array<DrumPreset, 15>& getTr707Presets() noexcept {
         p[3].melEqDb = {0.0f, 0.0f, 0.0f, -2.5f, -2.5f, -2.5f, 0.0f, 0.0f, 0.0f, 0.0f};
 
         // High Tom
-        p[4].decayMs = 1470.0f; p[4].noiseDecayMs = 49.28f; p[4].attackMs = 3.2f; p[4].baseFreqHz = 149.84f;
-        p[4].pitchFastSt = 4.21f; p[4].pitchFastTauMs = 47.62f; p[4].electronics.filterCutoffHz = 3250.0f;
-        p[4].pitchSlowSt = 3.44f; p[4].pitchSlowTauMs = 147.44f;
-        p[4].roland.strikes = {{{268, .14f, 11, 516}, {430, .12f, 10, 272}}};
-        p[4].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -6.0f, -4.0f, 3.0f, 3.0f};
+        p[4].decayMs = 1470.0f; p[4].noiseDecayMs = 49.28f; p[4].attackMs = 3.8f; p[4].baseFreqHz = 175.46761f;
+        p[4].pitchFastSt = 5.1f; p[4].pitchFastTauMs = 34.0f; p[4].electronics.filterCutoffHz = 3250.0f;
+        p[4].pitchSlowSt = 0.0f;
+        p[4].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -6.0f, 0.0f, 0.0f, 0.0f};
         p[4].modes[1].amplitude = 0.46f; p[4].modes[2].amplitude = 0.3f; p[4].modes[3].amplitude = 0.43f;
 
         // Mid Tom
-        p[5].decayMs = 1512.0f; p[5].noiseDecayMs = 49.28f; p[5].attackMs = 4.0f; p[5].baseFreqHz = 114.46f;
-        p[5].pitchFastSt = 4.96f; p[5].pitchFastTauMs = 48.45f; p[5].harmonicMix = 1.216f;
-        p[5].pitchSlowSt = 3.28f; p[5].pitchSlowTauMs = 265.57f;
-        p[5].roland.strikes = {{{200, .14f, 15, 665}, {323, .13f, 15, 340}}};
+        p[5].decayMs = 1512.0f; p[5].noiseDecayMs = 49.28f; p[5].attackMs = 3.8f; p[5].baseFreqHz = 139.00679f;
+        p[5].pitchFastSt = 7.3f; p[5].pitchFastTauMs = 34.0f; p[5].harmonicMix = 1.216f;
+        p[5].pitchSlowSt = 1.3f; p[5].pitchSlowTauMs = 265.57f;
+        p[5].roland.strikes = {{{200, .063f, 15, 665}, {323, .0585f, 15, 340}}};
         p[5].electronics.filterCutoffHz = 3185.0f;
-        p[5].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -4.0f, -2.0f, 3.0f, 3.0f};
+        p[5].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -4.0f, 0.0f, 0.0f, 0.0f};
 
         // Low Tom
-        p[6].decayMs = 1442.0f; p[6].noiseDecayMs = 49.28f; p[6].attackMs = 4.8f; p[6].baseFreqHz = 92.88f;
-        p[6].melEqDb = {3.0f, 3.0f, 3.0f, 0.0f, 0.0f, 0.0f, -2.0f, -2.0f, 0.0f, 3.0f};
-        p[6].pitchFastSt = 4.43f; p[6].pitchFastTauMs = 10.0f; p[6].modes[1].amplitude = 1.08f;
-        p[6].pitchSlowSt = 6.57f; p[6].pitchSlowTauMs = 141.51f;
+        p[6].decayMs = 1490.0f; p[6].noiseDecayMs = 49.28f; p[6].attackMs = 2.4f; p[6].baseFreqHz = 92.6835f;
+        p[6].melEqDb = {3.0f, 3.0f, 3.0f, 0.0f, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f, 0.0f};
+        p[6].pitchFastSt = 3.1f; p[6].pitchFastTauMs = 14.0f; p[6].modes[1].amplitude = 1.08f;
+        p[6].pitchSlowSt = 1.3f; p[6].pitchSlowTauMs = 141.51f;
         p[6].roland.strikes = {{{163, .13f, 17, 869}, {249, .15f, 11, 382}}};
         p[6].modes[2].amplitude = 1.15f; p[6].modes[3].amplitude = 0.43f;
         p[6].electronics.filterCutoffHz = 5278.0f;
@@ -295,17 +294,18 @@ inline const std::array<DrumPreset, 15>& getTr707Presets() noexcept {
         p[7].melEqDb = {-6.0f, -6.0f, -6.0f, 0.0f, 0.0f, 0.0f, -2.0f, -2.0f, 6.0f, 6.0f};
 
         // Open Hi-Hat
-        p[8].roland.strikes = {{{5652, .055f, 5, 65}, {4840, .05f, 7, 95}, {3607, .07f, 100, 385}}};
+        p[8].roland.strikes = {{{5652, .04675f, 5, 65}, {4840, .0425f, 7, 95}, {3607, .0595f, 100, 385}}};
         p[8].decayMs = 520.8f; p[8].noiseDecayMs = 610.0f; p[8].epromGateMs = 330.0f; p[8].attackMs = 2.448f;
-        p[8].electronics.filterCutoffHz = 17000.0f; p[8].noiseMix = 1.33f; p[8].postHpfHz = 460.0f;
+        p[8].electronics.filterCutoffHz = 17000.0f; p[8].noiseMix = 1.05f; p[8].postHpfHz = 460.0f;
+        p[8].hatBodyHz = 605.0f; p[8].hatBodyGain = 0.12f; p[8].hatBodyDecayMs = 310.0f;
         p[8].envT1Ms = 32.0f; p[8].envT2Ms = 120.0f; p[8].envT3Ms = 285.0f; p[8].envDb2 = 7.0f;
-        p[8].envDb3 = 12.0f; p[8].electronics.clockHz = 12500.0f; p[8].harmonicMix = 0.85f;
+        p[8].envDb3 = 12.0f; p[8].electronics.clockHz = 12500.0f; p[8].harmonicMix = 1.15f;
         p[8].melEqDb = {-6.0f, -6.0f, -6.0f, 0.0f, 0.0f, 0.0f, -6.0f, -6.0f, 3.0f, 9.0f};
         p[8].noiseMidGain = 0.91f; p[8].noiseHighGain = 0.48f;
 
         // Rimshot
-        p[9].roland.strikes = {{{880, .14f, 5, 114}, {1555, .12f, 9, 176}}};
-        p[9].decayMs = 119.0f; p[9].noiseDecayMs = 39.2f; p[9].attackMs = 2.975f; p[9].noiseMix = 0.56f;
+        p[9].roland.strikes = {{{880, .077f, 5, 114}, {1555, .066f, 9, 176}}};
+        p[9].decayMs = 119.0f; p[9].noiseDecayMs = 39.2f; p[9].attackMs = 3.5f; p[9].noiseMix = 0.35f;
         p[9].electronics.filterCutoffHz = 6600.0f;
         p[9].melEqDb = {6.0f, 0.0f, 6.0f, -5.0f, -5.0f, -5.0f, 4.0f, 4.0f, 3.0f, 3.0f};
 
@@ -327,13 +327,13 @@ inline const std::array<DrumPreset, 15>& getTr707Presets() noexcept {
         p[12].melEqDb = {-6.0f, -6.0f, -6.0f, -10.0f, -10.0f, -10.0f, 2.0f, 2.0f, 6.0f, 6.0f};
 
         // Ride Cymbal
-        p[13].roland.strikes = {{{3378, .075f, 51, 2600}, {6786, .07f, 43, 1957}, {8664, .06f, 35, 1486}}};
-        p[13].decayMs = 1764.0f; p[13].noiseDecayMs = 1499.4f; p[13].attackMs = 3.808f;
-        p[13].noiseMix = 0.928f; p[13].noiseMidHz = 4100.0f; p[13].noiseMidGain = 0.68f;
+        p[13].roland.strikes = {{{3378, .0825f, 51, 2600}, {6786, .077f, 43, 1957}, {8664, .066f, 35, 1486}}};
+        p[13].decayMs = 1660.0f; p[13].noiseDecayMs = 1411.0f; p[13].attackMs = 5.5f;
+        p[13].noiseMix = 1.2f; p[13].harmonicMix = 0.5f; p[13].noiseMidHz = 4100.0f; p[13].noiseMidGain = 0.68f;
         p[13].cymbalRingMix = 0.5124f; p[13].cymbalPlateMix = 0.76f;
         p[13].postHpfHz = 340.0f; p[13].envT1Ms = 45.0f; p[13].envT2Ms = 180.0f; p[13].envDb1 = -6.0f;
         p[13].envDb2 = -4.2f; p[13].envDb3 = -1.8f;
-        p[13].melEqDb = {-6.0f, -6.0f, -6.0f, 2.5f, 2.5f, 2.5f, -4.0f, -4.0f, 0.0f, 0.0f};
+        p[13].melEqDb = {-3.0f, -3.0f, -3.0f, 2.5f, 2.5f, 2.5f, -4.0f, -4.0f, 0.0f, 0.0f};
 
         // Crash Cymbal
         p[14].roland.strikes = {{{442, .12f, 12, 700}, {508, .13f, 11, 660}, {3712, .10f, 173, 2200}}};
@@ -462,34 +462,42 @@ inline const std::array<DrumPreset, 15>& getTr727Presets() noexcept {
 
         // Cabasa
         p[9].decayMs = 169.4f; p[9].attackMs = 34.0f; p[9].electronics.filterCutoffHz = 15360.0f;
-        p[9].electronics.clockHz = 20000.0f; p[9].noiseMidGain = 0.45f; p[9].postHpfHz = 2400.0f;
+        p[9].electronics.clockHz = 20000.0f; p[9].postHpfHz = 2200.0f;
+        p[9].noiseMix = 0.5f; p[9].noiseMidHz = 8800.0f; p[9].noiseMidGain = 0.85f; p[9].noiseHighGain = 1.1f;
         p[9].modalMix = 1.3f;
         p[9].melEqDb = {-6.0f, -6.0f, -6.0f, -7.5f, -2.5f, -7.5f, 2.0f, 2.0f, 4.0f, 4.0f};
 
         // Maracas
-        p[10].noiseMix = 0.38f; p[10].electronics.filterCutoffHz = 18000.0f;
-        p[10].electronics.clockHz = 24000.0f; p[10].postHpfHz = 255.0f;
+        p[10].attackMs = 2.5f; p[10].decayMs = 155.0f; p[10].noiseDecayMs = 100.0f;
+        p[10].noiseMix = 0.25f; p[10].noiseMidHz = 10200.0f; p[10].noiseMidGain = 1.3f; p[10].noiseHighGain = 1.25f;
+        p[10].electronics.filterCutoffHz = 18000.0f; p[10].electronics.clockHz = 24000.0f; p[10].postHpfHz = 250.0f;
         p[10].melEqDb = {-6.0f, -6.0f, -6.0f, -5.0f, -5.0f, -5.0f, 6.0f, 6.0f, 6.0f, 6.0f};
         p[10].eqHighHz = 4800.0f; p[10].eqHighDb = -4.0f;
 
         // Short Whistle
+        p[11].fmMix = 0.95f; p[11].noiseMix = 0.025f;
+        p[11].envT0Ms = 12.0f; p[11].envT1Ms = 22.0f; p[11].envT2Ms = 71.76f; p[11].envT3Ms = 132.48f;
+        p[11].envDb2 = -1.0f; p[11].envDb3 = -4.0f;
         p[11].melEqDb = {0.0f, 0.0f, 0.0f, 2.5f, 2.5f, 2.5f, -2.0f, -2.0f, 0.0f, 0.0f};
 
         // Long Whistle
+        p[12].attackMs = 4.0f; p[12].epromGateMs = 266.0f;
+        p[12].fmIndex = 0.05f; p[12].noiseMix = 0.01f; p[12].transientLevel = 0.18f;
+        p[12].electronics.filterCutoffHz = 5500.0f; p[12].postHpfHz = 100.0f;
+        p[12].envT1Ms = 24.0f; p[12].envT2Ms = 120.0f; p[12].envT3Ms = 253.0f; p[12].envDb3 = -2.0f;
         p[12].melEqDb = {-3.0f, -3.0f, -3.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
         // Quijada
-        p[13].roland.toothDepth = 1.0f;
-        p[13].roland.strikes = {{{765, .10f, 7, 2000}, {1740, .10f, 6, 2350}, {3900, .06f, 25, 1800}}};
+        p[13].roland.toothDepth = 0.78f;
+        p[13].roland.strikes = {{{765, .10f, 7, 2000}, {1740, .07f, 6, 2350}, {3900, .07f, 25, 1800}}};
         p[13].decayMs = 2370.04009f; p[13].noiseDecayMs = 1920.0f; p[13].noiseMix = 0.73f;
         p[13].electronics.filterCutoffHz = 8051.0f; p[13].postHpfHz = 620.0f; p[13].envT1Ms = 45.0f;
-        p[13].envT2Ms = 180.0f; p[13].envT3Ms = 580.0f; p[13].envDb1 = -6.0f; p[13].envDb2 = -4.2f;
-        p[13].envDb3 = -1.8f;
+        p[13].envT2Ms = 180.0f; p[13].envT3Ms = 760.0f; p[13].envDb1 = -8.0f; p[13].envDb2 = -5.0f;
         p[13].melEqDb = {-6.0f, -6.0f, -6.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f};
 
         // Star Chime
-        p[14].roland.strikes = {{{8170, .19f, 17, 1700}, {3365, .13f, 41, 2000}, {10952, .12f, 113, 1551}}};
-        p[14].decayMs = 2065.0f; p[14].noiseDecayMs = 1580.0f; p[14].attackMs = 60.0f;
+        p[14].roland.strikes = {{{8170, .17f, 17, 1750}, {3365, .14f, 41, 2000}, {10952, .08f, 145, 1460}}};
+        p[14].decayMs = 2150.0f; p[14].noiseDecayMs = 1690.0f; p[14].attackMs = 60.0f;
         p[14].noiseMix = 0.72f; p[14].cymbalPlateMix = 0.05f; p[14].electronics.filterCutoffHz = 18000.0f;
         p[14].noiseMidHz = 4150.0f; p[14].noiseMidGain = 1.25f; p[14].noiseHighGain = 0.48f;
         p[14].noiseLowHz = 3150.0f; p[14].noiseLowGain = 0.68f;

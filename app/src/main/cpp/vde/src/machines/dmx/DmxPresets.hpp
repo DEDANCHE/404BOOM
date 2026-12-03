@@ -570,15 +570,21 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[6].melEqDb = {-4.7f, -4.0f, -5.8f, 9.8f, 6.6f, 8.0f, -4.2f, 2.0f, 2.7f, 2.5f};
 
         // Tom Mid
-        arr[7].decayMs = 674.4164f; arr[7].envT1Ms = 67.2f; arr[7].envT2Ms = 190.4f;
-        arr[7].envT3Ms = 517.7407f; arr[7].baseFreqHz = 120.64f;
+        arr[7].decayMs = 410.0f; arr[7].envT1Ms = 67.2f; arr[7].envT2Ms = 190.4f;
+        arr[7].envT3Ms = 517.7407f; arr[7].baseFreqHz = 121.5f;
+        arr[7].epromGateMs = 255.0f; arr[7].noiseDecayMs = 90.0f;
+        arr[7].pitchFastSt = 6.0f; arr[7].pitchFastTauMs = 28.0f;
         arr[7].electronics.filterCutoffHz = 3923.7252f; arr[7].envDb2 = -7.5f; arr[7].modalMix = 0.576f;
         arr[7].harmonicMix = 0.468f;
         arr[7].melEqDb = {-5.8f, -5.8f, -2.2f, 0.0f, -0.7f, -1.8f, 2.2f, 5.1f, 4.7f, 2.5f};
 
         // Tom Low
-        arr[8].decayMs = 775.777f; arr[8].envT1Ms = 67.2f; arr[8].envT2Ms = 190.4f; arr[8].envT3Ms = 532.0f;
-        arr[8].electronics.filterCutoffHz = 3027.1992f; arr[8].envDb2 = 0.5f;
+        arr[8].decayMs = 470.0f; arr[8].envT1Ms = 50.0f; arr[8].envT2Ms = 170.0f; arr[8].envT3Ms = 290.0f;
+        arr[8].electronics.filterCutoffHz = 4500.0f; arr[8].envDb2 = -2.0f;
+        arr[8].baseFreqHz = 75.0f; arr[8].attackMs = 0.55f; arr[8].epromGateMs = 275.0f;
+        arr[8].harmonicMix = 0.65f; arr[8].modalMix = 0.7f;
+        arr[8].noiseDecayMs = 116.0f; arr[8].noiseMix = 0.4f; arr[8].transientLevel = 1.15f;
+        arr[8].pitchFastSt = 2.2f; arr[8].pitchFastTauMs = 12.0f; arr[8].envDb1 = 3.0f;
         arr[8].melEqDb = {-4.0f, -3.3f, -1.5f, 2.5f, 2.5f, 0.0f, 1.5f, 1.5f, 1.5f, -2.5f};
 
         // HH Open
@@ -595,12 +601,19 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[13].melEqDb = {2.8f, -3.2f, -4.0f, -4.8f, -4.8f, -2.8f, -4.0f, -2.8f, 0.0f, 0.0f};
 
         // Crash
-        arr[14].cymbalRingMix = 0.6962f;
+        arr[14].cymbalRingMix = 0.5f; arr[14].cymbalPlateMix = 0.15f;
+        arr[14].noiseMix = 1.25f; arr[14].electronics.filterCutoffHz = 13600.0f;
 
         // Shaker
         arr[15].decayMs = 90.3252f; arr[15].noiseDecayMs = 134.2716f; arr[15].noiseMix = 0.4992f;
         arr[15].envDb2 = 5.0f; arr[15].envDb3 = 5.0f;
         arr[15].melEqDb = {-5.3f, -5.3f, -3.1f, -7.1f, -6.2f, 0.0f, -0.9f, 0.2f, 1.3f, 0.0f};
+
+        // Shaker Accent
+        arr[16].attackMs = 36.0f; arr[16].decayMs = 99.0f; arr[16].noiseDecayMs = 104.0f;
+        arr[16].fastDecayMix = 0.2f; arr[16].epromGateMs = 144.0f;
+        arr[16].noiseMix = 0.82f; arr[16].modalMix = 0.32f;
+        arr[16].collisionDecayMs = 100.0f; arr[16].collisionProb = 0.2f;
 
         // Cowbell
         arr[20].baseFreqHz = 1085.337f; arr[20].decayMs = 273.0f; arr[20].noiseDecayMs = 143.0f;

@@ -685,6 +685,10 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[0].baseFreqHz = 47.0000f;
 
         // BD 2
+        arr[1].decayMs = 400.0f;
+        arr[1].epromGateMs = 415.0f;
+        arr[1].pitchFastSt = 2.0f; arr[1].pitchFastTauMs = 6.0f;
+        arr[1].reverbGateMs = 415.0f; arr[1].reverbMix = 1.8f;
         arr[1].noiseMix = 0.0952f;
         arr[1].tiltStartDb = -3.0000f;
         arr[1].envDb2 = 11.0000f;
@@ -703,18 +707,24 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[3].reverbMix = 0.0000f;
 
         // SD 2
-        arr[4].decayMs = 470.4000f;
-        arr[4].noiseDecayMs = 560.0000f;
-        arr[4].epromGateMs = 353.5000f;
-        arr[4].envT1Ms = 23.8000f;
-        arr[4].envT2Ms = 71.4000f;
-        arr[4].envT3Ms = 166.6000f;
-        arr[4].noiseMix = 0.4064f;
+        arr[4].decayMs = 290.0f;
+        arr[4].noiseDecayMs = 250.0f;
+        arr[4].epromGateMs = 255.0f;
+        arr[4].envT1Ms = 30.0f;
+        arr[4].envT2Ms = 120.0f;
+        arr[4].envT3Ms = 285.0f;
+        arr[4].noiseMix = 0.8f;
+        arr[4].noiseLowHz = 545.0f; arr[4].noiseLowGain = 0.85f;
+        arr[4].noiseMidGain = 1.4f; arr[4].noiseHighGain = 0.7f;
+        arr[4].harmonicMix = 0.58f;
+        arr[4].modes[1].freqRatio = 1.55f; arr[4].modes[1].amplitude = 0.65f;
+        arr[4].reverbGateMs = 255.0f; arr[4].reverbMix = 0.25f;
         arr[4].eqHighDb = 8.2040f;
         arr[4].tiltStartDb = 4.9180f;
+        arr[4].envDb1 = 0.0f;
         arr[4].envDb2 = 6.0000f;
-        arr[4].envDb3 = 8.0000f;
-        arr[4].baseFreqHz = 285.0000f;
+        arr[4].envDb3 = 9.0f;
+        arr[4].baseFreqHz = 176.3f;
         arr[4].attackMs = 1.8000f;
 
         // High Tom
@@ -748,6 +758,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[9].noiseHighGain = 0.8000f;
 
         // Open Hi-Hat
+        arr[10].attackMs = 3.0f; arr[10].decayMs = 840.0f; arr[10].noiseDecayMs = 940.0f;
         arr[10].envT1Ms = 100.8000f;
         arr[10].envT2Ms = 319.2000f;
         arr[10].envT3Ms = 710.2670f;
@@ -755,7 +766,7 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[10].electronics.filterCutoffHz = 7902.2649f;
         arr[10].eqHighDb = -6.2630f;
         arr[10].envDb2 = 11.5000f;
-        arr[10].epromGateMs = 596.8170f;
+        arr[10].epromGateMs = 690.0f;
         arr[10].postHpfHz = 160.0000f;
 
         // Crash 1
@@ -784,6 +795,15 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[14].harmonicMix = 0.2997f;
         arr[14].tiltStartDb = 1.8000f;
         arr[14].postHpfHz = 160.0000f;
+
+        // China Cymbal: short, bright wash with a lower struck mode.
+        arr[15].attackMs = 1.2f; arr[15].decayMs = 725.0f; arr[15].noiseDecayMs = 620.0f;
+        arr[15].epromGateMs = 550.0f; arr[15].envDb1 = -3.0f;
+        arr[15].cymbalPlateMix = 0.8f; arr[15].cymbalRingMix = 0.44f;
+        arr[15].harmonicMix = 0.3f; arr[15].noiseMix = 1.45f; arr[15].noiseMidHz = 5800.0f;
+        arr[15].modes[1].freqRatio = 0.308f; arr[15].modes[1].amplitude = 0.9f;
+        arr[15].electronics.filterCutoffHz = 13500.0f; arr[15].postHpfHz = 280.0f;
+        arr[15].eqHighDb = 8.0f; arr[15].melEqDb[5] = 2.0f; arr[15].melEqDb[6] = 2.0f;
 
         // Cowbell
         arr[17].decayMs = 248.8620f;

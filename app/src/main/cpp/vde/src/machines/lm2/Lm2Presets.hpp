@@ -407,6 +407,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[4].postHpfHz = 260.00f; arr[4].tiltHz = 8999.97f; arr[4].tiltStartDb = -11.412f; arr[4].tiltEndDb = 2.880f;
         arr[4].tiltTauMs = 362.90f; arr[4].envT0Ms = 8.005f; arr[4].envDb0 = 3.000f; arr[4].envT1Ms = 120.000f;
         arr[4].envDb1 = 2.485f; arr[4].envT2Ms = 380.000f; arr[4].envDb2 = 8.500f; arr[4].envT3Ms = 1100.000f;
+        arr[4].hatBodyHz = 358.0f; arr[4].hatBodyGain = 0.070f; arr[4].hatBodyDecayMs = 680.0f;
         // ID 29 (Conga Lindrum Orig 36 F#4.wav): 73.95 -> 83.67
         arr[8].melEqDb = {-4.551f, -5.231f, -13.000f, -7.855f, 1.037f, -6.477f, 1.273f, 4.696f, 5.051f, 8.448f};
         arr[8].tiltHz = 1600.00f; arr[8].tiltStartDb = -1.258f; arr[8].tiltEndDb = 0.339f; arr[8].tiltTauMs = 54.30f;
@@ -523,7 +524,12 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
 
         // LM-2 Closed HH
         arr[3].attackMs = 5.512f;
-        arr[3].noiseMidGain = 1.387f;
+        arr[3].noiseMix = 1.3f;
+        arr[3].noiseMidGain = 1.8f;
+        arr[3].noiseHighGain = 0.4f;
+        arr[3].electronics.filterCutoffHz = 8000.0f;
+        arr[3].fixedNoiseAirBandwidth = true;
+        arr[3].hatBodyHz = 364.0f; arr[3].hatBodyGain = 0.035f; arr[3].hatBodyDecayMs = 190.0f;
 
         // LM-2 High Tom
         arr[5].baseFreqHz = 188.028f;
@@ -554,6 +560,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[2].envDb2 = 5.5000f;
 
         // Ride
+        arr[15].melEqDb = {4.0f, 4.0f, 4.0f, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
         arr[15].noiseMix = 0.4640f;
         arr[15].cymbalRingMix = 1.0000f;
         arr[15].harmonicMix = 0.5327f;

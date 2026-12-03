@@ -249,7 +249,7 @@ public:
         bandNoise_.configure(preset.noiseLowHz  * noisePitch, preset.noiseLowQ,  preset.noiseLowGain,
                              preset.noiseMidHz  * noisePitch, preset.noiseMidQ,  preset.noiseMidGain,
                              preset.noiseHighHz * noisePitch, preset.noiseHighQ, preset.noiseHighGain * hfDampScale,
-                             sampleRate_);
+                             sampleRate_, preset.fixedNoiseAirBandwidth);
 
         // Cymbal / Hi-Hat metallic & additive shimmer banks
         if (preset.family == VoiceFamily::CymbalHiHat) {
@@ -290,6 +290,12 @@ public:
             if (isHiHat) {
                 cymbalHpf_.configure(safeHpf, 0.541196f, sampleRate_);
                 cymbalHpf2_.configure(safeHpf, 1.306563f, sampleRate_);
+                if (preset.hatBodyGain > 0.0f) {
+                    hatBody_.reset();
+                    hatBody_.configure(preset.hatBodyHz * pitchRatio,
+                                       preset.hatBodyDecayMs * decayScale * 0.001f, sampleRate_);
+                    hatBody_.strike(preset.hatBodyGain);
+                }
             } else {
                 cymbalHpf_.configure(safeHpf, 0.70710678f, sampleRate_);
             }
@@ -614,6 +620,9 @@ private:
                 }
                 const float hp1      = cymbalHpf_.process(preHp, dsp::TptSvf::Mode::HighPass);
                 rawMono              = isCymbal ? hp1 : cymbalHpf2_.process(hp1, dsp::TptSvf::Mode::HighPass);
+                if (!isCymbal && preset_.hatBodyGain > 0.0f) {
+                    rawMono += hatBody_.process(0.0f) * env;
+                }
                 break;
             }
             case VoiceFamily::Clap: {
@@ -808,6 +817,7 @@ private:
     dsp::PiecewiseLogContour                  envContour_{};
     dsp::ShortWaveguide                       waveguide_{};
     dsp::BronzePlateDispersion                bronzePlate_{};
+    dsp::SecondOrderResonator                 hatBody_{};
     dsp::ProceduralMicroReverb                reverb_{};
     dsp::electronics::VintageElectronicsStage electronics_{};
 };
