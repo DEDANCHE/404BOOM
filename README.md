@@ -14,7 +14,7 @@
 | Group | Tabs |
 | --- | --- |
 | `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles), `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[OLD]` vintage drums (sample-based Oberheim DMX, DX, and LinnDrum LM-2, plus C++17 Kawai R-100, TR-707 and TR-727) |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[OLD]` Oberheim DMX and LinnDrum LM-2 factory sample kits |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -196,14 +196,10 @@ Copyright © 2026 DEDANCHE.
 
 `[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks.
 
-- **Oberheim DMX and DX** use the mono WAVs from `DMXDX.zip`, with the supplied `CLAP.w64` on pad **04** of new DMX kits. DMX fills 16 pads and DX fills 12, leaving pads **02**, **06**, **07**, and **10** empty. The player recovers the 8-bit EPROM codes from the WAVs and decodes them once with the AM6070 model. `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice channel.
+- **Oberheim DMX** uses mono WAVs from `DMXDX.zip`, with the supplied `CLAP.w64` on pad **04** of new kits. The 16-pad kit recovers the 8-bit EPROM codes from WAVs and decodes them once with the AM6070 model. `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice channel.
 - **LinnDrum LM-2 (1982)** fills 16 pads using factory ROMs from `Linndrum Factory ROMs.zip` and two 44.1 kHz PCM recordings for **kick (01)** and **clap (04)**. The player decodes the ROMs with the AM6070 model. `[TWK]` shares `TUNE` between snare and sidestick and provides separate tuning for the three toms and two congas. The closed hi-hat has `DEC`, and all voices have `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
 - New sample kits start at 0 semitones and 100% pad level. Tuned voices change pitch by changing the playback clock, and the bandlimited resampler reconstructs the signal at the target rate. The LinnDrum player also leaves output headroom for peaks introduced by resampling.
-- **Kawai and Roland kits use the synthesized VintageDrumEngine.** Existing saved DMX and LM-2 synth patches continue to load with their original renderer.
-  - **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 32 kHz variable clock, 12-bit non-linear companding DAC, 80s gated cavern FDN micro-reverb on BD 2 / SD 2 / Handclap).
-  - **Roland TR-707 (1985)** — all 15 drum voices, with closed/open hi-hat choke and separate ride and crash outputs.
-  - **Roland TR-727 (1985)** — all 15 percussion voices, from bongos and congas to agogos, whistles, quijada and star chime.
-- In `[OLD]` → `[GENRE]`, DMX, DX and LM‑2 offer **Original**, **Trap**, **Drill**, **Hoodtrap**, **Phonk**, and **Boom Bap**. The five styles use the same samples with different tuning, levels, and closed hi-hat decay on LM‑2. They reuse the TR‑707 style tempos and preview groove presets. R‑100, TR‑707 and TR‑727 also offer **90's Digital Dancehall (`DH90`)**.
+- Tap **[MACHINE]** and select **DMX** or **LM-2** to load its factory kit. Previously saved DX, R-100, TR-707, TR-727 and genre kits remain playable through Vault and share codes.
 - **Physical bronze-plate cymbal modeling & 44.1–96 kHz parity**: pairwise band-limited bronze ring-modulation (`cymbalRingMix`), 4-stage cascaded Schroeder all-pass plate dispersion (`BronzePlateDispersion`), gentle 12 dB/oct console cymbal HPF, double-precision `SecondOrderResonator` poles, and 10-band `MelFormantEq` + `DynamicSpectralTilt` + `PiecewiseLogContour`.
 - Full technical documentation: [VDE README](app/src/main/cpp/vde/README.md) · [VDE Roadmap](docs/vde/ROADMAP.md) · [VDE Changelog](docs/vde/CHANGELOG.md) · [VDE API](docs/vde/API.md) · [Audio Validation](docs/vde/AUDIO_VALIDATION.md) · [Hardware Research](docs/vde/RESEARCH.md) · [Offline Tools](tools/vde/README.md).
 
@@ -231,6 +227,6 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 In `[CHP]`, choose **Atari POKEY NTSC**, then pick Original Drum / Percussion, Arcade 80s Coin & Laser, Phonk 8-Bit, 90s Dancehall Casio / 8-Bit, or Boom Bap. Each kit has 16 pads synthesized from POKEY register writes. The `AUTO` groove uses the selected kit's own pad layout.
 
 ### Caribbean & Engine Notes
-- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves; `[OLD]` adds **90's Digital Dancehall** (94 BPM) for R-100, TR-707, and TR-727.
+- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.
 - `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
 - See [VDE Roadmap](docs/vde/ROADMAP.md), [VDE Changelog](docs/vde/CHANGELOG.md), [Audio Validation](docs/vde/AUDIO_VALIDATION.md), and [SEQ Roadmap](docs/SEQ-roadmap.md) for engine architecture, validation metrics, and pass history.

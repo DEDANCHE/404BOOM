@@ -1,6 +1,6 @@
 # Vintage Drum Engine (`[OLD]` dans 404BOOM) — ROADMAP
 
-Dans 404BOOM, `[ENG2]` → `[OLD]` propose trois banques de samples pour les Oberheim DMX et DX et la LinnDrum LM‑2. Le cœur DSP C++17 portable rend les banques Kawai R‑100 et Roland TR‑707/TR‑727 ainsi que les anciens kits de synthèse DMX et LM‑2. Les sons compatibles alimentent aussi les banques `[ENG3]`.
+Dans 404BOOM, `[ENG2]` → `[OLD]` propose les banques usine Oberheim DMX et LinnDrum LM‑2. Leurs sons compatibles alimentent aussi les banques `[ENG3]`. Les banques DX, Kawai R‑100 et Roland TR‑707/TR‑727 restent lisibles depuis les kits sauvegardés, tout comme les anciens kits de synthèse DMX et LM‑2.
 
 ## État des passes
 
@@ -20,8 +20,7 @@ Dans 404BOOM, `[ENG2]` → `[OLD]` propose trois banques de samples pour les Obe
 
 ## Validation restante
 
-- Écouter les banques DMX, DX et LM‑2 sur téléphone et comparer des exports Android à 48 et 96 kHz avec les références retenues. Vérifier les fins de sons des toms, le découpage des charleys et le comportement des réglages `[TWK]`.
-- Pour la synthèse R‑100, reprendre l’écart mesuré sur le charley fermé entre 48 kHz (78,99) et l’export 96 kHz (65,46). Les anciens écarts DMX et LM‑2 restent consignés dans les mesures historiques du moteur de synthèse.
+- Écouter les banques usine DMX et LM‑2 sur téléphone et comparer des exports Android à 48 et 96 kHz avec les références retenues. Vérifier les fins de sons des toms, le découpage des charleys et le comportement des réglages `[TWK]`.
 
 ## Contraintes non négociables
 - **Cœur C++17 sans ressources sonores embarquées**. Les fichiers WAV et ROM des banques de lecture sont fournis comme ressources Android.

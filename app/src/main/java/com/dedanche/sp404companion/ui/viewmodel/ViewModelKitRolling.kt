@@ -755,11 +755,8 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val selected = current.selectedVintageDrumGenre
-        val requested = VintageDrumSynth.selectableGenre(selected)
-        val resolvedGenre = VintageDrumSynth.resolveGenre(requested, Random(seedInt xor 0x404B00))
-        val switchingSampleBank = resolvedGenre != current.resolvedVintageDrumGenre &&
-            (resolvedGenre.usesSampleBanks || current.resolvedVintageDrumGenre.usesSampleBanks)
-        val replaceKit = initial || switchingSampleBank
+        val resolvedGenre = VintageDrumSynth.factoryBank(selected.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup)
+        val replaceKit = initial || resolvedGenre != current.resolvedVintageDrumGenre
         val unlocked = if (replaceKit || current.vintageDrumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
@@ -786,7 +783,7 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
             val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
-                    selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == selected) requested else it.selectedVintageDrumGenre,
+                    selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == selected) resolvedGenre else it.selectedVintageDrumGenre,
                     resolvedVintageDrumGenre = resolvedGenre,
                     vintageDrumSeedHex = seedHex,
                     vintageDrumPads = merged,

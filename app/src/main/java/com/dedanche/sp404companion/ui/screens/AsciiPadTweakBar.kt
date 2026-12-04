@@ -392,30 +392,32 @@ internal fun AsciiPadTweakBar(
                         .clickable(enabled = canTweak, onClick = onCycleVintagePreset)
                         .padding(horizontal = 7.dp, vertical = 6.dp)
                 )
-                Text(
-                    text = if (vintagePatch.modernMode) "[MOD]" else "[ORIG]",
-                    color = if (vintagePatch.modernMode) accent else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, if (vintagePatch.modernMode) accent else dim)
-                        .clickable(enabled = canTweak, onClick = onToggleVintageMode)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                Text(
-                    text = "[STY: $styleTag]",
-                    color = if (vintagePatch.modernStyle > 0) accent else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, if (vintagePatch.modernStyle > 0) accent else dim)
-                        .clickable(enabled = canTweak, onClick = onCycleVintageStyle)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
+                if (!state.isVintageDrumTab) {
+                    Text(
+                        text = if (vintagePatch.modernMode) "[MOD]" else "[ORIG]",
+                        color = if (vintagePatch.modernMode) accent else fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, if (vintagePatch.modernMode) accent else dim)
+                            .clickable(enabled = canTweak, onClick = onToggleVintageMode)
+                            .padding(horizontal = 7.dp, vertical = 6.dp)
+                    )
+                    Text(
+                        text = "[STY: $styleTag]",
+                        color = if (vintagePatch.modernStyle > 0) accent else fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(1.dp, if (vintagePatch.modernStyle > 0) accent else dim)
+                            .clickable(enabled = canTweak, onClick = onCycleVintageStyle)
+                            .padding(horizontal = 7.dp, vertical = 6.dp)
+                    )
+                }
                 Text(
                     text = "[REV]",
                     color = if (vintagePatch.reverse) accent else dim,

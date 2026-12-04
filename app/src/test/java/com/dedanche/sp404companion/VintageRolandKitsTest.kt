@@ -5,6 +5,7 @@ import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
+import com.dedanche.sp404companion.core.audio.VintageMachineGroup
 import com.dedanche.sp404companion.core.audio.hatPriority
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
@@ -18,6 +19,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VintageRolandKitsTest {
+    @Test
+    fun factoryMenuOffersOnlyDmxAndLinnDrum() {
+        val banks = VintageDrumSynth.factoryBanks
+        assertEquals(listOf(VintageMachineGroup.DMX, VintageMachineGroup.LM2), banks.map { it.machineGroup })
+        assertTrue(banks.all { !it.isModern })
+        for (machine in listOf(VintageMachineGroup.DX, VintageMachineGroup.R100, VintageMachineGroup.TR707, VintageMachineGroup.TR727)) {
+            assertEquals(VintageDrumGenre.DMX_SAMPLES, VintageDrumSynth.factoryBank(machine))
+        }
+    }
+
     @Test
     fun originalKitsExposeAllFactoryVoices() {
         val cases = listOf(

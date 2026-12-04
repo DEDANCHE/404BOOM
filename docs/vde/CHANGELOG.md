@@ -2,6 +2,7 @@
 
 ## 2026-12-04 — Banques de samples dans `[OLD]`
 
+- **Sélecteur de machines**. `[MACHINE]` charge directement les banques usine DMX et LM‑2. Les modes de genre ainsi que les banques DX, R‑100, TR‑707 et TR‑727 restent lisibles à partir des kits sauvegardés et des codes de partage.
 - **Clap DMX**. Le pad 04 des nouveaux kits utilise le fichier fourni `CLAP.w64`, un WAV mono 16 bits à 24 kHz. Les recettes de kits existantes conservent leur clap.
 - **Genres des banques de samples**. Le menu affiche **Original** pour DMX, DX et LM‑2, accompagné de Trap, Drill, Hoodtrap, Phonk et Boom Bap. Les styles ajustent les niveaux et les commandes de hauteur disponibles, ainsi que la durée du charley fermé LM‑2. Les grooves et BPM suivent les styles de la TR‑707. Les noms de genre sauvegardés avec `_SAMPLES` restent valides.
 - **Oberheim DMX et DX**. Ajout de 16 pads DMX et 12 pads DX à partir des 28 WAV mono de `DMXDX.zip`. Le moteur récupère les codes EPROM 8 bits, les décode avec l’AM6070, puis rééchantillonne à la fréquence de sortie. Les quatre pads vides de la DX sont conservés dans le partage de kits. [PR #33](https://github.com/DEDANCHE/404BOOM/pull/33)

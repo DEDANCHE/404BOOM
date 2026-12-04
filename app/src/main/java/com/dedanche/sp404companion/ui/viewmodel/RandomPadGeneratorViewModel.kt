@@ -347,7 +347,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
     val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
-    val availableVintageDrumGenres: List<VintageDrumGenre> = VintageDrumSynth.selectableGenres
 
     init {
         val previousWriter = closingSessionWriter
@@ -887,18 +886,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.autoRollOnGenreChange) rollMalletKit() else persistAsync()
     }
 
-    fun selectVintageDrumGenre(genre: VintageDrumGenre) {
-        _state.update { current ->
-            val switchingSampleBank = genre != current.resolvedVintageDrumGenre &&
-                (genre.usesSampleBanks || current.resolvedVintageDrumGenre.usesSampleBanks)
-            val updatedPads = if (current.keepLocksOnGenreChange && !switchingSampleBank) {
-                current.vintageDrumPads
-            } else {
-                current.vintageDrumPads.map { it.copy(isLocked = false) }
-            }
-            current.copy(selectedVintageDrumGenre = genre, vintageDrumPads = updatedPads, grooveBpmOverride = null, statusMessage = "OLD GENRE: ${genre.shortLabel.uppercase()}")
+    fun selectVintageDrumMachine(machine: VintageMachineGroup) {
+        val bank = VintageDrumSynth.factoryBank(machine)
+        _state.update {
+            it.copy(selectedVintageDrumGenre = bank, grooveBpmOverride = null, statusMessage = "LOADING ${machine.shortLabel.uppercase()}...")
         }
-        if (_state.value.autoRollOnGenreChange) rollVintageDrumKit() else persistAsync()
+        rollVintageDrumKit(initial = true)
     }
 
     fun selectScale(scale: MusicalScale) {
@@ -2171,7 +2164,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
                 )
                 VintageDrumSynth.TAB -> VintageDrumSynth.generateRandomKit(
-                    if (snap.selectedVintageDrumGenre != VintageDrumGenre.ANY) snap.selectedVintageDrumGenre else snap.resolvedVintageDrumGenre,
+                    VintageDrumSynth.factoryBank(snap.selectedVintageDrumGenre.machineGroup ?: snap.resolvedVintageDrumGenre.machineGroup),
                     rng, activePadIndices = emptySet(), checkCancelled = checkCancel
                 ).second
                 else -> {

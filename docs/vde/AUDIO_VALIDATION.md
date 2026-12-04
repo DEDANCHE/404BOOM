@@ -1,6 +1,6 @@
 # VintageDrumEngine (VDE) — Rapport de Validation Technique & Audio
 
-Les sections 1 à 22 retracent les mesures de synthèse. La [section 23](#23-banques-de-samples-android-dmx-dx-et-lm2) décrit la validation des banques actuellement sélectionnables pour DMX, DX et LM‑2.
+Les sections 1 à 22 retracent les mesures de synthèse. La [section 23](#23-banques-de-samples-android-dmx-dx-et-lm2) décrit la validation des banques de samples DMX, DX et LM‑2. Les nouveaux kits utilisent les banques usine DMX et LM‑2.
 
 > **Politique de transparence** : Tous les chiffres ci-dessous proviennent **exclusivement d'exécutions locales réelles** (compilateur `zig c++` 0.17.0 / Clang C++17 sur Windows x86_64, Python 3.15.1 + NumPy 2.5.4 + SciPy 1.18.1, et Android NDK / Gradle). Aucune métrique contre enregistrement matériel propriétaire n'est inventée ; la section §5 documente le protocole reproductible pour toute comparaison hardware locale.
 
