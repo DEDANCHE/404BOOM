@@ -741,12 +741,12 @@ object AsciiGrooveSequencer {
                 else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
             }
             val mapped = forEngineLayout(baseOld, VintageDrumSynth.TAB)
-            if (vintageDrumGenre == VintageDrumGenre.LM2_SAMPLES) {
+            if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.LM2) {
                 return mapped.copy(steps = mapped.steps.map { step ->
                     step.map { pad -> if (pad == 1) 0 else pad }.distinct()
                 })
             }
-            if (vintageDrumGenre != VintageDrumGenre.DX_SAMPLES) return mapped
+            if (!vintageDrumGenre.isDxSampleBank) return mapped
             // DX has one kick, one hat sample, and one tom sample in the supplied bank.
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.map { pad ->

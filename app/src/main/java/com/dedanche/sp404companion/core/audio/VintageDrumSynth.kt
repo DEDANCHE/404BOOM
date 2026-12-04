@@ -34,7 +34,8 @@ enum class VintageDrumGenre(
     val isModern: Boolean,
     val styleId: Int,
     val machineGroup: VintageMachineGroup?,
-    val styleLabel: String
+    val styleLabel: String,
+    val usesSampleBanks: Boolean = false
 ) {
     ANY("Any Vintage / Modern (Wildcard)", "ANY OLD", "Picks a classic machine or modern style on each roll", 114, false, 0, null, "Any"),
     MIXED_VINTAGE("DMX + LM-2 + R-100 Classic", "VINTAGE", "Classic all-three hardware drum machine kit", 114, false, 0, null, "Classic Mixed"),
@@ -84,11 +85,26 @@ enum class VintageDrumGenre(
     TR727_BOOMBAP("TR-727 — Boom Bap", "727 B-BAP", "TR-727 percussion with Modern Boom Bap processing", 92, true, 5, VintageMachineGroup.TR727, "Boom Bap"),
     TR727_DANCEHALL_90S("TR-727 — 90's Digital Dancehall", "727 DH90", "TR-727 percussion with Modern Dancehall processing", 94, true, 6, VintageMachineGroup.TR727, "90's Digital Dancehall"),
 
-    DMX_SAMPLES("Oberheim DMX", "DMX", "16 sounds from the DMX sample bank", 112, false, 0, VintageMachineGroup.DMX, "Samples"),
-    DX_SAMPLES("Oberheim DX", "DX", "12 sounds from the DX sample bank", 112, false, 0, VintageMachineGroup.DX, "Samples"),
-    LM2_SAMPLES("LinnDrum LM-2", "LM-2 82", "16 pads from factory ROMs and LinnDrum recordings", 116, false, 0, VintageMachineGroup.LM2, "Samples");
+    DMX_SAMPLES("Oberheim DMX — Original", "DMX", "16 sounds from the DMX sample bank", 112, false, 0, VintageMachineGroup.DMX, "Original", true),
+    DX_SAMPLES("Oberheim DX — Original", "DX", "12 sounds from the DX sample bank", 112, false, 0, VintageMachineGroup.DX, "Original", true),
+    LM2_SAMPLES("LinnDrum LM-2 — Original", "LM-2 82", "16 pads from factory ROMs and LinnDrum recordings", 116, false, 0, VintageMachineGroup.LM2, "Original", true),
+    DMX_SAMPLES_TRAP("DMX — Trap", "DMX TRAP", "DMX sample kit for Trap", 140, true, 1, VintageMachineGroup.DMX, "Trap", true),
+    DMX_SAMPLES_DRILL("DMX — Drill", "DMX DRILL", "DMX sample kit for Drill", 142, true, 2, VintageMachineGroup.DMX, "Drill", true),
+    DMX_SAMPLES_HOODTRAP("DMX — Hoodtrap", "DMX HOODTRAP", "DMX sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.DMX, "Hoodtrap", true),
+    DMX_SAMPLES_PHONK("DMX — Phonk", "DMX PHONK", "DMX sample kit for Phonk", 130, true, 4, VintageMachineGroup.DMX, "Phonk", true),
+    DMX_SAMPLES_BOOMBAP("DMX — Boom Bap", "DMX BOOM BAP", "DMX sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.DMX, "Boom Bap", true),
+    DX_SAMPLES_TRAP("DX — Trap", "DX TRAP", "DX sample kit for Trap", 140, true, 1, VintageMachineGroup.DX, "Trap", true),
+    DX_SAMPLES_DRILL("DX — Drill", "DX DRILL", "DX sample kit for Drill", 142, true, 2, VintageMachineGroup.DX, "Drill", true),
+    DX_SAMPLES_HOODTRAP("DX — Hoodtrap", "DX HOODTRAP", "DX sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.DX, "Hoodtrap", true),
+    DX_SAMPLES_PHONK("DX — Phonk", "DX PHONK", "DX sample kit for Phonk", 130, true, 4, VintageMachineGroup.DX, "Phonk", true),
+    DX_SAMPLES_BOOMBAP("DX — Boom Bap", "DX BOOM BAP", "DX sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.DX, "Boom Bap", true),
+    LM2_SAMPLES_TRAP("LM‑2 — Trap", "LM2 TRAP", "LM‑2 sample kit for Trap", 140, true, 1, VintageMachineGroup.LM2, "Trap", true),
+    LM2_SAMPLES_DRILL("LM‑2 — Drill", "LM2 DRILL", "LM‑2 sample kit for Drill", 142, true, 2, VintageMachineGroup.LM2, "Drill", true),
+    LM2_SAMPLES_HOODTRAP("LM‑2 — Hoodtrap", "LM2 HOODTRAP", "LM‑2 sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.LM2, "Hoodtrap", true),
+    LM2_SAMPLES_PHONK("LM‑2 — Phonk", "LM2 PHONK", "LM‑2 sample kit for Phonk", 130, true, 4, VintageMachineGroup.LM2, "Phonk", true),
+    LM2_SAMPLES_BOOMBAP("LM‑2 — Boom Bap", "LM2 BOOM BAP", "LM‑2 sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap", true);
 
-    val usesSampleBanks: Boolean get() = this == DMX_SAMPLES || this == DX_SAMPLES || this == LM2_SAMPLES
+    val isDxSampleBank: Boolean get() = usesSampleBanks && machineGroup == VintageMachineGroup.DX
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -224,7 +240,7 @@ data class VintagePresetInfo(
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = LinnDrumSampleBank.FIRST_ID + LinnDrumSampleBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = OberheimSampleBank.DMX_CLAP_ID + 1
     val selectableGenres: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
         it != VintageDrumGenre.MIXED_VINTAGE &&
             (it.usesSampleBanks || it.machineGroup !in listOf(VintageMachineGroup.DMX, VintageMachineGroup.LM2))
@@ -341,7 +357,13 @@ object VintageDrumSynth {
 
     fun selectableGenre(genre: VintageDrumGenre): VintageDrumGenre = when {
         genre in selectableGenres -> genre
-        genre.machineGroup == VintageMachineGroup.LM2 -> VintageDrumGenre.LM2_SAMPLES
+        else -> selectableGenres.firstOrNull {
+            it.usesSampleBanks && it.machineGroup == genre.machineGroup && it.styleId == genre.styleId
+        } ?: originalSampleGenre(genre.machineGroup)
+    }
+
+    private fun originalSampleGenre(machineGroup: VintageMachineGroup?): VintageDrumGenre = when {
+        machineGroup == VintageMachineGroup.LM2 -> VintageDrumGenre.LM2_SAMPLES
         else -> VintageDrumGenre.DMX_SAMPLES
     }
 
@@ -382,11 +404,17 @@ object VintageDrumSynth {
         checkCancelled: () -> Unit = {}
     ): Pair<VintageDrumGenre, List<KitPad>> {
         val resolved = resolveGenre(genre, rng)
-        if (resolved == VintageDrumGenre.LM2_SAMPLES) {
-            return resolved to LinnDrumSampleBank.generateKit(activePadIndices, checkCancelled)
-        }
         if (resolved.usesSampleBanks) {
-            return resolved to OberheimSampleBank.generateKit(requireNotNull(resolved.machineGroup), activePadIndices, checkCancelled)
+            val machine = requireNotNull(resolved.machineGroup)
+            val initialPads = if (resolved.isModern) emptySet() else activePadIndices
+            val pads = if (machine == VintageMachineGroup.LM2) {
+                LinnDrumSampleBank.generateKit(initialPads, checkCancelled)
+            } else {
+                OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
+            }
+            return resolved to if (resolved.isModern) {
+                VintageSampleStyle.apply(resolved, pads, activePadIndices, checkCancelled)
+            } else pads
         }
         val st = resolved.styleId
         val isDancehall = (st == 6)

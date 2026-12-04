@@ -1,6 +1,6 @@
 # Vintage Drum Engine — Documentation API Portable (C++17 & C ABI)
 
-Dans 404BOOM, les IDs `0..90` identifient les presets du moteur natif. L’application Android attribue les IDs `91..106` à DMX Samples, `107..118` à DX Samples et `119..134` à LM‑2 Samples. Ces plages appartiennent au registre Kotlin.
+Dans 404BOOM, les IDs `0..90` identifient les presets du moteur natif. L’application Android attribue les IDs `91..106` à DMX Samples, `107..118` à DX Samples et `119..134` à LM‑2 Samples. Le clap des nouveaux kits DMX utilise l’ID `135`. Les kits sauvegardés qui référencent le clap précédent conservent l’ID `94`. Ces IDs de samples appartiennent au registre Kotlin.
 
 Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte `DMX_SAMPLES`, `DX_SAMPLES` et `LM2_SAMPLES`. `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
 

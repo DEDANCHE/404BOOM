@@ -6,11 +6,14 @@ import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.OberheimEprom
+import com.dedanche.sp404companion.core.audio.OberheimSampleBank
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
+import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
@@ -20,6 +23,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OberheimSampleBankTest {
+    @Test
+    fun allThreeSampleBanksHaveOriginalAndFiveRolandStyles() {
+        val originalBanks = listOf(VintageDrumGenre.DMX_SAMPLES, VintageDrumGenre.DX_SAMPLES, VintageDrumGenre.LM2_SAMPLES)
+        val rolandStyles = listOf(
+            VintageDrumGenre.TR707_TRAP, VintageDrumGenre.TR707_DRILL, VintageDrumGenre.TR707_HOODTRAP,
+            VintageDrumGenre.TR707_PHONK, VintageDrumGenre.TR707_BOOMBAP
+        )
+        for (original in originalBanks) {
+            val menu = VintageDrumSynth.selectableGenres.filter { it.machineGroup == original.machineGroup }
+            assertEquals(listOf("Original") + rolandStyles.map { it.styleLabel }, menu.map { it.styleLabel })
+            assertEquals(rolandStyles.map { it.suggestedBpm() }, menu.drop(1).map { it.suggestedBpm() })
+            val (_, base) = VintageDrumSynth.generateRandomKit(original, Random(1), emptySet())
+            val kitPatches = menu.drop(1).map { genre ->
+                val (_, styled) = VintageDrumSynth.generateRandomKit(genre, Random(1), setOf(2))
+                val patches = styled.map { it.vintageDrumPatch }
+                assertEquals(base.map { it.vintageDrumPatch?.presetId }, patches.map { it?.presetId })
+                assertEquals(listOf(2), styled.filter { it.pcm.isNotEmpty() }.map { it.padIndex })
+                assertTrue(patches.filterNotNull().all { it.usesSampleBank && !it.modernMode })
+                patches
+            }
+            assertEquals(5, kitPatches.distinct().size)
+        }
+    }
+
     @Test
     fun allBundledWavsRenderInTheirOwnBank() {
         for ((genre, machine, voices) in listOf(
@@ -41,6 +68,24 @@ class OberheimSampleBankTest {
                 assertTrue(pad.pcm.any { it != 0.toShort() })
             }
         }
+    }
+
+    @Test
+    fun dmxPadFourUsesTheNewClapAndKeepsTheOldRecipePlayable() {
+        val (_, kit) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SAMPLES, Random(1981), emptySet())
+        val clap = requireNotNull(kit[3].vintageDrumPatch)
+        assertEquals(135, clap.presetId)
+        assertEquals(8, kit[3].muteGroup)
+        val bytes = requireNotNull(javaClass.getResourceAsStream("/old/oberheim/DMX/DMX_Clap.wav")).use { it.readBytes() }
+        val wav = requireNotNull(WavFileDecoder.decodeAtSourceRate(bytes) {})
+        assertEquals(24_000, wav.sampleRate)
+        val current = OberheimSampleBank.render(clap, wav.sampleRate) {}
+        assertArrayEquals(FloatArray(wav.pcmData.size) { wav.pcmData[it] / 32768f }, current, 0f)
+        for (rate in listOf(48_000, 96_000)) {
+            assertTrue(OberheimSampleBank.render(clap, rate) {}.all { abs(it) < 1f })
+        }
+        val previous = OberheimSampleBank.render(clap.copy(presetId = 94), wav.sampleRate) {}
+        assertFalse(previous.contentEquals(current))
     }
 
     @Test
@@ -75,5 +120,14 @@ class OberheimSampleBankTest {
         val snapshot = requireNotNull(KitShareCodec.decode(share)?.padSnapshot)
         assertEquals(listOf(1, 5, 6, 9), snapshot.filter { it.slot.kitPad.vintageDrumPatch == null }.map { it.slot.index })
         assertEquals(patch, snapshot[0].slot.kitPad.vintageDrumPatch)
+        val styledGenre = VintageDrumGenre.DX_SAMPLES_PHONK
+        val (_, styled) = VintageDrumSynth.generateRandomKit(styledGenre, Random(82), activePadIndices = emptySet())
+        val styledPads = KitShaper.shapeKit(
+            styled, KitDynamicsMode.entries.last(), TailLimitMode.entries.last(), 144, MasterColorMode.entries.last()
+        ).map { PadSlotUi(it.padIndex, it) }
+        val styledShare = KitShareCodec.encodeSnapshot("OLD", styledGenre.name, 36, MusicalScale.CHROMATIC, 130, "1982", styledPads, cfg)
+        val restored = requireNotNull(KitShareCodec.decode(styledShare)?.padSnapshot)
+        assertEquals(listOf(1, 5, 6, 9), restored.filter { it.slot.kitPad.vintageDrumPatch == null }.map { it.slot.index })
+        assertEquals(styled[0].vintageDrumPatch, restored[0].slot.kitPad.vintageDrumPatch)
     }
 }
