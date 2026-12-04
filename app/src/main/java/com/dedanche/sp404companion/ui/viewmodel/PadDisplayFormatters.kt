@@ -188,7 +188,7 @@ fun KitPad.telemetrySummary(): String = when {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
-    vintageDrumPatch?.usesOberheimSample == true -> VintageDrumSynth.presetInfo(vintageDrumPatch.presetId).machineTag
+    vintageDrumPatch?.usesSampleBank == true -> VintageDrumSynth.presetInfo(vintageDrumPatch.presetId).machineTag
     vintageDrumPatch != null -> {
         val patch = vintageDrumPatch
         val info = VintageDrumSynth.presetInfo(patch.presetId)

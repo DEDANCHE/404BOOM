@@ -85,9 +85,10 @@ enum class VintageDrumGenre(
     TR727_DANCEHALL_90S("TR-727 — 90's Digital Dancehall", "727 DH90", "TR-727 percussion with Modern Dancehall processing", 94, true, 6, VintageMachineGroup.TR727, "90's Digital Dancehall"),
 
     DMX_SAMPLES("Oberheim DMX", "DMX", "16 sounds from the DMX sample bank", 112, false, 0, VintageMachineGroup.DMX, "Samples"),
-    DX_SAMPLES("Oberheim DX", "DX", "12 sounds from the DX sample bank", 112, false, 0, VintageMachineGroup.DX, "Samples");
+    DX_SAMPLES("Oberheim DX", "DX", "12 sounds from the DX sample bank", 112, false, 0, VintageMachineGroup.DX, "Samples"),
+    LM2_SAMPLES("LinnDrum LM-2", "LM-2 82", "16 pads from factory ROMs and LinnDrum recordings", 116, false, 0, VintageMachineGroup.LM2, "Samples");
 
-    val usesOberheimSamples: Boolean get() = this == DMX_SAMPLES || this == DX_SAMPLES
+    val usesSampleBanks: Boolean get() = this == DMX_SAMPLES || this == DX_SAMPLES || this == LM2_SAMPLES
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -120,17 +121,20 @@ data class VintageDrumPatch(
     val level: Float = 0.95f,
     val seed: Int = 1001
 ) {
-    val usesOberheimSample: Boolean get() = OberheimSampleBank.contains(presetId)
+    val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) || LinnDrumSampleBank.contains(presetId)
+    val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) || LinnDrumSampleBank.hasTuning(presetId)
+    val hasSampleHatDecay: Boolean get() = LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
     fun validated(): VintageDrumPatch {
         val pid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
         val info = VintageDrumSynth.presetInfo(pid)
-        if (OberheimSampleBank.contains(pid)) {
-            val limit = OberheimSampleBank.TUNING_LIMIT
+        if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid)) {
+            val limit = if (LinnDrumSampleBank.contains(pid) && !LinnDrumSampleBank.hasTuning(pid)) 0f else OberheimSampleBank.TUNING_LIMIT
             return VintageDrumPatch(
                 presetId = pid,
                 machineId = info.machineId,
                 pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-limit, limit) ?: 0f,
+                decayScale = if (hasSampleHatDecay && decayScale.isFinite()) decayScale.coerceIn(0f, 2f) else 1f,
                 level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
             )
         }
@@ -220,10 +224,10 @@ data class VintagePresetInfo(
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = OberheimSampleBank.FIRST_ID + OberheimSampleBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = LinnDrumSampleBank.FIRST_ID + LinnDrumSampleBank.VOICE_COUNT
     val selectableGenres: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
         it != VintageDrumGenre.MIXED_VINTAGE &&
-            (it.machineGroup != VintageMachineGroup.DMX || it.usesOberheimSamples)
+            (it.usesSampleBanks || it.machineGroup !in listOf(VintageMachineGroup.DMX, VintageMachineGroup.LM2))
     }
 
     val STYLE_LABELS: List<String> = listOf("ORIG", "TRAP", "DRIL", "HOOD", "PHNK", "BBAP", "DH90")
@@ -332,8 +336,17 @@ object VintageDrumSynth {
 
     fun presetInfo(presetId: Int): VintagePresetInfo {
         val id = presetId.coerceIn(0, PRESET_COUNT - 1)
-        return OberheimSampleBank.info(id) ?: PRESETS[id]
+        return OberheimSampleBank.info(id) ?: LinnDrumSampleBank.info(id) ?: PRESETS[id]
     }
+
+    fun selectableGenre(genre: VintageDrumGenre): VintageDrumGenre = when {
+        genre in selectableGenres -> genre
+        genre.machineGroup == VintageMachineGroup.LM2 -> VintageDrumGenre.LM2_SAMPLES
+        else -> VintageDrumGenre.DMX_SAMPLES
+    }
+
+    internal fun sampleDrumVoice(presetId: Int): DrumVoice? =
+        OberheimSampleBank.drumVoice(presetId) ?: LinnDrumSampleBank.drumVoice(presetId)
 
     fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre {
         if (name.isNullOrBlank()) return fallback
@@ -369,7 +382,10 @@ object VintageDrumSynth {
         checkCancelled: () -> Unit = {}
     ): Pair<VintageDrumGenre, List<KitPad>> {
         val resolved = resolveGenre(genre, rng)
-        if (resolved.usesOberheimSamples) {
+        if (resolved == VintageDrumGenre.LM2_SAMPLES) {
+            return resolved to LinnDrumSampleBank.generateKit(activePadIndices, checkCancelled)
+        }
+        if (resolved.usesSampleBanks) {
             return resolved to OberheimSampleBank.generateKit(requireNotNull(resolved.machineGroup), activePadIndices, checkCancelled)
         }
         val st = resolved.styleId
@@ -469,6 +485,13 @@ object VintageDrumSynth {
         return resolved to pads
     }
 
+    private fun renderSampleBank(patch: VintageDrumPatch, checkCancelled: () -> Unit): FloatArray =
+        if (LinnDrumSampleBank.contains(patch.presetId)) {
+            LinnDrumSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+        } else {
+            OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+        }
+
     fun renderFloat(
         patch: VintageDrumPatch,
         velocity: Int = 127,
@@ -476,7 +499,7 @@ object VintageDrumSynth {
     ): FloatArray {
         checkCancelled()
         val p = patch.validated()
-        if (p.usesOberheimSample) return OberheimSampleBank.render(p, OfflineRenderRate.current, checkCancelled)
+        if (p.usesSampleBank) return renderSampleBank(p, checkCancelled)
         val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
         val sr = OfflineRenderRate.current.toFloat()
         val info = presetInfo(p.presetId)
@@ -518,8 +541,8 @@ object VintageDrumSynth {
     ): ShortArray {
         checkCancelled()
         val p = patch.validated()
-        if (p.usesOberheimSample) {
-            val samples = OberheimSampleBank.render(p, OfflineRenderRate.current, checkCancelled)
+        if (p.usesSampleBank) {
+            val samples = renderSampleBank(p, checkCancelled)
             return OfflineFloatAdmission.shorts(samples.size) {
                 (samples[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
             }

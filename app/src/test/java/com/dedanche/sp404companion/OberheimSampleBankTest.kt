@@ -34,7 +34,7 @@ class OberheimSampleBankTest {
             for (pad in sounding) {
                 val patch = requireNotNull(pad.vintageDrumPatch)
                 assertEquals(machine, patch.machineId)
-                assertTrue(patch.usesOberheimSample)
+                assertTrue(patch.usesSampleBank)
                 assertFalse(patch.modernMode)
                 assertEquals(0f, patch.pitchSemitones, 0f)
                 assertEquals(1f, patch.level, 0f)

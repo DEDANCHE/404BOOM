@@ -755,10 +755,10 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val selected = current.selectedVintageDrumGenre
-        val requested = if (selected in VintageDrumSynth.selectableGenres) selected else VintageDrumGenre.DMX_SAMPLES
+        val requested = VintageDrumSynth.selectableGenre(selected)
         val resolvedGenre = VintageDrumSynth.resolveGenre(requested, Random(seedInt xor 0x404B00))
         val switchingSampleBank = resolvedGenre != current.resolvedVintageDrumGenre &&
-            (resolvedGenre.usesOberheimSamples || current.resolvedVintageDrumGenre.usesOberheimSamples)
+            (resolvedGenre.usesSampleBanks || current.resolvedVintageDrumGenre.usesSampleBanks)
         val replaceKit = initial || switchingSampleBank
         val unlocked = if (replaceKit || current.vintageDrumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS

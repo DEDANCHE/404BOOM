@@ -289,7 +289,7 @@ object KitShaper {
     private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run { shapePadAdmitted(pad, recipe, checkCancelled) }
 
     private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
-        pad.vintageDrumPatch?.takeIf { it.usesOberheimSample && !pad.preserveRenderedAudio }?.let {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && !pad.preserveRenderedAudio }?.let {
             val pcm = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
                 VintageDrumSynth.render(it, checkCancelled = checkCancelled)
             }
@@ -617,7 +617,7 @@ object KitShaper {
         sampleRate: Int = OfflineRenderRate.HIGH
     ): Pair<FloatArray, Int> = OfflineFloatAdmission.run { OfflineRenderRate.at(sampleRate) {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@at OfflineFloatAdmission.floats(0) to 1
-        pad.vintageDrumPatch?.takeIf { it.usesOberheimSample && !pad.preserveRenderedAudio }?.let {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && !pad.preserveRenderedAudio }?.let {
             val mono = VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
             return@at if (exportStereo) OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
         }
@@ -696,7 +696,7 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): Pair<ShortArray, Int> = OfflineFloatAdmission.run {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@run pad.resolvedPcm(exportStereo)
-        pad.vintageDrumPatch?.takeIf { it.usesOberheimSample && !pad.preserveRenderedAudio }?.let {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && !pad.preserveRenderedAudio }?.let {
             val mono = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
                 VintageDrumSynth.render(it, checkCancelled = checkCancelled)
             }
