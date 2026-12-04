@@ -49,7 +49,7 @@ class LinnDrumSampleBankTest {
         assertEquals(kick, kick.copy(pitchSemitones = 5f, modernMode = true, reverse = true).validated())
         val lowTom = patches[10]
         assertTrue(VintageDrumSynth.render(lowTom.copy(pitchSemitones = 5f)).size < VintageDrumSynth.render(lowTom).size)
-        assertEquals(genre, VintageDrumSynth.selectableGenre(VintageDrumGenre.LM2_TRAP))
+        assertEquals(VintageDrumGenre.LM2_SAMPLES_TRAP, VintageDrumSynth.selectableGenre(VintageDrumGenre.LM2_TRAP))
         assertFalse(VintageDrumGenre.LM2_TRAP in VintageDrumSynth.selectableGenres)
     }
 

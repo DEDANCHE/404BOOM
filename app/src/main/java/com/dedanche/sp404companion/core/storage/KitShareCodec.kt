@@ -58,8 +58,9 @@ object KitShareCodec {
         else -> true
     }
 
-    private fun isDxEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
-        engineTag == "OLD" && genre == VintageDrumGenre.DX_SAMPLES.name && OberheimSampleBank.isDxEmptyPad(index)
+    internal fun isDxEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
+        engineTag == "OLD" && VintageDrumGenre.entries.any { it.name == genre && it.isDxSampleBank } &&
+            OberheimSampleBank.isDxEmptyPad(index)
 
     internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 

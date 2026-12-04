@@ -2,9 +2,11 @@
 
 ## 2026-12-04 — Banques de samples dans `[OLD]`
 
+- **Clap DMX**. Le pad 04 des nouveaux kits utilise le fichier fourni `CLAP.w64`, un WAV mono 16 bits à 24 kHz. Les recettes de kits existantes conservent leur clap.
+- **Genres des banques de samples**. Le menu affiche **Original** pour DMX, DX et LM‑2, accompagné de Trap, Drill, Hoodtrap, Phonk et Boom Bap. Les styles ajustent les niveaux et les commandes de hauteur disponibles, ainsi que la durée du charley fermé LM‑2. Les grooves et BPM suivent les styles de la TR‑707. Les noms de genre sauvegardés avec `_SAMPLES` restent valides.
 - **Oberheim DMX et DX**. Ajout de 16 pads DMX et 12 pads DX à partir des 28 WAV mono de `DMXDX.zip`. Le moteur récupère les codes EPROM 8 bits, les décode avec l’AM6070, puis rééchantillonne à la fréquence de sortie. Les quatre pads vides de la DX sont conservés dans le partage de kits. [PR #33](https://github.com/DEDANCHE/404BOOM/pull/33)
 - **LinnDrum LM‑2**. La nouvelle banque de 16 pads assemble les ROM fournies et deux prises audio LinnDrum pour le kick et le clap. Le réglage de hauteur suit les commandes de la machine, avec caisse claire et sidestick liés, toms et congas indépendants. Le charley fermé dispose de son réglage de durée. Une marge de niveau évite l’écrêtage dû au rééchantillonnage. [PR #34](https://github.com/DEDANCHE/404BOOM/pull/34)
-- **Interface et export**. Les commandes de préécoute, Vault et file d’attente ainsi que le vumètre sont regroupés dans `[TWK]`. Le sélecteur propose **Samples** pour les trois banques. Les anciens kits DMX et LM‑2 restent lisibles. En mode `[STR]`, les WAV de ces banques placent chaque pad au centre.
+- **Interface et export**. Les commandes de préécoute, Vault et file d’attente ainsi que le vumètre sont regroupés dans `[TWK]`. Les anciens kits DMX et LM‑2 restent lisibles. En mode `[STR]`, les WAV de ces banques placent chaque pad au centre.
 - **Vérification**. Les 10 tests JUnit ciblés passent sur le code final LM‑2, Oberheim et Roland. Les ressources audio Android ont été contrôlées. L’écoute de ces banques sur téléphone reste ouverte. [Rapport de validation](AUDIO_VALIDATION.md#23-banques-de-samples-android-dmx-dx-et-lm2)
 
 ## [0.9.0] — Passe 9 : Modélisation Cymbales Bronze Plate, Parité Modale 96 kHz & `[OLD]` dans `[ENG3]` (2026-12-02)

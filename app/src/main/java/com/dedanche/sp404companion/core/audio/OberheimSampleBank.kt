@@ -1,12 +1,14 @@
 package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal object OberheimSampleBank {
     const val FIRST_ID = 91
     const val VOICE_COUNT = 28
+    const val DMX_CLAP_ID = 135
     const val DMX_MACHINE = 0
     const val DX_MACHINE = 5
     const val TUNING_LIMIT = 6f
@@ -24,7 +26,7 @@ internal object OberheimSampleBank {
         val info = VintagePresetInfo(id, label, label, machineId, family, channel, 0f, 0f)
     }
 
-    // Each entry refers to exactly one unchanged WAV from DMXDX.zip.
+    // Keep the original ZIP voices addressable by saved kit recipes.
     // Fixed factory playback clocks are taken from the Oberheim Prommer manual.
     private val voices = listOf(
         Voice(91, "DMX/DMX_Kick.wav", "DMX KICK", 0, 2, 24000),
@@ -56,14 +58,15 @@ internal object OberheimSampleBank {
         Voice(117, "DX/DMX_DX_Ride_Cymbal-3.wav", "DX RIDE", 3, 5, 24000),
         Voice(118, "DX/DMX_DX_Crash_Cymbal-3.wav", "DX CRASH", 3, 5, 24000)
     )
-    private val dmxPads = (91..106).toList()
+    private val dmxClap = Voice(DMX_CLAP_ID, "DMX/DMX_Clap.wav", "DMX CLAP", 4, 8)
+    private val dmxPads = listOf(91, 92, 93, DMX_CLAP_ID, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106)
     private val dxPads = listOf(107, null, 108, 109, 110, null, null, 111, 112, null, 113, 114, 115, 116, 117, 118)
     private data class Sample(val pcm: FloatArray, val playbackHz: Int)
     private val samples = ConcurrentHashMap<Int, Sample>()
 
-    fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
+    fun contains(id: Int): Boolean = id == DMX_CLAP_ID || id in FIRST_ID until FIRST_ID + VOICE_COUNT
 
-    private fun voice(id: Int): Voice? = voices.getOrNull(id - FIRST_ID)
+    private fun voice(id: Int): Voice? = if (id == DMX_CLAP_ID) dmxClap else voices.getOrNull(id - FIRST_ID)
 
     fun info(id: Int): VintagePresetInfo? = voice(id)?.info
 
@@ -109,6 +112,12 @@ internal object OberheimSampleBank {
         val tunedClock = (sample.playbackHz * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
         // Reconstruct the tuned DAC output with the existing bandlimited interpolator.
         val audio = WavFileDecoder.resampleFloat(sample.pcm, 1, tunedClock, sampleRate, checkCancelled)
-        return OfflineFloatAdmission.floats(audio.size) { audio[it] * patch.level }
+        val headroom = if (voice.id == DMX_CLAP_ID) {
+            // Apply one gain to the whole clap when reconstruction would overshoot full scale.
+            val peak = audio.maxOfOrNull { abs(it) } ?: 0f
+            minOf(1f, 0.98f / peak)
+        } else 1f
+        val gain = patch.level * headroom
+        return OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
     }
 }
