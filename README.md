@@ -168,6 +168,8 @@ To transfer a BIN to the sampler, keep the same sound addresses and BPM, then dr
 
 From the sampler's top screen, hold **SHIFT** and press **pad 14**, then select **SAMPLE** to import audio from the SD card. For this workflow, select **16-bit PCM** in 404BOOM. Local WAV export also supports 24-bit PCM at 96 kHz (native high-resolution procedural rendering where supported; imported audio may require resampling), with mono or stereo output. [Roland sample import guide](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7958977178537867.html)
 
+For the DMX, DX, and LM-2 sample banks, **[STR]** writes each pad to a two-channel WAV with identical left and right channels. **[MNO]** writes a single channel. Pattern mixing and pan are handled in `[SEQ]`.
+
 If Android disables **Use this folder** at the root of the SD card, open the `IMPORT` subfolder and select it there. Android 11 and later can restrict root selection for some SD cards. [Android storage picker documentation](https://developer.android.com/training/data-storage/shared/documents-files#document-tree-access)
 
 USB MIDI live triggering is controlled separately under `[OPT]` → **USB MIDI LIVE**.
@@ -194,10 +196,10 @@ Copyright © 2026 DEDANCHE.
 
 `[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks.
 
-- **Oberheim DMX and DX** use the 28 mono WAVs from `DMXDX.zip`. DMX uses all 16 pads, and DX uses 12 pads on the same grid.
-- The sample player recovers the 8-bit EPROM codes, decodes them with the AM6070 piecewise transfer curve, and uses the existing bandlimited resampler for tuned playback. Each original voice channel has a level control and a ±6-semitone tuning control.
-- **LinnDrum LM-2 (1982)** uses factory ROMs from `Linndrum Factory ROMs.zip`, plus `kick.wav` and `clap.wav` from the [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/), published as public domain. The recordings play as 44.1 kHz PCM and the ROMs use the AM6070 decoder. Tuning is available on snare/sidestick, each tom, and each conga.
-- **The remaining machines use the synthesized VintageDrumEngine.** Previous DMX and LM-2 synth patches remain available to saved kits.
+- **Oberheim DMX and DX** use the 28 mono WAVs from `DMXDX.zip`. DMX fills 16 pads and DX fills 12, leaving pads **02**, **06**, **07**, and **10** empty. The player recovers the 8-bit EPROM codes from the WAVs and decodes them once with the AM6070 model. `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice channel.
+- **LinnDrum LM-2 (1982)** fills 16 pads using factory ROMs from `Linndrum Factory ROMs.zip` and two 44.1 kHz PCM recordings for **kick (01)** and **clap (04)**. The player decodes the ROMs with the AM6070 model. `[TWK]` shares `TUNE` between snare and sidestick and provides separate tuning for the three toms and two congas. The closed hi-hat has `DEC`, and all voices have `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
+- New sample kits start at 0 semitones and 100% pad level. Tuned voices change pitch by changing the playback clock, and the bandlimited resampler reconstructs the signal at the target rate. The LinnDrum player also leaves output headroom for peaks introduced by resampling.
+- **Kawai and Roland kits use the synthesized VintageDrumEngine.** Existing saved DMX and LM-2 synth patches continue to load with their original renderer.
   - **Kawai R-100 (1986/1987)** — 24 presets (`M60009` 32 kHz variable clock, 12-bit non-linear companding DAC, 80s gated cavern FDN micro-reverb on BD 2 / SD 2 / Handclap).
   - **Roland TR-707 (1985)** — all 15 drum voices, with closed/open hi-hat choke and separate ride and crash outputs.
   - **Roland TR-727 (1985)** — all 15 percussion voices, from bongos and congas to agogos, whistles, quijada and star chime.

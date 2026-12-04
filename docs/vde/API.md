@@ -1,5 +1,9 @@
 # Vintage Drum Engine — Documentation API Portable (C++17 & C ABI)
 
+Dans 404BOOM, les IDs `0..90` identifient les presets du moteur natif. L’application Android attribue les IDs `91..106` à DMX Samples, `107..118` à DX Samples et `119..134` à LM‑2 Samples. Ces plages appartiennent au registre Kotlin.
+
+Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte `DMX_SAMPLES`, `DX_SAMPLES` et `LM2_SAMPLES`. `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
+
 ## 1. Objectif de portabilité
 Le cœur DSP dans `app/src/main/cpp/vde/` ne dépend d'aucune bibliothèque externe (uniquement la STL C++17 sans allocation temps réel). Deux façades sont exposées :
 - **API C++17** (`src/engine/VintageDrumEngine.hpp`) : intégration directe dans JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2 ou applications standalone (incluant `triggerCustomPresetDirect()` pour le rendu de presets modifiés en calibration hors ligne).

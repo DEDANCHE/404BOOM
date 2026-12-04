@@ -1,5 +1,12 @@
 # Vintage Drum Engine — CHANGELOG
 
+## 2026-12-04 — Banques de samples dans `[OLD]`
+
+- **Oberheim DMX et DX**. Ajout de 16 pads DMX et 12 pads DX à partir des 28 WAV mono de `DMXDX.zip`. Le moteur récupère les codes EPROM 8 bits, les décode avec l’AM6070, puis rééchantillonne à la fréquence de sortie. Les quatre pads vides de la DX sont conservés dans le partage de kits. [PR #33](https://github.com/DEDANCHE/404BOOM/pull/33)
+- **LinnDrum LM‑2**. La nouvelle banque de 16 pads assemble les ROM fournies et deux prises audio LinnDrum pour le kick et le clap. Le réglage de hauteur suit les commandes de la machine, avec caisse claire et sidestick liés, toms et congas indépendants. Le charley fermé dispose de son réglage de durée. Une marge de niveau évite l’écrêtage dû au rééchantillonnage. [PR #34](https://github.com/DEDANCHE/404BOOM/pull/34)
+- **Interface et export**. Les commandes de préécoute, Vault et file d’attente ainsi que le vumètre sont regroupés dans `[TWK]`. Le sélecteur propose **Samples** pour les trois banques. Les anciens kits DMX et LM‑2 restent lisibles. En mode `[STR]`, les WAV de ces banques placent chaque pad au centre.
+- **Vérification**. Les 10 tests JUnit ciblés passent sur le code final LM‑2, Oberheim et Roland. Les ressources audio Android ont été contrôlées. L’écoute de ces banques sur téléphone reste ouverte. [Rapport de validation](AUDIO_VALIDATION.md#23-banques-de-samples-android-dmx-dx-et-lm2)
+
 ## [0.9.0] — Passe 9 : Modélisation Cymbales Bronze Plate, Parité Modale 96 kHz & `[OLD]` dans `[ENG3]` (2026-12-02)
 ### Ajouté / Modifié
 - **DSP Cymbales Bronze Plate (`Oscillators.hpp`, `WaveguideAndReverb.hpp`, `DrumVoice.hpp`, `PresetTypes.hpp`)** :

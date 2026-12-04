@@ -2,7 +2,7 @@
 
 Outils 100 % hors-ligne pour analyser des enregistrements de référence, calibrer les **14 paramètres scalaires compacts** de chaque voix (sans jamais copier, embarquer ni approximer une forme d'onde), et valider la fidélité acoustique & perceptive de `VintageDrumEngine`.
 
-> **Règle d'or (100 % Sample-Free)** : Aucun fichier audio de référence n'est jamais inclus dans le dépôt ni embarqué dans le moteur C++. Les outils ne produisent que des paramètres DSP scalaires (`float`) et des rapports JSON de métriques.
+Le moteur C++ reste autonome et sans samples. Les scripts de calibration utilisent des références audio externes pour produire des paramètres DSP, des mesures et des fichiers de comparaison. Le rendu des banques DMX, DX et LM‑2 actuelles passe par Kotlin et les ressources Android.
 
 ---
 
@@ -10,7 +10,7 @@ Outils 100 % hors-ligne pour analyser des enregistrements de référence, calibr
 
 Source : [`app/src/main/cpp/vde/tools/renderer/main.cpp`](../../app/src/main/cpp/vde/tools/renderer/main.cpp)
 
-Le moteur C++17 autonome rend en WAV PCM 16 bits les **91 presets** (`0..90`) des DMX, LM‑2, R‑100, TR‑707 et TR‑727.
+Le moteur C++17 autonome rend en WAV PCM 16 bits les **91 presets** (`0..90`) des DMX, LM‑2, R‑100, TR‑707 et TR‑727. Pour mesurer les banques de samples actuelles avec `validate_audio.py`, utiliser des WAV exportés depuis 404BOOM comme rendus à analyser. Les vérifications JVM des banques Android sont décrites dans le [rapport de validation](../../docs/vde/AUDIO_VALIDATION.md#23-banques-de-samples-android-dmx-dx-et-lm2).
 
 ### Options principales
 - `--list` : affiche les presets (`id | machine | family | choke | name`).

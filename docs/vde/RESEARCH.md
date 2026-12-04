@@ -1,5 +1,7 @@
 # Vintage Drum Engine — Recherche Technique & Sources Matérielles
 
+Les inventaires ci-dessous décrivent le matériel et les travaux de synthèse. La [section 6](#6-banques-de-samples-dans-404boom) précise la provenance et le traitement des banques de lecture utilisées dans `[OLD]`.
+
 > **Convention de rigueur** : Chaque donnée technique ci-dessous est explicitement classée selon quatre niveaux de certitude :
 > - **`[DOCUMENTÉ]`** : Confirmé par manuels d'utilisation, manuels de service, schémas électroniques publiés ou datasheets fabricants (AMD, Curtis Electromusic, Oberheim, Linn Electronics, Kawai).
 > - **`[MESURÉ]`** : Issu d'analyses spectrales/temporelles publiées ou mesures directes reproductibles.
@@ -119,3 +121,11 @@ Lors de l'optimisation automatique des paramètres contre des enregistrements de
 4. *Curtis Electromusic Specialties CEM3320 & CEM3360 Datasheets* (4-pole VCF / Dual VCA).
 5. *Kawai R-100 Owner's Manual & Service Manual* (ManualsLib / Elektrotanya — 24 sons 12-bit/32 kHz, ROMs MN234001, ASIC Mitsubishi M60009-0104FP, 8 sorties individuelles).
 6. *Music & Technology / Mu:zines (1987)* & *MTG R100Builder technical notes* (format 31.25/32 kHz 12-bit et inventaire des 24 sons R-100).
+
+## 6. Banques de samples dans 404BOOM
+
+- **Oberheim DMX et DX**. Les fichiers sources sont les WAV PCM mono de `DMXDX.zip`. Les niveaux PCM permettent de retrouver les codes 8 bits selon deux courbes de décodage. 23 fichiers correspondent à la grille par segments de l’AM6070 et cinq à la grille logarithmique DWAV. Le lecteur applique ensuite la courbe AM6070 et le rééchantillonnage à bande limitée. Les dumps Electrongate servent de référence pour les comparaisons d’octets. [Archive EPROM](https://www.electrongate.com/dmxfiles/eproms.html) · [Code de DWAV](https://www.electrongate.com/software/dwav.c)
+- **LinnDrum LM‑2**. Les segments de 4 096 octets du ZIP fourni sont assemblés dans l’ordre des adresses. Les toms partagent les mêmes données ROM et utilisent trois horloges. Les congas partagent aussi leurs données et utilisent deux horloges. Le kick et le clap viennent de prises de sortie audio, lues en PCM à leur fréquence source de 44,1 kHz. Les fréquences de départ des ROM sont des estimations issues du modèle de circuit MAME. Le réglage de durée du charley fermé représente la branche RC commutée décrite par ce modèle. [Modèle LinnDrum de MAME](https://github.com/mamedev/mame/blob/master/src/mame/linn/linndrum.cpp) · [Prises audio LM‑2](https://danigb.github.io/audio-pack/published/LM-2/)
+- **Sorties audio**. Les trois machines matérielles proposent un mix gauche/droite. Le panoramique de la LinnDrum est réglable par voie, et la DX répartit une partie de ses voies dans une image fixe. Dans 404BOOM, les fichiers de pads exportés en stéréo ont deux canaux identiques. [Manuel DMX](https://www.electrongate.com/dmxfiles/DMX_owners_manual_rev3.pdf#page=8) · [Manuel DX](https://manualzz.com/doc/26548971/oberheim-dx-digital-drum-machine-owner-s-manual) · [Manuel LinnDrum](https://analogpolyphonic.com/public/files/linndrum-owners-manual.pdf#page=3)
+
+Le pad 08 de la LM‑2 utilise le shaker `SHAKE6` fourni dans le ZIP.
