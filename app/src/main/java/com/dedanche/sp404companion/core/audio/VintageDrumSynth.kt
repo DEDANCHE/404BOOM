@@ -241,8 +241,11 @@ data class VintagePresetInfo(
 object VintageDrumSynth {
     const val TAB: Int = 31
     const val PRESET_COUNT: Int = OberheimSampleBank.DMX_CLAP_ID + 1
-    val selectableGenres: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
-        it != VintageDrumGenre.MIXED_VINTAGE &&
+    val factoryBanks: List<VintageDrumGenre> = listOf(VintageDrumGenre.DMX_SAMPLES, VintageDrumGenre.LM2_SAMPLES)
+
+    // Preserve the selector order used to resolve old wildcard share codes.
+    private val legacyWildcardBanks: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
+        it != VintageDrumGenre.ANY && it != VintageDrumGenre.MIXED_VINTAGE &&
             (it.usesSampleBanks || it.machineGroup !in listOf(VintageMachineGroup.DMX, VintageMachineGroup.LM2))
     }
 
@@ -355,17 +358,8 @@ object VintageDrumSynth {
         return OberheimSampleBank.info(id) ?: LinnDrumSampleBank.info(id) ?: PRESETS[id]
     }
 
-    fun selectableGenre(genre: VintageDrumGenre): VintageDrumGenre = when {
-        genre in selectableGenres -> genre
-        else -> selectableGenres.firstOrNull {
-            it.usesSampleBanks && it.machineGroup == genre.machineGroup && it.styleId == genre.styleId
-        } ?: originalSampleGenre(genre.machineGroup)
-    }
-
-    private fun originalSampleGenre(machineGroup: VintageMachineGroup?): VintageDrumGenre = when {
-        machineGroup == VintageMachineGroup.LM2 -> VintageDrumGenre.LM2_SAMPLES
-        else -> VintageDrumGenre.DMX_SAMPLES
-    }
+    fun factoryBank(machine: VintageMachineGroup?): VintageDrumGenre =
+        factoryBanks.firstOrNull { it.machineGroup == machine } ?: factoryBanks.first()
 
     internal fun sampleDrumVoice(presetId: Int): DrumVoice? =
         OberheimSampleBank.drumVoice(presetId) ?: LinnDrumSampleBank.drumVoice(presetId)
@@ -385,8 +379,7 @@ object VintageDrumSynth {
 
     fun resolveGenre(selected: VintageDrumGenre, rng: Random): VintageDrumGenre {
         if (selected != VintageDrumGenre.ANY) return selected
-        val pool = selectableGenres.filter { it != VintageDrumGenre.ANY }
-        return pool[rng.nextInt(pool.size)]
+        return legacyWildcardBanks[rng.nextInt(legacyWildcardBanks.size)]
     }
 
     /**

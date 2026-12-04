@@ -850,7 +850,8 @@ fun AsciiGeneratorScreen(
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                         isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
                         isMallet -> state.selectedMalletGenre.shortLabel.uppercase()
-                        isVintageDrum -> state.selectedVintageDrumGenre.shortLabel.uppercase()
+                        isVintageDrum -> (state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup)
+                            ?.shortLabel?.uppercase() ?: "DMX 81"
                         else -> state.selectedDrumGenre.shortLabel.uppercase()
                     }
                     val rollSubtitle = when {
@@ -869,8 +870,13 @@ fun AsciiGeneratorScreen(
                         isAfricanPerc -> "ROLL AFR"
                         isAsianPerc -> "ROLL ASI"
                         isMallet -> "ROLL MLT"
-                        isVintageDrum -> "ROLL OLD"
+                        isVintageDrum -> "FACTORY KIT"
                         else -> "ROLL VA"
+                    }
+                    val rollTitle = when {
+                        isPads -> if (clearArmed) "CONFIRM?" else "CLEAR"
+                        isVintageDrum -> "RELOAD"
+                        else -> "RANDOM"
                     }
                     val exportSub = buildString {
                         if (state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP && state.exportUsb404Banks) append("USB")
@@ -972,6 +978,7 @@ fun AsciiGeneratorScreen(
                                         isPads -> "BANK"
                                         isCuica || isClavesGuiro -> "KIT"
                                         isChip -> "CHIP"
+                                        isVintageDrum -> "MACHINE"
                                         else -> "GENRE"
                                     },
                                     subtitle = activeGenreLabel,
@@ -989,7 +996,7 @@ fun AsciiGeneratorScreen(
                                 }
 
                                 AsciiActionButton(
-                                    title = if (isPads) (if (clearArmed) "CONFIRM?" else "CLEAR") else "RANDOM",
+                                    title = rollTitle,
                                     subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
                                     fg = if (isPads && clearArmed) accent else btn2Color,
                                     bg = bg,
@@ -1111,6 +1118,7 @@ fun AsciiGeneratorScreen(
                                         isPads -> "BANK"
                                         isCuica || isClavesGuiro -> "KIT"
                                         isChip -> "CHIP"
+                                        isVintageDrum -> "MACHINE"
                                         else -> "GENRE"
                                     },
                                     subtitle = activeGenreLabel,
@@ -1128,7 +1136,7 @@ fun AsciiGeneratorScreen(
                                 }
 
                                 AsciiActionButton(
-                                    title = if (isPads) (if (clearArmed) "CONFIRM?" else "CLEAR") else "RANDOM",
+                                    title = rollTitle,
                                     subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
                                     fg = if (isPads && clearArmed) accent else btn2Color,
                                     bg = bg,

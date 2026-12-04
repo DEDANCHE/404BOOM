@@ -24,18 +24,17 @@ import org.junit.Test
 
 class OberheimSampleBankTest {
     @Test
-    fun allThreeSampleBanksHaveOriginalAndFiveRolandStyles() {
+    fun allThreeSampleBanksCanStillRenderLegacyStyles() {
         val originalBanks = listOf(VintageDrumGenre.DMX_SAMPLES, VintageDrumGenre.DX_SAMPLES, VintageDrumGenre.LM2_SAMPLES)
         val rolandStyles = listOf(
             VintageDrumGenre.TR707_TRAP, VintageDrumGenre.TR707_DRILL, VintageDrumGenre.TR707_HOODTRAP,
             VintageDrumGenre.TR707_PHONK, VintageDrumGenre.TR707_BOOMBAP
         )
         for (original in originalBanks) {
-            val menu = VintageDrumSynth.selectableGenres.filter { it.machineGroup == original.machineGroup }
-            assertEquals(listOf("Original") + rolandStyles.map { it.styleLabel }, menu.map { it.styleLabel })
-            assertEquals(rolandStyles.map { it.suggestedBpm() }, menu.drop(1).map { it.suggestedBpm() })
+            val savedGenres = VintageDrumGenre.entries.filter { it.usesSampleBanks && it.machineGroup == original.machineGroup && it.isModern }
+            assertEquals(rolandStyles.map { it.suggestedBpm() }, savedGenres.map { it.suggestedBpm() })
             val (_, base) = VintageDrumSynth.generateRandomKit(original, Random(1), emptySet())
-            val kitPatches = menu.drop(1).map { genre ->
+            val kitPatches = savedGenres.map { genre ->
                 val (_, styled) = VintageDrumSynth.generateRandomKit(genre, Random(1), setOf(2))
                 val patches = styled.map { it.vintageDrumPatch }
                 assertEquals(base.map { it.vintageDrumPatch?.presetId }, patches.map { it?.presetId })
