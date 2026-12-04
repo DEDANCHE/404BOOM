@@ -3,11 +3,14 @@ package com.dedanche.sp404companion.core.storage
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.OberheimSampleBank
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,6 +58,9 @@ object KitShareCodec {
         else -> true
     }
 
+    private fun isDxEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
+        engineTag == "OLD" && genre == VintageDrumGenre.DX_SAMPLES.name && OberheimSampleBank.isDxEmptyPad(index)
+
     internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 
     internal fun isPortableCode(engineTag: String, code: String): Boolean {
@@ -81,6 +87,12 @@ object KitShareCodec {
         val snapshot = JSONArray()
         for (slot in pads) {
             val pad = slot.kitPad
+            if (isDxEmptySlot(engineTag, genreEnumName, slot.index) &&
+                pad.name.isEmpty() && pad.pcm.isEmpty() && pad.stereoPcm == null && !KitShaper.hasPatch(pad)
+            ) {
+                snapshot.put(JSONObject().put("empty", true))
+                continue
+            }
             if (!acceptsSnapshotPatch(engineTag, pad)) return ""
             if (pad.renderRecipe == null || pad.pcm.isEmpty() || pad.stereoPcm != null) return ""
             if (pad.name.isBlank() || pad.name.length > 128 || pad.muteGroup !in 0..16) return ""
@@ -158,8 +170,7 @@ object KitShareCodec {
                 )
             }.getOrNull() ?: return null
         } else null
-        val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask) ?: return null) else null
-        if (padSnapshot?.any { !acceptsSnapshotPatch(engineTag, it.slot.kitPad) } == true) return null
+        val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask, engineTag, genreName) ?: return null) else null
         return DecodedKitShareCode(
             engineTag = engineTag,
             genreName = genreName,
@@ -173,7 +184,7 @@ object KitShareCodec {
         )
     }
 
-    private fun decodeSnapshot(payload: String, lockMask: Int): List<SharedPadSnapshot>? = runCatching {
+    private fun decodeSnapshot(payload: String, lockMask: Int, engineTag: String, genreName: String): List<SharedPadSnapshot>? = runCatching {
         val compressed = Base64.getUrlDecoder().decode(payload)
         val data = GZIPInputStream(compressed.inputStream()).use {
             PcmStorageIo.readBoundedBytes(it, MAX_SNAPSHOT_BYTES)
@@ -182,12 +193,19 @@ object KitShareCodec {
         if (pads.length() != 16) return null
         List(16) { index ->
             val entry = pads.getJSONObject(index)
+            val locked = lockMask and (1 shl index) != 0
+            if (entry.optBoolean("empty")) {
+                if (!isDxEmptySlot(engineTag, genreName, index)) return null
+                val empty = ShortArray(0)
+                return@List SharedPadSnapshot(PadSlotUi(index, KitPad(index, "", empty), isLocked = locked), empty.contentHashCode())
+            }
             val name = entry.getString("name")
             val mute = entry.getInt("mute")
             if (name.isBlank() || name.length > 128 || mute !in 0..16) return null
             val pad = PadPatchStorage.restoreSnapshot(KitPad(index, name, ShortArray(0), muteGroup = mute), entry.getString("patch"))
                 ?: return null
-            val slot = PadSlotUi(index, pad, isLocked = lockMask and (1 shl index) != 0)
+            if (!acceptsSnapshotPatch(engineTag, pad)) return null
+            val slot = PadSlotUi(index, pad, isLocked = locked)
             SharedPadSnapshot(slot, entry.getInt("pcmChecksum"))
         }
     }.getOrNull()

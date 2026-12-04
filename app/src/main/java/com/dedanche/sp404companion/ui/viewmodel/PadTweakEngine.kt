@@ -269,6 +269,10 @@ internal object PadTweakEngine {
                 }
                 kp.vintageDrumPatch != null -> {
                     val stored = kp.vintageDrumPatch
+                    if (stored.usesOberheimSample) {
+                        val patch = stored.copy(pitchSemitones = stored.pitchSemitones + pitchDeltaSemis).validated()
+                        return kp.copy(vintageDrumPatch = patch, pcm = ShortArray(0), preserveRenderedAudio = false)
+                    }
                     val enableModern = stored.modernMode || pitchDeltaSemis != 0f || decayMult != 1f ||
                         toneMult != 1f || driveDelta != 0f || punchDelta != 0f || resDelta != 0f
                     val orig = if (enableModern && !stored.modernMode) {

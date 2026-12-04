@@ -84,37 +84,36 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[4] = makeR100Snare(41, "R-100 SD 2 (Gated Cavern)", 285.0f, 215.0f, 1.25f, 0.45f, 0.24f, 0.30f, 185.0f, 3.0f, 8400.0f);
         arr[5] = makeR100Snare(42, "R-100 SD 3 (Punch)",        168.0f, 195.0f, 0.74f, 0.76f, 0.56f, 0.08f,   0.0f, 2.2f, 9800.0f);
 
-        // 43..45: 3 distinct R-100 Tom models (calibrated to Tomh 161+264 Hz / 418 ms & Toml 198+108 Hz / 385 ms)
-        auto makeR100Tom = [](int id, const char* name, float freqHz, float mode2Ratio, float mode2Amp,
-                              float decayMs, float damp) {
+        // 43..45: 3 distinct R-100 Tom models from the initial VDE release (5dad623).
+        auto makeR100Tom = [](int id, const char* name, float freqHz, float decayMs, float damp) {
             DrumPreset p{};
             p.id = id; p.name = name;
             p.machine = MachineId::R100; p.family = VoiceFamily::TomConga;
             p.baseFreqHz = freqHz;
-            p.pitchFastSt = 5.5f; p.pitchFastTauMs = 4.2f;
-            p.pitchSlowSt = 1.8f; p.pitchSlowTauMs = 48.0f;
-            p.attackMs = 0.65f; p.decayMs = decayMs; p.releaseMs = 38.0f;
+            p.pitchFastSt = 10.5f; p.pitchFastTauMs = 3.8f;
+            p.pitchSlowSt = 3.4f;  p.pitchSlowTauMs = 46.0f;
+            p.attackMs = 0.15f; p.decayMs = decayMs; p.releaseMs = 34.0f;
             p.outputGain = 0.98f;
-            p.modalCount = 5;
+            p.modalCount = 6;
             p.modes[0] = {1.00f, 1.00f, 1.00f, 0.0f};
-            p.modes[1] = {mode2Ratio, mode2Amp, 0.72f, 0.5f};
-            p.modes[2] = {1.64f, 0.28f, 0.48f, 1.2f};
-            p.modes[3] = {2.24f, 0.16f, 0.36f, 2.0f};
-            p.modes[4] = {2.95f, 0.10f, 0.26f, 0.8f};
-            p.damping = damp; p.modalMix = 0.94f; p.harmonicMix = 0.62f;
-            p.bodyCoupling = 0.16f; p.shellFreqRatio = 1.64f; p.shellDecayMult = 0.65f;
-            p.transientLevel = 0.62f; p.transientDecayMs = 3.4f; p.transientCutoffHz = 3400.0f;
-            p.noiseLowHz = 680.0f; p.noiseLowGain = 1.10f;
-            p.noiseMidHz = 2200.0f; p.noiseMidGain = 0.85f;
-            p.noiseHighHz = 5000.0f; p.noiseHighGain = 0.55f;
-            p.noiseDecayMs = 32.0f; p.noiseMix = 0.14f;
-            p.reverbMix = 0.06f; p.reverbDecayMs = 220.0f; p.reverbDampHz = 4400.0f;
-            p.electronics = ElectronicsConfig::forR100(9600.0f, 1.8f, 0.68f);
+            p.modes[1] = {1.59f, 0.56f, 0.64f, 0.5f};
+            p.modes[2] = {2.14f, 0.36f, 0.44f, 1.2f};
+            p.modes[3] = {2.30f, 0.28f, 0.38f, 2.0f};
+            p.modes[4] = {2.65f, 0.20f, 0.28f, 0.8f};
+            p.modes[5] = {2.92f, 0.15f, 0.22f, 1.7f};
+            p.damping = damp; p.modalMix = 0.92f; p.harmonicMix = 0.46f;
+            p.bodyCoupling = 0.18f; p.shellFreqRatio = 1.46f; p.shellDecayMult = 0.72f;
+            p.transientLevel = 0.78f; p.transientDecayMs = 2.4f; p.transientCutoffHz = 4400.0f;
+            p.noiseLowHz = 950.0f; p.noiseMidHz = 3100.0f; p.noiseHighHz = 6800.0f;
+            p.noiseDecayMs = 22.0f; p.noiseMix = 0.18f;
+            p.reverbMix = 0.10f; p.reverbDecayMs = 240.0f; p.reverbDampHz = 5200.0f;
+            p.electronics = ElectronicsConfig::forR100(14400.0f, 2.0f, 0.68f);
+            p.electronics.clockHz = 32000.0f;
             return p;
         };
-        arr[6] = makeR100Tom(43, "R-100 High Tom", 161.0f, 1.640f, 0.42f, 415.0f, 0.36f);
-        arr[7] = makeR100Tom(44, "R-100 Mid Tom",  134.0f, 1.720f, 0.48f, 480.0f, 0.36f);
-        arr[8] = makeR100Tom(45, "R-100 Low Tom",  198.0f, 0.545f, 0.46f, 420.0f, 0.36f);
+        arr[6] = makeR100Tom(43, "R-100 High Tom", 198.0f, 255.0f, 0.28f);
+        arr[7] = makeR100Tom(44, "R-100 Mid Tom",  138.0f, 325.0f, 0.30f);
+        arr[8] = makeR100Tom(45, "R-100 Low Tom",   94.0f, 405.0f, 0.32f);
 
         // 46..47: R-100 Closed / Open Hi-Hat (calibrated to HH_cl 5.47 kHz / 201 ms & HH_op 4.44 kHz / 805 ms)
         auto makeR100Hat = [](int id, const char* name, float baseHz, float decayMs,
@@ -383,14 +382,6 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[4].fastDecayMs = 89.977f; arr[4].fastDecayMix = 0.000f; arr[4].noiseMix = 0.254f; arr[4].noiseDecayMs = 800.000f;
         arr[4].transientLevel = 0.900f; arr[4].eq1Hz = 2370.015f; arr[4].eq1Db = 7.912f; arr[4].eq2Hz = 5698.456f;
         arr[4].eq2Db = -6.989f; arr[4].eqHighDb = 5.204f;
-        // ID 43 (Tomh-Ch3.wav): 66.66 -> 73.07
-        arr[6].fastDecayMs = 122.159f; arr[6].fastDecayMix = 0.622f; arr[6].epromGateMs = 225.575f; arr[6].noiseMix = 0.179f;
-        arr[6].transientLevel = 1.194f; arr[6].eq1Hz = 440.608f; arr[6].eq1Db = 1.617f; arr[6].eq2Hz = 2295.240f;
-        arr[6].eq2Db = 1.468f; arr[6].eqHighDb = 9.282f;
-        // ID 45 (Toml-Ch3.wav): 65.80 -> 72.96
-        arr[8].fastDecayMs = 67.332f; arr[8].fastDecayMix = 0.578f; arr[8].epromGateMs = 311.939f; arr[8].noiseMix = 0.532f;
-        arr[8].transientLevel = 0.452f; arr[8].eq1Hz = 536.704f; arr[8].eq1Db = 3.543f; arr[8].eq2Hz = 4709.714f;
-        arr[8].eq2Db = 12.000f; arr[8].eqHighDb = 7.901f;
         // ID 46 (HH_cl-Ch3.wav): 61.42 -> 75.90
         arr[9].fastDecayMs = 18.852f; arr[9].fastDecayMix = 0.654f; arr[9].epromGateMs = 112.255f; arr[9].noiseMix = 0.779f;
         arr[9].electronics.filterCutoffHz = 8964.130f; arr[9].eq1Hz = 4710.598f; arr[9].eq1Db = -9.404f; arr[9].eq2Hz = 9461.567f;
@@ -449,13 +440,6 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[4].tiltHz = 8999.97f; arr[4].tiltStartDb = 1.918f; arr[4].tiltEndDb = -3.026f; arr[4].tiltTauMs = 214.39f;
         arr[4].envT0Ms = 2.525f; arr[4].envDb0 = -1.061f; arr[4].envT1Ms = 34.000f; arr[4].envDb1 = -8.000f;
         arr[4].envT2Ms = 102.000f; arr[4].envDb2 = 3.000f; arr[4].envT3Ms = 238.000f;
-        // ID 43 (Tomh-Ch3.wav): 73.06 -> 76.17
-        arr[6].melEqDb = {0.000f, -1.300f, 0.000f, -3.100f, -0.900f, 0.000f, 11.100f, 11.100f, 6.700f, 5.800f};
-        arr[6].tiltHz = 8999.97f; arr[6].tiltStartDb = 8.196f; arr[6].tiltTauMs = 70.35f; arr[6].envT0Ms = 12.792f;
-        arr[6].envDb0 = -5.186f; arr[6].envT1Ms = 56.283f; arr[6].envDb1 = 8.500f; arr[6].envT2Ms = 146.337f;
-        arr[6].envDb2 = 8.500f; arr[6].envT3Ms = 295.488f;
-        // ID 45 (Toml-Ch3.wav): 72.96 -> 74.06
-        arr[8].melEqDb = {0.000f, -0.900f, 3.100f, -2.200f, 0.900f, 0.000f, 8.000f, 10.200f, 8.000f, 8.000f};
         // ID 46 (HH_cl-Ch3.wav): 75.90 -> 79.29
         arr[9].melEqDb = {4.537f, -2.844f, 5.033f, 0.999f, -1.572f, -4.714f, -5.162f, -2.648f, -5.584f, 10.090f};
         arr[9].tiltHz = 8999.97f; arr[9].tiltStartDb = -1.637f; arr[9].tiltTauMs = 35.27f; arr[9].envT0Ms = 0.000f;
@@ -525,10 +509,6 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[0].pitchFastTauMs = 2.736f;
         arr[3].envDb3 = 11.000f;
         arr[4].pitchFastTauMs = 1.872f;
-        arr[6].decayMs = 369.599f;
-        arr[6].noiseDecayMs = 70.272f;
-        arr[8].baseFreqHz = 215.820f;
-        arr[8].envDb0 = -3.000f;
         arr[10].envDb3 = 5.000f;
         arr[10].attackMs = 0.186f;
         arr[14].envDb3 = 5.000f;
@@ -592,18 +572,6 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[5].electronics.filterCutoffHz = 7546.000f;
         arr[5].noiseDecayMs = 228.150f;
         arr[5].melEqDb = {0.000f, 0.000f, 0.000f, 8.000f, 8.000f, 8.000f, 0.000f, 0.000f, 0.000f, 0.000f};
-
-        // R-100 High Tom
-        arr[6].baseFreqHz = 216.989f;
-
-        // R-100 Mid Tom
-        arr[7].baseFreqHz = 114.244f;
-        arr[7].pitchFastSt = 2.200f;
-        arr[7].melEqDb = {0.000f, -5.500f, 0.000f, 8.000f, 8.000f, 8.000f, 8.000f, 8.000f, 8.000f, 8.000f};
-
-        // R-100 Low Tom
-        arr[8].decayMs = 714.000f;
-        arr[8].noiseDecayMs = 57.600f;
 
         // R-100 Closed HH
         arr[9].postHpfHz = 165.000f;
@@ -726,24 +694,6 @@ inline const std::array<DrumPreset, 24>& getPresets() noexcept {
         arr[4].envDb3 = 9.0f;
         arr[4].baseFreqHz = 176.3f;
         arr[4].attackMs = 1.8000f;
-
-        // High Tom
-        arr[6].noiseMix = 0.1038f;
-        arr[6].transientLevel = 0.7761f;
-        arr[6].eqHighDb = 6.2820f;
-        arr[6].tiltStartDb = 5.1960f;
-        arr[6].envDb2 = 11.5000f;
-        arr[6].envDb3 = 3.0000f;
-        arr[6].baseFreqHz = 161.0000f;
-
-        // Low Tom
-        arr[8].decayMs = 599.7600f;
-        arr[8].noiseDecayMs = 48.3840f;
-        arr[8].epromGateMs = 262.0288f;
-        arr[8].noiseMix = 0.3086f;
-        arr[8].eqHighDb = 4.9010f;
-        arr[8].tiltStartDb = -3.0000f;
-        arr[8].envDb2 = 3.0000f;
 
         // Closed Hi-Hat
         arr[9].epromGateMs = 97.8750f;

@@ -133,37 +133,35 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[3] = makeLm2Hat(24, "LM-2 Closed HH", 3564.0f,  172.0f, 0.86f, 4200.0f, 0.48f, 7400.0f);
         arr[4] = makeLm2Hat(25, "LM-2 Open HH",   2780.0f, 1080.0f, 0.92f, 1850.0f, 0.88f, 5400.0f);
 
-        // 26..28: LM-2 High / Mid / Low Toms (calibrated to Tom Orig 22/18/09: 180/151/97 Hz, long sustain, dynamic CEM3320)
+        // 26..28: LM-2 High / Mid / Low Toms from the initial VDE release (5dad623).
         auto makeLm2Tom = [](int id, const char* name, float freqHz, float clockHz,
                              float restCutHz, float peakCutHz, float decayMs) {
             DrumPreset p{};
             p.id = id; p.name = name;
             p.machine = MachineId::LM2; p.family = VoiceFamily::TomConga;
             p.baseFreqHz = freqHz;
-            p.pitchFastSt = 6.2f; p.pitchFastTauMs = 4.6f;
-            p.pitchSlowSt = 2.0f; p.pitchSlowTauMs = 54.0f;
-            p.attackMs = 0.45f; p.decayMs = decayMs; p.releaseMs = 45.0f;
+            p.pitchFastSt = 8.5f; p.pitchFastTauMs = 4.5f;
+            p.pitchSlowSt = 3.0f; p.pitchSlowTauMs = 56.0f;
+            p.attackMs = 0.20f; p.decayMs = decayMs; p.releaseMs = 36.0f;
             p.outputGain = 0.96f;
             p.modalCount = 6;
             p.modes[0] = {1.00f, 1.00f, 1.00f, 0.0f};
-            p.modes[1] = {1.59f, 0.34f, 0.62f, 0.4f};
-            p.modes[2] = {1.98f, 0.28f, 0.50f, 1.1f};
-            p.modes[3] = {2.54f, 0.24f, 0.40f, 1.9f};
-            p.modes[4] = {2.96f, 0.18f, 0.32f, 0.7f};
-            p.modes[5] = {3.42f, 0.12f, 0.24f, 1.6f};
-            p.damping = 0.30f; p.modalMix = 0.96f; p.harmonicMix = 0.72f;
-            p.bodyCoupling = 0.15f; p.shellFreqRatio = 1.59f; p.shellDecayMult = 0.60f;
-            p.transientLevel = 0.78f; p.transientDecayMs = 3.8f; p.transientCutoffHz = 4400.0f;
-            p.noiseLowHz = 580.0f; p.noiseLowGain = 1.15f;
-            p.noiseMidHz = 2100.0f; p.noiseMidGain = 1.05f;
-            p.noiseHighHz = 5000.0f; p.noiseHighGain = 0.75f;
-            p.noiseDecayMs = 22.0f; p.noiseMix = 0.22f;
-            p.electronics = ElectronicsConfig::forLm2(clockHz, restCutHz, true, peakCutHz, decayMs * 0.85f, 0.60f);
+            p.modes[1] = {1.59f, 0.50f, 0.66f, 0.4f};
+            p.modes[2] = {2.14f, 0.34f, 0.46f, 1.1f};
+            p.modes[3] = {2.30f, 0.28f, 0.40f, 1.9f};
+            p.modes[4] = {2.65f, 0.18f, 0.30f, 0.7f};
+            p.modes[5] = {2.92f, 0.14f, 0.24f, 1.6f};
+            p.damping = 0.30f; p.modalMix = 0.92f; p.harmonicMix = 0.44f;
+            p.bodyCoupling = 0.20f; p.shellFreqRatio = 1.42f; p.shellDecayMult = 0.76f;
+            p.transientLevel = 0.62f; p.transientDecayMs = 3.2f; p.transientCutoffHz = 3800.0f;
+            p.noiseLowHz = 780.0f; p.noiseMidHz = 2500.0f; p.noiseHighHz = 5600.0f;
+            p.noiseDecayMs = 26.0f; p.noiseMix = 0.12f;
+            p.electronics = ElectronicsConfig::forLm2(clockHz, restCutHz, true, peakCutHz, decayMs * 0.85f, 0.58f);
             return p;
         };
-        arr[5] = makeLm2Tom(26, "LM-2 High Tom", 180.0f, 31500.0f, 2400.0f, 11500.0f,  460.0f);
-        arr[6] = makeLm2Tom(27, "LM-2 Mid Tom",  151.0f, 29800.0f, 2000.0f, 10800.0f,  580.0f);
-        arr[7] = makeLm2Tom(28, "LM-2 Low Tom",   97.0f, 28400.0f, 1600.0f,  9800.0f,  920.0f);
+        arr[5] = makeLm2Tom(26, "LM-2 High Tom", 184.0f, 31500.0f, 2100.0f, 12200.0f, 275.0f);
+        arr[6] = makeLm2Tom(27, "LM-2 Mid Tom",  130.0f, 29800.0f, 1650.0f, 11400.0f, 340.0f);
+        arr[7] = makeLm2Tom(28, "LM-2 Low Tom",   88.0f, 28400.0f, 1250.0f, 10500.0f, 415.0f);
 
         // 29..30: LM-2 High / Low Conga (calibrated to Conga Orig 36 F#4 = 369 Hz & 24 F#3 = 186 Hz, pure wood tone)
         auto makeLm2Conga = [](int id, const char* name, float freqHz, float clockHz,
@@ -377,7 +375,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[13].eq2Db = 2.703f; arr[13].eqHighDb = 3.836f;
 
 
-        // Stage-2 timbre/attack refinement on weak presets (LM2 — OH only; toms/cymbals use physical fidelity calibration)
+        // Stage-2 timbre/attack refinement on weak presets (LM2 — OH only; cymbals use physical fidelity calibration)
         // ID 25 stage-2: 55.18 -> 58.60
         arr[4].attackMs = 10.454f; arr[4].metallicPulse = 0.739f; arr[4].fmIndex = 3.908f; arr[4].damping = 0.236f;
         arr[4].modes[1].amplitude = 0.603f; arr[4].modes[2].amplitude = 0.431f;
@@ -439,27 +437,7 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
 
 
         // === FIDELITY-12-BEGIN ===
-        // Fidelity-locked physical Toms, Cymbals & OHH (LM2)
-        // ID 26 (Tom Lindrum Orig 22.wav): fidelity-locked 48k=78.61 96k=77.05 E2ms=-5.9dB flat=0.565
-        arr[5].melEqDb = {-0.700f, -2.500f, -2.500f, -2.500f, -1.100f, 0.700f, 0.700f, 1.800f, 1.800f, 1.800f};
-        arr[5].attackMs = 0.684f; arr[5].decayMs = 715.993f; arr[5].epromGateMs = 400.589f; arr[5].transientLevel = 1.117f;
-        arr[5].noiseMix = 0.244f; arr[5].damping = 0.620f; arr[5].electronics.filterCutoffHz = 8979.503f; arr[5].tiltHz = 1600.000f;
-        arr[5].tiltStartDb = 6.000f; arr[5].tiltEndDb = 6.000f; arr[5].tiltTauMs = 132.778f; arr[5].envT0Ms = 0.000f;
-        arr[5].envT1Ms = 95.600f; arr[5].envDb1 = 2.000f; arr[5].envT2Ms = 254.933f; arr[5].envDb2 = 3.500f;
-        arr[5].envT3Ms = 504.556f;
-        // ID 27 (Tom Lindrum Orig 18.wav): fidelity-locked 48k=75.66 96k=75.85 E2ms=-5.4dB flat=0.419
-        arr[6].melEqDb = {-1.100f, 0.000f, 0.000f, 1.800f, 1.800f, 2.500f, 2.500f, 2.500f, 6.000f, 6.000f};
-        arr[6].attackMs = 0.450f; arr[6].decayMs = 870.765f; arr[6].epromGateMs = 470.224f; arr[6].transientLevel = 1.152f;
-        arr[6].noiseMix = 0.451f; arr[6].damping = 0.053f; arr[6].electronics.filterCutoffHz = 10551.166f; arr[6].envT0Ms = 0.000f;
-        arr[6].envT1Ms = 116.106f; arr[6].envDb1 = 3.107f; arr[6].envT2Ms = 309.616f; arr[6].envDb2 = 3.500f;
-        arr[6].envT3Ms = 612.782f;
-        // ID 28 (Tom Lindrum Orig 09.wav): fidelity-locked 48k=73.80 96k=69.83 E2ms=-4.9dB flat=0.583
-        arr[7].melEqDb = {-0.700f, 0.000f, 1.800f, 0.000f, 1.500f, -2.500f, -2.500f, -1.800f, 3.500f, 11.500f};
-        arr[7].attackMs = 0.450f; arr[7].decayMs = 1220.857f; arr[7].epromGateMs = 1062.268f; arr[7].transientLevel = 1.133f;
-        arr[7].noiseMix = 0.312f; arr[7].damping = 0.150f; arr[7].electronics.filterCutoffHz = 8966.867f; arr[7].tiltHz = 1600.000f;
-        arr[7].tiltStartDb = 6.000f; arr[7].tiltEndDb = 6.000f; arr[7].tiltTauMs = 180.000f; arr[7].envT0Ms = 0.000f;
-        arr[7].envT1Ms = 120.000f; arr[7].envDb1 = 1.470f; arr[7].envT2Ms = 340.000f; arr[7].envDb2 = 3.500f;
-        arr[7].envT3Ms = 950.000f;
+        // Fidelity-locked physical Cymbals & OHH (LM2)
         // ID 35 (Crash Lindrum Orig.wav): fidelity-locked 48k=65.47 96k=64.06 E2ms=-7.7dB flat=0.617
         arr[14].melEqDb = {2.500f, 2.500f, -1.100f, -1.100f, -1.800f, -2.500f, -1.800f, 1.800f, 0.000f, 0.000f};
         arr[14].attackMs = 2.200f; arr[14].decayMs = 2733.725f; arr[14].noiseDecayMs = 2592.063f; arr[14].epromGateMs = 1645.787f;
@@ -505,9 +483,6 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[1].pitchFastTauMs = 2.160f;
         arr[2].decayMs = 378.200f;
         arr[2].noiseDecayMs = 140.300f;
-        arr[5].envDb0 = -3.000f;
-        arr[6].modalMix = 1.248f;
-        arr[7].baseFreqHz = 105.730f;
         arr[8].attackMs = 1.292f;
         arr[12].envDb1 = -4.000f;
         arr[12].decayMs = 286.700f;
@@ -531,13 +506,6 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         arr[3].fixedNoiseAirBandwidth = true;
         arr[3].hatBodyHz = 364.0f; arr[3].hatBodyGain = 0.035f; arr[3].hatBodyDecayMs = 190.0f;
 
-        // LM-2 High Tom
-        arr[5].baseFreqHz = 188.028f;
-        arr[5].eq2Db = -6.000f;
-
-        // LM-2 Mid Tom
-        arr[6].baseFreqHz = 154.192f;
-        arr[6].noiseDecayMs = 15.180f;
 
         // LM-2 Cabasa
         arr[10].noiseMidHz = 3712.000f;

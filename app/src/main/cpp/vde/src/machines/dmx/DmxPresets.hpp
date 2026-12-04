@@ -77,24 +77,25 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
             DrumPreset p{};
             p.id = id; p.name = name;
             p.machine = MachineId::DMX; p.family = VoiceFamily::TomConga;
-            // Calibrated to DMX_Tom_001/004/006: fat punchy 178/116/86 Hz, crisp 0.5 ms stick impact, rich acoustic shell
             p.baseFreqHz = freqHz;
-            p.pitchFastSt = 6.5f; p.pitchFastTauMs = 5.0f;
-            p.pitchSlowSt = 2.0f; p.pitchSlowTauMs = 55.0f;
-            p.attackMs = 0.50f; p.decayMs = decayMs; p.releaseMs = 45.0f;
-            p.outputGain = 0.96f;
-            p.modalCount = 5;
+            p.pitchFastSt = 9.0f; p.pitchFastTauMs = 4.2f;
+            p.pitchSlowSt = 3.2f; p.pitchSlowTauMs = 48.0f;
+            p.attackMs = 0.2f; p.decayMs = decayMs; p.releaseMs = 35.0f;
+            p.outputGain = 0.95f;
+            p.modalCount = 6;
+            // Circular membrane Bessel mode ratios (01, 11, 21, 02, 31, 12)
             p.modes[0] = {1.00f, 1.00f, 1.00f, 0.0f};
-            p.modes[1] = {1.42f, 0.16f, 0.52f, 0.5f};
-            p.modes[2] = {1.68f, 0.18f, 0.42f, 1.2f};
-            p.modes[3] = {2.00f, 0.22f, 0.36f, 2.0f};
-            p.modes[4] = {2.40f, 0.10f, 0.26f, 0.8f};
-            p.damping = 0.34f; p.modalMix = 0.96f; p.harmonicMix = 0.78f;
-            p.bodyCoupling = 0.14f; p.shellFreqRatio = 1.68f; p.shellDecayMult = 0.48f;
-            p.transientLevel = 0.72f; p.transientDecayMs = 3.2f; p.transientCutoffHz = 3600.0f;
-            p.noiseLowHz = 650.0f; p.noiseMidHz = 2100.0f; p.noiseHighHz = 4800.0f;
-            p.noiseDecayMs = 14.0f; p.noiseMix = 0.14f;
-            p.electronics = ElectronicsConfig::forDmx(clockHz, cutoffHz, 0.58f);
+            p.modes[1] = {1.59f, 0.52f, 0.62f, 0.5f};
+            p.modes[2] = {2.14f, 0.34f, 0.44f, 1.2f};
+            p.modes[3] = {2.30f, 0.26f, 0.38f, 2.0f};
+            p.modes[4] = {2.65f, 0.18f, 0.28f, 0.8f};
+            p.modes[5] = {2.92f, 0.14f, 0.22f, 1.7f};
+            p.damping = 0.34f; p.modalMix = 0.90f; p.harmonicMix = 0.42f;
+            p.bodyCoupling = 0.18f; p.shellFreqRatio = 1.44f; p.shellDecayMult = 0.72f;
+            p.transientLevel = 0.65f; p.transientDecayMs = 3.0f; p.transientCutoffHz = 3400.0f;
+            p.noiseLowHz = 800.0f; p.noiseMidHz = 2600.0f; p.noiseHighHz = 5500.0f;
+            p.noiseDecayMs = 24.0f; p.noiseMix = 0.14f;
+            p.electronics = ElectronicsConfig::forDmx(clockHz, cutoffHz, 0.55f);
             return p;
         };
 
@@ -136,10 +137,10 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[4] = makeSnare(4, "DMX Snare Med",    0.52f, 1.00f, 150.0f, 0.86f, 0.88f, 11000.0f);
         arr[5] = makeSnare(5, "DMX Snare Accent", 0.90f, 1.08f, 158.0f, 0.98f, 0.94f, 11600.0f);
 
-        // 6..8: Toms High / Mid / Low (exact DMX_Tom_001/004/006 fundamentals 178 / 116 / 86 Hz)
-        arr[6] = makeTom(6, "DMX Tom High", 178.0f, 23800.0f, 5600.0f,  580.0f);
-        arr[7] = makeTom(7, "DMX Tom Mid",  116.0f, 20800.0f, 4800.0f,  860.0f);
-        arr[8] = makeTom(8, "DMX Tom Low",   86.0f, 18200.0f, 4000.0f, 1180.0f);
+        // 6..8: Toms High / Mid / Low from the initial VDE release (5dad623).
+        arr[6] = makeTom(6, "DMX Tom High", 192.0f, 23800.0f, 8400.0f, 240.0f);
+        arr[7] = makeTom(7, "DMX Tom Mid",  136.0f, 20800.0f, 7200.0f, 300.0f);
+        arr[8] = makeTom(8, "DMX Tom Low",   92.0f, 18200.0f, 6000.0f, 370.0f);
 
         // 9..11: Hi-Hat Closed / Closed Acc / Open (Open uses full wide-open 150 ms DMX A1 EPROM sustain)
         arr[9]  = makeHat(9,  "DMX HH Closed",     185.0f, 0.45f, 0.86f);
@@ -363,8 +364,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
         arr[19].noiseMix = 0.270f; arr[19].eq1Hz = 4059.288f; arr[19].eq1Db = -4.458f; arr[19].eq2Hz = 9286.152f;
         arr[19].eq2Db = 6.288f; arr[19].eqHighDb = 6.365f;
 
-
-        // Stage-2 timbre/attack refinement on weak presets (DMX — shakers/tamb only; toms/cymbals/OHH use physical fidelity calibration)
+        // Stage-2 timbre/attack refinement on weak presets (DMX — shakers/tamb only; cymbals/OHH use physical fidelity calibration)
         // ID 15 stage-2: 57.00 -> 60.07
         arr[15].attackMs = 28.319f; arr[15].decayMs = 75.271f; arr[15].noiseDecayMs = 111.893f; arr[15].damping = 0.215f;
         arr[15].eq1Db = -1.015f; arr[15].eq2Db = 9.122f; arr[15].eqHighDb = 2.911f;
@@ -445,25 +445,7 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
 
 
         // === FIDELITY-12-BEGIN ===
-        // Fidelity-locked physical Toms, Cymbals & OHH (DMX)
-        // ID 6 (DMX_Tom_001.wav): fidelity-locked 48k=74.73 96k=72.99 E2ms=-3.9dB flat=0.230
-        arr[6].melEqDb = {-0.700f, 0.000f, -1.800f, 9.800f, 6.600f, 8.000f, -6.200f, 0.000f, 0.700f, 2.500f};
-        arr[6].attackMs = 0.500f; arr[6].decayMs = 828.141f; arr[6].epromGateMs = 685.487f; arr[6].transientLevel = 0.592f;
-        arr[6].noiseMix = 0.208f; arr[6].damping = 0.602f; arr[6].electronics.filterCutoffHz = 4854.709f; arr[6].envT0Ms = 0.000f;
-        arr[6].envT1Ms = 114.335f; arr[6].envDb1 = 2.619f; arr[6].envT2Ms = 304.892f; arr[6].envDb2 = 3.500f;
-        arr[6].envT3Ms = 603.433f;
-        // ID 7 (DMX_Tom_004.wav): fidelity-locked 48k=70.55 96k=68.80 E2ms=-3.5dB flat=0.234
-        arr[7].melEqDb = {-1.800f, -1.800f, 1.800f, 0.000f, -0.700f, -1.800f, -1.800f, 1.100f, 0.700f, 2.500f};
-        arr[7].attackMs = 0.500f; arr[7].decayMs = 1204.315f; arr[7].epromGateMs = 729.128f; arr[7].transientLevel = 1.133f;
-        arr[7].noiseMix = 0.457f; arr[7].damping = 0.168f; arr[7].electronics.filterCutoffHz = 3269.771f; arr[7].envT0Ms = 0.000f;
-        arr[7].envT1Ms = 120.000f; arr[7].envDb1 = 1.963f; arr[7].envT2Ms = 340.000f; arr[7].envDb2 = 3.500f;
-        arr[7].envT3Ms = 924.537f;
-        // ID 8 (DMX_Tom_006.wav): fidelity-locked 48k=64.34 96k=62.05 E2ms=-5.3dB flat=0.191
-        arr[8].melEqDb = {0.000f, 0.700f, 2.500f, 2.500f, 2.500f, 0.000f, -2.500f, -2.500f, -2.500f, -2.500f};
-        arr[8].attackMs = 0.500f; arr[8].decayMs = 1385.316f; arr[8].epromGateMs = 1281.197f; arr[8].transientLevel = 1.415f;
-        arr[8].noiseMix = 0.457f; arr[8].damping = 0.212f; arr[8].electronics.filterCutoffHz = 2522.666f; arr[8].envT0Ms = 0.000f;
-        arr[8].envT1Ms = 120.000f; arr[8].envDb1 = 2.000f; arr[8].envT2Ms = 340.000f; arr[8].envDb2 = 3.500f;
-        arr[8].envT3Ms = 950.000f;
+        // Fidelity-locked physical Cymbals & OHH (DMX)
         // ID 11 (DMX_HH_A1_open.wav): fidelity-locked 48k=72.74 96k=61.98 E2ms=-7.7dB flat=0.816
         arr[11].melEqDb = {-2.500f, -2.500f, -2.500f, -2.500f, -2.500f, -1.800f, 0.000f, 0.000f, -1.800f, 0.000f};
         arr[11].attackMs = 0.700f; arr[11].decayMs = 743.414f; arr[11].noiseDecayMs = 803.777f; arr[11].fastDecayMix = 0.000f;
@@ -561,31 +543,6 @@ inline const std::array<DrumPreset, 21>& getPresets() noexcept {
 
         // Snare Accent
         arr[5].decayMs = 237.0f; arr[5].baseFreqHz = snareBodyHz;
-
-        // Tom High
-        arr[6].envDb3 = -8.0f; arr[6].decayMs = 745.3269f; arr[6].envT1Ms = 102.9015f;
-        arr[6].envT2Ms = 274.4028f; arr[6].envT3Ms = 543.0897f; arr[6].pitchFastSt = 8.45f;
-        arr[6].pitchFastTauMs = 6.5f; arr[6].electronics.filterCutoffHz = 5825.6508f;
-        arr[6].harmonicMix = 0.468f;
-        arr[6].melEqDb = {-4.7f, -4.0f, -5.8f, 9.8f, 6.6f, 8.0f, -4.2f, 2.0f, 2.7f, 2.5f};
-
-        // Tom Mid
-        arr[7].decayMs = 410.0f; arr[7].envT1Ms = 67.2f; arr[7].envT2Ms = 190.4f;
-        arr[7].envT3Ms = 517.7407f; arr[7].baseFreqHz = 121.5f;
-        arr[7].epromGateMs = 255.0f; arr[7].noiseDecayMs = 90.0f;
-        arr[7].pitchFastSt = 6.0f; arr[7].pitchFastTauMs = 28.0f;
-        arr[7].electronics.filterCutoffHz = 3923.7252f; arr[7].envDb2 = -7.5f; arr[7].modalMix = 0.576f;
-        arr[7].harmonicMix = 0.468f;
-        arr[7].melEqDb = {-5.8f, -5.8f, -2.2f, 0.0f, -0.7f, -1.8f, 2.2f, 5.1f, 4.7f, 2.5f};
-
-        // Tom Low
-        arr[8].decayMs = 470.0f; arr[8].envT1Ms = 50.0f; arr[8].envT2Ms = 170.0f; arr[8].envT3Ms = 290.0f;
-        arr[8].electronics.filterCutoffHz = 4500.0f; arr[8].envDb2 = -2.0f;
-        arr[8].baseFreqHz = 75.0f; arr[8].attackMs = 0.55f; arr[8].epromGateMs = 275.0f;
-        arr[8].harmonicMix = 0.65f; arr[8].modalMix = 0.7f;
-        arr[8].noiseDecayMs = 116.0f; arr[8].noiseMix = 0.4f; arr[8].transientLevel = 1.15f;
-        arr[8].pitchFastSt = 2.2f; arr[8].pitchFastTauMs = 12.0f; arr[8].envDb1 = 3.0f;
-        arr[8].melEqDb = {-4.0f, -3.3f, -1.5f, 2.5f, 2.5f, 0.0f, 1.5f, 1.5f, 1.5f, -2.5f};
 
         // HH Open
         arr[11].decayMs = 966.4382f; arr[11].noiseDecayMs = 1044.9101f; arr[11].epromGateMs = 170.1545f;

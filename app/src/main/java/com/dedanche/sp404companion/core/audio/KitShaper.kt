@@ -289,6 +289,16 @@ object KitShaper {
     private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run { shapePadAdmitted(pad, recipe, checkCancelled) }
 
     private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
+        pad.vintageDrumPatch?.takeIf { it.usesOberheimSample && !pad.preserveRenderedAudio }?.let {
+            val pcm = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
+                VintageDrumSynth.render(it, checkCancelled = checkCancelled)
+            }
+            return pad.copy(
+                pcm = pcm,
+                stereoPcm = null,
+                renderRecipe = PadRenderRecipe(127, TailLimitMode.FULL, MasterColorMode.CLEAN)
+            )
+        }
         val (vel, tailLimit, masterColor) = recipe
         val procedural = hasPatch(pad)
         // Procedural kits use the same native float shaping chain as HD export.
@@ -607,6 +617,10 @@ object KitShaper {
         sampleRate: Int = OfflineRenderRate.HIGH
     ): Pair<FloatArray, Int> = OfflineFloatAdmission.run { OfflineRenderRate.at(sampleRate) {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@at OfflineFloatAdmission.floats(0) to 1
+        pad.vintageDrumPatch?.takeIf { it.usesOberheimSample && !pad.preserveRenderedAudio }?.let {
+            val mono = VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
+            return@at if (exportStereo) OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
+        }
         val recipe = pad.renderRecipe
         if (pad.preserveRenderedAudio && recipe == null) {
             val channels = if (exportStereo && pad.pcm.isNotEmpty()) 2 else 1
@@ -682,6 +696,12 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): Pair<ShortArray, Int> = OfflineFloatAdmission.run {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@run pad.resolvedPcm(exportStereo)
+        pad.vintageDrumPatch?.takeIf { it.usesOberheimSample && !pad.preserveRenderedAudio }?.let {
+            val mono = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
+                VintageDrumSynth.render(it, checkCancelled = checkCancelled)
+            }
+            return@run if (exportStereo) OfflineFloatAdmission.shorts(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
+        }
         if (!hasPatch(pad)) {
             val useStereo = exportStereo && pad.stereoPcm != null
             val ch = if (useStereo) 2 else 1

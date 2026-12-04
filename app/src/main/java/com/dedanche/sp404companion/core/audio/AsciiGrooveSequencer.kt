@@ -740,7 +740,19 @@ object AsciiGrooveSequencer {
                 vintageDrumGenre == VintageDrumGenre.R100_ORIGINAL -> FOUR_FLOOR_GROOVE.copy(name = "OLD R-100")
                 else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
             }
-            return forEngineLayout(baseOld, VintageDrumSynth.TAB)
+            val mapped = forEngineLayout(baseOld, VintageDrumSynth.TAB)
+            if (vintageDrumGenre != VintageDrumGenre.DX_SAMPLES) return mapped
+            // DX has one kick, one hat sample, and one tom sample in the supplied bank.
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad ->
+                    when (pad) {
+                        1 -> 0
+                        5, 6 -> 4
+                        9 -> 8
+                        else -> pad
+                    }
+                }.distinct()
+            })
         }
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
             name = "SFX FX",

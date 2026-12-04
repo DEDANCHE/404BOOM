@@ -139,7 +139,13 @@ object WavFileDecoder {
         return offset == limit
     }
 
-    fun decodeOrNull(bytes: ByteArray, checkCancelled: () -> Unit = {}): DecodedAudio? {
+    fun decodeOrNull(bytes: ByteArray, checkCancelled: () -> Unit = {}): DecodedAudio? =
+        decode(bytes, DrumSynth.SAMPLE_RATE, checkCancelled)
+
+    internal fun decodeAtSourceRate(bytes: ByteArray, checkCancelled: () -> Unit): DecodedAudio? =
+        decode(bytes, null, checkCancelled)
+
+    private fun decode(bytes: ByteArray, playbackRate: Int?, checkCancelled: () -> Unit): DecodedAudio? {
         if (bytes.size < 44) return null
         if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") return null
         if (String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE" || !completeRiff(bytes)) return null
@@ -202,7 +208,7 @@ object WavFileDecoder {
         val frameBytes = bytesPerSample * channels
         if (dataSize % frameBytes != 0) return null
         val frames = dataSize.toLong() / frameBytes
-        val targetRate = DrumSynth.SAMPLE_RATE
+        val targetRate = playbackRate ?: sampleRate
         val maxSamples = 48L * 1024 * 1024 / Short.SIZE_BYTES
         val targetFrames = (frames * targetRate / sampleRate).coerceAtLeast(1L)
         if (frames * channels > maxSamples || targetFrames * channels > maxSamples) return null

@@ -13,6 +13,7 @@ internal fun KitPad.hatPriority(): Int {
         69 -> return 1
     }
     val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
+        ?: vintageDrumPatch?.let { OberheimSampleBank.drumVoice(it.presetId) }
     val articulation = drumPatch?.articulation ?: fmPatch?.articulation
     return when (voice) {
         DrumVoice.OPEN_HAT -> 1

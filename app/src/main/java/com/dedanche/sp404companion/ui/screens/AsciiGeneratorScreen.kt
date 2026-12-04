@@ -133,6 +133,99 @@ fun AsciiGeneratorScreen(
     var showBatchModal by remember { mutableStateOf(false) }
     var showBlendModal by remember { mutableStateOf(false) }
 
+    val showPadTweakBar = state.isEngineTab || state.isPadsTab
+    val previewControls: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsciiOledPeakMeter(
+                peakBars = viewModel.previewPeakBars,
+                fg = fg,
+                accent = accent,
+                groovePlaying = state.isGroovePlaying,
+                onToggleGroove = if (showPadTweakBar) {
+                    {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleGroovePlay()
+                    }
+                } else null
+            )
+
+            if (showPadTweakBar && !state.isExporting) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!state.isPadsTab) {
+                        Text(
+                            text = "[VLT:${state.savedKits.size}]",
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .border(1.dp, fg)
+                                .clickable {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showVaultModal = true
+                                }
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = "[Q:${state.batchQueue.size}]",
+                        color = if (state.batchQueue.isNotEmpty()) contrastOnFill(accent, bg) else accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(if (state.batchQueue.isNotEmpty()) accent else bg)
+                            .border(1.dp, accent)
+                            .clickable {
+                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showBatchModal = true
+                            }
+                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                    )
+                    if (state.canPrevActive) {
+                        Text(
+                            text = "[PREV]",
+                            color = contrastOnFill(accent, bg),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(accent)
+                                .clickable {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.stepPrevKit()
+                                }
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (state.canNextActive) {
+                        Text(
+                            text = "[NEXT]",
+                            color = contrastOnFill(accent, bg),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(accent)
+                                .clickable {
+                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.stepNextKit()
+                                }
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     var containerPosInRoot by remember { mutableStateOf(Offset.Zero) }
     var containerWidthPx by remember { mutableIntStateOf(0) }
     var sp404DropBounds by remember { mutableStateOf<Rect?>(null) }
@@ -482,103 +575,22 @@ fun AsciiGeneratorScreen(
                     )
                 }
 
-                // === ASCII OLED STATUS BAR + KIT HISTORY [PREV] / [NEXT] ===
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(BorderStroke(1.dp, statusBorderBrush))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AsciiStatusText(
-                        baseStatus = state.statusMessage,
-                        triggerStatusFlow = viewModel.liveTriggerStatus,
-                        accent = accent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AsciiOledPeakMeter(
-                        peakBars = viewModel.previewPeakBars,
-                        fg = fg,
-                        accent = accent,
-                        groovePlaying = state.isGroovePlaying,
-                        onToggleGroove = if (state.isEngineTab || state.isPadsTab) {
-                            {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleGroovePlay()
-                            }
-                        } else null
-                    )
-
-                    if ((state.isEngineTab || state.isPadsTab) && !state.isExporting) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(start = 4.dp)
-                        ) {
-                            if (!state.isPadsTab) {
-                                Text(
-                                    text = "[VLT:${state.savedKits.size}]",
-                                    color = fg,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .border(1.dp, fg)
-                                        .clickable {
-                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            showVaultModal = true
-                                        }
-                                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                                )
-                            }
-                            Text(
-                                text = "[Q:${state.batchQueue.size}]",
-                                color = if (state.batchQueue.isNotEmpty()) contrastOnFill(accent, bg) else accent,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .background(if (state.batchQueue.isNotEmpty()) accent else bg)
-                                    .border(1.dp, accent)
-                                    .clickable {
-                                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showBatchModal = true
-                                    }
-                                    .padding(horizontal = 3.dp, vertical = 1.dp)
-                            )
-                            if (state.canPrevActive) {
-                                Text(
-                                    text = "[PREV]",
-                                    color = contrastOnFill(accent, bg),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .background(accent)
-                                        .clickable {
-                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.stepPrevKit()
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
-                            if (state.canNextActive) {
-                                Text(
-                                    text = "[NEXT]",
-                                    color = contrastOnFill(accent, bg),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .background(accent)
-                                        .clickable {
-                                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.stepNextKit()
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
+                if (!showPadTweakBar) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(BorderStroke(1.dp, statusBorderBrush))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsciiStatusText(
+                            baseStatus = state.statusMessage,
+                            triggerStatusFlow = viewModel.liveTriggerStatus,
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        previewControls()
                     }
                 }
             }
@@ -656,7 +668,7 @@ fun AsciiGeneratorScreen(
             }
 
             ScreenSection {
-                if (state.isEngineTab || state.isPadsTab) {
+                if (showPadTweakBar) {
                     val audioPerformance by viewModel.previewPerformance.collectAsState()
                     audioPerformance.error?.let { message ->
                         Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
@@ -664,12 +676,17 @@ fun AsciiGeneratorScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     AsciiPadTweakBar(
                         state = state,
+                        previewControls = previewControls,
                         isLandscape = isLandscape,
                         panelWidth = screenWidth,
                         fg = fg,
                         bg = bg,
                         dim = dim,
                         accent = accent,
+                        onOberheimTweak = { pitch, level ->
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.tweakSelectedOberheimVoice(pitch, level)
+                        },
                         onTweak = { pitch, decay, tone, drive, punch, res ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.tweakSelectedPad(

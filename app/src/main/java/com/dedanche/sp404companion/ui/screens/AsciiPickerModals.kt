@@ -354,16 +354,6 @@ internal fun AsciiGenrePickerModal(
                                     onDismiss()
                                 }
                             }
-                            item(key = VintageDrumGenre.MIXED_VINTAGE.name) {
-                                GenrePickerRow(
-                                    label = VintageDrumGenre.MIXED_VINTAGE.label,
-                                    selected = state.selectedVintageDrumGenre == VintageDrumGenre.MIXED_VINTAGE,
-                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
-                                ) {
-                                    viewModel.selectVintageDrumGenre(VintageDrumGenre.MIXED_VINTAGE)
-                                    onDismiss()
-                                }
-                            }
                             items(VintageMachineGroup.entries, key = { it.name }) { group ->
                                 GenrePickerRow(
                                     label = group.label,

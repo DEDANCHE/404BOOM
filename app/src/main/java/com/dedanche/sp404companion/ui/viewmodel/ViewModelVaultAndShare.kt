@@ -688,6 +688,10 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             runCatchingCancellable {
                 runInterruptible {
                     AudioRenderWorkers.mapIndexed(snapshot) { _, (slot, pcmChecksum) ->
+                        if (slot.kitPad.renderRecipe == null && slot.kitPad.pcm.isEmpty() &&
+                            decoded.engineTag == "OLD" && decoded.genreName == VintageDrumGenre.DX_SAMPLES.name &&
+                            OberheimSampleBank.isDxEmptyPad(slot.index)
+                        ) return@mapIndexed slot
                         val pad = KitShaper.recreatePad(slot.kitPad, checkCancelled)
                         check(pad.pcm.isNotEmpty() && pad.pcm.contentHashCode() == pcmChecksum)
                         slot.copy(kitPad = pad)

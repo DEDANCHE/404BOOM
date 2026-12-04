@@ -62,12 +62,14 @@ import kotlin.math.roundToInt
 @Composable
 internal fun AsciiPadTweakBar(
     state: GeneratorUiState,
+    previewControls: @Composable () -> Unit,
     isLandscape: Boolean,
     panelWidth: Dp,
     fg: Color,
     bg: Color,
     dim: Color,
     accent: Color,
+    onOberheimTweak: (pitchDelta: Float, levelDelta: Float) -> Unit,
     onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
@@ -100,6 +102,7 @@ internal fun AsciiPadTweakBar(
     val slot = state.activePads.getOrNull(idx)
     val kitPad = slot?.kitPad
     val activePad = kitPad?.takeIf { !slot.isEmptyCollectorSlot() }
+    val oberheim = activePad?.vintageDrumPatch?.takeIf { it.usesOberheimSample }
     val hasPad = activePad != null
     val (padName, telemetry, tweakVals) = remember(activePad) {
         if (activePad != null) {
@@ -123,17 +126,22 @@ internal fun AsciiPadTweakBar(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             Text(
                 text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
                 color = accent,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                previewControls()
+            }
             Text(
                 text = telemetry,
                 color = if (hasPad) fg else dim,
@@ -143,6 +151,22 @@ internal fun AsciiPadTweakBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (oberheim != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TweakStepGroup(
+                    TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, oberheim.pitchSemitones),
+                        { onOberheimTweak(-1f, 0f) }, { onOberheimTweak(1f, 0f) }),
+                    fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                )
+                TweakStepGroup(
+                    TweakParameter("VOL", "${(oberheim.level * 100f).roundToInt()}%",
+                        { onOberheimTweak(0f, -0.05f) }, { onOberheimTweak(0f, 0.05f) }),
+                    fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                )
+            }
+            return@Column
+        }
+        if (!hasPad && state.isVintageDrumTab && state.resolvedVintageDrumGenre.usesOberheimSamples) return@Column
         val toolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(toolbarScroll),

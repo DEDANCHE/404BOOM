@@ -18,7 +18,8 @@ enum class VintageMachineGroup(
     LM2("LinnDrum LM-2 (1982)", "LM-2 82"),
     R100("Kawai R-100 (1986)", "R-100 86"),
     TR707("Roland TR-707 (1985)", "TR-707"),
-    TR727("Roland TR-727 (1985)", "TR-727")
+    TR727("Roland TR-727 (1985)", "TR-727"),
+    DX("Oberheim DX", "DX")
 }
 
 /**
@@ -81,14 +82,19 @@ enum class VintageDrumGenre(
     TR727_HOODTRAP("TR-727 — Hoodtrap", "727 HOOD", "TR-727 percussion with Modern Hoodtrap processing", 146, true, 3, VintageMachineGroup.TR727, "Hoodtrap"),
     TR727_PHONK("TR-727 — Phonk", "727 PHONK", "TR-727 percussion with Modern Phonk processing", 130, true, 4, VintageMachineGroup.TR727, "Phonk"),
     TR727_BOOMBAP("TR-727 — Boom Bap", "727 B-BAP", "TR-727 percussion with Modern Boom Bap processing", 92, true, 5, VintageMachineGroup.TR727, "Boom Bap"),
-    TR727_DANCEHALL_90S("TR-727 — 90's Digital Dancehall", "727 DH90", "TR-727 percussion with Modern Dancehall processing", 94, true, 6, VintageMachineGroup.TR727, "90's Digital Dancehall");
+    TR727_DANCEHALL_90S("TR-727 — 90's Digital Dancehall", "727 DH90", "TR-727 percussion with Modern Dancehall processing", 94, true, 6, VintageMachineGroup.TR727, "90's Digital Dancehall"),
+
+    DMX_SAMPLES("Oberheim DMX", "DMX", "16 sounds from the DMX sample bank", 112, false, 0, VintageMachineGroup.DMX, "Samples"),
+    DX_SAMPLES("Oberheim DX", "DX", "12 sounds from the DX sample bank", 112, false, 0, VintageMachineGroup.DX, "Samples");
+
+    val usesOberheimSamples: Boolean get() = this == DMX_SAMPLES || this == DX_SAMPLES
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
 
 data class VintageDrumPatch(
     val presetId: Int = 1,
-    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727
+    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX
     val modernMode: Boolean = false,
     val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap, 6=Dancehall90s
     val pitchSemitones: Float = 0f,
@@ -114,9 +120,20 @@ data class VintageDrumPatch(
     val level: Float = 0.95f,
     val seed: Int = 1001
 ) {
+    val usesOberheimSample: Boolean get() = OberheimSampleBank.contains(presetId)
+
     fun validated(): VintageDrumPatch {
         val pid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
         val info = VintageDrumSynth.presetInfo(pid)
+        if (OberheimSampleBank.contains(pid)) {
+            val limit = OberheimSampleBank.TUNING_LIMIT
+            return VintageDrumPatch(
+                presetId = pid,
+                machineId = info.machineId,
+                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-limit, limit) ?: 0f,
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+            )
+        }
         return copy(
             presetId = pid,
             machineId = info.machineId,
@@ -180,7 +197,7 @@ data class VintagePresetInfo(
     val id: Int,
     val name: String,
     val padLabel: String,
-    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727
+    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX
     val familyId: Int,   // 0=Kick, 1=Snare, 2=TomConga, 3=CymbalHH, 4=Clap, 5=Metallic, 6=Shaker, 7=WoodRim
     val muteGroup: Int,  // 0 = independent, 1–10 = shared playback channels
     val nominalHz: Float,
@@ -192,23 +209,27 @@ data class VintagePresetInfo(
             1 -> "LM2"
             3 -> "TR-707"
             4 -> "TR-727"
+            5 -> "DX"
             else -> "R100"
         }
 }
 
 /**
- * Kotlin interface & kit generator for the C++17 sample-free `VintageDrumEngine` (`[OLD]` tab).
- * Uses `NativeVdeAudio` (compiled C++17 engine in `libboom_audio.so`) on Android devices,
- * with a clean sample-free JVM fallback for host unit-test environments.
+ * [OLD] kit generation and playback. The Oberheim banks use packaged samples.
+ * Legacy patches still use the native vintage synthesizer or its JVM fallback.
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = 91
+    const val PRESET_COUNT: Int = OberheimSampleBank.FIRST_ID + OberheimSampleBank.VOICE_COUNT
+    val selectableGenres: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
+        it != VintageDrumGenre.MIXED_VINTAGE &&
+            (it.machineGroup != VintageMachineGroup.DMX || it.usesOberheimSamples)
+    }
 
     val STYLE_LABELS: List<String> = listOf("ORIG", "TRAP", "DRIL", "HOOD", "PHNK", "BBAP", "DH90")
 
     /** Metadata mirror of C++ `vde::PresetRegistry`. */
-    val PRESETS: List<VintagePresetInfo> = listOf(
+    private val PRESETS: List<VintagePresetInfo> = listOf(
         // 0..20: Oberheim DMX (1981) — 21 presets (calibrated to DMX_Raw)
         VintagePresetInfo(0, "DMX Kick Soft", "DMX BD S", 0, 0, 0, 45f, 104f),
         VintagePresetInfo(1, "DMX Kick Med", "DMX BD M", 0, 0, 0, 45f, 110f),
@@ -216,9 +237,9 @@ object VintageDrumSynth {
         VintagePresetInfo(3, "DMX Snare Soft", "DMX SD S", 0, 1, 0, 164f, 142f),
         VintagePresetInfo(4, "DMX Snare Med", "DMX SD M", 0, 1, 0, 164f, 150f),
         VintagePresetInfo(5, "DMX Snare Accent", "DMX SD A", 0, 1, 0, 164f, 158f),
-        VintagePresetInfo(6, "DMX Tom High", "DMX TOMH", 0, 2, 0, 175f, 680f),
-        VintagePresetInfo(7, "DMX Tom Mid", "DMX TOMM", 0, 2, 0, 121.5f, 410.0f),
-        VintagePresetInfo(8, "DMX Tom Low", "DMX TOML", 0, 2, 0, 75.0f, 470.0f),
+        VintagePresetInfo(6, "DMX Tom High", "DMX TOMH", 0, 2, 0, 192f, 240f),
+        VintagePresetInfo(7, "DMX Tom Mid", "DMX TOMM", 0, 2, 0, 136f, 300f),
+        VintagePresetInfo(8, "DMX Tom Low", "DMX TOML", 0, 2, 0, 92f, 370f),
         VintagePresetInfo(9, "DMX HH Closed", "DMX CHH", 0, 3, 1, 3429f, 185f),
         VintagePresetInfo(10, "DMX HH Closed Acc", "DMX CHHA", 0, 3, 1, 3429f, 190f),
         VintagePresetInfo(11, "DMX HH Open", "DMX OHH", 0, 3, 1, 3429f, 155f),
@@ -238,9 +259,9 @@ object VintageDrumSynth {
         VintagePresetInfo(23, "LM-2 Sidestick", "LM2 SIDE", 1, 7, 0, 544f, 310f),
         VintagePresetInfo(24, "LM-2 Closed HH", "LM2 CHH", 1, 3, 1, 3564f, 172f),
         VintagePresetInfo(25, "LM-2 Open HH", "LM2 OHH", 1, 3, 1, 2780f, 1080f),
-        VintagePresetInfo(26, "LM-2 High Tom", "LM2 TOMH", 1, 2, 0, 180f, 640f),
-        VintagePresetInfo(27, "LM-2 Mid Tom", "LM2 TOMM", 1, 2, 0, 151f, 840f),
-        VintagePresetInfo(28, "LM-2 Low Tom", "LM2 TOML", 1, 2, 0, 97f, 1120f),
+        VintagePresetInfo(26, "LM-2 High Tom", "LM2 TOMH", 1, 2, 0, 184f, 275f),
+        VintagePresetInfo(27, "LM-2 Mid Tom", "LM2 TOMM", 1, 2, 0, 130f, 340f),
+        VintagePresetInfo(28, "LM-2 Low Tom", "LM2 TOML", 1, 2, 0, 88f, 415f),
         VintagePresetInfo(29, "LM-2 High Conga", "LM2 CNGH", 1, 2, 0, 369f, 265f),
         VintagePresetInfo(30, "LM-2 Low Conga", "LM2 CNGL", 1, 2, 0, 186f, 520f),
         VintagePresetInfo(31, "LM-2 Cabasa", "LM2 CABA", 1, 6, 0, 2719f, 78f),
@@ -257,9 +278,9 @@ object VintageDrumSynth {
         VintagePresetInfo(40, "R-100 SD 1 (Crack)", "R100 SD1", 2, 1, 0, 188f, 258f),
         VintagePresetInfo(41, "R-100 SD 2 (Gated Cavern)", "R100 SD2", 2, 1, 0, 176.3f, 290f),
         VintagePresetInfo(42, "R-100 SD 3 (Punch)", "R100 SD3", 2, 1, 0, 168f, 195f),
-        VintagePresetInfo(43, "R-100 High Tom", "R100 TMH", 2, 2, 0, 161f, 415f),
-        VintagePresetInfo(44, "R-100 Mid Tom", "R100 TMM", 2, 2, 0, 134f, 480f),
-        VintagePresetInfo(45, "R-100 Low Tom", "R100 TML", 2, 2, 0, 198f, 420f),
+        VintagePresetInfo(43, "R-100 High Tom", "R100 TMH", 2, 2, 0, 198f, 255f),
+        VintagePresetInfo(44, "R-100 Mid Tom", "R100 TMM", 2, 2, 0, 138f, 325f),
+        VintagePresetInfo(45, "R-100 Low Tom", "R100 TML", 2, 2, 0, 94f, 405f),
         VintagePresetInfo(46, "R-100 Closed HH", "R100 CHH", 2, 3, 1, 3885f, 198f),
         VintagePresetInfo(47, "R-100 Open HH", "R100 OHH", 2, 3, 1, 2850f, 840f),
         VintagePresetInfo(48, "R-100 Crash 1", "R100 CR1", 2, 3, 2, 2180f, 1720f),
@@ -280,9 +301,9 @@ object VintageDrumSynth {
         VintagePresetInfo(62, "TR-707 Kick 2", "707 BD2", 3, 0, 4, 60.6f, 116f),
         VintagePresetInfo(63, "TR-707 Snare 1", "707 SD1", 3, 1, 5, 149.3f, 287.00001f),
         VintagePresetInfo(64, "TR-707 Snare 2", "707 SD2", 3, 1, 5, 147.63f, 226.76839f),
-        VintagePresetInfo(65, "TR-707 High Tom", "707 TOM H", 3, 2, 8, 175.46761f, 1470f),
-        VintagePresetInfo(66, "TR-707 Mid Tom", "707 TOM M", 3, 2, 3, 139.00679f, 1512f),
-        VintagePresetInfo(67, "TR-707 Low Tom", "707 TOM L", 3, 2, 2, 92.6835f, 1490f),
+        VintagePresetInfo(65, "TR-707 High Tom", "707 TOM H", 3, 2, 8, 149.84f, 1470f),
+        VintagePresetInfo(66, "TR-707 Mid Tom", "707 TOM M", 3, 2, 3, 114.46f, 1512f),
+        VintagePresetInfo(67, "TR-707 Low Tom", "707 TOM L", 3, 2, 2, 92.88f, 1442f),
         VintagePresetInfo(68, "TR-707 Closed Hi-Hat", "707 CHH", 3, 3, 1, 3750f, 157.76f),
         VintagePresetInfo(69, "TR-707 Open Hi-Hat", "707 OHH", 3, 3, 1, 3750f, 520.8f),
         VintagePresetInfo(70, "TR-707 Rimshot", "707 RIM", 3, 7, 6, 943f, 119f),
@@ -295,10 +316,10 @@ object VintageDrumSynth {
         VintagePresetInfo(76, "TR-727 High Bongo", "727 BONGO H", 4, 2, 4, 758.66f, 170.52f),
         VintagePresetInfo(77, "TR-727 Low Bongo", "727 BONGO L", 4, 2, 4, 265f, 255.55f),
         VintagePresetInfo(78, "TR-727 Muted High Conga", "727 CONGA MUTE", 4, 2, 5, 650.16f, 151f),
-        VintagePresetInfo(79, "TR-727 Open High Conga", "727 CONGA OPEN", 4, 2, 5, 324f, 243.56f),
+        VintagePresetInfo(79, "TR-727 Open High Conga", "727 CONGA OPEN", 4, 2, 5, 324f, 243.55509f),
         VintagePresetInfo(80, "TR-727 Low Conga", "727 CONGA LOW", 4, 2, 2, 215f, 527.47862f),
-        VintagePresetInfo(81, "TR-727 High Timbale", "727 TIMBALE H", 4, 2, 3, 360f, 1313.19f),
-        VintagePresetInfo(82, "TR-727 Low Timbale", "727 TIMBALE L", 4, 2, 1, 285f, 1240.34f),
+        VintagePresetInfo(81, "TR-727 High Timbale", "727 TIMBALE H", 4, 2, 3, 360f, 1313.18608f),
+        VintagePresetInfo(82, "TR-727 Low Timbale", "727 TIMBALE L", 4, 2, 1, 285f, 1240.33605f),
         VintagePresetInfo(83, "TR-727 High Agogo", "727 AGOGO H", 4, 5, 6, 1316.52f, 207f),
         VintagePresetInfo(84, "TR-727 Low Agogo", "727 AGOGO L", 4, 5, 6, 1058f, 238f),
         VintagePresetInfo(85, "TR-727 Cabasa", "727 CABASA", 4, 6, 7, 5100f, 169.4f),
@@ -309,8 +330,10 @@ object VintageDrumSynth {
         VintagePresetInfo(90, "TR-727 Star Chime", "727 STAR CHIME", 4, 3, 10, 3365f, 2150f)
     )
 
-    fun presetInfo(presetId: Int): VintagePresetInfo =
-        PRESETS[presetId.coerceIn(0, PRESETS.lastIndex)]
+    fun presetInfo(presetId: Int): VintagePresetInfo {
+        val id = presetId.coerceIn(0, PRESET_COUNT - 1)
+        return OberheimSampleBank.info(id) ?: PRESETS[id]
+    }
 
     fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre {
         if (name.isNullOrBlank()) return fallback
@@ -327,7 +350,7 @@ object VintageDrumSynth {
 
     fun resolveGenre(selected: VintageDrumGenre, rng: Random): VintageDrumGenre {
         if (selected != VintageDrumGenre.ANY) return selected
-        val pool = VintageDrumGenre.entries.filter { it != VintageDrumGenre.ANY }
+        val pool = selectableGenres.filter { it != VintageDrumGenre.ANY }
         return pool[rng.nextInt(pool.size)]
     }
 
@@ -346,6 +369,9 @@ object VintageDrumSynth {
         checkCancelled: () -> Unit = {}
     ): Pair<VintageDrumGenre, List<KitPad>> {
         val resolved = resolveGenre(genre, rng)
+        if (resolved.usesOberheimSamples) {
+            return resolved to OberheimSampleBank.generateKit(requireNotNull(resolved.machineGroup), activePadIndices, checkCancelled)
+        }
         val st = resolved.styleId
         val isDancehall = (st == 6)
         val isPhonk = (st == 4)
@@ -385,6 +411,7 @@ object VintageDrumSynth {
             VintageMachineGroup.TR727 -> listOf(
                 80, 77, 81, 76, 85, 86, 88, 78, 79, 82, 87, 84, 83, 89, 87, 90
             )
+            VintageMachineGroup.DX -> error("DX is a sample bank")
             null -> listOf(
                 listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
                 listOf(1, 38, 21)[rng.nextInt(3)],              // 1: Alt Kick
@@ -449,6 +476,7 @@ object VintageDrumSynth {
     ): FloatArray {
         checkCancelled()
         val p = patch.validated()
+        if (p.usesOberheimSample) return OberheimSampleBank.render(p, OfflineRenderRate.current, checkCancelled)
         val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
         val sr = OfflineRenderRate.current.toFloat()
         val info = presetInfo(p.presetId)
@@ -490,6 +518,12 @@ object VintageDrumSynth {
     ): ShortArray {
         checkCancelled()
         val p = patch.validated()
+        if (p.usesOberheimSample) {
+            val samples = OberheimSampleBank.render(p, OfflineRenderRate.current, checkCancelled)
+            return OfflineFloatAdmission.shorts(samples.size) {
+                (samples[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
+            }
+        }
         val velNorm = (velocity.coerceIn(1, 127) / 127f).coerceIn(0.05f, 1f)
         val sr = OfflineRenderRate.current.toFloat()
         val info = presetInfo(p.presetId)
