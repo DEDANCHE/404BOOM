@@ -753,7 +753,14 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
     vintageDrumRollJob?.cancel()
     vintageDrumRollJob = launchRender launch@{
         val current = _state.value
-        val unlocked = if (initial || current.vintageDrumPads.isEmpty()) {
+        val seedInt = Random.nextInt(0x1000, 0x10000)
+        val selected = current.selectedVintageDrumGenre
+        val requested = if (selected in VintageDrumSynth.selectableGenres) selected else VintageDrumGenre.DMX_SAMPLES
+        val resolvedGenre = VintageDrumSynth.resolveGenre(requested, Random(seedInt xor 0x404B00))
+        val switchingSampleBank = resolvedGenre != current.resolvedVintageDrumGenre &&
+            (resolvedGenre.usesOberheimSamples || current.resolvedVintageDrumGenre.usesOberheimSamples)
+        val replaceKit = initial || switchingSampleBank
+        val unlocked = if (replaceKit || current.vintageDrumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.vintageDrumPads.filter { !it.isLocked }.map { it.index }.toSet()
@@ -766,10 +773,8 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
             }
             return@launch
         }
-        val seedInt = Random.nextInt(0x1000, 0x10000)
         val seedHex = "%04X".format(Locale.ROOT, seedInt)
         val seededRandom = Random(seedInt)
-        val resolvedGenre = VintageDrumSynth.resolveGenre(current.selectedVintageDrumGenre, Random(seedInt xor 0x404B00))
         val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, activePadIndices = emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
@@ -777,10 +782,11 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
             tweakJob?.cancel()
             clearPadUndoForTab(VintageDrumSynth.TAB)
             val livePads = _state.value.vintageDrumPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, replaceKit)
             val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
+                    selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == selected) requested else it.selectedVintageDrumGenre,
                     resolvedVintageDrumGenre = resolvedGenre,
                     vintageDrumSeedHex = seedHex,
                     vintageDrumPads = merged,

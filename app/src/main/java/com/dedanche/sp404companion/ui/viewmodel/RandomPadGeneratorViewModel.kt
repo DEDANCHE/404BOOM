@@ -347,7 +347,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
     val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
-    val availableVintageDrumGenres: List<VintageDrumGenre> = VintageDrumGenre.entries.toList()
+    val availableVintageDrumGenres: List<VintageDrumGenre> = VintageDrumSynth.selectableGenres
 
     init {
         val previousWriter = closingSessionWriter
@@ -889,7 +889,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
         _state.update { current ->
-            val updatedPads = if (current.keepLocksOnGenreChange) current.vintageDrumPads else current.vintageDrumPads.map { it.copy(isLocked = false) }
+            val switchingSampleBank = genre != current.resolvedVintageDrumGenre &&
+                (genre.usesOberheimSamples || current.resolvedVintageDrumGenre.usesOberheimSamples)
+            val updatedPads = if (current.keepLocksOnGenreChange && !switchingSampleBank) {
+                current.vintageDrumPads
+            } else {
+                current.vintageDrumPads.map { it.copy(isLocked = false) }
+            }
             current.copy(selectedVintageDrumGenre = genre, vintageDrumPads = updatedPads, grooveBpmOverride = null, statusMessage = "OLD GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollVintageDrumKit() else persistAsync()
@@ -1539,6 +1545,65 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         return applied
     }
 
+    fun tweakSelectedOberheimVoice(pitchDelta: Float, levelDelta: Float) {
+        val snap = _state.value
+        val slot = snap.activePads.getOrNull(snap.selectedPadIndex) ?: return
+        val patch = slot.kitPad.vintageDrumPatch?.takeIf { it.usesOberheimSample } ?: return
+        val updated = patch.copy(
+            pitchSemitones = patch.pitchSemitones + pitchDelta,
+            level = patch.level + levelDelta
+        ).validated()
+        if (updated == patch) return
+        val label = "${VintageDrumSynth.presetInfo(patch.presetId).machineTag} VOICE ADJUSTED"
+        fun adjusted(pad: KitPad, original: VintageDrumPatch): KitPad = pad.copy(
+            vintageDrumPatch = original.copy(pitchSemitones = updated.pitchSemitones, level = updated.level).validated(),
+            pcm = ShortArray(0),
+            stereoPcm = null,
+            preserveRenderedAudio = false
+        )
+        if (!snap.isVintageDrumTab) {
+            transformSelectedPadPatch { pad ->
+                val original = pad.vintageDrumPatch?.takeIf { it == patch } ?: return@transformSelectedPadPatch null
+                adjusted(pad, original) to label
+            }
+            return
+        }
+
+        val channel = VintageDrumSynth.presetInfo(patch.presetId).muteGroup
+        val affected = snap.vintageDrumPads.filter { candidate ->
+            val other = candidate.kitPad.vintageDrumPatch
+            other != null && other.usesOberheimSample && other.machineId == patch.machineId &&
+                VintageDrumSynth.presetInfo(other.presetId).muteGroup == channel
+        }
+        tweakJob?.cancel()
+        tweakJob = launchRender {
+            val rerendered = KitShaper.shapeKit(
+                pads = affected.map { adjusted(it.kitPad, requireNotNull(it.kitPad.vintageDrumPatch)) },
+                dynamics = KitDynamicsMode.HARD_127,
+                tailLimit = TailLimitMode.FULL,
+                seed = 0,
+                checkCancelled = { ensureActive() }
+            ).associateBy { it.padIndex }
+            ensureActive()
+            val applied = withContext(Dispatchers.Main.immediate) {
+                val current = _state.value
+                if (!current.isVintageDrumTab || affected.any { current.vintageDrumPads.getOrNull(it.index) !== it }) {
+                    return@withContext false
+                }
+                val pads = current.vintageDrumPads.map { old ->
+                    rerendered[old.index]?.let { old.copy(kitPad = it) } ?: old
+                }
+                _state.update { it.copy(vintageDrumPads = pads, statusMessage = label) }
+                updateHistoryForTab(VintageDrumSynth.TAB, pads)
+                true
+            }
+            if (applied) {
+                rerendered[slot.index]?.let { previewPlayer.playPad(it) }
+                persistAsync()
+            }
+        }
+    }
+
     fun tweakSelectedPad(
         pitchDeltaSemis: Float = 0f,
         decayMult: Float = 1f,
@@ -1838,11 +1903,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     /** Cycles through the vintage drum presets on the selected `[OLD]` pad. */
     fun cycleSelectedPadVintagePreset() = transformSelectedPadPatch { kp ->
         val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        if (p.usesOberheimSample) return@transformSelectedPadPatch null
         val bank = DrumHitBank.forTab(_state.value.activeTab)
         val restricted = bank == DrumHitBank.COWBELL || bank == DrumHitBank.HANDCLAP
-        val candidateCount = if (restricted) VintageDrumSynth.PRESET_COUNT - 1 else 1
+        val candidateCount = if (restricted) OberheimSampleBank.FIRST_ID - 1 else 1
         (1..candidateCount).firstNotNullOfOrNull { offset ->
-            val nextId = (p.presetId + offset) % VintageDrumSynth.PRESET_COUNT
+            val nextId = (p.presetId + offset) % OberheimSampleBank.FIRST_ID
             val info = VintageDrumSynth.presetInfo(nextId)
             val nextPatch = p.copy(presetId = nextId, machineId = info.machineId).validated()
             val pad = kp.copy(
@@ -1856,6 +1922,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     /** Toggles Original Mode (historical accuracy) vs Modern Mode on the selected `[OLD]` pad. */
     fun toggleSelectedPadVintageMode() = transformSelectedPadPatch { kp ->
         val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        if (p.usesOberheimSample) return@transformSelectedPadPatch null
         val nextModern = !p.modernMode
         val nextPatch = p.copy(modernMode = nextModern, modernStyle = if (nextModern) p.modernStyle else 0).validated()
         kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
@@ -1865,6 +1932,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     /** Cycles Modern Mode style overlay (ORIG / TRAP / DRIL / HOOD / PHNK / BBAP) on the selected `[OLD]` pad. */
     fun cycleSelectedPadVintageStyle() = transformSelectedPadPatch { kp ->
         val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        if (p.usesOberheimSample) return@transformSelectedPadPatch null
         val nextStyle = (p.modernStyle + 1) % VintageDrumSynth.STYLE_LABELS.size
         val nextPatch = p.copy(modernMode = nextStyle != 0, modernStyle = nextStyle).validated()
         val label = VintageDrumSynth.STYLE_LABELS[nextStyle]
@@ -1874,6 +1942,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     /** Toggles Modern Mode Reverse playback on the selected `[OLD]` pad. */
     fun toggleSelectedPadVintageReverse() = transformSelectedPadPatch { kp ->
         val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
+        if (p.usesOberheimSample) return@transformSelectedPadPatch null
         val nextRev = !p.reverse
         val nextPatch = p.copy(modernMode = if (nextRev) true else p.modernMode, reverse = nextRev).validated()
         kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to

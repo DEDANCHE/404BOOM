@@ -40,7 +40,7 @@ data class RestoredAppSnapshot(
     val selectedAfricanPercGenre: AfricanPercGenre,
     val selectedAsianPercGenre: AsianPercGenre,
     val selectedMalletGenre: MalletGenre = MalletGenre.CONCERT_MARIMBA,
-    val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL,
+    val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SAMPLES,
     val selectedScale: MusicalScale,
     val rootNote: Int,
     val kitTuning: Map<Int, KitTuning> = emptyMap(),

@@ -271,8 +271,8 @@ data class GeneratorUiState(
     val canPrevMalletKit: Boolean = false,
     val canNextMalletKit: Boolean = false,
     // Tab 31: [OLD] VintageDrumEngine (Oberheim DMX 1981, LinnDrum LM-2 1982, Kawai R-100 1986 + Modern)
-    val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL,
-    val resolvedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL,
+    val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SAMPLES,
+    val resolvedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SAMPLES,
     val vintageDrumSeedHex: String = "1981",
     val vintageDrumPads: List<PadSlotUi> = emptyList(),
     val canPrevVintageDrumKit: Boolean = false,

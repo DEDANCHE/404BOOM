@@ -263,25 +263,26 @@ inline const std::array<DrumPreset, 15>& getTr707Presets() noexcept {
         p[3].melEqDb = {0.0f, 0.0f, 0.0f, -2.5f, -2.5f, -2.5f, 0.0f, 0.0f, 0.0f, 0.0f};
 
         // High Tom
-        p[4].decayMs = 1470.0f; p[4].noiseDecayMs = 49.28f; p[4].attackMs = 3.8f; p[4].baseFreqHz = 175.46761f;
-        p[4].pitchFastSt = 5.1f; p[4].pitchFastTauMs = 34.0f; p[4].electronics.filterCutoffHz = 3250.0f;
-        p[4].pitchSlowSt = 0.0f;
-        p[4].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -6.0f, 0.0f, 0.0f, 0.0f};
+        p[4].decayMs = 1470.0f; p[4].noiseDecayMs = 49.28f; p[4].attackMs = 3.2f; p[4].baseFreqHz = 149.84f;
+        p[4].pitchFastSt = 4.21f; p[4].pitchFastTauMs = 47.62f; p[4].electronics.filterCutoffHz = 3250.0f;
+        p[4].pitchSlowSt = 3.44f; p[4].pitchSlowTauMs = 147.44f;
+        p[4].roland.strikes = {{{268, .14f, 11, 516}, {430, .12f, 10, 272}}};
+        p[4].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -6.0f, -4.0f, 3.0f, 3.0f};
         p[4].modes[1].amplitude = 0.46f; p[4].modes[2].amplitude = 0.3f; p[4].modes[3].amplitude = 0.43f;
 
         // Mid Tom
-        p[5].decayMs = 1512.0f; p[5].noiseDecayMs = 49.28f; p[5].attackMs = 3.8f; p[5].baseFreqHz = 139.00679f;
-        p[5].pitchFastSt = 7.3f; p[5].pitchFastTauMs = 34.0f; p[5].harmonicMix = 1.216f;
-        p[5].pitchSlowSt = 1.3f; p[5].pitchSlowTauMs = 265.57f;
-        p[5].roland.strikes = {{{200, .063f, 15, 665}, {323, .0585f, 15, 340}}};
+        p[5].decayMs = 1512.0f; p[5].noiseDecayMs = 49.28f; p[5].attackMs = 4.0f; p[5].baseFreqHz = 114.46f;
+        p[5].pitchFastSt = 4.96f; p[5].pitchFastTauMs = 48.45f; p[5].harmonicMix = 1.216f;
+        p[5].pitchSlowSt = 3.28f; p[5].pitchSlowTauMs = 265.57f;
+        p[5].roland.strikes = {{{200, .14f, 15, 665}, {323, .13f, 15, 340}}};
         p[5].electronics.filterCutoffHz = 3185.0f;
-        p[5].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -4.0f, 0.0f, 0.0f, 0.0f};
+        p[5].melEqDb = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f, -4.0f, -2.0f, 3.0f, 3.0f};
 
         // Low Tom
-        p[6].decayMs = 1490.0f; p[6].noiseDecayMs = 49.28f; p[6].attackMs = 2.4f; p[6].baseFreqHz = 92.6835f;
-        p[6].melEqDb = {3.0f, 3.0f, 3.0f, 0.0f, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f, 0.0f};
-        p[6].pitchFastSt = 3.1f; p[6].pitchFastTauMs = 14.0f; p[6].modes[1].amplitude = 1.08f;
-        p[6].pitchSlowSt = 1.3f; p[6].pitchSlowTauMs = 141.51f;
+        p[6].decayMs = 1442.0f; p[6].noiseDecayMs = 49.28f; p[6].attackMs = 4.8f; p[6].baseFreqHz = 92.88f;
+        p[6].melEqDb = {3.0f, 3.0f, 3.0f, 0.0f, 0.0f, 0.0f, -2.0f, -2.0f, 0.0f, 3.0f};
+        p[6].pitchFastSt = 4.43f; p[6].pitchFastTauMs = 10.0f; p[6].modes[1].amplitude = 1.08f;
+        p[6].pitchSlowSt = 6.57f; p[6].pitchSlowTauMs = 141.51f;
         p[6].roland.strikes = {{{163, .13f, 17, 869}, {249, .15f, 11, 382}}};
         p[6].modes[2].amplitude = 1.15f; p[6].modes[3].amplitude = 0.43f;
         p[6].electronics.filterCutoffHz = 5278.0f;
