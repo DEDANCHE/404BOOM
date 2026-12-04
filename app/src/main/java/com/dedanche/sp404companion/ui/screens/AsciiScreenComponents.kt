@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -272,9 +273,33 @@ internal fun AsciiOledPeakMeter(
     fg: Color,
     accent: Color,
     groovePlaying: Boolean,
+    expanded: Boolean,
+    modifier: Modifier,
     onToggleGroove: (() -> Unit)?
 ) {
     val vuBars by peakBars.collectAsState()
+    if (expanded) {
+        val meter = modifier.fillMaxWidth().height(16.dp).semantics { contentDescription = "Peak meter" }
+        val action = if (onToggleGroove == null) meter else meter.clickable(
+            onClickLabel = if (groovePlaying) "Stop groove" else "Start groove",
+            onClick = onToggleGroove
+        )
+        Row(
+            modifier = action.border(1.dp, if (groovePlaying) accent else fg.copy(alpha = 0.35f))
+                .padding(horizontal = 3.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            repeat(8) { segment ->
+                val color = when {
+                    segment >= vuBars -> fg.copy(alpha = 0.18f)
+                    segment == 7 -> fg
+                    else -> accent
+                }
+                Box(Modifier.weight(1f).fillMaxHeight().background(color))
+            }
+        }
+        return
+    }
     val vuAscii = remember(vuBars) {
         buildString(10) {
             append('[')
