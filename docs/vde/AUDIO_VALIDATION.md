@@ -466,3 +466,19 @@ Les 19 presets appariés ont été comparés au moteur de la section 20 en mode 
 Le T60 du tom médium passe de 599 à 293 ms pour une cible de 262 ms. Le tom grave passe de 314 à 289 ms pour une cible de 224 ms. Sur la crash, le score monte de 54,00 à 56,65 face à `CRASH.wav` et passe de 66,62 à 66,54 face à `DXCRASH.wav`. Pour le shaker accentué, `DXSHK.wav` passe de 65,81 à 70,35 et `SHAKE6B.wav` de 55,26 à 54,51. Les candidats pour le shaker normal et le clap ont été écartés. Les 87 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum. La moyenne progresse aux quatre fréquences et reste sous 80/100.
 
 Les neuf suites natives passent sous Windows et sur le Pixel 8 Pro. Les huit rendus PCM16 à 48 et 96 kHz des quatre voix modifiées donnent les mêmes scores à deux décimales sur le Pixel et sous Windows. Sept fichiers sont identiques. La crash à 96 kHz présente un écart maximal de 264 unités PCM16. Les tests utilisent des exécutables ARM64 autonomes sur le Pixel, avec l’APK installé conservé.
+
+## 22. Sixième passe sur le LinnDrum LM‑2
+
+Les 16 voix Original du moteur issu de la section 21 ont été comparées à la nouvelle révision avec les mêmes WAV LinnDrum. Les deux graines de validation, 8461 et 1151, ont été rendues à 44,1, 48, 88,2 et 96 kHz à vélocité maximale, soit 128 comparaisons par version.
+
+| Voix | Avant | Après |
+|---|---:|---:|
+| Bass Drum | 76,49 | 78,70 |
+| Sidestick | 78,18 | 79,47 |
+| Hand Clap | 68,79 | 69,94 |
+| Crash | 70,44 | 71,08 |
+| **Moyenne des 16 voix** | **77,98** | **78,31** |
+
+La moyenne progresse aux quatre fréquences et atteint 78,67 à 96 kHz. Le kick réduit son erreur d’enveloppe de 15,77 à 13,20 dB. Le T60 de la crash passe de 2 232 à 2 129 ms pour une cible à 2 073 ms, avec une hausse de l’erreur d’enveloppe de 7,87 à 9,63 dB. Le clap recule de 0,84 point à 48 kHz, puis gagne 2,23 points à 88,2 et à 96 kHz. Le charleston fermé et la ride ont conservé leurs réglages. Les 87 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum. La moyenne reste sous la cible de 80/100.
+
+Les neuf suites natives passent sous Windows et sur le Pixel 8 Pro. Les huit rendus PCM16 à 48 et 96 kHz donnent les mêmes scores à deux décimales sur les deux plateformes. Quatre fichiers sont identiques et l’écart maximal est de 540 unités PCM16 sur la crash à 48 kHz. Les mesures sur le Pixel utilisent des exécutables ARM64 autonomes, avec l’APK installé conservé.

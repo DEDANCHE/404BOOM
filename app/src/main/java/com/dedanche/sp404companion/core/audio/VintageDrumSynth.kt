@@ -218,7 +218,7 @@ object VintageDrumSynth {
         VintagePresetInfo(20, "DMX Cowbell (EPROM)", "DMX COWB", 0, 5, 0, 552f, 210f),
 
         // 21..36: LinnDrum LM-2 (1982) — 16 presets (calibrated to LINNDRUM)
-        VintagePresetInfo(21, "LM-2 Bass Drum", "LM2 KICK", 1, 0, 0, 46f, 136f),
+        VintagePresetInfo(21, "LM-2 Bass Drum", "LM2 KICK", 1, 0, 0, 43.7f, 155.0f),
         VintagePresetInfo(22, "LM-2 Snare Drum", "LM2 SNAR", 1, 1, 0, 129f, 250f),
         VintagePresetInfo(23, "LM-2 Sidestick", "LM2 SIDE", 1, 7, 0, 544f, 310f),
         VintagePresetInfo(24, "LM-2 Closed HH", "LM2 CHH", 1, 3, 1, 3564f, 172f),
@@ -232,7 +232,7 @@ object VintageDrumSynth {
         VintagePresetInfo(32, "LM-2 Tambourine", "LM2 TAMB", 1, 6, 0, 4420f, 285f),
         VintagePresetInfo(33, "LM-2 Hand Clap", "LM2 CLAP", 1, 4, 0, 934f, 235f),
         VintagePresetInfo(34, "LM-2 Cowbell", "LM2 COWB", 1, 5, 0, 358f, 155f),
-        VintagePresetInfo(35, "LM-2 Crash Cymbal", "LM2 CRSH", 1, 3, 2, 1811f, 2150f),
+        VintagePresetInfo(35, "LM-2 Crash Cymbal", "LM2 CRSH", 1, 3, 2, 1811f, 2310.0f),
         VintagePresetInfo(36, "LM-2 Ride Cymbal", "LM2 RIDE", 1, 3, 2, 1280f, 2400f),
 
         // 37..60: Kawai R-100 (1986/1987) — 24 presets (calibrated to Kawai R-100)

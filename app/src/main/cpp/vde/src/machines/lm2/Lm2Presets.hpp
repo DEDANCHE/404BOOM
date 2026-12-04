@@ -545,19 +545,38 @@ inline const std::array<DrumPreset, 16>& getPresets() noexcept {
         // LM-2 Cowbell
         arr[13].damping = 0.112f;
 
-        // Local reference tuning at 48 and 96 kHz, checked with a held-out render seed.
+        // Local reference tuning, checked at all four host sample rates.
         // Bass Drum
-        arr[0].noiseMix = 0.9399f;
-        arr[0].envDb2 = 3.0000f;
+        arr[0].baseFreqHz = 43.7f;
+        arr[0].pitchFastSt = 9.0f; arr[0].pitchFastTauMs = 4.0f;
+        arr[0].attackMs = 2.3f; arr[0].decayMs = 155.0f; arr[0].epromGateMs = 148.0f;
+        arr[0].harmonicMix = 0.85f; arr[0].modalMix = 1.2f;
+        arr[0].transientLevel = 0.7f; arr[0].noiseDecayMs = 31.0f;
+        arr[0].noiseMix = 1.15f;
+        arr[0].envDb1 = 3.0f; arr[0].envDb2 = 1.0f;
+        arr[0].eq1Db = -5.0f; arr[0].eq2Db = -3.0f;
 
         // Sidestick
+        arr[2].attackMs = 0.7f;
+        arr[2].noiseLowHz = 175.0f; arr[2].noiseLowGain = 1.7f;
+        arr[2].noiseMidGain = 0.85f; arr[2].noiseMix = 0.7f;
+        arr[2].eqHighDb = -2.0f; arr[2].tiltStartDb = -1.0f;
         arr[2].decayMs = 446.2760f;
-        arr[2].noiseDecayMs = 165.5540f;
+        arr[2].noiseDecayMs = 190.0f;
         arr[2].epromGateMs = 433.5721f;
         arr[2].envT1Ms = 81.0743f;
         arr[2].envT2Ms = 210.7940f;
         arr[2].envT3Ms = 425.6425f;
         arr[2].envDb2 = 5.5000f;
+
+        // Hand Clap
+        arr[12].clapTailDecayMs = 290.0f;
+        arr[12].melEqDb = {10.0f, 10.0f, 10.0f, -2.0f, -2.0f, 3.0f, 3.0f, 0.0f, -0.9f, 0.0f};
+        arr[12].eq1Db = 0.0f; arr[12].eq1Hz = 650.0f; arr[12].reverbMix = 0.78f;
+
+        // Crash
+        arr[14].attackMs = 3.0f; arr[14].decayMs = 2310.0f;
+        arr[14].epromGateMs = 1670.0f; arr[14].noiseDecayMs = 2300.0f;
 
         // Ride
         arr[15].melEqDb = {4.0f, 4.0f, 4.0f, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
