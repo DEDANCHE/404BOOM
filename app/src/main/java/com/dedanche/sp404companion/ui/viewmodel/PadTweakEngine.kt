@@ -269,7 +269,7 @@ internal object PadTweakEngine {
                 }
                 kp.vintageDrumPatch != null -> {
                     val stored = kp.vintageDrumPatch
-                    if (stored.usesOberheimSample) {
+                    if (stored.usesSampleBank) {
                         val patch = stored.copy(pitchSemitones = stored.pitchSemitones + pitchDeltaSemis).validated()
                         return kp.copy(vintageDrumPatch = patch, pcm = ShortArray(0), preserveRenderedAudio = false)
                     }

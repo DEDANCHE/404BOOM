@@ -194,7 +194,7 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
 
     private fun KitPad.vintageDrumVoice(): DrumVoice? {
         val patch = vintageDrumPatch ?: return null
-        OberheimSampleBank.drumVoice(patch.presetId)?.let { return it }
+        VintageDrumSynth.sampleDrumVoice(patch.presetId)?.let { return it }
         val info = VintageDrumSynth.presetInfo(patch.presetId)
         return when {
             info.familyId == 0 -> DrumVoice.KICK

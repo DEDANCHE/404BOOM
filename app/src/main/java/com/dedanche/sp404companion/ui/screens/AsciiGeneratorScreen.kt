@@ -683,9 +683,9 @@ fun AsciiGeneratorScreen(
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        onOberheimTweak = { pitch, level ->
+                        onVintageSampleTweak = { pitch, level, hatDecay ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.tweakSelectedOberheimVoice(pitch, level)
+                            viewModel.tweakSelectedVintageSampleVoice(pitch, level, hatDecay)
                         },
                         onTweak = { pitch, decay, tone, drive, punch, res ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

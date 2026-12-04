@@ -69,7 +69,7 @@ internal fun AsciiPadTweakBar(
     bg: Color,
     dim: Color,
     accent: Color,
-    onOberheimTweak: (pitchDelta: Float, levelDelta: Float) -> Unit,
+    onVintageSampleTweak: (pitchDelta: Float, levelDelta: Float, hatDecayDelta: Float) -> Unit,
     onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
@@ -102,7 +102,7 @@ internal fun AsciiPadTweakBar(
     val slot = state.activePads.getOrNull(idx)
     val kitPad = slot?.kitPad
     val activePad = kitPad?.takeIf { !slot.isEmptyCollectorSlot() }
-    val oberheim = activePad?.vintageDrumPatch?.takeIf { it.usesOberheimSample }
+    val samplePatch = activePad?.vintageDrumPatch?.takeIf { it.usesSampleBank }
     val hasPad = activePad != null
     val (padName, telemetry, tweakVals) = remember(activePad) {
         if (activePad != null) {
@@ -151,22 +151,31 @@ internal fun AsciiPadTweakBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (oberheim != null) {
+        if (samplePatch != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (samplePatch.hasSampleTuning) {
+                    TweakStepGroup(
+                        TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, samplePatch.pitchSemitones),
+                            { onVintageSampleTweak(-1f, 0f, 0f) }, { onVintageSampleTweak(1f, 0f, 0f) }),
+                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                    )
+                }
+                if (samplePatch.hasSampleHatDecay) {
+                    TweakStepGroup(
+                        TweakParameter("DEC", "${(samplePatch.decayScale * 50f).roundToInt()}%",
+                            { onVintageSampleTweak(0f, 0f, -0.1f) }, { onVintageSampleTweak(0f, 0f, 0.1f) }),
+                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                    )
+                }
                 TweakStepGroup(
-                    TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, oberheim.pitchSemitones),
-                        { onOberheimTweak(-1f, 0f) }, { onOberheimTweak(1f, 0f) }),
-                    fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                )
-                TweakStepGroup(
-                    TweakParameter("VOL", "${(oberheim.level * 100f).roundToInt()}%",
-                        { onOberheimTweak(0f, -0.05f) }, { onOberheimTweak(0f, 0.05f) }),
+                    TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",
+                        { onVintageSampleTweak(0f, -0.05f, 0f) }, { onVintageSampleTweak(0f, 0.05f, 0f) }),
                     fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
                 )
             }
             return@Column
         }
-        if (!hasPad && state.isVintageDrumTab && state.resolvedVintageDrumGenre.usesOberheimSamples) return@Column
+        if (!hasPad && state.isVintageDrumTab && state.resolvedVintageDrumGenre.usesSampleBanks) return@Column
         val toolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(toolbarScroll),
