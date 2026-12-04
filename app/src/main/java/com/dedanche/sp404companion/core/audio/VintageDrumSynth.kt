@@ -65,8 +65,23 @@ enum class VintageDrumGenre(
     R100_BOOMBAP("R-100 86 — Boom Bap", "R100 B-BAP", "R-100 86 voices with Boom Bap 12-bit 26kHz dust", 92, true, 5, VintageMachineGroup.R100, "Boom Bap (12-bit 26kHz)"),
     R100_DANCEHALL_90S("R-100 86 — 90's Digital Dancehall", "R100 DH90", "R-100 86 voices with 90's Digital Dancehall yard punch + timbale", 94, true, 6, VintageMachineGroup.R100, "90's Digital Dancehall"),
 
+    // Roland TR-707 (1985)
     TR707_ORIGINAL("TR-707 — Original", "TR-707", "15 Roland drum voices", 120, false, 0, VintageMachineGroup.TR707, "Original (1985)"),
-    TR727_ORIGINAL("TR-727 — Original", "TR-727", "15 Roland Latin percussion voices", 108, false, 0, VintageMachineGroup.TR727, "Original (1985)");
+    TR707_TRAP("TR-707 — Trap", "707 TRAP", "TR-707 drums with Modern Trap processing", 140, true, 1, VintageMachineGroup.TR707, "Trap"),
+    TR707_DRILL("TR-707 — Drill", "707 DRILL", "TR-707 drums with Modern Drill processing", 142, true, 2, VintageMachineGroup.TR707, "Drill"),
+    TR707_HOODTRAP("TR-707 — Hoodtrap", "707 HOOD", "TR-707 drums with Modern Hoodtrap processing", 146, true, 3, VintageMachineGroup.TR707, "Hoodtrap"),
+    TR707_PHONK("TR-707 — Phonk", "707 PHONK", "TR-707 drums with Modern Phonk processing", 130, true, 4, VintageMachineGroup.TR707, "Phonk"),
+    TR707_BOOMBAP("TR-707 — Boom Bap", "707 B-BAP", "TR-707 drums with Modern Boom Bap processing", 92, true, 5, VintageMachineGroup.TR707, "Boom Bap"),
+    TR707_DANCEHALL_90S("TR-707 — 90's Digital Dancehall", "707 DH90", "TR-707 drums with Modern Dancehall processing", 94, true, 6, VintageMachineGroup.TR707, "90's Digital Dancehall"),
+
+    // Roland TR-727 (1985)
+    TR727_ORIGINAL("TR-727 — Original", "TR-727", "15 Roland Latin percussion voices", 108, false, 0, VintageMachineGroup.TR727, "Original (1985)"),
+    TR727_TRAP("TR-727 — Trap", "727 TRAP", "TR-727 percussion with Modern Trap processing", 140, true, 1, VintageMachineGroup.TR727, "Trap"),
+    TR727_DRILL("TR-727 — Drill", "727 DRILL", "TR-727 percussion with Modern Drill processing", 142, true, 2, VintageMachineGroup.TR727, "Drill"),
+    TR727_HOODTRAP("TR-727 — Hoodtrap", "727 HOOD", "TR-727 percussion with Modern Hoodtrap processing", 146, true, 3, VintageMachineGroup.TR727, "Hoodtrap"),
+    TR727_PHONK("TR-727 — Phonk", "727 PHONK", "TR-727 percussion with Modern Phonk processing", 130, true, 4, VintageMachineGroup.TR727, "Phonk"),
+    TR727_BOOMBAP("TR-727 — Boom Bap", "727 B-BAP", "TR-727 percussion with Modern Boom Bap processing", 92, true, 5, VintageMachineGroup.TR727, "Boom Bap"),
+    TR727_DANCEHALL_90S("TR-727 — 90's Digital Dancehall", "727 DH90", "TR-727 percussion with Modern Dancehall processing", 94, true, 6, VintageMachineGroup.TR727, "90's Digital Dancehall");
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }

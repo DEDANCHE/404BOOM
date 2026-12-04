@@ -14,6 +14,7 @@ import com.dedanche.sp404companion.ui.viewmodel.tweakDisplayValues
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VintageRolandKitsTest {
@@ -37,6 +38,34 @@ class VintageRolandKitsTest {
                 assertEquals(machine, patch.machineId)
                 assertFalse(patch.modernMode)
                 assertEquals(VintageDrumSynth.presetInfo(patch.presetId).muteGroup, pad.muteGroup)
+            }
+        }
+    }
+
+    @Test
+    fun modernGenresSelectTheRequestedRolandMachineAndStyle() {
+        val cases = listOf(
+            Triple(VintageDrumGenre.TR707_ORIGINAL, 3, 61..75),
+            Triple(VintageDrumGenre.TR727_ORIGINAL, 4, 76..90)
+        )
+        for ((original, machine, presetIds) in cases) {
+            val modern = VintageDrumGenre.entries.filter { it.machineGroup == original.machineGroup && it.isModern }
+            assertEquals((1..6).toList(), modern.map { it.styleId })
+            assertEquals(listOf(140, 142, 146, 130, 92, 94), modern.map { it.suggestedBpm() })
+            for (genre in modern) {
+                val (resolved, pads) = VintageDrumSynth.generateRandomKit(
+                    genre, Random(1985), activePadIndices = emptySet()
+                )
+                assertEquals(genre, VintageDrumSynth.parseGenre(genre.name))
+                assertEquals(genre, resolved)
+                assertEquals(16, pads.size)
+                val patches = pads.map { requireNotNull(it.vintageDrumPatch) }
+                assertEquals(presetIds.toSet(), patches.map { it.presetId }.toSet())
+                for (patch in patches) {
+                    assertEquals(machine, patch.machineId)
+                    assertTrue(patch.modernMode)
+                    assertEquals(genre.styleId, patch.modernStyle)
+                }
             }
         }
     }
