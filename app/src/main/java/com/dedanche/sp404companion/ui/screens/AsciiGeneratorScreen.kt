@@ -136,7 +136,7 @@ fun AsciiGeneratorScreen(
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
     val previewControls: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = if (showPadTweakBar) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -145,6 +145,8 @@ fun AsciiGeneratorScreen(
                 fg = fg,
                 accent = accent,
                 groovePlaying = state.isGroovePlaying,
+                expanded = showPadTweakBar,
+                modifier = if (showPadTweakBar) Modifier.weight(1f) else Modifier,
                 onToggleGroove = if (showPadTweakBar) {
                     {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -155,6 +157,7 @@ fun AsciiGeneratorScreen(
 
             if (showPadTweakBar && !state.isExporting) {
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
