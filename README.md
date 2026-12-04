@@ -226,6 +226,8 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 ### `[CHP]` Atari POKEY NTSC
 In `[CHP]`, choose **Atari POKEY NTSC**, then pick Original Drum / Percussion, Arcade 80s Coin & Laser, Phonk 8-Bit, 90s Dancehall Casio / 8-Bit, or Boom Bap. Each kit has 16 pads synthesized from POKEY register writes. The `AUTO` groove uses the selected kit's own pad layout.
 
+See the [CHP roadmap](docs/CHP-roadmap.md) for planned NES/Famicom audio expansions, AY‑3‑8910, and HuC6280 support.
+
 ### Caribbean & Engine Notes
 - `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.
 - `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
