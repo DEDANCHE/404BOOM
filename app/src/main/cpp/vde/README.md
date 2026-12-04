@@ -8,6 +8,8 @@ Portable, real-time, **100% sample-free** C++17 drum synthesis engine emulating:
 
 Plus machine-aware **Modern Mode** transformations tailored for **Trap**, **Drill**, **Hoodtrap**, **Phonk**, **Boom Bap**, and **90's Digital Dancehall (`DH90`)**.
 
+In 404BOOM, the current DMX, DX, and LM-2 sample banks run in Kotlin and load sound data from Android resources. This C++ core provides the R-100, TR-707, and TR-727 synthesis banks and still renders saved DMX and LM-2 synthesis patches. See the [app integration and preset ID ranges](../../../../../docs/vde/API.md).
+
 ## Highlights
 - **Zero samples, zero PCM ROMs, zero embedded WAVs** — pure hybrid physical, modal (double-precision `SecondOrderResonator`), additive, FM/PM, waveguide, stochastic, bronze-plate dispersion (`BronzePlateDispersion` 4-stage Schroeder all-pass + band-limited pairwise ring-modulation), spectral/contour (`MelFormantEq`, `DynamicSpectralTilt`, `PiecewiseLogContour`), and analog/digital electronics modeling.
 - **Zero external DSP dependencies** — pure C++17 header/source library integrable in 404BOOM (Android JNI `[ENG2] -> [OLD]` & `[ENG3]`), JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2, Linux, Windows, and macOS.

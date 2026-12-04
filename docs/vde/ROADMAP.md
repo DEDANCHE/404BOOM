@@ -1,6 +1,6 @@
 # Vintage Drum Engine (`[OLD]` dans 404BOOM) — ROADMAP
 
-> Moteur DSP C++17 sans samples émulant Oberheim DMX (1981), LinnDrum LM-2 (1982) et Kawai R-100 (1986), intégré dans 404BOOM sous `[ENG2] -> [OLD]` (remplaçant `[SFX]` dans l'interface) ainsi que dans `[ENG3]` (`[BD]`, `[SN]`, `[CB]`, `[HH]`), et utilisable en bibliothèque C++17 portable autonome.
+Dans 404BOOM, `[ENG2]` → `[OLD]` propose trois banques de samples pour les Oberheim DMX et DX et la LinnDrum LM‑2. Le cœur DSP C++17 portable rend les banques Kawai R‑100 et Roland TR‑707/TR‑727 ainsi que les anciens kits de synthèse DMX et LM‑2. Les sons compatibles alimentent aussi les banques `[ENG3]`.
 
 ## État des passes
 
@@ -15,13 +15,16 @@
 | **Passe 7** | Sous-menus par machine (`DMX` / `LM-2` / `R-100`), calibration Option C (`MelFormantEq`, `DynamicSpectralTilt`, `PiecewiseLogContour` + `[VA]` `VaColorContourShaper` 8X8/9X9), styles modernes par machine & ajout du 6e style **`90's Digital Dancehall` (`DH90`, 94 BPM)** | **Terminé** |
 | **Passe 8** | Parité 96 kHz bruit/transitoire (`NoiseGenerators.hpp`, `DrumVoice.hpp`) et reconstruction fidélité physique des Toms DMX/LM-2, cymbales & DMX OHH (`48.11 → 69.77` sur export Android 96 kHz) | **Terminé** |
 | **Passe 9** | Modélisation physique cymbales bronze (`MetallicBank` ring-mod par paires + `BronzePlateDispersion` 4 all-pass + HPF console 12 dB/oct + `SecondOrderResonator` en `double` pour parité 96 kHz) et intégration complète de `[OLD]` dans `[ENG3]` (`[BD]`, `[SN]`, `[CB]`, `[HH]`) | **Terminé** |
+| **Banques DMX / DX** | 28 WAV intégrés, récupération des codes EPROM, décodage AM6070, réglages partagés par voie et partage des kits DX avec quatre pads vides | **Fusionné** |
+| **Banque LM‑2** | 16 pads issus des ROM fournies et de deux prises audio, réglages de la machine, protection des crêtes et export stéréo centré | **Fusionné** |
 
-## Prochaines pistes identifiées (audit exports Android 96 kHz)
-- **Parité 96 kHz sur les 3 derniers écarts mesurés** : resserrer l'écart 48 kHz vs 96 kHz sur **R-100 Closed HH** (`78.99` @ 48k vs `65.46` sur export 96k), **LM-2 Closed HH** (`69.49` vs `60.68`) et **DMX Ride Loud** (`71.08` vs `61.41`).
-- **Validation matérielle complémentaires** : écoute A/B / ABX sur les banques exportées et calibrage éventuel des 11 presets R-100/DMX sans WAV de référence local dès disponibilité d'enregistrements de référence.
+## Validation restante
+
+- Écouter les banques DMX, DX et LM‑2 sur téléphone et comparer des exports Android à 48 et 96 kHz avec les références retenues. Vérifier les fins de sons des toms, le découpage des charleys et le comportement des réglages `[TWK]`.
+- Pour la synthèse R‑100, reprendre l’écart mesuré sur le charley fermé entre 48 kHz (78,99) et l’export 96 kHz (65,46). Les anciens écarts DMX et LM‑2 restent consignés dans les mesures historiques du moteur de synthèse.
 
 ## Contraintes non négociables
-- **0 sample / 0 ROM / 0 WAV embarqué / 0 reconstruction déguisée.**
+- **Cœur C++17 sans ressources sonores embarquées**. Les fichiers WAV et ROM des banques de lecture sont fournis comme ressources Android.
 - **Temps réel strict** : 0 allocation, 0 mutex, 0 exception, 0 appel bloquant dans le callback audio.
 - **Portabilité** : cœur C++17 sans dépendance externe (`vde_c_api.h` prêt pour JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2, Android JNI, Windows, Linux, macOS).
 - **Transparence** : aucune compilation, exécution de test ou métrique sonore annoncée sans exécution réelle vérifiée.

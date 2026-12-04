@@ -1,5 +1,7 @@
 # VintageDrumEngine (VDE) — Rapport de Validation Technique & Audio
 
+Les sections 1 à 22 retracent les mesures de synthèse. La [section 23](#23-banques-de-samples-android-dmx-dx-et-lm2) décrit la validation des banques actuellement sélectionnables pour DMX, DX et LM‑2.
+
 > **Politique de transparence** : Tous les chiffres ci-dessous proviennent **exclusivement d'exécutions locales réelles** (compilateur `zig c++` 0.17.0 / Clang C++17 sur Windows x86_64, Python 3.15.1 + NumPy 2.5.4 + SciPy 1.18.1, et Android NDK / Gradle). Aucune métrique contre enregistrement matériel propriétaire n'est inventée ; la section §5 documente le protocole reproductible pour toute comparaison hardware locale.
 
 ---
@@ -85,7 +87,7 @@ Flags de compilation utilisés (stricts, **0 warning**, **0 erreur**) :
 
 ## 5. Protocole Reproductible de Validation contre Références Matérielles
 
-Aucun enregistrement propriétaire n'étant embarqué dans le dépôt, la validation contre une banque matérielle DMX / LM-2 / R-100 locale s'exécute en 3 commandes :
+Ce protocole compare les rendus du moteur de synthèse autonome à une banque de référence matérielle locale. Les trois commandes ci-dessous utilisent les références DMX, LM‑2 et R‑100 choisies pour l’audit d’origine.
 
 ```bash
 # 1. Rendre les 61 presets VDE à 48 kHz
@@ -482,3 +484,19 @@ Les 16 voix Original du moteur issu de la section 21 ont été comparées à la 
 La moyenne progresse aux quatre fréquences et atteint 78,67 à 96 kHz. Le kick réduit son erreur d’enveloppe de 15,77 à 13,20 dB. Le T60 de la crash passe de 2 232 à 2 129 ms pour une cible à 2 073 ms, avec une hausse de l’erreur d’enveloppe de 7,87 à 9,63 dB. Le clap recule de 0,84 point à 48 kHz, puis gagne 2,23 points à 88,2 et à 96 kHz. Le charleston fermé et la ride ont conservé leurs réglages. Les 87 autres presets produisent les mêmes échantillons flottants sur les cas comparés à 48 et 96 kHz au minimum. La moyenne reste sous la cible de 80/100.
 
 Les neuf suites natives passent sous Windows et sur le Pixel 8 Pro. Les huit rendus PCM16 à 48 et 96 kHz donnent les mêmes scores à deux décimales sur les deux plateformes. Quatre fichiers sont identiques et l’écart maximal est de 540 unités PCM16 sur la crash à 48 kHz. Les mesures sur le Pixel utilisent des exécutables ARM64 autonomes, avec l’APK installé conservé.
+
+## 23. Banques de samples Android DMX, DX et LM2
+
+| Vérification | Résultat consigné |
+| --- | --- |
+| Ressources Oberheim | Les 28 WAV des ressources Android fusionnées correspondent octet par octet aux fichiers de `DMXDX.zip`. Les codes récupérés du tom et du charley DX correspondent aux images EPROM comparées, au signe du zéro près. Deux octets au début du kick DMX diffèrent de l’image comparée. |
+| Ressources LinnDrum | Les 29 segments ROM concaténés dans les dix fichiers BIN correspondent au ZIP fourni. Les WAV du kick et du clap sont mono PCM16 à 44,1 kHz. Les 12 fichiers intégrés correspondent aux données des ressources Android fusionnées. |
+| Rendu et régression | Les 10 tests ciblés passent sous JUnit avec les sources finales LM‑2 recompilées et les classes Android déjà compilées. Ils couvrent les 16 pads LM‑2, l’absence d’écrêtage au rendu par défaut, l’accordage et la durée du charley, la récupération des codes Oberheim, le partage DX et les banques Roland. |
+
+Pour reproduire les tests ciblés à partir d’un checkout propre, exécuter la commande suivante. Lors de la validation de la LM‑2, la dernière correction de gain a été vérifiée directement avec Kotlin et JUnit après les tests Gradle de la révision précédente.
+
+```powershell
+.\gradlew.bat :app:mergeDebugJavaResource :app:testDebugUnitTest --tests com.dedanche.sp404companion.OberheimSampleBankTest --tests com.dedanche.sp404companion.LinnDrumSampleBankTest --tests com.dedanche.sp404companion.VintageRolandKitsTest
+```
+
+Les nouvelles banques attendent une écoute sur téléphone et une nouvelle comparaison perceptive ou chiffrée avec les références.
