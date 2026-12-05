@@ -19,7 +19,8 @@ enum class VintageMachineGroup(
     R100("Kawai R-100 (1986)", "R-100 86"),
     TR707("Roland TR-707 (1985)", "TR-707"),
     TR727("Roland TR-727 (1985)", "TR-727"),
-    DX("Oberheim DX", "DX")
+    DX("Oberheim DX", "DX"),
+    DRUMULATOR("E-mu Drumulator (1985)", "DRUMULATOR")
 }
 
 /**
@@ -102,7 +103,15 @@ enum class VintageDrumGenre(
     LM2_SAMPLES_DRILL("LM‑2 — Drill", "LM2 DRILL", "LM‑2 sample kit for Drill", 142, true, 2, VintageMachineGroup.LM2, "Drill", true),
     LM2_SAMPLES_HOODTRAP("LM‑2 — Hoodtrap", "LM2 HOODTRAP", "LM‑2 sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.LM2, "Hoodtrap", true),
     LM2_SAMPLES_PHONK("LM‑2 — Phonk", "LM2 PHONK", "LM‑2 sample kit for Phonk", 130, true, 4, VintageMachineGroup.LM2, "Phonk", true),
-    LM2_SAMPLES_BOOMBAP("LM‑2 — Boom Bap", "LM2 BOOM BAP", "LM‑2 sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap", true);
+    LM2_SAMPLES_BOOMBAP("LM‑2 — Boom Bap", "LM2 BOOM BAP", "LM‑2 sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap", true),
+
+    // E-mu Drumulator (1985) — bundled μ-law preset banks
+    DRUMULATOR_STOCK("E-mu Drumulator — Stock Set", "DRUM STOCK", "16 μ-law Stock Set samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Stock Set (1985)", true),
+    DRUMULATOR_ROCK("E-mu Drumulator — Rock Drums", "DRUM ROCK", "16 μ-law Rock Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Rock Drums", true),
+    DRUMULATOR_JAZZ("E-mu Drumulator — Jazz Drums", "DRUM JAZZ", "16 μ-law Jazz Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Jazz Drums", true),
+    DRUMULATOR_ELECTRIC1("E-mu Drumulator — Electric Set 1", "DRUM ELEC1", "16 μ-law Electric Set 1 samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 1", true),
+    DRUMULATOR_ELECTRIC2("E-mu Drumulator — Electric Set 2", "DRUM ELEC2", "16 μ-law Electric Set 2 samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 2", true),
+    DRUMULATOR_ALTERNATIVE("E-mu Drumulator — Alternative Drums", "DRUM ALT", "16 μ-law Alternative Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Alternative Drums", true);
 
     val isDxSampleBank: Boolean get() = usesSampleBanks && machineGroup == VintageMachineGroup.DX
 
@@ -111,7 +120,7 @@ enum class VintageDrumGenre(
 
 data class VintageDrumPatch(
     val presetId: Int = 1,
-    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX
+    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator
     val modernMode: Boolean = false,
     val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap, 6=Dancehall90s
     val pitchSemitones: Float = 0f,
@@ -137,15 +146,26 @@ data class VintageDrumPatch(
     val level: Float = 0.95f,
     val seed: Int = 1001
 ) {
-    val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) || LinnDrumSampleBank.contains(presetId)
-    val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) || LinnDrumSampleBank.hasTuning(presetId)
-    val hasSampleHatDecay: Boolean get() = LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
+    val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) ||
+        LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId)
+    val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) ||
+        LinnDrumSampleBank.hasTuning(presetId)
+    val hasSampleHatDecay: Boolean get() =
+        LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT ||
+            DrumulatorSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
     fun validated(): VintageDrumPatch {
         val pid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
         val info = VintageDrumSynth.presetInfo(pid)
-        if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid)) {
-            val limit = if (LinnDrumSampleBank.contains(pid) && !LinnDrumSampleBank.hasTuning(pid)) 0f else OberheimSampleBank.TUNING_LIMIT
+        if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid) ||
+            DrumulatorSampleBank.contains(pid)
+        ) {
+            val limit = when {
+                OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
+                LinnDrumSampleBank.contains(pid) && LinnDrumSampleBank.hasTuning(pid) ->
+                    OberheimSampleBank.TUNING_LIMIT
+                else -> 0f
+            }
             return VintageDrumPatch(
                 presetId = pid,
                 machineId = info.machineId,
@@ -217,7 +237,7 @@ data class VintagePresetInfo(
     val id: Int,
     val name: String,
     val padLabel: String,
-    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX
+    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator
     val familyId: Int,   // 0=Kick, 1=Snare, 2=TomConga, 3=CymbalHH, 4=Clap, 5=Metallic, 6=Shaker, 7=WoodRim
     val muteGroup: Int,  // 0 = independent, 1–10 = shared playback channels
     val nominalHz: Float,
@@ -230,6 +250,7 @@ data class VintagePresetInfo(
             3 -> "TR-707"
             4 -> "TR-727"
             5 -> "DX"
+            6 -> "DRUMULATOR"
             else -> "R100"
         }
 }
@@ -240,8 +261,17 @@ data class VintagePresetInfo(
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = OberheimSampleBank.DMX_CLAP_ID + 1
-    val factoryBanks: List<VintageDrumGenre> = listOf(VintageDrumGenre.DMX_SAMPLES, VintageDrumGenre.LM2_SAMPLES)
+    const val PRESET_COUNT: Int = DrumulatorSampleBank.FIRST_ID + DrumulatorSampleBank.VOICE_COUNT
+    val factoryBanks: List<VintageDrumGenre> = listOf(
+        VintageDrumGenre.DMX_SAMPLES,
+        VintageDrumGenre.LM2_SAMPLES,
+        VintageDrumGenre.DRUMULATOR_STOCK,
+        VintageDrumGenre.DRUMULATOR_ROCK,
+        VintageDrumGenre.DRUMULATOR_JAZZ,
+        VintageDrumGenre.DRUMULATOR_ELECTRIC1,
+        VintageDrumGenre.DRUMULATOR_ELECTRIC2,
+        VintageDrumGenre.DRUMULATOR_ALTERNATIVE
+    )
 
     // Preserve the selector order used to resolve old wildcard share codes.
     private val legacyWildcardBanks: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
@@ -355,7 +385,8 @@ object VintageDrumSynth {
 
     fun presetInfo(presetId: Int): VintagePresetInfo {
         val id = presetId.coerceIn(0, PRESET_COUNT - 1)
-        return OberheimSampleBank.info(id) ?: LinnDrumSampleBank.info(id) ?: PRESETS[id]
+        return OberheimSampleBank.info(id) ?: LinnDrumSampleBank.info(id)
+            ?: DrumulatorSampleBank.info(id) ?: PRESETS[id]
     }
 
     fun factoryBank(machine: VintageMachineGroup?): VintageDrumGenre =
@@ -363,6 +394,7 @@ object VintageDrumSynth {
 
     internal fun sampleDrumVoice(presetId: Int): DrumVoice? =
         OberheimSampleBank.drumVoice(presetId) ?: LinnDrumSampleBank.drumVoice(presetId)
+            ?: DrumulatorSampleBank.drumVoice(presetId)
 
     fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre {
         if (name.isNullOrBlank()) return fallback
@@ -400,10 +432,11 @@ object VintageDrumSynth {
         if (resolved.usesSampleBanks) {
             val machine = requireNotNull(resolved.machineGroup)
             val initialPads = if (resolved.isModern) emptySet() else activePadIndices
-            val pads = if (machine == VintageMachineGroup.LM2) {
-                LinnDrumSampleBank.generateKit(initialPads, checkCancelled)
-            } else {
-                OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
+            val pads = when (machine) {
+                VintageMachineGroup.LM2 -> LinnDrumSampleBank.generateKit(initialPads, checkCancelled)
+                VintageMachineGroup.DRUMULATOR ->
+                    DrumulatorSampleBank.generateKit(resolved, initialPads, checkCancelled)
+                else -> OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
             }
             return resolved to if (resolved.isModern) {
                 VintageSampleStyle.apply(resolved, pads, activePadIndices, checkCancelled)
@@ -449,6 +482,7 @@ object VintageDrumSynth {
                 80, 77, 81, 76, 85, 86, 88, 78, 79, 82, 87, 84, 83, 89, 87, 90
             )
             VintageMachineGroup.DX -> error("DX is a sample bank")
+            VintageMachineGroup.DRUMULATOR -> error("Drumulator is a sample bank")
             null -> listOf(
                 listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
                 listOf(1, 38, 21)[rng.nextInt(3)],              // 1: Alt Kick
@@ -507,10 +541,12 @@ object VintageDrumSynth {
     }
 
     private fun renderSampleBank(patch: VintageDrumPatch, checkCancelled: () -> Unit): FloatArray =
-        if (LinnDrumSampleBank.contains(patch.presetId)) {
-            LinnDrumSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
-        } else {
-            OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+        when {
+            LinnDrumSampleBank.contains(patch.presetId) ->
+                LinnDrumSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            DrumulatorSampleBank.contains(patch.presetId) ->
+                DrumulatorSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            else -> OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
         }
 
     fun renderFloat(

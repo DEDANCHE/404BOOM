@@ -20,10 +20,24 @@ import org.junit.Test
 
 class VintageRolandKitsTest {
     @Test
-    fun factoryMenuOffersOnlyDmxAndLinnDrum() {
+    fun factoryMenuOffersDmxLinnDrumAndAllDrumulatorPresets() {
         val banks = VintageDrumSynth.factoryBanks
-        assertEquals(listOf(VintageMachineGroup.DMX, VintageMachineGroup.LM2), banks.map { it.machineGroup })
+        assertEquals(
+            listOf(
+                VintageMachineGroup.DMX,
+                VintageMachineGroup.LM2,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR
+            ),
+            banks.map { it.machineGroup }
+        )
         assertTrue(banks.all { !it.isModern })
+        assertEquals(VintageDrumGenre.DRUMULATOR_STOCK,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.DRUMULATOR))
         for (machine in listOf(VintageMachineGroup.DX, VintageMachineGroup.R100, VintageMachineGroup.TR707, VintageMachineGroup.TR727)) {
             assertEquals(VintageDrumGenre.DMX_SAMPLES, VintageDrumSynth.factoryBank(machine))
         }

@@ -341,11 +341,17 @@ internal fun AsciiGenrePickerModal(
                         items(VintageDrumSynth.factoryBanks, key = { it.name }) { bank ->
                             val machine = requireNotNull(bank.machineGroup)
                             GenrePickerRow(
-                                label = machine.label,
-                                selected = selected == machine,
+                                label = if (machine == VintageMachineGroup.DRUMULATOR) bank.label else machine.label,
+                                selected = if (machine == VintageMachineGroup.DRUMULATOR) {
+                                    state.selectedVintageDrumGenre == bank
+                                } else selected == machine,
                                 opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
                             ) {
-                                viewModel.selectVintageDrumMachine(machine)
+                                if (machine == VintageMachineGroup.DRUMULATOR) {
+                                    viewModel.selectVintageDrumGenre(bank)
+                                } else {
+                                    viewModel.selectVintageDrumMachine(machine)
+                                }
                                 onDismiss()
                             }
                         }

@@ -894,6 +894,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         rollVintageDrumKit(initial = true)
     }
 
+    fun selectVintageDrumGenre(genre: VintageDrumGenre) {
+        _state.update {
+            it.copy(
+                selectedVintageDrumGenre = genre,
+                grooveBpmOverride = null,
+                statusMessage = "LOADING ${genre.shortLabel.uppercase()}..."
+            )
+        }
+        rollVintageDrumKit(initial = true)
+    }
+
     fun selectScale(scale: MusicalScale) {
         _state.update { current ->
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
@@ -1565,14 +1576,23 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
         val channel = VintageDrumSynth.presetInfo(patch.presetId).muteGroup
         val linn = LinnDrumSampleBank.contains(patch.presetId)
+        val drumulator = DrumulatorSampleBank.contains(patch.presetId)
         val knob = LinnDrumSampleBank.tuningKnob(patch.presetId)
         val affected = snap.vintageDrumPads.mapNotNull { candidate ->
             val other = candidate.kitPad.vintageDrumPatch?.takeIf {
                 it.usesSampleBank && it.machineId == patch.machineId
             } ?: return@mapNotNull null
             val sameChannel = VintageDrumSynth.presetInfo(other.presetId).muteGroup == channel
-            val sharesTuning = if (linn) knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob else sameChannel
-            val sharesLevel = if (linn) LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId) else sameChannel
+            val sharesTuning = when {
+                linn -> knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob
+                drumulator -> false
+                else -> sameChannel
+            }
+            val sharesLevel = when {
+                linn -> LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId)
+                drumulator -> channel != 0 && sameChannel
+                else -> sameChannel
+            }
             val replacement = other.copy(
                 pitchSemitones = if (sharesTuning && pitchDelta != 0f) updated.pitchSemitones else other.pitchSemitones,
                 decayScale = if (candidate.index == slot.index && hatDecayDelta != 0f) updated.decayScale else other.decayScale,
@@ -2166,7 +2186,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
                 )
                 VintageDrumSynth.TAB -> VintageDrumSynth.generateRandomKit(
-                    VintageDrumSynth.factoryBank(snap.selectedVintageDrumGenre.machineGroup ?: snap.resolvedVintageDrumGenre.machineGroup),
+                    if (snap.selectedVintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR) {
+                        snap.selectedVintageDrumGenre
+                    } else {
+                        VintageDrumSynth.factoryBank(
+                            snap.selectedVintageDrumGenre.machineGroup
+                                ?: snap.resolvedVintageDrumGenre.machineGroup
+                        )
+                    },
                     rng, activePadIndices = emptySet(), checkCancelled = checkCancel
                 ).second
                 else -> {
