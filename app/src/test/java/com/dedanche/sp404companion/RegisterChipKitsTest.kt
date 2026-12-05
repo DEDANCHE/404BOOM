@@ -9,9 +9,61 @@ import org.junit.Test
 
 class RegisterChipKitsTest {
     private val scale = MusicalScale.NATURAL_MINOR
+
+    @Test fun roadmapProfilesGenerateDistinctRegisterAndStandaloneKits() {
+        val profiles = mapOf(
+            ChipDrumGenre.NES_VRC6 to NesExpansionProfile.VRC6,
+            ChipDrumGenre.NES_VRC7 to NesExpansionProfile.VRC7,
+            ChipDrumGenre.NES_MMC5 to NesExpansionProfile.MMC5,
+            ChipDrumGenre.NES_N163 to NesExpansionProfile.NAMCO_163,
+            ChipDrumGenre.NES_SUNSOFT_5B to NesExpansionProfile.SUNSOFT_5B
+        )
+        for ((genre, profile) in profiles) {
+            val pads = ChipDrumSynth.generateRandomChipKit(genre, 36, scale, Random(404), emptySet())
+            assertEquals(16, pads.size)
+            assertTrue(pads.all { it.chipPatch?.nesExpansionProfile == profile })
+            val program = NesChipKit.program(checkNotNull(pads.first().chipPatch), 127)
+            assertEquals(profile, program.expansionProfile)
+            assertTrue(program.writes.any { it.address >= 0x4800 })
+        }
+
+        val ay = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.AY_3_8910, 36, scale, Random(404), emptySet()
+        )
+        assertEquals(16, ay.size)
+        assertTrue(ay.all {
+            it.chipPatch?.ay38910 == true &&
+                it.chipPatch?.ay38910ProgramVersion == Ay38910Kit.VERSION
+        })
+
+        val huc = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.HUC6280, 36, scale, Random(404), emptySet()
+        )
+        assertEquals(16, huc.size)
+        assertTrue(huc.all {
+            it.chipPatch?.huc6280 == true &&
+                it.chipPatch?.huc6280ProgramVersion == Huc6280Kit.VERSION
+        })
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ay.first().chipPatch!!.copy(waveform = ChipWaveform.SID_RING_MOD).validated()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            huc.first().chipPatch!!.copy(waveform = ChipWaveform.SID_RING_MOD).validated()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ay.first().chipPatch!!.copy(ay38910 = false, ay38910ProgramVersion = Ay38910Kit.VERSION).validated()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            huc.first().chipPatch!!.copy(huc6280 = false, huc6280ProgramVersion = Huc6280Kit.VERSION).validated()
+        }
+    }
     private val families = setOf(
         ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.NES_NTSC,
-        ChipDrumGenre.MEGA_DRIVE_PSG, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.ATARI_POKEY_NTSC
+        ChipDrumGenre.MEGA_DRIVE_PSG, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.ATARI_POKEY_NTSC,
+        ChipDrumGenre.NES_VRC6, ChipDrumGenre.NES_VRC7, ChipDrumGenre.NES_MMC5,
+        ChipDrumGenre.NES_N163, ChipDrumGenre.NES_SUNSOFT_5B,
+        ChipDrumGenre.AY_3_8910, ChipDrumGenre.HUC6280
     )
 
     @Test fun eachChipOffersItsStylesAndRerollsReproduceTheSelectedStyle() {
@@ -42,6 +94,20 @@ class RegisterChipKitsTest {
                         ChipDrumGenre.SID_6581_PAL -> patch.sid6581 && Sid6581Kit.supports(patch.waveform)
                         ChipDrumGenre.ATARI_POKEY_NTSC ->
                             patch.pokeyProgramVersion == AtariPokeyKit.VERSION && AtariPokeyKit.supports(patch.waveform)
+                        ChipDrumGenre.NES_VRC6 ->
+                            patch.nesExpansionProfile == NesExpansionProfile.VRC6 && NesVrc6Kit.supports(patch.waveform)
+                        ChipDrumGenre.NES_VRC7 ->
+                            patch.nesExpansionProfile == NesExpansionProfile.VRC7 && NesVrc7Kit.supports(patch.waveform)
+                        ChipDrumGenre.NES_MMC5 ->
+                            patch.nesExpansionProfile == NesExpansionProfile.MMC5 && NesMmc5Kit.supports(patch.waveform)
+                        ChipDrumGenre.NES_N163 ->
+                            patch.nesExpansionProfile == NesExpansionProfile.NAMCO_163 && Namco163Kit.supports(patch.waveform)
+                        ChipDrumGenre.NES_SUNSOFT_5B ->
+                            patch.nesExpansionProfile == NesExpansionProfile.SUNSOFT_5B && Sunsoft5bKit.supports(patch.waveform)
+                        ChipDrumGenre.AY_3_8910 ->
+                            patch.ay38910 && patch.ay38910ProgramVersion == Ay38910Kit.VERSION && Ay38910Kit.supports(patch.waveform)
+                        ChipDrumGenre.HUC6280 ->
+                            patch.huc6280 && patch.huc6280ProgramVersion == Huc6280Kit.VERSION && Huc6280Kit.supports(patch.waveform)
                         else -> false
                     })
                     assertNotEquals(patch.copy(seed = 0), after.chipPatch?.copy(seed = 0))

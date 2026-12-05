@@ -60,6 +60,11 @@ class Nes2A03Test {
         val edited = KitPad(1, "Saved pulse", ShortArray(0), chipPatch = ChipDrumPatch(DrumVoice.KICK, 81f, 100f))
         val oldPatch = JSONObject(checkNotNull(PadPatchStorage.encode(edited)))
         oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("nesProgramVersion")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("nesExpansionProfile")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("ay38910")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("ay38910ProgramVersion")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("huc6280")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("huc6280ProgramVersion")
         assertEquals(
             edited.chipPatch,
             PadPatchStorage.restore(edited.copy(chipPatch = null), oldPatch.toString()).chipPatch

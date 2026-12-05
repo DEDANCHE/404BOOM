@@ -75,6 +75,16 @@ internal object PadPatchStorage {
         val json = data.optJSONObject(key) ?: return null
         val tree = JsonParser.parseString(json.toString())
         if (!tree.isJsonObject) return null
+        if (type == ChipDrumPatch::class.java) {
+            val chipPatch = tree.asJsonObject
+            if (!chipPatch.has("nesExpansionProfile")) {
+                chipPatch.addProperty("nesExpansionProfile", NesExpansionProfile.NONE.name)
+            }
+            if (!chipPatch.has("ay38910")) chipPatch.addProperty("ay38910", false)
+            if (!chipPatch.has("ay38910ProgramVersion")) chipPatch.addProperty("ay38910ProgramVersion", 0)
+            if (!chipPatch.has("huc6280")) chipPatch.addProperty("huc6280", false)
+            if (!chipPatch.has("huc6280ProgramVersion")) chipPatch.addProperty("huc6280ProgramVersion", 0)
+        }
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null
         val reEncoded = JsonParser.parseString(gson.toJson(restored))

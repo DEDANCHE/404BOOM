@@ -155,6 +155,18 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
     require(!pokeyXor || pokeyProgramVersion == AtariPokeyKit.VERSION)
+    require(!ay38910 || ay38910ProgramVersion == Ay38910Kit.VERSION)
+    require(!huc6280 || huc6280ProgramVersion == Huc6280Kit.VERSION)
+    require(ay38910 || ay38910ProgramVersion == 0)
+    require(huc6280 || huc6280ProgramVersion == 0)
+    require(!ay38910 || (nesProgramVersion == 0 && nesExpansionProfile == NesExpansionProfile.NONE &&
+        !dmgApu && !megaDrivePsg && !sid6581 && pokeyProgramVersion == 0))
+    require(!ay38910 || Ay38910Kit.supports(waveform))
+    require(!huc6280 || (nesProgramVersion == 0 && nesExpansionProfile == NesExpansionProfile.NONE &&
+        !ay38910 && !dmgApu && !megaDrivePsg && !sid6581 && pokeyProgramVersion == 0))
+    require(!huc6280 || Huc6280Kit.supports(waveform))
+    require(nesExpansionProfile == NesExpansionProfile.NONE ||
+        (nesProgramVersion == NesChipKit.CURRENT_VERSION && NesExpansionProfile.entries.contains(nesExpansionProfile)))
     require(pokeyProgramVersion == 0 || (pokeyProgramVersion == AtariPokeyKit.VERSION &&
         nesProgramVersion == 0 && !dmgApu && !megaDrivePsg && !sid6581 && AtariPokeyKit.supports(waveform)))
     require(!dmgApu || (nesProgramVersion == 0 && DmgChipKit.supports(waveform)))

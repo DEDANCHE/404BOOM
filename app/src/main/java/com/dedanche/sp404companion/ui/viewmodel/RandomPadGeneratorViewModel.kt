@@ -1998,6 +1998,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             p.megaDrivePsg -> ChipWaveform.entries.filter(MegaDrivePsgKit::supports)
             p.sid6581 -> ChipWaveform.entries.filter(Sid6581Kit::supports)
             p.pokeyProgramVersion != 0 -> ChipWaveform.entries.filter(AtariPokeyKit::supports)
+            p.ay38910 -> ChipWaveform.entries.filter(Ay38910Kit::supports)
+            p.huc6280 -> ChipWaveform.entries.filter(Huc6280Kit::supports)
             p.nesProgramVersion != 0 -> ChipWaveform.entries.filter(NesChipKit::supports)
             else -> ChipWaveform.entries
         }

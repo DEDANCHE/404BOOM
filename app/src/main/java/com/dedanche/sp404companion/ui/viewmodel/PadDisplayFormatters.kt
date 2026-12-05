@@ -85,6 +85,13 @@ fun KitPad.telemetrySummary(): String = when {
                 chipPatch.megaDrivePsg -> "MD PSG"
                 chipPatch.sid6581 -> "SID PAL"
                 chipPatch.pokeyProgramVersion != 0 -> "POKEY"
+                chipPatch.nesExpansionProfile == NesExpansionProfile.VRC6 -> "VRC6"
+                chipPatch.nesExpansionProfile == NesExpansionProfile.VRC7 -> "VRC7"
+                chipPatch.nesExpansionProfile == NesExpansionProfile.MMC5 -> "MMC5"
+                chipPatch.nesExpansionProfile == NesExpansionProfile.NAMCO_163 -> "N163"
+                chipPatch.nesExpansionProfile == NesExpansionProfile.SUNSOFT_5B -> "S5B"
+                chipPatch.ay38910 -> "AY-8910"
+                chipPatch.huc6280 -> "HuC6280"
                 else -> "NTSC"
             }
             "%s %s | %dHZ | %dMS".format(

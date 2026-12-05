@@ -262,6 +262,13 @@ internal fun AsciiPadTweakBar(
                         chipPatch.megaDrivePsg -> "[MD PSG]"
                         chipPatch.sid6581 -> "[SID 6581]"
                         chipPatch.pokeyProgramVersion != 0 -> "[POKEY NTSC]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.VRC6 -> "[VRC6]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.VRC7 -> "[VRC7]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.MMC5 -> "[MMC5]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.NAMCO_163 -> "[NAMCO 163]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.SUNSOFT_5B -> "[SUNSOFT 5B]"
+                        chipPatch.ay38910 -> "[AY-3-8910]"
+                        chipPatch.huc6280 -> "[HuC6280]"
                         isRegisterApu -> "[2A03 NTSC]"
                         else -> "[DAC: ${chipPatch.bitDepth}B]"
                     },

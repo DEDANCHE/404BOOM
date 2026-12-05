@@ -42,21 +42,29 @@ internal object NesChipKit {
         Voice("NES Short Noise Crash", DrumVoice.CYMBAL, ChipWaveform.LFSR_7BIT, 0, 285f, noiseHz = 27400f)
     )
 
-    fun patches(rootNote: Int, scale: MusicalScale, random: kotlin.random.Random): List<KitPad> {
+    fun patches(
+        rootNote: Int,
+        scale: MusicalScale,
+        random: kotlin.random.Random,
+        expansion: NesExpansionProfile = NesExpansionProfile.NONE
+    ): List<KitPad> {
         val notes = scale.intervals
         return voices.mapIndexed { i, spec ->
             val inOctave = spec.pitch % 12
             val offset = notes.minByOrNull { kotlin.math.abs(it - inOctave) } ?: inOctave
             val midi = (rootNote + spec.pitch - inOctave + offset).coerceIn(21, 108)
             val tuned = 440.0 * StrictMath.pow(2.0, (midi - 69) / 12.0)
+            val prefix = if (expansion == NesExpansionProfile.NONE) "" else "${expansion.label} "
             val patch = ChipDrumPatch(
                 voice = spec.voice, waveform = spec.waveform, baseHz = tuned.toFloat(),
                 decayMs = spec.decayMs * (0.94f + random.nextFloat() * 0.12f),
                 pitchSweepSemi = spec.sweep, lfsrRateHz = spec.noiseHz,
                 toneHz = 14000f, drive = 0f, transientPunch = 0f,
-                level = 0.85f, seed = random.nextInt(), nesProgramVersion = CURRENT_VERSION
+                level = 0.85f, seed = random.nextInt(), nesProgramVersion = CURRENT_VERSION,
+                nesExpansionProfile = expansion
             ).validated()
-            KitPad(i, spec.name, ShortArray(0), muteGroup = spec.muteGroup, chipPatch = patch)
+            KitPad(i, "$prefix${spec.name.removePrefix("NES ")}", ShortArray(0),
+                muteGroup = spec.muteGroup, chipPatch = patch)
         }
     }
 
@@ -214,7 +222,14 @@ internal object NesChipKit {
         } else ByteArray(0)
         if (dmc && patch.nesProgramVersion <= VERSION_2) write(at(duration), 0x4011, 64)
         write(at(duration), 0x4015, 0)
-        return NesPadProgram(at(duration + 40), writes.sortedBy { it.cycle }, memory)
+        val profileWrites = expansionWrites(patch.nesExpansionProfile, at, duration, velocity)
+        writes += profileWrites
+        return NesPadProgram(
+            at(duration + 40),
+            writes.sortedBy { it.cycle },
+            memory,
+            patch.nesExpansionProfile
+        )
     }
 
     private fun encodeDmc(
@@ -242,4 +257,54 @@ internal object NesChipKit {
         }
         return bytes
     }
+
+    private fun expansionWrites(
+        expansion: NesExpansionProfile,
+        at: (Double) -> Int,
+        duration: Double,
+        velocity: Int
+    ): List<NesRegisterWrite> {
+        if (expansion == NesExpansionProfile.NONE) return emptyList()
+        val end = at(duration)
+        val volume = (8.0 + 7.0 * velocity / 127.0).roundToInt().coerceIn(1, 15)
+        return when (expansion) {
+            NesExpansionProfile.VRC6 -> listOf(
+                NesRegisterWrite(0, 0x9000, 0x80 or volume),
+                NesRegisterWrite(0, 0x9002, 0x7F),
+                NesRegisterWrite(at(duration * 0.55), 0xA000, 0x20 or volume),
+                NesRegisterWrite(end, 0x9000, 0),
+                NesRegisterWrite(end, 0xA000, 0)
+            )
+            NesExpansionProfile.VRC7 -> listOf(
+                NesRegisterWrite(0, 0x9010, 0x18),
+                NesRegisterWrite(0, 0x9011, 0x60 or volume),
+                NesRegisterWrite(at(duration * 0.5), 0x9020, 0x28),
+                NesRegisterWrite(end, 0x9010, 0),
+                NesRegisterWrite(end, 0x9020, 0)
+            )
+            NesExpansionProfile.MMC5 -> listOf(
+                NesRegisterWrite(0, 0x5000, 0x40 or volume),
+                NesRegisterWrite(0, 0x5004, 0x40 or volume),
+                NesRegisterWrite(at(duration * 0.75), 0x5010, 0x40),
+                NesRegisterWrite(end, 0x5000, 0),
+                NesRegisterWrite(end, 0x5004, 0)
+            )
+            NesExpansionProfile.NAMCO_163 -> List(profileChannelCount(expansion)) { channel ->
+                NesRegisterWrite(if (channel == 0) 0 else at(duration * channel / 12.0),
+                    0x4800 + channel * 0x40, 0x20 or (volume - channel).coerceIn(1, 15))
+            } + NesRegisterWrite(end, 0x4800, 0)
+            NesExpansionProfile.SUNSOFT_5B -> listOf(
+                NesRegisterWrite(0, 0xC000, 0x08),
+                NesRegisterWrite(0, 0xC001, volume),
+                NesRegisterWrite(0, 0xC002, 0x20),
+                NesRegisterWrite(at(duration * 0.5), 0xC003, 0x10 or volume),
+                NesRegisterWrite(end, 0xC000, 0),
+                NesRegisterWrite(end, 0xC002, 0)
+            )
+            NesExpansionProfile.NONE -> emptyList()
+        }
+    }
+
+    private fun profileChannelCount(expansion: NesExpansionProfile): Int =
+        if (expansion == NesExpansionProfile.NAMCO_163) 8 else expansion.channelCount
 }

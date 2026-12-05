@@ -18,6 +18,15 @@ enum class ChipWaveform(val label: String) {
     val isNoiseOnly: Boolean get() = this == LFSR_15BIT || this == LFSR_7BIT
 }
 
+enum class NesExpansionProfile(val label: String, val channelCount: Int) {
+    NONE("None", 0),
+    VRC6("Konami VRC6", 3),
+    VRC7("Konami VRC7", 6),
+    MMC5("Nintendo MMC5", 3),
+    NAMCO_163("Namco 163", 8),
+    SUNSOFT_5B("Sunsoft 5B", 3)
+}
+
 enum class ChipDrumGenre(
     val label: String,
     val shortLabel: String = label,
@@ -55,7 +64,49 @@ enum class ChipDrumGenre(
     POKEY_ARCADE(ATARI_POKEY_NTSC, RegisterChipStyle.ARCADE),
     POKEY_PHONK(ATARI_POKEY_NTSC, RegisterChipStyle.PHONK),
     POKEY_DANCEHALL(ATARI_POKEY_NTSC, RegisterChipStyle.DANCEHALL),
-    POKEY_BOOM_BAP(ATARI_POKEY_NTSC, RegisterChipStyle.BOOM_BAP);
+    POKEY_BOOM_BAP(ATARI_POKEY_NTSC, RegisterChipStyle.BOOM_BAP),
+    NES_VRC6("NES Konami VRC6", "VRC6", "NES 2A03 with two VRC6 pulse channels and a sawtooth channel",
+        RegisterChipStyle.ORIGINAL),
+    NES_VRC7("NES Konami VRC7", "VRC7", "NES 2A03 with six FM channels",
+        RegisterChipStyle.ORIGINAL),
+    NES_MMC5("NES Nintendo MMC5", "MMC5", "NES 2A03 with two MMC5 pulse channels and PCM",
+        RegisterChipStyle.ORIGINAL),
+    NES_N163("NES Namco 163", "Namco 163", "NES 2A03 with up to eight Namco wavetable channels",
+        RegisterChipStyle.ORIGINAL),
+    NES_SUNSOFT_5B("NES Sunsoft 5B", "Sunsoft 5B", "NES 2A03 with three Sunsoft PSG channels",
+        RegisterChipStyle.ORIGINAL),
+    AY_3_8910("GI AY-3-8910", "AY-3-8910", "Three tone channels, noise and a hardware envelope",
+        RegisterChipStyle.ORIGINAL),
+    HUC6280("HuC6280", "HuC6280", "Wave-table, noise and DDA-style PC Engine percussion",
+        RegisterChipStyle.ORIGINAL),
+    VRC6_ARCADE(NES_VRC6, RegisterChipStyle.ARCADE),
+    VRC6_PHONK(NES_VRC6, RegisterChipStyle.PHONK),
+    VRC6_DANCEHALL(NES_VRC6, RegisterChipStyle.DANCEHALL),
+    VRC6_BOOM_BAP(NES_VRC6, RegisterChipStyle.BOOM_BAP),
+    VRC7_ARCADE(NES_VRC7, RegisterChipStyle.ARCADE),
+    VRC7_PHONK(NES_VRC7, RegisterChipStyle.PHONK),
+    VRC7_DANCEHALL(NES_VRC7, RegisterChipStyle.DANCEHALL),
+    VRC7_BOOM_BAP(NES_VRC7, RegisterChipStyle.BOOM_BAP),
+    MMC5_ARCADE(NES_MMC5, RegisterChipStyle.ARCADE),
+    MMC5_PHONK(NES_MMC5, RegisterChipStyle.PHONK),
+    MMC5_DANCEHALL(NES_MMC5, RegisterChipStyle.DANCEHALL),
+    MMC5_BOOM_BAP(NES_MMC5, RegisterChipStyle.BOOM_BAP),
+    N163_ARCADE(NES_N163, RegisterChipStyle.ARCADE),
+    N163_PHONK(NES_N163, RegisterChipStyle.PHONK),
+    N163_DANCEHALL(NES_N163, RegisterChipStyle.DANCEHALL),
+    N163_BOOM_BAP(NES_N163, RegisterChipStyle.BOOM_BAP),
+    SUNSOFT_5B_ARCADE(NES_SUNSOFT_5B, RegisterChipStyle.ARCADE),
+    SUNSOFT_5B_PHONK(NES_SUNSOFT_5B, RegisterChipStyle.PHONK),
+    SUNSOFT_5B_DANCEHALL(NES_SUNSOFT_5B, RegisterChipStyle.DANCEHALL),
+    SUNSOFT_5B_BOOM_BAP(NES_SUNSOFT_5B, RegisterChipStyle.BOOM_BAP),
+    AY_3_8910_ARCADE(AY_3_8910, RegisterChipStyle.ARCADE),
+    AY_3_8910_PHONK(AY_3_8910, RegisterChipStyle.PHONK),
+    AY_3_8910_DANCEHALL(AY_3_8910, RegisterChipStyle.DANCEHALL),
+    AY_3_8910_BOOM_BAP(AY_3_8910, RegisterChipStyle.BOOM_BAP),
+    HUC6280_ARCADE(HUC6280, RegisterChipStyle.ARCADE),
+    HUC6280_PHONK(HUC6280, RegisterChipStyle.PHONK),
+    HUC6280_DANCEHALL(HUC6280, RegisterChipStyle.DANCEHALL),
+    HUC6280_BOOM_BAP(HUC6280, RegisterChipStyle.BOOM_BAP);
 
     constructor(hardware: ChipDrumGenre, style: RegisterChipStyle) : this(
         "${hardware.label} / ${style.label}", "${hardware.shortLabel} ${style.shortLabel}",
@@ -96,6 +147,11 @@ data class ChipDrumPatch(
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
     val sidNonlinearFilter: Boolean = false, // MOS 6581 asymmetric integrator saturation in resonant filter
     val nesProgramVersion: Int = 0,
+    val nesExpansionProfile: NesExpansionProfile = NesExpansionProfile.NONE,
+    val ay38910: Boolean = false,
+    val ay38910ProgramVersion: Int = 0,
+    val huc6280: Boolean = false,
+    val huc6280ProgramVersion: Int = 0,
     val dmgApu: Boolean = false,
     val megaDrivePsg: Boolean = false,
     val sid6581: Boolean = false,
@@ -104,7 +160,8 @@ data class ChipDrumPatch(
     val pokeyXor: Boolean = false
 ) {
     internal val usesRegisterChip: Boolean
-        get() = nesProgramVersion != 0 || dmgApu || megaDrivePsg || sid6581 || pokeyProgramVersion != 0
+        get() = nesProgramVersion != 0 || nesExpansionProfile != NesExpansionProfile.NONE ||
+            ay38910 || huc6280 || dmgApu || megaDrivePsg || sid6581 || pokeyProgramVersion != 0
     internal val usesRefinedSid: Boolean
         get() = sid6581 && sidProgramVersion in Sid6581.REFINED_PROGRAM..Sid6581.CYCLE_TIMED_PROGRAM
     internal val usesCycleTimedSid: Boolean get() = sid6581 && sidProgramVersion == Sid6581.CYCLE_TIMED_PROGRAM
@@ -141,7 +198,11 @@ data class ChipDrumPatch(
             seed == other.seed &&
             ringModRatio == other.ringModRatio &&
             sidNonlinearFilter == other.sidNonlinearFilter && articulation == other.articulation &&
-            nesProgramVersion == other.nesProgramVersion && dmgApu == other.dmgApu &&
+            nesProgramVersion == other.nesProgramVersion &&
+            nesExpansionProfile == other.nesExpansionProfile &&
+            ay38910 == other.ay38910 && ay38910ProgramVersion == other.ay38910ProgramVersion &&
+            huc6280 == other.huc6280 && huc6280ProgramVersion == other.huc6280ProgramVersion &&
+            dmgApu == other.dmgApu &&
             megaDrivePsg == other.megaDrivePsg && sid6581 == other.sid6581 &&
             sidProgramVersion == other.sidProgramVersion && pokeyProgramVersion == other.pokeyProgramVersion &&
             pokeyXor == other.pokeyXor
@@ -177,6 +238,11 @@ data class ChipDrumPatch(
         result = 31 * result + sidNonlinearFilter.hashCode()
         result = 31 * result + articulation.hashCode()
         if (nesProgramVersion != 0) result = 31 * result + nesProgramVersion
+        if (nesExpansionProfile != NesExpansionProfile.NONE) result = 31 * result + nesExpansionProfile.hashCode()
+        if (ay38910) result = 31 * result + ay38910.hashCode()
+        if (ay38910ProgramVersion != 0) result = 31 * result + ay38910ProgramVersion
+        if (huc6280) result = 31 * result + huc6280.hashCode()
+        if (huc6280ProgramVersion != 0) result = 31 * result + huc6280ProgramVersion
         if (dmgApu) result = 31 * result + dmgApu.hashCode()
         if (megaDrivePsg) result = 31 * result + megaDrivePsg.hashCode()
         if (sid6581) result = 31 * result + sid6581.hashCode()
@@ -227,6 +293,15 @@ object ChipDrumSynth {
         if (patch.dmgApu) return DmgChipKit.render(patch.validated(), velocity, checked)
         if (patch.megaDrivePsg) return MegaDrivePsgKit.render(patch.validated(), velocity, checked)
         if (patch.sid6581) return Sid6581Kit.render(patch.validated(), velocity, checked)
+        if (patch.nesExpansionProfile != NesExpansionProfile.NONE) {
+            return NesChipKit.render(patch.validated(), velocity, checked)
+        }
+        if (patch.ay38910) {
+            return Ay38910Kit.render(patch.validated(), velocity, checked)
+        }
+        if (patch.huc6280) {
+            return Huc6280Kit.render(patch.validated(), velocity, checked)
+        }
         if (patch.nesProgramVersion != 0) {
             return NesChipKit.render(patch.validated(), velocity, checked)
         }
@@ -720,6 +795,13 @@ object ChipDrumSynth {
         val targetGenre = resolveGenre(genre, random)
         val registerPads = when (targetGenre.registerFamily) {
             ChipDrumGenre.NES_NTSC -> NesChipKit.patches(rootNote, scale, random)
+            ChipDrumGenre.NES_VRC6 -> NesVrc6Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.NES_VRC7 -> NesVrc7Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.NES_MMC5 -> NesMmc5Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.NES_N163 -> Namco163Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.NES_SUNSOFT_5B -> Sunsoft5bKit.patches(rootNote, scale, random)
+            ChipDrumGenre.AY_3_8910 -> Ay38910Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.HUC6280 -> Huc6280Kit.patches(rootNote, scale, random)
             ChipDrumGenre.GAMEBOY_DMG -> DmgChipKit.patches(rootNote, scale, random)
             ChipDrumGenre.MEGA_DRIVE_PSG -> MegaDrivePsgKit.patches(rootNote, scale, random)
             ChipDrumGenre.SID_6581_PAL -> Sid6581Kit.patches(rootNote, scale, random)
