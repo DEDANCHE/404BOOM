@@ -450,7 +450,7 @@ bool testModernModeFeatures() {
     constexpr size_t kN = 8192u;
     std::vector<float> L(kN), R(kN);
 
-    // 6 Modern styles across all 3 vintage machines (DMX=0, LM-2=21, R-100=37)
+    // 6 Modern styles across all 5 machines (DMX=0, LM-2=21, R-100=37, TR-707=61, TR-727=76)
     const vde::ModernStyle styles[6] = {
         vde::ModernStyle::Trap,
         vde::ModernStyle::Drill,
@@ -459,7 +459,7 @@ bool testModernModeFeatures() {
         vde::ModernStyle::BoomBap,
         vde::ModernStyle::Dancehall90s
     };
-    const int machineRoots[3] = {0, 21, 37};
+    const int machineRoots[5] = {0, 21, 37, 61, 76};
     for (auto st : styles) {
         for (int pid : machineRoots) {
             eng->reset();
@@ -633,7 +633,8 @@ bool testZeroAllocRealTime() {
     eng->enqueueSetModernParam(VDE_PARAM_MORPH_AMOUNT, 0.4f);
     eng->enqueueSetModernParam(VDE_PARAM_MORPH_TARGET_ID, 37.0f);
 
-    for (int step = 0; step < 48; ++step) {
+    const int totalSteps = vde::PresetRegistry::count();
+    for (int step = 0; step < totalSteps; ++step) {
         eng->enqueueTrigger(step % vde::PresetRegistry::count(), 0.9f,
                             (step % 2 == 0) ? -0.3f : 0.3f, static_cast<uint32_t>(step + 1));
         if (step == 20) eng->enqueueSetModernParam(VDE_PARAM_REVERSE, 0.0f);
@@ -690,7 +691,7 @@ bool testPolyphonyStressAndHostileInputs() {
     const size_t totalBlocks = (48000u * 2u) / kBlock;
     for (size_t b = 0; b < totalBlocks; ++b) {
         if ((b % 3u) == 0u) {
-            const int pid = static_cast<int>(rng.nextU32() % 61u);
+            const int pid = static_cast<int>(rng.nextU32() % static_cast<uint32_t>(vde::PresetRegistry::count()));
             eng->enqueueTrigger(pid, 0.3f + 0.7f * rng.nextFloat01(), rng.nextBipolar(), rng.nextU32());
         }
         if ((b % 17u) == 0u) {
@@ -703,6 +704,54 @@ bool testPolyphonyStressAndHostileInputs() {
             VDE_CHECK(std::isfinite(outL[i]) && std::isfinite(outR[i]), "stress test finite");
             VDE_CHECK(std::fabs(outL[i]) <= 1.15f && std::fabs(outR[i]) <= 1.15f, "stress test bounded");
         }
+    }
+
+    // Regression checks: clampSampleRate(NaN), Modern DC blocker, non-Roland cymbal pitch parity, 96k reverse
+    VDE_CHECK(vde::clampSampleRate(nanVal) == 44100.0f, "clampSampleRate(NaN) falls back to 44100");
+    {
+        auto dcEng = std::make_unique<vde::VintageDrumEngine>(48000.0f);
+        dcEng->setModeDirect(vde::EngineMode::Modern);
+        vde::ModernParams p{};
+        p.saturation = 1.0f;
+        p.hardClip = 0.5f;
+        dcEng->setModernParamsDirect(p);
+        dcEng->triggerDirect(0, 1.0f, 0.0f, 1u);
+        std::vector<float> dL(16384u), dR(16384u);
+        dcEng->processStereo(dL.data(), dR.data(), 16384u);
+        double sum = 0.0;
+        for (size_t i = 0; i < 16384u; ++i) sum += 0.5 * (dL[i] + dR[i]);
+        VDE_CHECK(std::fabs(sum / 16384.0) < 0.02, "Modern saturation DC offset bounded");
+    }
+    {
+        auto pEng = std::make_unique<vde::VintageDrumEngine>(48000.0f);
+        pEng->setModeDirect(vde::EngineMode::Modern);
+        std::vector<float> aL(4096u), aR(4096u), bL(4096u), bR(4096u);
+        vde::ModernParams p12{}; p12.pitchSemitones = 12.0f;
+        pEng->setModernParamsDirect(p12);
+        pEng->triggerDirect(14, 1.0f, 0.0f, 7u);
+        pEng->processStereo(aL.data(), aR.data(), 4096u);
+        pEng->reset();
+        vde::ModernParams p24{}; p24.pitchSemitones = 24.0f;
+        pEng->setModernParamsDirect(p24);
+        pEng->triggerDirect(14, 1.0f, 0.0f, 7u);
+        pEng->processStereo(bL.data(), bR.data(), 4096u);
+        double diff = 0.0;
+        for (size_t i = 0; i < 4096u; ++i) diff += std::fabs(aL[i] - bL[i]);
+        VDE_CHECK(diff > 1.0, "Non-Roland cymbal +12st vs +24st distinct");
+    }
+    {
+        auto rEng = std::make_unique<vde::VintageDrumEngine>(96000.0f);
+        rEng->setModeDirect(vde::EngineMode::Modern);
+        vde::ModernParams pr{}; pr.reverse = true;
+        rEng->setModernParamsDirect(pr);
+        rEng->triggerDirect(14, 1.0f, 0.0f, 11u);
+        std::vector<float> rL(96000u), rR(96000u);
+        rEng->processStereo(rL.data(), rR.data(), 96000u);
+        float latePeak = 0.0f;
+        for (size_t i = 48000u; i < 96000u; ++i) {
+            latePeak = std::max(latePeak, std::fabs(rL[i]));
+        }
+        VDE_CHECK(latePeak > 0.01f, "96 kHz reverse preserves >= 48000 frames");
     }
     return true;
 }

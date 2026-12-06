@@ -613,7 +613,8 @@ public:
     float process(float x, const ElectronicsConfig& cfg, DeterministicRng& rng) noexcept {
         if (hold_.advanceClock(rng)) {
             const float input = detail::preDacSoftLimit(x, cfg.preDacTrim);
-            hold_.latch(quantizer_.process(input, bits_, false, rng) * accentGain_);
+            // Subtle TPDF dither prevents 6-bit/8-bit linear quantization hard-gating on long decay tails
+            hold_.latch(quantizer_.process(input, bits_, bits_ <= 8.5f, rng) * accentGain_);
         }
         const float y = reconstruction_.process(hold_.held(), TptSvf::Mode::LowPass);
         return dcBlocker_.processHighPass(analogSaturate(y, cfg.vcaDrive, cfg.analogAsymmetry));
@@ -633,6 +634,7 @@ class VintageElectronicsStage final {
 public:
     VintageElectronicsStage() noexcept {
         bypassDc_.setCutoff(15.0f, 48000.0f);
+        postModernDc_.setCutoff(16.0f, 48000.0f);
     }
 
     void reset() noexcept {
@@ -641,12 +643,16 @@ public:
         r100_.reset();
         roland_.reset();
         bypassDc_.reset();
+        postModernDc_.reset();
     }
 
     void trigger(const ElectronicsConfig& cfg, float sampleRate, uint64_t unitSeed) noexcept {
         config_ = cfg;
+        const float sr = clampSampleRate(sampleRate);
         bypassDc_.reset();
-        bypassDc_.setCutoff(15.0f, clampSampleRate(sampleRate));
+        bypassDc_.setCutoff(15.0f, sr);
+        postModernDc_.reset();
+        postModernDc_.setCutoff(16.0f, sr);
 
         switch (cfg.machine) {
             case MachineId::DMX:  dmx_.trigger(cfg, sampleRate, unitSeed);  break;
@@ -697,6 +703,9 @@ public:
             if (config_.hardClipAmount > 1.0e-4f) {
                 y = hardClip(y, config_.hardClipAmount);
             }
+            if (config_.modernSaturation > 1.0e-4f || config_.softClipAmount > 1.0e-4f || config_.hardClipAmount > 1.0e-4f) {
+                y = postModernDc_.processHighPass(y);
+            }
         }
 
         return clampf(sanitizeFinite(y), -2.0f, 2.0f);
@@ -711,6 +720,7 @@ private:
     R100Electronics   r100_{};
     RolandElectronics roland_{};
     OnePoleTpt        bypassDc_{};
+    OnePoleTpt        postModernDc_{};
 };
 
 } // namespace vde::dsp::electronics

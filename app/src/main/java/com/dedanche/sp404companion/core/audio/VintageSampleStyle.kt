@@ -18,9 +18,9 @@ internal object VintageSampleStyle {
         activePadIndices: Set<Int>,
         checkCancelled: () -> Unit
     ): List<KitPad> {
-        val profile = profiles[genre.styleId - 1]
+        val profile = profiles.getOrNull(genre.styleId - 1) ?: return pads
         val families = pads.mapNotNull { it.vintageDrumPatch }.map { VintageDrumSynth.presetInfo(it.presetId) }
-        val oberheim = genre.machineGroup != VintageMachineGroup.LM2
+        val oberheim = genre.machineGroup == VintageMachineGroup.DMX || genre.machineGroup == VintageMachineGroup.DX
         val channelFamilies = if (oberheim) families.groupBy { it.muteGroup }.mapValues { (_, voices) ->
             val first = voices.first().familyId
             if (genre.styleId == 4 && voices.any { it.familyId == 5 }) 5 else first

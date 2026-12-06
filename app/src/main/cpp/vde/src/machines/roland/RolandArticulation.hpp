@@ -27,6 +27,12 @@ struct Articulation {
 // apart. Its broadband noise and its narrow jaw resonances share the excitation.
 class JawRattle final {
 public:
+    void reset() noexcept {
+        phase_ = 0.0f;
+        step_ = 0.0f;
+        accent_ = true;
+    }
+
     void trigger(float framesPerMs) noexcept {
         step_ = 1.0f / (21.6f * framesPerMs);
         phase_ = 0.0f;
@@ -52,6 +58,14 @@ private:
 
 class StrikeBank final {
 public:
+    void reset() noexcept {
+        count_ = 0;
+        for (auto& m : modes_) {
+            m.osc.reset();
+            m.hz = 0.0f;
+        }
+    }
+
     void trigger(const Articulation& articulation, float scale, float masterDecayMs,
                  float sampleRate, size_t budget) noexcept {
         count_ = 0;
@@ -97,6 +111,15 @@ private:
 // never PCM. The long version has a further pitch rise before the source cuts.
 class WhistleGesture final {
 public:
+    void reset() noexcept {
+        segment_ = 0;
+        remaining_ = 0;
+        hz_ = 0.0f;
+        pressure_ = 0.0f;
+        hzStep_ = 0.0f;
+        pressureStep_ = 0.0f;
+    }
+
     void trigger(float length, float decayScale, float masterDecayMs,
                  float attackMs, float sampleRate) noexcept {
         length_ = length;
@@ -110,7 +133,11 @@ public:
     void next(float& hz, float& pressure) noexcept {
         hz = hz_;
         pressure = pressure_;
-        if (segment_ + 1 >= points_.size()) return;
+        if (segment_ + 1 >= points_.size()) {
+            // Decay smoothly after the final measured point so morphing without epromGateMs never hangs.
+            pressure_ = flushDenormal(pressure_ * 0.992f);
+            return;
+        }
         hz_ += hzStep_;
         pressure_ += pressureStep_;
         if (--remaining_ == 0) {

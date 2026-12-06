@@ -166,7 +166,8 @@ data class ChipDrumPatch(
         get() = sid6581 && sidProgramVersion in Sid6581.REFINED_PROGRAM..Sid6581.CYCLE_TIMED_PROGRAM
     internal val usesCycleTimedSid: Boolean get() = sid6581 && sidProgramVersion == Sid6581.CYCLE_TIMED_PROGRAM
     internal val hasRegisterNoiseBlend: Boolean
-        get() = (megaDrivePsg || sid6581 || pokeyProgramVersion != 0) && waveform == ChipWaveform.HYBRID_TRI_LFSR
+        get() = (megaDrivePsg || sid6581 || pokeyProgramVersion != 0 || ay38910 || huc6280) &&
+            waveform == ChipWaveform.HYBRID_TRI_LFSR
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

@@ -153,9 +153,11 @@ int main(int argc, char** argv) {
 
     std::printf("=== VintageDrumEngine CPU & Memory Benchmark ===\n");
     std::printf("Static Memory Footprint (zero dynamic audio-thread allocations):\n");
-    std::printf("  sizeof(DrumPreset)         = %zu bytes (61 presets = %.1f KiB ROM/const)\n",
+    const int presetCount = vde::PresetRegistry::count();
+    std::printf("  sizeof(DrumPreset)         = %zu bytes (%d presets = %.1f KiB ROM/const)\n",
                 sizeof(vde::DrumPreset),
-                static_cast<double>(sizeof(vde::DrumPreset) * 61u) / 1024.0);
+                presetCount,
+                static_cast<double>(sizeof(vde::DrumPreset) * static_cast<size_t>(presetCount)) / 1024.0);
     std::printf("  sizeof(ModernParams)       = %zu bytes\n", sizeof(vde::ModernParams));
     std::printf("  sizeof(DrumVoice)          = %zu bytes (%.2f KiB)\n",
                 sizeof(vde::DrumVoice), static_cast<double>(sizeof(vde::DrumVoice)) / 1024.0);

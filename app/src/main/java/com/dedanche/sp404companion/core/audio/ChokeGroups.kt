@@ -14,7 +14,8 @@ internal fun KitPad.hatPriority(): Int {
     }
     val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
         ?: vintageDrumPatch?.let { VintageDrumSynth.sampleDrumVoice(it.presetId) }
-    val articulation = drumPatch?.articulation ?: fmPatch?.articulation
+    val articulation = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation
+        ?: chipPatch?.articulation ?: additivePatch?.articulation
     return when (voice) {
         DrumVoice.OPEN_HAT -> 1
         DrumVoice.CLOSED_HAT -> if (articulation == VoiceArticulation.PEDAL) 3 else 2

@@ -80,6 +80,7 @@ internal object DmgChipKit {
         val midi = (rootNote + octave * 12 + offset).coerceIn(21, 108)
         val patch = ChipDrumPatch(
             voice = spec.role,
+            articulation = if (index == 5) VoiceArticulation.PEDAL else VoiceArticulation.STANDARD,
             baseHz = (440.0 * StrictMath.pow(2.0, (midi - 69) / 12.0)).toFloat(),
             decayMs = spec.durationMs * (0.94f + 0.12f * random.nextFloat()),
             waveform = spec.waveform,

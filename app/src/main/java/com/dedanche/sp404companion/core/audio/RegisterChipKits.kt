@@ -142,9 +142,12 @@ internal object RegisterChipKits {
                 ringModRatio = if (base.sid6581 && waveform == ChipWaveform.SID_RING_MOD) {
                     base.ringModRatio * random.nextDouble(0.94, 1.07).toFloat()
                 } else base.ringModRatio,
-                articulation = if (style == RegisterChipStyle.BOOM_BAP && base.voice == DrumVoice.CYMBAL) {
-                    VoiceArticulation.RIDE
-                } else base.articulation,
+                articulation = when {
+                    style == RegisterChipStyle.BOOM_BAP && base.voice == DrumVoice.CYMBAL -> VoiceArticulation.RIDE
+                    base.voice == DrumVoice.CLOSED_HAT ->
+                        if (voice.name.contains("Pedal", ignoreCase = true)) VoiceArticulation.PEDAL else VoiceArticulation.STANDARD
+                    else -> base.articulation
+                },
                 attackMs = base.attackMs * random.nextDouble(0.77, 1.24).toFloat(),
                 level = base.level * random.nextDouble(0.89, 1.06).toFloat(),
                 seed = random.nextInt()

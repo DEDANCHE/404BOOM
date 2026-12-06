@@ -112,11 +112,9 @@ internal object OberheimSampleBank {
         val tunedClock = (sample.playbackHz * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
         // Reconstruct the tuned DAC output with the existing bandlimited interpolator.
         val audio = WavFileDecoder.resampleFloat(sample.pcm, 1, tunedClock, sampleRate, checkCancelled)
-        val headroom = if (voice.id == DMX_CLAP_ID) {
-            // Apply one gain to the whole clap when reconstruction would overshoot full scale.
-            val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-            minOf(1f, 0.98f / peak)
-        } else 1f
+        // Apply one gain when sinc reconstruction overshoots full scale (preserves 24 kHz source-rate exactness).
+        val peak = audio.maxOfOrNull { abs(it) } ?: 0f
+        val headroom = if (peak > 0.98f) 0.98f / peak else 1f
         val gain = patch.level * headroom
         return OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
     }

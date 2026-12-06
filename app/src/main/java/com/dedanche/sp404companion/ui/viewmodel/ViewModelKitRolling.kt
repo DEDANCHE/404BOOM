@@ -755,10 +755,11 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
         val current = _state.value
         val seedInt = Random.nextInt(0x1000, 0x10000)
         val selected = current.selectedVintageDrumGenre
-        val resolvedGenre = if (selected.machineGroup == VintageMachineGroup.DRUMULATOR) {
-            selected
+        val effective = selected.takeIf { it != VintageDrumGenre.ANY } ?: current.resolvedVintageDrumGenre
+        val resolvedGenre = if (effective.machineGroup == VintageMachineGroup.DRUMULATOR) {
+            effective
         } else {
-            VintageDrumSynth.factoryBank(selected.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup)
+            VintageDrumSynth.factoryBank(effective.machineGroup)
         }
         val replaceKit = initial || resolvedGenre != current.resolvedVintageDrumGenre
         val unlocked = if (replaceKit || current.vintageDrumPads.isEmpty()) {

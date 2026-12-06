@@ -28,7 +28,7 @@ public:
         count_  = (count < limit) ? count : limit;
         baseHz_ = clampf(baseFreqHz, 20.0f, sr * 0.45f);
         for (size_t i = 0; i < count_; ++i) {
-            ratios_[i] = clampf(specs[i].ratio, 0.25f, 32.0f);
+            ratios_[i] = clampf(specs[i].ratio, 0.10f, 32.0f);
             env_[i]    = clampf(specs[i].amplitude, 0.0f, 2.0f);
             decay_[i]  = t60Coeff(clampf(specs[i].decaySec * decayScale, 0.004f, 10.0f), sr);
             const float p = sanitizeFinite(specs[i].phaseRad);

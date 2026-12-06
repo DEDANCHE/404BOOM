@@ -228,7 +228,9 @@ internal object NesChipKit {
             at(duration + 40),
             writes.sortedBy { it.cycle },
             memory,
-            patch.nesExpansionProfile
+            patch.nesExpansionProfile,
+            expansionBaseHz = patch.baseHz.toDouble(),
+            expansionIsNoiseOnly = patch.waveform.isNoiseOnly
         )
     }
 
@@ -270,9 +272,10 @@ internal object NesChipKit {
         return when (expansion) {
             NesExpansionProfile.VRC6 -> listOf(
                 NesRegisterWrite(0, 0x9000, 0x80 or volume),
-                NesRegisterWrite(0, 0x9002, 0x7F),
+                NesRegisterWrite(0, 0x9002, 0x70 or maxOf(1, volume * 2 / 3)),
                 NesRegisterWrite(at(duration * 0.55), 0xA000, 0x20 or volume),
                 NesRegisterWrite(end, 0x9000, 0),
+                NesRegisterWrite(end, 0x9002, 0),
                 NesRegisterWrite(end, 0xA000, 0)
             )
             NesExpansionProfile.VRC7 -> listOf(
@@ -280,6 +283,7 @@ internal object NesChipKit {
                 NesRegisterWrite(0, 0x9011, 0x60 or volume),
                 NesRegisterWrite(at(duration * 0.5), 0x9020, 0x28),
                 NesRegisterWrite(end, 0x9010, 0),
+                NesRegisterWrite(end, 0x9011, 0),
                 NesRegisterWrite(end, 0x9020, 0)
             )
             NesExpansionProfile.MMC5 -> listOf(
@@ -292,14 +296,18 @@ internal object NesChipKit {
             NesExpansionProfile.NAMCO_163 -> List(profileChannelCount(expansion)) { channel ->
                 NesRegisterWrite(if (channel == 0) 0 else at(duration * channel / 12.0),
                     0x4800 + channel * 0x40, 0x20 or (volume - channel).coerceIn(1, 15))
-            } + NesRegisterWrite(end, 0x4800, 0)
+            } + List(profileChannelCount(expansion)) { channel ->
+                NesRegisterWrite(end, 0x4800 + channel * 0x40, 0)
+            }
             NesExpansionProfile.SUNSOFT_5B -> listOf(
                 NesRegisterWrite(0, 0xC000, 0x08),
                 NesRegisterWrite(0, 0xC001, volume),
-                NesRegisterWrite(0, 0xC002, 0x20),
+                NesRegisterWrite(0, 0xC002, maxOf(1, volume / 2)),
                 NesRegisterWrite(at(duration * 0.5), 0xC003, 0x10 or volume),
                 NesRegisterWrite(end, 0xC000, 0),
-                NesRegisterWrite(end, 0xC002, 0)
+                NesRegisterWrite(end, 0xC001, 0),
+                NesRegisterWrite(end, 0xC002, 0),
+                NesRegisterWrite(end, 0xC003, 0)
             )
             NesExpansionProfile.NONE -> emptyList()
         }

@@ -853,8 +853,16 @@ fun AsciiGeneratorScreen(
                         isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                         isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
                         isMallet -> state.selectedMalletGenre.shortLabel.uppercase()
-                        isVintageDrum -> (state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup)
-                            ?.shortLabel?.uppercase() ?: "DMX 81"
+                        isVintageDrum -> {
+                            val effective = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
+                                ?: state.resolvedVintageDrumGenre
+                            if (effective.machineGroup == VintageMachineGroup.DRUMULATOR) {
+                                effective.shortLabel.uppercase()
+                            } else {
+                                (state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup)
+                                    ?.shortLabel?.uppercase() ?: "DMX 81"
+                            }
+                        }
                         else -> state.selectedDrumGenre.shortLabel.uppercase()
                     }
                     val rollSubtitle = when {

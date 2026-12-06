@@ -31,12 +31,22 @@ internal object DrumulatorSampleBank {
     private data class Preset(
         val genre: VintageDrumGenre,
         val folder: String,
-        val firstId: Int,
         val voices: List<Voice>
     )
 
+    private fun compactPadLabel(fullName: String): String = when {
+        fullName == "DRUMULATOR ALT ELECTRIC KICK" -> "DRM ALT E-KICK"
+        fullName.startsWith("DRUMULATOR STOCK ") -> "DRM STK " + fullName.removePrefix("DRUMULATOR STOCK ")
+        fullName.startsWith("DRUMULATOR ROCK ") -> "DRM RCK " + fullName.removePrefix("DRUMULATOR ROCK ")
+        fullName.startsWith("DRUMULATOR JAZZ ") -> "DRM JZZ " + fullName.removePrefix("DRUMULATOR JAZZ ")
+        fullName.startsWith("DRUMULATOR E1 ") -> "DRM E1 " + fullName.removePrefix("DRUMULATOR E1 ")
+        fullName.startsWith("DRUMULATOR E2 ") -> "DRM E2 " + fullName.removePrefix("DRUMULATOR E2 ")
+        fullName.startsWith("DRUMULATOR ALT ") -> "DRM ALT " + fullName.removePrefix("DRUMULATOR ALT ")
+        else -> fullName.take(16)
+    }
+
     private val presets = listOf(
-        Preset(VintageDrumGenre.DRUMULATOR_STOCK, "stock", 136, listOf(
+        Preset(VintageDrumGenre.DRUMULATOR_STOCK, "stock", listOf(
             Voice(136, "DRUMULATOR STOCK KICK 1", "Kick-01.bin", 0, 0, DrumVoice.KICK, 180f),
             Voice(137, "DRUMULATOR STOCK KICK 2", "Kick-02.bin", 0, 0, DrumVoice.KICK, 160f),
             Voice(138, "DRUMULATOR STOCK SNARE 1", "Snare-01.bin", 1, 0, DrumVoice.SNARE, 180f),
@@ -54,7 +64,7 @@ internal object DrumulatorSampleBank {
             Voice(150, "DRUMULATOR STOCK RIDE", "Ride-01.bin", 3, 2, DrumVoice.CYMBAL, 900f),
             Voice(151, "DRUMULATOR STOCK SNARE 3", "Snare-03.bin", 1, 0, DrumVoice.SNARE, 220f)
         )),
-        Preset(VintageDrumGenre.DRUMULATOR_ROCK, "rock", 152, listOf(
+        Preset(VintageDrumGenre.DRUMULATOR_ROCK, "rock", listOf(
             Voice(152, "DRUMULATOR ROCK KICK 1", "Kick-01.bin", 0, 0, DrumVoice.KICK, 220f),
             Voice(153, "DRUMULATOR ROCK KICK 2", "Kick-02.bin", 0, 0, DrumVoice.KICK, 210f),
             Voice(154, "DRUMULATOR ROCK SNARE 1", "Snare-01.bin", 1, 0, DrumVoice.SNARE, 230f),
@@ -72,7 +82,7 @@ internal object DrumulatorSampleBank {
             Voice(166, "DRUMULATOR ROCK RIDE", "Ride.bin", 3, 2, DrumVoice.CYMBAL, 1000f),
             Voice(167, "DRUMULATOR ROCK CRASH", "Crash.bin", 3, 2, DrumVoice.CYMBAL, 1200f)
         )),
-        Preset(VintageDrumGenre.DRUMULATOR_JAZZ, "jazz", 168, listOf(
+        Preset(VintageDrumGenre.DRUMULATOR_JAZZ, "jazz", listOf(
             Voice(168, "DRUMULATOR JAZZ KICK", "Kick.bin", 0, 0, DrumVoice.KICK, 180f),
             Voice(169, "DRUMULATOR JAZZ K03", "K03.bin", 0, 0, DrumVoice.KICK, 180f),
             Voice(170, "DRUMULATOR JAZZ SNARE", "Snare.bin", 1, 0, DrumVoice.SNARE, 200f),
@@ -90,7 +100,7 @@ internal object DrumulatorSampleBank {
             Voice(182, "DRUMULATOR JAZZ CRASH", "Crash.bin", 3, 2, DrumVoice.CYMBAL, 1200f),
             Voice(183, "DRUMULATOR JAZZ CHINA", "China.bin", 3, 2, DrumVoice.CYMBAL, 1300f)
         )),
-        Preset(VintageDrumGenre.DRUMULATOR_ELECTRIC1, "electric1", 184, listOf(
+        Preset(VintageDrumGenre.DRUMULATOR_ELECTRIC1, "electric1", listOf(
             Voice(184, "DRUMULATOR E1 KICK", "Kick.bin", 0, 0, DrumVoice.KICK, 190f),
             Voice(185, "DRUMULATOR E1 K01", "K01.bin", 0, 0, DrumVoice.KICK, 170f),
             Voice(186, "DRUMULATOR E1 S00", "S00.bin", 1, 0, DrumVoice.SNARE, 150f),
@@ -108,7 +118,7 @@ internal object DrumulatorSampleBank {
             Voice(198, "DRUMULATOR E1 SLAP", "Slap.bin", 1, 0, DrumVoice.SNARE, 130f),
             Voice(199, "DRUMULATOR E1 SNARE", "Snare.bin", 1, 0, DrumVoice.SNARE, 220f)
         )),
-        Preset(VintageDrumGenre.DRUMULATOR_ELECTRIC2, "electric2", 200, listOf(
+        Preset(VintageDrumGenre.DRUMULATOR_ELECTRIC2, "electric2", listOf(
             Voice(200, "DRUMULATOR E2 KICK 1", "Kick-01.bin", 0, 0, DrumVoice.KICK, 180f),
             Voice(201, "DRUMULATOR E2 KICK 2", "Kick-02.bin", 0, 0, DrumVoice.KICK, 170f),
             Voice(202, "DRUMULATOR E2 SNARE 1", "Snare-01.bin", 1, 0, DrumVoice.SNARE, 200f),
@@ -126,7 +136,7 @@ internal object DrumulatorSampleBank {
             Voice(214, "DRUMULATOR E2 RIDE", "Ride.bin", 3, 2, DrumVoice.CYMBAL, 900f),
             Voice(215, "DRUMULATOR E2 CHINA", "China.bin", 3, 2, DrumVoice.CYMBAL, 1200f)
         )),
-        Preset(VintageDrumGenre.DRUMULATOR_ALTERNATIVE, "alternative", 216, listOf(
+        Preset(VintageDrumGenre.DRUMULATOR_ALTERNATIVE, "alternative", listOf(
             Voice(216, "DRUMULATOR ALT KICK", "Kick.bin", 0, 0, DrumVoice.KICK, 180f),
             Voice(217, "DRUMULATOR ALT ELECTRIC KICK", "Electric_Kick.bin", 0, 0, DrumVoice.KICK, 160f),
             Voice(218, "DRUMULATOR ALT SNARE", "Snare.bin", 1, 0, DrumVoice.SNARE, 200f),
@@ -159,7 +169,7 @@ internal object DrumulatorSampleBank {
         VintagePresetInfo(
             itVoice.id,
             itVoice.name,
-            itVoice.name,
+            compactPadLabel(itVoice.name),
             MACHINE,
             itVoice.family,
             itVoice.muteGroup,
@@ -182,7 +192,7 @@ internal object DrumulatorSampleBank {
             val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
             KitPad(
                 padIndex = index,
-                name = voice.name,
+                name = compactPadLabel(voice.name),
                 pcm = if (index in activePadIndices) {
                     VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
                 } else ShortArray(0),

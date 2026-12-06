@@ -296,7 +296,7 @@ object KitShaper {
     private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run { shapePadAdmitted(pad, recipe, checkCancelled) }
 
     private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
-        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && !pad.preserveRenderedAudio }?.let {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
             val pcm = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
                 VintageDrumSynth.render(it, checkCancelled = checkCancelled)
             }
@@ -392,7 +392,7 @@ object KitShaper {
         if (size < 64 || pad.sub808Patch != null || pad.vintageDrumPatch != null || pad.drumPatch?.rhythmModel != null ||
             pad.chipPatch?.let {
                 it.dmgApu || it.megaDrivePsg || it.sid6581 || it.pokeyProgramVersion != 0 ||
-                    it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
+                    it.ay38910 || it.huc6280 || it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
             } == true
         ) return null
         val voice = pad.drumPatch?.voice
@@ -624,7 +624,7 @@ object KitShaper {
         sampleRate: Int = OfflineRenderRate.HIGH
     ): Pair<FloatArray, Int> = OfflineFloatAdmission.run { OfflineRenderRate.at(sampleRate) {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@at OfflineFloatAdmission.floats(0) to 1
-        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && !pad.preserveRenderedAudio }?.let {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
             val mono = VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
             return@at if (exportStereo) OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
         }
@@ -703,7 +703,7 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): Pair<ShortArray, Int> = OfflineFloatAdmission.run {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@run pad.resolvedPcm(exportStereo)
-        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && !pad.preserveRenderedAudio }?.let {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
             val mono = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
                 VintageDrumSynth.render(it, checkCancelled = checkCancelled)
             }

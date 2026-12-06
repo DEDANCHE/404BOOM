@@ -746,6 +746,44 @@ object AsciiGrooveSequencer {
                     step.map { pad -> if (pad == 1) 0 else pad }.distinct()
                 })
             }
+            if (vintageDrumGenre.machineGroup == VintageMachineGroup.DMX && vintageDrumGenre.usesSampleBanks &&
+                vintageDrumGenre.styleId in 1..4
+            ) {
+                // DMX_SAMPLES pad 1 is Reggae Snare, not Alt Kick.
+                return mapped.copy(steps = mapped.steps.map { step ->
+                    step.map { pad -> if (pad == 1) 0 else pad }.distinct()
+                })
+            }
+            if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR) {
+                return mapped.copy(steps = mapped.steps.map { step ->
+                    step.mapNotNull { pad ->
+                        when (vintageDrumGenre) {
+                            VintageDrumGenre.DRUMULATOR_STOCK -> when (pad) {
+                                12 -> 2
+                                15 -> null
+                                else -> pad
+                            }
+                            VintageDrumGenre.DRUMULATOR_ROCK -> when (pad) {
+                                12 -> 5
+                                13 -> 7
+                                else -> pad
+                            }
+                            VintageDrumGenre.DRUMULATOR_JAZZ -> when (pad) {
+                                12 -> 7
+                                13 -> null
+                                else -> pad
+                            }
+                            VintageDrumGenre.DRUMULATOR_ELECTRIC2 -> if (pad == 13) 11 else pad
+                            VintageDrumGenre.DRUMULATOR_ALTERNATIVE -> when (pad) {
+                                12 -> 2
+                                13 -> 11
+                                else -> pad
+                            }
+                            else -> pad
+                        }
+                    }.distinct()
+                })
+            }
             if (!vintageDrumGenre.isDxSampleBank) return mapped
             // DX has one kick, one hat sample, and one tom sample in the supplied bank.
             return mapped.copy(steps = mapped.steps.map { step ->

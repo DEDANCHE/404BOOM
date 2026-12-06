@@ -170,6 +170,8 @@ internal object PadTweakEngine {
                         orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, clockSteps)
                         orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.ay38910 -> Ay38910Kit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.huc6280 -> Huc6280Kit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         else -> orig.lfsrRateHz * subToneMult * (if (noiseOnly) pitchRatio else 1f)
                     }
                     val nextSweep = if (orig.pokeyProgramVersion == 0 && punchDelta != 0f &&
@@ -194,10 +196,10 @@ internal object PadTweakEngine {
                         lfsrRateHz = noiseRate,
                         noiseMix = if (orig.hasRegisterNoiseBlend) orig.noiseMix + driveDelta else orig.noiseMix,
                         filterEnvSemi = if (registerApu) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
-                        drive = if (orig.hasRegisterNoiseBlend) orig.drive else orig.drive + driveDelta,
-                        transientPunch = orig.transientPunch + punchDelta,
+                        drive = if (registerApu || orig.hasRegisterNoiseBlend) orig.drive else orig.drive + driveDelta,
+                        transientPunch = if (registerApu) orig.transientPunch else orig.transientPunch + punchDelta,
                         pitchSweepSemi = nextSweep,
-                        resonance = orig.resonance + resDelta
+                        resonance = if (registerApu && !orig.sid6581) orig.resonance else orig.resonance + resDelta
                     ).validated()
                     val updatedName = if (notePrefix != null && pitchRatio != 1f) {
                         val updatedMidi = (69.0 + 12.0 * kotlin.math.log2(p.baseHz / 440.0)).roundToInt()
@@ -270,7 +272,10 @@ internal object PadTweakEngine {
                 kp.vintageDrumPatch != null -> {
                     val stored = kp.vintageDrumPatch
                     if (stored.usesSampleBank) {
-                        val patch = stored.copy(pitchSemitones = stored.pitchSemitones + pitchDeltaSemis).validated()
+                        val patch = stored.copy(
+                            pitchSemitones = stored.pitchSemitones + pitchDeltaSemis,
+                            decayScale = if (stored.hasSampleHatDecay) stored.decayScale * decayMult else stored.decayScale
+                        ).validated()
                         return kp.copy(vintageDrumPatch = patch, pcm = ShortArray(0), preserveRenderedAudio = false)
                     }
                     val enableModern = stored.modernMode || pitchDeltaSemis != 0f || decayMult != 1f ||
@@ -544,6 +549,8 @@ internal object PadTweakEngine {
                                 orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, direction)
                                 orig.sid6581 -> orig.lfsrRateHz * if (direction > 0) 1.059463f else 0.943874f
                                 orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
+                                orig.ay38910 -> Ay38910Kit.stepNoiseClock(orig.lfsrRateHz, direction)
+                                orig.huc6280 -> Huc6280Kit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 else -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
                             }
                         } else orig.lfsrRateHz,
@@ -695,6 +702,7 @@ internal object PadTweakEngine {
                 }
                 kp.vintageDrumPatch != null -> {
                     val orig = kp.vintageDrumPatch
+                    if (orig.usesSampleBank) return kp
                     val p = orig.copy(
                         modernMode = true,
                         pitchSemitones = (orig.pitchSemitones + rng.nextDouble(-3.0, 3.0).toFloat()).coerceIn(-48f, 48f),

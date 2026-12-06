@@ -157,6 +157,7 @@ internal fun AsciiGenrePickerModal(
     }
     val rootListState = rememberLazyListState()
     val malletListState = key(malletInstrument) { rememberLazyListState() }
+    val chipListState = key(chipFamily) { rememberLazyListState() }
     val vaListState = key(vaModel) { rememberLazyListState() }
     val malletPresets = remember(viewModel.availableMalletGenres) {
         viewModel.availableMalletGenres.filter { it != MalletGenre.ANY }.groupBy { checkNotNull(it.instrument) }
@@ -228,6 +229,7 @@ internal fun AsciiGenrePickerModal(
                 modifier = Modifier.weight(1f),
                 state = when {
                     state.isMalletTab && malletInstrument != null -> malletListState
+                    state.isChipTab && chipFamily != null -> chipListState
                     state.activeTab == 0 && vaModel != null -> vaListState
                     else -> rootListState
                 },
@@ -338,12 +340,14 @@ internal fun AsciiGenrePickerModal(
                     VintageDrumSynth.TAB -> {
                         val itemColor = if (isPrism) prismColors.prismAt(4) else accent
                         val selected = state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup
+                        val effectiveBank = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
+                            ?: state.resolvedVintageDrumGenre
                         items(VintageDrumSynth.factoryBanks, key = { it.name }) { bank ->
                             val machine = requireNotNull(bank.machineGroup)
                             GenrePickerRow(
                                 label = if (machine == VintageMachineGroup.DRUMULATOR) bank.label else machine.label,
                                 selected = if (machine == VintageMachineGroup.DRUMULATOR) {
-                                    state.selectedVintageDrumGenre == bank
+                                    effectiveBank == bank
                                 } else selected == machine,
                                 opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
                             ) {

@@ -166,11 +166,13 @@ data class VintageDrumPatch(
                     OberheimSampleBank.TUNING_LIMIT
                 else -> 0f
             }
+            val hasHatDecay = LinnDrumSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT ||
+                DrumulatorSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT
             return VintageDrumPatch(
                 presetId = pid,
                 machineId = info.machineId,
                 pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-limit, limit) ?: 0f,
-                decayScale = if (hasSampleHatDecay && decayScale.isFinite()) decayScale.coerceIn(0f, 2f) else 1f,
+                decayScale = if (hasHatDecay && decayScale.isFinite()) decayScale.coerceIn(0f, 2f) else 1f,
                 level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
             )
         }
@@ -276,6 +278,7 @@ object VintageDrumSynth {
     // Preserve the selector order used to resolve old wildcard share codes.
     private val legacyWildcardBanks: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
         it != VintageDrumGenre.ANY && it != VintageDrumGenre.MIXED_VINTAGE &&
+            it.machineGroup != VintageMachineGroup.DRUMULATOR &&
             (it.usesSampleBanks || it.machineGroup !in listOf(VintageMachineGroup.DMX, VintageMachineGroup.LM2))
     }
 
@@ -295,7 +298,7 @@ object VintageDrumSynth {
         VintagePresetInfo(8, "DMX Tom Low", "DMX TOML", 0, 2, 0, 92f, 370f),
         VintagePresetInfo(9, "DMX HH Closed", "DMX CHH", 0, 3, 1, 3429f, 185f),
         VintagePresetInfo(10, "DMX HH Closed Acc", "DMX CHHA", 0, 3, 1, 3429f, 190f),
-        VintagePresetInfo(11, "DMX HH Open", "DMX OHH", 0, 3, 1, 3429f, 155f),
+        VintagePresetInfo(11, "DMX HH Open", "DMX OHH", 0, 3, 1, 3429f, 966.4f),
         VintagePresetInfo(12, "DMX Ride Soft", "DMX RIDS", 0, 3, 2, 2829f, 1480f),
         VintagePresetInfo(13, "DMX Ride Loud", "DMX RIDL", 0, 3, 2, 2829f, 1520f),
         VintagePresetInfo(14, "DMX Crash", "DMX CRSH", 0, 3, 2, 2767f, 1680f),
@@ -396,8 +399,8 @@ object VintageDrumSynth {
         OberheimSampleBank.drumVoice(presetId) ?: LinnDrumSampleBank.drumVoice(presetId)
             ?: DrumulatorSampleBank.drumVoice(presetId)
 
-    fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre {
-        if (name.isNullOrBlank()) return fallback
+    fun parseGenreOrNull(name: String?): VintageDrumGenre? {
+        if (name.isNullOrBlank()) return null
         return when (name) {
             "TRAP_MODERN" -> VintageDrumGenre.DMX_TRAP
             "DRILL_MODERN" -> VintageDrumGenre.DMX_DRILL
@@ -405,9 +408,12 @@ object VintageDrumSynth {
             "PHONK_MODERN" -> VintageDrumGenre.DMX_PHONK
             "BOOMBAP_MODERN" -> VintageDrumGenre.DMX_BOOMBAP
             "DANCEHALL_90S_MODERN" -> VintageDrumGenre.DMX_DANCEHALL_90S
-            else -> runCatching { VintageDrumGenre.valueOf(name) }.getOrElse { fallback }
+            else -> runCatching { VintageDrumGenre.valueOf(name) }.getOrNull()
         }
     }
+
+    fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre =
+        parseGenreOrNull(name) ?: fallback
 
     fun resolveGenre(selected: VintageDrumGenre, rng: Random): VintageDrumGenre {
         if (selected != VintageDrumGenre.ANY) return selected

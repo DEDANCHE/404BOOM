@@ -414,7 +414,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAfricanPerc = restored.resolvedAfricanPercGenre ?: (if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre)
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
                 val resMallet = restored.resolvedMalletGenre ?: (if (restored.selectedMalletGenre == MalletGenre.ANY) MalletGenre.CONCERT_MARIMBA else restored.selectedMalletGenre)
-                val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_ORIGINAL else restored.selectedVintageDrumGenre)
+                val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_SAMPLES else restored.selectedVintageDrumGenre)
 
                 withContext(Dispatchers.Main.immediate) {
                     pendingEngineTabs += EngineTab.entries.filter {
@@ -910,7 +910,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
         }
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        if (_state.value.autoRollOnGenreChange && effectiveTab != 21 && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB) rollActiveKit() else persistAsync()
+        if (_state.value.autoRollOnGenreChange && effectiveTab != 21 && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
     }
 
     fun cycleRootNote() {
@@ -922,7 +922,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        if (_state.value.autoRollOnGenreChange && effectiveTab != 21 && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB) rollActiveKit() else persistAsync()
+        if (_state.value.autoRollOnGenreChange && effectiveTab != 21 && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
     }
 
     fun toggleActivePadLock(padIndex: Int) {
@@ -1590,7 +1590,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             }
             val sharesLevel = when {
                 linn -> LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId)
-                drumulator -> channel != 0 && sameChannel
+                drumulator -> candidate.index == slot.index || (channel != 0 && sameChannel)
                 else -> sameChannel
             }
             val replacement = other.copy(
@@ -1600,6 +1600,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             ).validated()
             if (replacement == other) null else candidate to adjusted(candidate.kitPad, replacement)
         }
+        if (affected.isEmpty()) return
         tweakJob?.cancel()
         tweakJob = launchRender {
             val rerendered = KitShaper.shapeKit(
@@ -2185,17 +2186,18 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     if (snap.selectedMalletGenre != MalletGenre.ANY) snap.selectedMalletGenre else snap.resolvedMalletGenre,
                     snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
                 )
-                VintageDrumSynth.TAB -> VintageDrumSynth.generateRandomKit(
-                    if (snap.selectedVintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR) {
-                        snap.selectedVintageDrumGenre
-                    } else {
-                        VintageDrumSynth.factoryBank(
-                            snap.selectedVintageDrumGenre.machineGroup
-                                ?: snap.resolvedVintageDrumGenre.machineGroup
-                        )
-                    },
-                    rng, activePadIndices = emptySet(), checkCancelled = checkCancel
-                ).second
+                VintageDrumSynth.TAB -> {
+                    val effectiveVintage = snap.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
+                        ?: snap.resolvedVintageDrumGenre
+                    VintageDrumSynth.generateRandomKit(
+                        if (effectiveVintage.machineGroup == VintageMachineGroup.DRUMULATOR) {
+                            effectiveVintage
+                        } else {
+                            VintageDrumSynth.factoryBank(effectiveVintage.machineGroup)
+                        },
+                        rng, activePadIndices = emptySet(), checkCancelled = checkCancel
+                    ).second
+                }
                 else -> {
                     val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
                     KitGenerator.generateRandomKit(flavor, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)

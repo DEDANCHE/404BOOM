@@ -1,11 +1,16 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 #if defined(__SSE__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 1)
 #include <xmmintrin.h>
 #define VDE_ARCH_SSE 1
+#endif
+
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#define VDE_ARCH_SSE2 1
 #endif
 
 #if defined(__aarch64__) || defined(_M_ARM64)
@@ -90,7 +95,7 @@ inline bool isSupportedSampleRate(float sr) noexcept {
 }
 
 inline float clampSampleRate(float sr) noexcept {
-    if (sr < kMinSampleRate) return kMinSampleRate;
+    if (!std::isfinite(sr) || sr < kMinSampleRate) return kMinSampleRate;
     if (sr > kMaxSampleRate) return kMaxSampleRate;
     return sr;
 }
@@ -104,8 +109,13 @@ public:
     DenormalGuard() noexcept {
 #if defined(VDE_ARCH_SSE)
         savedCsr_ = _mm_getcsr();
-        // Bit 15 = FTZ, Bit 6 = DAZ
+#if defined(VDE_ARCH_SSE2)
+        // Bit 15 = FTZ, Bit 6 = DAZ (DAZ requires SSE2)
         _mm_setcsr(savedCsr_ | 0x8040u);
+#else
+        // Bit 15 = FTZ
+        _mm_setcsr(savedCsr_ | 0x8000u);
+#endif
 #elif defined(VDE_ARCH_ARM64) && (defined(__clang__) || defined(__GNUC__))
         uint64_t fpcr = 0;
         __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));

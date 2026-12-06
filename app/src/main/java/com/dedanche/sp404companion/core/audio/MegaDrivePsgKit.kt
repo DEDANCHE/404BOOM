@@ -238,10 +238,11 @@ internal object MegaDrivePsgKit {
                     }
                 }
             } else {
+                val hasPeriodicSweep = patch.waveform == periodic && fixed < 0 && clockSteps.isEmpty() && patch.pitchSweepSemi != 0f
                 if (shiftHz(period) < NOISE_PRIME_BELOW_HZ) {
                     noisePrime = NoisePrime(control, period)
                 } else {
-                    if (fixed < 0) tone(0.0, 2, period)
+                    if (fixed < 0 && !hasPeriodicSweep) tone(0.0, 2, period)
                     write(0.0, control)
                 }
                 val clockSteps = when {
@@ -256,15 +257,15 @@ internal object MegaDrivePsgKit {
                     tone(duration * at, 2, noisePeriods[nextIndex])
                     previousIndex = nextIndex
                 }
-                if (patch.waveform == periodic && fixed < 0 && clockSteps.isEmpty() && patch.pitchSweepSemi != 0f) {
+                if (hasPeriodicSweep) {
                     // Tone 2-clocked periodic noise pitch sweep for punchy Mega Drive PSG bass/tom transients.
                     val sweepSpan = minOf(duration * 0.65, patch.pitchDecayMs.toDouble())
-                    var prevP = period
-                    for (step in 1..6) {
+                    var prevP = -1
+                    for (step in 0..6) {
                         val frac = step / 6.0
                         val rem = 1.0 - frac
                         val targetHz = patch.lfsrRateHz * StrictMath.pow(2.0, patch.pitchSweepSemi * rem * rem / 12.0)
-                        val p = tonePeriod(targetHz / 16.0).coerceIn(4, 1023)
+                        val p = tonePeriod(targetHz).coerceIn(1, 1023)
                         if (p != prevP) {
                             tone(sweepSpan * frac, 2, p)
                             prevP = p

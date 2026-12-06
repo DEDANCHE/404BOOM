@@ -450,7 +450,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
-                resolvedVintageDrumGenre = runCatching { VintageDrumGenre.valueOf(json.optString("resolvedVintageDrumGenre")) }.getOrNull(),
+                resolvedVintageDrumGenre = VintageDrumSynth.parseGenreOrNull(json.optString("resolvedVintageDrumGenre")),
                 groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
                 grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 }?.let(GrooveTempo::clamp),
                 grooveSwingOverride = json.optInt("grooveSwingOverride").takeIf { it in 50..68 },

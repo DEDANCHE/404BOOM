@@ -32,7 +32,7 @@ namespace vde {
  */
 class DrumVoice final {
 public:
-    static constexpr size_t kMaxReverseFrames = 48000u; // 1.0 s @ 48 kHz / 0.5 s @ 96 kHz
+    static constexpr size_t kMaxReverseFrames = 96000u; // 1.0 s @ 96 kHz (and 1.0 s @ 44.1/48/88.2 kHz)
 
     void reset() noexcept {
         active_           = false;
@@ -68,7 +68,14 @@ public:
         sideWidthFilter_.reset();
         waveguide_.reset();
         bronzePlate_.reset();
-        useBronzePlate_ = false;
+        hatBody_.reset();
+        useBronzePlate_   = false;
+        useRolandStrikes_ = false;
+        whistleMix_       = 0.0f;
+        rolandStrikes_.reset();
+        strikeVca_.reset();
+        whistle_.reset();
+        jaw_.reset();
         reverb_.reset();
         electronics_.reset();
         fastMix_         = 0.0f;
@@ -209,21 +216,19 @@ public:
         modal_.reset();
         const size_t budget = (cpuModeBudget < 2u) ? 2u : ((cpuModeBudget > 8u) ? 8u : cpuModeBudget);
         useRolandStrikes_ = false;
-        whistleMix_ = roland && preset.family == VoiceFamily::Metallic ? preset.roland.whistleMix : 0.0f;
-        if (roland) {
-            rolandStrikes_.trigger(preset.roland, decayScale, effDecay, sampleRate_, budget);
-            useRolandStrikes_ = rolandStrikes_.active();
-            if (useRolandStrikes_) {
-                // Each mode already has its own measured attack. Apply only the
-                // user's additional attack time here, notably for the star chime.
-                strikeVca_.trigger(effAttackMs_ - preset.attackMs, effDecay, effSustain,
-                                   effRelease, holdMs, sampleRate_);
-            }
-            if (whistleMix_ > 0.0f)
-                whistle_.trigger(preset.roland.longWhistle, decayScale, preset.decayMs, preset.attackMs, sampleRate_);
-            if (preset.roland.toothDepth > 0.0f)
-                jaw_.trigger(decayScale * sampleRate_ * 0.001f);
+        whistleMix_ = (preset.family == VoiceFamily::Metallic) ? preset.roland.whistleMix : 0.0f;
+        rolandStrikes_.trigger(preset.roland, decayScale, effDecay, sampleRate_, budget);
+        useRolandStrikes_ = rolandStrikes_.active();
+        if (useRolandStrikes_) {
+            // Each mode already has its own measured attack. Apply only the
+            // user's additional attack time here, notably for the star chime.
+            strikeVca_.trigger(effAttackMs_ - preset.attackMs, effDecay, effSustain,
+                               effRelease, holdMs, sampleRate_);
         }
+        if (whistleMix_ > 0.0f)
+            whistle_.trigger(preset.roland.longWhistle, decayScale, preset.decayMs, preset.attackMs, sampleRate_);
+        if (preset.roland.toothDepth > 0.0f)
+            jaw_.trigger(decayScale * sampleRate_ * 0.001f);
         const float modalDecaySec = clampf(effDecay * 0.001f * 3.2f, 0.015f, 8.0f);
         modal_.configureAndStrike(preset.modes.data(), preset.modalCount,
                                   targetBaseHz_, modalDecaySec, effDamping,
@@ -260,8 +265,8 @@ public:
                 ratios[i] = preset.modes[i].freqRatio;
                 amps[i]   = preset.modes[i].amplitude;
             }
-            // Roland banks receive the full pitch/glide ratio during playback.
-            const float bankBaseHz = roland ? preset.baseFreqHz : targetBaseHz_;
+            // MetallicBank & AdditiveBank receive pitchRel = curBaseHz / preset_.baseFreqHz during synthesis.
+            const float bankBaseHz = preset.baseFreqHz;
             metallic_.configure(ratios, amps, n, bankBaseHz, preset.metallicPulse);
             metallic_.reset(static_cast<uint32_t>(sourceSeed & 0xFFFFu));
 
@@ -388,7 +393,7 @@ public:
             const size_t desiredFrames = static_cast<size_t>(
                 clampf((effDecay + effRelease + 80.0f) * 0.001f * sampleRate_,
                        sampleRate_ * 0.06f,
-                       static_cast<float>(kMaxReverseFrames)));
+                       std::min(sampleRate_ * 1.0f, static_cast<float>(kMaxReverseFrames))));
             size_t written = 0;
             for (size_t i = 0; i < desiredFrames; ++i) {
                 float sL = 0.0f, sR = 0.0f;
@@ -639,7 +644,7 @@ private:
                 if (whistleMix_ > 0.0f) {
                     float jetHz, jetPressure;
                     whistle_.next(jetHz, jetPressure);
-                    instHz *= lerpf(1.0f, jetHz / preset_.baseFreqHz, whistleMix_);
+                    instHz *= lerpf(1.0f, jetHz / std::max(20.0f, preset_.baseFreqHz), whistleMix_);
                     // A long Modern sustain can hold the VCA open. Cap its jet
                     // level after VCA compensation, before the vintage DAC.
                     carrierEnv = lerpf(env, std::min(1.0f, jetPressure * env), whistleMix_);
@@ -676,12 +681,12 @@ private:
         }
 
         if (useRolandStrikes_) {
-            float pitch = curBaseHz / preset_.baseFreqHz;
+            float pitch = curBaseHz / std::max(20.0f, preset_.baseFreqHz);
             if (preset_.machine == MachineId::TR707 && preset_.family == VoiceFamily::TomConga)
                 pitch *= pitchMult;
             rawMono += rolandStrikes_.next(pitch, sampleRate_) * strikeVca_.next() * modalBalance_;
         }
-        if (preset_.roland.toothDepth > 0.0f && isRolandMachine(preset_.machine))
+        if (preset_.roland.toothDepth > 0.0f)
             rawMono *= lerpf(1.0f, jaw_.next(), preset_.roland.toothDepth);
 
         // Compact 3-band body coloration EQ -> Dedicated vintage hardware electronics stage

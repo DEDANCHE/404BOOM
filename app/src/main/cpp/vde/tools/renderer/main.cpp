@@ -559,7 +559,13 @@ int main(int argc, char** argv) {
             pipeEval = true;
         } else if (arg == "--preset") {
             if (!needVal(v)) return 1;
-            presetId = std::atoi(v);
+            char* endPtr = nullptr;
+            const long parsed = std::strtol(v, &endPtr, 10);
+            if (endPtr == v || *endPtr != '\0' || parsed < 0 || parsed >= vde::PresetRegistry::count()) {
+                std::cerr << "Error: invalid preset ID: " << v << "\n";
+                return 1;
+            }
+            presetId = static_cast<int>(parsed);
         } else if (arg == "--out") {
             if (!needVal(v)) return 1;
             outPath = v;
@@ -622,14 +628,19 @@ int main(int argc, char** argv) {
                 std::cerr << "Error: --param expects <id>=<value>, got: " << kv << "\n";
                 return 1;
             }
-            const int pid = std::atoi(kv.substr(0, eq).c_str());
+            const std::string keyStr = kv.substr(0, eq);
+            const std::string valStr = kv.substr(eq + 1);
+            char* keyEnd = nullptr;
+            const long pidLong = std::strtol(keyStr.c_str(), &keyEnd, 10);
             char* endPtr = nullptr;
-            const float pval = std::strtof(kv.substr(eq + 1).c_str(), &endPtr);
-            if (endPtr == kv.substr(eq + 1).c_str() || !std::isfinite(pval) || pid < 0 || pid >= 28) {
+            const float pval = std::strtof(valStr.c_str(), &endPtr);
+            if (keyEnd == keyStr.c_str() || *keyEnd != '\0' ||
+                endPtr == valStr.c_str() || *endPtr != '\0' ||
+                !std::isfinite(pval) || pidLong < 0 || pidLong >= 28) {
                 std::cerr << "Error: invalid --param entry: " << kv << "\n";
                 return 1;
             }
-            cliParams.emplace_back(pid, pval);
+            cliParams.emplace_back(static_cast<int>(pidLong), pval);
         } else {
             std::cerr << "Error: unknown argument: " << arg << "\n";
             printUsage();

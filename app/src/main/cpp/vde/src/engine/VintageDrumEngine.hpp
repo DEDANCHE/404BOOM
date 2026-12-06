@@ -127,7 +127,7 @@ public:
 
     void setModeDirect(EngineMode mode) noexcept { mode_ = mode; }
     void setModernStyleDirect(ModernStyle style) noexcept { style_ = style; }
-    void setModernParamsDirect(const ModernParams& params) noexcept { modern_ = params; }
+    void setModernParamsDirect(const ModernParams& params) noexcept { modern_ = params.sanitized(); }
     void setCpuModeBudgetDirect(int maxModes) noexcept {
         cpuModeBudget_ = static_cast<size_t>((maxModes < 2) ? 2 : ((maxModes > 8) ? 8 : maxModes));
     }
@@ -262,9 +262,17 @@ private:
             case 21: modern_.velocitySens      = clampf(value, 0.0f, 1.0f);       break;
             case 22: modern_.glideMs           = clampf(value, 0.0f, 250.0f);     break;
             case 23: modern_.morphAmount       = clampf(value, 0.0f, 1.0f);       break;
-            case 24: modern_.morphTargetId     = static_cast<int>(value);         break;
+            case 24: {
+                const float maxId = static_cast<float>(PresetRegistry::count() - 1);
+                modern_.morphTargetId = static_cast<int>(std::lrintf(clampf(sanitizeFinite(value, -1.0f), -1.0f, maxId)));
+                break;
+            }
             case 25: modern_.layerMix          = clampf(value, 0.0f, 1.0f);       break;
-            case 26: modern_.layerPresetId     = static_cast<int>(value);         break;
+            case 26: {
+                const float maxId = static_cast<float>(PresetRegistry::count() - 1);
+                modern_.layerPresetId = static_cast<int>(std::lrintf(clampf(sanitizeFinite(value, -1.0f), -1.0f, maxId)));
+                break;
+            }
             case 27: modern_.bypassElectronics = (value >= 0.5f);                 break;
             default: break;
         }
@@ -286,6 +294,11 @@ private:
         if (group == ChokeGroup::None) return;
         for (auto& v : voices_) {
             if (v.active() && v.chokeGroup() == group) {
+                if ((group == ChokeGroup::HiHat || group == ChokeGroup::Cymbal) &&
+                    isRolandMachine(PresetRegistry::machine(v.presetId())) &&
+                    PresetRegistry::family(v.presetId()) != VoiceFamily::CymbalHiHat) {
+                    continue;
+                }
                 v.choke(8.0f);
             }
         }

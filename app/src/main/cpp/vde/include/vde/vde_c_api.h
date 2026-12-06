@@ -69,7 +69,8 @@ int           vde_get_preset_machine(int preset_id);
 int           vde_get_preset_family(int preset_id);
 int           vde_get_preset_choke_group(int preset_id);
 
-/* Lock-free control (safe from UI / MIDI thread) */
+/* Lock-free control (SPSC: safe from a single UI / MIDI producer thread).
+ * Note: VDE_PARAM_REVERSE is for offline / pre-render usage (not hard-RT callbacks). */
 void          vde_set_mode(vde_engine_t* engine, vde_engine_mode_t mode);
 void          vde_set_modern_style(vde_engine_t* engine, int style_id);
 void          vde_set_modern_param(vde_engine_t* engine, vde_modern_param_t param, float value);

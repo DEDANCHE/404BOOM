@@ -116,7 +116,7 @@ public:
         const float sr = clampSampleRate(sampleRate);
         systemEnergy_  = clampf(energy, 0.05f, 2.0f);
         soundEnergy_   = systemEnergy_;
-        sysDecay_      = expDecayCoeff(clampf(systemDecayMs, 8.0f, 800.0f) * 0.001f, sr);
+        sysDecay_      = expDecayCoeff(clampf(systemDecayMs, 8.0f, 3600.0f) * 0.001f, sr);
         sndDecay_      = expDecayCoeff(0.0045f, sr);
         // Scale collision probability inversely with SR for invariant impulses/sec
         probPerSample_ = clampf(collisionProb * (48000.0f / sr), 0.0005f, 0.35f);
@@ -131,7 +131,7 @@ public:
             soundEnergy_ = clampf(soundEnergy_ + hitAmp * 0.65f, 0.0f, 3.0f);
             impulse = rng_.nextBipolar() * hitAmp * impulseGain_;
         }
-        const float grain = rng_.nextBipolar() * soundEnergy_ * 0.45f + impulse;
+        const float grain = rng_.nextBipolar() * soundEnergy_ * 0.45f * impulseGain_ + impulse;
         systemEnergy_ = flushDenormal(systemEnergy_ * sysDecay_);
         soundEnergy_  = flushDenormal(soundEnergy_ * sndDecay_);
         return clampf(sanitizeFinite(grain), -3.0f, 3.0f);

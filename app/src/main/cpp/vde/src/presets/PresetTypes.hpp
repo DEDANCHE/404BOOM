@@ -185,26 +185,62 @@ struct ModernParams {
     int   layerPresetId     = -1;
     bool  bypassElectronics = false;
 
+    ModernParams sanitized() const noexcept {
+        ModernParams s{};
+        s.pitchSemitones    = clampf(pitchSemitones, -48.0f, 48.0f);
+        s.attackMs          = clampf(attackMs, 0.0f, 200.0f);
+        s.decayScale        = clampf(decayScale, 0.05f, 6.0f);
+        s.sustainLevel      = clampf(sustainLevel, 0.0f, 1.0f);
+        s.releaseMs         = clampf(releaseMs, 2.0f, 2000.0f);
+        s.pitchEnvSemitones = clampf(pitchEnvSemitones, -48.0f, 48.0f);
+        s.transientShaper   = clampf(transientShaper, -1.0f, 1.0f);
+        s.noiseLevel        = clampf(noiseLevel, 0.0f, 2.0f);
+        s.modalBalance      = clampf(modalBalance, 0.0f, 2.0f);
+        s.harmonicBalance   = clampf(harmonicBalance, 0.0f, 2.0f);
+        s.fmAmount          = clampf(fmAmount, 0.0f, 2.0f);
+        s.resonance         = clampf(resonance, 0.0f, 1.0f);
+        s.damping           = clampf(damping, 0.0f, 1.0f);
+        s.saturation        = clampf(saturation, 0.0f, 1.0f);
+        s.softClip          = clampf(softClip, 0.0f, 1.0f);
+        s.hardClip          = clampf(hardClip, 0.0f, 1.0f);
+        s.bitDepth          = (std::isfinite(bitDepth) && bitDepth >= 4.0f) ? clampf(bitDepth, 4.0f, 24.0f) : 0.0f;
+        s.clockHz           = (std::isfinite(clockHz) && clockHz >= 100.0f) ? clampf(clockHz, 2000.0f, 96000.0f) : 0.0f;
+        s.reverse           = reverse;
+        s.pan               = clampf(pan, -1.0f, 1.0f);
+        s.stereoWidth       = clampf(stereoWidth, 0.0f, 1.0f);
+        s.velocitySens      = clampf(velocitySens, 0.0f, 1.0f);
+        s.glideMs           = clampf(glideMs, 0.0f, 500.0f);
+        s.morphAmount       = clampf(morphAmount, 0.0f, 1.0f);
+        s.morphTargetId     = (morphTargetId >= 0) ? morphTargetId : -1;
+        s.layerMix          = clampf(layerMix, 0.0f, 1.0f);
+        s.layerPresetId     = (layerPresetId >= 0) ? layerPresetId : -1;
+        s.bypassElectronics = bypassElectronics;
+        return s;
+    }
+
     /**
      * Applies genre-specific production transforms (Trap, Drill, Hoodtrap, Phonk, Boom Bap,
      * 90's Digital Dancehall) as a non-destructive Modern Mode macro overlay tailored to each
-     * machine (DMX / LM-2 / R-100), voice family (all 8 families), and choke group (HiHat vs Cymbal).
+     * machine (DMX / LM-2 / R-100 / TR-707 / TR-727), voice family, and choke group.
      */
     ModernParams withStyleOverlay(ModernStyle style,
                                   VoiceFamily family,
                                   MachineId machine = MachineId::DMX,
                                   ChokeGroup choke = ChokeGroup::None) const noexcept {
-        ModernParams p = *this;
-        const bool isDmx  = (machine == MachineId::DMX);
-        const bool isLm2  = (machine == MachineId::LM2);
-        const bool isR100 = (machine == MachineId::R100);
-        const bool isHat  = (family == VoiceFamily::CymbalHiHat && choke == ChokeGroup::HiHat);
+        ModernParams p = sanitized();
+        const bool isDmx    = (machine == MachineId::DMX);
+        const bool isLm2    = (machine == MachineId::LM2);
+        const bool isR100   = (machine == MachineId::R100);
+        const bool isRoland = isRolandMachine(machine);
+        const bool isHat    = (family == VoiceFamily::CymbalHiHat && choke == ChokeGroup::HiHat);
 
         auto setBitIfDefault = [&](float bits) noexcept {
-            if (p.bitDepth < 4.0f) p.bitDepth = bits;
+            // Never raise bit depth above native TR-707/TR-727 8-bit/6-bit hardware resolution.
+            if (!isRoland && p.bitDepth < 4.0f) p.bitDepth = bits;
         };
         auto setClockIfDefault = [&](float hz) noexcept {
-            if (p.clockHz <= 100.0f) p.clockHz = hz;
+            // Never upsample native TR-707/TR-727 12.5 kHz / 25 kHz hardware clocks.
+            if (!(isRoland && hz >= 12500.0f) && p.clockHz <= 100.0f) p.clockHz = hz;
         };
 
         switch (style) {
@@ -601,7 +637,7 @@ inline DrumPreset morphPresets(const DrumPreset& a, const DrumPreset& b, float a
     out.envDb3           = lerpf(a.envDb3,           b.envDb3,           t);
 
     out.modalCount = std::max(a.modalCount, b.modalCount);
-    if (isRolandMachine(a.machine)) {
+    if (isRolandMachine(a.machine) || isRolandMachine(b.machine)) {
         out.roland.whistleMix = lerpf(a.roland.whistleMix, b.roland.whistleMix, t);
         out.roland.toothDepth = lerpf(a.roland.toothDepth, b.roland.toothDepth, t);
         const float longWeight = lerpf(a.roland.longWhistle * a.roland.whistleMix,

@@ -57,6 +57,12 @@ private:
 /** Full ADSR percussion/modern envelope with auto-gate hold for drum triggers. */
 class PercussionAdsrEnv final {
 public:
+    void reset() noexcept {
+        stage_ = Stage::Idle;
+        value_ = 0.0f;
+        holdRemaining_ = 0;
+    }
+
     void trigger(float attackMs, float decayMs, float sustainLevel, float releaseMs,
                  float holdMs, float sampleRate) noexcept {
         const float sr    = clampSampleRate(sampleRate);

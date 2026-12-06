@@ -173,6 +173,38 @@ internal fun AsciiPadTweakBar(
                     fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
                 )
             }
+            val showSampleToolbar = !state.isVintageDrumTab || (state.canUndoSelectedPad && canTweak)
+            if (showSampleToolbar) {
+                val sampleToolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(sampleToolbarScroll),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!state.isVintageDrumTab) {
+                        val chokeColor = if (canTweak && isChoke) accent else dim
+                        PadTimbreControl(
+                            label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
+                            color = if (!canTweak) disabledColor else if (isChoke) bg else fg,
+                            border = if (canTweak) chokeColor else disabledColor,
+                            enabled = canTweak,
+                            onClick = onToggleMuteGroup,
+                            fill = if (canTweak && isChoke) accent else Color.Transparent
+                        )
+                    }
+                    if (!state.isPadsTab && !state.isVintageDrumTab) {
+                        val red = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
+                        val rerollColor = if (canTweak) red else disabledColor
+                        PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
+                    }
+                    if (state.canUndoSelectedPad && canTweak) {
+                        val original = state.isAbComparingOriginal
+                        PadTimbreControl(if (original) "[A*]" else "[A/B]", if (original) bg else accent,
+                            accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
+                        PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
+                    }
+                }
+            }
             return@Column
         }
         if (!hasPad && state.isVintageDrumTab && state.resolvedVintageDrumGenre.usesSampleBanks) return@Column
