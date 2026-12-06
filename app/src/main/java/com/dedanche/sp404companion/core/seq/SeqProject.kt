@@ -138,8 +138,9 @@ internal data class SeqPattern(
             val position = compactTick(start)
             val nominal = compactTick(event.tick).coerceIn(0, layout.lengthTicks - 1)
             val end = compactTick(minOf(start + event.duration, lengthTicks))
+            val dur = (end - position).coerceAtLeast(1)
             event.copy(tick = nominal, offset = position - layout.playbackTick(nominal, event.shuffleGrid),
-                duration = (end - position).coerceAtLeast(1))
+                duration = dur, gate = event.gate && dur > 1)
         }
         return layout.copy(events = retained.distinct())
     }

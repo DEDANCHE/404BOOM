@@ -127,20 +127,30 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val bytes = sequencer.exportPatternBinBytes(address) ?: return
         val projectNum = _state.value.targetProject
+        if (!tryBeginExport("USB EXPORTING ${address.label} (PRJ $projectNum)…")) {
+            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
+            return
+        }
         sequencer.setUsbOccupiedSlot(null)
         sequencer.setStatus("USB EXPORTING ${address.label} (PRJ $projectNum)…")
         seqUsbJob = viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                exporter.exportPatternBin(device, projectNum, address.index, bytes, allowOverwrite)
-            }
-            res.onSuccess {
-                sequencer.setUsbOccupiedSlot(null)
-                sequencer.setStatus("USB BIN WRITTEN TO ${address.label} (PRJ $projectNum)")
-            }.onFailure { err ->
-                if (!allowOverwrite && err.message?.contains("already occupied", ignoreCase = true) == true) {
-                    sequencer.setUsbOccupiedSlot(address)
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    exporter.exportPatternBin(device, projectNum, address.index, bytes, allowOverwrite)
                 }
-                sequencer.setStatus(err.message ?: "USB BIN EXPORT FAILED")
+                res.onSuccess {
+                    sequencer.setUsbOccupiedSlot(null)
+                    sequencer.setStatus("USB BIN WRITTEN TO ${address.label} (PRJ $projectNum)")
+                }.onFailure { err ->
+                    if (!allowOverwrite && err.message?.contains("already occupied", ignoreCase = true) == true) {
+                        sequencer.setUsbOccupiedSlot(address)
+                    }
+                    sequencer.setStatus(err.message ?: "USB BIN EXPORT FAILED")
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    _state.update { it.copy(isExporting = false) }
+                }
             }
         }
     }
@@ -160,16 +170,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val projectNum = _state.value.targetProject
+        if (!tryBeginExport("USB READING ${address.label} (PRJ $projectNum)…")) {
+            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
+            return
+        }
         sequencer.setUsbOccupiedSlot(null)
         sequencer.setStatus("USB READING ${address.label} (PRJ $projectNum)…")
         seqUsbJob = viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                exporter.importPatternBin(device, projectNum, address.index, com.dedanche.sp404companion.core.seq.SeqPatternBin.MAX_BYTES)
-            }
-            res.onSuccess { bytes ->
-                sequencer.importBinBytesSuspend(address, bytes, replace)
-            }.onFailure { err ->
-                sequencer.setStatus(err.message ?: "USB BIN IMPORT FAILED")
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    exporter.importPatternBin(device, projectNum, address.index, com.dedanche.sp404companion.core.seq.SeqPatternBin.MAX_BYTES)
+                }
+                res.onSuccess { bytes ->
+                    sequencer.importBinBytesSuspend(address, bytes, replace)
+                }.onFailure { err ->
+                    sequencer.setStatus(err.message ?: "USB BIN IMPORT FAILED")
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    _state.update { it.copy(isExporting = false) }
+                }
             }
         }
     }
@@ -209,6 +229,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var smpPullJob: Job? = null
     internal var collectorReloadJob: Job? = null
     internal var mixtapeBuildJob: Job? = null
+    internal val batchQueueJobs = mutableMapOf<Char, Job>()
     internal var sampleImportJob: Job? = null
     internal var sampleChopJob: Job? = null
     internal val sampleChopLock = Mutex()
@@ -2597,7 +2618,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 var applied = false
                 _state.update { st ->
                     applied = false
-                    if (st.activeTab != tab) return@update st
+                    val liveEffectiveTab = st.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+                    if (liveEffectiveTab != tab) return@update st
                     val live = st.padsForTab(tab)
                     val updatedSlots = existing.mapIndexed { idx, slot ->
                         val locked = live.getOrNull(idx)?.isLocked ?: slot.isLocked

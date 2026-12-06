@@ -62,7 +62,7 @@ object WavFileDecoder {
         val frames = input.size / channels
         if (sourceRate == targetRate) {
             val limit = minOf(frames, maxOutputFrames, 12_582_912 / channels)
-            return if (limit == frames) input else input.copyOf(limit * channels)
+            return input.copyOf(limit * channels)
         }
         val count = (frames.toLong() * targetRate / sourceRate).coerceIn(1L, minOf(maxOutputFrames.toLong(), 12_582_912L / channels)).toInt()
         val output = FloatArray(count * channels)

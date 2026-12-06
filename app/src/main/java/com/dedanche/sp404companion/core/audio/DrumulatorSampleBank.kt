@@ -230,20 +230,26 @@ internal object DrumulatorSampleBank {
                 envDecayMs = 20f,
                 poles = 4,
                 resonance = 0.12f,
-                zohAmount = 0.11f,
                 drive = 0.14f,
                 asymmetry = 0.03f,
                 eqFreqHz = 95f,
                 eqGainDb = 0.9f,
                 eqQ = 0.9f
             )
-            1, 2, 4, 7 -> VintageDacDsp.DacProfile(
+            2 -> VintageDacDsp.DacProfile(
+                cutoffHz = 9_200f,
+                envSweepHz = 2_000f,
+                envDecayMs = 22f,
+                poles = 4,
+                resonance = 0.05f,
+                drive = 0.04f
+            )
+            1, 4, 7 -> VintageDacDsp.DacProfile(
                 cutoffHz = 9_200f,
                 envSweepHz = 2_200f,
                 envDecayMs = 22f,
                 poles = 4,
                 resonance = 0.13f,
-                zohAmount = 0.12f,
                 drive = 0.14f,
                 asymmetry = 0.03f,
                 eqFreqHz = 1_800f,
@@ -254,12 +260,11 @@ internal object DrumulatorSampleBank {
                 cutoffHz = 10_800f,
                 poles = 4,
                 resonance = 0.08f,
-                zohAmount = 0.10f,
                 drive = 0.10f,
                 asymmetry = 0.02f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, PLAYBACK_HZ, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val makeup = if (peak in 0.01f..0.48f) minOf(2.0f, 0.72f / peak) else 1f
         val headroom = if (peak > 1e-6f) minOf(makeup, 0.94f / peak) else 1f

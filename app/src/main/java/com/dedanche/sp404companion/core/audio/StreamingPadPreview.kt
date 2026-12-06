@@ -68,7 +68,6 @@ internal object StreamingPadPreview {
                     // or complete tiny clips before playbackHeadPosition is ever polled > 0.
                     val nowNs = System.nanoTime()
                     val idleNs = nowNs - lastProgress
-                    if (track.playState == AudioTrack.PLAYSTATE_STOPPED) break
                     if (idleNs >= 250_000_000L && (lastHead > 0 || nowNs - playStartedNs >= expectedClipNs + 350_000_000L)) break
                     check(idleNs < 5_000_000_000L) { "Long audio preview stalled" }
                 }

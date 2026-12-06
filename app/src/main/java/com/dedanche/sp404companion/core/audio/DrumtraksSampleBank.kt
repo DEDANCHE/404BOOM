@@ -118,20 +118,26 @@ internal object DrumtraksSampleBank {
                 envDecayMs = 26f,
                 poles = 4,
                 resonance = 0.10f,
-                zohAmount = 0.10f,
                 drive = 0.14f,
                 asymmetry = 0.025f,
                 eqFreqHz = 85f,
                 eqGainDb = 0.9f,
                 eqQ = 0.9f
             )
-            1, 2, 7 -> VintageDacDsp.DacProfile(
+            2 -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(8_200f, tunedClock * 0.39f),
+                envSweepHz = 2_800f,
+                envDecayMs = 28f,
+                poles = 4,
+                resonance = 0.04f,
+                drive = 0.03f
+            )
+            1, 7 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(8_200f, tunedClock * 0.39f),
                 envSweepHz = 3_200f,
                 envDecayMs = 28f,
                 poles = 4,
                 resonance = 0.10f,
-                zohAmount = 0.11f,
                 drive = 0.13f,
                 asymmetry = 0.025f
             )
@@ -139,7 +145,6 @@ internal object DrumtraksSampleBank {
                 cutoffHz = minOf(10_500f, tunedClock * 0.42f),
                 poles = 4,
                 resonance = 0.07f,
-                zohAmount = 0.09f,
                 drive = 0.11f,
                 asymmetry = 0.02f
             )
@@ -147,11 +152,10 @@ internal object DrumtraksSampleBank {
                 cutoffHz = minOf(12_000f, tunedClock * 0.44f),
                 poles = 2,
                 resonance = 0.04f,
-                zohAmount = 0.08f,
                 drive = 0.08f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, tunedClock, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val headroom = if (peak > 0.96f) 0.96f / peak else 1f
         val gain = patch.level * headroom

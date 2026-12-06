@@ -108,18 +108,22 @@ internal object Rz1SampleBank {
                 cutoffHz = 7_600f,
                 poles = 4,
                 resonance = 0.10f,
-                zohAmount = 0.15f,
                 drive = 0.15f,
                 asymmetry = 0.03f,
                 eqFreqHz = 92f,
                 eqGainDb = 1.0f,
                 eqQ = 0.9f
             )
+            2 -> VintageDacDsp.DacProfile(
+                cutoffHz = 8_200f,
+                poles = 4,
+                resonance = 0.04f,
+                drive = 0.04f
+            )
             3 -> VintageDacDsp.DacProfile(
                 cutoffHz = 8_600f,
                 poles = 4,
                 resonance = 0.08f,
-                zohAmount = 0.14f,
                 drive = 0.11f,
                 asymmetry = 0.02f
             )
@@ -127,12 +131,11 @@ internal object Rz1SampleBank {
                 cutoffHz = 8_200f,
                 poles = 4,
                 resonance = 0.10f,
-                zohAmount = 0.16f,
                 drive = 0.14f,
                 asymmetry = 0.03f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, PLAYBACK_HZ, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val headroom = if (peak > 0.96f) 0.96f / peak else 1f
         val gain = patch.level * headroom

@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Shared analog DAC reconstruction, ZOH staircase modeling, dynamic VCF, EQ voicing,
+ * Shared analog DAC reconstruction, dynamic VCF, EQ voicing,
  * DC-blocking, edge-declicking, and velocity DSP for `[OLD]` hardware sample banks.
  */
 internal object VintageDacDsp {
@@ -21,13 +21,14 @@ internal object VintageDacDsp {
         val envDecayMs: Float = 28f,
         val poles: Int = 2,
         val resonance: Float = 0f,
-        val zohAmount: Float = 0f,
         val drive: Float = 0f,
         val asymmetry: Float = 0f,
         val eqFreqHz: Float = 0f,
         val eqGainDb: Float = 0f,
         val eqQ: Float = 1.0f,
-        val tailVcaMs: Float = 0f
+        val tailVcaMs: Float = 0f,
+        val expVcaDecayMs: Float = 0f,
+        val expVcaHoldMs: Float = 8f
     )
 
     fun trimLeadingSilence(
@@ -91,29 +92,6 @@ internal object VintageDacDsp {
                 val w = 0.5f * (1f + cos((PI * (k + 1) / relLen).toFloat()))
                 pcm[start + k] *= w
             }
-        }
-    }
-
-    fun applyZohTextureInPlace(
-        pcm: FloatArray,
-        sampleRate: Int,
-        sourceClockHz: Int,
-        amount: Float
-    ) {
-        if (amount <= 0.001f || pcm.size < 4 || sampleRate <= 0) return
-        if (sourceClockHz <= 1000 || sourceClockHz >= (sampleRate * 0.85f).toInt()) return
-        val step = sourceClockHz.toDouble() / sampleRate
-        val wet = amount.coerceIn(0f, 0.35f)
-        val dry = 1f - wet
-        var phase = 0.0
-        var held = pcm[0]
-        for (i in pcm.indices) {
-            phase += step
-            if (phase >= 1.0) {
-                held = pcm[i]
-                phase -= floor(phase)
-            }
-            pcm[i] = pcm[i] * dry + held * wet
         }
     }
 
@@ -227,15 +205,29 @@ internal object VintageDacDsp {
         }
     }
 
+    fun applyHardwareVcaDecayInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        decayMs: Float,
+        holdMs: Float = 8f
+    ) {
+        if (pcm.size < 4 || sampleRate <= 0 || !decayMs.isFinite() || decayMs <= 1f) return
+        val safeHoldMs = if (holdMs.isFinite()) holdMs.coerceAtLeast(0f) else 0f
+        val holdSamples = ((safeHoldMs / 1000f) * sampleRate).toInt().coerceAtMost(pcm.size)
+        val tauSamples = ((decayMs / 1000f) * sampleRate).coerceAtLeast(1f)
+        for (i in holdSamples until pcm.size) {
+            val env = kotlin.math.exp(-(i - holdSamples).toFloat() / tauSamples)
+            pcm[i] *= env
+        }
+    }
+
     fun processMachineDacInPlace(
         pcm: FloatArray,
         sampleRate: Int,
-        sourceClockHz: Int,
         profile: DacProfile
     ) {
         if (pcm.size < 4 || sampleRate <= 0) return
         dcBlockInPlace(pcm, sampleRate)
-        applyZohTextureInPlace(pcm, sampleRate, sourceClockHz, profile.zohAmount)
         if (profile.envSweepHz > 1f) {
             applyDynamicVcfInPlace(
                 pcm,
@@ -262,6 +254,9 @@ internal object VintageDacDsp {
         if (profile.drive > 0.001f || profile.asymmetry > 0.001f) {
             applyAnalogStageInPlace(pcm, profile.drive, profile.asymmetry)
             dcBlockInPlace(pcm, sampleRate)
+        }
+        if (profile.expVcaDecayMs > 1f) {
+            applyHardwareVcaDecayInPlace(pcm, sampleRate, profile.expVcaDecayMs, profile.expVcaHoldMs)
         }
         if (profile.tailVcaMs > 1f) {
             applyExponentialTailVcaInPlace(pcm, sampleRate, profile.tailVcaMs)

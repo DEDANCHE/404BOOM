@@ -118,18 +118,17 @@ internal object Tr707SampleBank {
         if (audio.isEmpty()) return audio
         val dacProfile = when {
             v.clockHz <= 13_000 -> VintageDacDsp.DacProfile(
-                cutoffHz = 5_000f,
+                cutoffHz = 4_800f,
                 poles = 4,
-                resonance = 0.08f,
-                zohAmount = 0.14f,
-                drive = 0.10f,
-                asymmetry = 0.02f
+                resonance = 0.04f,
+                drive = 0.03f,
+                expVcaDecayMs = 260f,
+                expVcaHoldMs = 12f
             )
             v.bitDepth == 6 -> VintageDacDsp.DacProfile(
                 cutoffHz = 10_600f,
                 poles = 2,
                 resonance = 0.03f,
-                zohAmount = 0.06f,
                 drive = 0.06f,
                 tailVcaMs = 120f
             )
@@ -137,7 +136,6 @@ internal object Tr707SampleBank {
                 cutoffHz = 9_600f,
                 poles = 2,
                 resonance = 0.04f,
-                zohAmount = 0.08f,
                 drive = 0.10f,
                 asymmetry = 0.02f,
                 eqFreqHz = 105f,
@@ -148,19 +146,17 @@ internal object Tr707SampleBank {
                 cutoffHz = 11_400f,
                 poles = 2,
                 resonance = 0.02f,
-                zohAmount = 0.06f,
                 drive = 0.06f
             )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = 10_200f,
                 poles = 2,
                 resonance = 0.04f,
-                zohAmount = 0.08f,
                 drive = 0.09f,
                 asymmetry = 0.015f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, v.clockHz, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val headroom = if (peak > 0.96f) 0.96f / peak else 1f
         val gain = patch.level * headroom

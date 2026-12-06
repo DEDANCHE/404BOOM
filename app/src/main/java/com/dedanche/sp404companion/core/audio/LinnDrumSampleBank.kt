@@ -117,7 +117,6 @@ internal object LinnDrumSampleBank {
                 envDecayMs = 18f,
                 poles = 4,
                 resonance = 0.05f,
-                zohAmount = 0.06f,
                 drive = 0.08f,
                 asymmetry = 0.015f,
                 eqFreqHz = 3_200f,
@@ -129,20 +128,17 @@ internal object LinnDrumSampleBank {
                 envSweepHz = 3_600f,
                 envDecayMs = 30f,
                 poles = 4,
-                resonance = 0.06f,
-                zohAmount = 0.07f,
-                drive = 0.08f,
-                asymmetry = 0.015f
+                resonance = 0.03f,
+                drive = 0.03f
             )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(13_000f, clock * 0.44f),
                 poles = 2,
                 resonance = 0.02f,
-                zohAmount = 0.05f,
                 drive = 0.05f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, clock, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val level = patch.level * (if (peak > 1e-6f) minOf(OUTPUT_GAIN, 0.96f / peak) else OUTPUT_GAIN)
         // Both hats read the same chips. The original switched RC circuit shortens the closed hat.

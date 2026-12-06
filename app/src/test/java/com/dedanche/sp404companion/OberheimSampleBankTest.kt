@@ -83,7 +83,10 @@ class OberheimSampleBankTest {
         val current = OberheimSampleBank.render(clap, wav.sampleRate) {}
         assertArrayEquals(FloatArray(wav.pcmData.size) { wav.pcmData[it] / 32768f }, current, 0f)
         for (rate in listOf(48_000, 96_000)) {
-            assertTrue(OberheimSampleBank.render(clap, rate) {}.all { abs(it) < 1f })
+            val rendered = OberheimSampleBank.render(clap, rate) {}
+            assertTrue(rendered.isNotEmpty())
+            assertTrue(rendered.all { it.isFinite() && abs(it) < 1f })
+            assertTrue(rendered.any { abs(it) > 0.01f })
         }
         val previous = OberheimSampleBank.render(clap.copy(presetId = 94), wav.sampleRate) {}
         assertFalse(previous.contentEquals(current))

@@ -112,22 +112,21 @@ internal object Tr727SampleBank {
         if (audio.isEmpty()) return audio
         val dacProfile = if (v.id == 358 || v.id == 359) {
             VintageDacDsp.DacProfile(
-                cutoffHz = 14_500f,
+                cutoffHz = 16_000f,
                 poles = 2,
-                drive = 0.04f,
+                drive = 0f,
                 eqFreqHz = 3_100f,
                 eqGainDb = -1.5f,
                 eqQ = 1.4f
             )
         } else {
             VintageDacDsp.DacProfile(
-                cutoffHz = 15_500f,
+                cutoffHz = 16_000f,
                 poles = 2,
-                drive = 0.04f,
-                asymmetry = 0.01f
+                drive = 0f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, SOURCE_HZ, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val voiceTrim = when (v.id) {
             358 -> 0.74f // Whistle Short

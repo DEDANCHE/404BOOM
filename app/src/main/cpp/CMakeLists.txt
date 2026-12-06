@@ -12,7 +12,7 @@ if(ANDROID)
         ${CMAKE_CURRENT_SOURCE_DIR}/vde/src
     )
     target_compile_features(boom_audio PRIVATE cxx_std_17)
-    target_compile_options(boom_audio PRIVATE $<$<CONFIG:Release>:-O2> -Wall -Wextra -Werror=return-type)
+    target_compile_options(boom_audio PRIVATE $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-O2> -Wall -Wextra -Werror=return-type)
     target_link_libraries(boom_audio PRIVATE oboe::oboe android log)
     target_link_options(boom_audio PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 else()

@@ -97,30 +97,42 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
     val padsSnapshot = current.activePads
     val shaping = buildShapingConfig(current, tab)
     val groove = resolveActiveGroovePattern(current)
-    viewModelScope.launch(Dispatchers.Default) {
-        val entry = BatchBankEntry(
-            bankChar = bankChar,
-            engineTag = tag,
-            genreLabel = genreLabel,
-            seedHex = seed,
-            suggestedBpm = current.activeBpm,
-            is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
-            pads = padsSnapshot.map { it.kitPad.deepCopyAudio() },
-            sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
-            shapingConfig = shaping,
-            groovePattern = groove
-        )
-        _state.update {
-            if (it.isExporting) return@update it
-            val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
-            it.copy(
-                batchQueue = nextQueue,
-                batchExportId = UUID.randomUUID().toString(),
-                statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
-            )
+    batchQueueJobs.remove(bankChar)?.cancel()
+    lateinit var job: kotlinx.coroutines.Job
+    job = viewModelScope.launch {
+        try {
+            val entry = withContext(Dispatchers.Default) {
+                BatchBankEntry(
+                    bankChar = bankChar,
+                    engineTag = tag,
+                    genreLabel = genreLabel,
+                    seedHex = seed,
+                    suggestedBpm = current.activeBpm,
+                    is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
+                    pads = padsSnapshot.map { it.kitPad.deepCopyAudio() },
+                    sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
+                    shapingConfig = shaping,
+                    groovePattern = groove
+                )
+            }
+            coroutineContext.ensureActive()
+            _state.update {
+                if (it.isExporting) return@update it
+                val nextQueue = (it.batchQueue + (bankChar to entry)).toSortedMap()
+                it.copy(
+                    batchQueue = nextQueue,
+                    batchExportId = UUID.randomUUID().toString(),
+                    statusMessage = "QUEUED BANK $bankChar: [$tag] ${genreLabel.uppercase()} (${nextQueue.size} BANKS)"
+                )
+            }
+            persistAsync()
+        } finally {
+            if (batchQueueJobs[bankChar] === job) {
+                batchQueueJobs.remove(bankChar)
+            }
         }
-        persistAsync()
     }
+    batchQueueJobs[bankChar] = job
 }
 
 internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: MixtapeTemplate) {
@@ -268,6 +280,7 @@ internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
 }
 
 internal fun RandomPadGeneratorViewModel.removeBankFromQueueImpl(bankChar: Char) {
+    batchQueueJobs.remove(bankChar)?.cancel()
     _state.update {
         if (it.isExporting) return@update it
         val nextQueue = (it.batchQueue - bankChar).toSortedMap()
@@ -282,6 +295,8 @@ internal fun RandomPadGeneratorViewModel.removeBankFromQueueImpl(bankChar: Char)
 
 internal fun RandomPadGeneratorViewModel.clearBatchQueueImpl() {
     mixtapeBuildJob?.cancel()
+    batchQueueJobs.values.forEach { it.cancel() }
+    batchQueueJobs.clear()
     viewModelScope.launch {
         startupRestoreJob?.join()
         deferredRestoreJob?.join()

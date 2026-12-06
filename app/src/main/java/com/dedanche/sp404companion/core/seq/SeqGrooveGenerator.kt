@@ -255,7 +255,7 @@ internal object SeqGrooveGenerator {
             val start = pattern.startOf(hit.event)
             if (hit.event.gate) {
                 val duration = minOf(hit.event.duration, (nextHat - start).coerceAtLeast(1))
-                hits[index] = hit.copy(event = hit.event.copy(duration = duration))
+                hits[index] = hit.copy(event = hit.event.copy(duration = duration, gate = duration > 1))
             }
             nextHat = start
         }

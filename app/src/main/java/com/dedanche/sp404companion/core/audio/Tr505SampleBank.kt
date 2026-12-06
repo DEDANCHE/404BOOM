@@ -102,39 +102,57 @@ internal object Tr505SampleBank {
         }
         val audio = WavFileDecoder.resampleFloat(source, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
+        val expDecayMs = when (v.id) {
+            317 -> 95f
+            321 -> 140f
+            324, 325, 326 -> 150f
+            322 -> 160f
+            331 -> 520f
+            else -> 0f
+        }
+        val expHoldMs = if (v.id == 331) 18f else if (v.id in 322..326) 10f else 8f
         val dacProfile = when (v.family) {
             0 -> VintageDacDsp.DacProfile(
                 cutoffHz = 8_800f,
                 poles = 2,
                 resonance = 0.04f,
-                zohAmount = 0.10f,
                 drive = 0.09f,
                 asymmetry = 0.02f,
                 eqFreqHz = 95f,
                 eqGainDb = 1.0f,
                 eqQ = 0.9f
             )
+            2 -> VintageDacDsp.DacProfile(
+                cutoffHz = 9_600f,
+                poles = 2,
+                resonance = 0.02f,
+                drive = 0.02f,
+                expVcaDecayMs = expDecayMs,
+                expVcaHoldMs = expHoldMs
+            )
             3 -> VintageDacDsp.DacProfile(
                 cutoffHz = 10_800f,
                 poles = 2,
                 resonance = 0.02f,
-                zohAmount = 0.08f,
-                drive = 0.06f
+                drive = 0.06f,
+                expVcaDecayMs = expDecayMs,
+                expVcaHoldMs = expHoldMs
             )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = 9_400f,
                 poles = 2,
                 resonance = 0.04f,
-                zohAmount = 0.10f,
                 drive = 0.08f,
-                asymmetry = 0.015f
+                asymmetry = 0.015f,
+                expVcaDecayMs = expDecayMs,
+                expVcaHoldMs = expHoldMs
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, PLAYBACK_HZ, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val voiceTrim = when (v.family) {
             2 -> 0.76f // Toms/Congas/Timbale sit hot in the raw TR-505 ROM
             0 -> 0.86f
-            3 -> if (v.drumVoice == DrumVoice.CYMBAL && v.id == 328) 0.74f else 0.94f
+            3 -> if (v.drumVoice == DrumVoice.CYMBAL && v.id == 331) 0.74f else 0.94f
             else -> 0.90f
         }
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f

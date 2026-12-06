@@ -492,11 +492,14 @@ internal class SequencerSession(
         val noteDuration = if (split) minOf(duration, SEQ_STEP / substep.divisions) else duration
         if (pattern.events.any(inStep)) {
             updatePattern(address, pattern.copy(events = pattern.events.filterNot(inStep)))
-        } else if (pattern.events.size + offsets.size <= SEQ_MAX_EVENTS) {
+        } else if (pattern.events.size + offsets.size < SEQ_MAX_EVENTS) {
             val events = offsets.map { delta ->
                 val note = SeqEvent(tick + delta, sound, minOf(127, velocity), noteDuration, pitch,
                     startPercent * SEQ_STEP / 100, gate = gate)
-                if (gate) note.copy(duration = minOf(duration, pattern.lengthTicks - pattern.startOf(note))) else note
+                if (gate) {
+                    val clampedDur = minOf(duration, pattern.lengthTicks - pattern.startOf(note)).coerceAtLeast(1)
+                    note.copy(duration = clampedDur, gate = clampedDur > 1)
+                } else note
             }
             updatePattern(address, pattern.copy(events = pattern.events + events))
             if (_transport.value.playing == null && velocity > 0) audition(sound, velocity)
@@ -688,6 +691,10 @@ internal class SequencerSession(
 
     fun enterStepRecording(address: SeqAddress, draft: SeqPattern? = null): Boolean {
         val pattern = openRecording(address, draft) ?: return false
+        if (chainPlayback != null) {
+            chainPlayback = null
+            _chainTransport.value = ChainTransport()
+        }
         if (_transport.value.playing != address && _transport.value.queued != address) {
             queuePattern(address, pattern, immediate = false)
         }
@@ -781,6 +788,7 @@ internal class SequencerSession(
 
     private fun previewGenerated(draft: SeqGeneratedDraft) {
         if (draft.pattern.events.isEmpty()) return
+        if (chainPlayback != null) stop()
         finishRecording()
         reload?.cancel()
         queuePattern(null, draft.pattern, immediate = true, draft = draft)
@@ -813,6 +821,10 @@ internal class SequencerSession(
 
     fun beginRecording(address: SeqAddress, draft: SeqPattern? = null): Boolean {
         val pattern = openRecording(address, draft) ?: return false
+        if (chainPlayback != null) {
+            chainPlayback = null
+            _chainTransport.value = ChainTransport()
+        }
         reload?.cancel()
         val running = _transport.value.running
         val active = requests[activeId]
@@ -939,9 +951,9 @@ internal class SequencerSession(
             val pattern = _project.value?.patterns?.get(address) ?: return@launchRecordEdit
             if (tick !in 0 until pattern.lengthTicks) return@launchRecordEdit
             val start = pattern.playbackTick(tick, shuffleGrid).coerceIn(0, pattern.lengthTicks - 1)
-            val duration = minOf(holdTicks ?: SEQ_STEP, pattern.lengthTicks - start)
+            val duration = minOf(holdTicks ?: SEQ_STEP, pattern.lengthTicks - start).coerceAtLeast(1)
             val note = SeqEvent(tick, sound, velocity, duration, pitch,
-                shuffleGrid = shuffleGrid, gate = holdTicks != null)
+                shuffleGrid = shuffleGrid, gate = holdTicks != null && duration > 1)
             val captured = appendCapturedNotes(address, listOf(note), pass)
             if (recording === edit) {
                 val bar = start / pattern.barTicks + 1

@@ -268,7 +268,6 @@ internal object Rx5SampleBank {
                 cutoffHz = minOf(11_800f, tunedClock * 0.44f),
                 poles = 2,
                 resonance = 0.03f,
-                zohAmount = 0.04f,
                 drive = 0.06f,
                 asymmetry = 0.01f,
                 eqFreqHz = 82f,
@@ -279,19 +278,17 @@ internal object Rx5SampleBank {
                 cutoffHz = minOf(12_200f, tunedClock * 0.44f),
                 poles = 2,
                 resonance = 0.02f,
-                zohAmount = 0.04f,
                 drive = 0.05f
             )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(10_400f, tunedClock * 0.42f),
                 poles = 2,
                 resonance = 0.05f,
-                zohAmount = 0.10f,
                 drive = 0.09f,
                 asymmetry = 0.02f
             )
         }
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, tunedClock, dacProfile)
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val headroom = if (peak > 0.96f) 0.96f / peak else 1f
         val baseGain = patch.level * headroom

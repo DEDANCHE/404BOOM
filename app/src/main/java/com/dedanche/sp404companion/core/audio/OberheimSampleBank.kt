@@ -122,7 +122,6 @@ internal object OberheimSampleBank {
                     envDecayMs = 24f,
                     poles = 4,
                     resonance = 0.08f,
-                    zohAmount = 0.08f,
                     drive = 0.14f,
                     asymmetry = 0.03f,
                     eqFreqHz = 88f,
@@ -135,7 +134,6 @@ internal object OberheimSampleBank {
                     envDecayMs = 22f,
                     poles = 4,
                     resonance = 0.06f,
-                    zohAmount = 0.10f,
                     drive = 0.13f,
                     asymmetry = 0.025f,
                     eqFreqHz = 220f,
@@ -147,16 +145,13 @@ internal object OberheimSampleBank {
                     envSweepHz = 3_800f,
                     envDecayMs = 32f,
                     poles = 4,
-                    resonance = 0.09f,
-                    zohAmount = 0.09f,
-                    drive = 0.12f,
-                    asymmetry = 0.025f
+                    resonance = 0.04f,
+                    drive = 0.04f
                 )
                 4, 5, 6 -> VintageDacDsp.DacProfile(
                     cutoffHz = minOf(10_800f, tunedClock * 0.42f),
                     poles = 4,
                     resonance = 0.05f,
-                    zohAmount = 0.08f,
                     drive = 0.10f,
                     asymmetry = 0.02f
                 )
@@ -164,11 +159,10 @@ internal object OberheimSampleBank {
                     cutoffHz = minOf(12_400f, tunedClock * 0.44f),
                     poles = 2,
                     resonance = 0.03f,
-                    zohAmount = 0.06f,
                     drive = 0.07f
                 )
             }
-            VintageDacDsp.processMachineDacInPlace(audio, sampleRate, tunedClock, dacProfile)
+            VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
         }
         // Apply one gain when sinc reconstruction overshoots full scale (preserves 24 kHz source-rate exactness).
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f

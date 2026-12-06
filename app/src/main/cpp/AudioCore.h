@@ -178,7 +178,12 @@ class Live808 {
         switch(static_cast<int>(clamp(patch.p[15],-100.0,100.0))) {
             case 0: wet=clamp(x*(1+2*d),-1,1); break;
             case 1: wet=x+d*(std::tanh(x*g)/driveNorm-x); break;
-            case 2: wet=x+d*((x>=0?std::tanh(x*g):std::tanh(x*g*.6)/.6)/driveNorm-x); break;
+            case 2: {
+                const double s = x * g;
+                const double bias = 0.14 * d;
+                wet = x + d * (std::tanh(s + bias * s * s) / (g > 1.0 ? driveNorm : 1.0) - x);
+                break;
+            }
             default: wet=x*(1-d*.7)+std::sin(x*(1+d*6)*pi*.5)*d*.7;
         }
         return wet*driveAutoGain;
@@ -1062,7 +1067,8 @@ public:
         if(!metro && !counting)clickAt=clickFrames;
         // The callback clock keeps running while silent, including the vibraphone motor's phase.
         const auto blockEnd=frame+static_cast<uint64_t>(count);
-        if(pendingCount==0 && !activeVoices && !activeTails && !bass.active && macroFilter.mode==0 &&
+        if(pendingCount==0 && !activeVoices && !activeTails && !bass.active &&
+           macroFilter.mode==0 && macroFilter.activeMode==0 && macroFilterRight.activeMode==0 &&
            clickAt==clickFrames && (!sequence || (seqDue>=blockEnd && ((!metro && !counting) || seqBeatDue>=blockEnd))) &&
            (!groove || (nextStepFrame>=blockEnd && (!delayed || nextDelayedFrame>=blockEnd)))) {
             // Match the per-sample release, including the float fixed point near unity.

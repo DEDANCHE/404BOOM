@@ -39,8 +39,10 @@ import com.dedanche.sp404companion.core.trxs.TrDspProcessor
 import com.dedanche.sp404companion.core.trxs.TrXsAudioPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -412,11 +414,17 @@ internal fun TrXsManagerScreen(
                         onLaunchPreview = { block ->
                             previewPlayJob?.cancel()
                             isRenderingPreview = true
-                            val job = scope.launch(Dispatchers.Default) {
+                            lateinit var job: Job
+                            job = scope.launch(Dispatchers.Default) {
                                 try {
                                     block(this)
                                 } finally {
-                                    isRenderingPreview = false
+                                    withContext(NonCancellable + Dispatchers.Main.immediate) {
+                                        if (previewPlayJob === job) {
+                                            isRenderingPreview = false
+                                            previewPlayJob = null
+                                        }
+                                    }
                                 }
                             }
                             previewPlayJob = job
@@ -550,11 +558,17 @@ internal fun TrXsManagerScreen(
                         onLaunchPreview = { block ->
                             previewPlayJob?.cancel()
                             isRenderingPreview = true
-                            val job = scope.launch(Dispatchers.Default) {
+                            lateinit var job: Job
+                            job = scope.launch(Dispatchers.Default) {
                                 try {
                                     block(this)
                                 } finally {
-                                    isRenderingPreview = false
+                                    withContext(NonCancellable + Dispatchers.Main.immediate) {
+                                        if (previewPlayJob === job) {
+                                            isRenderingPreview = false
+                                            previewPlayJob = null
+                                        }
+                                    }
                                 }
                             }
                             previewPlayJob = job
