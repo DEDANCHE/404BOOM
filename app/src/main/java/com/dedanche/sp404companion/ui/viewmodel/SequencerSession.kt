@@ -92,6 +92,7 @@ internal class SequencerSession(
     ) {
         var nextIndex = 0
         var request = 0L
+        var refreshIndex: Int? = null
     }
     private var chainPlayback: ChainPlayback? = null
     data class ChainTransport(val playing: Int? = null, val queued: Int? = null) {
@@ -255,7 +256,16 @@ internal class SequencerSession(
                 }
                 val chain = chainPlayback
                 if (chain != null) {
-                    if (chain.request == position.id) advanceChain(chain, position.id)
+                    if (chain.request == position.id) {
+                        if (chain.refreshIndex != null) {
+                            val refreshIndex = chain.refreshIndex ?: 0
+                            val playingIndex = chain.firstSlotIndex + refreshIndex
+                            _chainTransport.value = ChainTransport(playing = playingIndex)
+                            chain.refreshIndex = null
+                        } else {
+                            advanceChain(chain, position.id)
+                        }
+                    }
                 } else if (reload?.isActive != true) scheduleDeferredReload()
             }
         }
@@ -451,7 +461,9 @@ internal class SequencerSession(
             }
         } else if (take?.address == address && take.mode == RecordMode.WAITING) {
             reloadAfterArming = true
-        } else if (chainPlayback == null && (address == scheduled.playing || address == scheduled.queued)) {
+        } else if ((chainPlayback == null || chainPlayback?.entries?.any { it.first == address } == true) &&
+            (address == scheduled.playing || address == scheduled.queued)
+        ) {
             deferredReloads += address
             if (shouldReload(address)) scheduleReload(address)
         }
@@ -475,7 +487,13 @@ internal class SequencerSession(
             if (take?.address == address && take.mode == RecordMode.WAITING) {
                 reloadAfterArming = true
             } else if (shouldReload(address)) {
-                queue(address, false, refresh = true)
+                val chain = chainPlayback
+                val chainIndex = chain?.entries?.indexOfFirst { it.first == address } ?: -1
+                if (chain != null && chainIndex >= 0) {
+                    queueChainEntry(chain, chainIndex, afterId = activeId, refresh = true)
+                } else {
+                    queue(address, false, refresh = true)
+                }
             }
         }
     }
@@ -663,22 +681,47 @@ internal class SequencerSession(
             address to pattern
         }
 
-    private fun queueChainEntry(chain: ChainPlayback, index: Int, afterId: Long) {
-        val (address, pattern) = chain.entries[index]
+    private fun queueChainEntry(
+        chain: ChainPlayback,
+        index: Int,
+        afterId: Long,
+        refresh: Boolean = false
+    ) {
+        val address = chain.entries[index].first
+        val pattern = _project.value?.patterns?.get(address) ?: run {
+            chainPlayback = null
+            _chainTransport.value = ChainTransport()
+            stop()
+            _status.value = "CHAIN PATTERN ${address.label} IS EMPTY"
+            return
+        }
         chain.nextIndex = index
+        if (refresh) chain.refreshIndex = index else chain.refreshIndex = null
         _chainTransport.value = _chainTransport.value.copy(queued = chain.firstSlotIndex + index)
-        val oneShot = chain.repeat == SeqChainRepeat.OFF ||
-            chain.repeat == SeqChainRepeat.ALL && chain.entries.size > 1
-        chain.request = queuePattern(address, pattern, immediate = afterId == 0L, oneShot = oneShot, afterId = afterId)
+        val oneShot = SeqPatternChain.chainOneShot(chain.repeat)
+        chain.request = queuePattern(
+            address,
+            pattern,
+            immediate = afterId == 0L,
+            refresh = refresh,
+            oneShot = oneShot,
+            afterId = afterId
+        )
     }
 
     private fun advanceChain(chain: ChainPlayback, id: Long) {
         val index = chain.nextIndex
         _chainTransport.value = ChainTransport(playing = chain.firstSlotIndex + index)
         chain.request = 0L
-        if (chain.entries.size == 1) return
-        if (index < chain.entries.lastIndex) queueChainEntry(chain, index + 1, afterId = id)
-        else if (chain.repeat == SeqChainRepeat.ALL) queueChainEntry(chain, 0, afterId = id)
+        if (chain.entries.size == 1) {
+            if (chain.repeat == SeqChainRepeat.ALL || chain.repeat == SeqChainRepeat.CURRENT) {
+                queueChainEntry(chain, 0, afterId = id)
+            }
+        } else if (index < chain.entries.lastIndex) {
+            queueChainEntry(chain, index + 1, afterId = id)
+        } else if (chain.repeat == SeqChainRepeat.ALL) {
+            queueChainEntry(chain, 0, afterId = id)
+        }
     }
 
     fun launchPattern(address: SeqAddress, immediate: Boolean = false) {

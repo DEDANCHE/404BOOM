@@ -351,7 +351,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         val id = when {
             mallet != null -> NativeAudio.loadMallet(
                 handle, mallet.pcm, mallet.attacks, mallet.attackFrames,
-                mallet.tubeHz, mallet.motorHz, mallet.motorDepth
+                mallet.tubeHz, mallet.tubeQ, mallet.motorHz, mallet.motorDepth
             )
             fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat)
             else -> NativeAudio.load(handle, loadPcm, key.hat, key.stereo)

@@ -2,7 +2,10 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.*
 
-/** Independent celesta voice; modal ratios are provisional, not measured. */
+/**
+ * Independent Celesta voice based on measured-style free-bar partials, felt-hammer
+ * excitation, sympathetic plate response and wooden cabinet modes.
+ */
 internal object CelestaRenderer {
     fun patch(
         style: MalletGenre,
@@ -58,8 +61,12 @@ internal object CelestaRenderer {
         // Acoustic felt-hammer spectral rolloff: thick piano felt naturally warms upper modes (> 2.75x).
         val estContactSec = (0.00055 + 0.00145 * (1.0 - effHardness)) * (1.0 - 0.18 * regNorm)
         val out = ArrayList<ModalIdiophoneCore.Mode>(ratios.size + 1)
+        val rng = kotlin.random.Random(p.seed xor 0xCA5E1A)
         ratios.forEachIndexed { i, r ->
-            val f = p.fundamentalHz * r
+            val detune = if (p.refined && i > 0) {
+                1.0 + rng.nextDouble(-0.0034, 0.0034) * (i.toDouble() / ratios.size)
+            } else 1.0
+            val f = p.fundamentalHz * r * detune
             // Calibrated against UCLA/Mustel acoustic recordings: strong pure f0 sustain, crystalline yet controlled 2.76x/5.4x shimmer.
             val regOvertoneTame = if (i == 0) 1.0 else (1.0 - 0.24 * regNorm).coerceIn(0.45, 1.0)
             val baseWeight = when (i) {

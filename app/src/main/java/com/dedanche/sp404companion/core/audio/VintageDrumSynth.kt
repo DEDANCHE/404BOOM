@@ -24,7 +24,8 @@ enum class VintageMachineGroup(
     RX5("Yamaha RX5 (1986)", "RX5 86"),
     TR505("Roland TR-505 (1986)", "TR-505"),
     RZ1("Casio RZ-1 (1986)", "RZ-1 86"),
-    DRUMTRAKS("SCI Drumtraks (1984)", "DRUMTRAKS")
+    DRUMTRAKS("SCI Drumtraks (1984)", "DRUMTRAKS"),
+    SP12("E-mu SP-12 (1985)", "SP-12")
 }
 
 /**
@@ -140,6 +141,9 @@ enum class VintageDrumGenre(
     // Sequential Circuits Drumtraks (1984) — AM6070 u-law EPROM bank (16-step tune)
     DRUMTRAKS_SAMPLES("SCI Drumtraks — Original", "DRUMTRAKS", "13 original 8-bit µ-law EPROM samples (16-step tune)", 118, false, 0, VintageMachineGroup.DRUMTRAKS, "Original (1984)", true),
 
+    // E-mu SP-12 (1985) — verified factory WAV bank only
+    SP12_SAMPLES("E-mu SP-12 — Original Factory Bank", "SP-12", "Verified 12-bit factory samples", 112, false, 0, VintageMachineGroup.SP12, "Original Factory", true),
+
     // Curated genre presets per machine (original factory sound preserved above)
     DMX_SAMPLES_ELECTRO("DMX — Electro / Boogie", "DMX ELEC", "DMX sample kit for Electro & 80s Boogie", 118, true, 8, VintageMachineGroup.DMX, "Electro / Boogie", true),
     DMX_SAMPLES_DANCEHALL("DMX — Dancehall", "DMX DH", "DMX sample kit for Dancehall", 94, true, 6, VintageMachineGroup.DMX, "Dancehall", true),
@@ -227,7 +231,8 @@ data class VintageDrumPatch(
         LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId) ||
         Rx5SampleBank.contains(presetId) || Tr505SampleBank.contains(presetId) ||
         Tr707SampleBank.contains(presetId) || Tr727SampleBank.contains(presetId) ||
-        Rz1SampleBank.contains(presetId) || DrumtraksSampleBank.contains(presetId)
+        Rz1SampleBank.contains(presetId) || DrumtraksSampleBank.contains(presetId) ||
+        Sp12SampleBank.contains(presetId)
     val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) ||
         LinnDrumSampleBank.hasTuning(presetId) || Rx5SampleBank.contains(presetId) ||
         DrumtraksSampleBank.contains(presetId)
@@ -263,10 +268,21 @@ data class VintageDrumPatch(
                 level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
             )
         }
+        if (Sp12SampleBank.contains(pid)) {
+            return VintageDrumPatch(
+                presetId = pid,
+                machineId = info.machineId,
+                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
+                    ?.coerceIn(-12f, 12f) ?: 0f,
+                decayScale = decayScale.takeIf { it.isFinite() }
+                    ?.coerceIn(0.25f, 4f) ?: 1f,
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+            )
+        }
         if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid) ||
             DrumulatorSampleBank.contains(pid) || Tr505SampleBank.contains(pid) ||
             Tr707SampleBank.contains(pid) || Tr727SampleBank.contains(pid) ||
-            Rz1SampleBank.contains(pid)
+            Rz1SampleBank.contains(pid) || Sp12SampleBank.contains(pid)
         ) {
             val limit = when {
                 OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
@@ -346,7 +362,7 @@ data class VintagePresetInfo(
     val id: Int,
     val name: String,
     val padLabel: String,
-    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator, 7=RX5, 8=TR-505, 9=RZ-1, 10=Drumtraks
+    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator, 7=RX5, 8=TR-505, 9=RZ-1, 10=Drumtraks, 11=SP-12
     val familyId: Int,   // 0=Kick, 1=Snare, 2=TomConga, 3=CymbalHH, 4=Clap, 5=Metallic, 6=Shaker, 7=WoodRim
     val muteGroup: Int,  // 0 = independent, 1–10 = shared playback channels
     val nominalHz: Float,
@@ -364,6 +380,7 @@ data class VintagePresetInfo(
             8 -> "TR-505"
             9 -> "RZ-1"
             10 -> "DRUMTRAKS"
+            11 -> "SP-12"
             else -> "R100"
         }
 }
@@ -374,8 +391,9 @@ data class VintagePresetInfo(
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = DrumtraksSampleBank.FIRST_ID + DrumtraksSampleBank.VOICE_COUNT
-    val factoryBanks: List<VintageDrumGenre> = listOf(
+    const val PRESET_COUNT: Int = Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT
+    val factoryBanks: List<VintageDrumGenre> = (
+        listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.LM2_SAMPLES,
         VintageDrumGenre.TR707_SAMPLES,
@@ -395,6 +413,7 @@ object VintageDrumSynth {
         VintageDrumGenre.RX5_WRC02B,
         VintageDrumGenre.RX5_WRC03,
         VintageDrumGenre.RX5_WRC04
+        ) + if (Sp12SampleBank.available()) listOf(VintageDrumGenre.SP12_SAMPLES) else emptyList()
     )
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> = when (machine) {
@@ -424,27 +443,13 @@ object VintageDrumSynth {
         )
         VintageMachineGroup.TR727 -> listOf(
             VintageDrumGenre.TR727_SAMPLES,
-            VintageDrumGenre.TR727_SAMPLES_LATIN,
-            VintageDrumGenre.TR727_SAMPLES_HOUSE,
-            VintageDrumGenre.TR727_SAMPLES_REGGAE,
-            VintageDrumGenre.TR727_SAMPLES_DANCEHALL,
-            VintageDrumGenre.TR727_SAMPLES_BOOMBAP
+            VintageDrumGenre.TR727_SAMPLES_LATIN
         )
         VintageMachineGroup.TR505 -> listOf(
-            VintageDrumGenre.TR505_SAMPLES,
-            VintageDrumGenre.TR505_SAMPLES_REGGAE,
-            VintageDrumGenre.TR505_SAMPLES_DANCEHALL,
-            VintageDrumGenre.TR505_SAMPLES_SYNTHPOP,
-            VintageDrumGenre.TR505_SAMPLES_HOUSE,
-            VintageDrumGenre.TR505_SAMPLES_BOOMBAP
+            VintageDrumGenre.TR505_SAMPLES
         )
         VintageMachineGroup.RZ1 -> listOf(
-            VintageDrumGenre.RZ1_SAMPLES,
-            VintageDrumGenre.RZ1_SAMPLES_DANCEHALL,
-            VintageDrumGenre.RZ1_SAMPLES_REGGAE,
-            VintageDrumGenre.RZ1_SAMPLES_BOOMBAP,
-            VintageDrumGenre.RZ1_SAMPLES_ELECTRO,
-            VintageDrumGenre.RZ1_SAMPLES_INDUSTRIAL
+            VintageDrumGenre.RZ1_SAMPLES
         )
         VintageMachineGroup.DRUMTRAKS -> listOf(
             VintageDrumGenre.DRUMTRAKS_SAMPLES,
@@ -460,13 +465,11 @@ object VintageDrumSynth {
             VintageDrumGenre.DRUMULATOR_JAZZ,
             VintageDrumGenre.DRUMULATOR_ELECTRIC1,
             VintageDrumGenre.DRUMULATOR_ELECTRIC2,
-            VintageDrumGenre.DRUMULATOR_ALTERNATIVE,
-            VintageDrumGenre.DRUMULATOR_BOOMBAP,
-            VintageDrumGenre.DRUMULATOR_ELECTRO,
-            VintageDrumGenre.DRUMULATOR_SYNTHPOP,
-            VintageDrumGenre.DRUMULATOR_INDUSTRIAL,
-            VintageDrumGenre.DRUMULATOR_DANCEHALL
+            VintageDrumGenre.DRUMULATOR_ALTERNATIVE
         )
+        VintageMachineGroup.SP12 -> if (Sp12SampleBank.available()) {
+            listOf(VintageDrumGenre.SP12_SAMPLES)
+        } else emptyList()
         VintageMachineGroup.RX5 -> listOf(
             VintageDrumGenre.RX5_WRC01A,
             VintageDrumGenre.RX5_WRC01B,
@@ -494,6 +497,7 @@ object VintageDrumSynth {
     // Preserve the selector order used to resolve old wildcard share codes.
     private val legacyWildcardBanks: List<VintageDrumGenre> = VintageDrumGenre.entries.filter {
         it != VintageDrumGenre.ANY && it != VintageDrumGenre.MIXED_VINTAGE &&
+            it == normalizeGenre(it) &&
             it != VintageDrumGenre.TR707_SAMPLES && it != VintageDrumGenre.TR727_SAMPLES &&
             it.machineGroup != VintageMachineGroup.DRUMULATOR &&
             it.machineGroup != VintageMachineGroup.RX5 &&
@@ -632,7 +636,7 @@ object VintageDrumSynth {
             ?: DrumulatorSampleBank.info(id) ?: Rx5SampleBank.info(id)
             ?: Tr505SampleBank.info(id) ?: Tr707SampleBank.info(id)
             ?: Tr727SampleBank.info(id) ?: Rz1SampleBank.info(id)
-            ?: DrumtraksSampleBank.info(id) ?: PRESETS[id]
+            ?: DrumtraksSampleBank.info(id) ?: Sp12SampleBank.info(id) ?: PRESETS[id]
     }
 
     fun factoryBank(machine: VintageMachineGroup?): VintageDrumGenre =
@@ -643,7 +647,7 @@ object VintageDrumSynth {
             ?: DrumulatorSampleBank.drumVoice(presetId) ?: Rx5SampleBank.drumVoice(presetId)
             ?: Tr505SampleBank.drumVoice(presetId) ?: Tr707SampleBank.drumVoice(presetId)
             ?: Tr727SampleBank.drumVoice(presetId) ?: Rz1SampleBank.drumVoice(presetId)
-            ?: DrumtraksSampleBank.drumVoice(presetId)
+            ?: DrumtraksSampleBank.drumVoice(presetId) ?: Sp12SampleBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -654,15 +658,48 @@ object VintageDrumSynth {
             "PHONK_MODERN" -> VintageDrumGenre.DMX_PHONK
             "BOOMBAP_MODERN" -> VintageDrumGenre.DMX_BOOMBAP
             "DANCEHALL_90S_MODERN" -> VintageDrumGenre.DMX_DANCEHALL_90S
-            else -> runCatching { VintageDrumGenre.valueOf(name) }.getOrNull()
+            else -> runCatching { VintageDrumGenre.valueOf(name) }
+                .getOrNull()
+                ?.let(::normalizeGenre)
         }
     }
 
     fun parseGenre(name: String?, fallback: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL): VintageDrumGenre =
         parseGenreOrNull(name) ?: fallback
 
+    fun normalizeGenre(genre: VintageDrumGenre): VintageDrumGenre = when (genre) {
+        VintageDrumGenre.DRUMULATOR_BOOMBAP,
+        VintageDrumGenre.DRUMULATOR_ELECTRO,
+        VintageDrumGenre.DRUMULATOR_SYNTHPOP,
+        VintageDrumGenre.DRUMULATOR_INDUSTRIAL,
+        VintageDrumGenre.DRUMULATOR_DANCEHALL -> VintageDrumGenre.DRUMULATOR_STOCK
+
+        VintageDrumGenre.RZ1_SAMPLES_BOOMBAP,
+        VintageDrumGenre.RZ1_SAMPLES_ELECTRO,
+        VintageDrumGenre.RZ1_SAMPLES_REGGAE,
+        VintageDrumGenre.RZ1_SAMPLES_INDUSTRIAL,
+        VintageDrumGenre.RZ1_SAMPLES_DANCEHALL -> VintageDrumGenre.RZ1_SAMPLES
+
+        VintageDrumGenre.TR505_SAMPLES_BOOMBAP,
+        VintageDrumGenre.TR505_SAMPLES_REGGAE,
+        VintageDrumGenre.TR505_SAMPLES_SYNTHPOP,
+        VintageDrumGenre.TR505_SAMPLES_HOUSE,
+        VintageDrumGenre.TR505_SAMPLES_DANCEHALL -> VintageDrumGenre.TR505_SAMPLES
+
+        VintageDrumGenre.TR727_SAMPLES_BOOMBAP,
+        VintageDrumGenre.TR727_SAMPLES_REGGAE,
+        VintageDrumGenre.TR727_SAMPLES_HOUSE,
+        VintageDrumGenre.TR727_SAMPLES_DANCEHALL -> VintageDrumGenre.TR727_SAMPLES
+
+        else -> genre
+    }
+
+    fun normalizeGenreName(name: String?): String =
+        parseGenreOrNull(name)?.name ?: name.orEmpty()
+
     fun resolveGenre(selected: VintageDrumGenre, rng: Random): VintageDrumGenre {
-        if (selected != VintageDrumGenre.ANY) return selected
+        val normalized = normalizeGenre(selected)
+        if (normalized != VintageDrumGenre.ANY) return normalized
         return legacyWildcardBanks[rng.nextInt(legacyWildcardBanks.size)]
     }
 
@@ -700,6 +737,8 @@ object VintageDrumSynth {
                     Rz1SampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.DRUMTRAKS ->
                     DrumtraksSampleBank.generateKit(initialPads, checkCancelled)
+                VintageMachineGroup.SP12 ->
+                    Sp12SampleBank.generateKit(initialPads, checkCancelled)
                 else -> OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
             }
             return resolved to if (resolved.isModern) {
@@ -830,6 +869,8 @@ object VintageDrumSynth {
                 Rz1SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             DrumtraksSampleBank.contains(patch.presetId) ->
                 DrumtraksSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            Sp12SampleBank.contains(patch.presetId) ->
+                Sp12SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             else -> OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
         }
         VintageDacDsp.applyVelocityInPlace(out, OfflineRenderRate.current, velocity)

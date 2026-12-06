@@ -284,7 +284,7 @@ static bool copyPcm(JNIEnv* env,jshortArray source,std::vector<float>& target,js
 }
 
 static jlong loadSample(JNIEnv* env,jlong h,jshortArray pcm,jshortArray attacks,jint frames,
-                        jfloat tubeHz,jfloat motorHz,jfloat motorDepth,bool fm=false,jint hat=0,bool stereo=false) {
+                        jfloat tubeHz,jfloat motorHz,jfloat motorDepth,bool fm=false,jint hat=0,bool stereo=false,jfloat tubeQ=2.4f) {
     auto* ep=ptr(h);if(!ep || !pcm)return 0;auto& e=*ep;
     const jsize size=env->GetArrayLength(pcm);
     constexpr size_t budget = 32u * 1024u * 1024u;
@@ -292,6 +292,7 @@ static jlong loadSample(JNIEnv* env,jlong h,jshortArray pcm,jshortArray attacks,
     if(attacks && (frames<32 || frames>4096 || frames>size/2 ||
         env->GetArrayLength(attacks)!=frames*Sample::attackLayers))return 0;
     if(!std::isfinite(tubeHz) || !std::isfinite(motorHz) || !std::isfinite(motorDepth))return 0;
+    if(!std::isfinite(tubeQ) || tubeQ<1.f || tubeQ>12.f)return 0;
     const jsize attackSize=attacks?frames*Sample::attackLayers:0;
     try {
         std::lock_guard<std::mutex> lock(e.control);
@@ -320,8 +321,11 @@ static jlong loadSample(JNIEnv* env,jlong h,jshortArray pcm,jshortArray attacks,
         sample->vibraphone=tubeHz>0.f;
         sample->fm=fm;
         sample->hat=std::clamp(hat,0,3);
+        if(sample->vibraphone) {
+            sample->tubeFilter.set(tubeHz,tubeQ,rate);
+            sample->tubeQ=std::clamp(tubeQ,1.f,12.f);
+        }
         if(sample->vibraphone && motorHz>0.f && motorDepth>0.f) {
-            sample->tubeFilter.set(tubeHz,2.4,rate);
             sample->motorHz=std::clamp(motorHz,0.f,8.5f);
             sample->motorDepth=std::clamp(motorDepth,0.f,0.85f);
             const double advance=2.0*pi*sample->motorHz/rate;
@@ -338,9 +342,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
     return loadSample(env,h,pcm,nullptr,0,0,0,0,false,hat,stereo);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_loadMallet(
-    JNIEnv* env,jobject,jlong h,jshortArray pcm,jshortArray attacks,jint frames,jfloat tubeHz,jfloat motorHz,jfloat motorDepth) {
+    JNIEnv* env,jobject,jlong h,jshortArray pcm,jshortArray attacks,jint frames,jfloat tubeHz,jfloat tubeQ,jfloat motorHz,jfloat motorDepth) {
     if(!attacks)return 0;
-    return loadSample(env,h,pcm,attacks,frames,tubeHz,motorHz,motorDepth);
+    return loadSample(env,h,pcm,attacks,frames,tubeHz,motorHz,motorDepth,false,0,false,tubeQ);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_loadFm(
     JNIEnv* env,jobject,jlong h,jshortArray pcm,jshortArray attacks,jint frames,jint hat) {

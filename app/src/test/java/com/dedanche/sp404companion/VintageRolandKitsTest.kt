@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
+import com.dedanche.sp404companion.core.audio.Sp12SampleBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
@@ -26,13 +27,106 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import org.json.JSONArray
+import org.json.JSONObject
 
 class VintageRolandKitsTest {
     @Test
+    fun privateSp12ManifestCanActivateTwentyFourPads() {
+        val root = Files.createTempDirectory("404boom_private_sp12").toFile()
+        try {
+            val voices = JSONArray()
+            for (index in 0 until 24) {
+                val name = "SP12 ${index + 1}.wav"
+                writeTinyMonoWav(File(root, name), 26042)
+                voices.put(JSONObject()
+                    .put("resource", name)
+                    .put("name", "SP12 ${index + 1}")
+                    .put("padLabel", "SP12 ${index + 1}")
+                    .put("family", 7)
+                    .put("muteGroup", 0)
+                    .put("drumVoice", "PERC")
+                    .put("decayMs", 171.0))
+            }
+            File(root, "manifest.json").writeText(
+                JSONObject().put("voices", voices).toString(),
+                Charsets.UTF_8
+            )
+            Sp12SampleBank.configure(root)
+            assertTrue(Sp12SampleBank.available())
+            assertEquals(24, Sp12SampleBank.VOICE_COUNT)
+        } finally {
+            Sp12SampleBank.configure(null)
+            root.deleteRecursively()
+        }
+    }
+
+    private fun writeTinyMonoWav(file: File, sampleRate: Int) {
+        val pcmBytes = 2
+        val byteCount = 44 + pcmBytes
+        val bytes = ByteBuffer.allocate(byteCount).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.put("RIFF".toByteArray(Charsets.US_ASCII))
+        bytes.putInt(36 + pcmBytes)
+        bytes.put("WAVE".toByteArray(Charsets.US_ASCII))
+        bytes.put("fmt ".toByteArray(Charsets.US_ASCII))
+        bytes.putInt(16)
+        bytes.putShort(1)
+        bytes.putShort(1)
+        bytes.putInt(sampleRate)
+        bytes.putInt(sampleRate * 2)
+        bytes.putShort(2)
+        bytes.putShort(16)
+        bytes.put("data".toByteArray(Charsets.US_ASCII))
+        bytes.putInt(pcmBytes)
+        bytes.putShort(0)
+        file.writeBytes(bytes.array())
+    }
+
+    @Test
+    fun sp12BankRemainsUnavailableUntilVerifiedFactoryWavsExist() {
+        assertFalse(Sp12SampleBank.available())
+        assertFalse(VintageDrumGenre.entries.any { it == VintageDrumGenre.SP12_SAMPLES &&
+            VintageDrumSynth.factoryBanks.contains(it) })
+        assertFalse(VintageDrumSynth.menuBanksFor(VintageMachineGroup.SP12).isNotEmpty())
+    }
+
+    @Test
     fun modernOldGenresResolveAsRequestedInsteadOfFactoryBanks() {
-        for (genre in VintageDrumGenre.entries.filter { it.isModern }) {
+        for (genre in VintageDrumGenre.entries.filter { it.isModern && VintageDrumSynth.normalizeGenre(genre) == genre }) {
             val resolved = VintageDrumSynth.resolveGenre(genre, Random(1985))
             assertEquals(genre, resolved)
+        }
+        val removed = mapOf(
+            VintageDrumGenre.DRUMULATOR_BOOMBAP to VintageDrumGenre.DRUMULATOR_STOCK,
+            VintageDrumGenre.RZ1_SAMPLES_BOOMBAP to VintageDrumGenre.RZ1_SAMPLES,
+            VintageDrumGenre.TR505_SAMPLES_SYNTHPOP to VintageDrumGenre.TR505_SAMPLES,
+            VintageDrumGenre.TR727_SAMPLES_HOUSE to VintageDrumGenre.TR727_SAMPLES
+        )
+        removed.forEach { (genre, original) ->
+            assertEquals(original, VintageDrumSynth.normalizeGenre(genre))
+            assertEquals(original, VintageDrumSynth.resolveGenre(genre, Random(1985)))
+            assertEquals(original, VintageDrumSynth.parseGenre(genre.name, original))
+            val (resolved, _) = VintageDrumSynth.generateRandomKit(
+                genre, Random(1985), activePadIndices = emptySet()
+            )
+            assertEquals(original, resolved)
+            val code = KitShareCodec.encode(
+                "OLD",
+                genre.name,
+                36,
+                MusicalScale.NATURAL_MINOR,
+                120,
+                "1985",
+                emptyList(),
+                KitShapingConfig(seed = 1985)
+            )
+            assertTrue(code.isNotEmpty())
+            val decoded = KitShareCodec.decode(code)
+            assertEquals(original.name, decoded?.genreName)
         }
     }
 
@@ -133,7 +227,7 @@ class VintageRolandKitsTest {
             Tr727SampleBank.FIRST_ID + Tr727SampleBank.VOICE_COUNT
         )
         assertEquals(
-            DrumtraksSampleBank.FIRST_ID + DrumtraksSampleBank.VOICE_COUNT,
+            Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
 
@@ -371,7 +465,7 @@ class VintageRolandKitsTest {
     }
 
     @Test
-    fun menuBanksForAllNineMachinesKeepFactoryFirstAndExposeFiveCuratedGenres() {
+    fun menuBanksKeepFactoryFirstAndOnlyExposeRetainedCuratedGenres() {
         val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
         assertEquals(9, machines.size)
         for (machine in machines) {
@@ -379,8 +473,46 @@ class VintageRolandKitsTest {
             val factory = menu.filter { !it.isModern }
             val curated = menu.filter { it.isModern }
             assertTrue("Expected factory bank(s) for $machine", factory.isNotEmpty())
-            assertEquals("Expected 5 curated genres for $machine", 5, curated.size)
+            val expectedCuratedCount = when (machine) {
+                VintageMachineGroup.TR727 -> 1
+                VintageMachineGroup.TR505,
+                VintageMachineGroup.RZ1,
+                VintageMachineGroup.DRUMULATOR -> 0
+                else -> 5
+            }
+            assertEquals("Unexpected curated genre count for $machine", expectedCuratedCount, curated.size)
             assertEquals(factory + curated, menu)
+            val removedGenres = when (machine) {
+                VintageMachineGroup.DRUMULATOR -> setOf(
+                    VintageDrumGenre.DRUMULATOR_BOOMBAP,
+                    VintageDrumGenre.DRUMULATOR_ELECTRO,
+                    VintageDrumGenre.DRUMULATOR_SYNTHPOP,
+                    VintageDrumGenre.DRUMULATOR_INDUSTRIAL,
+                    VintageDrumGenre.DRUMULATOR_DANCEHALL
+                )
+                VintageMachineGroup.RZ1 -> setOf(
+                    VintageDrumGenre.RZ1_SAMPLES_BOOMBAP,
+                    VintageDrumGenre.RZ1_SAMPLES_ELECTRO,
+                    VintageDrumGenre.RZ1_SAMPLES_REGGAE,
+                    VintageDrumGenre.RZ1_SAMPLES_INDUSTRIAL,
+                    VintageDrumGenre.RZ1_SAMPLES_DANCEHALL
+                )
+                VintageMachineGroup.TR505 -> setOf(
+                    VintageDrumGenre.TR505_SAMPLES_BOOMBAP,
+                    VintageDrumGenre.TR505_SAMPLES_REGGAE,
+                    VintageDrumGenre.TR505_SAMPLES_SYNTHPOP,
+                    VintageDrumGenre.TR505_SAMPLES_HOUSE,
+                    VintageDrumGenre.TR505_SAMPLES_DANCEHALL
+                )
+                VintageMachineGroup.TR727 -> setOf(
+                    VintageDrumGenre.TR727_SAMPLES_BOOMBAP,
+                    VintageDrumGenre.TR727_SAMPLES_REGGAE,
+                    VintageDrumGenre.TR727_SAMPLES_HOUSE,
+                    VintageDrumGenre.TR727_SAMPLES_DANCEHALL
+                )
+                else -> emptySet()
+            }
+            assertTrue("Removed genres must not remain in the $machine menu", removedGenres.none { it in menu })
             for (genre in menu) {
                 val (resolved, pads) = VintageDrumSynth.generateRandomKit(
                     genre, Random(1985), activePadIndices = emptySet()

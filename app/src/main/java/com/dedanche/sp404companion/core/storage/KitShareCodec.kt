@@ -16,6 +16,7 @@ import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.Tr707SampleBank
 import com.dedanche.sp404companion.core.audio.Tr727SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
+import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.json.JSONArray
 import org.json.JSONObject
@@ -172,7 +173,9 @@ object KitShareCodec {
         val engineTag = parts[1].uppercase(Locale.ROOT)
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
-        val genreName = parts[2]
+        val genreName = if (engineTag == "OLD") {
+            VintageDrumSynth.normalizeGenreName(parts[2])
+        } else parts[2]
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }

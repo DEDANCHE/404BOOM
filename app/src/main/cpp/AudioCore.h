@@ -48,7 +48,7 @@ struct Svf {
         if (!std::isfinite(hz)) hz = 1000.0;
         if (!std::isfinite(q)) q = 0.707;
         const double g=std::tan(pi*clamp(hz, 15, fs*0.45)/fs);
-        k=1/clamp(q, 0.5, 8); a1=1/(1+g*(g+k)); a2=g*a1; a3=g*a2;
+        k=1/clamp(q, 0.5, 12); a1=1/(1+g*(g+k)); a2=g*a1; a3=g*a2;
     }
     double low(double x) {
         double v3=x-z2, v1=a1*z1+a2*v3, v2=z2+a2*z1+a3*v3;
@@ -412,6 +412,7 @@ struct Sample {
     size_t attackFrames=0;
     Svf tubeFilter;
     float motorHz=0, motorDepth=0;
+    float tubeQ=2.4f;
     double motorCos=1, motorSin=0;
     bool vibraphone=false;
     bool fm=false;
@@ -643,6 +644,14 @@ class Mixer {
         chosen->seqTrack=track;
         chosen->gateEnd=gateEnd;
         chosen->speed=speed;
+        chosen->pos=0;
+        chosen->attackOffset=0;
+        chosen->fade=0;
+        chosen->fadeSpan=fadeLength;
+        chosen->damperGain=1.f;
+        chosen->leftGain=1.f;
+        chosen->rightGain=1.f;
+        chosen->samplePosition=0.;
         if(track>=0) {
             chosen->leftGain=seqGains[track].left;
             chosen->rightGain=seqGains[track].right;
@@ -811,7 +820,14 @@ class Mixer {
                 break;
             case Kind::MalletPedal:
                 pedalOpen=c.held;
-                if(!pedalOpen) {
+                if(pedalOpen) {
+                    for(auto& v:voices)if(v.sample && v.sample->vibraphone) {
+                        v.damped=false;
+                    }
+                    for(auto& v:tails)if(v.sample && v.sample->vibraphone) {
+                        v.damped=false;
+                    }
+                } else {
                     for(auto& v:voices)if(v.sample && v.sample->vibraphone)v.damped=true;
                     for(auto& v:tails)if(v.sample && v.sample->vibraphone)v.damped=true;
                 }
@@ -885,7 +901,8 @@ class Mixer {
         }
         if(sample.motorDepth>0.f) {
             const double paddle=0.5*(1.0-v.motorX);
-            x-=static_cast<float>(sample.motorDepth*paddle*v.tubeFilter.band(x));
+            const float tubeBand=v.tubeFilter.band(x);
+            x+=static_cast<float>((1.0-sample.motorDepth*paddle)-1.0)*tubeBand;
             const double nextX=v.motorX*sample.motorCos-v.motorY*sample.motorSin;
             v.motorY=v.motorX*sample.motorSin+v.motorY*sample.motorCos;
             v.motorX=nextX;
@@ -895,6 +912,10 @@ class Mixer {
             if(pos>=rate/150) v.damperGain*=0.99856f;
             x*=v.damperGain;
             if(v.damperGain<0.0001f) { retire(v); return 0; }
+        } else if(v.damperGain<1.f) {
+            v.damperGain+=static_cast<float>((1.f-v.damperGain)*0.00021);
+            v.damperGain=std::min(1.f,v.damperGain);
+            x*=v.damperGain;
         }
         float gain=v.gain;
         if(v.fade>0) gain*=static_cast<float>(v.fade)/v.fadeSpan;

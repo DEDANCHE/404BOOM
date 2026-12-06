@@ -167,6 +167,10 @@ data class MalletBarPatch(
     internal val motorHz: Float get() =
         if (instrument == MalletInstrument.VIBRAPHONE && articulation != MalletArticulation.DEAD_STROKE) motorSettingHz else 0f
     internal val motorDepth: Float get() = if (motorHz > 0f) motorSettingDepth else 0f
+    internal val buzzControlAvailable: Boolean get() =
+        instrument == MalletInstrument.BALAFON ||
+        instrument == MalletInstrument.KALIMBA ||
+        (instrument == MalletInstrument.MARIMBA && buzzAmount > 0.02f)
     // Preserve the on-disk units of wooden patches while reporting a common T60.
     val decayT60Ms: Float
         get() = if (instrument.usesWoodDecay()) decayMs * WOOD_T60_FACTOR else decayMs

@@ -429,6 +429,17 @@ int main() {
         tracking=true;mixer.render(out.data(),out.size());tracking=false;
         CHECK(out[0]>.19f && out[1500]<.025f && out.back()==0.f);
         CHECK(vibe.refs==0);
+
+        vibe.refs=1;
+        Command reopen;reopen.kind=Kind::Play;reopen.sample=&vibe;CHECK(mixer.enqueue(reopen));
+        pedal.held=false;CHECK(mixer.enqueue(pedal));
+        tracking=true;mixer.render(out.data(),2000);tracking=false;
+        CHECK(out[0]>.19f && out[1500]<.08f);
+        pedal.held=true;CHECK(mixer.enqueue(pedal));
+        tracking=true;mixer.render(out.data(),1000);tracking=false;
+        CHECK(out[0]>0.01f);
+        tracking=true;mixer.render(out.data(),13000);tracking=false;
+        CHECK(vibe.refs==0);
     }
     {
         Sample vibe;
