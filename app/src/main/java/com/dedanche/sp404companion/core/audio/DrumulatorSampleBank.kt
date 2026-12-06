@@ -237,12 +237,12 @@ internal object DrumulatorSampleBank {
                 eqQ = 0.9f
             )
             2 -> VintageDacDsp.DacProfile(
-                cutoffHz = 9_200f,
-                envSweepHz = 2_000f,
-                envDecayMs = 22f,
+                cutoffHz = 1_250f,
+                envSweepHz = 6_800f,
+                envDecayMs = 18f,
                 poles = 4,
-                resonance = 0.05f,
-                drive = 0.04f
+                resonance = 0.02f,
+                drive = 0.01f
             )
             1, 4, 7 -> VintageDacDsp.DacProfile(
                 cutoffHz = 9_200f,

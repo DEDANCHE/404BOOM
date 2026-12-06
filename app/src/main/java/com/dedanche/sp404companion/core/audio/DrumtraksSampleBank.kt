@@ -125,12 +125,12 @@ internal object DrumtraksSampleBank {
                 eqQ = 0.9f
             )
             2 -> VintageDacDsp.DacProfile(
-                cutoffHz = minOf(8_200f, tunedClock * 0.39f),
-                envSweepHz = 2_800f,
-                envDecayMs = 28f,
+                cutoffHz = 1_300f,
+                envSweepHz = 6_800f,
+                envDecayMs = 20f,
                 poles = 4,
-                resonance = 0.04f,
-                drive = 0.03f
+                resonance = 0.02f,
+                drive = 0.01f
             )
             1, 7 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(8_200f, tunedClock * 0.39f),

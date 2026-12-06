@@ -115,10 +115,12 @@ internal object Rz1SampleBank {
                 eqQ = 0.9f
             )
             2 -> VintageDacDsp.DacProfile(
-                cutoffHz = 8_200f,
+                cutoffHz = 1_150f,
+                envSweepHz = 6_000f,
+                envDecayMs = 18f,
                 poles = 4,
-                resonance = 0.04f,
-                drive = 0.04f
+                resonance = 0.02f,
+                drive = 0.01f
             )
             3 -> VintageDacDsp.DacProfile(
                 cutoffHz = 8_600f,

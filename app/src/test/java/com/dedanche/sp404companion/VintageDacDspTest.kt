@@ -78,7 +78,7 @@ class VintageDacDspTest {
                 assertTrue("TR-505 $id @ $rate attack non-silent", attackRms > 0.01)
                 assertTrue(
                     "TR-505 $id @ $rate tail ($tailRms) should decay below attack ($attackRms)",
-                    tailRms < attackRms * 0.45
+                    tailRms < attackRms * 0.55
                 )
             }
         }
@@ -126,5 +126,94 @@ class VintageDacDspTest {
         assertFalse(cropped.events[0].gate)
         val encoded = SeqPatternBin.encode(cropped)
         assertTrue(encoded.isNotEmpty())
+    }
+
+    private fun twoPoleHpf2500Rms(samples: FloatArray, start: Int, sampleRate: Int): Double {
+        if (start >= samples.size - 4) return 0.0
+        val w0 = 2.0 * Math.PI * 2500.0 / sampleRate
+        val cosW0 = kotlin.math.cos(w0)
+        val alpha = kotlin.math.sin(w0) / (2.0 * 0.7071)
+        val a0 = 1.0 + alpha
+        val b0 = ((1.0 + cosW0) * 0.5) / a0
+        val b1 = (-(1.0 + cosW0)) / a0
+        val b2 = b0
+        val a1 = (-2.0 * cosW0) / a0
+        val a2 = (1.0 - alpha) / a0
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
+        var sumSq = 0.0
+        var count = 0
+        for (i in samples.indices) {
+            val x0 = samples[i].toDouble()
+            val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+            if (i >= start) {
+                sumSq += y0 * y0
+                count++
+            }
+        }
+        return if (count > 0) sqrt(sumSq / count) else 0.0
+    }
+
+    @Test
+    fun tonalOldBankTomsHaveCleanHighFrequencyBodyAt96k() {
+        val sr = 96_000
+        val bodyStart = (0.045 * sr).toInt()
+        val cases = mutableListOf<Triple<String, FloatArray, Double>>()
+
+        val (_, pads707) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.TR707_SAMPLES, Random(707), (0..15).toSet())
+        for (idx in listOf(8, 9, 10)) {
+            val patch = requireNotNull(pads707[idx].vintageDrumPatch)
+            cases.add(Triple("TR-707 pad $idx", Tr707SampleBank.render(patch, sr) {}, 0.016))
+        }
+        for (id in listOf(324, 325, 326)) {
+            val patch = VintageDrumPatch(presetId = id, machineId = Tr505SampleBank.MACHINE).validated()
+            cases.add(Triple("TR-505 $id", Tr505SampleBank.render(patch, sr) {}, 0.016))
+        }
+        cases.add(
+            Triple(
+                "TR-505 Timbale 321",
+                Tr505SampleBank.render(VintageDrumPatch(presetId = 321, machineId = Tr505SampleBank.MACHINE).validated(), sr) {},
+                0.11
+            )
+        )
+        val (_, padsLm2) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.LM2_SAMPLES, Random(82), (0..15).toSet())
+        for (idx in listOf(8, 9, 10)) {
+            val patch = requireNotNull(padsLm2[idx].vintageDrumPatch)
+            cases.add(Triple("LM-2 pad $idx", com.dedanche.sp404companion.core.audio.LinnDrumSampleBank.render(patch, sr) {}, 0.025))
+        }
+        val (_, padsDmx) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SAMPLES, Random(81), (0..15).toSet())
+        for (idx in listOf(8, 9)) {
+            cases.add(
+                Triple(
+                    "DMX pad $idx",
+                    com.dedanche.sp404companion.core.audio.OberheimSampleBank.render(requireNotNull(padsDmx[idx].vintageDrumPatch), sr) {},
+                    0.025
+                )
+            )
+        }
+        val (_, padsRz1) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.RZ1_SAMPLES, Random(86), (0..15).toSet())
+        cases.add(
+            Triple(
+                "RZ-1 pad 8",
+                com.dedanche.sp404companion.core.audio.Rz1SampleBank.render(requireNotNull(padsRz1[8].vintageDrumPatch), sr) {},
+                0.035
+            )
+        )
+
+        for ((label, audio, maxRatio) in cases) {
+            assertTrue("$label non-empty", audio.isNotEmpty())
+            assertTrue("$label finite & < 1f", audio.all { it.isFinite() && abs(it) < 1f })
+            val bodyRms = rms(audio, bodyStart, audio.size)
+            assertTrue("$label body non-silent ($bodyRms)", bodyRms > 0.01)
+            val hpRms = twoPoleHpf2500Rms(audio, bodyStart, sr)
+            val ratio = hpRms / bodyRms
+            assertTrue("$label HF hiss ratio $ratio should be < $maxRatio", ratio < maxRatio)
+        }
     }
 }

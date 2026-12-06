@@ -103,14 +103,21 @@ internal object Tr505SampleBank {
         val audio = WavFileDecoder.resampleFloat(source, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
         val expDecayMs = when (v.id) {
-            317 -> 95f
-            321 -> 140f
-            324, 325, 326 -> 150f
+            317 -> 135f
+            321 -> 200f
+            324, 325, 326 -> 220f
             322 -> 160f
             331 -> 520f
             else -> 0f
         }
-        val expHoldMs = if (v.id == 331) 18f else if (v.id in 322..326) 10f else 8f
+        val expHoldMs = when (v.id) {
+            317 -> 15f
+            321 -> 18f
+            324, 325, 326 -> 20f
+            331 -> 18f
+            322 -> 10f
+            else -> 8f
+        }
         val dacProfile = when (v.family) {
             0 -> VintageDacDsp.DacProfile(
                 cutoffHz = 8_800f,
@@ -123,10 +130,17 @@ internal object Tr505SampleBank {
                 eqQ = 0.9f
             )
             2 -> VintageDacDsp.DacProfile(
-                cutoffHz = 9_600f,
-                poles = 2,
+                cutoffHz = when (v.id) {
+                    324, 325, 326 -> 1_050f
+                    321 -> 1_650f
+                    317 -> 1_750f
+                    else -> 2_300f
+                },
+                envSweepHz = 7_000f,
+                envDecayMs = 20f,
+                poles = 4,
                 resonance = 0.02f,
-                drive = 0.02f,
+                drive = 0.01f,
                 expVcaDecayMs = expDecayMs,
                 expVcaHoldMs = expHoldMs
             )

@@ -110,8 +110,8 @@ internal object Tr727SampleBank {
         }
         val audio = WavFileDecoder.resampleFloat(source, 1, SOURCE_HZ, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
-        val dacProfile = if (v.id == 358 || v.id == 359) {
-            VintageDacDsp.DacProfile(
+        val dacProfile = when {
+            v.id == 358 || v.id == 359 -> VintageDacDsp.DacProfile(
                 cutoffHz = 16_000f,
                 poles = 2,
                 drive = 0f,
@@ -119,8 +119,14 @@ internal object Tr727SampleBank {
                 eqGainDb = -1.5f,
                 eqQ = 1.4f
             )
-        } else {
-            VintageDacDsp.DacProfile(
+            v.family == 2 -> VintageDacDsp.DacProfile(
+                cutoffHz = 3_400f,
+                envSweepHz = 10_000f,
+                envDecayMs = 26f,
+                poles = 2,
+                drive = 0f
+            )
+            else -> VintageDacDsp.DacProfile(
                 cutoffHz = 16_000f,
                 poles = 2,
                 drive = 0f

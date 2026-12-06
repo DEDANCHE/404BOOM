@@ -280,6 +280,14 @@ internal object Rx5SampleBank {
                 resonance = 0.02f,
                 drive = 0.05f
             )
+            v.bitDepth == 8 && v.family == 2 -> VintageDacDsp.DacProfile(
+                cutoffHz = 1_650f,
+                envSweepHz = 6_500f,
+                envDecayMs = 20f,
+                poles = 4,
+                resonance = 0.02f,
+                drive = 0.01f
+            )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(10_400f, tunedClock * 0.42f),
                 poles = 2,

@@ -8,6 +8,7 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tan
 import kotlin.math.tanh
 
 /**
@@ -111,42 +112,45 @@ internal object VintageDacDsp {
         if (pcm.size < 4 || sampleRate <= 0) return
         val passes = if (poles >= 4) 2 else 1
         val q = (0.7071 + resonance).coerceIn(0.5, 1.4)
-        val tauSec = (envDecayMs / 1000.0).coerceAtLeast(0.004)
+        val k = 1.0 / q
+        val tauSamples = ((envDecayMs / 1000.0) * sampleRate).coerceAtLeast(1.0)
+        val decayCoeff = exp(-1.0 / tauSamples)
+        val holdSamples = (0.004 * sampleRate).toInt().coerceIn(0, pcm.size)
         val maxFc = (sampleRate * 0.44).toDouble()
+        val baseFc = baseCutoffHz.toDouble().coerceIn(150.0, maxFc)
+        val sweepFc = envSweepHz.toDouble().coerceAtLeast(0.0)
 
-        val x1 = DoubleArray(passes)
-        val x2 = DoubleArray(passes)
-        val y1 = DoubleArray(passes)
-        val y2 = DoubleArray(passes)
+        val ic1 = DoubleArray(passes)
+        val ic2 = DoubleArray(passes)
 
-        var b0 = 1.0
-        var b1 = 0.0
-        var b2 = 0.0
-        var a1 = 0.0
-        var a2 = 0.0
+        var env = 1.0
+        var settled = false
+        var g = tan(PI * (baseFc + sweepFc).coerceIn(150.0, maxFc) / sampleRate)
+        var a1 = 1.0 / (1.0 + g * (g + k))
+        var a2 = g * a1
+        var a3 = g * a2
 
         for (i in pcm.indices) {
-            if ((i and 15) == 0) {
-                val t = i.toDouble() / sampleRate
-                val fc = (baseCutoffHz + envSweepHz * exp(-t / tauSec)).coerceIn(200.0, maxFc)
-                val w0 = 2.0 * PI * fc / sampleRate
-                val cosW0 = cos(w0)
-                val alpha = sin(w0) / (2.0 * q)
-                val a0 = 1.0 + alpha
-                b0 = ((1.0 - cosW0) * 0.5) / a0
-                b1 = (1.0 - cosW0) / a0
-                b2 = b0
-                a1 = (-2.0 * cosW0) / a0
-                a2 = (1.0 - alpha) / a0
+            if (i >= holdSamples && !settled) {
+                env *= decayCoeff
+                if (env < 1e-4) {
+                    env = 0.0
+                    settled = true
+                }
+                val fc = (baseFc + sweepFc * env).coerceIn(150.0, maxFc)
+                g = tan(PI * fc / sampleRate)
+                a1 = 1.0 / (1.0 + g * (g + k))
+                a2 = g * a1
+                a3 = g * a2
             }
             var s = pcm[i].toDouble()
             for (p in 0 until passes) {
-                val y0 = b0 * s + b1 * x1[p] + b2 * x2[p] - a1 * y1[p] - a2 * y2[p]
-                x2[p] = x1[p]
-                x1[p] = s
-                y2[p] = y1[p]
-                y1[p] = y0
-                s = y0
+                val v3 = s - ic2[p]
+                val v1 = a1 * ic1[p] + a2 * v3
+                val v2 = ic2[p] + a2 * ic1[p] + a3 * v3
+                ic1[p] = 2.0 * v1 - ic1[p]
+                ic2[p] = 2.0 * v2 - ic2[p]
+                s = v2
             }
             pcm[i] = s.toFloat()
         }

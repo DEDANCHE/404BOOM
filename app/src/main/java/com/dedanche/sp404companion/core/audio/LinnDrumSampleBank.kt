@@ -124,12 +124,12 @@ internal object LinnDrumSampleBank {
                 eqQ = 1.1f
             )
             voice.family == 2 -> VintageDacDsp.DacProfile(
-                cutoffHz = minOf(7_600f, clock * 0.38f),
-                envSweepHz = 3_600f,
-                envDecayMs = 30f,
+                cutoffHz = if (voice.drumVoice == DrumVoice.TOM) 1_100f else 1_750f,
+                envSweepHz = 7_200f,
+                envDecayMs = 18f,
                 poles = 4,
-                resonance = 0.03f,
-                drive = 0.03f
+                resonance = 0.02f,
+                drive = 0.01f
             )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(13_000f, clock * 0.44f),

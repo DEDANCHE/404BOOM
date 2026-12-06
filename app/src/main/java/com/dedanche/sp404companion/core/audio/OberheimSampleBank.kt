@@ -141,12 +141,12 @@ internal object OberheimSampleBank {
                     eqQ = 1.1f
                 )
                 2 -> VintageDacDsp.DacProfile(
-                    cutoffHz = minOf(7_200f, tunedClock * 0.38f),
-                    envSweepHz = 3_800f,
-                    envDecayMs = 32f,
+                    cutoffHz = 1_050f,
+                    envSweepHz = 6_500f,
+                    envDecayMs = 20f,
                     poles = 4,
-                    resonance = 0.04f,
-                    drive = 0.04f
+                    resonance = 0.02f,
+                    drive = 0.01f
                 )
                 4, 5, 6 -> VintageDacDsp.DacProfile(
                     cutoffHz = minOf(10_800f, tunedClock * 0.42f),

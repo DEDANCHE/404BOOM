@@ -118,12 +118,14 @@ internal object Tr707SampleBank {
         if (audio.isEmpty()) return audio
         val dacProfile = when {
             v.clockHz <= 13_000 -> VintageDacDsp.DacProfile(
-                cutoffHz = 4_800f,
+                cutoffHz = 950f,
+                envSweepHz = 4_800f,
+                envDecayMs = 18f,
                 poles = 4,
-                resonance = 0.04f,
-                drive = 0.03f,
-                expVcaDecayMs = 260f,
-                expVcaHoldMs = 12f
+                resonance = 0.02f,
+                drive = 0.01f,
+                expVcaDecayMs = 520f,
+                expVcaHoldMs = 45f
             )
             v.bitDepth == 6 -> VintageDacDsp.DacProfile(
                 cutoffHz = 10_600f,
