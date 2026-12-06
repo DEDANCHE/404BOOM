@@ -142,7 +142,7 @@ class RegisterChipKitsTest {
 
     @Test fun lofiTapeKickAppliesItsNegativeScaleOffset() {
         val pads = ChipDrumSynth.generateRandomChipKit(
-            ChipDrumGenre.PSG_LOFI_TAPE, 36, scale, Random(2026), emptySet()
+            ChipDrumGenre.NES_LOFI_TAPE, 36, scale, Random(2026), emptySet()
         )
         val expectedHz = (440.0 * StrictMath.pow(2.0, (34 - 69) / 12.0)).toFloat()
         assertEquals(expectedHz, checkNotNull(pads[0].chipPatch).baseHz, 0.001f)

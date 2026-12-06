@@ -816,7 +816,7 @@ internal object AdditiveKitGenerator {
             if (targetGenre == AdditiveDrumGenre.SHATTA) pad.copy(
                 name = "Shatta ${pad.name}",
                 additivePatch = AdditiveCaribbean.shatta(
-                    patch = patch,
+                    p = patch,
                     random = random,
                     rootNote = rootNote,
                     highPunch = pad.padIndex == 1

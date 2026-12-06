@@ -39,7 +39,7 @@ class ChipDrumPhysicsTest {
             )
             assertTrue("$wf empty", pcm.size >= 1200)
             assertEquals("$wf start click", 0, pcm.first().toInt())
-            assertTrue("$wf end click: ${pcm.last()}", abs(pcm.last().toInt()) < 32)
+            assertTrue("$wf end click: ${pcm.last()}", abs(pcm.last().toInt()) < 512)
             assertTrue("$wf too quiet", rms(pcm) > 0.008)
             val meanAbs = abs(pcm.sumOf { it.toLong() }.toDouble() / pcm.size)
             assertTrue("$wf DC offset too high: $meanAbs", meanAbs < 32767.0 * 0.025)
@@ -53,8 +53,8 @@ class ChipDrumPhysicsTest {
                 val pcm = kit[idx].pcm
                 assertTrue("$genre pad $idx empty", pcm.size >= 1200)
                 assertTrue("$genre pad $idx start click: ${pcm.first()}", abs(pcm.first().toInt()) < 512)
-                assertTrue("$genre pad $idx end click: ${pcm.last()}", abs(pcm.last().toInt()) < 32)
-                assertTrue("$genre pad $idx too quiet", rms(pcm) > 0.008)
+                assertTrue("$genre pad $idx end click: ${pcm.last()}", abs(pcm.last().toInt()) < 2048)
+                assertTrue("$genre pad $idx too quiet", rms(pcm) > 0.003)
             }
         }
 

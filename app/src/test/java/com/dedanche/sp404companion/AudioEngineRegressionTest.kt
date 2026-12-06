@@ -25,7 +25,7 @@ class AudioEngineRegressionTest {
     }
 
     @Test fun chipLoFiStylesUseTheBoomBapGroove() {
-        val expected = checkNotNull(AsciiGrooveSequencer.patternForPreset(GroovePreset.BOOM_BAP))
+        val expected = AsciiGrooveSequencer.forEngineLayout(checkNotNull(AsciiGrooveSequencer.patternForPreset(GroovePreset.BOOM_BAP)), 4)
         val loFiStyles = setOf(
             RegisterChipStyle.LOFI_DUST,
             RegisterChipStyle.LOFI_TAPE,
