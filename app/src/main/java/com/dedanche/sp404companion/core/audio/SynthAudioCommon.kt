@@ -804,10 +804,11 @@ object SynthAudioCommon {
                 sample + drive * (wet - sample)
             }
             DriveCharacter.TUBE_ASYMMETRIC -> {
-                // Asymmetric soft-clipping curve producing 2nd and 4th order even harmonics without DC blowup
+                // Smooth C-infinity asymmetric soft-clipping curve producing even harmonics without DC blowup
                 val gain = 1.0 + drive * 5.0
                 val x = sample * gain
-                val wet = if (x >= 0.0) tanh(x) else tanh(x * 0.72)
+                val bias = 0.14 * drive
+                val wet = tanh(x + bias * x * x)
                 val norm = if (gain > 1.0) tanh(gain) else 1.0
                 val saturated = wet / norm
                 sample + drive * (saturated - sample)

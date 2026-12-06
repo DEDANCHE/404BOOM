@@ -1,10 +1,13 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
+import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Rz1SampleBank
+import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.VintageMachineGroup
@@ -94,7 +97,10 @@ class VintageRolandKitsTest {
             assertEquals(genre, VintageDrumSynth.parseGenre(genre.name))
             assertEquals((0..15).toList(), pads.map { it.padIndex })
             assertEquals(presetIds.toSet(), pads.map { requireNotNull(it.vintageDrumPatch).presetId }.toSet())
-            assertEquals((1..10).toSet(), pads.map { it.muteGroup }.toSet())
+            assertEquals(
+                if (genre == VintageDrumGenre.TR727_ORIGINAL) (2..11).toSet() else (1..10).toSet(),
+                pads.map { it.muteGroup }.toSet()
+            )
             for (pad in pads) {
                 val patch = requireNotNull(pad.vintageDrumPatch)
                 assertEquals(machine, patch.machineId)
@@ -181,15 +187,15 @@ class VintageRolandKitsTest {
         assertEquals(15, pads727.count { it.vintageDrumPatch != null })
         assertTrue(Tr727SampleBank.isEmptyPad(VintageDrumGenre.TR727_SAMPLES.name, 7))
         assertTrue(pads727[7].pcm.isEmpty())
-        assertEquals(listOf(0, 2, 3, 3, 5, 2, 5, 0, 0, 0, 4, 4, 1, 1, 0, 0), pads727.map { it.muteGroup })
+        assertEquals(listOf(0, 2, 3, 3, 5, 2, 5, 0, 0, 0, 4, 4, 11, 11, 0, 0), pads727.map { it.muteGroup })
         for (pad in pads727.filter { it.vintageDrumPatch != null }) {
             val p = requireNotNull(pad.vintageDrumPatch)
             assertFalse(p.hasSampleTuning)
             assertTrue(pad.pcm.isNotEmpty())
         }
 
-        assertEquals(11, pads727[11].muteGroup)
-        assertEquals(pads727[11].muteGroup, pads727[12].muteGroup)
+        assertEquals(11, pads727[12].muteGroup)
+        assertEquals(pads727[12].muteGroup, pads727[13].muteGroup)
         val slots727 = KitShaper.shapeKit(
             pads727, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 727, MasterColorMode.CLEAN
         ).map { PadSlotUi(it.padIndex, it) }
