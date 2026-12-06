@@ -60,7 +60,9 @@ import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.PadBlendConfig
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
+import com.dedanche.sp404companion.core.audio.VintageMachineGroup
 import com.dedanche.sp404companion.core.storage.PresetVaultFilter
 import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode

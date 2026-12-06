@@ -117,8 +117,8 @@ class DrumulatorSampleBankTest {
         )
         for (name in names) {
             assertTrue(
-                javaClass.getResourceAsStream("/old/drumulator/stock/$name") != null,
-                name
+                name,
+                javaClass.getResourceAsStream("/old/drumulator/stock/$name") != null
             )
         }
         assertEquals(DrumulatorSampleBank.FIRST_ID + DrumulatorSampleBank.VOICE_COUNT,

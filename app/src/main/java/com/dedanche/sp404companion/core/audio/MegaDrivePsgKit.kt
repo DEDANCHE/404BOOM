@@ -238,17 +238,17 @@ internal object MegaDrivePsgKit {
                     }
                 }
             } else {
+                val clockSteps = when {
+                    crash -> crashClockSteps
+                    shaker -> shakerClockSteps
+                    else -> emptyList()
+                }
                 val hasPeriodicSweep = patch.waveform == periodic && fixed < 0 && clockSteps.isEmpty() && patch.pitchSweepSemi != 0f
                 if (shiftHz(period) < NOISE_PRIME_BELOW_HZ) {
                     noisePrime = NoisePrime(control, period)
                 } else {
                     if (fixed < 0 && !hasPeriodicSweep) tone(0.0, 2, period)
                     write(0.0, control)
-                }
-                val clockSteps = when {
-                    crash -> crashClockSteps
-                    shaker -> shakerClockSteps
-                    else -> emptyList()
                 }
                 var previousIndex = requestedIndex
                 for ((at, offset) in clockSteps) {

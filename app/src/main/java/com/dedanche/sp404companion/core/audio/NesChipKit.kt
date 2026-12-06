@@ -222,7 +222,7 @@ internal object NesChipKit {
         } else ByteArray(0)
         if (dmc && patch.nesProgramVersion <= VERSION_2) write(at(duration), 0x4011, 64)
         write(at(duration), 0x4015, 0)
-        val profileWrites = expansionWrites(patch.nesExpansionProfile, at, duration, velocity)
+        val profileWrites = expansionWrites(patch.nesExpansionProfile, ::at, duration, velocity)
         writes += profileWrites
         return NesPadProgram(
             at(duration + 40),
