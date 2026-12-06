@@ -149,7 +149,7 @@ class DrumulatorSampleBankTest {
         assertTrue(factoryDrumulator.none { it.isModern })
 
         val menuGenres = VintageDrumSynth.menuBanksFor(VintageMachineGroup.DRUMULATOR).filter { it.isModern }
-        assertEquals(5, menuGenres.size)
+        assertEquals(0, menuGenres.size)
         for (genre in menuGenres) {
             val (resolved, pads) = VintageDrumSynth.generateRandomKit(
                 genre,

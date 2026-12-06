@@ -419,10 +419,8 @@ internal fun AsciiPadTweakBar(
                 }
                 val buzzActive = malletPatch.buzzAmount > 0.02f
                 val artActive = malletPatch.articulation != MalletArticulation.SINGLE
-                if (malletPatch.instrument != MalletInstrument.CELESTA &&
-                    malletPatch.instrument != MalletInstrument.MUSIC_BOX &&
-                    malletPatch.instrument != MalletInstrument.VIBRAPHONE
-                ) {
+                val buzzControlAvailable = malletPatch.buzzControlAvailable
+                if (buzzControlAvailable) {
                     Text(
                         text = "[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
                         color = if (buzzActive) accent else fg,

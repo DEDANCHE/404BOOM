@@ -10,7 +10,7 @@ internal object NativeAudio {
     external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean): Long
     external fun loadMallet(
         handle: Long, pcm: ShortArray, attacks: ShortArray, attackFrames: Int,
-        tubeHz: Float, motorHz: Float, motorDepth: Float
+        tubeHz: Float, tubeQ: Float, motorHz: Float, motorDepth: Float
     ): Long
     external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int): Long
     external fun malletPedal(handle: Long, open: Boolean): Boolean

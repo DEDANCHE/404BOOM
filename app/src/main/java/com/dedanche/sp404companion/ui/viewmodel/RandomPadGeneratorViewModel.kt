@@ -44,6 +44,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import kotlin.math.abs
@@ -370,6 +371,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
 
     init {
+        Sp12SampleBank.configure(File(getApplication<Application>().filesDir, "sp12"))
         val previousWriter = closingSessionWriter
         sessionWriter = sessionIoScope.launch {
             previousWriter?.join()
@@ -1950,6 +1952,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     /** Cycles Balafon mirliton buzz depth on the selected `[MLT]` pad. */
     fun cycleSelectedPadMalletBuzz() = transformSelectedPadPatch { kp ->
         val p = kp.malletPatch ?: return@transformSelectedPadPatch null
+        if (!p.buzzControlAvailable) return@transformSelectedPadPatch null
         val steps = listOf(0.0f, 0.35f, 0.72f)
         val curIdx = steps.indices.minByOrNull { abs(steps[it] - p.buzzAmount) } ?: 0
         val next = steps[(curIdx + 1) % steps.size]

@@ -18,6 +18,7 @@ out/
 build/
 app/build/
 .gradle/
+private/sp12/
 
 # Gradle
 .gradle/

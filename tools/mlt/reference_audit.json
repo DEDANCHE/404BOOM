@@ -1,0 +1,58 @@
+{
+  "engine": "MLT",
+  "status": "external_reference_catalog",
+  "license_policy": "Prefer CC0 or University of Iowa unrestricted-use recordings. Do not bundle a recording until its instrument, velocity, bitrate and license are verified.",
+  "sources": [
+    {
+      "instrument": "Marimba",
+      "library": "Versilian Community Sample Library",
+      "license": "CC0",
+      "reference": "https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Marimba",
+      "representative": "https://raw.githubusercontent.com/sgossner/VCSL/master/Idiophones/Struck%20Idiophones/Marimba/Marimba_hit_Outrigger_C4_loud_01.wav"
+    },
+    {
+      "instrument": "Xylophone",
+      "library": "Versilian Community Sample Library",
+      "license": "CC0",
+      "reference": "https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Xylophone"
+    },
+    {
+      "instrument": "Balafon",
+      "library": "Versilian Community Sample Library",
+      "license": "CC0",
+      "reference": "https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Balafon"
+    },
+    {
+      "instrument": "Vibraphone",
+      "library": "Versilian Community Sample Library",
+      "license": "CC0",
+      "reference": "https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Vibraphone"
+    },
+    {
+      "instrument": "Celesta",
+      "library": "University of Iowa Musical Instrument Samples",
+      "license": "Freely usable without restrictions",
+      "reference": "https://theremin.music.uiowa.edu/mis.html",
+      "proxy": "Glockenspiel calibration in VCSL CC0 set",
+      "proxy_reference": "https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Glockenspiel"
+    },
+    {
+      "instrument": "Kalimba",
+      "library": "Versilian Community Sample Library",
+      "license": "CC0",
+      "reference": "https://github.com/sgossner/VCSL/tree/master/Idiophones/Plucked%20Idiophones",
+      "sub_libraries": [
+        "Kalimba, Kenya",
+        "Kalimba, Tanzania",
+        "Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B"
+      ]
+    },
+    {
+      "instrument": "Music Box",
+      "library": "Unverified",
+      "license": "TBD",
+      "reference": null,
+      "status": "requires_clean_mechanical_reference_recordings_before_claiming_calibration"
+    }
+  ]
+}

@@ -243,7 +243,13 @@ internal data class SeqMix(val level: Int = 127, val muted: Boolean = false, val
 
 internal const val SEQ_CHAIN_LIMIT = 16
 internal enum class SeqChainRepeat(val label: String) { ALL("ALL"), CURRENT("CURRENT"), OFF("OFF") }
-internal data class SeqPatternChain(val slots: List<SeqAddress> = emptyList(), val repeat: SeqChainRepeat = SeqChainRepeat.ALL)
+internal data class SeqPatternChain(val slots: List<SeqAddress> = emptyList(), val repeat: SeqChainRepeat = SeqChainRepeat.ALL) {
+    companion object {
+        fun chainOneShot(repeat: SeqChainRepeat): Boolean = repeat == SeqChainRepeat.OFF
+        fun chainRepeats(repeat: SeqChainRepeat): Boolean =
+            repeat == SeqChainRepeat.ALL || repeat == SeqChainRepeat.CURRENT
+    }
+}
 
 internal data class SeqProject(
     val patterns: Map<SeqAddress, SeqPattern> = emptyMap(),

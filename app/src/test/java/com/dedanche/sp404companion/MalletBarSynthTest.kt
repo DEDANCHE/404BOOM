@@ -52,6 +52,7 @@ class MalletBarSynthTest {
         val live = requireNotNull(MalletPreviewSample.build(shaped[3].copy(preserveRenderedAudio = true)))
         assertEquals(5.2f, live.motorHz, 0f)
         assertEquals(.34f, live.motorDepth, 0f)
+        assertEquals(shaped[3].malletPatch!!.resonatorQ, live.tubeQ, 0f)
         assertEquals(6 * live.attackFrames, live.attacks.size)
         assertTrue(live.attackFrames <= 3072)
         assertFalse(live.attacks.sliceArray(0 until live.attackFrames).contentEquals(
@@ -157,6 +158,94 @@ class MalletBarSynthTest {
         assertEquals(8.0, highQ / lowQ, 1e-6)
     }
 
+    @Test
+    fun liveMalletVelocityLayersKeepMusicalDynamicRange() {
+        val soft = MalletPreviewSample.liveVelocityGain(46)
+        val medium = MalletPreviewSample.liveVelocityGain(82)
+        val hard = MalletPreviewSample.liveVelocityGain(120)
+        assertTrue(soft > 0.0 && medium > soft && hard > medium)
+        assertTrue(soft / hard < 0.75)
+        assertTrue(hard / medium < 1.35)
+
+        assertTrue(MalletBarPatch(instrument = MalletInstrument.BALAFON).buzzControlAvailable)
+        assertTrue(MalletBarPatch(instrument = MalletInstrument.KALIMBA).buzzControlAvailable)
+        assertTrue(MalletBarPatch(instrument = MalletInstrument.MARIMBA, buzzAmount = .72f).buzzControlAvailable)
+        assertFalse(MalletBarPatch(instrument = MalletInstrument.XYLOPHONE).buzzControlAvailable)
+        assertFalse(MalletBarPatch(instrument = MalletInstrument.CELESTA).buzzControlAvailable)
+        assertFalse(MalletBarPatch(instrument = MalletInstrument.MUSIC_BOX).buzzControlAvailable)
+        assertFalse(MalletBarPatch(instrument = MalletInstrument.VIBRAPHONE).buzzControlAvailable)
+    }
+
+    @Test
+    fun malletCalibrationRatiosAndHighLowRateParityRemainDistinct() {
+        val celesta = MalletBarPatch(
+            instrument = MalletInstrument.CELESTA,
+            fundamentalHz = 523.25f,
+            decayMs = 1450f,
+            malletHardness = .52f,
+            strikePosition = .38f,
+            seed = 523
+        ).validated()
+        val celRatios = CelestaRenderer.barModes(celesta).map { it.hz / celesta.fundamentalHz }
+        assertTrue(celRatios[1] > 2.70 && celRatios[1] < 2.82)
+        assertTrue(celRatios[2] > 5.30 && celRatios[2] < 5.50)
+
+        val kalimba = MalletBarPatch(
+            instrument = MalletInstrument.KALIMBA,
+            fundamentalHz = 293.66f,
+            decayMs = 1250f,
+            malletHardness = .52f,
+            seed = 293
+        ).validated()
+        val kalRatios = KalimbaRenderer.tineModes(kalimba).map { it.hz / kalimba.fundamentalHz }
+        assertTrue(kalRatios[1] > 5.8 && kalRatios[1] < 6.35)
+        assertTrue(kalRatios[2] > 16.0 && kalRatios[2] < 17.7)
+
+        val musicBox = MalletBarPatch(
+            instrument = MalletInstrument.MUSIC_BOX,
+            fundamentalHz = 880f,
+            decayMs = 1450f,
+            malletHardness = .68f,
+            seed = 880
+        ).validated()
+        val boxRatios = MusicBoxRenderer.combModes(musicBox).map { it.hz / musicBox.fundamentalHz }
+        assertTrue(boxRatios[1] > 6.0 && boxRatios[1] < 6.35)
+        assertTrue(boxRatios[2] > 16.8 && boxRatios[2] < 17.6)
+
+        val vibraphone = MalletBarPatch(
+            instrument = MalletInstrument.VIBRAPHONE,
+            fundamentalHz = 440f,
+            decayMs = 2600f,
+            malletHardness = .36f,
+            resonatorMix = .62f,
+            resonatorQ = 6f,
+            vibMotorHz = 4.2f,
+            vibMotorDepth = .34f,
+            seed = 440
+        ).validated()
+        val vibeRatios = VibraphoneRenderer.barModes(vibraphone).map { it.hz / vibraphone.fundamentalHz }
+        assertTrue(vibeRatios[1] > 3.9 && vibeRatios[1] < 4.1)
+        assertTrue(vibeRatios[2] > 9.7 && vibeRatios[2] < 10.0)
+
+        for (instrument in MalletInstrument.entries) {
+            val patch = when (instrument) {
+                MalletInstrument.MARIMBA -> MalletBarPatch(instrument = instrument, fundamentalHz = 261.63f, decayMs = 420f, seed = 1)
+                MalletInstrument.XYLOPHONE -> MalletBarPatch(instrument = instrument, fundamentalHz = 523.25f, decayMs = 90f, malletHardness = .88f, seed = 2)
+                MalletInstrument.BALAFON -> MalletBarPatch(instrument = instrument, fundamentalHz = 293.66f, decayMs = 300f, buzzAmount = .72f, seed = 3)
+                MalletInstrument.CELESTA -> celesta
+                MalletInstrument.KALIMBA -> kalimba
+                MalletInstrument.MUSIC_BOX -> musicBox
+                MalletInstrument.VIBRAPHONE -> vibraphone
+            }.validated()
+            val low = FloatRenderCapture.direct { MalletBarSynth.render(patch) }
+            val high = OfflineRenderRate.at(96000) { FloatRenderCapture.direct { MalletBarSynth.render(patch) } }
+            assertTrue("$instrument 48 kHz render must be finite", low.all { it.isFinite() })
+            assertTrue("$instrument 96 kHz render must be finite", high.all { it.isFinite() })
+            assertTrue("$instrument 48 kHz preview must contain signal", rmsFloat(low) > 0.005)
+            assertTrue("$instrument 96 kHz render must contain signal", rmsFloat(high, end = minOf(high.size, sr * 2)) > 0.005)
+        }
+    }
+
     private fun rms(pcm: ShortArray, start: Int = 0, end: Int = pcm.size): Double {
         val lo = start.coerceIn(0, pcm.size)
         val hi = end.coerceIn(lo, pcm.size)
@@ -164,6 +253,18 @@ class MalletBarSynthTest {
         var sum = 0.0
         for (i in lo until hi) {
             val v = pcm[i] / 32768.0
+            sum += v * v
+        }
+        return sqrt(sum / (hi - lo))
+    }
+
+    private fun rmsFloat(pcm: FloatArray, start: Int = 0, end: Int = pcm.size): Double {
+        val lo = start.coerceIn(0, pcm.size)
+        val hi = end.coerceIn(lo, pcm.size)
+        if (hi <= lo) return 0.0
+        var sum = 0.0
+        for (i in lo until hi) {
+            val v = pcm[i].toDouble()
             sum += v * v
         }
         return sqrt(sum / (hi - lo))

@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.math.pow
 
 /** A short set of playable strikes followed by one shared release at 48 kHz. */
 internal class MalletPreviewSample private constructor(
@@ -9,6 +10,7 @@ internal class MalletPreviewSample private constructor(
     override val attacks: ShortArray,
     val attackFrames: Int,
     val tubeHz: Float,
+    val tubeQ: Float,
     val motorHz: Float,
     val motorDepth: Float
 ) : PreparedPadPreview {
@@ -39,6 +41,14 @@ internal class MalletPreviewSample private constructor(
             val frames = minOf(pad.pcm.size / 2, pcm.size / 2, strikeFrames)
             if (frames < 32) return null
             val reference = rms(pcm, frames)
+            val baseStrike = dry.copy(
+                malletHardness = dry.malletHardness,
+                strikePosition = dry.strikePosition
+            )
+            val baseAttack = MalletBarSynth.renderPreviewAttack(baseStrike, 120, frames, checkCancelled)
+            val baseColored = MasterColorProcessor.process(baseAttack, recipe.masterColor)
+            val baseRms = rms(baseColored, frames).coerceAtLeast(1.0)
+            val referenceGain = (reference / baseRms).coerceIn(0.12, 4.0)
             val attacks = ShortArray(frames * variants)
             for ((layer, velocity) in velocities.withIndex()) {
                 for (alternate in 0..1) {
@@ -50,7 +60,8 @@ internal class MalletPreviewSample private constructor(
                     checkCancelled()
                     val rendered = MalletBarSynth.renderPreviewAttack(strike, velocity, frames, checkCancelled)
                     val colored = MasterColorProcessor.process(rendered, recipe.masterColor)
-                    val gain = (reference / rms(colored, frames).coerceAtLeast(1.0)).coerceIn(0.12, 4.0)
+                    val velocityGain = liveVelocityGain(velocity) / liveVelocityGain(120)
+                    val gain = (referenceGain * velocityGain).coerceIn(0.12, 4.0)
                     val offset = (layer * 2 + alternate) * frames
                     for (i in 0 until minOf(frames, colored.size)) {
                         attacks[offset + i] = (colored[i] * gain).roundToInt().coerceIn(-32767, 32767).toShort()
@@ -59,8 +70,16 @@ internal class MalletPreviewSample private constructor(
             }
             return MalletPreviewSample(
                 pcm, attacks, frames,
-                if (vibe) p.fundamentalHz * p.resonatorDetune else 0f, p.motorHz, p.motorDepth
+                if (vibe) p.fundamentalHz * p.resonatorDetune else 0f,
+                if (vibe) p.resonatorQ else 0f,
+                p.motorHz,
+                p.motorDepth
             )
+        }
+
+        internal fun liveVelocityGain(velocity: Int): Double {
+            val normalized = velocity.coerceIn(1, 127).toDouble() / 127.0
+            return 0.30 + 0.70 * normalized.pow(1.22)
         }
 
         private fun rms(pcm: ShortArray, frames: Int): Double {
