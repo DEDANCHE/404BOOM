@@ -35,14 +35,17 @@ internal object FmSpectralGuard {
 internal fun fmModEnvelope(dual: Boolean, fast: Double, slow: Double): Double =
     if (dual) 0.55 * fast + 0.45 * slow else slow
 
-/** Two feedback taps at fixed physical delays, referenced to 96 kHz. */
-internal class FmFeedbackHistory(voices: Int, private val stride: Int) {
+/** Physical two-sample feedback history, scaled to the active oversampled clock. */
+internal class FmFeedbackHistory(voices: Int, delaySamples: Int) {
+    private val stride = delaySamples.coerceAtLeast(1)
     private val size = 2 * stride
     private val samples = Array(voices) { DoubleArray(size) }
     private val cursor = IntArray(voices)
     fun average(voice: Int): Double {
         val c = cursor[voice]
-        return 0.5 * (samples[voice][c] + samples[voice][(c + stride) % size])
+        val latest = if (c == 0) size - 1 else c - 1
+        val delayed = if (latest >= stride) latest - stride else latest + size - stride
+        return 0.5 * (samples[voice][latest] + samples[voice][delayed])
     }
     fun push(voice: Int, value: Double) {
         val c = cursor[voice]

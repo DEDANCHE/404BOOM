@@ -31,9 +31,9 @@ internal object CaribbeanModalProfiles {
                 seed = random.nextInt(1, Int.MAX_VALUE)
             ).validated()
         }
-        fun wood(name: String, hz: Float) = name to ModalDrumPatch(
+        fun wood(name: String, hz: Float, followKitRoot: Boolean = true) = name to ModalDrumPatch(
             DrumVoice.RIMSHOT,
-            CaribbeanVoicing.semiJitter(hz * kitTuneMult, 1.5, random),
+            CaribbeanVoicing.semiJitter(if (followKitRoot) hz * kitTuneMult else hz, 1.5, random),
             CaribbeanVoicing.jitter(65f, 0.24, random),
             geometry = ModalGeometry.BAR_MARIMBA,
             resonanceQ = CaribbeanVoicing.jitter(12f, 0.24, random),
@@ -61,7 +61,8 @@ internal object CaribbeanModalProfiles {
             fun hit(name: String, voice: DrumVoice, hz: Float, ms: Float, metal: Boolean = false, noise: Boolean = false) =
                 name to ModalDrumPatch(
                     voice,
-                    CaribbeanVoicing.semiJitter(hz, if (voice == DrumVoice.KICK) 1.4 else 1.8, random),
+                    if (voice == DrumVoice.KICK) hz else
+                        CaribbeanVoicing.semiJitter(hz, 1.8, random),
                     CaribbeanVoicing.jitter(ms, 0.24, random),
                     geometry = if (metal) ModalGeometry.PLATE_METAL else ModalGeometry.MEMBRANE_CIRCULAR,
                     exciter = if (noise) ModalExciter.BRUSH_BURST else ModalExciter.MALLET_IMPULSE,
@@ -80,9 +81,14 @@ internal object CaribbeanModalProfiles {
                     } else CaribbeanVoicing.range(0.34, 0.66, random),
                     seed = random.nextInt(1, Int.MAX_VALUE)
                 ).validated()
+            val subHz = CaribbeanVoicing.shattaKickHz(rootNote, false, random)
+            val punchHz = maxOf(
+                CaribbeanVoicing.shattaKickHz(rootNote, true, random),
+                subHz * 1.05946309436f
+            ).coerceIn(49f, 82f)
             return listOf(
-                hit("Shatta Sub Kick", DrumVoice.KICK, CaribbeanVoicing.shattaKickHz(rootNote, false, random), 185f),
-                hit("Shatta Punch Kick", DrumVoice.KICK, CaribbeanVoicing.shattaKickHz(rootNote, true, random), 105f),
+                hit("Shatta Sub Kick", DrumVoice.KICK, subHz, 185f),
+                hit("Shatta Punch Kick", DrumVoice.KICK, punchHz, 105f),
                 hit("Dry Snare", DrumVoice.SNARE, 205f * rootMult, 78f, noise = true),
                 hit("Sharp Clap", DrumVoice.CLAP, 310f * rootMult, 58f, noise = true),
                 wood("Dry Rim", 820f),
@@ -100,13 +106,13 @@ internal object CaribbeanModalProfiles {
         }
         return if (genre == ModalDrumGenre.BELE) {
             listOf("Bass","Open","Slap","Mute","Heel","Bend","Ghost","Rim").mapIndexed { i,n -> drum("Tanbou $n",110f * listOf(1f,1.16f,1.30f,1f,1f,1.15f,1.05f,1.32f)[i],i) } +
-                listOf("Low","High","Ghost","Accent","Dry","Bright").mapIndexed { i,n -> wood("Tibwa $n",650f+i*95f) } +
+                listOf("Low","High","Ghost","Accent","Dry","Bright").mapIndexed { i,n -> wood("Tibwa $n",650f+i*95f, false) } +
                 listOf(noise("Hand Clap",45f),drum("Tanbou Accent",125f,2))
         } else {
             require(genre == ModalDrumGenre.GWO_KA)
             listOf("Boula 1" to 85f,"Boula 2" to 105f,"Make" to 165f).flatMap { (name,hz) ->
                 listOf("Bass","Open","Slap","Mute").mapIndexed { i,n -> drum("$name $n",hz * listOf(1f,1.16f,1.30f,1f)[i],i) }
-            } + listOf(noise("Chacha Short",65f),noise("Chacha Long",140f),wood("Tibwa",850f),noise("Hand Clap",45f))
+            } + listOf(noise("Chacha Short",65f),noise("Chacha Long",140f),wood("Tibwa",850f, false),noise("Hand Clap",45f))
         }
     }
 }

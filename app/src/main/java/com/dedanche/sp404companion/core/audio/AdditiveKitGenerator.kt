@@ -813,8 +813,15 @@ internal object AdditiveKitGenerator {
         val prepared = pads.map { pad ->
             checked()
             val patch = pad.additivePatch!!
-            if (targetGenre == AdditiveDrumGenre.SHATTA) pad.copy(name = "Shatta ${pad.name}", additivePatch = AdditiveCaribbean.shatta(patch, random).validated())
-            else pad.copy(additivePatch = patch.validated())
+            if (targetGenre == AdditiveDrumGenre.SHATTA) pad.copy(
+                name = "Shatta ${pad.name}",
+                additivePatch = AdditiveCaribbean.shatta(
+                    patch = patch,
+                    random = random,
+                    rootNote = rootNote,
+                    highPunch = pad.padIndex == 1
+                ).validated()
+            ) else pad.copy(additivePatch = patch.validated())
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()

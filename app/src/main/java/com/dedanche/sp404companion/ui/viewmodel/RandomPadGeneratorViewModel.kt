@@ -2189,12 +2189,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 VintageDrumSynth.TAB -> {
                     val effectiveVintage = snap.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
                         ?: snap.resolvedVintageDrumGenre
+                    val resolvedVintage = VintageDrumSynth.resolveGenre(
+                        effectiveVintage,
+                        Random(System.nanoTime() xor 0x404B00)
+                    )
                     VintageDrumSynth.generateRandomKit(
-                        if (effectiveVintage.machineGroup == VintageMachineGroup.DRUMULATOR) {
-                            effectiveVintage
-                        } else {
-                            VintageDrumSynth.factoryBank(effectiveVintage.machineGroup)
-                        },
+                        resolvedVintage,
                         rng, activePadIndices = emptySet(), checkCancelled = checkCancel
                     ).second
                 }

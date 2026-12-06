@@ -28,8 +28,8 @@ import java.nio.ByteOrder
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import kotlin.random.Random
 
@@ -238,6 +238,13 @@ class PresetVaultAndShareCodecTest {
             assertTrue(pcm.isNotEmpty())
             assertEquals(0, pcm.first().toInt())
             assertEquals(0, pcm.last().toInt())
+        }
+    }
+
+    @Test
+    fun allGeneratedKitEnginesSupportExactSnapshots() {
+        for (engineTag in listOf("VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "SFX2", "PRC", "AFR", "ASI", "MLT", "OLD")) {
+            assertTrue("Snapshot support missing for $engineTag", KitShareCodec.supportsSnapshot(engineTag))
         }
     }
 

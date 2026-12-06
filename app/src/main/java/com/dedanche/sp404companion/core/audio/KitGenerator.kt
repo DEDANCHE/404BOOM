@@ -194,7 +194,10 @@ enum class KitFlavor(
 }
 
 object KitGenerator {
-    private val machineStyles = KitFlavor.entries.filter { it.rhythmModel != VaRhythmModel.VA }
+    private val wildcardStyles = KitFlavor.entries.filter {
+        it.rhythmModel != VaRhythmModel.VA ||
+            it in setOf(KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA)
+    }
 
     /**
      * Resolves [KitFlavor.RANDOM] to a concrete style flavor.
@@ -204,7 +207,7 @@ object KitGenerator {
         random: Random = Random.Default
     ): KitFlavor {
         if (flavor != KitFlavor.RANDOM) return flavor
-        return machineStyles.random(random)
+        return wildcardStyles.random(random)
     }
 
     /**
@@ -244,7 +247,9 @@ object KitGenerator {
         }
 
         if (targetFlavor == KitFlavor.BELE || targetFlavor == KitFlavor.GWO_KA) {
-            val unrendered = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE).mapIndexed { index, spec ->
+            val caribbeanSpecs = CaribbeanVoicing.specs(targetFlavor == KitFlavor.BELE)
+                .take(16)
+            val unrendered = caribbeanSpecs.mapIndexed { index, spec ->
                 checked()
                 val patch = VaPatchGenerator.caribbeanPatch(spec, random, rootNote)
                 val tag = when {

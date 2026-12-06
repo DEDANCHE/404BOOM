@@ -56,7 +56,7 @@ class ModalDrumPhysicsTest {
         return if (total > 1e-12) sqrt(high / total) else 0.0
     }
 
-    @Test fun allElevenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
+    @Test fun allFifteenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
         val rng = Random(6060)
         for (genre in ModalDrumGenre.entries.filter { it != ModalDrumGenre.ANY }) {
             val kit = ModalDrumSynth.generateRandomModalKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 4, 8, 10, 15))
@@ -83,6 +83,55 @@ class ModalDrumPhysicsTest {
             fail("ModalDrumSynth ignored cancellation")
         } catch (_: CancellationException) {
             assertEquals(2, checkpoints)
+        }
+    }
+
+    @Test fun modalCaribbeanVoicesKeepTibwaUntunedAndShattaKicksInSubRegister() {
+        val beleC = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.BELE, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        val beleE = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.BELE, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        assertEquals(beleC[8].modalPatch?.fundamentalHz, beleE[8].modalPatch?.fundamentalHz)
+        assertNotEquals(beleC[15].modalPatch?.fundamentalHz, beleE[15].modalPatch?.fundamentalHz)
+
+        val gwoKaC = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.GWO_KA, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        val gwoKaE = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.GWO_KA, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        assertEquals(gwoKaC[14].modalPatch?.fundamentalHz, gwoKaE[14].modalPatch?.fundamentalHz)
+        assertEquals(gwoKaC[15].modalPatch?.fundamentalHz, gwoKaE[15].modalPatch?.fundamentalHz)
+
+        val shattaC = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.SHATTA, 36, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        )
+        val shattaE = ModalDrumSynth.generateRandomModalKit(
+            ModalDrumGenre.SHATTA, 40, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        )
+        val sub = checkNotNull(shattaC[0].modalPatch).fundamentalHz
+        val punch = checkNotNull(shattaC[1].modalPatch).fundamentalHz
+        assertTrue("MDL Shatta sub kick outside natural sub register: $sub", sub in 38f..70f)
+        assertTrue("MDL Shatta punch kick outside club register: $punch", punch in 49f..82f)
+        assertTrue("MDL Shatta punch kick should sit above sub kick", punch > sub)
+        assertNotEquals(sub, shattaE[0].modalPatch?.fundamentalHz)
+        assertNotEquals(punch, shattaE[1].modalPatch?.fundamentalHz)
+    }
+
+    @Test fun mdlRandomPatchPreservesEveryRequestedDrumVoiceForCaribbeanGenres() {
+        for (genre in listOf(ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA)) {
+            for (voice in DrumVoice.entries) {
+                val patch = ModalDrumSynth.randomPatch(
+                    voice,
+                    genre,
+                    rootNote = 36,
+                    scale = MusicalScale.NATURAL_MINOR,
+                    random = Random(4040 + voice.ordinal)
+                )
+                assertEquals("$genre randomPatch(${voice.name})", voice, patch.voice)
+            }
         }
     }
 

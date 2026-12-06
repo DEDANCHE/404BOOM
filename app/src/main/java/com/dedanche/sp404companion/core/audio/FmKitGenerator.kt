@@ -26,7 +26,104 @@ internal object FmKitGenerator {
             return matching[random.nextInt(matching.size)]
         }
         if (targetGenre == FmDrumGenre.BELE || targetGenre == FmDrumGenre.GWO_KA) {
-            return randomPatch(voice, FmDrumGenre.DANCEHALL_90S, rootNote, scale, random)
+            val patches = kit.mapNotNull { it.fmPatch }
+            val body = patches.firstOrNull { it.voice == DrumVoice.TOM } ?: patches.first()
+            val perc = patches.firstOrNull { it.voice == DrumVoice.PERC } ?: body
+            val shaker = patches.firstOrNull { it.voice == DrumVoice.SHAKER } ?: perc
+            val nextSeed = (random.nextLong() and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
+            val patch = when (voice) {
+                DrumVoice.KICK -> body.copy(
+                    voice = DrumVoice.KICK,
+                    carrierHz = CaribbeanVoicing.semiJitter(
+                        Sub808Synth.noteToHz(
+                            MusicalScale.subKickMidiNote(36 + Math.floorMod(rootNote, 12))
+                        ).toFloat(),
+                        0.45,
+                        random
+                    ),
+                    algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
+                    decayMs = random.nextDouble(115.0, 185.0).toFloat(),
+                    mod1Ratio = random.nextDouble(1.0, 2.0).toFloat(),
+                    mod1Index = random.nextDouble(1.2, 2.8).toFloat(),
+                    mod1DecayMs = random.nextDouble(12.0, 28.0).toFloat(),
+                    mod2Index = random.nextDouble(0.2, 0.8).toFloat(),
+                    pitchSweepSemi = random.nextDouble(18.0, 30.0).toFloat(),
+                    pitchDecayMs = random.nextDouble(12.0, 22.0).toFloat(),
+                    transientPunch = random.nextDouble(0.48, 0.68).toFloat(),
+                    noiseMix = 0f,
+                    seed = nextSeed
+                )
+                DrumVoice.SNARE, DrumVoice.CLAP -> perc.copy(
+                    voice = voice,
+                    carrierHz = random.nextDouble(175.0, 260.0).toFloat(),
+                    algorithm = FmAlgorithm.Y_BRANCH_3_TO_12,
+                    decayMs = if (voice == DrumVoice.CLAP) random.nextDouble(80.0, 145.0).toFloat() else random.nextDouble(105.0, 180.0).toFloat(),
+                    mod1Index = random.nextDouble(2.2, 4.2).toFloat(),
+                    mod1DecayMs = random.nextDouble(18.0, 42.0).toFloat(),
+                    mod2Index = random.nextDouble(1.4, 3.2).toFloat(),
+                    noiseMix = if (voice == DrumVoice.CLAP) random.nextDouble(0.58, 0.82).toFloat() else random.nextDouble(0.30, 0.52).toFloat(),
+                    noiseDecayMs = random.nextDouble(45.0, 125.0).toFloat(),
+                    transientPunch = random.nextDouble(0.28, 0.48).toFloat(),
+                    seed = nextSeed
+                )
+                DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> shaker.copy(
+                    voice = voice,
+                    carrierHz = random.nextDouble(740.0, 1080.0).toFloat(),
+                    decayMs = if (voice == DrumVoice.CLOSED_HAT) random.nextDouble(22.0, 48.0).toFloat() else random.nextDouble(220.0, 420.0).toFloat(),
+                    mod1Index = random.nextDouble(3.0, 5.8).toFloat(),
+                    mod2Index = random.nextDouble(2.0, 4.2).toFloat(),
+                    noiseMix = random.nextDouble(0.52, 0.72).toFloat(),
+                    noiseDecayMs = random.nextDouble(45.0, 300.0).toFloat(),
+                    seed = nextSeed
+                )
+                DrumVoice.RIMSHOT -> perc.copy(
+                    voice = DrumVoice.RIMSHOT,
+                    carrierHz = random.nextDouble(420.0, 640.0).toFloat(),
+                    decayMs = random.nextDouble(38.0, 92.0).toFloat(),
+                    algorithm = FmAlgorithm.PARALLEL_23_1,
+                    mod1Index = random.nextDouble(2.4, 5.0).toFloat(),
+                    mod2Index = random.nextDouble(1.4, 3.2).toFloat(),
+                    noiseMix = random.nextDouble(0.12, 0.28).toFloat(),
+                    transientPunch = random.nextDouble(0.32, 0.52).toFloat(),
+                    seed = nextSeed
+                )
+                DrumVoice.COWBELL -> perc.copy(
+                    voice = DrumVoice.COWBELL,
+                    carrierHz = random.nextDouble(430.0, 620.0).toFloat(),
+                    decayMs = random.nextDouble(120.0, 260.0).toFloat(),
+                    algorithm = FmAlgorithm.PARALLEL_23_1,
+                    mod1Ratio = 1.481f,
+                    mod1Index = random.nextDouble(1.8, 3.4).toFloat(),
+                    mod2Ratio = 2.756f,
+                    mod2Index = random.nextDouble(1.0, 2.2).toFloat(),
+                    opDetuneCents = random.nextDouble(6.0, 12.0).toFloat(),
+                    seed = nextSeed
+                )
+                DrumVoice.CYMBAL -> shaker.copy(
+                    voice = DrumVoice.CYMBAL,
+                    carrierHz = random.nextDouble(480.0, 860.0).toFloat(),
+                    decayMs = random.nextDouble(260.0, 480.0).toFloat(),
+                    mod1Index = random.nextDouble(3.6, 6.4).toFloat(),
+                    mod2Index = random.nextDouble(2.0, 4.2).toFloat(),
+                    noiseMix = random.nextDouble(0.24, 0.42).toFloat(),
+                    noiseDecayMs = random.nextDouble(220.0, 420.0).toFloat(),
+                    seed = nextSeed
+                )
+                DrumVoice.TOM -> body.copy(voice = voice, seed = nextSeed)
+                DrumVoice.PERC -> perc.copy(voice = voice, seed = nextSeed)
+                DrumVoice.SHAKER -> shaker.copy(
+                    voice = voice,
+                    carrierHz = random.nextDouble(760.0, 1180.0).toFloat(),
+                    decayMs = random.nextDouble(65.0, 145.0).toFloat(),
+                    mod1Ratio = random.nextDouble(2.4, 4.0).toFloat(),
+                    mod1Index = random.nextDouble(1.0, 2.4).toFloat(),
+                    mod2Index = random.nextDouble(0.3, 1.0).toFloat(),
+                    noiseMix = random.nextDouble(0.54, 0.80).toFloat(),
+                    noiseDecayMs = random.nextDouble(45.0, 130.0).toFloat(),
+                    seed = nextSeed
+                )
+            }
+            return patch.validated()
         }
         return kit.first().fmPatch!!.copy(voice = voice).validated()
     }
@@ -50,9 +147,16 @@ internal object FmKitGenerator {
                 checked()
                 val decay = CaribbeanVoicing.jitter(v.decay, 0.22, random)
                 val baseIdx = if (v.stroke == 1) 2.8f else if (v.kind == 0 && v.stroke == 2) 0.55f else 0.9f
+                val carrierHz = if (v.kind == 0) {
+                    CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random)
+                } else {
+                    // Tibwa and chacha/tibwa voices keep their acoustic high register;
+                    // only the membranophone bodies follow the kit root.
+                    CaribbeanVoicing.semiJitter(v.hz, 1.3, random)
+                }
                 val patch = FmDrumPatch(
                     voice = if (v.kind == 0) DrumVoice.TOM else if (v.kind == 1) DrumVoice.PERC else DrumVoice.SHAKER,
-                    carrierHz = CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random),
+                    carrierHz = carrierHz,
                     decayMs = decay,
                     algorithm = FmAlgorithm.DUAL_CARRIER_1_2,
                     mod1Ratio = CaribbeanVoicing.jitter(if (v.kind == 0) 1.59f else 2.76f, 0.14, random),

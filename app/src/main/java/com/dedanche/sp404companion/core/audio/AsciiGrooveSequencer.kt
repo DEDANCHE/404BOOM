@@ -845,7 +845,11 @@ object AsciiGrooveSequencer {
             4 -> when (chipGenre.registerStyle) {
                 RegisterChipStyle.ARCADE -> FOUR_FLOOR_GROOVE
                 RegisterChipStyle.DANCEHALL -> DANCEHALL_90S_GROOVE
-                RegisterChipStyle.BOOM_BAP -> BOOM_BAP_GROOVE
+                RegisterChipStyle.BOOM_BAP,
+                RegisterChipStyle.LOFI_DUST,
+                RegisterChipStyle.LOFI_TAPE,
+                RegisterChipStyle.LOFI_CRUNCH,
+                RegisterChipStyle.LOFI_RADIO -> BOOM_BAP_GROOVE
                 else -> if (chipGenre == ChipDrumGenre.SID_6581_PAL) FOUR_FLOOR_GROOVE else TRAP_DRILL_GROOVE
             }
             5 -> when (additiveGenre) {

@@ -10,7 +10,7 @@ internal object AdditiveCaribbean {
         val slap = spec.stroke == 1
         val muted = spec.stroke == 2
         val decay = CaribbeanVoicing.jitter(spec.decay, 0.22, random)
-        val rootMult = if (!shaker) CaribbeanVoicing.rootMultiplier(rootNote) else 1f
+        val rootMult = if (drum) CaribbeanVoicing.rootMultiplier(rootNote) else 1f
         return AdditiveDrumPatch(
             voice = if (drum) DrumVoice.TOM else if (shaker) DrumVoice.SHAKER else DrumVoice.PERC,
             fundamentalHz = CaribbeanVoicing.semiJitter(spec.hz * rootMult, 1.3, random),
@@ -45,8 +45,14 @@ internal object AdditiveCaribbean {
         ).validated()
     }
 
-    fun shatta(p: AdditiveDrumPatch, random: Random = Random(p.seed)): AdditiveDrumPatch = when (p.voice) {
+    fun shatta(
+        p: AdditiveDrumPatch,
+        random: Random = Random(p.seed),
+        rootNote: Int = 36,
+        highPunch: Boolean = false
+    ): AdditiveDrumPatch = when (p.voice) {
         DrumVoice.KICK -> p.copy(
+            fundamentalHz = CaribbeanVoicing.shattaKickHz(rootNote, highPunch, random),
             decayMs = CaribbeanVoicing.range(115.0, 185.0, random),
             partialCount = random.nextInt(5, 9),
             spectralMode = AdditiveSpectralMode.HARMONIC_ORGAN,

@@ -15,7 +15,7 @@ enum class AdditiveSpectralMode(val label: String) {
 }
 
 /**
- * 16 distinct sound-design genres (+ ANY wildcard) for the Spectral Additive Engine.
+ * 15 distinct sound-design genres (+ ANY wildcard) for the Spectral Additive Engine.
  */
 enum class AdditiveDrumGenre(
     val label: String,

@@ -41,6 +41,31 @@ class VaDrumPhysicsTest {
         return if (total > 1e-12) sqrt(high / total) else 0.0
     }
 
+    @Test fun vaCaribbeanKitsAndRandomVoicesPreserveTheSixteenPadLayout() {
+        for (flavor in listOf(KitFlavor.BELE, KitFlavor.GWO_KA)) {
+            val kit = KitGenerator.generateRandomKit(
+                flavor,
+                36,
+                MusicalScale.NATURAL_MINOR,
+                Random(414),
+                activePadIndices = emptySet()
+            )
+            assertEquals("$flavor pad count", 16, kit.size)
+            assertEquals((0..15).toList(), kit.map { it.padIndex })
+            assertTrue("$flavor missing drum patches", kit.all { it.drumPatch != null })
+
+            for (voice in DrumVoice.entries) {
+                val patch = DrumSynth.randomPatch(
+                    voice,
+                    flavor,
+                    Random(4040 + voice.ordinal)
+                )
+                assertEquals("$flavor random $voice", voice, patch.voice)
+                assertTrue("$flavor $voice pitch", patch.pitchHz in patch.voice.pitchRange)
+            }
+        }
+    }
+
     @Test fun allElevenVoicesPercModesAndCoreFlavorsRenderClickFreeWithSilenceAndCancellation() {
         for (voice in DrumVoice.entries) {
             val pcm = DrumSynth.render(DrumPatch.default(voice).validated())

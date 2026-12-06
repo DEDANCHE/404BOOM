@@ -20,6 +20,14 @@ import org.junit.Test
 
 class VintageRolandKitsTest {
     @Test
+    fun modernOldGenresResolveAsRequestedInsteadOfFactoryBanks() {
+        for (genre in VintageDrumGenre.entries.filter { it.isModern }) {
+            val resolved = VintageDrumSynth.resolveGenre(genre, Random(1985))
+            assertEquals(genre, resolved)
+        }
+    }
+
+    @Test
     fun factoryMenuOffersDmxLinnDrumAndAllDrumulatorPresets() {
         val banks = VintageDrumSynth.factoryBanks
         assertEquals(

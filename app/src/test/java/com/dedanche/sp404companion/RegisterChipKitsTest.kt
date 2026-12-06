@@ -58,6 +58,30 @@ class RegisterChipKitsTest {
             huc.first().chipPatch!!.copy(huc6280 = false, huc6280ProgramVersion = Huc6280Kit.VERSION).validated()
         }
     }
+
+    @Test fun ayAndHuC6280HaveIndependentVoiceBanksAndRenderEngines() {
+        val activePads = (0..15).toSet()
+        val ay = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.AY_3_8910, 36, scale, Random(8910), activePads
+        )
+        val huc = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.HUC6280, 36, scale, Random(8910), activePads
+        )
+
+        assertTrue(ay.all { it.chipPatch?.ay38910 == true && it.chipPatch?.huc6280 == false })
+        assertTrue(huc.all { it.chipPatch?.huc6280 == true && it.chipPatch?.ay38910 == false })
+        assertTrue(
+            ay.zip(huc).count { (ayPad, hucPad) ->
+                ayPad.chipPatch?.waveform != hucPad.chipPatch?.waveform
+            } >= 8
+        )
+        assertTrue(
+            ay.zip(huc).count { (ayPad, hucPad) ->
+                !ayPad.pcm.contentEquals(hucPad.pcm)
+            } >= 8
+        )
+    }
+
     private val families = setOf(
         ChipDrumGenre.GAMEBOY_DMG, ChipDrumGenre.NES_NTSC,
         ChipDrumGenre.MEGA_DRIVE_PSG, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.ATARI_POKEY_NTSC,
@@ -114,6 +138,14 @@ class RegisterChipKitsTest {
                 }
             }
         }
+    }
+
+    @Test fun lofiTapeKickAppliesItsNegativeScaleOffset() {
+        val pads = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.PSG_LOFI_TAPE, 36, scale, Random(2026), emptySet()
+        )
+        val expectedHz = (440.0 * StrictMath.pow(2.0, (34 - 69) / 12.0)).toFloat()
+        assertEquals(expectedHz, checkNotNull(pads[0].chipPatch).baseHz, 0.001f)
     }
 
     @Test fun aStyledKitPreservesItsGenreAndExactPadSnapshots() {

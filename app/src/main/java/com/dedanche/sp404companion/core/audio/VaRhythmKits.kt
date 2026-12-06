@@ -128,7 +128,16 @@ internal object VaRhythmKits {
 
     fun randomPatch(voice: DrumVoice, flavor: KitFlavor, random: Random): DrumPatch {
         val patch = pads(flavor.rhythmModel).firstOrNull { it.patch.voice == voice }?.patch
-            ?: return VaPatchGenerator.randomPatch(voice, flavor.baseStyle ?: KitFlavor.ELECTRO_808, random)
+            ?: run {
+                val fallbackStyle = if (flavor.rhythmModel == VaRhythmModel.TR909) {
+                    KitFlavor.HOUSE_909
+                } else {
+                    KitFlavor.ELECTRO_808
+                }
+                VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
+                    .copy(rhythmModel = flavor.rhythmModel)
+                    .validated()
+            }
         return voicePatch(patch, flavor, random)
     }
 

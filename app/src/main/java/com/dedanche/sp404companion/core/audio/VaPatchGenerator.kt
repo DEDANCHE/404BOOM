@@ -24,7 +24,19 @@ internal object VaPatchGenerator {
             if (candidates.isNotEmpty()) {
                 return caribbeanPatch(candidates.random(random), random).copy(voice = voice).validated()
             }
-            return randomPatch(voice, KitFlavor.DANCEHALL_90S, random)
+            val fallbackSpecs = specs.filter { it.kind == 2 }.ifEmpty { specs.filter { it.kind == 1 }.ifEmpty { specs } }
+            val spec = fallbackSpecs.random(random)
+            return caribbeanPatch(spec, random).copy(
+                voice = voice,
+                pitchHz = when (voice) {
+                    DrumVoice.KICK -> CaribbeanVoicing.shattaKickHz(36, random.nextBoolean(), random)
+                    DrumVoice.SNARE, DrumVoice.CLAP -> random.nextDouble(175.0, 260.0).toFloat()
+                    DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> random.nextDouble(740.0, 1080.0).toFloat()
+                    DrumVoice.COWBELL, DrumVoice.RIMSHOT -> random.nextDouble(420.0, 640.0).toFloat()
+                    DrumVoice.CYMBAL -> random.nextDouble(480.0, 860.0).toFloat()
+                    else -> spec.hz
+                }
+            ).validated()
         }
         val seed = (random.nextLong() and 0x7FFFFFFF).toInt()
         if (targetFlavor == KitFlavor.SHATTA) {

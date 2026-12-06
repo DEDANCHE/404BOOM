@@ -333,7 +333,8 @@ internal object FmVoiceRenderer {
         val op3Phases = DoubleArray(chordCount)
         val op4Phases = DoubleArray(chordCount)
         val fbPrev1 = DoubleArray(chordCount)
-        val feedbackHistory = FmFeedbackHistory(chordCount, (renderRate / 96000).toInt().coerceAtLeast(1))
+        val feedbackDelaySamples = ((renderRate * 2.0 / 96000.0).roundToInt()).coerceAtLeast(1)
+        val feedbackHistory = FmFeedbackHistory(chordCount, feedbackDelaySamples)
 
         val hpAlpha = 1.0 - exp(-TWO_PI * noiseHpHz / renderRate)
         var lowNoise = 0.0

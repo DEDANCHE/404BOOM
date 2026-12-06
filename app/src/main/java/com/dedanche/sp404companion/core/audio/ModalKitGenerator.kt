@@ -14,6 +14,24 @@ internal object ModalKitGenerator {
         random: Random = Random.Default
     ): ModalDrumPatch {
         val targetGenre = ModalDrumSynth.resolveGenre(genre, random)
+        if (targetGenre == ModalDrumGenre.BELE || targetGenre == ModalDrumGenre.GWO_KA) {
+            if (voice == DrumVoice.KICK) {
+                val subHz = CaribbeanVoicing.shattaKickHz(rootNote, false, random)
+                return ModalDrumPatch(
+                    voice = DrumVoice.KICK,
+                    fundamentalHz = subHz,
+                    decayMs = CaribbeanVoicing.range(115.0, 185.0, random),
+                    geometry = ModalGeometry.MEMBRANE_CIRCULAR,
+                    exciter = ModalExciter.MALLET_IMPULSE,
+                    resonanceQ = CaribbeanVoicing.range(20.0, 38.0, random),
+                    damping = CaribbeanVoicing.range(0.58, 0.82, random),
+                    malletHardness = CaribbeanVoicing.range(0.28, 0.56, random),
+                    pitchBendSemi = CaribbeanVoicing.range(14.0, 24.0, random),
+                    pitchBendMs = CaribbeanVoicing.range(12.0, 24.0, random),
+                    seed = random.nextInt(1, Int.MAX_VALUE)
+                ).validated()
+            }
+        }
         val kit = generateRandomModalKit(
             genre = targetGenre,
             rootNote = rootNote,
@@ -24,7 +42,28 @@ internal object ModalKitGenerator {
         val matching = kit.mapNotNull { it.modalPatch }.filter { it.voice == voice }
         if (matching.isNotEmpty()) return matching[random.nextInt(matching.size)]
         if (targetGenre == ModalDrumGenre.BELE || targetGenre == ModalDrumGenre.GWO_KA) {
-            return randomPatch(voice, ModalDrumGenre.DANCEHALL_90S, rootNote, scale, random)
+            val base = kit.mapNotNull { it.modalPatch }.firstOrNull {
+                it.voice == DrumVoice.PERC || it.voice == DrumVoice.RIMSHOT || it.voice == DrumVoice.TOM
+            } ?: kit.first().modalPatch!!
+            val fundamentalHz = when (voice) {
+                DrumVoice.SNARE, DrumVoice.CLAP -> random.nextDouble(175.0, 260.0).toFloat()
+                DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> random.nextDouble(740.0, 1080.0).toFloat()
+                DrumVoice.COWBELL, DrumVoice.RIMSHOT -> random.nextDouble(420.0, 640.0).toFloat()
+                DrumVoice.CYMBAL -> random.nextDouble(480.0, 860.0).toFloat()
+                DrumVoice.SHAKER -> random.nextDouble(680.0, 1180.0).toFloat()
+                DrumVoice.TOM, DrumVoice.PERC -> base.fundamentalHz
+                else -> base.fundamentalHz
+            }
+            return base.copy(
+                voice = voice,
+                fundamentalHz = fundamentalHz,
+                decayMs = when (voice) {
+                    DrumVoice.CLOSED_HAT -> random.nextDouble(22.0, 48.0).toFloat()
+                    DrumVoice.OPEN_HAT -> random.nextDouble(220.0, 420.0).toFloat()
+                    else -> base.decayMs
+                },
+                seed = random.nextInt(1, Int.MAX_VALUE)
+            ).validated()
         }
         return kit.first().modalPatch!!.copy(voice = voice).validated()
     }

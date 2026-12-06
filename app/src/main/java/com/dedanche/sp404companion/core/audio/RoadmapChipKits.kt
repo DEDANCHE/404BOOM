@@ -4,9 +4,9 @@ import com.dedanche.sp404companion.core.usb.ExportRateConverter
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.random.Random
 
 internal object NesVrc6Kit {
@@ -44,283 +44,391 @@ internal object Sunsoft5bKit {
     fun supports(waveform: ChipWaveform): Boolean = NesChipKit.supports(waveform)
 }
 
-private object StandaloneChipKit {
-    data class Voice(
+private const val STANDALONE_MASTER_RATE = OfflineRenderRate.HIGH
+private const val STANDALONE_INTERNAL_RATE = STANDALONE_MASTER_RATE * 2
+
+private fun standalonePitchHz(rootNote: Int, semitones: Int, scale: MusicalScale): Float {
+    val noteInOctave = semitones % 12
+    val scaleNote = scale.intervals.minByOrNull { abs(it - noteInOctave) } ?: noteInOctave
+    val midi = (rootNote + semitones - noteInOctave + scaleNote).coerceIn(21, 108)
+    return (440.0 * 2.0.pow((midi - 69) / 12.0)).toFloat()
+}
+
+private fun finishStandaloneChipRender(
+    internalPcm: FloatArray,
+    outputRate: Int,
+    checkCancelled: () -> Unit
+): ShortArray {
+    val master = ExportRateConverter.halfRate(internalPcm, 1)
+    checkCancelled()
+    var peak = 0f
+    for (i in master.indices) {
+        if ((i and 1023) == 0) checkCancelled()
+        peak = maxOf(peak, abs(master[i]))
+    }
+    if (peak > 0.86f) {
+        val scale = 0.86f / peak
+        for (i in master.indices) {
+            if ((i and 1023) == 0) checkCancelled()
+            master[i] *= scale
+        }
+    }
+    val output = if (outputRate == STANDALONE_MASTER_RATE) {
+        master
+    } else {
+        ExportRateConverter.halfRate(master, 1)
+    }
+    if (output.isNotEmpty()) {
+        output[0] = 0f
+        output[output.lastIndex] = 0f
+    }
+    return if (FloatRenderCapture.nativeOnly()) {
+        for (i in output.indices) {
+            if ((i and 1023) == 0) checkCancelled()
+            FloatRenderCapture.record(output[i].toDouble())
+        }
+        FloatRenderCapture.finishNative(output.size, exactLength = true, fadeEnd = false)
+        checkCancelled()
+        ShortArray(0)
+    } else {
+        OfflineFloatAdmission.shorts(output.size) { i ->
+            if ((i and 1023) == 0) checkCancelled()
+            (output[i] * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+}
+
+internal object Ay38910Kit {
+    const val VERSION = 1
+    private const val CHIP_CLOCK = 1_789_773.0
+    private const val INTERNAL_RATE = STANDALONE_INTERNAL_RATE
+
+    private data class Voice(
         val name: String,
         val voice: DrumVoice,
         val waveform: ChipWaveform,
-        val pitch: Int,
+        val semitones: Int,
         val decayMs: Float,
-        val sweep: Float = 0f,
-        val noiseHz: Float = 18000f
+        val sweep: Float,
+        val noiseHz: Float,
+        val noiseMix: Float = 0f
     )
 
-    val voices = listOf(
-        Voice("Wave Kick", DrumVoice.KICK, ChipWaveform.TRIANGLE_4BIT, 0, 120f, 24f),
-        Voice("DDA Punch", DrumVoice.KICK, ChipWaveform.PULSE_50, 4, 88f, 18f),
-        Voice("Tone Snare", DrumVoice.SNARE, ChipWaveform.HYBRID_TRI_LFSR, 12, 140f, 8f, 22000f),
-        Voice("Noise Clap", DrumVoice.CLAP, ChipWaveform.LFSR_15BIT, 0, 105f, noiseHz = 28000f),
-        Voice("Closed Hat", DrumVoice.CLOSED_HAT, ChipWaveform.LFSR_7BIT, 0, 38f, noiseHz = 42000f),
-        Voice("Pedal Hat", DrumVoice.CLOSED_HAT, ChipWaveform.LFSR_15BIT, 0, 54f, noiseHz = 26000f),
-        Voice("Open Hat", DrumVoice.OPEN_HAT, ChipWaveform.LFSR_15BIT, 0, 210f, noiseHz = 38000f),
-        Voice("Tone Rim", DrumVoice.RIMSHOT, ChipWaveform.PULSE_25, 38, 42f, 7f),
-        Voice("Low Tom", DrumVoice.TOM, ChipWaveform.TRIANGLE_4BIT, 12, 110f, 11f),
-        Voice("High Tom", DrumVoice.TOM, ChipWaveform.PULSE_50, 19, 86f, 9f),
-        Voice("Wood Block", DrumVoice.PERC, ChipWaveform.PULSE_75, 36, 52f, 4f),
-        Voice("Pulse Bell", DrumVoice.COWBELL, ChipWaveform.PULSE_50, 38, 118f),
-        Voice("Ghost Tone", DrumVoice.SNARE, ChipWaveform.HYBRID_TRI_LFSR, 9, 44f, 7f, 12000f),
-        Voice("Noise Shaker", DrumVoice.SHAKER, ChipWaveform.LFSR_15BIT, 0, 96f, noiseHz = 15000f),
-        Voice("Clave", DrumVoice.PERC, ChipWaveform.PULSE_25, 43, 38f, 3f),
-        Voice("Metal Crash", DrumVoice.CYMBAL, ChipWaveform.LFSR_7BIT, 0, 280f, noiseHz = 30000f)
+    private val voices = listOf(
+        Voice("Channel A Bass", DrumVoice.KICK, ChipWaveform.PULSE_50, 0, 148f, 31f, 14500f),
+        Voice("Channel B Drop", DrumVoice.KICK, ChipWaveform.PULSE_25, 5, 96f, 22f, 11800f),
+        Voice("Tone Noise Snare", DrumVoice.SNARE, ChipWaveform.HYBRID_TRI_LFSR, 14, 126f, 8f, 21800f, 0.68f),
+        Voice("Noise Clap", DrumVoice.CLAP, ChipWaveform.LFSR_15BIT, 0, 92f, 0f, 26500f),
+        Voice("Metallic Hat", DrumVoice.CLOSED_HAT, ChipWaveform.LFSR_7BIT, 0, 32f, 0f, 30200f),
+        Voice("Pedal Noise", DrumVoice.CLOSED_HAT, ChipWaveform.LFSR_15BIT, 0, 58f, 0f, 17800f),
+        Voice("Open Noise Hat", DrumVoice.OPEN_HAT, ChipWaveform.LFSR_15BIT, 0, 185f, 0f, 24300f),
+        Voice("Channel C Rim", DrumVoice.RIMSHOT, ChipWaveform.PULSE_12_5, 37, 46f, 8f, 9800f),
+        Voice("Low Tone Tom", DrumVoice.TOM, ChipWaveform.PULSE_50, 12, 124f, 14f, 9200f),
+        Voice("High Tone Tom", DrumVoice.TOM, ChipWaveform.PULSE_25, 21, 82f, 11f, 11200f),
+        Voice("Narrow Pulse Block", DrumVoice.PERC, ChipWaveform.PULSE_12_5, 35, 54f, 5f, 8200f),
+        Voice("Envelope Bell", DrumVoice.COWBELL, ChipWaveform.PULSE_50, 40, 142f, 2f, 7600f),
+        Voice("Ghost Noise Snare", DrumVoice.SNARE, ChipWaveform.HYBRID_TRI_LFSR, 9, 48f, 6f, 13200f, 0.54f),
+        Voice("Clocked Noise Shaker", DrumVoice.SHAKER, ChipWaveform.LFSR_15BIT, 0, 104f, 0f, 15600f),
+        Voice("Short Tone Clave", DrumVoice.PERC, ChipWaveform.PULSE_50, 44, 36f, 4f, 7200f),
+        Voice("Long Noise Crash", DrumVoice.CYMBAL, ChipWaveform.LFSR_7BIT, 0, 250f, 0f, 28400f)
     )
 
-    fun patches(
-        prefix: String,
-        ay38910: Boolean,
-        huc6280: Boolean,
-        rootNote: Int,
-        scale: MusicalScale,
-        random: Random
-    ): List<KitPad> {
-        val notes = scale.intervals
-        return voices.mapIndexed { i, spec ->
-            val inOctave = spec.pitch % 12
-            val offset = notes.minByOrNull { kotlin.math.abs(it - inOctave) } ?: inOctave
-            val midi = (rootNote + spec.pitch - inOctave + offset).coerceIn(21, 108)
-            val tuned = 440.0 * StrictMath.pow(2.0, (midi - 69) / 12.0)
+    private val volumeDac = DoubleArray(16) { step ->
+        if (step == 0) 0.0 else 10.0.pow((-28.0 * (15 - step) / 15.0) / 20.0)
+    }
+
+    fun patches(rootNote: Int, scale: MusicalScale, random: Random): List<KitPad> =
+        voices.mapIndexed { index, spec ->
             val patch = ChipDrumPatch(
                 voice = spec.voice,
                 waveform = spec.waveform,
-                articulation = if (i == 5) VoiceArticulation.PEDAL else VoiceArticulation.STANDARD,
-                baseHz = tuned.toFloat(),
+                articulation = if (index == 5) VoiceArticulation.PEDAL else VoiceArticulation.STANDARD,
+                baseHz = standalonePitchHz(rootNote, spec.semitones, scale),
                 decayMs = spec.decayMs * (0.94f + random.nextFloat() * 0.12f),
                 pitchSweepSemi = spec.sweep,
+                pitchDecayMs = (spec.decayMs * 0.34f).coerceIn(12f, 90f),
+                attackMs = if (spec.voice == DrumVoice.CYMBAL) 1.2f else 0.35f,
                 lfsrRateHz = spec.noiseHz,
-                toneHz = 14000f,
-                level = 0.85f,
+                toneHz = spec.noiseHz,
+                noiseMix = spec.noiseMix,
+                level = 0.82f,
                 seed = random.nextInt(),
-                ay38910 = ay38910,
-                ay38910ProgramVersion = if (ay38910) Ay38910Kit.VERSION else 0,
-                huc6280 = huc6280,
-                huc6280ProgramVersion = if (huc6280) Huc6280Kit.VERSION else 0
+                ay38910 = true,
+                ay38910ProgramVersion = VERSION
             ).validated()
-            KitPad(i, "$prefix ${spec.name}", ShortArray(0),
-                muteGroup = if (i in 4..6) 1 else 0,
-                chipPatch = patch)
+            KitPad(
+                index,
+                "AY-3-8910 ${spec.name}",
+                ShortArray(0),
+                muteGroup = if (index in 4..6) 1 else 0,
+                chipPatch = patch
+            )
         }
-    }
 
-    private const val MASTER_RATE = OfflineRenderRate.HIGH
-    private const val INTERNAL_RATE = MASTER_RATE * 2
+    fun supports(waveform: ChipWaveform): Boolean = waveform != ChipWaveform.SID_RING_MOD
 
-    private val HUC_TABLE_TRI = DoubleArray(32) { i ->
-        val tri = if (i < 16) i / 15.0 else (31 - i) / 15.0
-        val q = (tri * 31.0).roundToInt() / 31.0
-        q * 2.0 - 1.0
-    }
-    private val HUC_TABLE_DPCM = DoubleArray(32) { i ->
-        val v = if (i < 12) (i * 2.4).roundToInt().coerceAtMost(31) else ((31 - i) * 1.4).roundToInt().coerceIn(0, 31)
-        (v / 31.0) * 2.0 - 1.0
-    }
-
-    private fun hucTableSample(waveform: ChipWaveform, index: Int): Double {
-        val idx = index and 31
-        return when (waveform) {
-            ChipWaveform.PULSE_12_5 -> if (idx < 4) 0.80 else -0.80
-            ChipWaveform.PULSE_25 -> if (idx < 8) 0.80 else -0.80
-            ChipWaveform.PULSE_50 -> if (idx < 16) 0.80 else -0.80
-            ChipWaveform.PULSE_75 -> if (idx < 24) 0.80 else -0.80
-            ChipWaveform.TRIANGLE_4BIT -> HUC_TABLE_TRI[idx]
-            ChipWaveform.DPCM_1BIT -> HUC_TABLE_DPCM[idx]
-            else -> HUC_TABLE_TRI[idx]
-        }
-    }
-
-    fun stepNoiseClock(currentHz: Float, delta: Int, minHz: Float, maxHz: Float): Float {
-        if (delta == 0) return currentHz.coerceIn(minHz, maxHz)
-        val table = floatArrayOf(1200f, 1800f, 2600f, 3800f, 5400f, 7600f, 10500f, 14000f, 18000f, 22000f, 26000f, 30000f, 34000f, 38000f, 42000f)
-        val cur = currentHz.coerceIn(minHz, maxHz)
-        var bestIdx = 0
-        var bestDist = abs(table[0] - cur)
-        for (i in 1 until table.size) {
-            val d = abs(table[i] - cur)
-            if (d < bestDist) {
-                bestDist = d
-                bestIdx = i
-            }
-        }
-        val next = (bestIdx + delta).coerceIn(0, table.lastIndex)
-        return table[next].coerceIn(minHz, maxHz)
+    fun stepNoiseClock(currentHz: Float, delta: Int): Float {
+        val values = floatArrayOf(3600f, 4100f, 4800f, 5600f, 6800f, 8200f, 9800f, 11800f, 14200f, 17000f, 20400f, 24400f, 29200f, 32000f)
+        return stepChipNoiseClock(currentHz, delta, values, 800f, 32000f)
     }
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray =
         OfflineFloatAdmission.run {
             val checked = chipCancellation(checkCancelled)
+            checked()
             if (velocity <= 0 || patch.level <= 0f) {
-                checked()
                 return@run FloatRenderCapture.silence(OfflineRenderRate.current / 10)
             }
-            val outRate = OfflineRenderRate.current
-            val masterFrames = (patch.decayMs.coerceIn(20f, 1200f) / 1000f * MASTER_RATE).roundToInt()
-                .coerceAtLeast(MASTER_RATE / 40) // >= 25 ms (>= 1200 frames @ 48 kHz)
-            val internalFrames = masterFrames * 2
-            val raw = OfflineFloatAdmission.floats(internalFrames)
-            val baseHz = patch.baseHz.coerceIn(28f, 12000f).toDouble()
+            val outputRate = OfflineRenderRate.current
             val decay = patch.decayMs.coerceIn(20f, 1200f) / 1000.0
+            val masterFrames = (decay * STANDALONE_MASTER_RATE).roundToInt()
+                .coerceAtLeast(STANDALONE_MASTER_RATE / 40)
+            val internalFrames = masterFrames * 2
+            val pcm = OfflineFloatAdmission.floats(internalFrames)
+            val baseHz = patch.baseHz.coerceIn(28f, 12000f).toDouble()
             val pitchDecay = patch.pitchDecayMs.coerceIn(2f, 300f) / 1000.0
-            val attackSec = maxOf(0.0005, (patch.attackMs / 1000f).toDouble())
-            val fadeOutSec = minOf(0.005, decay * 0.25)
-            val fadeStartSec = (decay - fadeOutSec).coerceAtLeast(0.0)
-            val noiseClockHz = patch.lfsrRateHz.coerceIn(800f, if (patch.ay38910) 32000f else 44000f).toDouble()
-            val shortLfsr = patch.waveform == ChipWaveform.LFSR_7BIT
+            val attackSec = maxOf(0.0005, patch.attackMs.coerceIn(0.1f, 30f) / 1000.0)
+            val noisePeriod = (CHIP_CLOCK / (16.0 * patch.lfsrRateHz.coerceIn(800f, 32000f)))
+                .roundToInt().coerceIn(1, 31)
+            val noiseHz = CHIP_CLOCK / (16.0 * noisePeriod)
+            val gain = patch.level.toDouble() * velocity.coerceIn(0, 127) / 127.0
             val noiseMix = patch.noiseMix.toDouble().coerceIn(0.0, 1.0)
-            val gain = patch.level.toDouble() * velocity.toDouble() / 127.0
-
-            var pulsePhase = 0.0
-            var noiseAccum = 0.0
-            var lfsr = (patch.seed and 0x1FFFF).let { if (it == 0) 0x15A3B else it }
-            var noiseOut = -0.75
-            // One-pole 28 Hz DC blocker on internal oversampled rate
-            val hpAlpha = exp(-2.0 * PI * 28.0 / INTERNAL_RATE)
-            var hpPrevX = 0.0
-            var hpPrevY = 0.0
+            var tonePhase = 0.0
+            var noiseAccumulator = 0.0
+            var noiseRegister = (patch.seed and 0x1FFFF).let { if (it == 0) 0x1A555 else it }
+            var noiseSample = -1.0
+            var previousInput = 0.0
+            var previousOutput = 0.0
+            val dcAlpha = exp(-2.0 * PI * 24.0 / INTERNAL_RATE)
 
             for (i in 0 until internalFrames) {
                 if ((i and 1023) == 0) checked()
-                val t = i / INTERNAL_RATE.toDouble()
-                val rem = (1.0 - t / pitchDecay).coerceAtLeast(0.0)
-                val hz = (baseHz * 2.0.pow(patch.pitchSweepSemi * rem * rem / 12.0))
+                val time = i / INTERNAL_RATE.toDouble()
+                val sweep = (1.0 - time / pitchDecay).coerceAtLeast(0.0)
+                val targetHz = (baseHz * 2.0.pow(patch.pitchSweepSemi * sweep * sweep / 12.0))
                     .coerceIn(20.0, INTERNAL_RATE * 0.45)
-                pulsePhase = (pulsePhase + hz / INTERNAL_RATE) % 1.0
+                val tonePeriod = (CHIP_CLOCK / (16.0 * targetHz)).roundToInt().coerceIn(1, 0x0FFF)
+                val toneHz = CHIP_CLOCK / (16.0 * tonePeriod)
+                tonePhase = (tonePhase + toneHz / INTERNAL_RATE) % 1.0
 
-                noiseAccum += noiseClockHz / INTERNAL_RATE
-                while (noiseAccum >= 1.0) {
-                    noiseAccum -= 1.0
-                    if (shortLfsr) {
-                        val bit = ((lfsr shr 6) xor (lfsr shr 5)) and 1
-                        lfsr = ((lfsr shl 1) or bit) and 0x7F
-                        if (lfsr == 0) lfsr = 0x55
-                    } else if (patch.ay38910) {
-                        // AY-3-8910 17-bit LFSR (taps 0 and 3)
-                        val bit = (lfsr xor (lfsr shr 3)) and 1
-                        lfsr = (lfsr ushr 1) or (bit shl 16)
-                        if (lfsr == 0) lfsr = 0x1A555
-                    } else {
-                        // HuC6280 18-bit LFSR (taps 0 and 1)
-                        val bit = (lfsr xor (lfsr shr 1)) and 1
-                        lfsr = (lfsr ushr 1) or (bit shl 17)
-                        if (lfsr == 0) lfsr = 0x2A555
-                    }
-                    noiseOut = if ((lfsr and 1) != 0) 0.78 else -0.78
+                noiseAccumulator += noiseHz / INTERNAL_RATE
+                while (noiseAccumulator >= 1.0) {
+                    noiseAccumulator -= 1.0
+                    val feedback = (noiseRegister xor (noiseRegister shr 3)) and 1
+                    noiseRegister = (noiseRegister ushr 1) or (feedback shl 16)
+                    if (noiseRegister == 0) noiseRegister = 0x1A555
+                    noiseSample = if ((noiseRegister and 1) == 0) -1.0 else 1.0
                 }
 
-                val sample = if (patch.ay38910) {
-                    val ayTone = when (patch.waveform) {
-                        ChipWaveform.PULSE_12_5 -> if (pulsePhase < 0.125) 0.78 else -0.78
-                        ChipWaveform.PULSE_25 -> if (pulsePhase < 0.25) 0.78 else -0.78
-                        ChipWaveform.PULSE_75 -> if (pulsePhase < 0.75) 0.78 else -0.78
-                        ChipWaveform.TRIANGLE_4BIT -> {
-                            val q = ((4.0 * abs(pulsePhase - 0.5) - 1.0) * 7.5).roundToInt() / 7.5
-                            q * 0.85
-                        }
-                        ChipWaveform.DPCM_1BIT -> if (pulsePhase < 0.35) 0.80 else if (pulsePhase < 0.70) -0.40 else -0.80
-                        else -> if (pulsePhase < 0.5) 0.78 else -0.78
-                    }
-                    when (patch.waveform) {
-                        ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> noiseOut
-                        ChipWaveform.HYBRID_TRI_LFSR -> ayTone * (1.0 - noiseMix) + noiseOut * noiseMix
-                        else -> ayTone
-                    }
-                } else {
-                    val waveTone = hucTableSample(patch.waveform, (pulsePhase * 32.0).toInt())
-                    when (patch.waveform) {
-                        ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> noiseOut
-                        ChipWaveform.HYBRID_TRI_LFSR -> waveTone * (1.0 - noiseMix) + noiseOut * noiseMix
-                        else -> waveTone
-                    }
+                val pulse = toneSample(patch.waveform, tonePhase)
+                val oscillator = when (patch.waveform) {
+                    ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> noiseSample
+                    ChipWaveform.HYBRID_TRI_LFSR -> pulse * (1.0 - noiseMix) + noiseSample * noiseMix
+                    else -> pulse
                 }
-
-                val attack = (t / attackSec).coerceAtMost(1.0)
-                val fadeOut = if (t >= fadeStartSec && fadeOutSec > 0.0) {
-                    ((decay - t) / fadeOutSec).coerceIn(0.0, 1.0)
-                } else {
-                    1.0
-                }
-                val envelope = exp(-t / decay * 4.5) * attack * fadeOut
-                val rawSample = sample * envelope * gain
-                val hpY = rawSample - hpPrevX + hpAlpha * hpPrevY
-                hpPrevX = rawSample
-                hpPrevY = hpY
-                raw[i] = hpY.toFloat()
+                val attack = (time / attackSec).coerceIn(0.0, 1.0)
+                val envelope = (exp(-time / decay * 4.1) * attack).coerceIn(0.0, 1.0)
+                val volumeRegister = (envelope * 15.0).roundToInt().coerceIn(0, 15)
+                val input = oscillator * volumeDac[volumeRegister] * gain
+                val output = input - previousInput + dcAlpha * previousOutput
+                previousInput = input
+                previousOutput = output
+                pcm[i] = output.toFloat()
             }
-
-            val master = ExportRateConverter.halfRate(raw, 1)
-            checked()
-            var peak = 0f
-            for (i in master.indices) {
-                if ((i and 1023) == 0) checked()
-                val a = abs(master[i])
-                if (a > peak) peak = a
-            }
-            if (peak > 0.86f) {
-                val scale = 0.86f / peak
-                for (i in master.indices) {
-                    if ((i and 1023) == 0) checked()
-                    master[i] *= scale
-                }
-            }
-            val output = if (outRate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
-            if (output.isNotEmpty()) {
-                output[0] = 0f
-                output[output.lastIndex] = 0f
-            }
-            if (FloatRenderCapture.nativeOnly()) {
-                for (i in output.indices) {
-                    if ((i and 1023) == 0) checked()
-                    FloatRenderCapture.record(output[i].toDouble())
-                }
-                FloatRenderCapture.finishNative(output.size, exactLength = true, fadeEnd = false)
-                checked()
-                ShortArray(0)
-            } else {
-                OfflineFloatAdmission.shorts(output.size) { i ->
-                    if ((i and 1023) == 0) checked()
-                    (output[i] * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
-                }
-            }
+            finishStandaloneChipRender(pcm, outputRate, checked)
         }
-}
 
-internal object Ay38910Kit {
-    const val VERSION = 1
-
-    fun patches(rootNote: Int, scale: MusicalScale, random: Random): List<KitPad> =
-        StandaloneChipKit.patches("AY-3-8910", ay38910 = true, huc6280 = false,
-            rootNote, scale, random)
-
-    fun supports(waveform: ChipWaveform): Boolean =
-        waveform != ChipWaveform.SID_RING_MOD
-
-    fun stepNoiseClock(currentHz: Float, delta: Int): Float =
-        StandaloneChipKit.stepNoiseClock(currentHz, delta, 800f, 32000f)
-
-    fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray =
-        StandaloneChipKit.render(patch, velocity, checkCancelled)
+    private fun toneSample(waveform: ChipWaveform, phase: Double): Double {
+        val position = phase - floor(phase)
+        return when (waveform) {
+            ChipWaveform.PULSE_12_5 -> if (position < 0.125) 1.0 else -1.0
+            ChipWaveform.PULSE_25 -> if (position < 0.25) 1.0 else -1.0
+            ChipWaveform.PULSE_75 -> if (position < 0.75) 1.0 else -1.0
+            ChipWaveform.TRIANGLE_4BIT -> (1.0 - 4.0 * abs(position - 0.5)).let {
+                (it * 7.5).roundToInt() / 7.5
+            }
+            ChipWaveform.DPCM_1BIT -> when {
+                position < 0.35 -> 1.0
+                position < 0.70 -> -0.45
+                else -> -1.0
+            }
+            else -> if (position < 0.5) 1.0 else -1.0
+        }
+    }
 }
 
 internal object Huc6280Kit {
     const val VERSION = 1
+    private const val CHIP_CLOCK = 7_159_090.0
+    private const val INTERNAL_RATE = STANDALONE_INTERNAL_RATE
+    private val ddaWave = intArrayOf(
+        31, 31, 29, 27, 24, 22, 19, 16, 13, 11, 8, 6, 4, 2, 1, 0,
+        0, 0, 1, 2, 4, 6, 8, 11, 13, 16, 19, 22, 24, 27, 29, 31
+    )
+
+    private data class Voice(
+        val name: String,
+        val voice: DrumVoice,
+        val waveform: ChipWaveform,
+        val semitones: Int,
+        val decayMs: Float,
+        val sweep: Float,
+        val noiseHz: Float,
+        val noiseMix: Float = 0f
+    )
+
+    private val voices = listOf(
+        Voice("DDA Bass Strike", DrumVoice.KICK, ChipWaveform.DPCM_1BIT, 0, 132f, 28f, 12400f),
+        Voice("Wavetable Sub Drop", DrumVoice.KICK, ChipWaveform.TRIANGLE_4BIT, 4, 104f, 21f, 14600f),
+        Voice("Wave Noise Snare", DrumVoice.SNARE, ChipWaveform.HYBRID_TRI_LFSR, 15, 142f, 7f, 23600f, 0.62f),
+        Voice("DDA Noise Burst", DrumVoice.CLAP, ChipWaveform.LFSR_15BIT, 0, 116f, 0f, 31800f),
+        Voice("Five-Bit Closed Hat", DrumVoice.CLOSED_HAT, ChipWaveform.LFSR_7BIT, 0, 28f, 0f, 40200f),
+        Voice("DDA Pedal Hat", DrumVoice.CLOSED_HAT, ChipWaveform.DPCM_1BIT, 0, 62f, 0f, 18200f),
+        Voice("Long Wave Hat", DrumVoice.OPEN_HAT, ChipWaveform.LFSR_15BIT, 0, 224f, 0f, 35200f),
+        Voice("Wavetable Rim Pop", DrumVoice.RIMSHOT, ChipWaveform.PULSE_12_5, 39, 38f, 9f, 9400f),
+        Voice("Thirty-Two Step Floor Tom", DrumVoice.TOM, ChipWaveform.TRIANGLE_4BIT, 11, 158f, 12f, 8700f),
+        Voice("DDA Rack Tom", DrumVoice.TOM, ChipWaveform.DPCM_1BIT, 23, 96f, 10f, 10500f),
+        Voice("Wave RAM Wood Click", DrumVoice.PERC, ChipWaveform.PULSE_25, 34, 48f, 4f, 7900f),
+        Voice("Five-Bit Bell", DrumVoice.COWBELL, ChipWaveform.TRIANGLE_4BIT, 41, 154f, 1f, 7100f),
+        Voice("DDA Ghost Snare", DrumVoice.SNARE, ChipWaveform.HYBRID_TRI_LFSR, 8, 53f, 5f, 12800f, 0.48f),
+        Voice("Clocked Noise Scrape", DrumVoice.SHAKER, ChipWaveform.LFSR_15BIT, 0, 112f, 0f, 17200f),
+        Voice("DDA Clave", DrumVoice.PERC, ChipWaveform.DPCM_1BIT, 46, 34f, 3f, 7600f),
+        Voice("Wave Noise Cymbal", DrumVoice.CYMBAL, ChipWaveform.LFSR_7BIT, 0, 286f, 0f, 38600f)
+    )
 
     fun patches(rootNote: Int, scale: MusicalScale, random: Random): List<KitPad> =
-        StandaloneChipKit.patches("HuC6280", ay38910 = false, huc6280 = true,
-            rootNote, scale, random)
+        voices.mapIndexed { index, spec ->
+            val patch = ChipDrumPatch(
+                voice = spec.voice,
+                waveform = spec.waveform,
+                articulation = if (index == 5) VoiceArticulation.PEDAL else VoiceArticulation.STANDARD,
+                baseHz = standalonePitchHz(rootNote, spec.semitones, scale),
+                decayMs = spec.decayMs * (0.90f + random.nextFloat() * 0.18f),
+                pitchSweepSemi = spec.sweep,
+                pitchDecayMs = (spec.decayMs * 0.28f).coerceIn(10f, 110f),
+                attackMs = if (spec.voice == DrumVoice.CYMBAL) 0.8f else 0.18f,
+                lfsrRateHz = spec.noiseHz,
+                toneHz = spec.noiseHz,
+                noiseMix = spec.noiseMix,
+                level = 0.88f,
+                seed = random.nextInt(),
+                huc6280 = true,
+                huc6280ProgramVersion = VERSION
+            ).validated()
+            KitPad(
+                index,
+                "HuC6280 ${spec.name}",
+                ShortArray(0),
+                muteGroup = if (index in 4..6) 1 else 0,
+                chipPatch = patch
+            )
+        }
 
-    fun supports(waveform: ChipWaveform): Boolean =
-        waveform != ChipWaveform.SID_RING_MOD
+    fun supports(waveform: ChipWaveform): Boolean = waveform != ChipWaveform.SID_RING_MOD
 
-    fun stepNoiseClock(currentHz: Float, delta: Int): Float =
-        StandaloneChipKit.stepNoiseClock(currentHz, delta, 1000f, 44000f)
+    fun stepNoiseClock(currentHz: Float, delta: Int): Float {
+        val values = floatArrayOf(1000f, 1400f, 1900f, 2600f, 3600f, 5000f, 6900f, 9500f, 13000f, 17800f, 24400f, 33400f, 44000f)
+        return stepChipNoiseClock(currentHz, delta, values, 1000f, 44000f)
+    }
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray =
-        StandaloneChipKit.render(patch, velocity, checkCancelled)
+        OfflineFloatAdmission.run {
+            val checked = chipCancellation(checkCancelled)
+            checked()
+            if (velocity <= 0 || patch.level <= 0f) {
+                return@run FloatRenderCapture.silence(OfflineRenderRate.current / 10)
+            }
+            val outputRate = OfflineRenderRate.current
+            val decay = patch.decayMs.coerceIn(20f, 1200f) / 1000.0
+            val masterFrames = (decay * STANDALONE_MASTER_RATE).roundToInt()
+                .coerceAtLeast(STANDALONE_MASTER_RATE / 40)
+            val internalFrames = masterFrames * 2
+            val pcm = OfflineFloatAdmission.floats(internalFrames)
+            val baseHz = patch.baseHz.coerceIn(28f, 12000f).toDouble()
+            val pitchDecay = patch.pitchDecayMs.coerceIn(2f, 300f) / 1000.0
+            val attackSec = maxOf(0.0005, patch.attackMs.coerceIn(0.1f, 30f) / 1000.0)
+            val noisePeriod = (CHIP_CLOCK / (32.0 * patch.lfsrRateHz.coerceIn(1000f, 44000f)))
+                .roundToInt().coerceIn(1, 0x1F)
+            val noiseHz = (CHIP_CLOCK / (32.0 * noisePeriod)).coerceAtMost(INTERNAL_RATE * 0.45)
+            val gain = patch.level.toDouble() * velocity.coerceIn(0, 127) / 127.0
+            val noiseMix = patch.noiseMix.toDouble().coerceIn(0.0, 1.0)
+            val waveTable = buildWaveTable(patch.waveform)
+            var wavePhase = 0.0
+            var noiseAccumulator = 0.0
+            var noiseRegister = (patch.seed and 0x3FFFF).let { if (it == 0) 0x2A555 else it }
+            var noiseSample = -1.0
+            var previousInput = 0.0
+            var previousOutput = 0.0
+            val dcAlpha = exp(-2.0 * PI * 9.0 / INTERNAL_RATE)
+
+            for (i in 0 until internalFrames) {
+                if ((i and 1023) == 0) checked()
+                val time = i / INTERNAL_RATE.toDouble()
+                val sweep = (1.0 - time / pitchDecay).coerceAtLeast(0.0)
+                val targetHz = (baseHz * 2.0.pow(patch.pitchSweepSemi * sweep * sweep / 12.0))
+                    .coerceIn(20.0, INTERNAL_RATE * 0.45)
+                val frequencyPeriod = (CHIP_CLOCK / (32.0 * targetHz)).roundToInt().coerceIn(1, 0x0FFF)
+                val toneHz = CHIP_CLOCK / (32.0 * frequencyPeriod)
+                wavePhase = (wavePhase + toneHz / INTERNAL_RATE) % 1.0
+
+                noiseAccumulator += noiseHz / INTERNAL_RATE
+                while (noiseAccumulator >= 1.0) {
+                    noiseAccumulator -= 1.0
+                    if (patch.waveform == ChipWaveform.LFSR_7BIT) {
+                        val feedback = ((noiseRegister shr 6) xor (noiseRegister shr 5)) and 1
+                        noiseRegister = ((noiseRegister shl 1) or feedback) and 0x7F
+                        if (noiseRegister == 0) noiseRegister = 0x55
+                    } else {
+                        val feedback = (noiseRegister xor (noiseRegister shr 1)) and 1
+                        noiseRegister = (noiseRegister ushr 1) or (feedback shl 17)
+                        if (noiseRegister == 0) noiseRegister = 0x2A555
+                    }
+                    noiseSample = if ((noiseRegister and 1) == 0) -1.0 else 1.0
+                }
+
+                val wavetableSample = waveTable[(wavePhase * 32.0).toInt() and 31]
+                val oscillator = when (patch.waveform) {
+                    ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> noiseSample
+                    ChipWaveform.HYBRID_TRI_LFSR ->
+                        wavetableSample * (1.0 - noiseMix) + noiseSample * noiseMix
+                    else -> wavetableSample
+                }
+                val attack = (time / attackSec).coerceIn(0.0, 1.0)
+                val envelope = (exp(-time / decay * 3.2) * attack).coerceIn(0.0, 1.0)
+                val volumeRegister = (envelope * 31.0).roundToInt().coerceIn(0, 31)
+                val volumeDac = volumeRegister / 31.0
+                val input = oscillator * volumeDac * gain
+                val output = input - previousInput + dcAlpha * previousOutput
+                previousInput = input
+                previousOutput = output
+                pcm[i] = output.toFloat()
+            }
+            finishStandaloneChipRender(pcm, outputRate, checked)
+        }
+
+    private fun buildWaveTable(waveform: ChipWaveform): DoubleArray = DoubleArray(32) { index ->
+        val value = when (waveform) {
+            ChipWaveform.PULSE_12_5 -> if (index < 4) 31 else 0
+            ChipWaveform.PULSE_25 -> if (index < 8) 31 else 0
+            ChipWaveform.PULSE_50 -> if (index < 16) 31 else 0
+            ChipWaveform.PULSE_75 -> if (index < 24) 31 else 0
+            ChipWaveform.TRIANGLE_4BIT -> if (index < 16) index * 2 else (31 - index) * 2
+            ChipWaveform.DPCM_1BIT -> ddaWave[index]
+            else -> if (index < 16) index * 2 else (31 - index) * 2
+        }.coerceIn(0, 31)
+        (value - 15.5) / 15.5
+    }
+}
+
+private fun stepChipNoiseClock(
+    currentHz: Float,
+    delta: Int,
+    values: FloatArray,
+    minHz: Float,
+    maxHz: Float
+): Float {
+    if (delta == 0) return currentHz.coerceIn(minHz, maxHz)
+    val current = currentHz.coerceIn(minHz, maxHz)
+    val nearest = values.indices.minByOrNull { abs(values[it] - current) } ?: 0
+    return values[(nearest + delta).coerceIn(0, values.lastIndex)].coerceIn(minHz, maxHz)
 }

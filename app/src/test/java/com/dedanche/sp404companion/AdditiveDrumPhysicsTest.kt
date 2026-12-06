@@ -51,12 +51,19 @@ class AdditiveDrumPhysicsTest {
         return sqrt(sum / (hi - lo))
     }
 
-    @Test fun allElevenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
+    @Test fun allFifteenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
         val rng = Random(5050)
         for (genre in AdditiveDrumGenre.entries.filter { it != AdditiveDrumGenre.ANY }) {
-            val kit = AdditiveDrumSynth.generateRandomAdditiveKit(genre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 4, 10, 11, 15))
+            val activePads = when (genre) {
+                AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA ->
+                    (0..15).toSet()
+                else -> setOf(0, 2, 4, 10, 11, 15)
+            }
+            val kit = AdditiveDrumSynth.generateRandomAdditiveKit(
+                genre, 36, MusicalScale.NATURAL_MINOR, rng, activePads
+            )
             assertEquals(16, kit.size)
-            for (idx in setOf(0, 2, 4, 10, 11, 15)) {
+            for (idx in activePads) {
                 val pcm = kit[idx].pcm
                 assertTrue("$genre pad $idx empty", pcm.size >= 1200)
                 assertEquals("$genre pad $idx start click", 0, pcm.first().toInt())
@@ -79,6 +86,40 @@ class AdditiveDrumPhysicsTest {
         } catch (_: CancellationException) {
             assertEquals(2, checkpoints)
         }
+    }
+
+    @Test fun additiveCaribbeanVoicesKeepTibwaUntunedAndShattaKicksFollowRootNote() {
+        val beleC = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.BELE, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        val beleE = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.BELE, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        assertEquals(beleC[8].additivePatch?.fundamentalHz, beleE[8].additivePatch?.fundamentalHz)
+        assertNotEquals(beleC[0].additivePatch?.fundamentalHz, beleE[0].additivePatch?.fundamentalHz)
+
+        val gwoKaC = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.GWO_KA, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        val gwoKaE = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.GWO_KA, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        )
+        assertEquals(gwoKaC[14].additivePatch?.fundamentalHz, gwoKaE[14].additivePatch?.fundamentalHz)
+        assertNotEquals(gwoKaC[0].additivePatch?.fundamentalHz, gwoKaE[0].additivePatch?.fundamentalHz)
+
+        val shattaC = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.SHATTA, 36, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        )
+        val shattaE = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.SHATTA, 40, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        )
+        val sub = checkNotNull(shattaC[0].additivePatch).fundamentalHz
+        val punch = checkNotNull(shattaC[1].additivePatch).fundamentalHz
+        assertTrue("Shatta sub kick outside natural sub register: $sub", sub in 38f..70f)
+        assertTrue("Shatta punch kick outside club register: $punch", punch in 49f..82f)
+        assertTrue("Shatta punch kick should sit above the sub kick: sub=$sub punch=$punch", punch > sub)
+        assertNotEquals(sub, shattaE[0].additivePatch?.fundamentalHz)
+        assertNotEquals(punch, shattaE[1].additivePatch?.fundamentalHz)
     }
 
     @Test fun bellEigenmodesProduceTrueMinorThirdTierceAndGongBloomDelaysUpperShimmer() {

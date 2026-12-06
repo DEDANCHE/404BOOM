@@ -23,7 +23,8 @@ class VaRhythmKitsTest {
             assertTrue(pads.all { it.drumPatch?.rhythmModel == variant.rhythmModel && it.pcm.isEmpty() })
         }
         val wildcard = Random(404)
-        assertTrue((1..30).all { KitGenerator.resolveFlavor(KitFlavor.RANDOM, wildcard).rhythmModel != VaRhythmModel.VA })
+        val resolved = (1..30).map { KitGenerator.resolveFlavor(KitFlavor.RANDOM, wildcard) }
+        assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.VA })
     }
 
     @Test fun machinePatchesRenderAllVoicesAndKeepTheirIdentity() {
@@ -102,5 +103,13 @@ class VaRhythmKitsTest {
         assertEquals(legacyPatch, PadPatchStorage.restore(
             legacyPad.copy(drumPatch = null), PadPatchStorage.encode(legacyPad).orEmpty()
         ).drumPatch)
+    }
+
+    @Test fun machineFallbackVoicesPreserveTheirRhythmIdentity() {
+        for (voice in listOf(DrumVoice.SHAKER, DrumVoice.COWBELL, DrumVoice.PERC)) {
+            val absent909 = VaRhythmKits.randomPatch(voice, KitFlavor.TR909_CLASSIC, Random(909 + voice.ordinal))
+            assertEquals(VaRhythmModel.TR909, absent909.rhythmModel)
+            assertEquals(voice, absent909.voice)
+        }
     }
 }

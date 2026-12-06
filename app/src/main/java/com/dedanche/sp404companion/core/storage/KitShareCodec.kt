@@ -46,14 +46,24 @@ object KitShareCodec {
         "CUI", "CLG", "BD", "SN", "CB", "HH", "HC", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val legacyShareEngines = setOf("MLT", "FM", "PRC", "OLD")
-    private val snapshotEngines = setOf("VA", "CUI", "CLG", "BD", "SN", "CB", "HH", "HC", "CHP") + legacyShareEngines
+    private val snapshotEngines = setOf(
+        "VA", "808", "MDL", "ADD", "LAT", "SFX2", "AFR", "ASI",
+        "CUI", "CLG", "BD", "SN", "CB", "HH", "HC", "CHP"
+    ) + legacyShareEngines
 
     private fun acceptsSnapshotPatch(engineTag: String, pad: KitPad): Boolean = when (engineTag) {
         "VA" -> pad.drumPatch != null || pad.sub808Patch != null
+        "808" -> pad.sub808Patch != null
         "CHP" -> pad.chipPatch != null
         "MLT" -> pad.malletPatch != null
         "FM" -> pad.fmPatch != null
+        "MDL" -> pad.modalPatch != null
+        "ADD" -> pad.additivePatch != null
+        "LAT" -> pad.percPatch != null
+        "SFX2" -> pad.sfx2Patch != null
         "PRC" -> pad.membranePatch != null
+        "AFR" -> pad.africanPercPatch != null
+        "ASI" -> pad.asianPercPatch != null
         "OLD" -> pad.vintageDrumPatch != null
         else -> true
     }

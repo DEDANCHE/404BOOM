@@ -78,6 +78,34 @@ class FmRefinementTest {
     }
 
     @Test
+    fun feedbackHistoryIsClockInvariantAndRemainsStableAtExtremeIndex() {
+        val patch = tone.copy(
+            algorithm = FmAlgorithm.SERIAL_3_2_1,
+            carrierHz = 780f,
+            decayMs = 220f,
+            mod1Ratio = 2.35f,
+            mod1Index = 5.5f,
+            mod1DecayMs = 90f,
+            mod2Ratio = 4.75f,
+            mod2Index = 3.5f,
+            mod2DecayMs = 70f,
+            feedback = 0.95f,
+            drive = 0.58f,
+            driveCharacter = DriveCharacter.WAVEFOLD,
+            seed = 404
+        )
+
+        val standard = render(patch, 48000)
+        val high = render(patch, 96000)
+        assertTrue(standard.all { it.isFinite() })
+        assertTrue(high.all { it.isFinite() })
+        assertTrue(standard.maxOf { abs(it) } < 1.0)
+        assertTrue(high.maxOf { abs(it) } < 1.0)
+        assertFalse(standard.contentEquals(render(patch.copy(feedback = 0f), 48000)))
+        assertFalse(high.contentEquals(render(patch.copy(feedback = 0f), 96000)))
+    }
+
+    @Test
     fun fmKitSharesTheHatMetalAndReservesPolyphonicHeadroom() {
         val seed = 404
         val raw = FmDrumSynth.generateRandomFmKit(FmDrumGenre.GABBER_DIST_FM, random = Random(seed), activePadIndices = emptySet())
