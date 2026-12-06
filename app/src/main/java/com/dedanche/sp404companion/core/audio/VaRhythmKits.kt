@@ -21,7 +21,9 @@ internal object VaRhythmKits {
         sweep: Float = 0f, noise: Float = 0f, bridge: Float = 0f, choke: Int = 0
     ): Pad = Pad(name, DrumPatch(
         voice, pitch, decay, sweep, noise, tone,
-        attackMs = 0.25f, level = 0.84f, resonance = 0.71f, bridgeMix = bridge,
+        attackMs = 0.25f, level = 0.84f,
+        velocityTone = 0.35f, velocityAttack = 0.25f,
+        resonance = 0.71f, bridgeMix = bridge,
         driveCharacter = DriveCharacter.CLEAN
     ), choke)
 
@@ -32,73 +34,75 @@ internal object VaRhythmKits {
 
     // Calibrated to real TR-808 hardware measurements (pure scalar circuit/envelope parameters, 0 samples)
     private val tr808 = listOf(
-        conga("Low Conga", 221f, 77f),
-        conga("Mid Conga", 334f, 40f),
-        pad("Bass Drum", KICK, 52.5f, 185f, 1250f, .22f, bridge = .92f).let {
-            it.copy(patch = it.patch.copy(pitchDecayMs = 20f))
+        conga("Low Conga", 188f, 95f),
+        conga("Mid Conga", 272f, 68f),
+        pad("Bass Drum", KICK, 52f, 260f, 950f, .24f, bridge = .94f).let {
+            it.copy(patch = it.patch.copy(pitchDecayMs = 18f))
         },
-        pad("Snare Drum", SNARE, 175f, 35f, 9600f, .03f, .88f, .86f).let {
-            it.copy(patch = it.patch.copy(noiseDecayMs = 28f, snareSnappy = .62f))
+        pad("Snare Drum", SNARE, 180f, 48f, 8800f, 0f, .86f, .92f).let {
+            it.copy(patch = it.patch.copy(noiseDecayMs = 72f, snareSnappy = .68f))
         },
-        pad("Closed Hat", CLOSED_HAT, 360f, 21f, 16600f, choke = ChokeGroups.HATS),
-        pad("Maracas", SHAKER, 10500f, 20f, 16800f, noise = .95f),
-        pad("Open Hat", OPEN_HAT, 360f, 185f, 15200f, choke = ChokeGroups.HATS),
-        pad("Rim Shot", RIMSHOT, 445f, 20f, 7600f, noise = .035f, bridge = .92f),
-        pad("Hand Clap", CLAP, 350f, 42f, 7600f, noise = .95f).let {
-            it.copy(patch = it.patch.copy(clapSpreadMs = 12.8f, noiseDecayMs = 31f))
+        pad("Closed Hat", CLOSED_HAT, 360f, 26f, 16600f, choke = ChokeGroups.HATS),
+        pad("Maracas", SHAKER, 5500f, 26f, 16800f, noise = .96f).let {
+            it.copy(patch = it.patch.copy(noiseDecayMs = 28f))
         },
-        tom808("Low Tom", 94f, 92f, 1650f),
-        tom808("High Tom", 202f, 45f, 2600f),
-        pad("Cowbell", COWBELL, 541f, 55f, 6800f).let {
-            it.copy(patch = it.patch.copy(bellRatio = 818f / 541f))
+        pad("Open Hat", OPEN_HAT, 360f, 240f, 15600f, choke = ChokeGroups.HATS),
+        pad("Rim Shot", RIMSHOT, 460f, 20f, 9000f, noise = .02f, bridge = .94f),
+        pad("Hand Clap", CLAP, 350f, 105f, 7200f, noise = .96f).let {
+            it.copy(patch = it.patch.copy(clapSpreadMs = 12.6f, noiseDecayMs = 105f))
         },
-        conga("High Conga", 431f, 38f),
-        pad("Clave", PERC, 841f, 20f, 6400f, bridge = .82f),
-        tom808("Mid Tom", 158f, 58f, 2100f),
-        pad("Cymbal", CYMBAL, 4200f, 145f, 15200f)
+        tom808("Low Tom", 82f, 125f, 1400f),
+        tom808("High Tom", 166f, 68f, 2300f),
+        pad("Cowbell", COWBELL, 540f, 260f, 9000f).let {
+            it.copy(patch = it.patch.copy(bellRatio = 800f / 540f, bellDamping = .28f))
+        },
+        conga("High Conga", 372f, 52f),
+        pad("Clave", PERC, 820f, 24f, 7600f, bridge = .92f),
+        tom808("Mid Tom", 118f, 92f, 1800f),
+        pad("Cymbal", CYMBAL, 4200f, 480f, 12400f)
     )
 
     private fun tom808(name: String, pitch: Float, decay: Float, tone: Float): Pad =
-        pad(name, TOM, pitch, decay, tone, sweep = .12f, noise = .018f, bridge = .94f).let {
+        pad(name, TOM, pitch, decay, tone, sweep = .12f, noise = .016f, bridge = .94f).let {
             it.copy(patch = it.patch.copy(pitchDecayMs = 16f, noiseDecayMs = decay * 0.55f))
         }
 
     private fun kick909(name: String, pitch: Float, decay: Float, click: Float): Pad =
-        pad(name, KICK, pitch, decay, 3600f, .72f, .10f, choke = ChokeGroups.BASS).let {
+        pad(name, KICK, pitch, decay, 3800f, .72f, .10f, choke = ChokeGroups.BASS).let {
             it.copy(patch = it.patch.copy(
                 pitchDecayMs = 17f, clickType = Sub808Click.ANALOG_TICK, clickLevel = click,
-                drive = 0.14f, transientPunch = .18f
+                drive = 0.16f, transientPunch = .20f
             ))
         }
 
-    // Calibrated to 64 real TR-909 hardware measurements (pure scalar circuit/envelope parameters, 0 samples)
+    // Calibrated to real TR-909 hardware measurements (pure scalar circuit/envelope parameters, 0 samples)
     private val tr909 = listOf(
-        kick909("Long Bass Drum", 54f, 92f, .28f),
-        kick909("Short Bass Drum", 57f, 40f, .44f),
-        kick909("Bass Drum", 54f, 62f, .38f),
-        pad("Snare Drum", SNARE, 178f, 44f, 11400f, .44f, .94f).let {
-            it.copy(patch = it.patch.copy(pitchDecayMs = 7f, noiseDecayMs = 46f, snareSnappy = .76f))
+        kick909("Long Bass Drum", 52f, 102f, .32f),
+        kick909("Short Bass Drum", 56f, 38f, .48f),
+        kick909("Bass Drum", 53f, 64f, .42f),
+        pad("Snare Drum", SNARE, 182f, 46f, 12400f, .46f, .92f).let {
+            it.copy(patch = it.patch.copy(pitchDecayMs = 7f, noiseDecayMs = 64f, snareSnappy = .74f))
         },
-        pad("Closed Hat", CLOSED_HAT, 360f, 36f, 16800f, choke = ChokeGroups.HATS),
-        pad("Tight Closed Hat", CLOSED_HAT, 360f, 24f, 16400f, choke = ChokeGroups.HATS),
-        pad("Open Hat", OPEN_HAT, 360f, 115f, 16800f, choke = ChokeGroups.HATS),
-        pad("Rim Shot", RIMSHOT, 215f, 20f, 2600f, noise = .030f),
-        pad("Hand Clap", CLAP, 315f, 48f, 8800f, noise = .96f).let {
-            it.copy(patch = it.patch.copy(clapSpreadMs = 9.8f, noiseDecayMs = 36f))
+        pad("Closed Hat", CLOSED_HAT, 360f, 34f, 16800f, choke = ChokeGroups.HATS),
+        pad("Tight Closed Hat", CLOSED_HAT, 360f, 20f, 16400f, choke = ChokeGroups.HATS),
+        pad("Open Hat", OPEN_HAT, 360f, 165f, 16800f, choke = ChokeGroups.HATS),
+        pad("Rim Shot", RIMSHOT, 220f, 22f, 9600f, noise = .02f),
+        pad("Hand Clap", CLAP, 315f, 95f, 9400f, noise = .96f).let {
+            it.copy(patch = it.patch.copy(clapSpreadMs = 10.8f, noiseDecayMs = 95f))
         },
-        pad("Low Tom", TOM, 102f, 82f, 1850f, .22f, .14f),
-        pad("High Tom", TOM, 170f, 62f, 2600f, .26f, .14f),
-        pad("Ride", CYMBAL, 4200f, 295f, 15800f).let {
+        pad("Low Tom", TOM, 86f, 125f, 2400f, .46f, .16f),
+        pad("High Tom", TOM, 174f, 84f, 3200f, .50f, .16f),
+        pad("Ride", CYMBAL, 4200f, 680f, 15800f).let {
             it.copy(patch = it.patch.copy(articulation = VoiceArticulation.RIDE))
         },
-        pad("Soft Snare", SNARE, 175f, 28f, 8600f, .38f, .82f).let {
-            it.copy(patch = it.patch.copy(pitchDecayMs = 7f, noiseDecayMs = 34f, snareSnappy = .48f, level = .57f))
+        pad("Soft Snare", SNARE, 180f, 34f, 9600f, .38f, .80f).let {
+            it.copy(patch = it.patch.copy(pitchDecayMs = 7f, noiseDecayMs = 44f, snareSnappy = .50f, level = .60f))
         },
-        pad("Mid Tom", TOM, 132f, 68f, 2200f, .24f, .14f),
-        pad("Soft Rim Shot", RIMSHOT, 215f, 20f, 2200f, noise = .024f).let {
-            it.copy(patch = it.patch.copy(level = .57f))
+        pad("Mid Tom", TOM, 124f, 102f, 2800f, .48f, .16f),
+        pad("Soft Rim Shot", RIMSHOT, 220f, 20f, 8200f, noise = .015f).let {
+            it.copy(patch = it.patch.copy(level = .60f))
         },
-        pad("Crash", CYMBAL, 4400f, 350f, 14800f)
+        pad("Crash", CYMBAL, 4400f, 820f, 15200f)
     )
 
     private fun pads(model: VaRhythmModel): List<Pad> = when (model) {
@@ -113,9 +117,16 @@ internal object VaRhythmKits {
         activePadIndices: Set<Int>,
         checkCancelled: () -> Unit
     ): List<KitPad> {
+        val sharedTomScale = sharedPitchScale(DrumVoice.TOM, flavor, random)
+        val sharedCongaScale = sharedPitchScale(DrumVoice.PERC, flavor, random)
         val pads = pads(flavor.rhythmModel).mapIndexed { index, pad ->
             checkCancelled()
-            KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = voicePatch(pad.patch, flavor, random))
+            val fixedScale = when {
+                pad.patch.voice == DrumVoice.TOM -> sharedTomScale
+                pad.patch.percMode == PercMode.CONGA -> sharedCongaScale
+                else -> null
+            }
+            KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = voicePatch(pad.patch, flavor, random, fixedScale))
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checkCancelled()
@@ -127,32 +138,47 @@ internal object VaRhythmKits {
     }
 
     fun randomPatch(voice: DrumVoice, flavor: KitFlavor, random: Random): DrumPatch {
-        val patch = pads(flavor.rhythmModel).firstOrNull { it.patch.voice == voice }?.patch
-            ?: run {
-                val fallbackStyle = if (flavor.rhythmModel == VaRhythmModel.TR909) {
-                    KitFlavor.HOUSE_909
-                } else {
-                    KitFlavor.ELECTRO_808
-                }
-                VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
-                    .copy(rhythmModel = flavor.rhythmModel)
-                    .validated()
+        val matching = pads(flavor.rhythmModel).filter { it.patch.voice == voice }
+        val patch = if (matching.isNotEmpty()) {
+            matching[random.nextInt(matching.size)].patch
+        } else {
+            val fallbackStyle = if (flavor.rhythmModel == VaRhythmModel.TR909) {
+                KitFlavor.HOUSE_909
+            } else {
+                KitFlavor.ELECTRO_808
             }
+            VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
+                .copy(rhythmModel = flavor.rhythmModel)
+                .validated()
+        }
         return voicePatch(patch, flavor, random)
     }
 
-    private fun voicePatch(center: DrumPatch, flavor: KitFlavor, random: Random): DrumPatch {
+    private fun sharedPitchScale(voice: DrumVoice, flavor: KitFlavor, random: Random): Float {
+        val style = flavor.baseStyle?.let { VaPatchGenerator.randomPatch(voice, it, random) } ?: return 1f
+        val standard = DrumPatch.default(voice)
+        return (1f + (style.pitchHz / standard.pitchHz - 1f) * .34f).coerceIn(.82f, 1.20f)
+    }
+
+    private fun voicePatch(
+        center: DrumPatch,
+        flavor: KitFlavor,
+        random: Random,
+        sharedScaleOverride: Float? = null
+    ): DrumPatch {
         val style = flavor.baseStyle?.let { VaPatchGenerator.randomPatch(center.voice, it, random) }
         val standard = DrumPatch.default(center.voice)
         val tr909 = flavor.rhythmModel == VaRhythmModel.TR909
-        val tunable = center.voice == DrumVoice.TOM || (tr909 && center.voice in tunable909)
+        val tunable = center.voice == DrumVoice.TOM ||
+            center.percMode == PercMode.CONGA ||
+            (tr909 && center.voice in tunable909)
         val hasSnappy = center.voice == DrumVoice.SNARE
         val hasTone = hasSnappy || center.voice == DrumVoice.CYMBAL || center.voice == DrumVoice.KICK
         val decayScale = style?.let {
             val ratio = it.decayMs / standard.decayMs
             (1f + (ratio - 1f) * 0.68f).coerceIn(.53f, 1.92f)
         } ?: 1f
-        val pitchScale = if (tunable && style != null) {
+        val pitchScale = sharedScaleOverride ?: if (tunable && style != null) {
             (1f + (style.pitchHz / standard.pitchHz - 1f) * .34f).coerceIn(.82f, 1.20f)
         } else 1f
         val toneScale = if (hasTone && style != null) {
@@ -164,6 +190,19 @@ internal object VaRhythmKits {
         val click = if (tr909 && center.voice == DrumVoice.KICK && style != null) {
             center.clickLevel * (0.72f + 0.68f * style.transientPunch.coerceIn(0f, 1f))
         } else center.clickLevel
+        val aggressive909 = flavor in setOf(
+            KitFlavor.TR909_TECHNO_CLUB,
+            KitFlavor.TR909_ACID_RAVE,
+            KitFlavor.TR909_INDUSTRIAL_EBM
+        )
+        val driveBoost = if (aggressive909 && center.voice in setOf(KICK, SNARE, TOM)) {
+            when (flavor) {
+                KitFlavor.TR909_INDUSTRIAL_EBM -> 0.24f
+                KitFlavor.TR909_ACID_RAVE -> 0.16f
+                else -> 0.12f
+            }
+        } else 0f
+        val sweepBoost = if (aggressive909 && center.voice in setOf(KICK, SNARE, TOM)) 0.06f else 0f
         val pitchTolerance = random.between(.993, 1.007)
         val pitch = if (center.voice == CLOSED_HAT || center.voice == OPEN_HAT) center.pitchHz
             else center.pitchHz * pitchScale * pitchTolerance
@@ -174,6 +213,8 @@ internal object VaRhythmKits {
             decayMs = center.decayMs * decayRatio,
             noiseDecayMs = center.noiseDecayMs * decayRatio,
             toneHz = center.toneHz * toneScale * random.between(.96, 1.04),
+            sweep = (center.sweep + sweepBoost).coerceIn(0f, 1f),
+            drive = (center.drive + driveBoost).coerceIn(0f, 1f),
             snareSnappy = snappy,
             clickLevel = click,
             seed = random.nextInt()

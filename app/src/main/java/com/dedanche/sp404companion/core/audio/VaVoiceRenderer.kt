@@ -49,20 +49,26 @@ internal object VaVoiceRenderer {
         )
         val pitch = (basePitch * driftPitch.toFloat()).bounded(basePitch, 30f, 16000f)
         val minimumDecayMs = if (patch.voice == DrumVoice.CLOSED_HAT) 8f else 20f
-        val decay = (patch.decayMs * driftDecay.toFloat()).bounded(150f, minimumDecayMs, 600f) / 1000.0
+        val maxDecay = when (patch.voice) {
+            DrumVoice.KICK, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2200f
+            DrumVoice.CLAP, DrumVoice.TOM -> 1200f
+            else -> 600f
+        }
+        val minTone = if (patch.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
+        val decay = (patch.decayMs * driftDecay.toFloat()).bounded(150f, minimumDecayMs, maxDecay) / 1000.0
         val sweep = patch.sweep.bounded(0f, 0f, 1f)
         val noiseMix = patch.noise.bounded(0f, 0f, 1f)
 
         val dynamic = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.28 + 0.72 * dynamic.pow(1.3)
         val velSweep = sweep * (0.88 + 0.12 * dynamic)
-        val cutoff = (patch.toneHz * driftCutoff.toFloat()).bounded(8000f, 800f, 18000f) *
+        val cutoff = (patch.toneHz * driftCutoff.toFloat()).bounded(8000f, minTone, 18000f) *
             (1.0 - patch.velocityTone.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 0.85)
         val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
         val attackSeconds = patch.attackMs.bounded(0.8f, 0.1f, 30f) / 1000.0 *
             (1.0 + patch.velocityAttack.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 8.0)
         val pitchDecay = patch.pitchDecayMs.bounded(25f, 1f, 300f) / 1000.0
-        val noiseDecay = if (patch.noiseDecayMs <= 0f) decay else patch.noiseDecayMs.bounded(150f, 5f, 600f) / 1000.0
+        val noiseDecay = if (patch.noiseDecayMs <= 0f) decay else patch.noiseDecayMs.bounded(150f, 5f, maxDecay) / 1000.0
         val level = patch.level.bounded(0.85f, 0f, 1f)
         val clickLevel = patch.clickLevel.bounded(0f, 0f, 1f).toDouble()
         val tomDecayScale = if (patch.voice == DrumVoice.TOM) {
@@ -102,7 +108,7 @@ internal object VaVoiceRenderer {
             filterType = patch.filter,
             sampleRate = SAMPLE_RATE,
             oversample = oversample,
-            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0),
+            subProtect = (patch.voice == DrumVoice.KICK && drive > 0.0 && !is909),
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
@@ -117,28 +123,31 @@ internal object VaVoiceRenderer {
 
         // Dual-stage 24 dB/oct OTA-saturated analog filter when resonance or envelope sweep is active
         val use24DbFilter = resQ > 1.65 || abs(filterEnvSemi) > 6.0
-        val resonantSvf1 = ResonantSvf(cutoff, resQ, renderRate)
-        val resonantSvf2 = if (use24DbFilter) ResonantSvf((cutoff * 1.12).coerceAtMost(18000.0), 0.76, renderRate) else null
+        val svfBaseCutoff = if (is808 && isSnare) 16500.0 else cutoff
+        val resonantSvf1 = ResonantSvf(svfBaseCutoff, resQ, renderRate)
+        val resonantSvf2 = if (use24DbFilter) ResonantSvf((svfBaseCutoff * 1.12).coerceAtMost(18000.0), 0.76, renderRate) else null
 
         // Authentic Roland TR-808 nonlinear Bridged-T resonator bank (Kick, Dual-Shell Snare, Tom, Dual-Hoop Rimshot, Perc)
         val bridgeMix = patch.bridgeMix.bounded(0.25f, 0f, 1f).toDouble()
-        val usePrimaryBridge = bridgeMix > 0.0 && (
+        val usePrimaryBridge = (is909 && isRim) || (bridgeMix > 0.0 && (
             patch.voice == DrumVoice.KICK ||
                 isSnare ||
                 isRim ||
                 patch.voice == DrumVoice.TOM ||
                 (patch.voice == DrumVoice.PERC && patch.percMode != PercMode.AGOGO)
-            )
+            ))
         val bridge2Ratio = when {
-            is808 && isRim -> 3.05
+            is808 && isRim -> 3.62
             isRim -> 3.62
-            is808 && isSnare -> 1.96
+            is808 && isSnare -> 1.83
             else -> 1.74
         }
         val bridgePitchScale = if (is808Clave) 3.06 else 1.0
         val bridgeDecay = decay * when {
             is808 && isRim -> 0.36
-            is808Clave -> 0.50
+            is808Clave -> 1.0
+            is808 && (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM ||
+                (patch.voice == DrumVoice.PERC && patch.percMode == PercMode.CONGA)) -> 1.15
             else -> 6.0
         }
         val bridge2DecayMult = when {
@@ -148,15 +157,22 @@ internal object VaVoiceRenderer {
             else -> 1.6
         }
         val bridgedT1 = if (usePrimaryBridge) BridgedTResonator(renderRate) else null
-        val bridgedT2 = if (bridgeMix > 0.0 && (isSnare || isRim)) BridgedTResonator(renderRate) else null
+        val bridgedT2 = if ((is909 && isRim) || (bridgeMix > 0.0 && (isSnare || isRim))) BridgedTResonator(renderRate) else null
+        val rim909T3 = if (is909 && isRim) BridgedTResonator(renderRate) else null
         val bridgeTrigSec = minOf(0.0014, 0.22 / pitch.toDouble().coerceAtLeast(50.0)).coerceAtLeast(0.00025)
         val bridgeTrigScale = PI / (2.0 * bridgeTrigSec * renderRate)
         val bridge2TrigSec = minOf(0.0011, 0.22 / (pitch.toDouble() * bridge2Ratio).coerceAtLeast(80.0)).coerceAtLeast(0.00018)
         val bridge2TrigScale = PI / (2.0 * bridge2TrigSec * renderRate)
         val bridgeDiodeDrive = (0.55 + 0.55 * bridgeMix + 0.30 * dynamic).coerceIn(0.45, 1.45)
         init {
-            bridgedT1?.set(pitch * bridgePitchScale, bridgeDecay, bridgeDiodeDrive)
-            bridgedT2?.set((pitch.toDouble() * bridge2Ratio).coerceAtMost(3600.0), decay * bridge2DecayMult, bridgeDiodeDrive * 0.9)
+            if (is909 && isRim) {
+                bridgedT1?.set(pitch.toDouble(), decay * 0.42, 0.95)
+                bridgedT2?.set((pitch.toDouble() * 2.20).coerceAtMost(3600.0), decay * 0.36, 0.90)
+                rim909T3?.set((pitch.toDouble() * 7.55).coerceAtMost(4200.0), decay * 0.24, 0.85)
+            } else {
+                bridgedT1?.set(pitch * bridgePitchScale, bridgeDecay, bridgeDiodeDrive)
+                bridgedT2?.set((pitch.toDouble() * bridge2Ratio).coerceAtMost(3600.0), decay * bridge2DecayMult, bridgeDiodeDrive * 0.9)
+            }
         }
         var lastBridgeFreq = pitch * bridgePitchScale
 
@@ -173,7 +189,7 @@ internal object VaVoiceRenderer {
         } else null
         val nativeArticulation = (metal909 != null && patch.articulation == VoiceArticulation.RIDE) ||
             (is808Maracas && patch.articulation == VoiceArticulation.STANDARD)
-        val noise909 = if (is909 && metal909 == null) Va909Noise(patch.seed, renderRate) else null
+        val noise909 = if (is909) Va909Noise(patch.seed, renderRate) else null
         val legacyMetal = (isHat || isCymbal) && metal909 == null && metal808 == null
         val metalBank = if (legacyMetal) {
             VaSixOscMetalBank(metalRng, drift, renderRate, SAMPLE_RATE)
@@ -187,13 +203,15 @@ internal object VaVoiceRenderer {
         val cymbalSizzleHpf = if (legacyMetal && isCymbal) ResonantSvf((pitch * 1.32).coerceIn(3600.0, 12000.0), 0.85, renderRate) else null
 
         // Dual-band snare wire bed + acoustic bottom-head coupling lag
-        val snareWireBpf = if (isSnare && !is909 && noiseMix > 0f) {
+        val snareWireBpf = if (isSnare && !is909 && !is808 && noiseMix > 0f) {
             ResonantSvf((pitch * (9.5 + 3.5 * snappy)).coerceIn(1500.0, 3800.0), 1.20, renderRate)
         } else null
-        val snareWireAirHpf = if (isSnare && noiseMix > 0f) ResonantSvf(5400.0, 0.95, renderRate) else null
-        val snare909LowPass = if (is909 && isSnare) ResonantSvf(3400.0, 0.72, renderRate) else null
+        val snare808SnappyHpf = if (is808 && isSnare && noiseMix > 0f) ResonantSvf(2600.0, 0.72, renderRate) else null
+        val snareWireAirHpf = if (isSnare && !is808 && noiseMix > 0f) ResonantSvf(5400.0, 0.95, renderRate) else null
+        val snare909HighPass = if (is909 && isSnare) ResonantSvf(1500.0, 0.72, renderRate) else null
+        val snare909SnapBpf = if (is909 && isSnare) ResonantSvf(3100.0, 0.85, renderRate) else null
         val kick909ClickBpf = if (is909 && patch.voice == DrumVoice.KICK && patch.clickType == Sub808Click.ANALOG_TICK) {
-            ResonantSvf((cutoff * 0.42).coerceIn(1100.0, 2800.0), 0.95, renderRate)
+            ResonantSvf(2600.0, 0.85, renderRate)
         } else null
         val tom808NoiseLowPass = if (is808 && patch.voice == DrumVoice.TOM && noiseMix > 0f) {
             ResonantSvf(1150.0, 0.71, renderRate)
@@ -203,7 +221,7 @@ internal object VaVoiceRenderer {
         val beaterNoiseBpf = if (tom808NoiseLowPass == null &&
             (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) && noiseMix > 0f
         ) {
-            ResonantSvf(if (patch.voice == DrumVoice.KICK) 1350.0 else 1600.0, 1.05, renderRate)
+            ResonantSvf(if (is909 && patch.voice == DrumVoice.KICK) 2400.0 else if (patch.voice == DrumVoice.KICK) 1350.0 else 1600.0, 1.05, renderRate)
         } else null
 
         // Dual-formant cupped-palm + finger-slap handclap cavity resonators (per-burst ensemble shading)
@@ -221,10 +239,13 @@ internal object VaVoiceRenderer {
         } else null
 
         // TR-808 dual-formant nasal cowbell filters + asymmetric Schmitt pulse phases
-        val cowbellHpf = if (isCowbell) ResonantSvf((pitch * 0.82).coerceIn(360.0, 560.0), 0.75, renderRate) else null
+        val cowbellHpf = if (isCowbell) ResonantSvf(if (is808) 420.0 else (pitch * 0.82).coerceIn(360.0, 560.0), 0.75, renderRate) else null
         val cowbellBpf = if (isCowbell) {
-            ResonantSvf((pitch * (if (is808) 1.51 else 1.48)).coerceIn(650.0, 1850.0),
-                if (is808) 2.05 else 1.75, renderRate)
+            ResonantSvf(
+                if (is808) 2640.0 else (pitch * 1.48).coerceIn(650.0, 1850.0),
+                if (is808) 2.80 else 1.75,
+                renderRate
+            )
         } else null
         val cowbellUpperBpf = if (isCowbell) ResonantSvf((pitch * 2.65).coerceIn(1200.0, 4400.0), 1.55, renderRate) else null
         var cowbellPulsePhase0 = 0.0
@@ -232,11 +253,12 @@ internal object VaVoiceRenderer {
 
         // Rimshot wooden/metallic hoop resonator & shaker/conga formants
         val rimBpf = if (isRim) ResonantSvf((pitch * 3.8).coerceIn(1200.0, 2800.0), 1.65, renderRate) else null
+        val rim808Hpf = if (is808 && isRim) ResonantSvf(420.0, 0.72, renderRate) else null
+        val rim909Hpf = if (is909 && isRim) ResonantSvf(420.0, 0.75, renderRate) else null
         val shakerBodyBpf = if (patch.voice == DrumVoice.SHAKER && !is808Maracas) {
             ResonantSvf((pitch * 0.52).coerceIn(2400.0, 7200.0), 2.1, renderRate)
         } else null
-        val maracas808HighPass = if (is808Maracas) ResonantSvf((pitch * .86).coerceIn(4500.0, 11500.0), .71, renderRate) else null
-        val maracas808HighPass2 = if (is808Maracas) ResonantSvf((pitch * .86).coerceIn(4500.0, 11500.0), 1.15, renderRate) else null
+        val maracas808HighPass = if (is808Maracas) ResonantSvf(pitch.toDouble().coerceIn(4200.0, 11500.0), 0.74, renderRate) else null
         val congaSlapBpf = if (!is808 && patch.voice == DrumVoice.PERC && patch.percMode == PercMode.CONGA) {
             ResonantSvf(1450.0, 1.4, renderRate)
         } else null
@@ -285,7 +307,7 @@ internal object VaVoiceRenderer {
         val kick808Accent = minOf(1.0, velSweep / .20) * (0.52 + 0.48 * dynamic * dynamic)
         val snareWireRiseStep = exp(-dt / 0.0014)
 
-        val noiseDecayStep = exp(-dt / if (is808Maracas) (noiseDecay * 0.28).coerceAtLeast(0.004) else noiseDecay)
+        val noiseDecayStep = exp(-dt / noiseDecay)
         // Velocity-coupled snare wire decay: soft ghost hits decay tighter, hard hits bloom open
         val snareWireNoiseStep = exp(-dt * (1.28 - 0.24 * dynamic) / noiseDecay)
         val snare909AirStep = exp(-dt / (noiseDecay * (0.36 + 0.32 * dynamic)))
@@ -376,7 +398,7 @@ internal object VaVoiceRenderer {
 
         // Humanized multi-clap: TR-808/909 3 pre-flams + main impact + RC reverberant bloom tail
         val spreadSec = patch.clapSpreadMs.bounded(12f, 4f, 28f) / 1000.0
-        val machineClap = if (isClap && (is808 || is909)) VaMachineClap(is808, spreadSec, noiseDecay, renderRate) else null
+        val machineClap = if (isClap && (is808 || is909)) VaMachineClap(is808, spreadSec, maxOf(decay, noiseDecay), renderRate) else null
         val clapStepSec = spreadSec * 0.74
         val clapBurstGain = DoubleArray(4) { if (isClap) 0.86 + clapRng.nextUnitDouble() * 0.26 else 1.0 }
         val clapBurstStart = DoubleArray(4) { b ->
@@ -455,7 +477,8 @@ internal object VaVoiceRenderer {
                 lowNoise += highPassAlpha * (white - lowNoise)
                 val highNoise = white - lowNoise
 
-                val tonal = metal909?.process() ?: metal808?.process(oscPitch, mainDecayEnv, cymbalFastEnv)
+                val toneNorm = ((cutoff - 3000.0) / 14000.0).coerceIn(0.0, 1.0)
+                val tonal = metal909?.process() ?: metal808?.process(oscPitch, envelope, cymbalFastEnv, toneNorm)
                     ?: stepTonal(t, white, highNoise)
                 val haloOutput = stepNoiseFilterAndHalo(t, envelope, tonal, white, highNoise)
 
@@ -496,16 +519,19 @@ internal object VaVoiceRenderer {
                 (pitch * thermalMult).coerceIn(24.0, 16000.0)
             } else if (patch.voice == DrumVoice.KICK) {
                 val semiDrop = when {
-                    // Model the switched resonator frequency at trigger and its slower pitch sigh separately.
-                    is808 -> 8.2 * (1.0 - smoothSpectralTransition((t - .0047) / .0014)) *
-                        kick808Accent + 6.0 * velSweep * pitchDecayEnv
-                    is909 -> velSweep * (25.0 * pitchDecayEnv + 11.0 * kickFastPitchEnv)
+                    is808 -> 10.5 * kickFastPitchEnv * kick808Accent + 3.5 * velSweep * pitchDecayEnv
+                    is909 -> {
+                        val tHold = (t - 0.0022).coerceAtLeast(0.0)
+                        val sw = if (t < 0.0022) 1.0 else exp(-tHold / actualPitchDecay)
+                        val fs = if (t < 0.0022) 1.0 else exp(-tHold / 0.0035)
+                        velSweep * (23.0 * sw + 11.0 * fs)
+                    }
                     else -> velSweep * (26.0 * pitchDecayEnv + 16.0 * kickFastPitchEnv)
                 }
                 (pitch * VaPitchRatio.at(semiDrop) * thermalMult).coerceAtMost(1800.0)
             } else {
                 val semiDrop = velSweep * when (patch.voice) {
-                    DrumVoice.TOM -> 18.0 * pitchDecayEnv
+                    DrumVoice.TOM -> (if (is909) 22.0 else 18.0) * pitchDecayEnv
                     DrumVoice.SNARE -> 12.0 * pitchDecayEnv
                     DrumVoice.CLAP -> 10.0 * pitchDecayEnv
                     DrumVoice.COWBELL -> 6.0 * pitchDecayEnv
@@ -532,9 +558,9 @@ internal object VaVoiceRenderer {
                     lastSvfCutoff = targetCut
                 }
             }
-            if (bridgedT1 != null) {
+            if (bridgedT1 != null && !(is909 && isRim)) {
                 val targetBridgeHz = (oscPitch * bridgePitchScale).coerceIn(28.0, if (is808Clave) 3600.0 else 1400.0)
-                if (abs(targetBridgeHz - lastBridgeFreq) > 0.4) {
+                if (abs(targetBridgeHz - lastBridgeFreq) > 0.08) {
                     bridgedT1.set(targetBridgeHz, bridgeDecay, bridgeDiodeDrive)
                     bridgedT2?.set((targetBridgeHz * bridge2Ratio).coerceAtMost(3600.0), decay * bridge2DecayMult, bridgeDiodeDrive * 0.9)
                     lastBridgeFreq = targetBridgeHz
@@ -549,8 +575,8 @@ internal object VaVoiceRenderer {
                         val pop = when (patch.clickType) {
                             Sub808Click.NONE -> 0.0
                             Sub808Click.ANALOG_TICK -> if (kick909ClickBpf != null) {
-                                kick909ClickBpf.processBandPass(if (t < 0.0014) sin(PI * t / 0.0014) else 0.0) *
-                                    clickLevel * (0.95 + 0.55 * dynamic)
+                                kick909ClickBpf.processBandPass(if (t < 0.0012) (1.0 - 0.5 * t / 0.0012) else 0.0) *
+                                    clickLevel * (1.10 + 0.55 * dynamic)
                             } else if (t < 0.002) {
                                 val win = 0.5 * (1.0 + cos(PI * t / 0.002))
                                 win * sin(TWO_PI * 3400.0 * t) * clickLevel * 0.80
@@ -574,33 +600,36 @@ internal object VaVoiceRenderer {
                     } else 0.0
                     // TR-909 triangle-core diode sine shaper + phase-locked TR-808 nonlinear Bridged-T resonator
                     val vcoWarmth = (0.12 + 0.42 * kickBodyHarmEnv) * (1.0 - bridgeMix * 0.45)
-                    val airBloom = 1.0 - 0.14 * kickFastPitchEnv
+                    val airBloom = if (is909) 1.0 else 1.0 - 0.14 * kickFastPitchEnv
                     val bodyHarm = 0.06 * SynthAudioCommon.fastSinRad(2.0 * phase) * kickBodyHarmEnv
                     val sweptBody = (vaDiodeSineShaper(phase, vcoWarmth) * airBloom + bodyHarm) * 0.94
                     val bodyOut = if (bridgedT1 != null) {
                         val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
                         val noiseTrig = if (t < 0.003) (1.0 - t / 0.003) * highNoise * 0.0035 else 0.0
                         val feedback = if (is808) {
-                            val retrigger = (t - .0056) / .0012
-                            if (retrigger in 0.0..1.0) {
-                                -0.20 * kick808Accent * sin(PI * retrigger) * PI / (.0024 * renderRate)
-                            }
-                            else 0.0
+                            if (t < 0.0009) 0.14 * kick808Accent * sin(PI * t / 0.0009) * bridgeTrigScale else 0.0
                         } else 0.016 * SynthAudioCommon.fastSinRad(phase) * mainDecayEnv
                         val bridgeBody = bridgedT1.process(trig + noiseTrig + feedback)
-                        if (is808) sweptBody * (1.0 - bridgeMix) + bridgeBody * bridgeMix
+                        if (is808) sweptBody * (1.0 - bridgeMix) * mainDecayEnv + bridgeBody * bridgeMix
                         else sweptBody * (1.0 - bridgeMix * 0.48) + bridgeBody * (bridgeMix * 0.56)
                     } else sweptBody
-                    val warmBody = bodyOut + 0.08 * FastDspMath.fastTanh(bodyOut * 1.45) * mainDecayEnv
+                    val warmBody = if (is909) {
+                        val s1 = tanh((bodyOut + 0.18 * bodyOut * bodyOut) * 1.38) * 0.86
+                        tanh((s1 - 0.08 * s1 * s1) * 1.18) * 0.92
+                    } else {
+                        bodyOut + 0.08 * FastDspMath.fastTanh(bodyOut * 1.45) * mainDecayEnv
+                    }
                     warmBody + kickClick
                 }
                 DrumVoice.TOM -> {
                     if (is909) {
-                        // Authentic TR-909 dual-VCO tom: dominant pitch + lower-coupled shell (0.735x) + diode mid punch.
-                        tomPhase1 = (tomPhase1 + dPhase * 0.735) % TWO_PI
-                        val raw909Tom = 0.78 * vaDiodeSineShaper(phase, 0.58 * (0.35 + 0.65 * tomHarm1Env)) +
-                            0.46 * vaDiodeSineShaper(tomPhase1, 0.42) * (0.45 + 0.55 * tomHarm1Env)
-                        return raw909Tom + 0.22 * FastDspMath.fastTanh(raw909Tom * 2.4) * tomHarm1Env
+                        // Authentic TR-909 3-VCO tom: fundamental + upper beating (1.045x) + shell overtone (1.54x).
+                        tomResPhase = (tomResPhase + dPhase * 1.045) % TWO_PI
+                        tomPhase1 = (tomPhase1 + dPhase * 1.54) % TWO_PI
+                        val raw909Tom = 0.68 * vaDiodeSineShaper(phase, 0.44 * (0.35 + 0.65 * tomHarm1Env)) +
+                            0.26 * vaDiodeSineShaper(tomResPhase, 0.28) +
+                            0.20 * SynthAudioCommon.fastSinRad(tomPhase1) * tomHarm1Env
+                        return tanh((raw909Tom + 0.10 * raw909Tom * raw909Tom) * 1.25)
                     }
                     tomResPhase = (tomResPhase + dPhase * 0.965).let { if (it >= TWO_PI) it % TWO_PI else it }
                     tomPhase1 = (tomPhase1 + dPhase * 1.593).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -616,9 +645,10 @@ internal object VaVoiceRenderer {
                         0.11 * SynthAudioCommon.fastSinRad(tomPhase2) * tomHarm2Env
                     val bodyOut = if (bridgedT1 != null) {
                         val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
+                        val click808 = if (is808 && t < 0.0011) sin(PI * t / 0.0011) * 0.12 * dynamic * bridgeTrigScale else 0.0
                         val phaseLock = if (is808) 0.0 else 0.014 * SynthAudioCommon.fastSinRad(phase) * mainDecayEnv
-                        val bridgeTom = bridgedT1.process(trig + phaseLock)
-                        if (is808) besselShell * (1.0 - bridgeMix) + bridgeTom * bridgeMix
+                        val bridgeTom = bridgedT1.process(trig + click808 + phaseLock)
+                        if (is808) besselShell * (1.0 - bridgeMix) * mainDecayEnv + bridgeTom * bridgeMix
                         else besselShell * (1.0 - bridgeMix * 0.40) + bridgeTom * (bridgeMix * 0.48)
                     } else besselShell
                     val warmBody = bodyOut + 0.06 * FastDspMath.fastTanh(bodyOut * 1.35) * mainDecayEnv
@@ -626,19 +656,21 @@ internal object VaVoiceRenderer {
                 }
                 DrumVoice.SNARE -> {
                     if (is909) {
-                        // Authentic TR-909 phase-reset dual VCOs tuned a fourth apart (1.0x + 1.342x: 178 + 239 Hz).
-                        snarePhase1 = (snarePhase1 + dPhase * 1.342) % TWO_PI
-                        return 0.88 * vaDiodeSineShaper(phase, 0.30) +
-                            0.32 * vaDiodeSineShaper(snarePhase1, 0.22) * snareHarm1Env
+                        // Authentic TR-909 dual VCOs (1.0x + 1.82x: ~182 + ~331 Hz) + trigger click.
+                        snarePhase1 = (snarePhase1 + dPhase * 1.82) % TWO_PI
+                        val trigClick = if (t < 0.0009) (1.0 - t / 0.0009) * 0.22 * dynamic else 0.0
+                        val body909 = 0.74 * vaDiodeSineShaper(phase, 0.30) +
+                            0.44 * vaDiodeSineShaper(snarePhase1, 0.22) * snareHarm1Env + trigClick
+                        return tanh(body909 * 1.15)
                     }
                     if (is808 && bridgedT1 != null && bridgedT2 != null) {
-                        // The tone control balances the independently triggered shell resonances (175 + 343 Hz).
+                        // The tone control balances the independently triggered shell resonances (180 + 330 Hz).
                         val trig1 = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
                         val trig2 = if (t < bridge2TrigSec) sin(PI * t / bridge2TrigSec) * bridge2TrigScale else 0.0
                         val tone = ((cutoff - 4200.0) / 8400.0).coerceIn(0.0, 1.0)
                         val low = bridgedT1.process(trig1)
                         val high = bridgedT2.process(trig2)
-                        return low * (0.94 - 0.30 * tone) + high * (0.14 + 0.34 * tone)
+                        return low * (1.00 - 0.55 * tone) + high * (0.20 + 0.72 * tone)
                     }
                     // Coupled batter/resonant drumhead doublet (1.0x + 1.48x) + shell overtone (1.84x) + Dual Bridged-T
                     snarePhase1 = (snarePhase1 + dPhase * (1.48 + 0.14 * snareHarm2Env)).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -663,7 +695,7 @@ internal object VaVoiceRenderer {
                 }
                 DrumVoice.COWBELL -> {
                     if (is808 && cowbellBpf != null) {
-                        // The two Schmitt oscillators are gated separately before the common filter.
+                        // Two Schmitt oscillators summed into dual-envelope VCA before the 2.64 kHz resonant BPF.
                         val inc0 = oscPitch / renderRate
                         val inc1 = inc0 * bellRatios[1]
                         cowbellPulsePhase0 += inc0
@@ -672,9 +704,10 @@ internal object VaVoiceRenderer {
                         if (cowbellPulsePhase1 >= 1.0) cowbellPulsePhase1 -= 1.0
                         val low = vaPulse(cowbellPulsePhase0, inc0, 0.47)
                         val high = vaPulse(cowbellPulsePhase1, inc1, 0.49)
-                        val lowerVca = tanh(low * 0.84)
-                        val upperVca = tanh(high * (0.57 + 0.40 * cowbellFastEnv) * bellUpperEnv[1])
-                        return cowbellBpf.processBandPass(lowerVca + upperVca) * 1.40
+                        bellUpperEnv[1] *= bellUpperStep[1]
+                        val env = (cowbellFastEnv * 0.42 + mainDecayEnv * 0.58) * (0.60 + 0.40 * bellUpperEnv[1])
+                        val mix = tanh((low + high) * env * 1.15)
+                        return cowbellBpf.processBandPass(mix) * 1.65 + (cowbellHpf?.processHighPass(mix) ?: 0.0) * 0.35
                     }
                     var bell0 = 0.0
                     var bell1 = 0.0
@@ -726,22 +759,23 @@ internal object VaVoiceRenderer {
                     (clapCavityBpf?.processBandPass(white) ?: white) * 0.42 * clapToneEnv
                 } else 0.0
                 DrumVoice.RIMSHOT -> {
-                    if (is909) {
-                        // Calibrated to TR-909Rim: 215 Hz (1.00) + 517 Hz (2.405x) + 926 Hz (4.31x), Cent ~252 Hz, Mid -9 dB
-                        rimPhase1 = (rimPhase1 + dPhase * 2.405) % TWO_PI
-                        rimPhase2 = (rimPhase2 + dPhase * 4.31) % TWO_PI
-                        val body = SynthAudioCommon.fastSinRad(phase) * 0.80
-                        val attack = SynthAudioCommon.fastSinRad(rimPhase1) * 0.62 * rimHarm1Env +
-                            SynthAudioCommon.fastSinRad(rimPhase2) * 0.22 * rimHarm2Env
-                        return body + attack
+                    if (is909 && bridgedT1 != null && bridgedT2 != null && rim909T3 != null) {
+                        val trig909 = if (t < 0.0007) sin(PI * t / 0.0007) * (PI / (0.0014 * renderRate)) else 0.0
+                        val r1 = bridgedT1.process(trig909 * 0.85)
+                        val r2 = bridgedT2.process(trig909 * 0.72)
+                        val r3 = rim909T3.process(trig909 * 0.55)
+                        val s = r1 * 0.85 + r2 * 0.72 + r3 * 0.55
+                        val clipped = tanh((s + 0.32 * s * s) * 3.4)
+                        return rim909Hpf?.processHighPass(clipped) ?: clipped
                     }
                     if (is808 && bridgedT1 != null && bridgedT2 != null) {
-                        // Calibrated to Rim Shot A/B 808: 445 Hz (1.00) + diode 890 Hz + 1357 Hz (3.05x), Cent ~800 Hz
                         val pulse1 = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
                         val pulse2 = if (t < bridge2TrigSec) sin(PI * t / bridge2TrigSec) * bridge2TrigScale else 0.0
-                        val low = bridgedT1.process(pulse1 * 0.76)
-                        val high = bridgedT2.process(pulse2 * 0.76)
-                        return tanh(low * 1.12 + high * 0.88)
+                        val low = bridgedT1.process(pulse1 * 0.82)
+                        val high = bridgedT2.process(pulse2 * 0.82)
+                        val s = low * 1.15 + high * 0.95
+                        val clipped = tanh((s + 0.28 * s * s) * 1.65)
+                        return rim808Hpf?.processHighPass(clipped) ?: clipped
                     }
                     // Exact TR-808 dual-bridged-T wood-shell (1.0x) + metallic-hoop (3.62x) + diode clipper
                     rimPhase1 = (rimPhase1 + dPhase * 1.84).let { if (it >= TWO_PI) it % TWO_PI else it }
@@ -887,7 +921,7 @@ internal object VaVoiceRenderer {
                     minOf(bursts + tailBurst, 1.18)
                 }
                 DrumVoice.SHAKER -> if (is808Maracas) {
-                    smoothSpectralTransition(t / .0085) * noiseDecayEnv
+                    smoothSpectralTransition(t / .0025) * noiseDecayEnv
                 } else {
                     val x = t / shakerPeakT
                     val base = if (x > 0.0) x * (0.30 + 0.70 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
@@ -910,22 +944,27 @@ internal object VaVoiceRenderer {
                 baseNoise * (1.0 - noiseColorMix) + noiseColorBpf.processBandPass(baseNoise) * noiseColorMix
             } else baseNoise
 
+            val hasSelfDecaying808 = is808 && (
+                isCowbell || isRim || is808Clave || isSnare ||
+                    patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM ||
+                    (patch.voice == DrumVoice.PERC && patch.percMode == PercMode.CONGA)
+                )
+            val tonalEnv = if (hasSelfDecaying808) 1.0 else envelope
             val signal = when {
                 metal909 != null -> tonal * envelope * 1.45 + noiseSource * noiseMix * noiseEnvelope
+                metal808 != null -> tonal + noiseSource * noiseMix * noiseEnvelope
                 is909 && isSnare -> {
                     val body = tonal * envelope * (1.0 - 0.26 * snappy)
-                    val mid = snare909LowPass?.process(white) ?: white
+                    val hp = snare909HighPass?.processHighPass(noiseSource) ?: noiseSource
+                    val snapBand = snare909SnapBpf?.processBandPass(hp) ?: hp
                     val air = snareWireAirHpf?.processHighPass(noiseSource) ?: 0.0
-                    val wire = mid * (0.67 - 0.21 * snappy) * snareWireNoiseEnv
-                    val snap = air * (0.20 + 1.40 * snappy) * (0.35 + 0.65 * dynamic) * snare909AirEnv
-                    body + (wire + snap) * noiseMix * (0.26 + 0.80 * snappy)
+                    val wire = (hp * 0.55 + snapBand * 0.65) * (0.65 - 0.15 * snappy) * snareWireNoiseEnv
+                    val snap = air * (0.25 + 1.25 * snappy) * (0.35 + 0.65 * dynamic) * snare909AirEnv
+                    body + (wire + snap) * noiseMix * (0.28 + 0.82 * snappy)
                 }
                 is808 && isSnare -> {
-                    val filtered = snareWireBpf?.processBandPass(noiseSource) ?: noiseSource
-                    val wireAttack = 1.0 - 0.62 * snareWireRiseEnv
-                    val air = snareWireAirHpf?.processHighPass(noiseSource) ?: 0.0
-                    val wire = tanh((filtered * 1.18 + air * 0.28) * (1.40 + 0.8 * dynamic)) * wireAttack
-                    tonal * envelope + wire * noiseMix * snareWireNoiseEnv * (0.14 + 1.08 * snappy)
+                    val snappyHpf = snare808SnappyHpf?.processHighPass(white) ?: noiseSource
+                    tonal + snappyHpf * noiseMix * snareWireNoiseEnv * (0.28 + 0.92 * snappy)
                 }
                 isSnare -> {
                     val shell = tonal * (0.92 - snappy * 0.14) * envelope
@@ -952,8 +991,7 @@ internal object VaVoiceRenderer {
                 patch.voice == DrumVoice.SHAKER -> {
                     if (maracas808HighPass != null) {
                         val hp1 = maracas808HighPass.processHighPass(white)
-                        val hp2 = maracas808HighPass2?.processHighPass(hp1) ?: hp1
-                        tanh(hp2 * 1.55) * noiseEnvelope * noiseMix
+                        tanh(hp1 * 1.15) * noiseEnvelope * noiseMix
                     } else {
                         shakerLowNoise += shakerAlpha * (noiseSource - shakerLowNoise)
                         val brightAir = noiseSource - shakerLowNoise
@@ -966,13 +1004,13 @@ internal object VaVoiceRenderer {
                 isHat ->
                     tonal * (1.0 - noiseMix * 0.45) * envelope + noiseSource * (noiseMix * 0.92) * noiseEnvelope
                 tom808NoiseLowPass != null -> {
-                    val body = tonal * envelope
-                    val wash = (tom808NoiseLowPass.process(white) * 0.78 + 0.22 * white)
+                    val body = tonal * tonalEnv
+                    val wash = tom808NoiseLowPass.process(white)
                     body + wash * noiseMix * noiseEnvelope
                 }
                 beaterNoiseBpf != null ->
-                    tonal * (1.0 - noiseMix) * envelope + beaterNoiseBpf.processBandPass(noiseSource) * noiseMix * noiseEnvelope * (if (patch.voice == DrumVoice.KICK) 0.95 else 1.35)
-                else -> tonal * (1.0 - noiseMix) * envelope + noiseSource * noiseMix * noiseEnvelope
+                    tonal * (1.0 - noiseMix) * tonalEnv + beaterNoiseBpf.processBandPass(noiseSource) * noiseMix * noiseEnvelope * (if (patch.voice == DrumVoice.KICK) 0.95 else 1.35)
+                else -> tonal * (1.0 - noiseMix) * tonalEnv + noiseSource * noiseMix * noiseEnvelope
             }
 
             // Filter stage: 12/24 dB/oct Resonant SVF with inter-stage analog OTA soft clip

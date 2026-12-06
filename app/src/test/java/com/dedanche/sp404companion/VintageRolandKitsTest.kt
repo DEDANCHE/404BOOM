@@ -1,12 +1,16 @@
 package com.dedanche.sp404companion
 
+import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.Rz1SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.VintageMachineGroup
 import com.dedanche.sp404companion.core.audio.Tr505SampleBank
+import com.dedanche.sp404companion.core.audio.Tr707SampleBank
+import com.dedanche.sp404companion.core.audio.Tr727SampleBank
 import com.dedanche.sp404companion.core.audio.hatPriority
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
@@ -36,22 +40,42 @@ class VintageRolandKitsTest {
             listOf(
                 VintageMachineGroup.DMX,
                 VintageMachineGroup.LM2,
+                VintageMachineGroup.TR707,
+                VintageMachineGroup.TR727,
                 VintageMachineGroup.TR505,
+                VintageMachineGroup.RZ1,
+                VintageMachineGroup.DRUMTRAKS,
                 VintageMachineGroup.DRUMULATOR,
                 VintageMachineGroup.DRUMULATOR,
                 VintageMachineGroup.DRUMULATOR,
                 VintageMachineGroup.DRUMULATOR,
                 VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.DRUMULATOR
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.RX5,
+                VintageMachineGroup.RX5,
+                VintageMachineGroup.RX5,
+                VintageMachineGroup.RX5,
+                VintageMachineGroup.RX5,
+                VintageMachineGroup.RX5
             ),
             banks.map { it.machineGroup }
         )
         assertTrue(banks.all { !it.isModern })
+        assertEquals(VintageDrumGenre.TR707_SAMPLES,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.TR707))
+        assertEquals(VintageDrumGenre.TR727_SAMPLES,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.TR727))
         assertEquals(VintageDrumGenre.TR505_SAMPLES,
             VintageDrumSynth.factoryBank(VintageMachineGroup.TR505))
+        assertEquals(VintageDrumGenre.RZ1_SAMPLES,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.RZ1))
+        assertEquals(VintageDrumGenre.DRUMTRAKS_SAMPLES,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.DRUMTRAKS))
         assertEquals(VintageDrumGenre.DRUMULATOR_STOCK,
             VintageDrumSynth.factoryBank(VintageMachineGroup.DRUMULATOR))
-        for (machine in listOf(VintageMachineGroup.DX, VintageMachineGroup.R100, VintageMachineGroup.TR707, VintageMachineGroup.TR727)) {
+        assertEquals(VintageDrumGenre.RX5_WRC01A,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.RX5))
+        for (machine in listOf(VintageMachineGroup.DX, VintageMachineGroup.R100)) {
             assertEquals(VintageDrumGenre.DMX_SAMPLES, VintageDrumSynth.factoryBank(machine))
         }
     }
@@ -81,14 +105,12 @@ class VintageRolandKitsTest {
     }
 
     @Test
-    fun tr505OriginalUsesAllSixteenBundledWavSamples() {
+    fun tr505OriginalUsesAllSixteenIc11RomWavsWithAuthenticSettings() {
         val resources = listOf(
-            "tr505-clap.wav", "tr505-conga-h.wav", "tr505-conga-l.wav",
-            "tr505-cowb-h.wav", "tr505-cowb-l.wav", "tr505-crash.wav",
-            "tr505-hihat-closed.wav", "tr505-hihat-open.wav", "tr505-kick.wav",
-            "tr505-ride.wav", "tr505-rim.wav", "tr505-snare.wav",
-            "tr505-timbal.wav", "tr505-tom-h.wav", "tr505-tom-l.wav",
-            "tr505-tom-m.wav"
+            "01_Timbale.wav", "02_Low_Tom.wav", "03_High_Tom.wav", "04_Mid_Tom.wav",
+            "05_Bass_Drum.wav", "06_Low_Conga.wav", "07_Snare_Drum.wav", "08_High_Conga.wav",
+            "09_Hand_Clap.wav", "10_Low_Cowbell.wav", "11_Rim_Shot.wav", "12_High_Cowbell.wav",
+            "13_Crash_Cymbal.wav", "14_Ride_Cymbal.wav", "15_Open_HiHat.wav", "16_Closed_HiHat.wav"
         )
         for (resource in resources) {
             assertNotNull(
@@ -96,6 +118,18 @@ class VintageRolandKitsTest {
                 javaClass.getResourceAsStream("/old/tr505/$resource")
             )
         }
+        assertEquals(
+            Tr707SampleBank.FIRST_ID,
+            Tr505SampleBank.FIRST_ID + Tr505SampleBank.VOICE_COUNT
+        )
+        assertEquals(
+            Rz1SampleBank.FIRST_ID,
+            Tr727SampleBank.FIRST_ID + Tr727SampleBank.VOICE_COUNT
+        )
+        assertEquals(
+            DrumtraksSampleBank.FIRST_ID + DrumtraksSampleBank.VOICE_COUNT,
+            VintageDrumSynth.PRESET_COUNT
+        )
 
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(
             VintageDrumGenre.TR505_SAMPLES,
@@ -108,12 +142,129 @@ class VintageRolandKitsTest {
             (Tr505SampleBank.FIRST_ID until Tr505SampleBank.FIRST_ID + Tr505SampleBank.VOICE_COUNT).toSet(),
             pads.map { requireNotNull(it.vintageDrumPatch).presetId }.toSet()
         )
+        val expectedMuteGroups = listOf(0, 4, 0, 6, 1, 3, 1, 6, 3, 3, 3, 5, 4, 5, 2, 2)
+        assertEquals(expectedMuteGroups, pads.map { it.muteGroup })
         for (pad in pads) {
             val patch = requireNotNull(pad.vintageDrumPatch)
             assertEquals(Tr505SampleBank.MACHINE, patch.machineId)
             assertTrue(Tr505SampleBank.contains(patch.presetId))
+            assertFalse("TR-505 hardware has fixed 25 kHz tuning", patch.hasSampleTuning)
+            assertFalse("TR-505 hardware has no hat decay pot", patch.hasSampleHatDecay)
             assertTrue("$pad pcm", pad.pcm.isNotEmpty())
         }
+    }
+
+    @Test
+    fun tr707AndTr727SampleBanksUseAuthenticVoicesClocksAndMuteGroups() {
+        val (_, pads707) = VintageDrumSynth.generateRandomKit(
+            VintageDrumGenre.TR707_SAMPLES,
+            Random(707),
+            activePadIndices = (0..15).toSet()
+        )
+        assertEquals(15, pads707.count { it.vintageDrumPatch != null })
+        assertTrue(Tr707SampleBank.isEmptyPad(VintageDrumGenre.TR707_SAMPLES.name, 12))
+        assertTrue(pads707[12].pcm.isEmpty())
+        assertEquals(listOf(2, 2, 3, 5, 1, 3, 1, 4, 0, 0, 0, 4, 0, 5, 0, 0), pads707.map { it.muteGroup })
+        assertEquals(12_500, Tr707SampleBank.clockHz(requireNotNull(pads707[8].vintageDrumPatch).presetId))
+        assertEquals(6, Tr707SampleBank.bitDepth(requireNotNull(pads707[15].vintageDrumPatch).presetId))
+        for (pad in pads707.filter { it.vintageDrumPatch != null }) {
+            val p = requireNotNull(pad.vintageDrumPatch)
+            assertFalse(p.hasSampleTuning)
+            assertTrue(pad.pcm.isNotEmpty())
+        }
+
+        val (_, pads727) = VintageDrumSynth.generateRandomKit(
+            VintageDrumGenre.TR727_SAMPLES,
+            Random(727),
+            activePadIndices = (0..15).toSet()
+        )
+        assertEquals(15, pads727.count { it.vintageDrumPatch != null })
+        assertTrue(Tr727SampleBank.isEmptyPad(VintageDrumGenre.TR727_SAMPLES.name, 7))
+        assertTrue(pads727[7].pcm.isEmpty())
+        assertEquals(listOf(0, 2, 3, 3, 5, 2, 5, 0, 0, 0, 4, 4, 1, 1, 0, 0), pads727.map { it.muteGroup })
+        for (pad in pads727.filter { it.vintageDrumPatch != null }) {
+            val p = requireNotNull(pad.vintageDrumPatch)
+            assertFalse(p.hasSampleTuning)
+            assertTrue(pad.pcm.isNotEmpty())
+        }
+
+        assertEquals(11, pads727[11].muteGroup)
+        assertEquals(pads727[11].muteGroup, pads727[12].muteGroup)
+        val slots727 = KitShaper.shapeKit(
+            pads727, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 727, MasterColorMode.CLEAN
+        ).map { PadSlotUi(it.padIndex, it) }
+        val encoded = KitShareCodec.encodeSnapshot(
+            engineTag = "OLD",
+            genreEnumName = VintageDrumGenre.TR727_SAMPLES.name,
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            bpm = 122,
+            seedHex = "0727",
+            pads = slots727,
+            shaping = KitShapingConfig()
+        )
+        val decoded = requireNotNull(KitShareCodec.decode(encoded))
+        val snapshot = requireNotNull(decoded.padSnapshot)
+        assertTrue(snapshot[7].slot.kitPad.vintageDrumPatch == null)
+        assertTrue(snapshot[0].slot.kitPad.vintageDrumPatch != null)
+    }
+
+    @Test
+    fun rz1AndDrumtraksSampleBanksMatchOriginalHardwareSpecs() {
+        val (_, padsRz1) = VintageDrumSynth.generateRandomKit(
+            VintageDrumGenre.RZ1_SAMPLES,
+            Random(1986),
+            activePadIndices = (0..15).toSet()
+        )
+        assertEquals(13, padsRz1.count { it.vintageDrumPatch != null })
+        for (emptyIdx in listOf(1, 5, 12)) {
+            assertTrue(Rz1SampleBank.isEmptyPad(VintageDrumGenre.RZ1_SAMPLES.name, emptyIdx))
+            assertTrue(padsRz1[emptyIdx].pcm.isEmpty())
+        }
+        assertEquals(1, padsRz1[4].muteGroup)
+        assertEquals(1, padsRz1[6].muteGroup)
+        for (pad in padsRz1.filter { it.vintageDrumPatch != null }) {
+            val p = requireNotNull(pad.vintageDrumPatch)
+            assertFalse(p.hasSampleTuning)
+            assertTrue(pad.pcm.isNotEmpty())
+        }
+
+        val (_, padsSci) = VintageDrumSynth.generateRandomKit(
+            VintageDrumGenre.DRUMTRAKS_SAMPLES,
+            Random(1984),
+            activePadIndices = (0..15).toSet()
+        )
+        assertEquals(13, padsSci.count { it.vintageDrumPatch != null })
+        for (emptyIdx in listOf(1, 5, 10)) {
+            assertTrue(DrumtraksSampleBank.isEmptyPad(VintageDrumGenre.DRUMTRAKS_SAMPLES.name, emptyIdx))
+            assertTrue(padsSci[emptyIdx].pcm.isEmpty())
+        }
+        assertEquals(listOf(0, 0, 2, 5, 1, 0, 1, 2, 3, 3, 0, 5, 5, 5, 4, 4), padsSci.map { it.muteGroup })
+        for (pad in padsSci.filter { it.vintageDrumPatch != null }) {
+            val p = requireNotNull(pad.vintageDrumPatch)
+            assertTrue(p.hasSampleTuning)
+            assertEquals(DrumtraksSampleBank.PITCH_MIN, p.copy(pitchSemitones = -20f).validated().pitchSemitones, 0f)
+            assertEquals(DrumtraksSampleBank.PITCH_MAX, p.copy(pitchSemitones = 20f).validated().pitchSemitones, 0f)
+            assertTrue(pad.pcm.isNotEmpty())
+        }
+
+        val slotsSci = KitShaper.shapeKit(
+            padsSci, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 400, MasterColorMode.CLEAN
+        ).map { PadSlotUi(it.padIndex, it) }
+        val encoded = KitShareCodec.encodeSnapshot(
+            engineTag = "OLD",
+            genreEnumName = VintageDrumGenre.DRUMTRAKS_SAMPLES.name,
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            bpm = 118,
+            seedHex = "0400",
+            pads = slotsSci,
+            shaping = KitShapingConfig()
+        )
+        val decoded = requireNotNull(KitShareCodec.decode(encoded))
+        val snapshot = requireNotNull(decoded.padSnapshot)
+        assertTrue(snapshot[1].slot.kitPad.vintageDrumPatch == null)
+        assertTrue(snapshot[0].slot.kitPad.vintageDrumPatch != null)
     }
 
     @Test
@@ -123,7 +274,9 @@ class VintageRolandKitsTest {
             Triple(VintageDrumGenre.TR727_ORIGINAL, 4, 76..90)
         )
         for ((original, machine, presetIds) in cases) {
-            val modern = VintageDrumGenre.entries.filter { it.machineGroup == original.machineGroup && it.isModern }
+            val modern = VintageDrumGenre.entries.filter {
+                it.machineGroup == original.machineGroup && it.isModern && !it.usesSampleBanks
+            }
             assertEquals((1..6).toList(), modern.map { it.styleId })
             assertEquals(listOf(140, 142, 146, 130, 92, 94), modern.map { it.suggestedBpm() })
             for (genre in modern) {
@@ -209,5 +362,26 @@ class VintageRolandKitsTest {
         assertEquals("-1st", retuned.tweakDisplayValues().pit)
         assertEquals(1f, requireNotNull(retuned.vintageDrumPatch).decayScale, 0f)
         assertEquals(10, retuned.muteGroup)
+    }
+
+    @Test
+    fun menuBanksForAllNineMachinesKeepFactoryFirstAndExposeFiveCuratedGenres() {
+        val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
+        assertEquals(9, machines.size)
+        for (machine in machines) {
+            val menu = VintageDrumSynth.menuBanksFor(machine)
+            val factory = menu.filter { !it.isModern }
+            val curated = menu.filter { it.isModern }
+            assertTrue("Expected factory bank(s) for $machine", factory.isNotEmpty())
+            assertEquals("Expected 5 curated genres for $machine", 5, curated.size)
+            assertEquals(factory + curated, menu)
+            for (genre in menu) {
+                val (resolved, pads) = VintageDrumSynth.generateRandomKit(
+                    genre, Random(1985), activePadIndices = emptySet()
+                )
+                assertEquals(genre, resolved)
+                assertEquals(16, pads.size)
+            }
+        }
     }
 }

@@ -488,7 +488,8 @@ internal class FixedDriveSaturator(private val drive: Double, private val charac
             DriveCharacter.TAPE_WARMTH -> sample + drive * (tanh(sample * gain) / norm - sample)
             DriveCharacter.TUBE_ASYMMETRIC -> {
                 val x = sample * gain
-                val wet = if (x >= 0) tanh(x) else tanh(x * 0.72)
+                val bias = 0.14 * drive
+                val wet = tanh(x + bias * x * x)
                 sample + drive * (wet / (if (gain > 1) norm else 1.0) - sample)
             }
             DriveCharacter.WAVEFOLD -> sample * (1.0 - drive * .7) + sin(sample * gain * (PI * .5)) * (drive * .7)
@@ -894,7 +895,7 @@ object SynthAudioCommon {
         val isLowAnchor = !isMallet && (
             pad.sub808Patch != null ||
                 isVintageKick ||
-                pad.padIndex in 0..1 ||
+                (pad.padIndex in 0..1 && pad.drumPatch?.rhythmModel == null) ||
                 pad.voice == DrumVoice.KICK
             )
 

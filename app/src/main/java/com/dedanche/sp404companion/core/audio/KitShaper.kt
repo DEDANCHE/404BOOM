@@ -705,9 +705,16 @@ object KitShaper {
         if (pad.pcm.isEmpty() && !hasPatch(pad)) return@run pad.resolvedPcm(exportStereo)
         pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
             val mono = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
-                VintageDrumSynth.render(it, checkCancelled = checkCancelled)
+                VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
             }
-            return@run if (exportStereo) OfflineFloatAdmission.shorts(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
+            val ch = if (exportStereo) 2 else 1
+            val floatPcm = if (exportStereo) {
+                OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] }
+            } else {
+                mono
+            }
+            val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
+            return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
         }
         if (!hasPatch(pad)) {
             val useStereo = exportStereo && pad.stereoPcm != null

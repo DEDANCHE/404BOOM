@@ -9,8 +9,9 @@ object ChokeGroups {
 internal fun KitPad.hatPriority(): Int {
     if (muteGroup != ChokeGroups.HATS) return 0
     when (vintageDrumPatch?.presetId) {
-        68 -> return 2 // TR-707 closed hi-hat cuts the open hi-hat.
-        69 -> return 1
+        9, 10, 24, 46, 68 -> return 2 // Legacy DMX/LM-2/R-100/TR-707 closed hi-hat cuts open hi-hat.
+        11, 25, 47, 69 -> return 1
+        276 -> return 3 // RX5 WRC02B Pedal Hi-Hat cuts CHH & OHH.
     }
     val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
         ?: vintageDrumPatch?.let { VintageDrumSynth.sampleDrumVoice(it.presetId) }

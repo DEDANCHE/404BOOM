@@ -1,7 +1,7 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.DrumulatorSampleBank
-import com.dedanche.sp404companion.core.audio.Tr505SampleBank
+import com.dedanche.sp404companion.core.audio.Rx5SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.VintageMachineGroup
@@ -123,7 +123,7 @@ class DrumulatorSampleBankTest {
             )
         }
         assertEquals(
-            Tr505SampleBank.FIRST_ID,
+            Rx5SampleBank.FIRST_ID,
             DrumulatorSampleBank.FIRST_ID + DrumulatorSampleBank.VOICE_COUNT
         )
 
@@ -134,18 +134,32 @@ class DrumulatorSampleBankTest {
         )
         val closedHat = pads[4]
         val openHat = pads[6]
-        assertTrue(requireNotNull(closedHat.vintageDrumPatch).hasSampleHatDecay)
+        assertFalse(requireNotNull(closedHat.vintageDrumPatch).hasSampleHatDecay)
         assertFalse(requireNotNull(openHat.vintageDrumPatch).hasSampleHatDecay)
         assertEquals(1, closedHat.muteGroup)
         assertEquals(closedHat.muteGroup, openHat.muteGroup)
     }
 
     @Test
-    fun stockSetHasNoExternalPresetOrModernVariants() {
-        val modern = VintageDrumGenre.entries.filter {
-            it.machineGroup == VintageMachineGroup.DRUMULATOR && it.isModern
+    fun factoryBanksStayOriginalWhileCuratedGenresKeepHardwareTuningLimits() {
+        val factoryDrumulator = VintageDrumSynth.factoryBanks.filter {
+            it.machineGroup == VintageMachineGroup.DRUMULATOR
         }
-        assertTrue(modern.isEmpty())
+        assertEquals(6, factoryDrumulator.size)
+        assertTrue(factoryDrumulator.none { it.isModern })
+
+        val menuGenres = VintageDrumSynth.menuBanksFor(VintageMachineGroup.DRUMULATOR).filter { it.isModern }
+        assertEquals(5, menuGenres.size)
+        for (genre in menuGenres) {
+            val (resolved, pads) = VintageDrumSynth.generateRandomKit(
+                genre,
+                Random(1985),
+                activePadIndices = emptySet()
+            )
+            assertEquals(genre, resolved)
+            assertEquals(16, pads.size)
+            assertEquals(0f, requireNotNull(pads[0].vintageDrumPatch).pitchSemitones, 0f)
+        }
     }
 
     @Test
@@ -160,13 +174,8 @@ class DrumulatorSampleBankTest {
         assertEquals(kick, kick.copy(pitchSemitones = 5f, modernMode = true).validated())
 
         val closed = requireNotNull(pads[4].vintageDrumPatch)
-        val short = VintageDrumSynth.renderFloat(closed.copy(decayScale = 0f))
-        val long = VintageDrumSynth.renderFloat(closed.copy(decayScale = 2f))
-        assertEquals(short.size, long.size)
-        val afterAttack = short.size / 4
-        assertTrue(
-            long.drop(afterAttack).sumOf { abs(it).toDouble() } >
-                short.drop(afterAttack).sumOf { abs(it).toDouble() }
-        )
+        assertFalse(closed.hasSampleTuning)
+        assertFalse(closed.hasSampleHatDecay)
+        assertEquals(closed, closed.copy(decayScale = 0f, pitchSemitones = 5f).validated())
     }
 }

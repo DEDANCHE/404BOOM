@@ -195,7 +195,31 @@ fun KitPad.telemetrySummary(): String = when {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
-    vintageDrumPatch?.usesSampleBank == true -> VintageDrumSynth.presetInfo(vintageDrumPatch.presetId).machineTag
+    vintageDrumPatch?.isRx5Voice == true ->
+        "RX5 ${com.dedanche.sp404companion.core.audio.Rx5SampleBank.bitDepth(vintageDrumPatch.presetId) ?: 12}B 25kHz${if (vintageDrumPatch.reverse) " · REV" else ""}"
+    vintageDrumPatch?.usesSampleBank == true -> {
+        val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
+        when (info.machineId) {
+            1 -> "LM2 8B${when {
+                vintageDrumPatch.hasSampleTuning -> " · TUNE ±12ST"
+                vintageDrumPatch.hasSampleHatDecay -> " · HH DEC"
+                else -> " · FIXED"
+            }}"
+            0, 5 -> "${info.machineTag} 8B · CARD ${info.muteGroup} · ±6ST"
+            3 -> {
+                val bd = com.dedanche.sp404companion.core.audio.Tr707SampleBank.bitDepth(vintageDrumPatch.presetId) ?: 8
+                val hz = com.dedanche.sp404companion.core.audio.Tr707SampleBank.clockHz(vintageDrumPatch.presetId) ?: 25_000
+                val clk = if (hz == 12_500) "12.5kHz" else "25kHz"
+                "TR-707 ${bd}B · $clk · FIXED"
+            }
+            4 -> "TR-727 · 44.1kHz · FIXED"
+            6 -> "DRUMULATOR 8B µ-LAW · 32kHz"
+            8 -> "TR-505 8B · 25kHz · FIXED"
+            9 -> "RZ-1 8B · 20kHz · FIXED"
+            10 -> "DRUMTRAKS 8B µ-LAW · TUNE 00-15"
+            else -> info.machineTag
+        }
+    }
     vintageDrumPatch != null -> {
         val patch = vintageDrumPatch
         val info = VintageDrumSynth.presetInfo(patch.presetId)

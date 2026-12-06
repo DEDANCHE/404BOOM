@@ -9,11 +9,12 @@ import kotlin.math.roundToInt
 internal object LinnDrumSampleBank {
     const val FIRST_ID = OberheimSampleBank.FIRST_ID + OberheimSampleBank.VOICE_COUNT
     const val VOICE_COUNT = 16
+    const val TUNING_LIMIT = 12f
     private const val MACHINE = 1
     private const val MUX_CLOCK = 24_836
     private const val SNARE_CLOCK = 23_286
     // Leave room for reconstruction overshoot without compressing individual transients.
-    private const val OUTPUT_GAIN = 0.7f
+    private const val OUTPUT_GAIN = 0.90f
 
     private data class Voice(
         val name: String,
@@ -102,8 +103,48 @@ internal object LinnDrumSampleBank {
         }
         val clock = if (recorded) 44_100 else (voice.clock * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
         val audio = WavFileDecoder.resampleFloat(source, 1, clock, sampleRate, checkCancelled)
+        if (audio.isEmpty()) return audio
+        val dacProfile = when {
+            recorded -> VintageDacDsp.DacProfile(
+                cutoffHz = 15_500f,
+                poles = 2,
+                drive = 0.05f,
+                asymmetry = 0.015f
+            )
+            voice.family == 1 || voice.family == 7 -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(9_200f, clock * 0.40f),
+                envSweepHz = 3_400f,
+                envDecayMs = 18f,
+                poles = 4,
+                resonance = 0.05f,
+                zohAmount = 0.06f,
+                drive = 0.08f,
+                asymmetry = 0.015f,
+                eqFreqHz = 3_200f,
+                eqGainDb = 0.8f,
+                eqQ = 1.1f
+            )
+            voice.family == 2 -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(7_600f, clock * 0.38f),
+                envSweepHz = 3_600f,
+                envDecayMs = 30f,
+                poles = 4,
+                resonance = 0.06f,
+                zohAmount = 0.07f,
+                drive = 0.08f,
+                asymmetry = 0.015f
+            )
+            else -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(13_000f, clock * 0.44f),
+                poles = 2,
+                resonance = 0.02f,
+                zohAmount = 0.05f,
+                drive = 0.05f
+            )
+        }
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, clock, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-        val level = patch.level * minOf(OUTPUT_GAIN, 0.98f / peak)
+        val level = patch.level * (if (peak > 1e-6f) minOf(OUTPUT_GAIN, 0.96f / peak) else OUTPUT_GAIN)
         // Both hats read the same chips. The original switched RC circuit shortens the closed hat.
         val release = when (voice.drumVoice) {
             DrumVoice.CLOSED_HAT -> {
@@ -111,14 +152,20 @@ internal object LinnDrumSampleBank {
                 closedResistanceKohm / (1000.0 + closedResistanceKohm)
             }
             DrumVoice.OPEN_HAT -> 1.0
-            else -> return OfflineFloatAdmission.floats(audio.size) { audio[it] * level }
+            else -> {
+                val out = OfflineFloatAdmission.floats(audio.size) { audio[it] * level }
+                VintageDacDsp.applyCosineEdgeFadesInPlace(out, sampleRate)
+                return out
+            }
         }
         val holdFrames = sampleRate / 200
         val decay = exp(-1.0 / (release * sampleRate)).toFloat()
         var gain = level
-        return OfflineFloatAdmission.floats(audio.size) { index ->
+        val out = OfflineFloatAdmission.floats(audio.size) { index ->
             if (index >= holdFrames) gain *= decay
             audio[index] * gain
         }
+        VintageDacDsp.applyCosineEdgeFadesInPlace(out, sampleRate)
+        return out
     }
 }

@@ -760,7 +760,12 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
             effective,
             Random(seedInt xor 0x404B00)
         )
-        val replaceKit = initial || resolvedGenre != current.resolvedVintageDrumGenre
+        val sameMachine = resolvedGenre.machineGroup != null &&
+            resolvedGenre.machineGroup == current.resolvedVintageDrumGenre.machineGroup
+        val replaceKit = initial || (
+            resolvedGenre != current.resolvedVintageDrumGenre &&
+                !(current.keepLocksOnGenreChange && sameMachine)
+            )
         val unlocked = if (replaceKit || current.vintageDrumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {

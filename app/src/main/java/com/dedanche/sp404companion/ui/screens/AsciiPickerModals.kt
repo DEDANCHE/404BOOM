@@ -146,18 +146,18 @@ internal fun AsciiGenrePickerModal(
     var nesChipSubmenuOpen by remember { mutableStateOf(false) }
     var malletInstrument by remember { mutableStateOf<MalletInstrument?>(null) }
     var vaModel by remember { mutableStateOf<VaRhythmModel?>(null) }
-    var drumulatorSubmenuOpen by remember { mutableStateOf(false) }
+    var oldSubmenuMachine by remember { mutableStateOf<VintageMachineGroup?>(null) }
     val inSubmenu = (state.isChipTab && (chipFamily != null || nesChipSubmenuOpen)) ||
         (state.isMalletTab && malletInstrument != null) ||
         (state.activeTab == 0 && vaModel != null) ||
-        (state.activeTab == VintageDrumSynth.TAB && drumulatorSubmenuOpen)
+        (state.activeTab == VintageDrumSynth.TAB && oldSubmenuMachine != null)
     val returnToCategories: () -> Unit = {
         when {
             state.isChipTab && chipFamily != null -> chipFamily = null
             state.isChipTab && nesChipSubmenuOpen -> nesChipSubmenuOpen = false
             state.isChipTab -> chipFamily = null
             state.isMalletTab -> malletInstrument = null
-            state.activeTab == VintageDrumSynth.TAB -> drumulatorSubmenuOpen = false
+            state.activeTab == VintageDrumSynth.TAB -> oldSubmenuMachine = null
             else -> vaModel = null
         }
     }
@@ -166,7 +166,7 @@ internal fun AsciiGenrePickerModal(
     val chipListState = key(chipFamily) { rememberLazyListState() }
     val nesChipListState = key(nesChipSubmenuOpen) { rememberLazyListState() }
     val vaListState = key(vaModel) { rememberLazyListState() }
-    val drumulatorListState = key(drumulatorSubmenuOpen) { rememberLazyListState() }
+    val oldSubmenuListState = key(oldSubmenuMachine) { rememberLazyListState() }
     val nesChipFamilies = remember(viewModel.availableChipGenres) {
         viewModel.availableChipGenres.filter {
             it.registerStyle == RegisterChipStyle.ORIGINAL && it.label.startsWith("NES ")
@@ -213,7 +213,7 @@ internal fun AsciiGenrePickerModal(
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
                         MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
-                        VintageDrumSynth.TAB -> if (drumulatorSubmenuOpen) "[OLD] DRUMULATOR" else "[OLD] MACHINE"
+                        VintageDrumSynth.TAB -> oldSubmenuMachine?.let { "[OLD] ${it.shortLabel.uppercase()}" } ?: "[OLD] MACHINE"
                         else -> vaModel?.let { "[VA] ${it.label}" } ?: "[VA] MACHINE"
                     },
                     color = accent,
@@ -252,7 +252,7 @@ internal fun AsciiGenrePickerModal(
                     state.isChipTab && chipFamily != null -> chipListState
                     state.isChipTab && nesChipSubmenuOpen -> nesChipListState
                     state.activeTab == 0 && vaModel != null -> vaListState
-                    state.activeTab == VintageDrumSynth.TAB && drumulatorSubmenuOpen -> drumulatorListState
+                    state.activeTab == VintageDrumSynth.TAB && oldSubmenuMachine != null -> oldSubmenuListState
                     else -> rootListState
                 },
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -381,16 +381,19 @@ internal fun AsciiGenrePickerModal(
                             state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup
                         val effectiveBank = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
                             ?: state.resolvedVintageDrumGenre
-                        if (drumulatorSubmenuOpen) {
+                        val submenuMachine = oldSubmenuMachine
+                        if (submenuMachine != null) {
                             items(
-                                VintageDrumSynth.factoryBanks.filter {
-                                    it.machineGroup == VintageMachineGroup.DRUMULATOR
-                                },
+                                VintageDrumSynth.menuBanksFor(submenuMachine),
                                 key = { it.name }
                             ) { bank ->
+                                val rowLabel = if (submenuMachine == VintageMachineGroup.RX5 && !bank.isModern) {
+                                    bank.label.removePrefix("Yamaha RX5 — ")
+                                } else {
+                                    bank.styleLabel
+                                }
                                 GenrePickerRow(
-                                    label = bank.label.removePrefix("E-mu Drumulator — ")
-                                        .replace(" Set", "").removeSuffix(" (1985)"),
+                                    label = rowLabel,
                                     selected = effectiveBank == bank,
                                     opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
                                 ) {
@@ -401,18 +404,12 @@ internal fun AsciiGenrePickerModal(
                         } else {
                             val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
                             items(machines, key = { it.name }) { machine ->
-                                val isDrumulator = machine == VintageMachineGroup.DRUMULATOR
                                 GenrePickerRow(
-                                    label = if (isDrumulator) "Drumulator" else VintageDrumSynth.factoryBank(machine).label,
-                                    selected = !isDrumulator && selectedMachine == machine,
-                                    opensSubmenu = isDrumulator, fg = itemColor, bg = bg, dim = dim
+                                    label = machine.label,
+                                    selected = selectedMachine == machine,
+                                    opensSubmenu = true, fg = itemColor, bg = bg, dim = dim
                                 ) {
-                                    if (isDrumulator) {
-                                        drumulatorSubmenuOpen = true
-                                    } else {
-                                        viewModel.selectVintageDrumMachine(machine)
-                                        onDismiss()
-                                    }
+                                    oldSubmenuMachine = machine
                                 }
                             }
                         }

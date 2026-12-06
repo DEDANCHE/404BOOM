@@ -48,7 +48,7 @@ internal object OberheimSampleBank {
         Voice(107, "DX/DX_Kick_64.wav", "DX KICK", 0, 2, 24000),
         Voice(108, "DX/DX_Snare.wav", "DX SNARE", 1, 3, 32000),
         Voice(109, "DX/DX_Handclap.wav", "DX CLAP", 4, 6),
-        Voice(110, "DX/DX_Hi-Hat.wav", "DX HI-HAT", 3, 1, 24000, DrumVoice.OPEN_HAT),
+        Voice(110, "DX/DX_Hi-Hat.wav", "DX HI-HAT", 3, 1, 24000, DrumVoice.CLOSED_HAT),
         Voice(111, "DX/DX_Rimshot.wav", "DX RIM", 7, 6),
         Voice(112, "DX/DX_Tom.wav", "DX TOM", 2, 4),
         Voice(113, "DX/DX_Conga.wav", "DX CONGA", 2, 6),
@@ -107,15 +107,78 @@ internal object OberheimSampleBank {
                 if ((i and 4095) == 0) checkCancelled()
                 OberheimEprom.decode(eprom[i])
             }
-            Sample(dac, voice.playbackHz ?: decoded.sampleRate)
+            val playbackHz = voice.playbackHz ?: decoded.sampleRate
+            Sample(VintageDacDsp.trimLeadingSilence(dac, playbackHz), playbackHz)
         }
         val tunedClock = (sample.playbackHz * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
         // Reconstruct the tuned DAC output with the existing bandlimited interpolator.
         val audio = WavFileDecoder.resampleFloat(sample.pcm, 1, tunedClock, sampleRate, checkCancelled)
+        if (audio.isEmpty()) return audio
+        if (sampleRate > sample.playbackHz) {
+            val dacProfile = when (voice.family) {
+                0 -> VintageDacDsp.DacProfile(
+                    cutoffHz = minOf(6_800f, tunedClock * 0.36f),
+                    envSweepHz = 4_200f,
+                    envDecayMs = 24f,
+                    poles = 4,
+                    resonance = 0.08f,
+                    zohAmount = 0.08f,
+                    drive = 0.14f,
+                    asymmetry = 0.03f,
+                    eqFreqHz = 88f,
+                    eqGainDb = 1.0f,
+                    eqQ = 0.9f
+                )
+                1, 7 -> VintageDacDsp.DacProfile(
+                    cutoffHz = minOf(8_600f, tunedClock * 0.40f),
+                    envSweepHz = 3_600f,
+                    envDecayMs = 22f,
+                    poles = 4,
+                    resonance = 0.06f,
+                    zohAmount = 0.10f,
+                    drive = 0.13f,
+                    asymmetry = 0.025f,
+                    eqFreqHz = 220f,
+                    eqGainDb = 0.7f,
+                    eqQ = 1.1f
+                )
+                2 -> VintageDacDsp.DacProfile(
+                    cutoffHz = minOf(7_200f, tunedClock * 0.38f),
+                    envSweepHz = 3_800f,
+                    envDecayMs = 32f,
+                    poles = 4,
+                    resonance = 0.09f,
+                    zohAmount = 0.09f,
+                    drive = 0.12f,
+                    asymmetry = 0.025f
+                )
+                4, 5, 6 -> VintageDacDsp.DacProfile(
+                    cutoffHz = minOf(10_800f, tunedClock * 0.42f),
+                    poles = 4,
+                    resonance = 0.05f,
+                    zohAmount = 0.08f,
+                    drive = 0.10f,
+                    asymmetry = 0.02f
+                )
+                else -> VintageDacDsp.DacProfile(
+                    cutoffHz = minOf(12_400f, tunedClock * 0.44f),
+                    poles = 2,
+                    resonance = 0.03f,
+                    zohAmount = 0.06f,
+                    drive = 0.07f
+                )
+            }
+            VintageDacDsp.processMachineDacInPlace(audio, sampleRate, tunedClock, dacProfile)
+        }
         // Apply one gain when sinc reconstruction overshoots full scale (preserves 24 kHz source-rate exactness).
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-        val headroom = if (peak > 0.98f) 0.98f / peak else 1f
+        val ceiling = if (sampleRate > sample.playbackHz) 0.96f else 0.98f
+        val headroom = if (peak > ceiling) ceiling / peak else 1f
         val gain = patch.level * headroom
-        return OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
+        val out = OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
+        if (sampleRate > sample.playbackHz) {
+            VintageDacDsp.applyCosineEdgeFadesInPlace(out, sampleRate)
+        }
+        return out
     }
 }

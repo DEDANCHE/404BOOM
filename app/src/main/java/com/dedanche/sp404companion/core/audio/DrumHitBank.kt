@@ -176,7 +176,10 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
     private enum class Group { DEFAULT, CLOSED_HAT, OPEN_HAT, PEDAL_HAT }
 
     private fun KitPad.isCowbellOrBell(): Boolean {
-        if (name.contains("Agogo", ignoreCase = true) || name.contains("Agogô", ignoreCase = true)) return false
+        if (name.contains("Agogo", ignoreCase = true) ||
+            name.contains("Agogô", ignoreCase = true) ||
+            name.contains("AGO ", ignoreCase = true)
+        ) return false
         return drumVoice() == DrumVoice.COWBELL ||
             africanPercPatch?.voiceType == AfricanPercVoice.GANKOGUI_BELL ||
             percPatch?.body == HandPercBody.CAMPANA_AGOGO &&

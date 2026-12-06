@@ -23,8 +23,12 @@ import kotlin.math.roundToInt
 
 /** Groove sequencer, hardware USB MIDI/inspector, `[PADS]` collector management, Pad Blender, and sample auto-chop extracted from [RandomPadGeneratorViewModel]. */
 internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: GeneratorUiState = _state.value): GroovePattern {
-    val base = AsciiGrooveSequencer.patternForPreset(st.groovePreset)?.let { AsciiGrooveSequencer.forEngineLayout(it, st.activeTab) }
-        ?: AsciiGrooveSequencer.patternForTab(
+    val base = AsciiGrooveSequencer.patternForPreset(st.groovePreset)?.let { preset ->
+        val laidOut = AsciiGrooveSequencer.forEngineLayout(preset, st.activeTab)
+        if (st.activeTab == VintageDrumSynth.TAB) {
+            AsciiGrooveSequencer.remapForVintageMachine(laidOut, st.resolvedVintageDrumGenre)
+        } else laidOut
+    } ?: AsciiGrooveSequencer.patternForTab(
             activeTab = st.activeTab,
             drumGenre = st.resolvedDrumGenre,
             fmGenre = st.resolvedFmGenre,

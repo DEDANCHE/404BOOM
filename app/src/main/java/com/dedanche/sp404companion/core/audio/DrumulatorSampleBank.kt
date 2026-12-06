@@ -2,9 +2,6 @@ package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
 /**
  * Bundled E-mu Drumulator Stock Set and factory μ-law voice dumps.
@@ -16,7 +13,7 @@ internal object DrumulatorSampleBank {
     const val PRESET_COUNT = 6
     const val VOICE_COUNT = PRESET_SIZE * PRESET_COUNT
     const val MACHINE = 6
-    const val PLAYBACK_HZ = 32_000
+    const val PLAYBACK_HZ = 26_042
 
     private data class Voice(
         val id: Int,
@@ -178,6 +175,15 @@ internal object DrumulatorSampleBank {
         )
     }
 
+    fun baseGenre(genre: VintageDrumGenre): VintageDrumGenre = when (genre) {
+        VintageDrumGenre.DRUMULATOR_BOOMBAP,
+        VintageDrumGenre.DRUMULATOR_DANCEHALL -> VintageDrumGenre.DRUMULATOR_STOCK
+        VintageDrumGenre.DRUMULATOR_ELECTRO -> VintageDrumGenre.DRUMULATOR_ELECTRIC1
+        VintageDrumGenre.DRUMULATOR_SYNTHPOP -> VintageDrumGenre.DRUMULATOR_ELECTRIC2
+        VintageDrumGenre.DRUMULATOR_INDUSTRIAL -> VintageDrumGenre.DRUMULATOR_ALTERNATIVE
+        else -> genre
+    }
+
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.second?.drumVoice
 
     fun generateKit(
@@ -185,7 +191,8 @@ internal object DrumulatorSampleBank {
         activePadIndices: Set<Int>,
         checkCancelled: () -> Unit
     ): List<KitPad> {
-        val preset = presets.firstOrNull { it.genre == genre }
+        val target = baseGenre(genre)
+        val preset = presets.firstOrNull { it.genre == target }
             ?: error("No Drumulator preset for ${genre.name}")
         return preset.voices.mapIndexed { index, voice ->
             checkCancelled()
@@ -214,25 +221,52 @@ internal object DrumulatorSampleBank {
                 decodeMuLaw(bytes[i].toInt() and 255)
             }
         }
-        val tunedClock = (PLAYBACK_HZ * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
-        val audio = WavFileDecoder.resampleFloat(source, 1, tunedClock, sampleRate, checkCancelled)
+        val audio = WavFileDecoder.resampleFloat(source, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
+        if (audio.isEmpty()) return audio
+        val dacProfile = when (voice.family) {
+            0 -> VintageDacDsp.DacProfile(
+                cutoffHz = 7_600f,
+                envSweepHz = 2_800f,
+                envDecayMs = 20f,
+                poles = 4,
+                resonance = 0.12f,
+                zohAmount = 0.11f,
+                drive = 0.14f,
+                asymmetry = 0.03f,
+                eqFreqHz = 95f,
+                eqGainDb = 0.9f,
+                eqQ = 0.9f
+            )
+            1, 2, 4, 7 -> VintageDacDsp.DacProfile(
+                cutoffHz = 9_200f,
+                envSweepHz = 2_200f,
+                envDecayMs = 22f,
+                poles = 4,
+                resonance = 0.13f,
+                zohAmount = 0.12f,
+                drive = 0.14f,
+                asymmetry = 0.03f,
+                eqFreqHz = 1_800f,
+                eqGainDb = 0.7f,
+                eqQ = 1.2f
+            )
+            else -> VintageDacDsp.DacProfile(
+                cutoffHz = 10_800f,
+                poles = 4,
+                resonance = 0.08f,
+                zohAmount = 0.10f,
+                drive = 0.10f,
+                asymmetry = 0.02f
+            )
+        }
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, PLAYBACK_HZ, dacProfile)
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-        val level = patch.level * minOf(0.98f, 0.98f / peak)
-
-        val release = if (voice.drumVoice == DrumVoice.CLOSED_HAT) {
-            val resistance = 10.125 + 50 * patch.decayScale
-            resistance / (1000.0 + resistance)
-        } else 1.0
-        if (release >= 0.999) {
-            return OfflineFloatAdmission.floats(audio.size) { audio[it] * level }
-        }
-        val holdFrames = sampleRate / 200
-        val decay = exp(-1.0 / (release * sampleRate)).toFloat()
-        var gain = level
-        return OfflineFloatAdmission.floats(audio.size) { index ->
-            if (index >= holdFrames) gain *= decay
-            audio[index] * gain
-        }
+        val makeup = if (peak in 0.01f..0.48f) minOf(2.0f, 0.72f / peak) else 1f
+        val headroom = if (peak > 1e-6f) minOf(makeup, 0.94f / peak) else 1f
+        val level = patch.level * headroom
+        val out = OfflineFloatAdmission.floats(audio.size) { audio[it] * level }
+        VintageDacDsp.applyCosineEdgeFadesInPlace(out, sampleRate)
+        return out
     }
 
     private fun decodeMuLaw(code: Int): Float {

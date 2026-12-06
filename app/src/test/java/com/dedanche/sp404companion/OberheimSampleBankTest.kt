@@ -31,7 +31,9 @@ class OberheimSampleBankTest {
             VintageDrumGenre.TR707_PHONK, VintageDrumGenre.TR707_BOOMBAP
         )
         for (original in originalBanks) {
-            val savedGenres = VintageDrumGenre.entries.filter { it.usesSampleBanks && it.machineGroup == original.machineGroup && it.isModern }
+            val savedGenres = VintageDrumGenre.entries.filter {
+                it.usesSampleBanks && it.machineGroup == original.machineGroup && it.isModern && it.styleId in 1..5
+            }
             assertEquals(rolandStyles.map { it.suggestedBpm() }, savedGenres.map { it.suggestedBpm() })
             val (_, base) = VintageDrumSynth.generateRandomKit(original, Random(1), emptySet())
             val kitPatches = savedGenres.map { genre ->

@@ -112,4 +112,27 @@ class VaRhythmKitsTest {
             assertEquals(voice, absent909.voice)
         }
     }
+
+    @Test fun tr909TomsAlwaysStayOrderedLowMidHigh() {
+        for (seed in 1..20) {
+            val kit = KitGenerator.generateRandomKit(
+                KitFlavor.TR909_TECHNO_CLUB,
+                random = Random(seed),
+                activePadIndices = emptySet()
+            )
+            val lt = kit[9].drumPatch!!.pitchHz
+            val mt = kit[13].drumPatch!!.pitchHz
+            val ht = kit[10].drumPatch!!.pitchHz
+            assertTrue("Seed $seed inverted 909 toms: LT=$lt MT=$mt HT=$ht", lt < mt && mt < ht)
+        }
+    }
+
+    @Test fun tr808CowbellAndMaracasHaveHealthySpectraAndNoEnvelopeInversion() {
+        val kit = KitGenerator.generateRandomKit(KitFlavor.TR808_CLASSIC, random = Random(808))
+        val maracas = kit[5].pcm
+        val cowbell = kit[11].pcm
+        assertTrue("808 Maracas should keep bright energy > 4 kHz", highBandEnergyShare(maracas, 4000.0) > 0.35)
+        assertTrue("808 Cowbell should sustain past 120 ms", energyTimeMs(cowbell) > 120.0)
+        assertTrue("808 Cowbell should keep audible body < 1.2 kHz", highBandEnergyShare(cowbell, 1200.0) < 0.92)
+    }
 }

@@ -174,6 +174,52 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val REGGAE_DUB_GROOVE = GroovePattern(
+        name = "REGGAE DUB",
+        swingPercent = 56,
+        steps = listOf(
+            listOf(4, 13, 15),  // 1 (Hat + Shaker + Crash)
+            listOf(4),          // 2
+            listOf(4, 7),       // 3 (Rim)
+            listOf(13),         // 4
+            listOf(2, 3, 4, 7), // 5 (One-drop Kick + Snare + Rim)
+            listOf(4),          // 6
+            listOf(4, 6),       // 7 (Open Hat)
+            listOf(12, 13),     // 8 (Ghost Snare)
+            listOf(2, 4, 14),   // 9 (Steppers Kick + Perc)
+            listOf(4),          // 10
+            listOf(4, 7),       // 11 (Rim)
+            listOf(13),         // 12
+            listOf(2, 3, 4, 7), // 13 (One-drop Kick + Snare + Rim)
+            listOf(4),          // 14
+            listOf(6, 14),      // 15 (Open Hat + Perc)
+            listOf(7, 12)       // 16 (Rim + Ghost)
+        )
+    )
+
+    private val ELECTRO_FUNK_GROOVE = GroovePattern(
+        name = "ELECTRO",
+        swingPercent = 52,
+        steps = listOf(
+            listOf(2, 4, 15),   // 1 (Kick + Hat + Crash)
+            listOf(4),          // 2
+            listOf(4, 6),       // 3 (Open Hat)
+            listOf(2, 13),      // 4 (Syncopated Kick)
+            listOf(3, 4, 12),   // 5 (Snare + Hat + Accent)
+            listOf(4, 14),      // 6 (Cowbell/Perc)
+            listOf(2, 4),       // 7 (Syncopated Kick)
+            listOf(4, 12),      // 8 (Ghost Snare)
+            listOf(4, 14),      // 9
+            listOf(4, 13),      // 10
+            listOf(2, 4, 6),    // 11 (Syncopated Kick + Open Hat)
+            listOf(4),          // 12
+            listOf(3, 4, 12),   // 13 (Snare + Hat + Accent)
+            listOf(4, 14),      // 14
+            listOf(2, 4, 10),   // 15 (Kick + Tom)
+            listOf(7, 12)       // 16 (Rim + Ghost)
+        )
+    )
+
     private val FOUR_FLOOR_GROOVE = GroovePattern(
         name = "4/4 CLUB",
         swingPercent = 53,
@@ -663,6 +709,155 @@ object AsciiGrooveSequencer {
         }
     }
 
+    /** Remaps standard `[OLD]` pad triggers to match each vintage machine's actual pad layout & empty slots. */
+    fun remapForVintageMachine(mapped: GroovePattern, vintageDrumGenre: VintageDrumGenre): GroovePattern {
+        if (vintageDrumGenre.usesSampleBanks && (
+                vintageDrumGenre.machineGroup == VintageMachineGroup.LM2 ||
+                    vintageDrumGenre.machineGroup == VintageMachineGroup.TR505
+                )
+        ) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad -> if (pad == 1) 0 else pad }.distinct()
+            })
+        }
+        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.TR707) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad -> if (pad == 12) 5 else pad }.distinct()
+            })
+        }
+        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.TR727) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad -> if (pad == 7) 5 else pad }.distinct()
+            })
+        }
+        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.RZ1) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad ->
+                    when (pad) {
+                        1 -> 0
+                        5 -> 4
+                        12 -> 13
+                        else -> pad
+                    }
+                }.distinct()
+            })
+        }
+        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMTRAKS) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad ->
+                    when (pad) {
+                        1 -> 0
+                        5 -> 4
+                        10 -> 9
+                        else -> pad
+                    }
+                }.distinct()
+            })
+        }
+        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DMX && vintageDrumGenre.usesSampleBanks) {
+            // DMX_SAMPLES pad 1 is Reggae Snare, not Alt Kick.
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad -> if (pad == 1) 0 else pad }.distinct()
+            })
+        }
+        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.mapNotNull { pad ->
+                    when (DrumulatorSampleBank.baseGenre(vintageDrumGenre)) {
+                        VintageDrumGenre.DRUMULATOR_STOCK -> when (pad) {
+                            12 -> 2
+                            15 -> null
+                            else -> pad
+                        }
+                        VintageDrumGenre.DRUMULATOR_ROCK -> when (pad) {
+                            12 -> 5
+                            13 -> 7
+                            else -> pad
+                        }
+                        VintageDrumGenre.DRUMULATOR_JAZZ -> when (pad) {
+                            12 -> 7
+                            13 -> null
+                            14 -> 12
+                            else -> pad
+                        }
+                        VintageDrumGenre.DRUMULATOR_ELECTRIC1 -> when (pad) {
+                            7 -> 5
+                            15 -> 13
+                            else -> pad
+                        }
+                        VintageDrumGenre.DRUMULATOR_ELECTRIC2 -> if (pad == 13) 11 else pad
+                        VintageDrumGenre.DRUMULATOR_ALTERNATIVE -> when (pad) {
+                            12 -> 2
+                            13 -> 11
+                            else -> pad
+                        }
+                        else -> pad
+                    }
+                }.distinct()
+            })
+        }
+        if (vintageDrumGenre.machineGroup == VintageMachineGroup.RX5) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.mapNotNull { pad ->
+                    when (Rx5SampleBank.baseGenre(vintageDrumGenre)) {
+                        VintageDrumGenre.RX5_WRC01A -> if (pad == 1) 0 else pad
+                        VintageDrumGenre.RX5_WRC01B -> when (pad) {
+                            12 -> 8
+                            13 -> 7
+                            14 -> 4
+                            15 -> 2
+                            else -> pad
+                        }
+                        VintageDrumGenre.RX5_WRC02A -> when (pad) {
+                            4 -> 14
+                            6 -> 15
+                            10 -> 9
+                            11 -> 13
+                            else -> pad
+                        }
+                        VintageDrumGenre.RX5_WRC02B -> when (pad) {
+                            1 -> 0
+                            2 -> 8
+                            3 -> 11
+                            7 -> 5
+                            15 -> 6
+                            else -> pad
+                        }
+                        VintageDrumGenre.RX5_WRC03 -> when (pad) {
+                            4 -> null
+                            6 -> 15
+                            7 -> 5
+                            12 -> 8
+                            13 -> 9
+                            14 -> 10
+                            else -> pad
+                        }
+                        VintageDrumGenre.RX5_WRC04 -> when (pad) {
+                            4 -> null
+                            6 -> 14
+                            13 -> 11
+                            15 -> 1
+                            else -> pad
+                        }
+                        else -> pad
+                    }
+                }.distinct()
+            })
+        }
+        if (!vintageDrumGenre.isDxSampleBank) return mapped
+        // DX has one kick, one hat sample, and one tom sample in the supplied bank.
+        return mapped.copy(steps = mapped.steps.map { step ->
+            step.map { pad ->
+                when (pad) {
+                    1 -> 0
+                    5, 6 -> 4
+                    9 -> 8
+                    else -> pad
+                }
+            }.distinct()
+        })
+    }
+
     /** Stock grooves use the VA role layout. Edited grids retain literal pad assignments. */
     fun forEngineLayout(pattern: GroovePattern, activeTab: Int): GroovePattern {
         if (pattern.name.startsWith("SHATTA") && activeTab == 1) return SHATTA_BASS_GROOVE
@@ -737,65 +932,14 @@ object AsciiGrooveSequencer {
                 vintageDrumGenre.styleId in 1..4 -> TRAP_DRILL_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
                 vintageDrumGenre.styleId == 5 -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 57)
                 vintageDrumGenre.styleId == 6 -> DANCEHALL_90S_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                vintageDrumGenre.styleId == 7 -> REGGAE_DUB_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                vintageDrumGenre.styleId == 8 -> ELECTRO_FUNK_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                vintageDrumGenre.styleId in 9..11 -> FOUR_FLOOR_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                vintageDrumGenre.styleId == 12 -> AFRO_DEMBOW_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
                 vintageDrumGenre == VintageDrumGenre.R100_ORIGINAL -> FOUR_FLOOR_GROOVE.copy(name = "OLD R-100")
                 else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
             }
-            val mapped = forEngineLayout(baseOld, VintageDrumSynth.TAB)
-            if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.LM2) {
-                return mapped.copy(steps = mapped.steps.map { step ->
-                    step.map { pad -> if (pad == 1) 0 else pad }.distinct()
-                })
-            }
-            if (vintageDrumGenre.machineGroup == VintageMachineGroup.DMX && vintageDrumGenre.usesSampleBanks &&
-                vintageDrumGenre.styleId in 1..4
-            ) {
-                // DMX_SAMPLES pad 1 is Reggae Snare, not Alt Kick.
-                return mapped.copy(steps = mapped.steps.map { step ->
-                    step.map { pad -> if (pad == 1) 0 else pad }.distinct()
-                })
-            }
-            if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR) {
-                return mapped.copy(steps = mapped.steps.map { step ->
-                    step.mapNotNull { pad ->
-                        when (vintageDrumGenre) {
-                            VintageDrumGenre.DRUMULATOR_STOCK -> when (pad) {
-                                12 -> 2
-                                15 -> null
-                                else -> pad
-                            }
-                            VintageDrumGenre.DRUMULATOR_ROCK -> when (pad) {
-                                12 -> 5
-                                13 -> 7
-                                else -> pad
-                            }
-                            VintageDrumGenre.DRUMULATOR_JAZZ -> when (pad) {
-                                12 -> 7
-                                13 -> null
-                                else -> pad
-                            }
-                            VintageDrumGenre.DRUMULATOR_ELECTRIC2 -> if (pad == 13) 11 else pad
-                            VintageDrumGenre.DRUMULATOR_ALTERNATIVE -> when (pad) {
-                                12 -> 2
-                                13 -> 11
-                                else -> pad
-                            }
-                            else -> pad
-                        }
-                    }.distinct()
-                })
-            }
-            if (!vintageDrumGenre.isDxSampleBank) return mapped
-            // DX has one kick, one hat sample, and one tom sample in the supplied bank.
-            return mapped.copy(steps = mapped.steps.map { step ->
-                step.map { pad ->
-                    when (pad) {
-                        1 -> 0
-                        5, 6 -> 4
-                        9 -> 8
-                        else -> pad
-                    }
-                }.distinct()
-            })
+            return remapForVintageMachine(forEngineLayout(baseOld, VintageDrumSynth.TAB), vintageDrumGenre)
         }
         if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
             name = "SFX FX",

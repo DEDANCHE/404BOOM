@@ -14,10 +14,16 @@ fun DrumPatch.validated(): DrumPatch {
         noiseDecayMs, velocityTone, velocityAttack, bellRatio, bellDamping, resonance,
         transientPunch, snareSnappy, analogDrift, sustainPunch, clapSpreadMs, clickLevel,
         filterEnvSemi, filterDecayMs, noiseColorQ, bridgeMix)
-    return copy(pitchHz = pitchHz.coerceIn(voice.pitchRange), decayMs = decayMs.coerceIn(if (voice == DrumVoice.CLOSED_HAT) 8f else 20f, 600f),
-        sweep = sweep.coerceIn(0f, 1f), noise = noise.coerceIn(0f, 1f), toneHz = toneHz.coerceIn(800f, 18000f),
+    val maxDecay = when (voice) {
+        DrumVoice.KICK, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2200f
+        DrumVoice.CLAP, DrumVoice.TOM -> 1200f
+        else -> 600f
+    }
+    val minTone = if (voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
+    return copy(pitchHz = pitchHz.coerceIn(voice.pitchRange), decayMs = decayMs.coerceIn(if (voice == DrumVoice.CLOSED_HAT) 8f else 20f, maxDecay),
+        sweep = sweep.coerceIn(0f, 1f), noise = noise.coerceIn(0f, 1f), toneHz = toneHz.coerceIn(minTone, 18000f),
         drive = drive.coerceIn(0f, 1f), attackMs = attackMs.coerceIn(.1f, 30f), level = level.coerceIn(0f, 1f),
-        pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f), noiseDecayMs = noiseDecayMs.coerceIn(0f, 600f),
+        pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f), noiseDecayMs = noiseDecayMs.coerceIn(0f, maxDecay),
         velocityTone = velocityTone.coerceIn(0f, 1f), velocityAttack = velocityAttack.coerceIn(0f, 1f),
         bellRatio = bellRatio.coerceIn(1f, 3f), bellDamping = bellDamping.coerceIn(0f, 1f),
         resonance = resonance.coerceIn(.5f, 8f), transientPunch = transientPunch.coerceIn(-1f, 1f),

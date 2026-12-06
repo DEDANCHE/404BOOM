@@ -895,6 +895,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
+        val current = _state.value
+        val prevMachine = current.selectedVintageDrumGenre.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup
+        val keepLocks = current.keepLocksOnGenreChange && prevMachine != null && prevMachine == genre.machineGroup
         _state.update {
             it.copy(
                 selectedVintageDrumGenre = genre,
@@ -902,7 +905,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = "LOADING ${genre.shortLabel.uppercase()}..."
             )
         }
-        rollVintageDrumKit(initial = true)
+        rollVintageDrumKit(initial = !keepLocks)
     }
 
     fun selectScale(scale: MusicalScale) {
@@ -1208,10 +1211,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val slot = current.activePads.getOrNull(padIndex) ?: return
         if (slot.isEmptyCollectorSlot()) {
             if (!fromSequencer) {
+                val emptyMsg = if (current.isVintageDrumTab) {
+                    "OLD PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
+                } else {
+                    "[PADS] B${current.activeCollectorBankIndex + 1} PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
+                }
                 _state.update {
                     it.copy(
                         selectedPadIndex = padIndex,
-                        statusMessage = if (it.isExporting) it.statusMessage else "[PADS] B${current.activeCollectorBankIndex + 1} PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
+                        statusMessage = if (it.isExporting) it.statusMessage else emptyMsg
                     )
                 }
             }
@@ -1549,13 +1557,23 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         return applied
     }
 
-    fun tweakSelectedVintageSampleVoice(pitchDelta: Float, levelDelta: Float, hatDecayDelta: Float) {
+    fun tweakSelectedVintageSampleVoice(
+        pitchDelta: Float = 0f,
+        levelDelta: Float = 0f,
+        hatDecayDelta: Float = 0f,
+        attackDeltaMs: Float = 0f,
+        bendDeltaSemis: Float = 0f,
+        toggleReverse: Boolean = false
+    ) {
         val snap = _state.value
         val slot = snap.activePads.getOrNull(snap.selectedPadIndex) ?: return
         val patch = slot.kitPad.vintageDrumPatch?.takeIf { it.usesSampleBank } ?: return
         val updated = patch.copy(
             pitchSemitones = patch.pitchSemitones + pitchDelta,
+            attackMs = patch.attackMs + attackDeltaMs,
             decayScale = patch.decayScale + hatDecayDelta,
+            pitchEnvSemitones = patch.pitchEnvSemitones + bendDeltaSemis,
+            reverse = if (toggleReverse) !patch.reverse else patch.reverse,
             level = patch.level + levelDelta
         ).validated()
         if (updated == patch) return
@@ -1577,7 +1595,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val channel = VintageDrumSynth.presetInfo(patch.presetId).muteGroup
         val linn = LinnDrumSampleBank.contains(patch.presetId)
         val drumulator = DrumulatorSampleBank.contains(patch.presetId)
+        val rx5 = Rx5SampleBank.contains(patch.presetId)
         val tr505 = Tr505SampleBank.contains(patch.presetId)
+        val tr707 = Tr707SampleBank.contains(patch.presetId)
+        val tr727 = Tr727SampleBank.contains(patch.presetId)
+        val rz1 = Rz1SampleBank.contains(patch.presetId)
+        val drumtraks = DrumtraksSampleBank.contains(patch.presetId)
         val knob = LinnDrumSampleBank.tuningKnob(patch.presetId)
         val affected = snap.vintageDrumPads.mapNotNull { candidate ->
             val other = candidate.kitPad.vintageDrumPatch?.takeIf {
@@ -1586,18 +1609,22 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val sameChannel = VintageDrumSynth.presetInfo(other.presetId).muteGroup == channel
             val sharesTuning = when {
                 linn -> knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob
-                drumulator -> false
-                tr505 -> false
+                drumulator || tr505 || tr707 || tr727 || rz1 -> false
+                rx5 || drumtraks -> candidate.index == slot.index
                 else -> sameChannel
             }
             val sharesLevel = when {
                 linn -> LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId)
-                drumulator -> candidate.index == slot.index || (channel != 0 && sameChannel)
+                drumulator || rx5 || tr505 || rz1 || drumtraks -> candidate.index == slot.index
+                tr707 || tr727 -> candidate.index == slot.index || (channel != 0 && sameChannel)
                 else -> sameChannel
             }
             val replacement = other.copy(
                 pitchSemitones = if (sharesTuning && pitchDelta != 0f) updated.pitchSemitones else other.pitchSemitones,
+                attackMs = if (candidate.index == slot.index && attackDeltaMs != 0f) updated.attackMs else other.attackMs,
                 decayScale = if (candidate.index == slot.index && hatDecayDelta != 0f) updated.decayScale else other.decayScale,
+                pitchEnvSemitones = if (candidate.index == slot.index && bendDeltaSemis != 0f) updated.pitchEnvSemitones else other.pitchEnvSemitones,
+                reverse = if (candidate.index == slot.index && toggleReverse) updated.reverse else other.reverse,
                 level = if (sharesLevel && levelDelta != 0f) updated.level else other.level
             ).validated()
             if (replacement == other) null else candidate to adjusted(candidate.kitPad, replacement)
@@ -1623,7 +1650,26 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val pads = current.vintageDrumPads.map { old ->
                     rerendered[old.index]?.let { old.copy(kitPad = it) } ?: old
                 }
-                _state.update { it.copy(vintageDrumPads = pads, statusMessage = label) }
+                val undoSnapshot = synchronized(padUndoLock) {
+                    for ((original, _) in affected) {
+                        if (original.kitPad.pcm.isNotEmpty()) {
+                            val key = PadUndoKey(VintageDrumSynth.TAB, -1, original.index)
+                            if (key !in padUndoOriginals) {
+                                padUndoOriginals[key] = original.kitPad.deepCopyAudio()
+                            }
+                            padAbEdited.remove(key)
+                        }
+                    }
+                    padUndoOriginals.keys.toSet() to padAbEdited.keys.toSet()
+                }
+                _state.update {
+                    it.copy(
+                        vintageDrumPads = pads,
+                        padUndoKeys = undoSnapshot.first,
+                        padAbOriginalKeys = undoSnapshot.second,
+                        statusMessage = label
+                    )
+                }
                 updateHistoryForTab(VintageDrumSynth.TAB, pads)
                 true
             }
@@ -1963,7 +2009,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun cycleSelectedPadVintageStyle() = transformSelectedPadPatch { kp ->
         val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
         if (p.usesSampleBank) return@transformSelectedPadPatch null
-        val nextStyle = (p.modernStyle + 1) % VintageDrumSynth.STYLE_LABELS.size
+        val nextStyle = (p.modernStyle + 1) % VintageDrumSynth.LEGACY_STYLE_COUNT
         val nextPatch = p.copy(modernMode = nextStyle != 0, modernStyle = nextStyle).validated()
         val label = VintageDrumSynth.STYLE_LABELS[nextStyle]
         kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to "OLD STYLE -> $label"
@@ -2500,7 +2546,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
         val shapingChanged = masterColorMode != prevColor || tailLimitMode != prevTail || dynamicsMode != prevDynamics
         val tuningChanged = clampedRoot != prevRoot || selectedScale != prevScale
-        val needsTuningReroll = tuningChanged && effectiveTab !in setOf(21, CuicaBank.TAB, ClavesGuiroBank.TAB, EngineTab.COLLECTOR_TAB_ID)
+        val needsTuningReroll = tuningChanged && effectiveTab !in setOf(21, CuicaBank.TAB, ClavesGuiroBank.TAB, VintageDrumSynth.TAB, EngineTab.COLLECTOR_TAB_ID)
         if (needsTuningReroll && _state.value.activeTab != EngineTab.COLLECTOR_TAB_ID) {
             rollActiveKit()
         } else if (shapingChanged && effectiveTab != EngineTab.COLLECTOR_TAB_ID) {

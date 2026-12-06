@@ -1,5 +1,6 @@
 package com.dedanche.sp404companion.core.storage
 
+import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
@@ -8,8 +9,12 @@ import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.OberheimSampleBank
+import com.dedanche.sp404companion.core.audio.Rx5SampleBank
+import com.dedanche.sp404companion.core.audio.Rz1SampleBank
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
+import com.dedanche.sp404companion.core.audio.Tr707SampleBank
+import com.dedanche.sp404companion.core.audio.Tr727SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.json.JSONArray
@@ -69,8 +74,15 @@ object KitShareCodec {
     }
 
     internal fun isDxEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
-        engineTag == "OLD" && VintageDrumGenre.entries.any { it.name == genre && it.isDxSampleBank } &&
-            OberheimSampleBank.isDxEmptyPad(index)
+        engineTag == "OLD" && (
+            (VintageDrumGenre.entries.any { it.name == genre && it.isDxSampleBank } &&
+                OberheimSampleBank.isDxEmptyPad(index)) ||
+                Rx5SampleBank.isEmptyPad(genre, index) ||
+                Tr707SampleBank.isEmptyPad(genre, index) ||
+                Tr727SampleBank.isEmptyPad(genre, index) ||
+                Rz1SampleBank.isEmptyPad(genre, index) ||
+                DrumtraksSampleBank.isEmptyPad(genre, index)
+            )
 
     internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 

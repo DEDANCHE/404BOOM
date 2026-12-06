@@ -69,7 +69,7 @@ internal fun AsciiPadTweakBar(
     bg: Color,
     dim: Color,
     accent: Color,
-    onVintageSampleTweak: (pitchDelta: Float, levelDelta: Float, hatDecayDelta: Float) -> Unit,
+    onVintageSampleTweak: (pitchDelta: Float, levelDelta: Float, hatDecayDelta: Float, attackDeltaMs: Float, bendDeltaSemis: Float, toggleReverse: Boolean) -> Unit,
     onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
@@ -152,26 +152,87 @@ internal fun AsciiPadTweakBar(
             )
         }
         if (samplePatch != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (samplePatch.hasSampleTuning) {
+            if (samplePatch.isRx5Voice) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TweakStepGroup(
                         TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, samplePatch.pitchSemitones),
-                            { onVintageSampleTweak(-1f, 0f, 0f) }, { onVintageSampleTweak(1f, 0f, 0f) }),
+                            { onVintageSampleTweak(-1f, 0f, 0f, 0f, 0f, false) },
+                            { onVintageSampleTweak(1f, 0f, 0f, 0f, 0f, false) }),
                         fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
                     )
-                }
-                if (samplePatch.hasSampleHatDecay) {
                     TweakStepGroup(
-                        TweakParameter("DEC", "${(samplePatch.decayScale * 50f).roundToInt()}%",
-                            { onVintageSampleTweak(0f, 0f, -0.1f) }, { onVintageSampleTweak(0f, 0f, 0.1f) }),
+                        TweakParameter("ATK", "${samplePatch.attackMs.roundToInt()}ms",
+                            { onVintageSampleTweak(0f, 0f, 0f, -10f, 0f, false) },
+                            { onVintageSampleTweak(0f, 0f, 0f, 10f, 0f, false) }),
+                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                    )
+                    TweakStepGroup(
+                        TweakParameter("DEC", "${(samplePatch.decayScale * 100f).roundToInt()}%",
+                            { onVintageSampleTweak(0f, 0f, -0.1f, 0f, 0f, false) },
+                            { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
                         fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
                     )
                 }
-                TweakStepGroup(
-                    TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",
-                        { onVintageSampleTweak(0f, -0.05f, 0f) }, { onVintageSampleTweak(0f, 0.05f, 0f) }),
-                    fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TweakStepGroup(
+                        TweakParameter("BEND", "%+.0fst".format(Locale.ROOT, samplePatch.pitchEnvSemitones),
+                            { onVintageSampleTweak(0f, 0f, 0f, 0f, -2f, false) },
+                            { onVintageSampleTweak(0f, 0f, 0f, 0f, 2f, false) }),
+                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                    )
+                    TweakStepGroup(
+                        TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",
+                            { onVintageSampleTweak(0f, -0.05f, 0f, 0f, 0f, false) },
+                            { onVintageSampleTweak(0f, 0.05f, 0f, 0f, 0f, false) }),
+                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                    )
+                    val revOn = samplePatch.reverse
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                            .background(if (revOn && canTweak) accent else Color.Transparent)
+                            .border(1.dp, if (!canTweak) disabledColor else if (revOn) accent else dim)
+                            .clickable(enabled = canTweak) {
+                                onVintageSampleTweak(0f, 0f, 0f, 0f, 0f, true)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (revOn) "[REV ON]" else "[REV OFF]",
+                            color = if (!canTweak) disabledColor else if (revOn) bg else fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (samplePatch.hasSampleTuning) {
+                        TweakStepGroup(
+                            TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, samplePatch.pitchSemitones),
+                                { onVintageSampleTweak(-1f, 0f, 0f, 0f, 0f, false) },
+                                { onVintageSampleTweak(1f, 0f, 0f, 0f, 0f, false) }),
+                            fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                        )
+                    }
+                    if (samplePatch.hasSampleHatDecay) {
+                        TweakStepGroup(
+                            TweakParameter("DEC", "${(samplePatch.decayScale * 50f).roundToInt()}%",
+                                { onVintageSampleTweak(0f, 0f, -0.1f, 0f, 0f, false) },
+                                { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
+                            fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                        )
+                    }
+                    TweakStepGroup(
+                        TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",
+                            { onVintageSampleTweak(0f, -0.05f, 0f, 0f, 0f, false) },
+                            { onVintageSampleTweak(0f, 0.05f, 0f, 0f, 0f, false) }),
+                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                    )
+                }
             }
             val showSampleToolbar = !state.isVintageDrumTab || (state.canUndoSelectedPad && canTweak)
             if (showSampleToolbar) {

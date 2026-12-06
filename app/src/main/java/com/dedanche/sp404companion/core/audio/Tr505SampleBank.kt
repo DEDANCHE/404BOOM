@@ -2,63 +2,65 @@ package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
-/** Bundled public-domain Roland TR-505 PCM voice samples. */
+/**
+ * Bundled Roland TR-505 (1986) IC11 ROM voice bank.
+ * Fixed native 25,000 Hz 8-bit unsigned PCM playback with authentic 8-channel TDM mute groups.
+ */
 internal object Tr505SampleBank {
-    const val FIRST_ID = 232
+    const val FIRST_ID = Rx5SampleBank.FIRST_ID + Rx5SampleBank.VOICE_COUNT
     const val VOICE_COUNT = 16
-    const val MACHINE = 7
+    const val MACHINE = 8
     const val PLAYBACK_HZ = 25_000
 
     private data class Voice(
         val id: Int,
         val name: String,
+        val padLabel: String,
         val resource: String,
         val family: Int,
         val muteGroup: Int,
-        val drumVoice: DrumVoice?,
-        val nominalDecayMs: Float
+        val drumVoice: DrumVoice? = null,
+        val nominalDecayMs: Float = 160f
     )
 
+    // Standard 16-pad layout with authentic TR-505 Owner's Manual mute groups:
+    // 0=independent (BD, SD), 1=CHH/OHH, 2=Crash/Ride, 3=Toms+Timbale, 4=Congas, 5=Cowbells, 6=Rim/Clap.
     private val voices = listOf(
-        Voice(232, "TR-505 KICK", "tr505-kick.wav", 0, 0, DrumVoice.KICK, 180f),
-        Voice(233, "TR-505 TIMBAL", "tr505-timbal.wav", 2, 5, DrumVoice.PERC, 330f),
-        Voice(234, "TR-505 SNARE", "tr505-snare.wav", 1, 0, DrumVoice.SNARE, 220f),
-        Voice(235, "TR-505 HANDCLAP", "tr505-clap.wav", 4, 7, DrumVoice.CLAP, 190f),
-        Voice(236, "TR-505 CLOSED HI-HAT", "tr505-hihat-closed.wav", 3, 1, DrumVoice.CLOSED_HAT, 80f),
-        Voice(237, "TR-505 RIMSHOT", "tr505-rim.wav", 7, 7, DrumVoice.RIMSHOT, 120f),
-        Voice(238, "TR-505 OPEN HI-HAT", "tr505-hihat-open.wav", 3, 1, DrumVoice.OPEN_HAT, 900f),
-        Voice(239, "TR-505 RIDE", "tr505-ride.wav", 3, 8, DrumVoice.CYMBAL, 1600f),
-        Voice(240, "TR-505 TOM HIGH", "tr505-tom-h.wav", 2, 5, DrumVoice.TOM, 300f),
-        Voice(241, "TR-505 TOM MID", "tr505-tom-m.wav", 2, 5, DrumVoice.TOM, 350f),
-        Voice(242, "TR-505 TOM LOW", "tr505-tom-l.wav", 2, 5, DrumVoice.TOM, 420f),
-        Voice(243, "TR-505 COWBELL HIGH", "tr505-cowb-h.wav", 5, 6, DrumVoice.COWBELL, 220f),
-        Voice(244, "TR-505 COWBELL LOW", "tr505-cowb-l.wav", 5, 6, DrumVoice.COWBELL, 240f),
-        Voice(245, "TR-505 CONGA HIGH", "tr505-conga-h.wav", 2, 4, DrumVoice.PERC, 260f),
-        Voice(246, "TR-505 CONGA LOW", "tr505-conga-l.wav", 2, 4, DrumVoice.PERC, 430f),
-        Voice(247, "TR-505 CRASH", "tr505-crash.wav", 3, 8, DrumVoice.CYMBAL, 2400f)
+        Voice(316, "TR-505 BASS DRUM", "505 BASS DRUM", "05_Bass_Drum.wav", 0, 0, DrumVoice.KICK, 81f),
+        Voice(317, "TR-505 CONGA LOW", "505 CONGA LOW", "06_Low_Conga.wav", 2, 4, DrumVoice.PERC, 163f),
+        Voice(318, "TR-505 SNARE", "505 SNARE", "07_Snare_Drum.wav", 1, 0, DrumVoice.SNARE, 163f),
+        Voice(319, "TR-505 HAND CLAP", "505 HAND CLAP", "09_Hand_Clap.wav", 4, 6, DrumVoice.CLAP, 161f),
+        Voice(320, "TR-505 CLOSED HH", "505 CLOSED HH", "16_Closed_HiHat.wav", 3, 1, DrumVoice.CLOSED_HAT, 184f),
+        Voice(321, "TR-505 TIMBALE", "505 TIMBALE", "01_Timbale.wav", 2, 3, DrumVoice.PERC, 327f),
+        Voice(322, "TR-505 OPEN HH", "505 OPEN HH", "15_Open_HiHat.wav", 3, 1, DrumVoice.OPEN_HAT, 325f),
+        Voice(323, "TR-505 RIM SHOT", "505 RIM SHOT", "11_Rim_Shot.wav", 7, 6, DrumVoice.RIMSHOT, 82f),
+        Voice(324, "TR-505 TOM HIGH", "505 TOM HIGH", "03_High_Tom.wav", 2, 3, DrumVoice.TOM, 326f),
+        Voice(325, "TR-505 TOM MID", "505 TOM MID", "04_Mid_Tom.wav", 2, 3, DrumVoice.TOM, 325f),
+        Voice(326, "TR-505 TOM LOW", "505 TOM LOW", "02_Low_Tom.wav", 2, 3, DrumVoice.TOM, 322f),
+        Voice(327, "TR-505 COWBELL HI", "505 COWBELL HI", "12_High_Cowbell.wav", 5, 5, DrumVoice.COWBELL, 163f),
+        Voice(328, "TR-505 CONGA HIGH", "505 CONGA HIGH", "08_High_Conga.wav", 2, 4, DrumVoice.PERC, 123f),
+        Voice(329, "TR-505 COWBELL LO", "505 COWBELL LO", "10_Low_Cowbell.wav", 5, 5, DrumVoice.COWBELL, 163f),
+        Voice(330, "TR-505 RIDE", "505 RIDE", "14_Ride_Cymbal.wav", 3, 2, DrumVoice.CYMBAL, 654f),
+        Voice(331, "TR-505 CRASH", "505 CRASH", "13_Crash_Cymbal.wav", 3, 2, DrumVoice.CYMBAL, 1291f)
     )
 
-    private val voiceLookup = voices.associateBy { it.id }
     private val samples = ConcurrentHashMap<Int, FloatArray>()
 
     fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
 
-    private fun voice(id: Int): Voice? = voiceLookup[id]
+    private fun voice(id: Int): Voice? = voices.getOrNull(id - FIRST_ID)
 
-    fun info(id: Int): VintagePresetInfo? = voice(id)?.let {
+    fun info(id: Int): VintagePresetInfo? = voice(id)?.let { v ->
         VintagePresetInfo(
-            id = it.id,
-            name = it.name,
-            padLabel = it.name.removePrefix("TR-505 "),
-            machineId = MACHINE,
-            familyId = it.family,
-            muteGroup = it.muteGroup,
-            nominalHz = 0f,
-            nominalDecayMs = it.nominalDecayMs
+            v.id,
+            v.name,
+            v.padLabel,
+            MACHINE,
+            v.family,
+            v.muteGroup,
+            0f,
+            v.nominalDecayMs
         )
     }
 
@@ -70,7 +72,7 @@ internal object Tr505SampleBank {
             val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
             KitPad(
                 padIndex = index,
-                name = "505 ${voice.name.removePrefix("TR-505 ")}",
+                name = voice.padLabel,
                 pcm = if (index in activePadIndices) {
                     VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
                 } else ShortArray(0),
@@ -80,51 +82,66 @@ internal object Tr505SampleBank {
         }
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
-        val voice = requireNotNull(voice(patch.presetId))
-        val source = samples.computeIfAbsent(voice.id) {
-            val path = "/old/tr505/${voice.resource}"
+        val v = requireNotNull(voice(patch.presetId))
+        val source = samples.computeIfAbsent(v.id) {
+            val path = "/old/tr505/${v.resource}"
             val bytes = checkNotNull(javaClass.getResourceAsStream(path)) {
                 "Missing Roland TR-505 sample: $path"
-            }.use { stream ->
-                checkNotNull(WavFileDecoder.readRiff(stream, 256 * 1024, checkCancelled)) {
+            }.use {
+                checkNotNull(WavFileDecoder.readRiff(it, 64 * 1024, checkCancelled)) {
                     "Invalid Roland TR-505 WAV: $path"
                 }
             }
             val wav = checkNotNull(WavFileDecoder.decodeAtSourceRate(bytes, checkCancelled)) {
                 "Invalid Roland TR-505 WAV: $path"
             }
-            check(wav.channels == 1 && wav.sampleRate == 44_100) {
+            check(wav.channels == 1 && wav.sampleRate == PLAYBACK_HZ) {
                 "Unexpected TR-505 WAV format: $path"
             }
-            FloatArray(wav.pcmData.size) { i ->
-                if ((i and 4095) == 0) checkCancelled()
-                val signed = wav.pcmData[i] / 32768f
-                ((signed * 128f).roundToInt().coerceIn(-128, 127) / 128f).coerceIn(-1f, 1f)
-            }
+            FloatArray(wav.pcmData.size) { wav.pcmData[it] / 32768f }
         }
-        val tunedClock = (PLAYBACK_HZ * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
-        val nativeSource = WavFileDecoder.resampleFloat(
-            source, 1, 44_100, tunedClock, checkCancelled
-        )
-        val audio = WavFileDecoder.resampleFloat(
-            nativeSource, 1, tunedClock, sampleRate, checkCancelled
-        )
+        val audio = WavFileDecoder.resampleFloat(source, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
+        if (audio.isEmpty()) return audio
+        val dacProfile = when (v.family) {
+            0 -> VintageDacDsp.DacProfile(
+                cutoffHz = 8_800f,
+                poles = 2,
+                resonance = 0.04f,
+                zohAmount = 0.10f,
+                drive = 0.09f,
+                asymmetry = 0.02f,
+                eqFreqHz = 95f,
+                eqGainDb = 1.0f,
+                eqQ = 0.9f
+            )
+            3 -> VintageDacDsp.DacProfile(
+                cutoffHz = 10_800f,
+                poles = 2,
+                resonance = 0.02f,
+                zohAmount = 0.08f,
+                drive = 0.06f
+            )
+            else -> VintageDacDsp.DacProfile(
+                cutoffHz = 9_400f,
+                poles = 2,
+                resonance = 0.04f,
+                zohAmount = 0.10f,
+                drive = 0.08f,
+                asymmetry = 0.015f
+            )
+        }
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, PLAYBACK_HZ, dacProfile)
+        val voiceTrim = when (v.family) {
+            2 -> 0.76f // Toms/Congas/Timbale sit hot in the raw TR-505 ROM
+            0 -> 0.86f
+            3 -> if (v.drumVoice == DrumVoice.CYMBAL && v.id == 328) 0.74f else 0.94f
+            else -> 0.90f
+        }
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-        val level = patch.level * minOf(0.98f, 0.98f / peak)
-
-        val release = if (voice.drumVoice == DrumVoice.CLOSED_HAT) {
-            val resistance = 10.125 + 50 * patch.decayScale
-            resistance / (1000.0 + resistance)
-        } else 1.0
-        if (release >= 0.999) {
-            return OfflineFloatAdmission.floats(audio.size) { audio[it] * level }
-        }
-        val holdFrames = sampleRate / 200
-        val decay = exp(-1.0 / (release * sampleRate)).toFloat()
-        var gain = level
-        return OfflineFloatAdmission.floats(audio.size) { index ->
-            if (index >= holdFrames) gain *= decay
-            audio[index] * gain
-        }
+        val headroom = if (peak * voiceTrim > 0.94f) 0.94f / peak else voiceTrim
+        val gain = patch.level * headroom
+        val out = OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
+        VintageDacDsp.applyCosineEdgeFadesInPlace(out, sampleRate, attackFadeMs = 0.6f, releaseFadeMs = 4.0f)
+        return out
     }
 }

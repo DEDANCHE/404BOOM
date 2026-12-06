@@ -91,7 +91,7 @@ internal class BridgedTResonator(private val sampleRate: Int) {
         val effSin: Double
         val effCos: Double
         if (diodeSat > 0.05 && energy > 0.02) {
-            val droop = 1.0 - (0.018 * diodeSat * energy / (1.0 + energy)).coerceAtMost(0.025)
+            val droop = 1.0 + (0.012 * diodeSat * energy / (1.0 + energy)).coerceAtMost(0.018)
             val delta = angle * (droop - 1.0)
             val sd = sin(delta)
             val cd = cos(delta)
@@ -107,7 +107,7 @@ internal class BridgedTResonator(private val sampleRate: Int) {
         y = ny
         // Soft antiparallel silicon-diode output shaping + zero-DC quadrature 2nd-harmonic warmth
         val shaped = if (diodeSat > 1e-4) tanh(ny * outputDrive) / outputNorm else ny
-        return shaped + 0.065 * (nx * nx - ny * ny)
+        return shaped + 0.032 * (nx * nx - ny * ny)
     }
 }
 
@@ -190,51 +190,55 @@ internal class Va808MetalVoice(
     private val lowerHighPass = ResonantSvf(2200.0, 0.71, renderRate)
     private val attackHighPass = ResonantSvf(7900.0, 0.72, renderRate)
 
-    fun process(pitch: Double, decay: Double, transient: Double): Double {
-        val raw = oscillators.process(if (cymbal) 360.0 else pitch, ringAmount = 0.0, linearMix = true)
+    fun process(pitch: Double, decay: Double, transient: Double, toneNorm: Double = 0.65): Double {
+        val bankPitch = if (cymbal) 360.0 * (pitch / 4200.0).coerceIn(0.75, 1.35) else pitch
+        val raw = oscillators.process(bankPitch, ringAmount = 0.0, linearMix = true)
         val high = upperBand.processBandPass(raw)
         if (!cymbal) {
             val band = hatHighPass.processHighPass(high)
             val air = hatAir.processHighPass(raw)
             // Calibrated to CH Combo 808 (8.4 kHz Cent, -7 dB Air) & OH 808 (8.3 kHz Cent, <-70 dB Low)
             val mixture = if (closed) band * 0.84 + air * 0.62 else band + air * 0.34
-            return hatSubClean.processHighPass(vca(mixture, 1.0) * 4.6)
+            return hatSubClean.processHighPass(vca(mixture, decay) * 4.6)
         }
 
         val low = lowerBand.processBandPass(raw)
+        val t = toneNorm.coerceIn(0.0, 1.0)
         // The upper band feeds two paths with separate high-pass filters and time constants.
         val edge = attackHighPass.processHighPass(vca(high, transient))
         val sizzle = upperHighPass.processHighPass(vca(high, decay))
         val body = lowerHighPass.processHighPass(vca(low, decay * (0.40 + 0.60 * transient)))
-        return edge * 1.62 + sizzle * 2.55 + body * 1.18
+        return edge * (0.95 + 0.75 * t) + sizzle * (1.45 + 1.35 * t) + body * (1.55 - 0.85 * t)
     }
 
-    private fun vca(input: Double, envelope: Double): Double =
-        tanh(input * envelope * 2.2) * 0.50
+    private fun vca(input: Double, envelope: Double): Double {
+        val x = input * envelope * 1.85
+        return tanh(x + 0.16 * x * x) * 0.55
+    }
 }
 
 /** Filtered noise through a pulse train and a second, slower VCA. */
 internal class VaMachineClap(
-    tr808: Boolean,
+    private val tr808: Boolean,
     spread: Double,
     decay: Double,
     renderRate: Int
 ) {
-    private val spacing = spread * (if (tr808) 0.76 else 0.70)
-    private val burstCount = if (tr808) 3 else 4
-    private val rise = if (tr808) 0.00050 else 0.00024
-    private val shape = if (tr808) 3.0 else 5.5
-    private val band = ResonantSvf(if (tr808) 1050.0 else 1220.0, if (tr808) 1.45 else 1.20, renderRate)
-    private val tailBand = ResonantSvf(if (tr808) 1040.0 else 1150.0, if (tr808) 1.05 else 0.92, renderRate)
-    private val edge = ResonantSvf(if (tr808) 3400.0 else 4200.0, if (tr808) 0.85 else 0.80, renderRate)
-    private val edgeGain = if (tr808) 0.34 else 0.36
-    private val tailDecayStep = exp(-1.0 / (renderRate * decay))
-    private val tailRise = if (tr808) 0.005 else 0.002
+    private val spacing = spread * (if (tr808) 0.84 else 1.0)
+    private val burstCount = 4
+    private val rise = if (tr808) 0.00045 else 0.00028
+    private val shape = if (tr808) 2.8 else 3.4
+    private val band = ResonantSvf(if (tr808) 1050.0 else 1100.0, if (tr808) 1.55 else 1.85, renderRate)
+    private val tailBand = ResonantSvf(if (tr808) 1040.0 else 1080.0, if (tr808) 1.15 else 1.45, renderRate)
+    private val edge = ResonantSvf(if (tr808) 2800.0 else 3600.0, if (tr808) 0.80 else 0.85, renderRate)
+    private val edgeGain = if (tr808) 0.16 else 0.24
+    private val tailDecayStep = exp(-1.0 / (renderRate * decay.coerceAtLeast(0.025)))
+    private val tailRise = if (tr808) 0.0018 else 0.0016
     private val tailRiseStep = exp(-1.0 / (renderRate * tailRise))
-    private val tailLevel = if (tr808) 0.50 else 0.36
+    private val tailLevel = if (tr808) 0.58 else 0.52
     private var tailAttack = 1.0
     private var tailGain = 1.0
-    val tailStart = spacing * (if (tr808) burstCount else burstCount - 1)
+    val tailStart = spacing * (burstCount - 1)
 
     fun process(t: Double, noise: Double, accent: Double): Double {
         val filtered = band.processBandPass(noise) + edge.processHighPass(noise) * edgeGain
@@ -244,11 +248,12 @@ internal class VaMachineClap(
             val age = t - spacing * burst
             val attack = smoothSpectralTransition(age / rise)
             val fall = exp(-shape * age / spacing)
-            tanh(filtered * (1.7 + 0.7 * accent)) * attack * fall
+            tanh(filtered * (1.6 + 0.65 * accent)) * attack * fall
         } else 0.0
         if (t < tailStart) return pulse
 
-        val tail = wash * tailLevel * (1.0 - tailAttack) * tailGain
+        val shapedWash = if (tr808) wash else tanh(wash * 1.25)
+        val tail = shapedWash * tailLevel * (1.0 - tailAttack) * tailGain
         tailAttack *= tailRiseStep
         tailGain *= tailDecayStep
         return pulse + tail
@@ -472,49 +477,83 @@ internal object VaMachineColorProfiles {
     }
 
     private fun resolve808(patch: DrumPatch): VaColorProfile = when (patch.voice) {
-        DrumVoice.KICK -> tr808BassDrum
-        DrumVoice.SNARE -> tr808SnareDrum
-        DrumVoice.CLOSED_HAT -> tr808ClosedHat
-        DrumVoice.OPEN_HAT -> tr808OpenHat
-        DrumVoice.SHAKER -> tr808Maracas
-        DrumVoice.RIMSHOT -> tr808RimShot
-        DrumVoice.CLAP -> tr808HandClap
-        DrumVoice.COWBELL -> tr808Cowbell
-        DrumVoice.CYMBAL -> tr808Cymbal
-        DrumVoice.TOM -> when {
-            patch.pitchHz < 125f -> tr808LowTom
-            patch.pitchHz < 180f -> tr808MidTom
-            else -> tr808HighTom
-        }
-        DrumVoice.PERC -> when (patch.percMode) {
-            PercMode.CONGA -> when {
-                patch.pitchHz < 275f -> tr808LowConga
-                patch.pitchHz < 385f -> tr808MidConga
-                else -> tr808HighConga
-            }
-            else -> tr808Clave
-        }
+        DrumVoice.KICK -> clean808BassDrum
+        DrumVoice.SNARE -> clean808SnareDrum
+        DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> clean808Hat
+        DrumVoice.SHAKER -> clean808Maracas
+        DrumVoice.RIMSHOT -> clean808RimShot
+        DrumVoice.CLAP -> clean808HandClap
+        DrumVoice.COWBELL -> clean808Cowbell
+        DrumVoice.CYMBAL -> clean808Cymbal
+        DrumVoice.TOM, DrumVoice.PERC ->
+            if (patch.voice == DrumVoice.PERC && patch.percMode != PercMode.CONGA) clean808Clave else clean808TomConga
     }
 
     private fun resolve909(patch: DrumPatch): VaColorProfile = when (patch.voice) {
-        DrumVoice.KICK -> when {
-            patch.decayMs < 51f -> tr909ShortBassDrum
-            patch.decayMs < 77f -> tr909BassDrum
-            else -> tr909LongBassDrum
-        }
-        DrumVoice.SNARE -> if (patch.level < 0.70f) tr909SoftSnare else tr909SnareDrum
-        DrumVoice.CLOSED_HAT -> if (patch.decayMs < 30f) tr909TightClosedHat else tr909ClosedHat
-        DrumVoice.OPEN_HAT -> tr909OpenHat
-        DrumVoice.RIMSHOT -> if (patch.level < 0.70f) tr909SoftRimShot else tr909RimShot
-        DrumVoice.CLAP -> tr909HandClap
-        DrumVoice.TOM -> when {
-            patch.pitchHz < 117f -> tr909LowTom
-            patch.pitchHz < 151f -> tr909MidTom
-            else -> tr909HighTom
-        }
-        DrumVoice.CYMBAL -> if (patch.articulation == VoiceArticulation.RIDE) tr909Ride else tr909Crash
+        DrumVoice.KICK -> clean909BassDrum
+        DrumVoice.SNARE -> clean909SnareDrum
+        DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> clean909Hat
+        DrumVoice.RIMSHOT -> clean909RimShot
+        DrumVoice.CLAP -> clean909HandClap
+        DrumVoice.TOM -> clean909Tom
+        DrumVoice.CYMBAL -> clean909Cymbal
         else -> neutral
     }
+
+    // Clean, continuous analog console voicing profiles (strictly ±2.5 dB Mel EQ, zero envelope hacks or jump thresholds)
+    private val clean808BassDrum = VaColorProfile(
+        melDb = doubleArrayOf(1.0, 0.4, 0.0, -0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        tiltHz = 6000.0, tiltStartDb = 0.0, tiltEndDb = -1.5, tiltTauMs = 60.0
+    )
+    private val clean808SnareDrum = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.8, 0.0, 0.0, 0.0, 0.4, 1.2, 0.4, 0.0)
+    )
+    private val clean808TomConga = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.8, 0.4, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0)
+    )
+    private val clean808Hat = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 0.4)
+    )
+    private val clean808Cymbal = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.2, 0.6)
+    )
+    private val clean808HandClap = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.2, 0.4, 0.0, 0.0, -0.6, -1.0)
+    )
+    private val clean808Cowbell = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.2, 1.0, 0.0, 0.0, 0.0, 0.0)
+    )
+    private val clean808RimShot = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.4, 1.2, 0.4, 0.0, 0.0, 0.0)
+    )
+    private val clean808Maracas = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 0.8, 0.4)
+    )
+    private val clean808Clave = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 0.4, 0.0, 0.0, 0.0)
+    )
+
+    private val clean909BassDrum = VaColorProfile(
+        melDb = doubleArrayOf(1.2, 0.4, 0.0, -0.6, 0.0, 0.8, 0.4, 0.0, 0.0, 0.0)
+    )
+    private val clean909SnareDrum = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.8, 0.0, 0.0, 0.4, 1.2, 0.6, 0.0, 0.0)
+    )
+    private val clean909Tom = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.8, 0.4, 0.0, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0)
+    )
+    private val clean909RimShot = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.2, 1.0, 0.0, 0.0, 0.0, 0.0)
+    )
+    private val clean909HandClap = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.2, 0.4, 0.6, 0.0, 0.0, 0.0)
+    )
+    private val clean909Hat = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 0.8)
+    )
+    private val clean909Cymbal = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.4, 1.0)
+    )
 
     // 16 TR-808 calibrated profiles (100% sample-free scalars)
     // Conga Low B 808 09.wav: 82.17 -> 90.51

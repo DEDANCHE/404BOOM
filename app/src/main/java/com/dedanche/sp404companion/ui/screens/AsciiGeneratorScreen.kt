@@ -688,9 +688,16 @@ fun AsciiGeneratorScreen(
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        onVintageSampleTweak = { pitch, level, hatDecay ->
+                        onVintageSampleTweak = { pitch, level, hatDecay, attackMs, bendSemis, toggleReverse ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.tweakSelectedVintageSampleVoice(pitch, level, hatDecay)
+                            viewModel.tweakSelectedVintageSampleVoice(
+                                pitchDelta = pitch,
+                                levelDelta = level,
+                                hatDecayDelta = hatDecay,
+                                attackDeltaMs = attackMs,
+                                bendDeltaSemis = bendSemis,
+                                toggleReverse = toggleReverse
+                            )
                         },
                         onTweak = { pitch, decay, tone, drive, punch, res ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -858,12 +865,7 @@ fun AsciiGeneratorScreen(
                         isVintageDrum -> {
                             val effective = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
                                 ?: state.resolvedVintageDrumGenre
-                            if (effective.machineGroup == VintageMachineGroup.DRUMULATOR) {
-                                effective.shortLabel.uppercase()
-                            } else {
-                                (state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup)
-                                    ?.shortLabel?.uppercase() ?: "DMX 81"
-                            }
+                            effective.shortLabel.uppercase()
                         }
                         else -> state.selectedDrumGenre.shortLabel.uppercase()
                     }
@@ -883,7 +885,11 @@ fun AsciiGeneratorScreen(
                         isAfricanPerc -> "ROLL AFR"
                         isAsianPerc -> "ROLL ASI"
                         isMallet -> "ROLL MLT"
-                        isVintageDrum -> "FACTORY KIT"
+                        isVintageDrum -> {
+                            val effective = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
+                                ?: state.resolvedVintageDrumGenre
+                            if (effective.isModern) effective.styleLabel.uppercase() else "FACTORY KIT"
+                        }
                         else -> "ROLL VA"
                     }
                     val rollTitle = when {

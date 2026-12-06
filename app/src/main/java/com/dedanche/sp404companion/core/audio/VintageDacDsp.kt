@@ -1,0 +1,343 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.tanh
+
+/**
+ * Shared analog DAC reconstruction, ZOH staircase modeling, dynamic VCF, EQ voicing,
+ * DC-blocking, edge-declicking, and velocity DSP for `[OLD]` hardware sample banks.
+ */
+internal object VintageDacDsp {
+    data class DacProfile(
+        val cutoffHz: Float,
+        val envSweepHz: Float = 0f,
+        val envDecayMs: Float = 28f,
+        val poles: Int = 2,
+        val resonance: Float = 0f,
+        val zohAmount: Float = 0f,
+        val drive: Float = 0f,
+        val asymmetry: Float = 0f,
+        val eqFreqHz: Float = 0f,
+        val eqGainDb: Float = 0f,
+        val eqQ: Float = 1.0f,
+        val tailVcaMs: Float = 0f
+    )
+
+    fun trimLeadingSilence(
+        pcm: FloatArray,
+        sampleRate: Int,
+        threshold: Float = 0.005f,
+        minTrimMs: Float = 1.5f
+    ): FloatArray {
+        val minFrames = (sampleRate * minTrimMs / 1000f).toInt()
+        var firstIdx = -1
+        for (i in pcm.indices) {
+            if (abs(pcm[i]) > threshold) {
+                firstIdx = i
+                break
+            }
+        }
+        if (firstIdx <= minFrames) return pcm
+        val start = (firstIdx - 2).coerceAtLeast(0)
+        val out = pcm.copyOfRange(start, pcm.size)
+        val fade = minOf(4, out.size)
+        for (i in 0 until fade) {
+            val w = 0.5f * (1f - cos((PI * (i + 1) / (fade + 1)).toFloat()))
+            out[i] *= w
+        }
+        return out
+    }
+
+    fun dcBlockInPlace(pcm: FloatArray, sampleRate: Int, cutoffHz: Float = 18f) {
+        if (pcm.size < 2 || sampleRate <= 0) return
+        val r = exp(-2.0 * PI * cutoffHz / sampleRate)
+        var prevX = 0.0
+        var prevY = 0.0
+        for (i in pcm.indices) {
+            val x = pcm[i].toDouble()
+            val y = x - prevX + r * prevY
+            prevX = x
+            prevY = y
+            pcm[i] = y.toFloat()
+        }
+    }
+
+    fun applyCosineEdgeFadesInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        attackCheckThreshold: Float = 0.04f,
+        attackFadeMs: Float = 0.6f,
+        releaseFadeMs: Float = 3.0f
+    ) {
+        if (pcm.size < 8 || sampleRate <= 0) return
+        if (abs(pcm[0]) > attackCheckThreshold) {
+            val atkLen = minOf((sampleRate * attackFadeMs / 1000f).roundToInt(), pcm.size / 8)
+            for (i in 0 until atkLen) {
+                val w = 0.5f * (1f - cos((PI * i / atkLen).toFloat()))
+                pcm[i] *= w
+            }
+        }
+        val relLen = minOf((sampleRate * releaseFadeMs / 1000f).roundToInt(), pcm.size / 4)
+        if (relLen > 0) {
+            val start = pcm.size - relLen
+            for (k in 0 until relLen) {
+                val w = 0.5f * (1f + cos((PI * (k + 1) / relLen).toFloat()))
+                pcm[start + k] *= w
+            }
+        }
+    }
+
+    fun applyZohTextureInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        sourceClockHz: Int,
+        amount: Float
+    ) {
+        if (amount <= 0.001f || pcm.size < 4 || sampleRate <= 0) return
+        if (sourceClockHz <= 1000 || sourceClockHz >= (sampleRate * 0.85f).toInt()) return
+        val step = sourceClockHz.toDouble() / sampleRate
+        val wet = amount.coerceIn(0f, 0.35f)
+        val dry = 1f - wet
+        var phase = 0.0
+        var held = pcm[0]
+        for (i in pcm.indices) {
+            phase += step
+            if (phase >= 1.0) {
+                held = pcm[i]
+                phase -= floor(phase)
+            }
+            pcm[i] = pcm[i] * dry + held * wet
+        }
+    }
+
+    fun applyDynamicVcfInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        baseCutoffHz: Float,
+        envSweepHz: Float,
+        envDecayMs: Float,
+        poles: Int = 4,
+        resonance: Float = 0f
+    ) {
+        if (envSweepHz <= 1f) {
+            applyReconstructionFilterInPlace(pcm, sampleRate, baseCutoffHz, poles, resonance, 0f)
+            return
+        }
+        if (pcm.size < 4 || sampleRate <= 0) return
+        val passes = if (poles >= 4) 2 else 1
+        val q = (0.7071 + resonance).coerceIn(0.5, 1.4)
+        val tauSec = (envDecayMs / 1000.0).coerceAtLeast(0.004)
+        val maxFc = (sampleRate * 0.44).toDouble()
+
+        val x1 = DoubleArray(passes)
+        val x2 = DoubleArray(passes)
+        val y1 = DoubleArray(passes)
+        val y2 = DoubleArray(passes)
+
+        var b0 = 1.0
+        var b1 = 0.0
+        var b2 = 0.0
+        var a1 = 0.0
+        var a2 = 0.0
+
+        for (i in pcm.indices) {
+            if ((i and 15) == 0) {
+                val t = i.toDouble() / sampleRate
+                val fc = (baseCutoffHz + envSweepHz * exp(-t / tauSec)).coerceIn(200.0, maxFc)
+                val w0 = 2.0 * PI * fc / sampleRate
+                val cosW0 = cos(w0)
+                val alpha = sin(w0) / (2.0 * q)
+                val a0 = 1.0 + alpha
+                b0 = ((1.0 - cosW0) * 0.5) / a0
+                b1 = (1.0 - cosW0) / a0
+                b2 = b0
+                a1 = (-2.0 * cosW0) / a0
+                a2 = (1.0 - alpha) / a0
+            }
+            var s = pcm[i].toDouble()
+            for (p in 0 until passes) {
+                val y0 = b0 * s + b1 * x1[p] + b2 * x2[p] - a1 * y1[p] - a2 * y2[p]
+                x2[p] = x1[p]
+                x1[p] = s
+                y2[p] = y1[p]
+                y1[p] = y0
+                s = y0
+            }
+            pcm[i] = s.toFloat()
+        }
+    }
+
+    fun applyPeakingEqInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        freqHz: Float,
+        gainDb: Float,
+        q: Float = 1.0f
+    ) {
+        if (abs(gainDb) <= 0.05f || freqHz <= 20f || pcm.size < 4 || sampleRate <= 0) return
+        val fc = freqHz.coerceIn(40f, sampleRate * 0.42f).toDouble()
+        val aAmp = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * fc / sampleRate
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / (2.0 * q.coerceIn(0.3f, 4.0f))
+        val b0 = 1.0 + alpha * aAmp
+        val b1 = -2.0 * cosW0
+        val b2 = 1.0 - alpha * aAmp
+        val a0 = 1.0 + alpha / aAmp
+        val a1 = -2.0 * cosW0
+        val a2 = 1.0 - alpha / aAmp
+
+        val nb0 = b0 / a0
+        val nb1 = b1 / a0
+        val nb2 = b2 / a0
+        val na1 = a1 / a0
+        val na2 = a2 / a0
+
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
+        for (i in pcm.indices) {
+            val x0 = pcm[i].toDouble()
+            val y0 = nb0 * x0 + nb1 * x1 + nb2 * x2 - na1 * y1 - na2 * y2
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+            pcm[i] = y0.toFloat()
+        }
+    }
+
+    fun applyAnalogStageInPlace(pcm: FloatArray, drive: Float, asymmetry: Float) {
+        if ((drive <= 0.001f && asymmetry <= 0.001f) || pcm.isEmpty()) return
+        val g = 1.0 + drive.coerceIn(0f, 0.6f)
+        val asym = asymmetry.coerceIn(0f, 0.08f).toDouble()
+        val norm = 1.0 / tanh(g)
+        for (i in pcm.indices) {
+            val x = pcm[i].toDouble()
+            val shaped = x + asym * x * x
+            pcm[i] = (tanh(shaped * g) * norm).toFloat()
+        }
+    }
+
+    fun processMachineDacInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        sourceClockHz: Int,
+        profile: DacProfile
+    ) {
+        if (pcm.size < 4 || sampleRate <= 0) return
+        dcBlockInPlace(pcm, sampleRate)
+        applyZohTextureInPlace(pcm, sampleRate, sourceClockHz, profile.zohAmount)
+        if (profile.envSweepHz > 1f) {
+            applyDynamicVcfInPlace(
+                pcm,
+                sampleRate,
+                profile.cutoffHz,
+                profile.envSweepHz,
+                profile.envDecayMs,
+                profile.poles,
+                profile.resonance
+            )
+        } else {
+            applyReconstructionFilterInPlace(
+                pcm,
+                sampleRate,
+                profile.cutoffHz,
+                profile.poles,
+                profile.resonance,
+                softClipDrive = 0f
+            )
+        }
+        if (abs(profile.eqGainDb) > 0.05f && profile.eqFreqHz > 20f) {
+            applyPeakingEqInPlace(pcm, sampleRate, profile.eqFreqHz, profile.eqGainDb, profile.eqQ)
+        }
+        if (profile.drive > 0.001f || profile.asymmetry > 0.001f) {
+            applyAnalogStageInPlace(pcm, profile.drive, profile.asymmetry)
+            dcBlockInPlace(pcm, sampleRate)
+        }
+        if (profile.tailVcaMs > 1f) {
+            applyExponentialTailVcaInPlace(pcm, sampleRate, profile.tailVcaMs)
+        }
+    }
+
+    fun applyReconstructionFilterInPlace(
+        pcm: FloatArray,
+        sampleRate: Int,
+        cutoffHz: Float,
+        poles: Int = 2,
+        resonance: Float = 0f,
+        softClipDrive: Float = 0f
+    ) {
+        if (pcm.size < 4 || sampleRate <= 0) return
+        val fc = cutoffHz.coerceIn(200f, sampleRate * 0.44f).toDouble()
+        val w0 = 2.0 * PI * fc / sampleRate
+        val cosW0 = cos(w0)
+        val sinW0 = sin(w0)
+        val q = (0.7071 + resonance).coerceIn(0.5, 1.4)
+        val alpha = sinW0 / (2.0 * q)
+        val a0 = 1.0 + alpha
+        val b0 = ((1.0 - cosW0) * 0.5) / a0
+        val b1 = (1.0 - cosW0) / a0
+        val b2 = b0
+        val a1 = (-2.0 * cosW0) / a0
+        val a2 = (1.0 - alpha) / a0
+
+        val passes = if (poles >= 4) 2 else 1
+        repeat(passes) {
+            var x1 = 0.0
+            var x2 = 0.0
+            var y1 = 0.0
+            var y2 = 0.0
+            for (i in pcm.indices) {
+                val x0 = pcm[i].toDouble()
+                val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+                x2 = x1
+                x1 = x0
+                y2 = y1
+                y1 = y0
+                pcm[i] = y0.toFloat()
+            }
+        }
+        if (softClipDrive > 0.001f) {
+            val drive = 1.0 + softClipDrive
+            val norm = 1.0 / tanh(drive)
+            for (i in pcm.indices) {
+                pcm[i] = (tanh(pcm[i] * drive) * norm).toFloat()
+            }
+        }
+    }
+
+    fun applyExponentialTailVcaInPlace(pcm: FloatArray, sampleRate: Int, tailFadeMs: Float = 120f) {
+        if (pcm.size < 16 || sampleRate <= 0) return
+        val len = minOf((sampleRate * tailFadeMs / 1000f).roundToInt(), pcm.size / 3)
+        if (len <= 1) return
+        val start = pcm.size - len
+        for (k in 0 until len) {
+            val t = (k + 1).toDouble() / len
+            val w = 0.5f * (1f + cos((PI * t).toFloat()))
+            pcm[start + k] *= w
+        }
+    }
+
+    fun applyVelocityInPlace(pcm: FloatArray, sampleRate: Int, velocity: Int) {
+        if (velocity >= 127 || pcm.isEmpty() || sampleRate <= 0) return
+        val v = velocity.coerceIn(1, 127) / 127f
+        val gain = 0.14f + 0.86f * v * v
+        val fc = (3200f + 14_000f * v).coerceIn(500f, sampleRate * 0.44f).toDouble()
+        val a = exp(-2.0 * PI * fc / sampleRate)
+        val b = 1.0 - a
+        var lp = 0.0
+        for (i in pcm.indices) {
+            lp = b * pcm[i] + a * lp
+            pcm[i] = (lp * gain).toFloat()
+        }
+    }
+}
