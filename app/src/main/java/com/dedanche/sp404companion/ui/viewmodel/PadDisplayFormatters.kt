@@ -213,10 +213,11 @@ fun KitPad.telemetrySummary(): String = when {
                 "TR-707 ${bd}B · $clk · FIXED"
             }
             4 -> "TR-727 · 44.1kHz · FIXED"
-            6 -> "DRUMULATOR 8B µ-LAW · 32kHz"
+            6 -> "DRUMULATOR 8B µ-LAW · 26kHz"
             8 -> "TR-505 8B · 25kHz · FIXED"
             9 -> "RZ-1 8B · 20kHz · FIXED"
             10 -> "DRUMTRAKS 8B µ-LAW · TUNE 00-15"
+            11 -> "SP-12 12B · 26kHz · TUNE ±12ST · DEC"
             else -> info.machineTag
         }
     }

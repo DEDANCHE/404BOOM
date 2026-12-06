@@ -141,8 +141,9 @@ enum class VintageDrumGenre(
     // Sequential Circuits Drumtraks (1984) — AM6070 u-law EPROM bank (16-step tune)
     DRUMTRAKS_SAMPLES("SCI Drumtraks — Original", "DRUMTRAKS", "13 original 8-bit µ-law EPROM samples (16-step tune)", 118, false, 0, VintageMachineGroup.DRUMTRAKS, "Original (1984)", true),
 
-    // E-mu SP-12 (1985) — verified factory WAV bank only
-    SP12_SAMPLES("E-mu SP-12 — Original Factory Bank", "SP-12", "Verified 12-bit factory samples", 112, false, 0, VintageMachineGroup.SP12, "Original Factory", true),
+    // E-mu SP-12 (1985) — 12-bit / 26,042 Hz factory EPROM sample kits (pure samples)
+    SP12_SAMPLES("E-mu SP-12 — Factory Kit A", "SP-12 A", "16 original 12-bit / 26 kHz EPROM factory samples (Acoustic)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit A (1985)", true),
+    SP12_ELEC_SAMPLES("E-mu SP-12 — Factory Kit B (E-Drums)", "SP-12 B", "16 original 12-bit / 26 kHz EPROM factory samples (E-Drums)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit B (E-Drums)", true),
 
     // Curated genre presets per machine (original factory sound preserved above)
     DMX_SAMPLES_ELECTRO("DMX — Electro / Boogie", "DMX ELEC", "DMX sample kit for Electro & 80s Boogie", 118, true, 8, VintageMachineGroup.DMX, "Electro / Boogie", true),
@@ -227,6 +228,7 @@ data class VintageDrumPatch(
     val seed: Int = 1001
 ) {
     val isRx5Voice: Boolean get() = Rx5SampleBank.contains(presetId)
+    val isSp12Voice: Boolean get() = Sp12SampleBank.contains(presetId)
     val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) ||
         LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId) ||
         Rx5SampleBank.contains(presetId) || Tr505SampleBank.contains(presetId) ||
@@ -235,7 +237,7 @@ data class VintageDrumPatch(
         Sp12SampleBank.contains(presetId)
     val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) ||
         LinnDrumSampleBank.hasTuning(presetId) || Rx5SampleBank.contains(presetId) ||
-        DrumtraksSampleBank.contains(presetId)
+        DrumtraksSampleBank.contains(presetId) || Sp12SampleBank.contains(presetId)
     val hasSampleHatDecay: Boolean get() =
         LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
@@ -273,16 +275,16 @@ data class VintageDrumPatch(
                 presetId = pid,
                 machineId = info.machineId,
                 pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
-                    ?.coerceIn(-12f, 12f) ?: 0f,
+                    ?.coerceIn(Sp12SampleBank.PITCH_MIN, Sp12SampleBank.PITCH_MAX) ?: 0f,
                 decayScale = decayScale.takeIf { it.isFinite() }
-                    ?.coerceIn(0.25f, 4f) ?: 1f,
+                    ?.coerceIn(Sp12SampleBank.DECAY_MIN, Sp12SampleBank.DECAY_MAX) ?: 1f,
                 level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
             )
         }
         if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid) ||
             DrumulatorSampleBank.contains(pid) || Tr505SampleBank.contains(pid) ||
             Tr707SampleBank.contains(pid) || Tr727SampleBank.contains(pid) ||
-            Rz1SampleBank.contains(pid) || Sp12SampleBank.contains(pid)
+            Rz1SampleBank.contains(pid)
         ) {
             val limit = when {
                 OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
@@ -392,8 +394,7 @@ data class VintagePresetInfo(
 object VintageDrumSynth {
     const val TAB: Int = 31
     const val PRESET_COUNT: Int = Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT
-    val factoryBanks: List<VintageDrumGenre> = (
-        listOf(
+    val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.LM2_SAMPLES,
         VintageDrumGenre.TR707_SAMPLES,
@@ -412,8 +413,9 @@ object VintageDrumSynth {
         VintageDrumGenre.RX5_WRC02A,
         VintageDrumGenre.RX5_WRC02B,
         VintageDrumGenre.RX5_WRC03,
-        VintageDrumGenre.RX5_WRC04
-        ) + if (Sp12SampleBank.available()) listOf(VintageDrumGenre.SP12_SAMPLES) else emptyList()
+        VintageDrumGenre.RX5_WRC04,
+        VintageDrumGenre.SP12_SAMPLES,
+        VintageDrumGenre.SP12_ELEC_SAMPLES
     )
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> = when (machine) {
@@ -467,9 +469,10 @@ object VintageDrumSynth {
             VintageDrumGenre.DRUMULATOR_ELECTRIC2,
             VintageDrumGenre.DRUMULATOR_ALTERNATIVE
         )
-        VintageMachineGroup.SP12 -> if (Sp12SampleBank.available()) {
-            listOf(VintageDrumGenre.SP12_SAMPLES)
-        } else emptyList()
+        VintageMachineGroup.SP12 -> listOf(
+            VintageDrumGenre.SP12_SAMPLES,
+            VintageDrumGenre.SP12_ELEC_SAMPLES
+        )
         VintageMachineGroup.RX5 -> listOf(
             VintageDrumGenre.RX5_WRC01A,
             VintageDrumGenre.RX5_WRC01B,
@@ -504,6 +507,7 @@ object VintageDrumSynth {
             it.machineGroup != VintageMachineGroup.TR505 &&
             it.machineGroup != VintageMachineGroup.RZ1 &&
             it.machineGroup != VintageMachineGroup.DRUMTRAKS &&
+            it.machineGroup != VintageMachineGroup.SP12 &&
             it !in listOf(
                 VintageDrumGenre.DMX_SAMPLES_ELECTRO,
                 VintageDrumGenre.DMX_SAMPLES_DANCEHALL,
@@ -738,7 +742,7 @@ object VintageDrumSynth {
                 VintageMachineGroup.DRUMTRAKS ->
                     DrumtraksSampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.SP12 ->
-                    Sp12SampleBank.generateKit(initialPads, checkCancelled)
+                    Sp12SampleBank.generateKit(resolved, initialPads, checkCancelled)
                 else -> OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
             }
             return resolved to if (resolved.isModern) {
@@ -790,6 +794,7 @@ object VintageDrumSynth {
             VintageMachineGroup.TR505 -> error("TR505 is a sample bank")
             VintageMachineGroup.RZ1 -> error("RZ1 is a sample bank")
             VintageMachineGroup.DRUMTRAKS -> error("Drumtraks is a sample bank")
+            VintageMachineGroup.SP12 -> error("SP-12 is a sample bank")
             null -> listOf(
                 listOf(2, 21, 37, 39)[rng.nextInt(4)],          // 0: Main Kick
                 listOf(1, 38, 21)[rng.nextInt(3)],              // 1: Alt Kick

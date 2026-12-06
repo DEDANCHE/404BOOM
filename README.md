@@ -14,7 +14,7 @@
 | Group | Tabs |
 | --- | --- |
 | `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles), `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[OLD]` Oberheim DMX and LinnDrum LM-2 factory sample kits |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[OLD]` 10 vintage hardware sample-bank drum machines (Oberheim DMX, LinnDrum LM-2, Roland TR-707 / TR-727 / TR-505, Casio RZ-1, SCI Drumtraks, E-mu Drumulator, Yamaha RX5, E-mu SP-12) |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -168,7 +168,7 @@ To transfer a BIN to the sampler, keep the same sound addresses and BPM, then dr
 
 From the sampler's top screen, hold **SHIFT** and press **pad 14**, then select **SAMPLE** to import audio from the SD card. For this workflow, select **16-bit PCM** in 404BOOM. Local WAV export also supports 24-bit PCM at 96 kHz (native high-resolution procedural rendering where supported; imported audio may require resampling), with mono or stereo output. [Roland sample import guide](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7958977178537867.html)
 
-For the DMX, DX, and LM-2 sample banks, **[STR]** writes each pad to a two-channel WAV with identical left and right channels. **[MNO]** writes a single channel. Pattern mixing and pan are handled in `[SEQ]`.
+For the `[OLD]` sample banks (DMX, DX, LM-2, TR-707, TR-727, TR-505, RZ-1, Drumtraks, Drumulator, RX5, SP-12), **[STR]** writes each pad to a two-channel WAV with identical left and right channels. **[MNO]** writes a single channel. Pattern mixing and pan are handled in `[SEQ]`.
 
 If Android disables **Use this folder** at the root of the SD card, open the `IMPORT` subfolder and select it there. Android 11 and later can restrict root selection for some SD cards. [Android storage picker documentation](https://developer.android.com/training/data-storage/shared/documents-files#document-tree-access)
 
@@ -194,13 +194,20 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks.
+`[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to pick from **10 bundled hardware sample-bank drum machines**:
 
-- **Oberheim DMX** uses mono WAVs from `DMXDX.zip`, with the supplied `CLAP.w64` on pad **04** of new kits. The 16-pad kit recovers the 8-bit EPROM codes from WAVs and decodes them once with the AM6070 model. `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice channel.
-- **LinnDrum LM-2 (1982)** fills 16 pads using factory ROMs from `Linndrum Factory ROMs.zip` and two 44.1 kHz PCM recordings for **kick (01)** and **clap (04)**. The player decodes the ROMs with the AM6070 model. `[TWK]` shares `TUNE` between snare and sidestick and provides separate tuning for the three toms and two congas. The closed hi-hat has `DEC`, and all voices have `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
-- New sample kits start at 0 semitones and 100% pad level. Tuned voices change pitch by changing the playback clock, and the bandlimited resampler reconstructs the signal at the target rate. The LinnDrum player also leaves output headroom for peaks introduced by resampling.
-- Tap **[MACHINE]** and select **DMX** or **LM-2** to load its factory kit. Previously saved DX, R-100, TR-707, TR-727 and genre kits remain playable through Vault and share codes.
-- **Physical bronze-plate cymbal modeling & 44.1–96 kHz parity**: pairwise band-limited bronze ring-modulation (`cymbalRingMix`), 4-stage cascaded Schroeder all-pass plate dispersion (`BronzePlateDispersion`), gentle 12 dB/oct console cymbal HPF, double-precision `SecondOrderResonator` poles, and 10-band `MelFormantEq` + `DynamicSpectralTilt` + `PiecewiseLogContour`.
+- **Oberheim DMX (1981)** — mono WAVs from `DMXDX.zip` (with `CLAP.w64` on pad **04**) recovered to 8-bit EPROM codes and decoded via the AM6070 model (`1` factory + `5` curated styles). `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice card.
+- **LinnDrum LM-2 (1982)** — factory ROMs from `Linndrum Factory ROMs.zip` + 44.1 kHz PCM kick (**01**) and clap (**04**), decoded via AM6070 (`1` factory + `5` curated styles). `[TWK]` shares `TUNE` (±12 semitones) across the 6 hardware pots (snare/sidestick linked, 3 toms, 2 congas), provides `DEC` on the closed hi-hat, and exposes `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
+- **Roland TR-707 (1985)** — 8/6-bit ROM voices at 25 / 12.5 kHz (`1` factory + `5` curated styles), with paired fader `VOL` in `[TWK]`.
+- **Roland TR-727 (1985)** — 44.1 kHz hardware Latin percussion captures (`Original` + `Latin / Percussion`), with paired fader `VOL` in `[TWK]`.
+- **Roland TR-505 (1986)** — IC11 8-bit / 25 kHz ROM bank (factory samples only), with per-pad `VOL` in `[TWK]`.
+- **Casio RZ-1 (1986)** — CM5/CM6 8-bit / 20 kHz PCM ROM bank (factory samples only), with per-pad `VOL` in `[TWK]`.
+- **SCI Drumtraks (1984)** — AM6070 µ-law EPROM bank at 24 / 16 kHz (`1` factory + `5` curated styles), with per-pad 16-step `TUNE` (`-8..+7` semitones) and `VOL` in `[TWK]`.
+- **E-mu Drumulator (1983/1985)** — 6 factory µ-law EPROM banks at 26 kHz (Stock Set, Rock, Jazz, Electric Set 1, Electric Set 2, Alternative; factory samples only), with per-pad `VOL` in `[TWK]`.
+- **Yamaha RX5 (1986)** — 6 WRC01A–WRC04 8/12-bit / 25 kHz ROM cartridge banks + `5` curated styles; `[TWK]` exposes `TUNE` (`-36..+24` st), `ATK` (`0–200 ms`), `DEC` (`5–100%`), `BEND` (`±24 st`), `VOL`, and `[REV]`.
+- **E-mu SP-12 (1985)** — 6 bundled 32 KB factory EPROMs (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`–`SP12MS4.bin`) decoded bit-exact at 12-bit / 26,042 Hz into **Factory Kit A (1985)** (acoustic) and **Factory Kit B (E-Drums)** covering all 24 factory sounds (pure factory samples only, no synthetic fallback). `[TWK]` exposes per-pad `TUNE` (`±12` st), `DEC` (`10%–100%` across all 24 voices), and `VOL`.
+- New sample kits start at 0 semitones and 100% pad level. Tuned voices shift the playback clock and use the bandlimited resampler + per-machine DAC/SSM2044/CEM3320 reconstruction (`VintageDacDsp`). Archived DX, R-100, and legacy synthesis kits remain playable through Vault and share codes.
+- **Physical bronze-plate cymbal modeling & 44.1–96 kHz parity** (legacy C++17 VDE core): pairwise band-limited bronze ring-modulation (`cymbalRingMix`), 4-stage cascaded Schroeder all-pass plate dispersion (`BronzePlateDispersion`), gentle 12 dB/oct console cymbal HPF, double-precision `SecondOrderResonator` poles, and 10-band `MelFormantEq` + `DynamicSpectralTilt` + `PiecewiseLogContour`.
 - Full technical documentation: [VDE README](app/src/main/cpp/vde/README.md) · [VDE Roadmap](docs/vde/ROADMAP.md) · [VDE Changelog](docs/vde/CHANGELOG.md) · [VDE API](docs/vde/API.md) · [Audio Validation](docs/vde/AUDIO_VALIDATION.md) · [Hardware Research](docs/vde/RESEARCH.md) · [Offline Tools](tools/vde/README.md).
 
 ### `[FM]` Four-Operator Percussion

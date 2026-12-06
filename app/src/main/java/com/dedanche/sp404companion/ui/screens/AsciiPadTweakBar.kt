@@ -225,6 +225,13 @@ internal fun AsciiPadTweakBar(
                                 { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
                             fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
                         )
+                    } else if (samplePatch.isSp12Voice) {
+                        TweakStepGroup(
+                            TweakParameter("DEC", "${(samplePatch.decayScale * 100f).roundToInt()}%",
+                                { onVintageSampleTweak(0f, 0f, -0.1f, 0f, 0f, false) },
+                                { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
+                            fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
+                        )
                     }
                     TweakStepGroup(
                         TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",

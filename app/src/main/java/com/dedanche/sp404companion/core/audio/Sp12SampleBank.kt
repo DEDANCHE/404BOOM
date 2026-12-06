@@ -1,295 +1,249 @@
 package com.dedanche.sp404companion.core.audio
 
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
-import java.io.File
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.pow
-import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /**
- * E-mu SP-12 factory sample bank.
+ * Bundled E-mu SP-12 (1985) 12-bit / 26,042 Hz factory EPROM sample bank.
  *
- * This object deliberately exposes no synthetic fallback: the bank is available only when
- * /old/sp12/manifest.json or the app-private sp12/ directory declares exactly 24 verified, mono WAV voices and every voice is
- * present with an optional SHA-256 checksum match.
+ * Decodes all 24 factory sounds directly from the 6 original 32 KB factory ROM dumps
+ * (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`..`SP12MS4.bin`) and exposes two
+ * complete 16-pad factory sample kits (`SP12_SAMPLES` and `SP12_ELEC_SAMPLES`).
  */
 internal object Sp12SampleBank {
     const val FIRST_ID = DrumtraksSampleBank.FIRST_ID + DrumtraksSampleBank.VOICE_COUNT
     const val VOICE_COUNT = 24
     const val MACHINE = 11
-    const val PLAYBACK_HZ = 26_040
+    const val PLAYBACK_HZ = 26_042
+    const val PITCH_MIN = -12f
+    const val PITCH_MAX = 12f
+    const val DECAY_MIN = 0.10f
+    const val DECAY_MAX = 1.0f
+    private const val ROM_BYTES = 32_768
+    private const val BANK_SAMPLES = 65_536
+    private const val PRE_SKIP = 5
 
     private data class Voice(
         val id: Int,
         val name: String,
         val padLabel: String,
-        val resource: String,
-        val privateFile: File?,
+        val bank: Int,
+        val start: Int,
+        val length: Int,
+        val basePitchSemitones: Float,
         val family: Int,
         val muteGroup: Int,
-        val drumVoice: DrumVoice?,
-        val decayMs: Float,
-        val sha256: String?
+        val drumVoice: DrumVoice,
+        val nominalDecayMs: Float,
+        val decayHoldMs: Float? = null,
+        val decayTauMs: Float? = null
     )
 
-    private data class Sample(val pcm: FloatArray, val playbackHz: Int)
-    private val samples = ConcurrentHashMap<Int, Sample>()
-    @Volatile
-    private var voiceCache: List<Voice>? = null
-    @Volatile
-    private var privateRoot: File? = null
+    private data class SliceKey(val bank: Int, val start: Int, val length: Int)
 
-    fun configure(privateRoot: File?) {
-        this.privateRoot = privateRoot
-        voiceCache = null
-        samples.clear()
-    }
+    private val voices: List<Voice> = listOf(
+        Voice(FIRST_ID + 0,  "SP-12 BASS 1",   "SP12 BASS 1",   0, 0x8000,  3918,  0f, 0, 2, DrumVoice.KICK,       150f),
+        Voice(FIRST_ID + 1,  "SP-12 BASS 2",   "SP12 BASS 2",   0, 0x8000,  3918, -2f, 0, 2, DrumVoice.KICK,       169f),
+        Voice(FIRST_ID + 2,  "SP-12 SNARE 1",  "SP12 SNARE 1",  1, 0x6106,  7004,  0f, 1, 3, DrumVoice.SNARE,      269f),
+        Voice(FIRST_ID + 3,  "SP-12 SNARE 2",  "SP12 SNARE 2",  1, 0x6106,  7004, -1f, 1, 3, DrumVoice.SNARE,      285f),
+        Voice(FIRST_ID + 4,  "SP-12 ESNARE 1", "SP12 ESNARE 1", 0, 0x0000, 10757,  7f, 1, 3, DrumVoice.SNARE,      276f),
+        Voice(FIRST_ID + 5,  "SP-12 ESNARE 2", "SP12 ESNARE 2", 0, 0x0000, 10757,  0f, 1, 3, DrumVoice.SNARE,      413f),
+        Voice(FIRST_ID + 6,  "SP-12 RIM",      "SP12 RIM",      0, 0x2a05,  3333,  0f, 7, 3, DrumVoice.RIMSHOT,    128f),
+        Voice(FIRST_ID + 7,  "SP-12 COWBELL",  "SP12 COWBELL",  0, 0x370a,  3333,  0f, 5, 0, DrumVoice.COWBELL,    128f),
+        Voice(FIRST_ID + 8,  "SP-12 TOM 1",    "SP12 TOM 1",    0, 0x440f, 15343, 12f, 2, 5, DrumVoice.TOM,        295f),
+        Voice(FIRST_ID + 9,  "SP-12 TOM 2",    "SP12 TOM 2",    0, 0x440f, 15343,  9f, 2, 6, DrumVoice.TOM,        350f),
+        Voice(FIRST_ID + 10, "SP-12 TOM 3",    "SP12 TOM 3",    0, 0x440f, 15343,  5f, 2, 5, DrumVoice.TOM,        441f),
+        Voice(FIRST_ID + 11, "SP-12 TOM 4",    "SP12 TOM 4",    0, 0x440f, 15343,  2f, 2, 6, DrumVoice.TOM,        525f),
+        Voice(FIRST_ID + 12, "SP-12 E TOM 1",  "SP12 ETOM 1",   0, 0x8f4e, 10495,  7f, 2, 5, DrumVoice.TOM,        269f),
+        Voice(FIRST_ID + 13, "SP-12 E TOM 2",  "SP12 ETOM 2",   0, 0x8f4e, 10495,  4f, 2, 6, DrumVoice.TOM,        320f),
+        Voice(FIRST_ID + 14, "SP-12 E TOM 3",  "SP12 ETOM 3",   0, 0x8f4e, 10495,  1f, 2, 5, DrumVoice.TOM,        380f),
+        Voice(FIRST_ID + 15, "SP-12 E TOM 4",  "SP12 ETOM 4",   0, 0x8f4e, 10495, -4f, 2, 6, DrumVoice.TOM,        508f),
+        Voice(FIRST_ID + 16, "SP-12 HIHAT 1",  "SP12 HH 1",     0, 0xb854, 13736,  0f, 3, 1, DrumVoice.CLOSED_HAT,  75f,  6f,  32f),
+        Voice(FIRST_ID + 17, "SP-12 HIHAT 2",  "SP12 HH 2",     0, 0xb854, 13736,  0f, 3, 1, DrumVoice.CLOSED_HAT, 190f, 18f,  95f),
+        Voice(FIRST_ID + 18, "SP-12 HIHAT 3",  "SP12 HH 3",     0, 0xb854, 13736,  0f, 3, 1, DrumVoice.OPEN_HAT,   527f),
+        Voice(FIRST_ID + 19, "SP-12 CLAPS 1",  "SP12 CLAPS 1",  0, 0xedfc,  4092, -2f, 4, 4, DrumVoice.CLAP,       176f),
+        Voice(FIRST_ID + 20, "SP-12 CLAPS 2",  "SP12 CLAPS 2",  0, 0xedfc,  4092, -3f, 4, 4, DrumVoice.CLAP,       187f),
+        Voice(FIRST_ID + 21, "SP-12 RIDE 1",   "SP12 RIDE 1",   1, 0x0000, 24838,  0f, 3, 7, DrumVoice.CYMBAL,     520f, 80f, 260f),
+        Voice(FIRST_ID + 22, "SP-12 RIDE 2",   "SP12 RIDE 2",   1, 0x0000, 24838,  0f, 3, 7, DrumVoice.CYMBAL,     954f),
+        Voice(FIRST_ID + 23, "SP-12 CRASH",    "SP12 CRASH",    1, 0x8000, 32257,  0f, 3, 7, DrumVoice.CYMBAL,    1239f)
+    )
 
-    fun installPrivateBank(sourceRoot: File): Boolean {
-        val root = privateRoot ?: return false
-        val sourceManifest = File(sourceRoot, "manifest.json")
-        if (!sourceManifest.isFile) return false
-        val source = try {
-            loadPrivateManifest(sourceRoot)
-        } catch (_: Exception) {
-            null
-        } ?: return false
-        if (source.size != VOICE_COUNT) return false
-        root.mkdirs()
-        for (voice in source) {
-            val destination = File(root, voice.resource)
-            voice.privateFile?.let { privateFile ->
-                destination.parentFile?.mkdirs()
-                privateFile.copyTo(destination, overwrite = true)
-            }
-        }
-        sourceManifest.copyTo(File(root, "manifest.json"), overwrite = true)
-        configure(root)
-        return available()
-    }
+    private val kitAIndices = intArrayOf(0, 1, 2, 19, 16, 17, 18, 6, 8, 9, 10, 7, 3, 11, 21, 23)
+    private val kitBIndices = intArrayOf(0, 1, 4, 20, 16, 17, 18, 6, 12, 13, 14, 7, 5, 15, 22, 23)
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
-            (it.toInt() and 255).toString(16).padStart(2, '0')
-        }
-
-    private fun loadPrivateManifest(root: File): List<Voice>? {
-        val manifest = File(root, "manifest.json")
-        if (!manifest.isFile) return null
-        val json = try {
-            JSONObject(manifest.readText(Charsets.UTF_8))
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        val voicesJson = json.optJSONArray("voices") ?: return null
-        if (voicesJson.length() != VOICE_COUNT) return null
-        val result = ArrayList<Voice>(VOICE_COUNT)
-        for (index in 0 until VOICE_COUNT) {
-            val item = voicesJson.optJSONObject(index) ?: return null
-            val resource = item.optString("resource").takeIf { it.isNotBlank() } ?: return null
-            val privateFile = File(root, resource)
-            if (!privateFile.isFile) return null
-            val wavBytes = privateFile.readBytes()
-            val expectedSha = item.optString("sha256").trim().takeIf { it.isNotBlank() }?.lowercase()
-            if (expectedSha != null && expectedSha != sha256(wavBytes)) return null
-            val wav = try {
-                val riff = WavFileDecoder.readRiff(wavBytes.inputStream(), 64 * 1024 * 1024) {}
-                riff?.let { WavFileDecoder.decodeAtSourceRate(it) {} }
-            } catch (_: Exception) {
-                null
-            } ?: return null
-            if (wav.channels != 1 || wav.pcmData.isEmpty()) return null
-            if (wav.sampleRate < 8_000 || wav.sampleRate > 96_000) return null
-            val drumVoice = when (item.optString("drumVoice")) {
-                "KICK" -> DrumVoice.KICK
-                "SNARE" -> DrumVoice.SNARE
-                "CLAP" -> DrumVoice.CLAP
-                "CLOSED_HAT" -> DrumVoice.CLOSED_HAT
-                "OPEN_HAT" -> DrumVoice.OPEN_HAT
-                "RIMSHOT" -> DrumVoice.RIMSHOT
-                "TOM" -> DrumVoice.TOM
-                "COWBELL" -> DrumVoice.COWBELL
-                "CYMBAL" -> DrumVoice.CYMBAL
-                "SHAKER" -> DrumVoice.SHAKER
-                "PERC" -> DrumVoice.PERC
-                else -> null
-            }
-            result += Voice(
-                id = FIRST_ID + index,
-                name = item.optString("name").takeIf { it.isNotBlank() } ?: "SP-12 ${index + 1}",
-                padLabel = item.optString("padLabel").takeIf { it.isNotBlank() } ?: "SP12 ${index + 1}",
-                resource = resource,
-                privateFile = privateFile,
-                family = item.optInt("family", 7),
-                muteGroup = item.optInt("muteGroup", 0).coerceIn(0, 16),
-                drumVoice = drumVoice,
-                decayMs = item.optDouble("decayMs", 171.0).toFloat().coerceIn(20f, 4000f),
-                sha256 = expectedSha
-            )
-        }
-        return result
-    }
-
-    private fun loadManifest(): List<Voice>? {
-        voiceCache?.let { return it }
-        privateRoot?.let { root ->
-            loadPrivateManifest(root)?.let { privateVoices ->
-                voiceCache = privateVoices
-                return privateVoices
-            }
-        }
-        val manifestStream = javaClass.getResourceAsStream("/old/sp12/manifest.json") ?: return null
-        val manifest = manifestStream.use {
-            JSONObject(it.bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() })
-        }
-        val voicesJson = manifest.optJSONArray("voices") ?: return null
-        if (voicesJson.length() != VOICE_COUNT) return null
-        val result = ArrayList<Voice>(VOICE_COUNT)
-        for (index in 0 until VOICE_COUNT) {
-            val item = voicesJson.getJSONObject(index)
-            val resource = item.optString("resource").takeIf { it.isNotBlank() } ?: return null
-            val expectedSha = item.optString("sha256").trim().takeIf { it.isNotBlank() }?.lowercase()
-            val wavBytes = javaClass.getResourceAsStream("/old/sp12/$resource")?.use { it.readBytes() } ?: return null
-            if (expectedSha != null && expectedSha != sha256(wavBytes)) return null
-            val wav = try {
-                val riff = WavFileDecoder.readRiff(wavBytes.inputStream(), 64 * 1024 * 1024) {}
-                riff?.let { WavFileDecoder.decodeAtSourceRate(it) {} }
-            } catch (_: Exception) {
-                null
-            } ?: return null
-            if (wav.channels != 1 || wav.pcmData.isEmpty()) return null
-            if (wav.sampleRate < 8_000 || wav.sampleRate > 96_000) return null
-            val drumVoice = when (item.optString("drumVoice")) {
-                "KICK" -> DrumVoice.KICK
-                "SNARE" -> DrumVoice.SNARE
-                "CLAP" -> DrumVoice.CLAP
-                "CLOSED_HAT" -> DrumVoice.CLOSED_HAT
-                "OPEN_HAT" -> DrumVoice.OPEN_HAT
-                "RIMSHOT" -> DrumVoice.RIMSHOT
-                "TOM" -> DrumVoice.TOM
-                "COWBELL" -> DrumVoice.COWBELL
-                "CYMBAL" -> DrumVoice.CYMBAL
-                "SHAKER" -> DrumVoice.SHAKER
-                "PERC" -> DrumVoice.PERC
-                else -> null
-            }
-            result += Voice(
-                id = FIRST_ID + index,
-                name = item.optString("name").takeIf { it.isNotBlank() } ?: "SP-12 ${index + 1}",
-                padLabel = item.optString("padLabel").takeIf { it.isNotBlank() } ?: "SP12 ${index + 1}",
-                resource = resource,
-                privateFile = null,
-                family = item.optInt("family", 7),
-                muteGroup = item.optInt("muteGroup", 0).coerceIn(0, 16),
-                drumVoice = drumVoice,
-                decayMs = item.optDouble("decayMs", 171.0).toFloat().coerceIn(20f, 4000f),
-                sha256 = expectedSha
-            )
-        }
-        voiceCache = result
-        return result
-    }
-
-    fun available(): Boolean = loadManifest() != null
+    private val banks = ConcurrentHashMap<Int, FloatArray>()
+    private val slices = ConcurrentHashMap<SliceKey, FloatArray>()
 
     fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
 
-    private fun voice(id: Int): Voice? =
-        loadManifest()?.getOrNull(id - FIRST_ID)
+    private fun voice(id: Int): Voice? = voices.getOrNull(id - FIRST_ID)
 
-    fun info(id: Int): VintagePresetInfo? = voice(id)?.let {
+    fun info(id: Int): VintagePresetInfo? = voice(id)?.let { v ->
         VintagePresetInfo(
-            it.id,
-            it.name,
-            it.padLabel,
+            v.id,
+            v.name,
+            v.padLabel,
             MACHINE,
-            it.family,
-            it.muteGroup,
+            v.family,
+            v.muteGroup,
             0f,
-            it.decayMs
+            v.nominalDecayMs
         )
     }
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
-    fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> {
-        val voices = loadManifest() ?: error("E-mu SP-12 verified factory WAV bank is not packaged")
-        return voices.mapIndexed { index, voice ->
+    fun generateKit(
+        genre: VintageDrumGenre,
+        activePadIndices: Set<Int>,
+        checkCancelled: () -> Unit
+    ): List<KitPad> {
+        val layout = if (genre == VintageDrumGenre.SP12_ELEC_SAMPLES) kitBIndices else kitAIndices
+        return layout.mapIndexed { padIndex, voiceIdx ->
             checkCancelled()
-            val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
+            val v = voices[voiceIdx]
+            val patch = VintageDrumPatch(presetId = v.id, machineId = MACHINE, level = 1f)
             KitPad(
-                padIndex = index,
-                name = voice.padLabel,
-                pcm = if (index in activePadIndices) {
+                padIndex = padIndex,
+                name = v.padLabel,
+                pcm = if (padIndex in activePadIndices) {
                     VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
                 } else ShortArray(0),
-                muteGroup = voice.muteGroup,
+                muteGroup = v.muteGroup,
                 vintageDrumPatch = patch
             )
         }
     }
 
-    fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
-        val voice = requireNotNull(voice(patch.presetId))
-        val sample = samples.computeIfAbsent(voice.id) {
-            val wavBytes = if (voice.privateFile != null) {
-                val file = voice.privateFile
-                if (!file.isFile) error("Missing private E-mu SP-12 WAV: ${file.path}")
-                file.readBytes()
-            } else {
-                val path = "/old/sp12/${voice.resource}"
-                checkNotNull(javaClass.getResourceAsStream(path)) {
-                    "Missing verified E-mu SP-12 WAV: $path"
-                }.use { it.readBytes() }
-            }
-            val sourceName = voice.privateFile?.path ?: "/old/sp12/${voice.resource}"
-            if (voice.sha256 != null && sha256(wavBytes) != voice.sha256) {
-                error("E-mu SP-12 WAV checksum mismatch: $sourceName")
-            }
-            val riff = checkNotNull(
-                WavFileDecoder.readRiff(wavBytes.inputStream(), 64 * 1024 * 1024) {
-                    checkCancelled()
-                }
-            ) { "Invalid E-mu SP-12 WAV: $sourceName" }
-            val decoded = checkNotNull(
-                WavFileDecoder.decodeAtSourceRate(riff) { checkCancelled() }
-            ) { "Invalid E-mu SP-12 WAV: $sourceName" }
-            check(decoded.channels == 1) { "E-mu SP-12 WAV must be mono: $sourceName" }
-            val pcm = FloatArray(decoded.pcmData.size) { index ->
-                if ((index and 4095) == 0) checkCancelled()
-                decoded.pcmData[index] / 32768f
-            }
-            Sample(pcm, decoded.sampleRate)
+    private fun readRom(name: String): ByteArray {
+        val path = "/old/sp12/$name"
+        val bytes = checkNotNull(javaClass.getResourceAsStream(path)) {
+            "Missing E-mu SP-12 EPROM: $path"
+        }.use { it.readBytes() }
+        check(bytes.size == ROM_BYTES) {
+            "Unexpected E-mu SP-12 EPROM size for $path: ${bytes.size}"
         }
-        val tunedClock = (sample.playbackHz * 2.0.pow(patch.pitchSemitones / 12.0)).toInt()
-        val audio = WavFileDecoder.resampleFloat(
-            sample.pcm,
-            1,
-            tunedClock,
-            sampleRate,
-            checkCancelled
-        )
+        return bytes
+    }
+
+    private fun decodeBank(bank: Int, checkCancelled: () -> Unit): FloatArray =
+        banks.computeIfAbsent(bank) { b ->
+            val (msLoName, msHiName, lsName) = if (b == 0) {
+                Triple("SP12MS1.bin", "SP12MS2.bin", "SP12LS12.bin")
+            } else {
+                Triple("SP12MS3.bin", "SP12MS4.bin", "SP12LS34.bin")
+            }
+            val msLo = readRom(msLoName)
+            val msHi = readRom(msHiName)
+            val ls = readRom(lsName)
+            FloatArray(BANK_SAMPLES) { pos ->
+                if ((pos and 4095) == 0) checkCancelled()
+                val ms = (if (pos < ROM_BYTES) msLo[pos] else msHi[pos - ROM_BYTES]).toInt() and 0xFF
+                val lsByte = ls[pos ushr 1].toInt() and 0xFF
+                val nibble = if ((pos and 1) == 0) (lsByte and 0x0F) else (lsByte ushr 4)
+                val sample12 = (ms shl 4) or nibble
+                (sample12 - 0x800) / 2048f
+            }
+        }
+
+    fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
+        val v = requireNotNull(voice(patch.presetId))
+        val key = SliceKey(v.bank, v.start, v.length)
+        val source = slices.computeIfAbsent(key) {
+            val bankPcm = decodeBank(v.bank, checkCancelled)
+            val count = (v.length - PRE_SKIP).coerceAtLeast(0)
+            FloatArray(count) { i ->
+                if ((i and 4095) == 0) checkCancelled()
+                bankPcm[(v.start + PRE_SKIP + i) and 0xFFFF]
+            }
+        }
+        val totalPitch = v.basePitchSemitones + patch.pitchSemitones
+        val tunedClock = (PLAYBACK_HZ * 2.0.pow(totalPitch / 12.0))
+            .roundToInt()
+            .coerceIn(4_000, 192_000)
+        val audio = WavFileDecoder.resampleFloat(source, 1, tunedClock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
-        val profile = VintageDacDsp.DacProfile(
-            cutoffHz = minOf(10_800f, tunedClock * 0.42f),
-            poles = 4,
-            resonance = 0.12f,
-            drive = 0.12f,
-            asymmetry = 0.015f,
-            eqFreqHz = 165f,
-            eqGainDb = 0.8f,
-            eqQ = 0.9f
-        )
-        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, profile)
+
+        val dacProfile = when {
+            v.family == 0 -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(9_200f, tunedClock * 0.40f),
+                poles = 4,
+                resonance = 0.08f,
+                drive = 0.12f,
+                asymmetry = 0.02f,
+                eqFreqHz = 85f,
+                eqGainDb = 0.8f,
+                eqQ = 0.9f
+            )
+            v.family == 2 -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(2_200f, tunedClock * 0.35f),
+                envSweepHz = minOf(6_800f, tunedClock * 0.38f),
+                envDecayMs = 36f,
+                poles = 4,
+                resonance = 0.09f,
+                drive = 0.09f,
+                asymmetry = 0.015f
+            )
+            v.family == 1 || v.family == 7 || v.family == 4 -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(9_800f, tunedClock * 0.42f),
+                poles = 4,
+                resonance = 0.07f,
+                drive = 0.10f,
+                asymmetry = 0.02f
+            )
+            else -> VintageDacDsp.DacProfile(
+                cutoffHz = minOf(10_800f, tunedClock * 0.44f),
+                poles = 4,
+                resonance = 0.05f,
+                drive = 0.06f
+            )
+        }
+        VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
+
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-        val gain = if (peak * patch.level > 0.94f) 0.94f / peak * patch.level else patch.level
-        val out = OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
+        val headroom = if (peak > 0.96f) 0.96f / peak else 1f
+        val gain = patch.level * headroom
+
+        val decayScale = patch.decayScale.coerceIn(DECAY_MIN, DECAY_MAX)
+        val out = when {
+            v.decayHoldMs != null && v.decayTauMs != null -> {
+                val holdFrames = (sampleRate * (v.decayHoldMs / 1000.0)).toInt()
+                val tauSec = ((v.decayTauMs * decayScale) / 1000.0).coerceAtLeast(0.008)
+                val decay = exp(-1.0 / (tauSec * sampleRate))
+                val outLen = minOf(
+                    audio.size,
+                    (holdFrames + (sampleRate * tauSec * 6.0).toInt()).coerceAtLeast(128)
+                )
+                var env = 1.0
+                OfflineFloatAdmission.floats(outLen) { i ->
+                    if (i >= holdFrames) env *= decay
+                    audio[i] * (gain * env.toFloat())
+                }
+            }
+            decayScale < 0.999f -> {
+                val holdFrames = minOf(audio.size / 8, sampleRate / 125)
+                val tauSec = ((audio.size.toDouble() / sampleRate) * decayScale * 0.45).coerceAtLeast(0.012)
+                val decay = exp(-1.0 / (tauSec * sampleRate))
+                val outLen = minOf(
+                    audio.size,
+                    (holdFrames + (sampleRate * tauSec * 6.0).toInt()).coerceAtLeast(128)
+                )
+                var env = 1.0
+                OfflineFloatAdmission.floats(outLen) { i ->
+                    if (i >= holdFrames) env *= decay
+                    audio[i] * (gain * env.toFloat())
+                }
+            }
+            else -> OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
+        }
+
         VintageDacDsp.applyCosineEdgeFadesInPlace(
             out,
             sampleRate,
-            attackFadeMs = 0.35f,
-            releaseFadeMs = 3.5f
+            releaseFadeMs = if (v.drumVoice == DrumVoice.OPEN_HAT || v.drumVoice == DrumVoice.CYMBAL) 15f else 3f
         )
         return out
     }

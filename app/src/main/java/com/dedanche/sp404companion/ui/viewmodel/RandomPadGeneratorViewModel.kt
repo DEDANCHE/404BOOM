@@ -44,7 +44,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import kotlin.math.abs
@@ -371,7 +370,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
 
     init {
-        Sp12SampleBank.configure(File(getApplication<Application>().filesDir, "sp12"))
         val previousWriter = closingSessionWriter
         sessionWriter = sessionIoScope.launch {
             previousWriter?.join()
@@ -1624,6 +1622,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val tr727 = Tr727SampleBank.contains(patch.presetId)
         val rz1 = Rz1SampleBank.contains(patch.presetId)
         val drumtraks = DrumtraksSampleBank.contains(patch.presetId)
+        val sp12 = Sp12SampleBank.contains(patch.presetId)
         val knob = LinnDrumSampleBank.tuningKnob(patch.presetId)
         val affected = snap.vintageDrumPads.mapNotNull { candidate ->
             val other = candidate.kitPad.vintageDrumPatch?.takeIf {
@@ -1633,12 +1632,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val sharesTuning = when {
                 linn -> knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob
                 drumulator || tr505 || tr707 || tr727 || rz1 -> false
-                rx5 || drumtraks -> candidate.index == slot.index
+                rx5 || drumtraks || sp12 -> candidate.index == slot.index
                 else -> sameChannel
             }
             val sharesLevel = when {
                 linn -> LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId)
-                drumulator || rx5 || tr505 || rz1 || drumtraks -> candidate.index == slot.index
+                drumulator || rx5 || tr505 || rz1 || drumtraks || sp12 -> candidate.index == slot.index
                 tr707 || tr727 -> candidate.index == slot.index || (channel != 0 && sameChannel)
                 else -> sameChannel
             }

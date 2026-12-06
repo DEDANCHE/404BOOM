@@ -1,8 +1,19 @@
 # Vintage Drum Engine — Documentation API Portable (C++17 & C ABI)
 
-Dans 404BOOM, les IDs `0..90` identifient les presets du moteur natif. L’application Android attribue les IDs `91..106` à DMX Samples, `107..118` à DX Samples et `119..134` à LM‑2 Samples. Le clap des nouveaux kits DMX utilise l’ID `135`. Les kits sauvegardés qui référencent le clap précédent conservent l’ID `94`. Ces IDs de samples appartiennent au registre Kotlin.
+Dans 404BOOM, les IDs `0..90` identifient les presets du moteur de synthèse natif C++. Le registre Kotlin (`PRESET_COUNT = 412`) attribue ensuite les plages suivantes aux banques de samples embarquées :
 
-Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte `DMX_SAMPLES`, `DX_SAMPLES` et `LM2_SAMPLES`. `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
+- `91..106` & `135` : **Oberheim DMX** Samples (`107..118` : **Oberheim DX** Samples)
+- `119..134` : **LinnDrum LM-2** Samples
+- `136..231` : **E-mu Drumulator** (6 banques usine × 16 voix)
+- `232..315` : **Yamaha RX5** (6 banques cartouches `WRC01A`–`WRC04`, 84 voix)
+- `316..331` : **Roland TR-505** (16 voix IC11)
+- `332..346` : **Roland TR-707** (15 voix)
+- `347..361` : **Roland TR-727** (15 voix)
+- `362..374` : **Casio RZ-1** (13 voix)
+- `375..387` : **SCI Drumtraks** (13 voix)
+- `388..411` : **E-mu SP-12** (24 voix factory EPROM 12 bits, réparties sur `SP12_SAMPLES` et `SP12_ELEC_SAMPLES`)
+
+Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte toutes les entrées `VintageDrumGenre` des 10 machines sélectionnables dans `[OLD]` (ainsi que `DX_SAMPLES` pour la rétrocompatibilité). `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
 
 ## 1. Objectif de portabilité
 Le cœur DSP dans `app/src/main/cpp/vde/` ne dépend d'aucune bibliothèque externe (uniquement la STL C++17 sans allocation temps réel). Deux façades sont exposées :

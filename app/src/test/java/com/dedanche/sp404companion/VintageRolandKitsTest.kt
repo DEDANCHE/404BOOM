@@ -10,6 +10,7 @@ import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Rz1SampleBank
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
+import com.dedanche.sp404companion.core.audio.VintageDrumPatch
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.VintageMachineGroup
 import com.dedanche.sp404companion.core.audio.Tr505SampleBank
@@ -27,76 +28,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.file.Files
-import org.json.JSONArray
-import org.json.JSONObject
 
 class VintageRolandKitsTest {
     @Test
-    fun privateSp12ManifestCanActivateTwentyFourPads() {
-        val root = Files.createTempDirectory("404boom_private_sp12").toFile()
-        try {
-            val voices = JSONArray()
-            for (index in 0 until 24) {
-                val name = "SP12 ${index + 1}.wav"
-                writeTinyMonoWav(File(root, name), 26042)
-                voices.put(JSONObject()
-                    .put("resource", name)
-                    .put("name", "SP12 ${index + 1}")
-                    .put("padLabel", "SP12 ${index + 1}")
-                    .put("family", 7)
-                    .put("muteGroup", 0)
-                    .put("drumVoice", "PERC")
-                    .put("decayMs", 171.0))
-            }
-            File(root, "manifest.json").writeText(
-                JSONObject().put("voices", voices).toString(),
-                Charsets.UTF_8
-            )
-            Sp12SampleBank.configure(root)
-            assertTrue(Sp12SampleBank.available())
-            assertEquals(24, Sp12SampleBank.VOICE_COUNT)
-        } finally {
-            Sp12SampleBank.configure(null)
-            root.deleteRecursively()
-        }
-    }
-
-    private fun writeTinyMonoWav(file: File, sampleRate: Int) {
-        val pcmBytes = 2
-        val byteCount = 44 + pcmBytes
-        val bytes = ByteBuffer.allocate(byteCount).order(ByteOrder.LITTLE_ENDIAN)
-        bytes.put("RIFF".toByteArray(Charsets.US_ASCII))
-        bytes.putInt(36 + pcmBytes)
-        bytes.put("WAVE".toByteArray(Charsets.US_ASCII))
-        bytes.put("fmt ".toByteArray(Charsets.US_ASCII))
-        bytes.putInt(16)
-        bytes.putShort(1)
-        bytes.putShort(1)
-        bytes.putInt(sampleRate)
-        bytes.putInt(sampleRate * 2)
-        bytes.putShort(2)
-        bytes.putShort(16)
-        bytes.put("data".toByteArray(Charsets.US_ASCII))
-        bytes.putInt(pcmBytes)
-        bytes.putShort(0)
-        file.writeBytes(bytes.array())
-    }
-
-    @Test
-    fun sp12BankRemainsUnavailableUntilVerifiedFactoryWavsExist() {
-        assertFalse(Sp12SampleBank.available())
-        assertFalse(VintageDrumGenre.entries.any { it == VintageDrumGenre.SP12_SAMPLES &&
-            VintageDrumSynth.factoryBanks.contains(it) })
-        assertFalse(VintageDrumSynth.menuBanksFor(VintageMachineGroup.SP12).isNotEmpty())
-    }
-
-    @Test
     fun modernOldGenresResolveAsRequestedInsteadOfFactoryBanks() {
-        for (genre in VintageDrumGenre.entries.filter { it.isModern && VintageDrumSynth.normalizeGenre(genre) == genre }) {
+        for (genre in VintageDrumGenre.entries.filter { it.isModern && VintageDrumSynth.normalizeGenre(it) == it }) {
             val resolved = VintageDrumSynth.resolveGenre(genre, Random(1985))
             assertEquals(genre, resolved)
         }
@@ -153,11 +89,15 @@ class VintageRolandKitsTest {
                 VintageMachineGroup.RX5,
                 VintageMachineGroup.RX5,
                 VintageMachineGroup.RX5,
-                VintageMachineGroup.RX5
+                VintageMachineGroup.RX5,
+                VintageMachineGroup.SP12,
+                VintageMachineGroup.SP12
             ),
             banks.map { it.machineGroup }
         )
         assertTrue(banks.all { !it.isModern })
+        assertEquals(VintageDrumGenre.SP12_SAMPLES,
+            VintageDrumSynth.factoryBank(VintageMachineGroup.SP12))
         assertEquals(VintageDrumGenre.TR707_SAMPLES,
             VintageDrumSynth.factoryBank(VintageMachineGroup.TR707))
         assertEquals(VintageDrumGenre.TR727_SAMPLES,
@@ -467,7 +407,7 @@ class VintageRolandKitsTest {
     @Test
     fun menuBanksKeepFactoryFirstAndOnlyExposeRetainedCuratedGenres() {
         val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
-        assertEquals(9, machines.size)
+        assertEquals(10, machines.size)
         for (machine in machines) {
             val menu = VintageDrumSynth.menuBanksFor(machine)
             val factory = menu.filter { !it.isModern }
@@ -477,7 +417,8 @@ class VintageRolandKitsTest {
                 VintageMachineGroup.TR727 -> 1
                 VintageMachineGroup.TR505,
                 VintageMachineGroup.RZ1,
-                VintageMachineGroup.DRUMULATOR -> 0
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.SP12 -> 0
                 else -> 5
             }
             assertEquals("Unexpected curated genre count for $machine", expectedCuratedCount, curated.size)
@@ -521,5 +462,102 @@ class VintageRolandKitsTest {
                 assertEquals(16, pads.size)
             }
         }
+    }
+
+    @Test
+    fun sp12FactoryRomsExposeAllTwentyFourAuthenticSamplesAcrossTwoKits() {
+        val roms = listOf(
+            "SP12LS12.bin", "SP12LS34.bin",
+            "SP12MS1.bin", "SP12MS2.bin", "SP12MS3.bin", "SP12MS4.bin"
+        )
+        for (rom in roms) {
+            val bytes = javaClass.getResourceAsStream("/old/sp12/$rom")?.use { it.readBytes() }
+            assertNotNull("Missing SP-12 ROM $rom", bytes)
+            assertEquals("Unexpected ROM size for $rom", 32_768, requireNotNull(bytes).size)
+        }
+        assertEquals(
+            DrumtraksSampleBank.FIRST_ID + DrumtraksSampleBank.VOICE_COUNT,
+            Sp12SampleBank.FIRST_ID
+        )
+        assertEquals(24, Sp12SampleBank.VOICE_COUNT)
+        assertEquals(
+            listOf(VintageDrumGenre.SP12_SAMPLES, VintageDrumGenre.SP12_ELEC_SAMPLES),
+            VintageDrumSynth.menuBanksFor(VintageMachineGroup.SP12)
+        )
+
+        val seenPresetIds = mutableSetOf<Int>()
+        for (genre in listOf(VintageDrumGenre.SP12_SAMPLES, VintageDrumGenre.SP12_ELEC_SAMPLES)) {
+            val (resolved, pads) = VintageDrumSynth.generateRandomKit(
+                genre,
+                Random(1200),
+                activePadIndices = (0..15).toSet()
+            )
+            assertEquals(genre, resolved)
+            assertEquals(16, pads.size)
+            for (pad in pads) {
+                val patch = requireNotNull(pad.vintageDrumPatch)
+                assertEquals(Sp12SampleBank.MACHINE, patch.machineId)
+                assertTrue(Sp12SampleBank.contains(patch.presetId))
+                assertTrue(patch.isSp12Voice)
+                assertFalse(patch.hasSampleHatDecay)
+                assertTrue(patch.usesSampleBank)
+                assertTrue(patch.hasSampleTuning)
+                assertTrue("Expected non-empty PCM for ${pad.name}", pad.pcm.isNotEmpty())
+                val peak = pad.pcm.maxOf { kotlin.math.abs(it.toInt()) }
+                assertTrue("Expected audible peak for ${pad.name}, got $peak", peak > 1600)
+                seenPresetIds.add(patch.presetId)
+            }
+            assertEquals("SP-12 12B · 26kHz · TUNE ±12ST · DEC", pads[0].telemetrySummary())
+            assertEquals(1, pads[4].muteGroup)
+            assertEquals(1, pads[5].muteGroup)
+            assertEquals(1, pads[6].muteGroup)
+            assertTrue(pads[4].pcm.size < pads[6].pcm.size)
+
+            val code = KitShareCodec.encode(
+                "OLD",
+                genre.name,
+                36,
+                MusicalScale.NATURAL_MINOR,
+                96,
+                "1985",
+                emptyList(),
+                KitShapingConfig(seed = 1985)
+            )
+            assertTrue(code.isNotEmpty())
+            assertEquals(genre.name, KitShareCodec.decode(code)?.genreName)
+        }
+
+        assertEquals(
+            (Sp12SampleBank.FIRST_ID until Sp12SampleBank.FIRST_ID + 24).toSet(),
+            seenPresetIds
+        )
+
+        val bassPatch = VintageDrumPatch(
+            presetId = Sp12SampleBank.FIRST_ID,
+            machineId = Sp12SampleBank.MACHINE,
+            level = 1f
+        )
+        val highPcm = VintageDrumSynth.render(bassPatch.copy(pitchSemitones = 5f))
+        val lowPcm = VintageDrumSynth.render(bassPatch.copy(pitchSemitones = -5f))
+        assertTrue(highPcm.size < lowPcm.size)
+
+        for (id in listOf(Sp12SampleBank.FIRST_ID, Sp12SampleBank.FIRST_ID + 16, Sp12SampleBank.FIRST_ID + 23)) {
+            val fullPatch = VintageDrumPatch(presetId = id, machineId = Sp12SampleBank.MACHINE, decayScale = 1.0f, level = 1f)
+            val shortPatch = fullPatch.copy(decayScale = 0.3f).validated()
+            assertEquals(0.3f, shortPatch.decayScale, 0.001f)
+            assertEquals(Sp12SampleBank.DECAY_MIN, fullPatch.copy(decayScale = 0.01f).validated().decayScale, 0.001f)
+            assertEquals(Sp12SampleBank.DECAY_MAX, fullPatch.copy(decayScale = 2.0f).validated().decayScale, 0.001f)
+            assertTrue(
+                "Expected shorter decay PCM for SP-12 voice $id",
+                VintageDrumSynth.render(shortPatch).size < VintageDrumSynth.render(fullPatch).size
+            )
+        }
+
+        val (_, drumulatorPads) = VintageDrumSynth.generateRandomKit(
+            VintageDrumGenre.DRUMULATOR_STOCK,
+            Random(1983),
+            activePadIndices = emptySet()
+        )
+        assertEquals("DRUMULATOR 8B µ-LAW · 26kHz", drumulatorPads[0].telemetrySummary())
     }
 }
