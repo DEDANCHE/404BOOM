@@ -499,6 +499,7 @@ object VintageDrumSynth {
             VintageMachineGroup.TR727 -> listOf(
                 80, 77, 81, 76, 85, 86, 88, 78, 79, 82, 87, 84, 83, 89, 87, 90
             )
+            VintageMachineGroup.TR505 -> error("TR505 is a sample bank")
             VintageMachineGroup.DX -> error("DX is a sample bank")
             VintageMachineGroup.DRUMULATOR -> error("Drumulator is a sample bank")
             null -> listOf(
