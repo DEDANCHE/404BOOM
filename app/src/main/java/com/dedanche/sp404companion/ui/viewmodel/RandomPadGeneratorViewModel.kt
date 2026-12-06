@@ -1577,6 +1577,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val channel = VintageDrumSynth.presetInfo(patch.presetId).muteGroup
         val linn = LinnDrumSampleBank.contains(patch.presetId)
         val drumulator = DrumulatorSampleBank.contains(patch.presetId)
+        val tr505 = Tr505SampleBank.contains(patch.presetId)
         val knob = LinnDrumSampleBank.tuningKnob(patch.presetId)
         val affected = snap.vintageDrumPads.mapNotNull { candidate ->
             val other = candidate.kitPad.vintageDrumPatch?.takeIf {
@@ -1586,6 +1587,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val sharesTuning = when {
                 linn -> knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob
                 drumulator -> false
+                tr505 -> false
                 else -> sameChannel
             }
             val sharesLevel = when {

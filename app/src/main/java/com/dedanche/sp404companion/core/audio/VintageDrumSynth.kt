@@ -20,7 +20,8 @@ enum class VintageMachineGroup(
     TR707("Roland TR-707 (1985)", "TR-707"),
     TR727("Roland TR-727 (1985)", "TR-727"),
     DX("Oberheim DX", "DX"),
-    DRUMULATOR("E-mu Drumulator (1985)", "DRUMULATOR")
+    DRUMULATOR("E-mu Drumulator (1985)", "DRUMULATOR"),
+    TR505("Roland TR-505 (1986)", "TR-505")
 }
 
 /**
@@ -105,6 +106,9 @@ enum class VintageDrumGenre(
     LM2_SAMPLES_PHONK("LM‑2 — Phonk", "LM2 PHONK", "LM‑2 sample kit for Phonk", 130, true, 4, VintageMachineGroup.LM2, "Phonk", true),
     LM2_SAMPLES_BOOMBAP("LM‑2 — Boom Bap", "LM2 BOOM BAP", "LM‑2 sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap", true),
 
+    // Roland TR-505 (1986) — public-domain 16-sample WAV bank
+    TR505_SAMPLES("Roland TR-505 — Original", "TR-505", "16 original 8-bit / 25 kHz PCM samples", 112, false, 0, VintageMachineGroup.TR505, "Original (1986)", true),
+
     // E-mu Drumulator (1985) — bundled μ-law preset banks
     DRUMULATOR_STOCK("E-mu Drumulator — Stock Set", "DRUM STOCK", "16 μ-law Stock Set samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Stock Set (1985)", true),
     DRUMULATOR_ROCK("E-mu Drumulator — Rock Drums", "DRUM ROCK", "16 μ-law Rock Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Rock Drums", true),
@@ -120,7 +124,7 @@ enum class VintageDrumGenre(
 
 data class VintageDrumPatch(
     val presetId: Int = 1,
-    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator
+    val machineId: Int = 0, // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator, 7=TR-505
     val modernMode: Boolean = false,
     val modernStyle: Int = 0, // 0=None, 1=Trap, 2=Drill, 3=Hoodtrap, 4=Phonk, 5=BoomBap, 6=Dancehall90s
     val pitchSemitones: Float = 0f,
@@ -147,27 +151,31 @@ data class VintageDrumPatch(
     val seed: Int = 1001
 ) {
     val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) ||
-        LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId)
+        LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId) ||
+        Tr505SampleBank.contains(presetId)
     val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) ||
-        LinnDrumSampleBank.hasTuning(presetId)
+        LinnDrumSampleBank.hasTuning(presetId) || Tr505SampleBank.contains(presetId)
     val hasSampleHatDecay: Boolean get() =
         LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT ||
-            DrumulatorSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
+            DrumulatorSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT ||
+            Tr505SampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
     fun validated(): VintageDrumPatch {
         val pid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
         val info = VintageDrumSynth.presetInfo(pid)
         if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid) ||
-            DrumulatorSampleBank.contains(pid)
+            DrumulatorSampleBank.contains(pid) || Tr505SampleBank.contains(pid)
         ) {
             val limit = when {
                 OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
                 LinnDrumSampleBank.contains(pid) && LinnDrumSampleBank.hasTuning(pid) ->
                     OberheimSampleBank.TUNING_LIMIT
+                Tr505SampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
                 else -> 0f
             }
             val hasHatDecay = LinnDrumSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT ||
-                DrumulatorSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT
+                DrumulatorSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT ||
+                Tr505SampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT
             return VintageDrumPatch(
                 presetId = pid,
                 machineId = info.machineId,
@@ -239,7 +247,7 @@ data class VintagePresetInfo(
     val id: Int,
     val name: String,
     val padLabel: String,
-    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator
+    val machineId: Int,  // 0=DMX, 1=LM-2, 2=R-100, 3=TR-707, 4=TR-727, 5=DX, 6=Drumulator, 7=TR-505
     val familyId: Int,   // 0=Kick, 1=Snare, 2=TomConga, 3=CymbalHH, 4=Clap, 5=Metallic, 6=Shaker, 7=WoodRim
     val muteGroup: Int,  // 0 = independent, 1–10 = shared playback channels
     val nominalHz: Float,
@@ -253,6 +261,7 @@ data class VintagePresetInfo(
             4 -> "TR-727"
             5 -> "DX"
             6 -> "DRUMULATOR"
+            7 -> "TR-505"
             else -> "R100"
         }
 }
@@ -263,10 +272,11 @@ data class VintagePresetInfo(
  */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = DrumulatorSampleBank.FIRST_ID + DrumulatorSampleBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = Tr505SampleBank.FIRST_ID + Tr505SampleBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.LM2_SAMPLES,
+        VintageDrumGenre.TR505_SAMPLES,
         VintageDrumGenre.DRUMULATOR_STOCK,
         VintageDrumGenre.DRUMULATOR_ROCK,
         VintageDrumGenre.DRUMULATOR_JAZZ,
@@ -389,7 +399,7 @@ object VintageDrumSynth {
     fun presetInfo(presetId: Int): VintagePresetInfo {
         val id = presetId.coerceIn(0, PRESET_COUNT - 1)
         return OberheimSampleBank.info(id) ?: LinnDrumSampleBank.info(id)
-            ?: DrumulatorSampleBank.info(id) ?: PRESETS[id]
+            ?: DrumulatorSampleBank.info(id) ?: Tr505SampleBank.info(id) ?: PRESETS[id]
     }
 
     fun factoryBank(machine: VintageMachineGroup?): VintageDrumGenre =
@@ -397,7 +407,7 @@ object VintageDrumSynth {
 
     internal fun sampleDrumVoice(presetId: Int): DrumVoice? =
         OberheimSampleBank.drumVoice(presetId) ?: LinnDrumSampleBank.drumVoice(presetId)
-            ?: DrumulatorSampleBank.drumVoice(presetId)
+            ?: DrumulatorSampleBank.drumVoice(presetId) ?: Tr505SampleBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -442,6 +452,8 @@ object VintageDrumSynth {
                 VintageMachineGroup.LM2 -> LinnDrumSampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.DRUMULATOR ->
                     DrumulatorSampleBank.generateKit(resolved, initialPads, checkCancelled)
+                VintageMachineGroup.TR505 ->
+                    Tr505SampleBank.generateKit(initialPads, checkCancelled)
                 else -> OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
             }
             return resolved to if (resolved.isModern) {
@@ -552,6 +564,8 @@ object VintageDrumSynth {
                 LinnDrumSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             DrumulatorSampleBank.contains(patch.presetId) ->
                 DrumulatorSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            Tr505SampleBank.contains(patch.presetId) ->
+                Tr505SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             else -> OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
         }
 
