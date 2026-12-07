@@ -21,8 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -144,13 +142,12 @@ fun AsciiGeneratorScreen(
         )
     }
 
-    var containerPosInRoot by remember { mutableStateOf(Offset.Zero) }
-    var containerWidthPx by remember { mutableIntStateOf(0) }
-    var sp404DropBounds by remember { mutableStateOf<Rect?>(null) }
-    var tr6sDropBounds by remember { mutableStateOf<Rect?>(null) }
-    var tr8sDropBounds by remember { mutableStateOf<Rect?>(null) }
-    var activeDrag by remember { mutableStateOf<PadDragState?>(null) }
-    var dragRootPos by remember { mutableStateOf(Offset.Zero) }
+    val density = LocalDensity.current
+    val drag = rememberGeneratorDragController(viewModel, haptics, state.hapticsEnabled, density)
+    var containerWidthPx by drag::containerWidthPx
+    var containerPosInRoot by drag::containerPosInRoot
+    var activeDrag by drag::activeDrag
+    var dragRootPos by drag::dragRootPos
     var clearArmed by remember { mutableStateOf(false) }
     LaunchedEffect(clearArmed) {
         if (clearArmed) {
@@ -165,62 +162,7 @@ fun AsciiGeneratorScreen(
             showGenrePicker = false
         }
     }
-    val density = LocalDensity.current
-    val dropInflatePx = remember(density) { with(density) { 10.dp.toPx() } }
-    val latestHapticsEnabled by rememberUpdatedState(state.hapticsEnabled)
-    val latestHaptics by rememberUpdatedState(haptics)
-    fun Rect.containsVerticalSlack(pos: Offset, slackY: Float): Boolean =
-        pos.x in left..right && pos.y in (top - slackY)..(bottom + slackY)
-    fun resolveDropTarget(pos: Offset): DropZoneTarget? = when {
-        sp404DropBounds?.contains(pos) == true -> DropZoneTarget.SP404MK2
-        tr6sDropBounds?.contains(pos) == true -> DropZoneTarget.TR_6S
-        tr8sDropBounds?.contains(pos) == true -> DropZoneTarget.TR_8S
-        sp404DropBounds?.containsVerticalSlack(pos, dropInflatePx) == true -> DropZoneTarget.SP404MK2
-        tr6sDropBounds?.containsVerticalSlack(pos, dropInflatePx) == true -> DropZoneTarget.TR_6S
-        tr8sDropBounds?.containsVerticalSlack(pos, dropInflatePx) == true -> DropZoneTarget.TR_8S
-        else -> null
-    }
-    val handlePadDragMove: (Int, Long, String, Offset) -> Unit = remember {
-        { padIdx, pointerId, label, rootPos ->
-            val cur = activeDrag
-            if (cur == null) {
-                dragRootPos = rootPos
-                activeDrag = PadDragState(padIdx, pointerId, label, rootPos)
-            } else if (cur.padIndex == padIdx && cur.pointerId == pointerId) {
-                dragRootPos = rootPos
-            }
-        }
-    }
-    val handlePadDragEnd: (Int, Long, Offset) -> Unit = remember(viewModel, dropInflatePx) {
-        { padIdx, pointerId, rootPos ->
-            val cur = activeDrag
-            if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
-                val target = resolveDropTarget(rootPos)
-                activeDrag = null
-                if (target != null) {
-                    if (latestHapticsEnabled) latestHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    when (target) {
-                        DropZoneTarget.SP404MK2 -> viewModel.dropPadToCollector(padIdx)
-                        DropZoneTarget.TR_6S -> viewModel.dropPadToTrXs(padIdx, MachineType.TR_6S)
-                        DropZoneTarget.TR_8S -> viewModel.dropPadToTrXs(padIdx, MachineType.TR_8S)
-                    }
-                }
-            }
-        }
-    }
-    val handlePadDragCancel: (Int, Long) -> Unit = remember {
-        { padIdx, pointerId ->
-            val cur = activeDrag
-            if (cur != null && cur.padIndex == padIdx && cur.pointerId == pointerId) {
-                activeDrag = null
-            }
-        }
-    }
-    val hoveredDropTarget by remember(dropInflatePx) {
-        derivedStateOf {
-            if (activeDrag != null) resolveDropTarget(dragRootPos) else null
-        }
-    }
+    val hoveredDropTarget = drag.hoveredDropTarget
 
     BackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
         showGenrePicker = false
@@ -587,146 +529,19 @@ fun AsciiGeneratorScreen(
 
             ScreenSection {
                 if (showPadTweakBar) {
-                    val audioPerformance by viewModel.previewPerformance.collectAsState()
-                    audioPerformance.error?.let { message ->
-                        Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AsciiPadTweakBar(
+                    AsciiGeneratorTweakPanel(
                         state = state,
+                        viewModel = viewModel,
+                        haptics = haptics,
                         previewControls = previewControls,
                         isLandscape = isLandscape,
                         panelWidth = screenWidth,
                         fg = fg,
                         bg = bg,
                         dim = dim,
-                        accent = accent,
-                        onVintageSampleTweak = { pitch, level, hatDecay, attackMs, bendSemis, toggleReverse ->
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.tweakSelectedVintageSampleVoice(
-                                pitchDelta = pitch,
-                                levelDelta = level,
-                                hatDecayDelta = hatDecay,
-                                attackDeltaMs = attackMs,
-                                bendDeltaSemis = bendSemis,
-                                toggleReverse = toggleReverse
-                            )
-                        },
-                        onTweak = { pitch, decay, tone, drive, punch, res ->
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.tweakSelectedPad(
-                                pitchDeltaSemis = pitch,
-                                decayMult = decay,
-                                toneMult = tone,
-                                driveDelta = drive,
-                                punchDelta = punch,
-                                resDelta = res
-                            )
-                        },
-                        onRerollPad = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.rerollSelectedPad()
-                        },
-                        onMutatePad = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.mutateSelectedPad()
-                        },
-                        onToggleMuteGroup = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadMuteGroup()
-                        },
-                        onToggleAbPad = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadAB()
-                        },
-                        onUndoPad = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.undoSelectedPadEdit()
-                        },
-                        onCycleAddMode = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadAdditiveMode()
-                        },
-                        onCycleAddFormant = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadAddFormant()
-                        },
-                        onCycleAddOddEven = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadAddOddEven()
-                        },
-                        onCycleChipWaveform = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChipWaveform()
-                        },
-                        onCycleChipBitDepth = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChipBitDepth()
-                        },
-                        onCycleChipClockMode = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadChipClockMode()
-                        },
-                        onCycleFm = { p, op ->
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadFm(p, op)
-                        },
-                        onCycleMalletInstrument = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletInstrument()
-                        },
-                        onCycleMalletBuzz = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletBuzz()
-                        },
-                        onCycleMalletStrike = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletStrike()
-                        },
-                        onCycleMalletMotor = { depth ->
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletMotor(depth)
-                        },
-                        onCycleMalletTubeTuning = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletTubeTuning()
-                        },
-                        malletPedalOpen = audioPerformance.malletPedalOpen,
-                        onToggleMalletPedal = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleMalletPedal()
-                        },
-                        onCycleMalletArticulation = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadMalletArticulation()
-                        },
-                        onCycleSfx2Voice = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadSfx2Voice()
-                        },
-                        onCycleSfx2Variant = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadSfx2Variant()
-                        },
-                        onCycleVintagePreset = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadVintagePreset()
-                        },
-                        onToggleVintageMode = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadVintageMode()
-                        },
-                        onCycleVintageStyle = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadVintageStyle()
-                        },
-                        onToggleVintageReverse = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadVintageReverse()
-                        }
+                        accent = accent
                     )
                 }
-
                 Spacer(modifier = Modifier.height(5.dp))
 
 
@@ -838,9 +653,9 @@ fun AsciiGeneratorScreen(
                                     prismColors = prismColors,
                                     viewModel = viewModel,
                                     enableDragDrop = !isPads,
-                                    onPadDragMove = handlePadDragMove,
-                                    onPadDragEnd = handlePadDragEnd,
-                                    onPadDragCancel = handlePadDragCancel,
+                                    onPadDragMove = drag::onMove,
+                                    onPadDragEnd = drag::onEnd,
+                                    onPadDragCancel = drag::onCancel,
                                     modifier = Modifier.weight(1f).fillMaxWidth()
                                 )
                                 if (!isPads) {
@@ -852,9 +667,9 @@ fun AsciiGeneratorScreen(
                                         bg = bg,
                                         dim = dim,
                                         accent = accent,
-                                        onSp404BoundsChanged = { sp404DropBounds = it },
-                                        onTr6sBoundsChanged = { tr6sDropBounds = it },
-                                        onTr8sBoundsChanged = { tr8sDropBounds = it },
+                                        onSp404BoundsChanged = { drag.sp404DropBounds = it },
+                                        onTr6sBoundsChanged = { drag.tr6sDropBounds = it },
+                                        onTr8sBoundsChanged = { drag.tr8sDropBounds = it },
                                         onOpenSp404Tab = { viewModel.setTab(EngineTab.COLLECTOR_TAB_ID) },
                                         onOpenTr6sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_6S) },
                                         onOpenTr8sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_8S) },
@@ -973,9 +788,9 @@ fun AsciiGeneratorScreen(
                                 prismColors = prismColors,
                                 viewModel = viewModel,
                                 enableDragDrop = !isPads,
-                                onPadDragMove = handlePadDragMove,
-                                onPadDragEnd = handlePadDragEnd,
-                                onPadDragCancel = handlePadDragCancel,
+                                onPadDragMove = drag::onMove,
+                                onPadDragEnd = drag::onEnd,
+                                onPadDragCancel = drag::onCancel,
                                 modifier = Modifier.weight(1f).fillMaxWidth()
                             )
 
@@ -989,9 +804,9 @@ fun AsciiGeneratorScreen(
                                     bg = bg,
                                     dim = dim,
                                     accent = accent,
-                                    onSp404BoundsChanged = { sp404DropBounds = it },
-                                    onTr6sBoundsChanged = { tr6sDropBounds = it },
-                                    onTr8sBoundsChanged = { tr8sDropBounds = it },
+                                    onSp404BoundsChanged = { drag.sp404DropBounds = it },
+                                    onTr6sBoundsChanged = { drag.tr6sDropBounds = it },
+                                    onTr8sBoundsChanged = { drag.tr8sDropBounds = it },
                                     onOpenSp404Tab = { viewModel.setTab(EngineTab.COLLECTOR_TAB_ID) },
                                     onOpenTr6sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_6S) },
                                     onOpenTr8sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_8S) },
