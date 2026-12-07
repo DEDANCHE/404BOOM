@@ -438,7 +438,8 @@ int main() {
         pedal.held=true;CHECK(mixer.enqueue(pedal));
         tracking=true;mixer.render(out.data(),1000);tracking=false;
         CHECK(out[0]>0.01f);
-        tracking=true;mixer.render(out.data(),13000);tracking=false;
+        std::vector<float> tail(13000);
+        tracking=true;mixer.render(tail.data(),13000);tracking=false;
         CHECK(vibe.refs==0);
     }
     {

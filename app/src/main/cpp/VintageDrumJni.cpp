@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -104,6 +105,105 @@ inline jshort floatToPcm16(float x) noexcept {
     return static_cast<jshort>(std::max(-32768, std::min(32767, v)));
 }
 
+inline jfloat floatToUnitFloat(float x) noexcept {
+    return vde::clampf(vde::sanitizeFinite(x, 0.0f), -1.0f, 1.0f);
+}
+
+struct PresetRequest {
+    jint presetId;
+    jfloat sampleRateHz;
+    jint modeInt;
+    jint styleId;
+    jfloatArray modernParamsArr;
+    jfloat velocity;
+    jfloat pan;
+    jint seed;
+    jint maxFrames;
+    jboolean outStereo;
+};
+
+// Renders a preset through a pooled engine and converts each output sample with `convert`.
+// The renderer stays locked until conversion finishes, so the buffers cannot be reused mid-copy.
+template <typename T, typename Convert>
+std::optional<std::vector<T>> renderPreset(JNIEnv* env, const PresetRequest& req, Convert convert) {
+    const float sr = vde::clampSampleRate(static_cast<float>(req.sampleRateHz));
+    const size_t clampedFrames = static_cast<size_t>(
+        std::max<jint>(256, std::min<jint>(req.maxFrames, static_cast<jint>(sr * 4.0f))));
+
+    vde::ModernParams modern{};
+    if (!parseModernParams(env, req.modernParamsArr, modern)) {
+        return std::nullopt;
+    }
+
+    auto acquired = acquireRendererSlot();
+    auto& renderer = *acquired.slot;
+    renderer.ensureReady(sr);
+
+    auto& eng = *renderer.engine;
+    eng.reset();
+    eng.setModeDirect(req.modeInt == 1 ? vde::EngineMode::Modern : vde::EngineMode::Original);
+    if (req.styleId >= 0 && req.styleId <= 6) {
+        eng.setModernStyleDirect(static_cast<vde::ModernStyle>(req.styleId));
+    } else {
+        eng.setModernStyleDirect(vde::ModernStyle::None);
+    }
+    eng.setModernParamsDirect(modern);
+    eng.triggerDirect(static_cast<int>(req.presetId),
+                      vde::clampf(static_cast<float>(req.velocity), 0.02f, 1.0f),
+                      vde::clampf(static_cast<float>(req.pan), -1.0f, 1.0f),
+                      static_cast<uint32_t>(req.seed));
+
+    if (renderer.bufL.size() < clampedFrames) {
+        renderer.bufL.resize(clampedFrames);
+        renderer.bufR.resize(clampedFrames);
+    }
+
+    // Render in 256-frame blocks and stop early once the voice completes cleanly
+    constexpr size_t kBlock = 256u;
+    size_t rendered = 0;
+    const size_t minFrames = static_cast<size_t>(sr * 0.045f);
+    while (rendered < clampedFrames) {
+        const size_t chunk = std::min(kBlock, clampedFrames - rendered);
+        eng.processStereo(renderer.bufL.data() + rendered, renderer.bufR.data() + rendered, chunk);
+        rendered += chunk;
+        if (rendered >= minFrames && eng.getActiveVoiceCount() == 0) {
+            break;
+        }
+    }
+
+    // Trim trailing silence (< -78 dBFS) while preserving at least 40 ms
+    while (rendered > minFrames &&
+           std::fabs(renderer.bufL[rendered - 1u]) < 1.2e-4f &&
+           std::fabs(renderer.bufR[rendered - 1u]) < 1.2e-4f) {
+        --rendered;
+    }
+
+    // Short 2 ms edge fade-out prevents end-of-buffer click if capped at maxFrames (skip for reverse)
+    if (!(req.modeInt == 1 && modern.reverse)) {
+        const size_t fadeLen = std::min<size_t>(static_cast<size_t>(sr * 0.002f), rendered / 4u);
+        for (size_t i = 0; i < fadeLen; ++i) {
+            const float g = static_cast<float>(fadeLen - 1u - i) / static_cast<float>(fadeLen);
+            renderer.bufL[rendered - fadeLen + i] *= g;
+            renderer.bufR[rendered - fadeLen + i] *= g;
+        }
+    }
+
+    const size_t outSamples = req.outStereo ? (rendered * 2u) : rendered;
+    const float pcmGain = vde::pcmHeadroomGain(renderer.bufL.data(), renderer.bufR.data(), rendered, req.outStereo);
+    std::vector<T> out(outSamples);
+    if (req.outStereo) {
+        for (size_t i = 0; i < rendered; ++i) {
+            out[i * 2u]      = convert(renderer.bufL[i] * pcmGain);
+            out[i * 2u + 1u] = convert(renderer.bufR[i] * pcmGain);
+        }
+    } else {
+        for (size_t i = 0; i < rendered; ++i) {
+            out[i] = convert(0.5f * (renderer.bufL[i] + renderer.bufR[i]) * pcmGain);
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 extern "C" {
@@ -157,89 +257,18 @@ Java_com_dedanche_sp404companion_core_audio_NativeVdeAudio_nativeRenderPreset(
     if (presetId < 0 || presetId >= vde_get_preset_count()) return nullptr;
 
     try {
-        const float sr = vde::clampSampleRate(static_cast<float>(sampleRateHz));
-        const size_t clampedFrames = static_cast<size_t>(
-            std::max<jint>(256, std::min<jint>(maxFrames, static_cast<jint>(sr * 4.0f))));
+        const PresetRequest request{presetId, sampleRateHz, modeInt, styleId, modernParamsArr,
+                                    velocity, pan, seed, maxFrames, outStereo};
+        const auto pcm = renderPreset<jshort>(env, request, floatToPcm16);
+        if (!pcm) return nullptr;
 
-        vde::ModernParams modern{};
-        if (!parseModernParams(env, modernParamsArr, modern)) {
-            return nullptr;
-        }
-
-        auto acquired = acquireRendererSlot();
-        auto& renderer = *acquired.slot;
-        renderer.ensureReady(sr);
-
-        auto& eng = *renderer.engine;
-        eng.reset();
-        eng.setModeDirect(modeInt == 1 ? vde::EngineMode::Modern : vde::EngineMode::Original);
-        if (styleId >= 0 && styleId <= 6) {
-            eng.setModernStyleDirect(static_cast<vde::ModernStyle>(styleId));
-        } else {
-            eng.setModernStyleDirect(vde::ModernStyle::None);
-        }
-        eng.setModernParamsDirect(modern);
-        eng.triggerDirect(static_cast<int>(presetId),
-                          vde::clampf(static_cast<float>(velocity), 0.02f, 1.0f),
-                          vde::clampf(static_cast<float>(pan), -1.0f, 1.0f),
-                          static_cast<uint32_t>(seed));
-
-        if (renderer.bufL.size() < clampedFrames) {
-            renderer.bufL.resize(clampedFrames);
-            renderer.bufR.resize(clampedFrames);
-        }
-
-        // Render in 256-frame blocks and stop early once the voice completes cleanly
-        constexpr size_t kBlock = 256u;
-        size_t rendered = 0;
-        const size_t minFrames = static_cast<size_t>(sr * 0.045f);
-        while (rendered < clampedFrames) {
-            const size_t chunk = std::min(kBlock, clampedFrames - rendered);
-            eng.processStereo(renderer.bufL.data() + rendered, renderer.bufR.data() + rendered, chunk);
-            rendered += chunk;
-            if (rendered >= minFrames && eng.getActiveVoiceCount() == 0) {
-                break;
-            }
-        }
-
-        // Trim trailing silence (< -78 dBFS) while preserving at least 40 ms
-        while (rendered > minFrames &&
-               std::fabs(renderer.bufL[rendered - 1u]) < 1.2e-4f &&
-               std::fabs(renderer.bufR[rendered - 1u]) < 1.2e-4f) {
-            --rendered;
-        }
-
-        // Short 2 ms edge fade-out prevents end-of-buffer click if capped at maxFrames (skip for reverse)
-        if (!(modeInt == 1 && modern.reverse)) {
-            const size_t fadeLen = std::min<size_t>(static_cast<size_t>(sr * 0.002f), rendered / 4u);
-            for (size_t i = 0; i < fadeLen; ++i) {
-                const float g = static_cast<float>(fadeLen - 1u - i) / static_cast<float>(fadeLen);
-                renderer.bufL[rendered - fadeLen + i] *= g;
-                renderer.bufR[rendered - fadeLen + i] *= g;
-            }
-        }
-
-        const size_t outSamples = outStereo ? (rendered * 2u) : rendered;
-        const float pcmGain = vde::pcmHeadroomGain(renderer.bufL.data(), renderer.bufR.data(), rendered, outStereo);
-        std::vector<jshort> pcm(outSamples);
-        if (outStereo) {
-            for (size_t i = 0; i < rendered; ++i) {
-                pcm[i * 2u]      = floatToPcm16(renderer.bufL[i] * pcmGain);
-                pcm[i * 2u + 1u] = floatToPcm16(renderer.bufR[i] * pcmGain);
-            }
-        } else {
-            for (size_t i = 0; i < rendered; ++i) {
-                pcm[i] = floatToPcm16(0.5f * (renderer.bufL[i] + renderer.bufR[i]) * pcmGain);
-            }
-        }
-        acquired.lock.unlock();
-
-        jshortArray result = env->NewShortArray(static_cast<jsize>(outSamples));
+        const auto count = static_cast<jsize>(pcm->size());
+        jshortArray result = env->NewShortArray(count);
         if (result == nullptr || env->ExceptionCheck()) {
             env->ExceptionClear();
             return nullptr;
         }
-        env->SetShortArrayRegion(result, 0, static_cast<jsize>(outSamples), pcm.data());
+        env->SetShortArrayRegion(result, 0, count, pcm->data());
         return result;
     } catch (...) {
         return nullptr;
@@ -264,80 +293,18 @@ Java_com_dedanche_sp404companion_core_audio_NativeVdeAudio_nativeRenderPresetFlo
     if (presetId < 0 || presetId >= vde_get_preset_count()) return nullptr;
 
     try {
-        const float sr = vde::clampSampleRate(static_cast<float>(sampleRateHz));
-        const size_t clampedFrames = static_cast<size_t>(
-            std::max<jint>(256, std::min<jint>(maxFrames, static_cast<jint>(sr * 4.0f))));
+        const PresetRequest request{presetId, sampleRateHz, modeInt, styleId, modernParamsArr,
+                                    velocity, pan, seed, maxFrames, outStereo};
+        const auto samples = renderPreset<jfloat>(env, request, floatToUnitFloat);
+        if (!samples) return nullptr;
 
-        vde::ModernParams modern{};
-        if (!parseModernParams(env, modernParamsArr, modern)) {
-            return nullptr;
-        }
-
-        auto acquired = acquireRendererSlot();
-        auto& renderer = *acquired.slot;
-        renderer.ensureReady(sr);
-
-        auto& eng = *renderer.engine;
-        eng.reset();
-        eng.setModeDirect(modeInt == 1 ? vde::EngineMode::Modern : vde::EngineMode::Original);
-        eng.setModernStyleDirect((styleId >= 0 && styleId <= 6) ? static_cast<vde::ModernStyle>(styleId) : vde::ModernStyle::None);
-        eng.setModernParamsDirect(modern);
-        eng.triggerDirect(static_cast<int>(presetId),
-                          vde::clampf(static_cast<float>(velocity), 0.02f, 1.0f),
-                          vde::clampf(static_cast<float>(pan), -1.0f, 1.0f),
-                          static_cast<uint32_t>(seed));
-
-        if (renderer.bufL.size() < clampedFrames) {
-            renderer.bufL.resize(clampedFrames);
-            renderer.bufR.resize(clampedFrames);
-        }
-
-        constexpr size_t kBlock = 256u;
-        size_t rendered = 0;
-        const size_t minFrames = static_cast<size_t>(sr * 0.045f);
-        while (rendered < clampedFrames) {
-            const size_t chunk = std::min(kBlock, clampedFrames - rendered);
-            eng.processStereo(renderer.bufL.data() + rendered, renderer.bufR.data() + rendered, chunk);
-            rendered += chunk;
-            if (rendered >= minFrames && eng.getActiveVoiceCount() == 0) break;
-        }
-
-        while (rendered > minFrames &&
-               std::fabs(renderer.bufL[rendered - 1u]) < 1.2e-4f &&
-               std::fabs(renderer.bufR[rendered - 1u]) < 1.2e-4f) {
-            --rendered;
-        }
-
-        if (!(modeInt == 1 && modern.reverse)) {
-            const size_t fadeLen = std::min<size_t>(static_cast<size_t>(sr * 0.002f), rendered / 4u);
-            for (size_t i = 0; i < fadeLen; ++i) {
-                const float g = static_cast<float>(fadeLen - 1u - i) / static_cast<float>(fadeLen);
-                renderer.bufL[rendered - fadeLen + i] *= g;
-                renderer.bufR[rendered - fadeLen + i] *= g;
-            }
-        }
-
-        const size_t outSamples = outStereo ? (rendered * 2u) : rendered;
-        const float pcmGain = vde::pcmHeadroomGain(renderer.bufL.data(), renderer.bufR.data(), rendered, outStereo);
-        std::vector<jfloat> pcm(outSamples);
-        if (outStereo) {
-            for (size_t i = 0; i < rendered; ++i) {
-                pcm[i * 2u]      = vde::clampf(vde::sanitizeFinite(renderer.bufL[i] * pcmGain, 0.0f), -1.0f, 1.0f);
-                pcm[i * 2u + 1u] = vde::clampf(vde::sanitizeFinite(renderer.bufR[i] * pcmGain, 0.0f), -1.0f, 1.0f);
-            }
-        } else {
-            for (size_t i = 0; i < rendered; ++i) {
-                pcm[i] = vde::clampf(vde::sanitizeFinite(0.5f * (renderer.bufL[i] + renderer.bufR[i]) * pcmGain, 0.0f), -1.0f, 1.0f);
-            }
-        }
-        acquired.lock.unlock();
-
-        jfloatArray result = env->NewFloatArray(static_cast<jsize>(outSamples));
+        const auto count = static_cast<jsize>(samples->size());
+        jfloatArray result = env->NewFloatArray(count);
         if (result == nullptr || env->ExceptionCheck()) {
             env->ExceptionClear();
             return nullptr;
         }
-        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(outSamples), pcm.data());
+        env->SetFloatArrayRegion(result, 0, count, samples->data());
         return result;
     } catch (...) {
         return nullptr;

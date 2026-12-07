@@ -615,9 +615,7 @@ class RolandUsbMidi(private val context: Context) {
                     val modelId = if (kit.machine == MachineType.TR_6S) MODEL_ID_TR6S else MODEL_ID_TR8S
                     val outPortInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }
                     outputPort = outPortInfo?.let { midiDevice.openOutputPort(it.portNumber) }
-                    val receiver = if (outputPort != null) {
-                        SysExReceiver(modelId).also { outputPort!!.connect(it) }
-                    } else null
+                    val receiver = outputPort?.let { port -> SysExReceiver(modelId).also { port.connect(it) } }
 
                     val slotIdx = (targetSlot - 1).coerceIn(0, 127)
                     val padIds = if (kit.machine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS

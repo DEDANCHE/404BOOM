@@ -31,6 +31,7 @@ import java.util.Locale
 private const val TRXS_AUTOSAVE_DIR = "trxs_autosave"
 private const val TR6S_AUTOSAVE_FILE = "active_tr6s.t6k"
 private const val TR8S_AUTOSAVE_FILE = "active_tr8s.t8k"
+private const val SHARED_ZIP_DIR = "shared_zips"
 private const val MAX_KIT_FILE_READ_BYTES = 24L * 1024L * 1024L
 private const val MAX_AUDIO_FILE_READ_BYTES = 24L * 1024L * 1024L
 
@@ -685,9 +686,13 @@ internal fun RandomPadGeneratorViewModel.buildTrXsShareZipImpl(onReady: (File, K
             app.cacheDir.listFiles { f -> f.isFile && f.name.endsWith("_SD_Ready.zip") }?.forEach { stale ->
                 runCatching { stale.delete() }
             }
+            val shareDir = File(app.cacheDir, SHARED_ZIP_DIR).apply { mkdirs() }
+            shareDir.listFiles { f -> f.isFile && f.name.endsWith("_SD_Ready.zip") }?.forEach { stale ->
+                runCatching { stale.delete() }
+            }
             val safeName = kit.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { "USER_KIT" }
             val tag = if (kit.machine == MachineType.TR_6S) "TR6S" else "TR8S"
-            val cacheFile = File(app.cacheDir, "${safeName}_${tag}_SD_Ready.zip")
+            val cacheFile = File(shareDir, "${safeName}_${tag}_SD_Ready.zip")
             FileOutputStream(cacheFile).use { fos ->
                 FormatT8kT6k.exportSdCardZip(kit, fos, includeWavs = true)
             }
