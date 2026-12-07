@@ -414,7 +414,10 @@ class VintageRolandKitsTest {
             val curated = menu.filter { it.isModern }
             assertTrue("Expected factory bank(s) for $machine", factory.isNotEmpty())
             val expectedCuratedCount = when (machine) {
-                VintageMachineGroup.TR727 -> 1
+                VintageMachineGroup.DMX,
+                VintageMachineGroup.LM2,
+                VintageMachineGroup.TR707,
+                VintageMachineGroup.TR727,
                 VintageMachineGroup.TR505,
                 VintageMachineGroup.RZ1,
                 VintageMachineGroup.DRUMULATOR,
