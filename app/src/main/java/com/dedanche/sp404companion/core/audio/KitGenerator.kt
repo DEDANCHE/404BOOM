@@ -183,7 +183,8 @@ enum class KitFlavor(
     TR909_REGGAETON(VaRhythmModel.TR909, { REGGAETON }),
     TR909_TECH_HOUSE_GROOVE(VaRhythmModel.TR909, { TECH_HOUSE_GROOVE }),
     TR909_TECHNO_CLUB(VaRhythmModel.TR909, { TECHNO_CLUB }),
-    TR909_UK_GARAGE(VaRhythmModel.TR909, { UK_GARAGE });
+    TR909_UK_GARAGE(VaRhythmModel.TR909, { UK_GARAGE }),
+    TR909_SHATTA(VaRhythmModel.TR909, { SHATTA });
 
     private constructor(model: VaRhythmModel, style: () -> KitFlavor) :
         this("", "", rhythmModel = model, style = style)

@@ -92,6 +92,51 @@ data class AsianPercPatch(
     )
 }
 
+private data class AsianGenreProfile(
+    val decay: Float = 1f,
+    val ombak: Float = 1f,
+    val glide: Float = 1f,
+    val barrel: Float = 0f,
+    val brightness: Float = 0f,
+    val cutoff: Float = 1f,
+    val resonance: Float = 1f,
+    val drive: Float = 0f,
+    val character: DriveCharacter? = null
+)
+
+private fun AsianPercGenre.profile(): AsianGenreProfile = when (this) {
+    AsianPercGenre.ANY -> AsianGenreProfile()
+    AsianPercGenre.TAIKO_MATSURI -> AsianGenreProfile(1.12f, .90f, 1.12f, .10f, .04f, .90f, 1.00f, .08f, DriveCharacter.TUBE_ASYMMETRIC)
+    AsianPercGenre.JAVANESE_GAMELAN -> AsianGenreProfile(1.18f, 1.00f, .72f, .02f, -.02f, .90f, 1.12f)
+    AsianPercGenre.BALINESE_KECAK -> AsianGenreProfile(.92f, 1.60f, 1.04f, .00f, .14f, 1.08f, 1.16f, .02f)
+    AsianPercGenre.CHINESE_OPERA_PERC -> AsianGenreProfile(.86f, 1.18f, 1.24f, -.02f, .12f, 1.06f, 1.18f, .06f, DriveCharacter.WAVEFOLD)
+    AsianPercGenre.KOREAN_SAMULNORI -> AsianGenreProfile(.80f, .84f, 1.08f, .08f, .08f, 1.04f, 1.14f, .06f, DriveCharacter.TUBE_ASYMMETRIC)
+    AsianPercGenre.ZEN_TEMPLE -> AsianGenreProfile(1.30f, .58f, .62f, .16f, -.16f, .72f, 1.08f, -.01f, DriveCharacter.TAPE_WARMTH)
+    AsianPercGenre.OKINAWA_EISA -> AsianGenreProfile(.74f, .82f, 1.06f, -.02f, .12f, 1.14f, 1.18f, .08f, DriveCharacter.TUBE_ASYMMETRIC)
+    AsianPercGenre.TIBETAN_SINGING -> AsianGenreProfile(1.42f, .48f, .54f, .12f, -.12f, .78f, 1.04f, .00f, DriveCharacter.TAPE_WARMTH)
+    AsianPercGenre.INDIAN_MRIDANGAM -> AsianGenreProfile(.94f, .70f, 1.30f, .16f, .00f, .88f, 1.22f, .04f)
+    AsianPercGenre.VIETNAMESE_DAN_DA -> AsianGenreProfile(.68f, .38f, .70f, .12f, .16f, 1.08f, 1.26f, .01f)
+    AsianPercGenre.KABUKI_HAYASHI -> AsianGenreProfile(.82f, 1.16f, 1.18f, .02f, .10f, 1.12f, 1.18f, .05f, DriveCharacter.WAVEFOLD)
+    AsianPercGenre.BHANGRA_DHOL_PUNJAB -> AsianGenreProfile(1.02f, .76f, 1.16f, .14f, .04f, .98f, 1.10f, .10f, DriveCharacter.TUBE_ASYMMETRIC)
+    AsianPercGenre.THAI_PIPHAT -> AsianGenreProfile(.78f, .92f, .86f, .06f, .14f, 1.12f, 1.20f, .03f)
+    AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> AsianGenreProfile(1.20f, .52f, .58f, .18f, -.20f, .62f, .90f, .06f, DriveCharacter.TAPE_WARMTH)
+}
+
+private fun AsianPercPatch.withGenreProfile(genre: AsianPercGenre): AsianPercPatch {
+    val p = genre.profile()
+    return copy(
+        decayMs = decayMs * p.decay,
+        ombakBeatHz = if (supportsOmbak) ombakBeatHz * p.ombak else 0f,
+        pitchGlideSemi = pitchGlideSemi * p.glide,
+        barrelResonance = barrelResonance + p.barrel,
+        brightness = brightness + p.brightness,
+        cutoffHz = cutoffHz * p.cutoff,
+        resonanceQ = resonanceQ * p.resonance,
+        drive = drive + p.drive,
+        driveCharacter = p.character ?: driveCharacter
+    ).validated()
+}
+
 /**
  * Pure Kotlin [ASI] Asian Percussion, Gamelan & Taiko Ensemble Synthesizer.
  *
@@ -124,7 +169,7 @@ object AsianPercSynth {
 
     fun resolveGenre(genre: AsianPercGenre, random: Random): AsianPercGenre {
         if (genre != AsianPercGenre.ANY) return genre
-        return CuratedGenreSets.asian.random(random)
+        return AsianPercGenre.entries.filter { it != AsianPercGenre.ANY }.random(random)
     }
 
     fun randomPatch(
@@ -187,7 +232,7 @@ object AsianPercSynth {
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = seed
-        ).validated()
+        ).withGenreProfile(g)
     }
 
     fun generateRandomAsianPercKit(
@@ -723,7 +768,7 @@ object AsianPercSynth {
 
         val render: (Int, Triple<String, Int, AsianPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
             checked()
-            val patch = AsianPercCalibration.forPad(label, rawPatch, g, subMidi, scale).validated()
+            val patch = AsianPercCalibration.forPad(label, rawPatch, g, subMidi, scale).withGenreProfile(g)
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checked) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
         }

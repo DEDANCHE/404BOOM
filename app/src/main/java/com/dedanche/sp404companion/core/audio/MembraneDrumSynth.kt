@@ -87,6 +87,50 @@ data class MembraneDrumPatch(
     )
 }
 
+private data class MembraneGenreProfile(
+    val decay: Float = 1f,
+    val shell: Float = 0f,
+    val hardness: Float = 0f,
+    val cutoff: Float = 1f,
+    val resonance: Float = 1f,
+    val drive: Float = 0f,
+    val bloom: Float = 1f,
+    val character: DriveCharacter? = null
+)
+
+private fun MembraneDrumGenre.profile(): MembraneGenreProfile = when (this) {
+    MembraneDrumGenre.ANY -> MembraneGenreProfile()
+    MembraneDrumGenre.TAIKO_CINEMA -> MembraneGenreProfile(1.18f, .10f, .10f, .86f, .95f, .05f, 1.12f, DriveCharacter.TUBE_ASYMMETRIC)
+    MembraneDrumGenre.FRAME_BODHRAN -> MembraneGenreProfile(.88f, .08f, -.04f, .98f, 1.10f, 0f, .90f)
+    MembraneDrumGenre.ORCHESTRAL_TOM -> MembraneGenreProfile(1.28f, .06f, -.10f, .82f, .90f, -.02f)
+    MembraneDrumGenre.TABLA_DOHOL -> MembraneGenreProfile(.92f, .07f, .14f, 1.10f, 1.24f, .02f, 1.08f)
+    MembraneDrumGenre.INDUSTRIAL_MEM -> MembraneGenreProfile(1.04f, .12f, .16f, 1.16f, 1.22f, .16f, 1.08f, DriveCharacter.WAVEFOLD)
+    MembraneDrumGenre.MARCHING_CORPS -> MembraneGenreProfile(.72f, .10f, .20f, 1.12f, 1.18f, .05f, .88f, DriveCharacter.WAVEFOLD)
+    MembraneDrumGenre.BRAZIL_BATUCADA -> MembraneGenreProfile(1.05f, .04f, .08f, 1.02f, 1.08f, .03f, 1.12f)
+    MembraneDrumGenre.TRIBAL_RITUAL -> MembraneGenreProfile(1.35f, .16f, -.12f, .66f, .88f, .04f, 1.18f, DriveCharacter.TUBE_ASYMMETRIC)
+    MembraneDrumGenre.AFRO_DJEMBE_MEM -> MembraneGenreProfile(.88f, .02f, .06f, 1.12f, 1.08f, .02f, 1.04f, DriveCharacter.TUBE_ASYMMETRIC)
+    MembraneDrumGenre.DUB_NYABINGHI_MEM -> MembraneGenreProfile(1.24f, .08f, -.10f, .70f, 1.04f, .03f, .88f, DriveCharacter.TAPE_WARMTH)
+    MembraneDrumGenre.JAZZ_BRUSH_MEM -> MembraneGenreProfile(.94f, -.04f, -.14f, .76f, .82f, -.02f, .82f, DriveCharacter.TAPE_WARMTH)
+    MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> MembraneGenreProfile(.82f, .06f, .18f, 1.14f, 1.26f, .02f, 1.10f)
+    MembraneDrumGenre.SHATTA -> MembraneGenreProfile(.74f, -.08f, .10f, 1.18f, 1.14f, .08f, 1.04f, DriveCharacter.TUBE_ASYMMETRIC)
+    MembraneDrumGenre.BELE -> MembraneGenreProfile(.86f, .04f, -.02f, 1.06f, 1.12f, 0f, 1.06f)
+    MembraneDrumGenre.GWO_KA -> MembraneGenreProfile(.94f, .06f, .04f, 1.12f, 1.18f, .02f, 1.10f)
+}
+
+private fun MembraneDrumPatch.withGenreProfile(genre: MembraneDrumGenre): MembraneDrumPatch {
+    val p = genre.profile()
+    return copy(
+        decayMs = decayMs * p.decay,
+        shellResonance = (shellResonance + p.shell).coerceIn(0f, 1f),
+        malletHardness = (malletHardness + p.hardness).coerceIn(.05f, 1f),
+        cutoffHz = cutoffHz * p.cutoff,
+        resonanceQ = resonanceQ * p.resonance,
+        drive = drive + p.drive,
+        tensionBloom = tensionBloom * p.bloom,
+        driveCharacter = p.character ?: driveCharacter
+    ).validated()
+}
+
 /**
  * Pure Kotlin [PRC] 2D Bessel Circular Membrane & Taiko/Frame-Drum Synthesizer.
  *
@@ -117,7 +161,7 @@ object MembraneDrumSynth {
 
     fun resolveGenre(genre: MembraneDrumGenre, random: Random): MembraneDrumGenre {
         if (genre != MembraneDrumGenre.ANY) return genre
-        return CuratedGenreSets.membrane.random(random)
+        return MembraneDrumGenre.entries.filter { it != MembraneDrumGenre.ANY }.random(random)
     }
 
     /** Generates a single genre- and role-aware [MembraneDrumPatch] with multi-archetype variation. */
@@ -174,7 +218,7 @@ object MembraneDrumSynth {
                     caribbeanHeel = v.kind == 0 && v.stroke == 3,
                     caribbeanChacha = v.kind == 2,
                     caribbeanCavity = v.kind == 0
-                ).validated()
+                ).withGenreProfile(g)
                 KitPad(idx, v.name, if (idx in activePadIndices) renderPad(patch, checkCancelled = checked)
                     else ShortArray(0), membranePatch = patch)
             }
@@ -303,7 +347,7 @@ object MembraneDrumSynth {
                 bloomMs = if (kick) 28f + rng.nextFloat() * 18f else 0f,
                 bloomDirection = 1f,
                 seed = rng.nextInt(1, Int.MAX_VALUE)
-            )
+            ).withGenreProfile(genre)
         }
         val (decayMs, bloom, wire, drive) = when (genre) {
             MembraneDrumGenre.TAIKO_CINEMA -> listOf(
@@ -459,7 +503,7 @@ object MembraneDrumSynth {
                 else -> if (arche == 1 && role == MembranePadRole.DEEP_TOM) -1f else 1f
             }
         )
-        return MembraneCalibration.apply(patch, genre, midi, root, scale)
+        return MembraneCalibration.apply(patch, genre, midi, root, scale).withGenreProfile(genre)
     }
 
     private fun buildName(genre: MembraneDrumGenre, role: MembranePadRole, midi: Int, idx: Int): String {

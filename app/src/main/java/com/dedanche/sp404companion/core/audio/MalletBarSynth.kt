@@ -264,7 +264,7 @@ object MalletBarSynth {
 
     fun resolveGenre(genre: MalletGenre, random: Random = Random.Default): MalletGenre {
         if (genre != MalletGenre.ANY) return genre
-        return CuratedGenreSets.mallet.random(random)
+        return MalletGenre.entries.filter { it != MalletGenre.ANY }.random(random)
     }
 
     fun render(patch: MalletBarPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =

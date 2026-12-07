@@ -10,11 +10,11 @@ import kotlin.random.Random
 class VaRhythmKitsTest {
     private val titles = listOf(KitFlavor.TR808_CLASSIC, KitFlavor.TR909_CLASSIC)
 
-    @Test fun everyStyleBelongsToExactlyOneMachine() {
+    @Test fun everyStyleBelongsToAtLeastOneMachine() {
         val legacy = KitFlavor.entries.filter { it != KitFlavor.RANDOM && it.rhythmModel == VaRhythmModel.VA }
         val variants = KitFlavor.entries.filter { it.baseStyle != null }
         assertEquals(legacy.toSet(), variants.mapNotNull { it.baseStyle }.toSet())
-        assertEquals(legacy.size, variants.size)
+        assertTrue(variants.isNotEmpty())
 
         for (variant in variants) {
             assertEquals(variant.baseStyle?.suggestedBpm(), variant.suggestedBpm())
@@ -24,7 +24,9 @@ class VaRhythmKitsTest {
         }
         val wildcard = Random(404)
         val resolved = (1..30).map { KitGenerator.resolveFlavor(KitFlavor.RANDOM, wildcard) }
-        assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.VA })
+        assertTrue(resolved.all { it.rhythmModel == VaRhythmModel.TR808 || it.rhythmModel == VaRhythmModel.TR909 })
+        assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR808 })
+        assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR909 })
     }
 
     @Test fun machinePatchesRenderAllVoicesAndKeepTheirIdentity() {

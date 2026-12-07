@@ -12,7 +12,8 @@ internal object CuratedGenreSets {
         KitFlavor.TR808_MIAMI_BASS,
         KitFlavor.TR808_PHONK_DRIFT,
         KitFlavor.TR808_TRAP_DRILL,
-        KitFlavor.TR808_WEST_COAST
+        KitFlavor.TR808_WEST_COAST,
+        KitFlavor.TR808_SHATTA
     )
 
     val va909 = listOf(
@@ -25,7 +26,8 @@ internal object CuratedGenreSets {
         KitFlavor.TR909_REGGAETON,
         KitFlavor.TR909_TECH_HOUSE_GROOVE,
         KitFlavor.TR909_TECHNO_CLUB,
-        KitFlavor.TR909_UK_GARAGE
+        KitFlavor.TR909_UK_GARAGE,
+        KitFlavor.TR909_SHATTA
     )
 
     val sub808 = listOf(
@@ -38,7 +40,8 @@ internal object CuratedGenreSets {
         Sub808Genre.MIAMI_BASS,
         Sub808Genre.PHONK_DRIFT,
         Sub808Genre.TRAP_DRILL,
-        Sub808Genre.WEST_COAST
+        Sub808Genre.WEST_COAST,
+        Sub808Genre.SHATTA
     )
 
     val fm = listOf(
@@ -51,7 +54,8 @@ internal object CuratedGenreSets {
         FmDrumGenre.GLITCH_IDM,
         FmDrumGenre.INDUSTRIAL_CLANG,
         FmDrumGenre.LOFI_TX81Z,
-        FmDrumGenre.VOLCA_METALLIC
+        FmDrumGenre.VOLCA_METALLIC,
+        FmDrumGenre.SHATTA
     )
 
     val modal = listOf(
@@ -64,7 +68,8 @@ internal object CuratedGenreSets {
         ModalDrumGenre.DUB_ROOTS,
         ModalDrumGenre.INDUSTRIAL_PIPE,
         ModalDrumGenre.TABLA_INDIAN,
-        ModalDrumGenre.TRAP
+        ModalDrumGenre.TRAP,
+        ModalDrumGenre.SHATTA
     )
 
     val additive = listOf(
@@ -77,71 +82,8 @@ internal object CuratedGenreSets {
         AdditiveDrumGenre.METALLIC_GONG,
         AdditiveDrumGenre.SUB_PHONK_COWBELL,
         AdditiveDrumGenre.SYNTH_ORGAN_BASS,
-        AdditiveDrumGenre.TRAP
+        AdditiveDrumGenre.TRAP,
+        AdditiveDrumGenre.SHATTA
     )
 
-    val membrane = listOf(
-        MembraneDrumGenre.AFRO_DJEMBE_MEM,
-        MembraneDrumGenre.BRAZIL_BATUCADA,
-        MembraneDrumGenre.DUB_NYABINGHI_MEM,
-        MembraneDrumGenre.INDUSTRIAL_MEM,
-        MembraneDrumGenre.JAZZ_BRUSH_MEM,
-        MembraneDrumGenre.MARCHING_CORPS,
-        MembraneDrumGenre.MIDDLE_EAST_DARBUKA,
-        MembraneDrumGenre.TABLA_DOHOL,
-        MembraneDrumGenre.TAIKO_CINEMA,
-        MembraneDrumGenre.SHATTA
-    )
-
-    val latin = listOf(
-        HandPercGenre.AFRO_PERUVIAN,
-        HandPercGenre.BAILE_FUNK_RIO,
-        HandPercGenre.BOMBA_PLENA_PR,
-        HandPercGenre.BOSSA_NOVA,
-        HandPercGenre.CUMBIA_COLOMBIA,
-        HandPercGenre.FLAMENCO_CAJON,
-        HandPercGenre.REGGAETON_PERREO,
-        HandPercGenre.SALSA_CUBANA,
-        HandPercGenre.SAMBA_BATUCADA,
-        HandPercGenre.SHATTA
-    )
-
-    val african = listOf(
-        AfricanPercGenre.WEST_AFRICAN_MANDE,
-        AfricanPercGenre.AFROBEAT_LAGOS,
-        AfricanPercGenre.AMAPIANO_LOG,
-        AfricanPercGenre.GHANA_KPATSA_EWE,
-        AfricanPercGenre.NYABINGHI_ROOTS,
-        AfricanPercGenre.SENEGAL_SABAR,
-        AfricanPercGenre.SOUTH_AFRICA_GQOM,
-        AfricanPercGenre.AFRO_HOUSE_TRIBAL,
-        AfricanPercGenre.GNAGA_MOROCCAN,
-        AfricanPercGenre.SHATTA
-    )
-
-    val asian = listOf(
-        AsianPercGenre.TAIKO_MATSURI,
-        AsianPercGenre.JAVANESE_GAMELAN,
-        AsianPercGenre.BALINESE_KECAK,
-        AsianPercGenre.CHINESE_OPERA_PERC,
-        AsianPercGenre.KOREAN_SAMULNORI,
-        AsianPercGenre.ZEN_TEMPLE,
-        AsianPercGenre.OKINAWA_EISA,
-        AsianPercGenre.TIBETAN_SINGING,
-        AsianPercGenre.INDIAN_MRIDANGAM,
-        AsianPercGenre.VIETNAMESE_DAN_DA
-    )
-
-    val mallet = listOf(
-        MalletGenre.CONCERT_MARIMBA,
-        MalletGenre.LOFI_DUSTY_MARIMBA,
-        MalletGenre.ORCHESTRAL_XYLOPHONE,
-        MalletGenre.VINTAGE_XYLO,
-        MalletGenre.MANDE_BALAFON,
-        MalletGenre.AFRO_GROOVE_BALAFON,
-        MalletGenre.CEL_DREAMY,
-        MalletGenre.KAL_MBIRA,
-        MalletGenre.MUB_BROKEN,
-        MalletGenre.VIB_SOUL
-    )
 }

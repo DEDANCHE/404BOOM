@@ -86,6 +86,54 @@ data class AfricanPercPatch(
     )
 }
 
+private data class AfricanGenreProfile(
+    val decay: Float = 1f,
+    val bend: Float = 1f,
+    val cavity: Float = 0f,
+    val buzz: Float = 0f,
+    val rattle: Float = 0f,
+    val cutoff: Float = 1f,
+    val resonance: Float = 1f,
+    val drive: Float = 0f,
+    val character: DriveCharacter? = null
+)
+
+private fun AfricanPercGenre.profile(): AfricanGenreProfile = when (this) {
+    AfricanPercGenre.ANY -> AfricanGenreProfile()
+    AfricanPercGenre.WEST_AFRICAN_MANDE -> AfricanGenreProfile(1.08f, 1.05f, .05f, .04f, .04f, .98f, 1.04f)
+    AfricanPercGenre.AFROBEAT_LAGOS -> AfricanGenreProfile(.92f, .92f, -.02f, -.02f, .06f, 1.10f, 1.02f, .02f)
+    AfricanPercGenre.AMAPIANO_LOG -> AfricanGenreProfile(1.06f, 1.22f, -.04f, -.02f, -.04f, .72f, .92f, .10f, DriveCharacter.TUBE_ASYMMETRIC)
+    AfricanPercGenre.ETHIO_GROOVE -> AfricanGenreProfile(1.14f, 1.08f, .08f, .04f, -.02f, .86f, 1.12f, .02f, DriveCharacter.TAPE_WARMTH)
+    AfricanPercGenre.CONGOLESE_SOUKOUS -> AfricanGenreProfile(.84f, 1.18f, .02f, .00f, .04f, 1.08f, 1.06f, .04f)
+    AfricanPercGenre.NYABINGHI_ROOTS -> AfricanGenreProfile(1.20f, .90f, .10f, .04f, .04f, .76f, 1.04f, .03f, DriveCharacter.TAPE_WARMTH)
+    AfricanPercGenre.GNAGA_MOROCCAN -> AfricanGenreProfile(.94f, .82f, .08f, .18f, .12f, 1.00f, 1.18f, .07f, DriveCharacter.WAVEFOLD)
+    AfricanPercGenre.AFRO_HOUSE_TRIBAL -> AfricanGenreProfile(.80f, 1.04f, -.04f, -.02f, .02f, 1.04f, 1.10f, .08f, DriveCharacter.TUBE_ASYMMETRIC)
+    AfricanPercGenre.SHONA_MBIRA_ZIM -> AfricanGenreProfile(1.10f, .94f, .04f, .16f, .10f, .92f, 1.16f, .02f)
+    AfricanPercGenre.SENEGAL_SABAR -> AfricanGenreProfile(.76f, 1.30f, -.02f, .10f, -.04f, 1.18f, 1.22f, .08f, DriveCharacter.WAVEFOLD)
+    AfricanPercGenre.GHANA_KPATSA_EWE -> AfricanGenreProfile(.88f, 1.02f, -.02f, .06f, .06f, 1.12f, 1.10f, .04f)
+    AfricanPercGenre.NIGERIA_FUJI_BATA -> AfricanGenreProfile(.96f, 1.38f, .02f, .08f, .00f, 1.08f, 1.16f, .09f, DriveCharacter.WAVEFOLD)
+    AfricanPercGenre.SOUTH_AFRICA_GQOM -> AfricanGenreProfile(1.16f, 1.20f, -.04f, -.02f, -.06f, .66f, .94f, .14f, DriveCharacter.TUBE_ASYMMETRIC)
+    AfricanPercGenre.DESERT_TUAREG_TINDE -> AfricanGenreProfile(.86f, .86f, .12f, .10f, .14f, .82f, 1.08f, .04f)
+    AfricanPercGenre.SHATTA -> AfricanGenreProfile(.72f, 1.26f, -.06f, .02f, .04f, 1.14f, 1.12f, .12f, DriveCharacter.TUBE_ASYMMETRIC)
+    AfricanPercGenre.BELE -> AfricanGenreProfile(.88f, 1.12f, .04f, .04f, .10f, 1.06f, 1.12f, .03f)
+    AfricanPercGenre.GWO_KA -> AfricanGenreProfile(.96f, 1.18f, .07f, .08f, .12f, 1.10f, 1.16f, .04f)
+}
+
+private fun AfricanPercPatch.withGenreProfile(genre: AfricanPercGenre): AfricanPercPatch {
+    val p = genre.profile()
+    return copy(
+        decayMs = decayMs * p.decay,
+        pitchBendSemi = pitchBendSemi * p.bend,
+        cavityMix = cavityMix + p.cavity,
+        buzzAmount = buzzAmount + p.buzz,
+        rattleDensity = rattleDensity + p.rattle,
+        cutoffHz = cutoffHz * p.cutoff,
+        resonanceQ = resonanceQ * p.resonance,
+        drive = drive + p.drive,
+        driveCharacter = p.character ?: driveCharacter
+    ).validated()
+}
+
 /**
  * Pure Kotlin [AFR] African Percussion Ensemble Orchestrator.
  *
@@ -99,7 +147,7 @@ object AfricanPercSynth {
 
     fun resolveGenre(genre: AfricanPercGenre, random: Random): AfricanPercGenre {
         if (genre != AfricanPercGenre.ANY) return genre
-        return CuratedGenreSets.african.random(random)
+        return AfricanPercGenre.entries.filter { it != AfricanPercGenre.ANY }.random(random)
     }
 
     fun randomPatch(
@@ -169,7 +217,7 @@ object AfricanPercSynth {
             vintageMode = vintage,
             seed = seed
         )
-        return AfricanPercCalibration.voice(patch).validated()
+        return AfricanPercCalibration.voice(patch).withGenreProfile(g)
     }
 
     fun generateRandomAfricanPercKit(
@@ -234,7 +282,7 @@ object AfricanPercSynth {
             }
             return specs.mapIndexed { idx, (name, raw) ->
                 checkCancelled()
-                val patch = raw.validated()
+                val patch = raw.withGenreProfile(g)
                 KitPad(padIndex = idx, name = name, pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = if (g == AfricanPercGenre.SHATTA && idx < 3) ChokeGroups.BASS else 0, africanPercPatch = patch)
             }
         }
@@ -680,7 +728,7 @@ object AfricanPercSynth {
             } else {
                 AfricanPercCalibration.voice(rawPatch, djembeCavityHz)
             }
-            val patch = voiced.validated()
+            val patch = voiced.withGenreProfile(g)
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
             KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
         }

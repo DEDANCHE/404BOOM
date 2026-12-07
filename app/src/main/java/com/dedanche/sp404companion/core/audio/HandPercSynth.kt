@@ -94,6 +94,54 @@ data class HandPercPatch(
     )
 }
 
+private data class HandPercGenreProfile(
+    val decay: Float = 1f,
+    val cavity: Float = 0f,
+    val squeeze: Float = 1f,
+    val snap: Float = 0f,
+    val beads: Float = 0f,
+    val tone: Float = 1f,
+    val resonance: Float = 1f,
+    val drive: Float = 0f,
+    val character: DriveCharacter? = null
+)
+
+private fun HandPercGenre.profile(): HandPercGenreProfile = when (this) {
+    HandPercGenre.ANY -> HandPercGenreProfile()
+    HandPercGenre.AFRO_PERUVIAN -> HandPercGenreProfile(.96f, .10f, .90f, .02f, -.02f, .88f, 1.02f, .00f)
+    HandPercGenre.BAILE_FUNK_RIO -> HandPercGenreProfile(.72f, -.04f, 1.15f, .12f, .04f, 1.18f, 1.12f, .12f, DriveCharacter.TUBE_ASYMMETRIC)
+    HandPercGenre.BOMBA_PLENA_PR -> HandPercGenreProfile(1.10f, .08f, 1.12f, .08f, .02f, 1.06f, 1.14f, .04f, DriveCharacter.TUBE_ASYMMETRIC)
+    HandPercGenre.BOSSA_NOVA -> HandPercGenreProfile(.88f, -.04f, .82f, -.08f, -.05f, .80f, .86f, -.02f, DriveCharacter.TAPE_WARMTH)
+    HandPercGenre.CUMBIA_COLOMBIA -> HandPercGenreProfile(1.08f, .00f, 1.00f, .02f, .10f, 1.04f, 1.02f, .01f)
+    HandPercGenre.FLAMENCO_CAJON -> HandPercGenreProfile(.78f, .06f, .86f, .16f, -.08f, 1.12f, 1.18f, .04f)
+    HandPercGenre.LATIN_JAZZ_70S -> HandPercGenreProfile(1.12f, .02f, .88f, -.06f, -.03f, .76f, .88f, -.01f, DriveCharacter.TAPE_WARMTH)
+    HandPercGenre.MARACATU_NORDESTE -> HandPercGenreProfile(1.22f, .08f, 1.08f, .05f, .06f, .86f, 1.08f, .02f)
+    HandPercGenre.MERENGUE_BACHATA -> HandPercGenreProfile(.82f, -.02f, .92f, .12f, .12f, 1.18f, 1.16f, .04f)
+    HandPercGenre.REGGAETON_PERREO -> HandPercGenreProfile(.76f, -.02f, 1.18f, .10f, -.02f, 1.12f, 1.10f, .08f, DriveCharacter.TUBE_ASYMMETRIC)
+    HandPercGenre.SALSA_CUBANA -> HandPercGenreProfile(.98f, .03f, 1.05f, .06f, .02f, 1.06f, 1.14f, .02f)
+    HandPercGenre.SAMBA_BATUCADA -> HandPercGenreProfile(1.16f, .04f, 1.16f, .10f, .06f, 1.04f, 1.08f, .04f)
+    HandPercGenre.SON_JAROCHO_MEX -> HandPercGenreProfile(.90f, .12f, .94f, .04f, .12f, .98f, 1.04f, .00f)
+    HandPercGenre.TIMBA_TIMBALES -> HandPercGenreProfile(.84f, -.04f, 1.08f, .14f, -.05f, 1.16f, 1.22f, .08f, DriveCharacter.WAVEFOLD)
+    HandPercGenre.BELE -> HandPercGenreProfile(.86f, .05f, 1.06f, .04f, .08f, 1.04f, 1.12f, .02f)
+    HandPercGenre.GWO_KA -> HandPercGenreProfile(.94f, .08f, 1.12f, .06f, .10f, 1.10f, 1.16f, .03f)
+    HandPercGenre.SHATTA -> HandPercGenreProfile(.72f, -.06f, 1.24f, .12f, .02f, 1.16f, 1.10f, .10f, DriveCharacter.TUBE_ASYMMETRIC)
+}
+
+private fun HandPercPatch.withGenreProfile(genre: HandPercGenre): HandPercPatch {
+    val p = genre.profile()
+    return copy(
+        decayMs = decayMs * p.decay,
+        cavityMix = cavityMix + p.cavity,
+        squeezeSemi = squeezeSemi * p.squeeze,
+        slapSnap = slapSnap + p.snap,
+        beadDensity = beadDensity + p.beads,
+        toneHz = toneHz * p.tone,
+        resonanceQ = resonanceQ * p.resonance,
+        drive = drive + p.drive,
+        driveCharacter = p.character ?: driveCharacter
+    ).validated()
+}
+
 /**
  * [LAT] Latin American Percussion Ensemble Engine.
  * Combines synthesis models inspired by Latin American percussion:
@@ -517,7 +565,7 @@ object HandPercSynth {
 
     fun resolveGenre(genre: HandPercGenre, random: Random): HandPercGenre =
         if (genre == HandPercGenre.ANY) {
-            CuratedGenreSets.latin.random(random)
+            HandPercGenre.entries.filter { it != HandPercGenre.ANY }.random(random)
         } else genre
 
     fun randomPatch(
@@ -588,7 +636,7 @@ object HandPercSynth {
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = seed
-        ).validated()
+        ).withGenreProfile(g)
     }
 
     fun generateRandomPercKit(
@@ -637,7 +685,7 @@ object HandPercSynth {
                     drive = if (bass) CaribbeanVoicing.range(0.18, 0.42, random) else CaribbeanVoicing.range(0.08, 0.28, random),
                     driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
                     seed = random.nextInt(1, Int.MAX_VALUE)
-                ).validated()
+                ).withGenreProfile(targetGenre)
                 return KitPad(index, name, ShortArray(0), muteGroup = if (index in 4..6) ChokeGroups.HATS else 0, percPatch = patch)
             }
             val pads = listOf(
@@ -692,7 +740,7 @@ object HandPercSynth {
                     seed = random.nextInt(1, Int.MAX_VALUE),
                     caribbeanHeel = v.stroke == 3,
                     caribbeanChacha = v.kind == 2
-                ).validated()
+                ).withGenreProfile(targetGenre)
                 KitPad(idx, v.name, ShortArray(0), percPatch = patch)
             }
             return pads.map { pad -> checked(); if (pad.padIndex in activePadIndices)
@@ -788,7 +836,7 @@ object HandPercSynth {
                 driveCharacter = driveChar,
                 vintageMode = vintage,
                 seed = nextSeed()
-            ).validated()
+            ).withGenreProfile(targetGenre)
         }
 
         val pads = mutableListOf<KitPad>()
