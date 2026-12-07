@@ -32,7 +32,6 @@ import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
-import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import org.json.JSONArray
@@ -91,7 +90,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         recoveryJournal.hasRecoveryArchive()
     }
 
-    fun save(state: GeneratorUiState): Boolean {
+    fun save(state: KitSaveRequest): Boolean {
         return synchronized(ioLock) {
             val nextPads = mutableMapOf<String, SavedPad>()
             val newFiles = mutableListOf<File>()
@@ -118,96 +117,47 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     return serializePads(prefix, pads, nextPads, newFiles)
                 }
                 val root = JSONObject().apply {
-                    put("selectedDrumGenre", state.selectedDrumGenre.name)
-                    put("selected808Genre", state.selected808Genre.name)
-                    put("selectedFmGenre", state.selectedFmGenre.name)
-                    put("selectedModalGenre", state.selectedModalGenre.name)
-                    put("selectedChipGenre", state.selectedChipGenre.name)
-                    put("selectedAdditiveGenre", state.selectedAdditiveGenre.name)
-                    put("selectedPercGenre", state.selectedPercGenre.name)
-                    put("selectedSfx2Genre", state.selectedSfx2Genre.name)
-                    put("selectedMembraneGenre", state.selectedMembraneGenre.name)
-                    put("selectedAfricanPercGenre", state.selectedAfricanPercGenre.name)
-                    put("selectedAsianPercGenre", state.selectedAsianPercGenre.name)
-                    put("selectedMalletGenre", state.selectedMalletGenre.name)
-                    put("selectedVintageDrumGenre", state.selectedVintageDrumGenre.name)
-                    put("selectedScale", state.selectedScale.name)
+                    state.selectedGenreNames.forEach { (key, value) -> put(key, value) }
+                    put("selectedScale", state.selectedScaleName)
                     put("rootNote", state.rootNote)
                     put("kitTuning", JSONObject().apply {
                         for ((tab, tuning) in state.kitTuning) {
                             put(tab.toString(), JSONObject().put("root", tuning.rootNote).put("scale", tuning.scale.name))
                         }
                     })
-                    put("drumSeedHex", state.drumSeedHex)
-                    put("sub808SeedHex", state.sub808SeedHex)
-                    put("fmSeedHex", state.fmSeedHex)
-                    put("modalSeedHex", state.modalSeedHex)
-                    put("chipSeedHex", state.chipSeedHex)
-                    put("additiveSeedHex", state.additiveSeedHex)
-                    put("percSeedHex", state.percSeedHex)
-                    put("sfx2SeedHex", state.sfx2SeedHex)
-                    put("cuicaSeedHex", state.cuicaSeedHex)
-                    put("clavesGuiroSeedHex", state.clavesGuiroSeedHex)
-                    put("bassDrumSeedHex", state.bassDrumSeedHex)
-                    put("snareDrumSeedHex", state.snareDrumSeedHex)
-                    put("cowbellAgogoSeedHex", state.cowbellAgogoSeedHex)
-                    put("hiHatSeedHex", state.hiHatSeedHex)
-                    put("handclapSeedHex", state.handclapSeedHex)
-                    put("membraneSeedHex", state.membraneSeedHex)
-                    put("africanPercSeedHex", state.africanPercSeedHex)
-                    put("asianPercSeedHex", state.asianPercSeedHex)
-                    put("malletSeedHex", state.malletSeedHex)
-                    put("vintageDrumSeedHex", state.vintageDrumSeedHex)
-                    put("exportTarget", state.exportTarget.name)
+                    state.seedHexByKey.forEach { (key, value) -> put(key, value) }
+                    put("exportTarget", state.exportTargetName)
                     put("exportAsZip", state.exportAsZip)
                     put("exportStereo", state.exportStereo)
                     put("exportUsb404Banks", state.exportUsb404Banks)
                     state.lastExportBank?.let { put("lastExportBank", it.toString()) }
-                    put("exportWavFormats", JSONArray(state.exportWavFormats.map { it.name }))
-                    put("busFxMode", state.busFxMode.name)
-                    put("midiLiveTarget", state.midiLiveTarget.name)
-                    put("tailLimitMode", state.tailLimitMode.name)
-                    put("dynamicsMode", state.dynamicsMode.name)
-                    put("masterColorMode", state.masterColorMode.name)
-                    put("orientationMode", state.orientationMode.name)
+                    put("exportWavFormats", JSONArray(state.exportWavFormatNames))
+                    put("busFxMode", state.busFxModeName)
+                    put("midiLiveTarget", state.midiLiveTargetName)
+                    put("tailLimitMode", state.tailLimitModeName)
+                    put("dynamicsMode", state.dynamicsModeName)
+                    put("masterColorMode", state.masterColorModeName)
+                    put("orientationMode", state.orientationModeName)
                     put("targetProject", state.targetProject)
                     put("keepLocksOnGenreChange", state.keepLocksOnGenreChange)
                     put("autoRollOnGenreChange", state.autoRollOnGenreChange)
-                    put("asciiTheme", state.asciiTheme.name)
+                    put("asciiTheme", state.asciiThemeName)
                     put("hapticsEnabled", state.hapticsEnabled)
-                    put("resolvedDrumGenre", state.resolvedDrumGenre.name)
-                    put("resolved808Genre", state.resolved808Genre.name)
-                    put("resolvedFmGenre", state.resolvedFmGenre.name)
-                    put("resolvedModalGenre", state.resolvedModalGenre.name)
-                    put("resolvedChipGenre", state.resolvedChipGenre.name)
-                    put("resolvedAdditiveGenre", state.resolvedAdditiveGenre.name)
-                    put("resolvedPercGenre", state.resolvedPercGenre.name)
-                    put("resolvedSfx2Genre", state.resolvedSfx2Genre.name)
-                    put("resolvedMembraneGenre", state.resolvedMembraneGenre.name)
-                    put("resolvedAfricanPercGenre", state.resolvedAfricanPercGenre.name)
-                    put("resolvedAsianPercGenre", state.resolvedAsianPercGenre.name)
-                    put("resolvedMalletGenre", state.resolvedMalletGenre.name)
-                    put("resolvedVintageDrumGenre", state.resolvedVintageDrumGenre.name)
-                    put("groovePreset", state.groovePreset.name)
+                    state.resolvedGenreNames.forEach { (key, value) -> put(key, value) }
+                    put("groovePreset", state.groovePresetName)
                     state.grooveBpmOverride?.let { put("grooveBpmOverride", it) }
                     state.grooveSwingOverride?.let { put("grooveSwingOverride", it) }
                     state.customGrooveSteps?.let { steps ->
                         put("customGrooveSteps", JSONArray(steps.map { JSONArray(it) }))
                     }
 
-                    for (tab in EngineTab.entries) {
-                        val pads = state.padsForTab(tab.tabId).map {
-                            StoredPadSlot(it.index, it.kitPad, it.isLocked, it.collectorRecovery, it.collectorMemoryDeferred)
-                        }
-                        put(tab.storageKey, bankPads(tab.storageKey, tab.storagePrefix, pads))
+                    for (bank in state.engineBanks) {
+                        put(bank.storageKey, bankPads(bank.storageKey, bank.storagePrefix, bank.pads))
                     }
                     put("activeCollectorBankIndex", state.activeCollectorBankIndex)
                     val collectorArr = JSONArray()
                     state.collectorBanks.forEachIndexed { bIdx, bank ->
-                        val storedBank = bank.map {
-                            StoredPadSlot(it.index, it.kitPad, it.isLocked, it.collectorRecovery, it.collectorMemoryDeferred)
-                        }
-                        val serialized = serializePads("collector_$bIdx", storedBank, nextPads, newFiles, collector = true)
+                        val serialized = serializePads("collector_$bIdx", bank, nextPads, newFiles, collector = true)
                         bank.forEachIndexed { index, slot ->
                             slot.collectorRecovery?.let { raw ->
                                 val record = JSONObject(raw)

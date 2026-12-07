@@ -10,6 +10,7 @@ import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
+import com.dedanche.sp404companion.ui.viewmodel.toKitSaveRequest
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -98,12 +99,12 @@ class VaultRoundTripTest {
                 else KitPad(i, "empty", shortArrayOf()))
         }
         val state = GeneratorUiState(drumPads = pads, collectorBanks = listOf(pads))
-        storage.save(state)
+        storage.save(state.toKitSaveRequest())
         val first = requireNotNull(LocalKitStorage(dir).load())
         assertArrayEquals(stereo, first.drumPads.first().kitPad.stereoPcm)
         assertArrayEquals(stereo, first.collectorBanks.first().first().kitPad.stereoPcm)
         val mono = pads.map { it.copy(kitPad = it.kitPad.copy(stereoPcm = null)) }
-        storage.save(state.copy(drumPads = mono, collectorBanks = listOf(mono)))
+        storage.save(state.copy(drumPads = mono, collectorBanks = listOf(mono)).toKitSaveRequest())
         val second = requireNotNull(LocalKitStorage(dir).load())
         assertNull(second.drumPads.first().kitPad.stereoPcm)
         assertNull(second.collectorBanks.first().first().kitPad.stereoPcm)
@@ -116,7 +117,7 @@ class VaultRoundTripTest {
             PadSlotUi(i, KitPad(i, "Saved $i", shortArrayOf(50, -50), stereoPcm = stereo), isLocked = i == 0)
         }
         val original = GeneratorUiState(fmPads = pads, malletPads = pads)
-        assertTrue(LocalKitStorage(dir).save(original))
+        assertTrue(LocalKitStorage(dir).save(original.toKitSaveRequest()))
 
         val storage = LocalKitStorage(dir)
         val (startup, manifest) = requireNotNull(storage.loadStartup())
@@ -126,7 +127,7 @@ class VaultRoundTripTest {
         assertTrue(startup.fmPads.isEmpty() && startup.malletPads.isEmpty())
         assertFalse(storage.isBankAwaitingRecovery(EngineTab.MLT.tabId))
 
-        assertTrue(storage.save(GeneratorUiState(hapticsEnabled = false)))
+        assertTrue(storage.save(GeneratorUiState(hapticsEnabled = false).toKitSaveRequest()))
         val (_, saved) = requireNotNull(LocalKitStorage(dir).loadStartup())
         assertEquals(manifest.getJSONArray("fmPads").toString(), saved.getJSONArray("fmPads").toString())
         val opened = storage.loadEnginePads(manifest, EngineTab.FM)
@@ -149,16 +150,16 @@ class VaultRoundTripTest {
         fun audioFile(): String = requireNotNull(LocalKitStorage(dir).loadStartup()).second
             .getJSONArray("drumPads").getJSONObject(0).getString("audioFile")
 
-        assertTrue(storage.save(state))
+        assertTrue(storage.save(state.toKitSaveRequest()))
         val oldAudio = audioFile()
-        assertTrue(storage.save(state.copy(hapticsEnabled = false)))
+        assertTrue(storage.save(state.copy(hapticsEnabled = false).toKitSaveRequest()))
         assertEquals(oldAudio, audioFile())
 
         val editedPatch = patch.copy(pitchHz = 71f)
         val edited = pads.toMutableList().apply {
             this[0] = this[0].copy(isLocked = true, kitPad = this[0].kitPad.copy(drumPatch = editedPatch))
         }
-        assertTrue(storage.save(state.copy(drumPads = edited)))
+        assertTrue(storage.save(state.copy(drumPads = edited).toKitSaveRequest()))
         assertEquals(oldAudio, audioFile())
         val restored = requireNotNull(LocalKitStorage(dir).load()).drumPads.first()
         assertTrue(restored.isLocked)
@@ -174,7 +175,7 @@ class VaultRoundTripTest {
             PadSlotUi(i, if (i == 0) KitPad(i, "old", shortArrayOf(5, -5), stereoPcm = stereo)
                 else KitPad(i, "empty", shortArrayOf()))
         }
-        storage.save(GeneratorUiState(drumPads = pads, collectorBanks = listOf(pads)))
+        storage.save(GeneratorUiState(drumPads = pads, collectorBanks = listOf(pads)).toKitSaveRequest())
         com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = { tmp, target ->
             if (target.name == "sp404_ascii_state.json") throw java.io.IOException("simulated session publish failure")
             java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
@@ -182,7 +183,7 @@ class VaultRoundTripTest {
         try {
             val edited = pads.toMutableList()
             edited[0] = PadSlotUi(0, KitPad(0, "new", shortArrayOf(7)))
-            storage.save(GeneratorUiState(drumPads = edited, collectorBanks = emptyList()))
+            storage.save(GeneratorUiState(drumPads = edited, collectorBanks = emptyList()).toKitSaveRequest())
         } finally {
             com.dedanche.sp404companion.core.storage.PcmStorageIo.writeAtomicPublishHookForTesting = null
         }
@@ -286,7 +287,7 @@ class VaultRoundTripTest {
         orphanRollback.writeBytes(byteArrayOf(1, 2, 3, 4))
         assertTrue(orphanRollback.exists())
 
-        storage.save(state)
+        storage.save(state.toKitSaveRequest())
         assertFalse(orphanRollback.exists())
         val loaded = requireNotNull(LocalKitStorage(dir).load())
         assertFalse(loaded.exportUsb404Banks)

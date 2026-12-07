@@ -9,6 +9,7 @@ import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.PadTweakEngine
 import com.dedanche.sp404companion.ui.viewmodel.tweakDisplayValues
+import com.dedanche.sp404companion.ui.viewmodel.toKitSaveRequest
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -113,7 +114,7 @@ class Nes2A03Test {
         LocalKitStorage(sessionDir).save(GeneratorUiState(
             activeTab = 4, selectedChipGenre = ChipDrumGenre.NES_NTSC,
             resolvedChipGenre = ChipDrumGenre.NES_NTSC, chipSeedHex = "102A", chipPads = slots
-        ))
+        ).toKitSaveRequest())
         val session = checkNotNull(LocalKitStorage(sessionDir).load())
         assertEquals(ChipDrumGenre.NES_NTSC, session.resolvedChipGenre)
         assertEquals("102A", session.chipSeedHex)

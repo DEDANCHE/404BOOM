@@ -8,6 +8,7 @@ import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.mergeRolledPads
+import com.dedanche.sp404companion.ui.viewmodel.toKitSaveRequest
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -29,7 +30,7 @@ class FollowUpRegressionTest {
         LocalKitStorage(stateDir).save(GeneratorUiState(
             sub808Pads = pads, customGrooveSteps = steps, groovePreset = GroovePreset.DANCEHALL_90S,
             grooveBpmOverride = 144, grooveSwingOverride = 60, resolved808Genre = Sub808Genre.DONK_BOUNCE
-        ))
+        ).toKitSaveRequest())
         val loaded = requireNotNull(LocalKitStorage(stateDir).load())
         assertEquals(steps, loaded.customGrooveSteps)
         assertEquals(GroovePreset.DANCEHALL_90S, loaded.groovePreset)

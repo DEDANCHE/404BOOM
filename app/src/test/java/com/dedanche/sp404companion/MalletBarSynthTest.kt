@@ -8,6 +8,7 @@ import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.PadTweakEngine
+import com.dedanche.sp404companion.ui.viewmodel.toKitSaveRequest
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -464,7 +465,7 @@ class MalletBarSynthTest {
         val tempDir = Files.createTempDirectory("404boom_empty_fmt_test").toFile()
         try {
             val storage = LocalKitStorage(tempDir)
-            storage.save(GeneratorUiState(exportWavFormats = emptySet()))
+            storage.save(GeneratorUiState(exportWavFormats = emptySet()).toKitSaveRequest())
             val restored = requireNotNull(storage.load())
             assertEquals(setOf(WavBitFormat.PCM_16BIT), restored.exportWavFormats)
         } finally {

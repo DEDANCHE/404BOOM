@@ -382,7 +382,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val closing = sessionClosing.isCompleted
                     val saved = persistenceLock.withLock {
                         persistRequests.tryReceive()
-                        storage.save(_state.value).also {
+                        storage.save(_state.value.toKitSaveRequest()).also {
                             _sessionSaveFailed.value = !it
                             _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
                         }

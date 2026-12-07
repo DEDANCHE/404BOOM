@@ -691,7 +691,7 @@ internal fun RandomPadGeneratorViewModel.saveExportSource(live: GeneratorUiState
         exportAsZip = request.exportAsZip,
         exportTarget = request.exportTarget,
         busFxMode = request.busFxMode
-    ))
+    ).toKitSaveRequest())
     _sessionSaveFailed.value = !saved
     _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
     if (!saved) persistAsync()
