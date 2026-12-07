@@ -359,15 +359,13 @@ internal fun RandomPadGeneratorViewModel.setVaultFilterImpl(
 
 internal fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        vaultMutationMutex.withLock {
-            val result = runCatching { vaultStorage.toggleFavorite(kitId) }
-            val updated = result.getOrNull()
-            val updatedList = vaultStorage.listKits()
+        vaultCoordinator.toggleFavorite(kitId) { result ->
             _state.update {
+                val updated = result.updatedKit
                 it.copy(
-                    savedKits = updatedList,
+                    savedKits = result.kits,
                     statusMessage = when {
-                        result.isFailure -> "ERR: ${result.exceptionOrNull()?.message}"
+                        result.error != null -> "ERR: ${result.error.message}"
                         updated == null -> "ERR: COULD NOT UPDATE VAULT FAVORITE"
                         updated.isFavorite -> "STARRED: ${updated.name.uppercase()}"
                         else -> "UNSTARRED: ${updated.name.uppercase()}"

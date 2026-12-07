@@ -9,6 +9,7 @@ import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.storage.VaultCoordinator
 import com.dedanche.sp404companion.core.trxs.KitData
 import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.RolandUsbMidi
@@ -74,6 +75,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal val storage = LocalKitStorage(app)
     internal val vaultStorage = PresetVaultStorage(app)
     internal val vaultMutationMutex = kotlinx.coroutines.sync.Mutex()
+    internal val vaultCoordinator = VaultCoordinator(vaultStorage, vaultMutationMutex)
     internal val previewPlayer = PadPreviewPlayer(viewModelScope, app)
     private val sequencerDelegate = lazy {
         SequencerSession(getApplication<Application>(), viewModelScope, previewPlayer) { address ->

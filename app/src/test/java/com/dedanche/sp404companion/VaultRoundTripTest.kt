@@ -6,6 +6,8 @@ import com.dedanche.sp404companion.core.audio.DrumVoice
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
+import com.dedanche.sp404companion.core.storage.VaultCoordinator
+import com.dedanche.sp404companion.core.storage.FavoriteToggleResult
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
@@ -18,13 +20,47 @@ import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import java.util.Collections
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 
 class VaultRoundTripTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun vaultCoordinatorSerializesFavoriteMutationAndRefresh() = runBlocking {
+        val storage = PresetVaultStorage(temp.newFolder("favorite-coordinator"))
+        val pads = List(16) { i -> PadSlotUi(i, KitPad(i, "PAD$i", shortArrayOf(50))) }
+        val kit = requireNotNull(storage.saveKit(
+            "Favorite", "VA", "CUSTOM", seedHex = "0404", rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 120, shareCode = "", pads = pads
+        ))
+        val coordinator = VaultCoordinator(storage, Mutex())
+        val publishedFavorites = Collections.synchronizedList(mutableListOf<Boolean>())
+        val toggle: suspend () -> FavoriteToggleResult = {
+            coordinator.toggleFavorite(kit.id) { outcome ->
+                publishedFavorites += outcome.updatedKit?.isFavorite == true
+                assertEquals(outcome.updatedKit?.isFavorite, outcome.kits.single().isFavorite)
+            }
+        }
+
+        val results = listOf(
+            async(Dispatchers.Default) { toggle() },
+            async(Dispatchers.Default) { toggle() }
+        ).awaitAll()
+
+        assertEquals(2, results.size)
+        assertTrue(results.all { it.error == null && it.kits.size == 1 })
+        assertEquals(listOf(true, false), publishedFavorites)
+        assertFalse(storage.listKits().single().isFavorite)
+        assertTrue(results.all { it.updatedKit != null && it.updatedKit.isFavorite == it.kits.single().isFavorite })
+    }
 
     @Test fun partialBankAndStereoSurviveRestoreAndInterruptedReplacement() {
         val source = PresetVaultStorage(temp.newFolder("source"))
