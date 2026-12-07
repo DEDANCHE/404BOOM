@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -55,7 +56,7 @@ internal sealed interface PreparedPadPreview {
 class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = null) {
     private companion object {
         const val GROOVE_EVENT_WORDS = 5
-        const val MAX_PREPARED_BYTES = 8L * 1024 * 1024
+        const val MAX_PREPARED_BYTES = 16L * 1024 * 1024
         val GROOVE_RETRY_DELAY_NS = TimeUnit.MILLISECONDS.toNanos(40)
         val GROOVE_RETRY_LIMIT_NS = TimeUnit.SECONDS.toNanos(2)
     }
@@ -98,7 +99,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     private data class CachedSample(val id: Long, val bytes: Long, val hasPreparedAttacks: Boolean)
     private var cacheBytes = 0L
     private val cache = LinkedHashMap<PcmCacheKey, CachedSample>(16, .75f, true)
-    private val preparationSlots = Semaphore(2)
+    private val preparationSlots = Semaphore(1)
     private val preparing = LinkedHashMap<PcmCacheKey, Job>()
     private val prepared = LinkedHashMap<PcmCacheKey, PreparedPadPreview>(16, .75f, true)
     private class NativeSampleLoadException : IllegalStateException("Audio sample exceeds engine limits")
@@ -378,15 +379,16 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         val grooveKeys = requestedGroove?.pads.orEmpty().mapTo(HashSet()) { sampleKey(it) }
         val expired = preparing.keys.filter { it !in targets && it !in grooveKeys }
         for (key in expired) preparing.remove(key)?.cancel()
-        for ((key, pad) in targets) prepareSample(key, pad)
+        for ((key, pad) in targets) prepareSample(key, pad, delayMs = 150L)
     }
 
-    private fun prepareSample(key: PcmCacheKey, pad: KitPad) {
+    private fun prepareSample(key: PcmCacheKey, pad: KitPad, delayMs: Long = 0L) {
         val patch = key.patch ?: return
         if (pad.pcm.size < 64 || cache[key]?.hasPreparedAttacks == true ||
             key in prepared || key in preparing || preparing.size >= 32
         ) return
         preparing[key] = scope.launch(Dispatchers.Default) {
+            if (delayMs > 0L) delay(delayMs)
             val job = checkNotNull(coroutineContext[Job])
             val result = preparationSlots.withPermit {
                 runCatching {

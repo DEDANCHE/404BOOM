@@ -221,6 +221,14 @@ object MalletBarSynth {
     const val SAMPLE_RATE = 48000
     internal const val REFINED_VERSION = 1
     private val previewFrames = ThreadLocal<Int>()
+    private val directRate = ThreadLocal<Boolean>()
+    internal fun <T> withDirectRate(block: () -> T): T {
+        val previous = directRate.get()
+        directRate.set(true)
+        return try { block() } finally {
+            if (previous == null) directRate.remove() else directRate.set(previous)
+        }
+    }
     internal fun frameBudget(rate: Int, fullFrames: Int): Int {
         val prefix = previewFrames.get() ?: return fullFrames
         return minOf(fullFrames, (prefix.toLong() * rate / SAMPLE_RATE).toInt().coerceAtLeast(1))
@@ -234,7 +242,9 @@ object MalletBarSynth {
         val previous = previewFrames.get()
         previewFrames.set(frames)
         return try {
-            OfflineRenderRate.at(SAMPLE_RATE) { render(patch, velocity, checkCancelled) }
+            withDirectRate {
+                OfflineRenderRate.at(SAMPLE_RATE) { render(patch, velocity, checkCancelled) }
+            }
         } finally {
             if (previous == null) previewFrames.remove() else previewFrames.set(previous)
         }
@@ -267,6 +277,21 @@ object MalletBarSynth {
         val p = patch.validated()
         if (velocity <= 0 || p.level <= 0f) return FloatRenderCapture.silence(offlineRate / 10)
         val rate = offlineRate
+        if (directRate.get() == true) {
+            if (FloatRenderCapture.nativeOnly()) {
+                return renderMaster(p, velocity, checked)
+            }
+            val samples = FloatRenderCapture.direct { renderMaster(p, velocity, checked) }
+            checked()
+            if (samples.isNotEmpty()) {
+                samples[0] = 0f
+                if (!prefixOnly()) samples[samples.lastIndex] = 0f
+            }
+            return OfflineFloatAdmission.shorts(samples.size) { i ->
+                if ((i and 1023) == 0) checked()
+                (samples[i] * 32767f).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
         if (rate == OfflineRenderRate.HIGH && FloatRenderCapture.nativeOnly()) {
             return renderMaster(p, velocity, checked)
         }
@@ -1149,6 +1174,7 @@ object MalletBarSynth {
         }
 
         private fun stepMalletContact(): Double {
+            if (impactAgeSec >= contactDurSec + 0.08 && clickEnv <= 1e-5) return 0.0
             // Sample-rate-normalized differentiated Hertzian contact force (zero-DC bipolar impulse, peak ~±2.22)
             val hertz = if (impactAgeSec < contactDurSec) {
                 val u = impactAgeSec * invContactDurSec
@@ -1257,6 +1283,7 @@ object MalletBarSynth {
 
         fun execute(): ShortArray {
             val frames = frameBudget(offlineRate, tail.maxFrames)
+            FloatRenderCapture.hintCapacity(frames)
             val out = FloatRenderCapture.shadow(frames)
             var used = frames
             val totalTicks = frames * oversample

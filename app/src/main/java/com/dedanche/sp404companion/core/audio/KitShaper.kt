@@ -313,13 +313,21 @@ object KitShaper {
         if (procedural && !pad.preserveRenderedAudio  ) {
             val source = pad.copy(renderRecipe = recipe)
             return OfflineFloatAdmission.run {
-            val (high, channels) = resolvePadFloatForExport(source, listOf(source), null,
-                pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
+            val (previewRaw, channels) = if (pad.malletPatch != null) {
+                MalletBarSynth.withDirectRate {
+                    resolvePadFloatForExport(source, listOf(source), null,
+                        pad.stereoPcm != null, checkCancelled, OfflineRenderRate.STANDARD)
+                }
+            } else {
+                val (high, ch) = resolvePadFloatForExport(source, listOf(source), null,
+                    pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
+                check(ch == 1 || ch == 2)
+                checkCancelled()
+                com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, ch) to ch
+            }
             check(channels == 1 || channels == 2)
             checkCancelled()
-            val rawPreview = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(high, channels)
-            checkCancelled()
-            val preview = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(rawPreview) else rawPreview
+            val preview = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(previewRaw) else previewRaw
             val pcm = OfflineFloatAdmission.shorts(preview.size) { i ->
                 (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }.also { PreviewEdgeFade.apply(it, channels, OfflineRenderRate.STANDARD) }

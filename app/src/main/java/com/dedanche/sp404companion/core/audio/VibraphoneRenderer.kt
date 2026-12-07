@@ -179,6 +179,11 @@ internal object VibraphoneRenderer {
         val motorDepth = if (p.refined) p.motorDepth.toDouble() else if (motorHz > 0.0) (0.38 + 0.34 * p.resonatorMix).coerceIn(0.25, 0.72) else 0.0
         var motorPhase = ((p.cabinetSeed and 63) / 63.0 - 0.5) * 0.14
         if (motorPhase < 0.0) motorPhase += 1.0
+        val motorStepRad = 2.0 * PI * motorInc
+        val motorCos = cos(motorStepRad)
+        val motorSin = sin(motorStepRad)
+        var motorX = cos(2.0 * PI * motorPhase)
+        var motorY = sin(2.0 * PI * motorPhase)
 
         val bloomSamples = (((0.014 - 0.0045 * regNorm).coerceIn(0.0028, 0.014)) * sr).coerceAtLeast(1.0)
         val duration = ((0.00016 + 0.00062 * (1.0 - hard)) * (1.0 - 0.15 * regNorm) * (1.0 + 0.45 * (1.0 - vel))).coerceIn(0.00014, 0.0012)
@@ -201,6 +206,7 @@ internal object VibraphoneRenderer {
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
+        FloatRenderCapture.hintCapacity(frames)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(frames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
             outputHeadroom = 0.58
@@ -230,9 +236,10 @@ internal object VibraphoneRenderer {
             val mechOut = mech.step(actionPulse) * (if (dead) 1.30 else 1.0)
 
             val raw = if (motorDepth > 0.0) {
-                motorPhase += motorInc
-                if (motorPhase >= 1.0) motorPhase -= 1.0
-                val paddle = 0.5 * (1.0 - cos(2.0 * PI * motorPhase))
+                val nextX = motorX * motorCos - motorY * motorSin
+                motorY = motorX * motorSin + motorY * motorCos
+                motorX = nextX
+                val paddle = 0.5 * (1.0 - motorX)
                 val tubeMod = 1.0 - motorDepth * paddle
                 // Bar-to-tube acoustic radiation keeps tremolo audible (~3-5 dB) throughout the 2.5 s sustain
                 val barMod = 1.0 - (motorDepth * if (p.refined) 0.20 else 0.48) * paddle

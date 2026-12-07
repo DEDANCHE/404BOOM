@@ -782,4 +782,45 @@ class MalletBarSynthTest {
         assertEquals(setOf(10, 1, 5, 8), pitchClasses(6))
         assertEquals(setOf(0, 3, 7), pitchClasses(12))
     }
+
+    @Test
+    fun modalCoreRestartsAfterSilenceAndMalletPreviewDoesNotDoubleCountSharedPcm() {
+        val core = ModalIdiophoneCore(48000, listOf(ModalIdiophoneCore.Mode(440.0, 0.015, 0.8)))
+        var firstPeak = 0.0
+        for (i in 0 until 24000) {
+            val y = core.step(if (i == 0) 1.0 else 0.0)
+            firstPeak = max(firstPeak, abs(y))
+        }
+        assertTrue(firstPeak > 0.01)
+        assertEquals(0.0, core.step(0.0), 0.0)
+        val rewake = core.step(1.0)
+        assertTrue("ModalIdiophoneCore must wake cleanly after silent sleep", abs(rewake) > 0.005)
+
+        val marimbaKit = KitShaper.shapeKit(
+            MalletBarSynth.generateRandomMalletKit(
+                MalletGenre.CONCERT_MARIMBA, random = Random(123), activePadIndices = emptySet()
+            ),
+            KitDynamicsMode.HARD_127, TailLimitMode.FULL, 123
+        )
+        val marimbaPad = marimbaKit[0]
+        val marimbaPreview = requireNotNull(MalletPreviewSample.build(marimbaPad))
+        assertSame(marimbaPad.pcm, marimbaPreview.pcm)
+        assertEquals(marimbaPreview.attacks.size * 2L, marimbaPreview.bytes)
+
+        val vibeKit = KitShaper.shapeKit(
+            MalletBarSynth.generateRandomMalletKit(
+                MalletGenre.VIB_JAZZ, random = Random(456), activePadIndices = emptySet()
+            ),
+            KitDynamicsMode.HARD_127, TailLimitMode.FULL, 456
+        )
+        val vibePad = vibeKit[0]
+        val vibePreview = requireNotNull(MalletPreviewSample.build(vibePad))
+        assertNotSame(vibePad.pcm, vibePreview.pcm)
+        assertEquals(
+            vibePreview.attacks.size * 2L + vibePreview.pcm.size * 2L,
+            vibePreview.bytes
+        )
+        val rebuilt = KitShaper.recreatePad(vibePad) {}
+        assertArrayEquals(vibePad.pcm, rebuilt.pcm)
+    }
 }

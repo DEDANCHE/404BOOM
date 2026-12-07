@@ -63,6 +63,12 @@ internal object FloatRenderCapture {
 
         private val maxSamples = OfflineRenderRate.current * 60
 
+        fun hintCapacity(frames: Int) {
+            if (!finalized && size == 0 && frames > data.size) {
+                replace(allocate(frames.coerceAtMost(maxSamples)))
+            }
+        }
+
         fun append(sample: Float) {
             check(!finalized) { "Capture already finalized" }
             if ((size and 1023) == 0) checkCancelled()
@@ -109,6 +115,11 @@ internal object FloatRenderCapture {
     }
 
     fun isActive(): Boolean = activeCount.get() > 0 && threadBuffer.get() != null
+
+    fun hintCapacity(frames: Int) {
+        if (activeCount.get() == 0) return
+        threadBuffer.get()?.hintCapacity(frames)
+    }
 
     fun record(sample: Double) {
         if (activeCount.get() == 0) return

@@ -168,6 +168,7 @@ internal object CelestaRenderer {
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
+        FloatRenderCapture.hintCapacity(frames)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(frames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
             outputHeadroom = 0.74

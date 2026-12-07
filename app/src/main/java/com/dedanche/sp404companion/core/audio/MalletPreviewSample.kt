@@ -12,9 +12,10 @@ internal class MalletPreviewSample private constructor(
     val tubeHz: Float,
     val tubeQ: Float,
     val motorHz: Float,
-    val motorDepth: Float
+    val motorDepth: Float,
+    private val ownsPcm: Boolean
 ) : PreparedPadPreview {
-    override val bytes: Long get() = super.bytes + pcm.size * 2L
+    override val bytes: Long get() = super.bytes + if (ownsPcm) pcm.size * 2L else 0L
 
     companion object {
         private const val strikeFrames = 3072
@@ -73,7 +74,8 @@ internal class MalletPreviewSample private constructor(
                 if (vibe) p.fundamentalHz * p.resonatorDetune else 0f,
                 if (vibe) p.resonatorQ else 0f,
                 p.motorHz,
-                p.motorDepth
+                p.motorDepth,
+                ownsPcm = pcm !== pad.pcm
             )
         }
 
