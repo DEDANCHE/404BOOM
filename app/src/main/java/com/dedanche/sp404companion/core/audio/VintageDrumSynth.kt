@@ -94,21 +94,15 @@ enum class VintageDrumGenre(
     DMX_SAMPLES("Oberheim DMX — Original", "DMX", "16 sounds from the DMX sample bank", 112, false, 0, VintageMachineGroup.DMX, "Original", true),
     DX_SAMPLES("Oberheim DX — Original", "DX", "12 sounds from the DX sample bank", 112, false, 0, VintageMachineGroup.DX, "Original", true),
     LM2_SAMPLES("LinnDrum LM-2 — Original", "LM-2 82", "16 pads from factory ROMs and LinnDrum recordings", 116, false, 0, VintageMachineGroup.LM2, "Original", true),
-    DMX_SAMPLES_TRAP("DMX — Trap", "DMX TRAP", "DMX sample kit for Trap", 140, true, 1, VintageMachineGroup.DMX, "Trap", true),
     DMX_SAMPLES_DRILL("DMX — Drill", "DMX DRILL", "DMX sample kit for Drill", 142, true, 2, VintageMachineGroup.DMX, "Drill", true),
     DMX_SAMPLES_HOODTRAP("DMX — Hoodtrap", "DMX HOODTRAP", "DMX sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.DMX, "Hoodtrap", true),
-    DMX_SAMPLES_PHONK("DMX — Phonk", "DMX PHONK", "DMX sample kit for Phonk", 130, true, 4, VintageMachineGroup.DMX, "Phonk", true),
-    DMX_SAMPLES_BOOMBAP("DMX — Boom Bap", "DMX BOOM BAP", "DMX sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.DMX, "Boom Bap", true),
     DX_SAMPLES_TRAP("DX — Trap", "DX TRAP", "DX sample kit for Trap", 140, true, 1, VintageMachineGroup.DX, "Trap", true),
     DX_SAMPLES_DRILL("DX — Drill", "DX DRILL", "DX sample kit for Drill", 142, true, 2, VintageMachineGroup.DX, "Drill", true),
     DX_SAMPLES_HOODTRAP("DX — Hoodtrap", "DX HOODTRAP", "DX sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.DX, "Hoodtrap", true),
     DX_SAMPLES_PHONK("DX — Phonk", "DX PHONK", "DX sample kit for Phonk", 130, true, 4, VintageMachineGroup.DX, "Phonk", true),
     DX_SAMPLES_BOOMBAP("DX — Boom Bap", "DX BOOM BAP", "DX sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.DX, "Boom Bap", true),
-    LM2_SAMPLES_TRAP("LM-2 — Trap", "LM2 TRAP", "LM-2 sample kit for Trap", 140, true, 1, VintageMachineGroup.LM2, "Trap", true),
     LM2_SAMPLES_DRILL("LM-2 — Drill", "LM2 DRILL", "LM-2 sample kit for Drill", 142, true, 2, VintageMachineGroup.LM2, "Drill", true),
     LM2_SAMPLES_HOODTRAP("LM-2 — Hoodtrap", "LM2 HOODTRAP", "LM-2 sample kit for Hoodtrap", 146, true, 3, VintageMachineGroup.LM2, "Hoodtrap", true),
-    LM2_SAMPLES_PHONK("LM-2 — Phonk", "LM2 PHONK", "LM-2 sample kit for Phonk", 130, true, 4, VintageMachineGroup.LM2, "Phonk", true),
-    LM2_SAMPLES_BOOMBAP("LM-2 — Boom Bap", "LM2 BOOM BAP", "LM-2 sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.LM2, "Boom Bap", true),
 
     // E-mu Drumulator (1985) — bundled μ-law preset banks
     DRUMULATOR_STOCK("E-mu Drumulator — Stock Set", "DRUM STOCK", "16 μ-law Stock Set samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Stock Set (1985)", true),
@@ -146,19 +140,6 @@ enum class VintageDrumGenre(
     SP12_ELEC_SAMPLES("E-mu SP-12 — Factory Kit B (E-Drums)", "SP-12 B", "16 original 12-bit / 26 kHz EPROM factory samples (E-Drums)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit B (E-Drums)", true),
 
     // Curated genre presets per machine (original factory sound preserved above)
-    DMX_SAMPLES_ELECTRO("DMX — Electro / Boogie", "DMX ELEC", "DMX sample kit for Electro & 80s Boogie", 118, true, 8, VintageMachineGroup.DMX, "Electro / Boogie", true),
-    DMX_SAMPLES_DANCEHALL("DMX — Dancehall", "DMX DH", "DMX sample kit for Dancehall", 94, true, 6, VintageMachineGroup.DMX, "Dancehall", true),
-
-    LM2_SAMPLES_BOOGIE("LM-2 — Electro / Boogie", "LM2 BOOGIE", "LM-2 sample kit for Electro & Boogie", 116, true, 8, VintageMachineGroup.LM2, "Electro / Boogie", true),
-    LM2_SAMPLES_SYNTHPOP("LM-2 — Synthpop", "LM2 SYNT", "LM-2 sample kit for 80s Synthpop", 122, true, 10, VintageMachineGroup.LM2, "Synthpop", true),
-
-    TR707_SAMPLES_HOUSE("TR-707 — Chicago House", "707 HOUSE", "TR-707 sample kit for Chicago House", 124, true, 9, VintageMachineGroup.TR707, "Chicago House", true),
-    TR707_SAMPLES_ELECTRO("TR-707 — Electro / Boogie", "707 ELEC", "TR-707 sample kit for Electro & Boogie", 118, true, 8, VintageMachineGroup.TR707, "Electro / Boogie", true),
-    TR707_SAMPLES_SYNTHPOP("TR-707 — Synthpop", "707 SYNT", "TR-707 sample kit for 80s Synthpop", 122, true, 10, VintageMachineGroup.TR707, "Synthpop", true),
-    TR707_SAMPLES_BOOMBAP("TR-707 — Boom Bap", "707 BBAP", "TR-707 sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.TR707, "Boom Bap", true),
-    TR707_SAMPLES_DANCEHALL("TR-707 — Dancehall", "707 DH", "TR-707 sample kit for Dancehall", 94, true, 6, VintageMachineGroup.TR707, "Dancehall", true),
-
-    TR727_SAMPLES_LATIN("TR-727 — Latin / Percussion", "727 LATN", "TR-727 sample kit for Latin Percussion", 116, true, 12, VintageMachineGroup.TR727, "Latin / Percussion", true),
     TR727_SAMPLES_HOUSE("TR-727 — Chicago House", "727 HOUSE", "TR-727 sample kit for Chicago House", 124, true, 9, VintageMachineGroup.TR727, "Chicago House", true),
     TR727_SAMPLES_REGGAE("TR-727 — Reggae / Dub", "727 DUB", "TR-727 sample kit for Reggae & Dub", 78, true, 7, VintageMachineGroup.TR727, "Reggae / Dub", true),
     TR727_SAMPLES_DANCEHALL("TR-727 — Dancehall", "727 DH", "TR-727 sample kit for Dancehall", 94, true, 6, VintageMachineGroup.TR727, "Dancehall", true),
@@ -420,32 +401,16 @@ object VintageDrumSynth {
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> = when (machine) {
         VintageMachineGroup.DMX -> listOf(
-            VintageDrumGenre.DMX_SAMPLES,
-            VintageDrumGenre.DMX_SAMPLES_BOOMBAP,
-            VintageDrumGenre.DMX_SAMPLES_ELECTRO,
-            VintageDrumGenre.DMX_SAMPLES_DANCEHALL,
-            VintageDrumGenre.DMX_SAMPLES_TRAP,
-            VintageDrumGenre.DMX_SAMPLES_PHONK
+            VintageDrumGenre.DMX_SAMPLES
         )
         VintageMachineGroup.LM2 -> listOf(
-            VintageDrumGenre.LM2_SAMPLES,
-            VintageDrumGenre.LM2_SAMPLES_BOOMBAP,
-            VintageDrumGenre.LM2_SAMPLES_BOOGIE,
-            VintageDrumGenre.LM2_SAMPLES_SYNTHPOP,
-            VintageDrumGenre.LM2_SAMPLES_TRAP,
-            VintageDrumGenre.LM2_SAMPLES_PHONK
+            VintageDrumGenre.LM2_SAMPLES
         )
         VintageMachineGroup.TR707 -> listOf(
-            VintageDrumGenre.TR707_SAMPLES,
-            VintageDrumGenre.TR707_SAMPLES_HOUSE,
-            VintageDrumGenre.TR707_SAMPLES_ELECTRO,
-            VintageDrumGenre.TR707_SAMPLES_SYNTHPOP,
-            VintageDrumGenre.TR707_SAMPLES_BOOMBAP,
-            VintageDrumGenre.TR707_SAMPLES_DANCEHALL
+            VintageDrumGenre.TR707_SAMPLES
         )
         VintageMachineGroup.TR727 -> listOf(
-            VintageDrumGenre.TR727_SAMPLES,
-            VintageDrumGenre.TR727_SAMPLES_LATIN
+            VintageDrumGenre.TR727_SAMPLES
         )
         VintageMachineGroup.TR505 -> listOf(
             VintageDrumGenre.TR505_SAMPLES
@@ -509,16 +474,6 @@ object VintageDrumSynth {
             it.machineGroup != VintageMachineGroup.DRUMTRAKS &&
             it.machineGroup != VintageMachineGroup.SP12 &&
             it !in listOf(
-                VintageDrumGenre.DMX_SAMPLES_ELECTRO,
-                VintageDrumGenre.DMX_SAMPLES_DANCEHALL,
-                VintageDrumGenre.LM2_SAMPLES_BOOGIE,
-                VintageDrumGenre.LM2_SAMPLES_SYNTHPOP,
-                VintageDrumGenre.TR707_SAMPLES_HOUSE,
-                VintageDrumGenre.TR707_SAMPLES_ELECTRO,
-                VintageDrumGenre.TR707_SAMPLES_SYNTHPOP,
-                VintageDrumGenre.TR707_SAMPLES_BOOMBAP,
-                VintageDrumGenre.TR707_SAMPLES_DANCEHALL,
-                VintageDrumGenre.TR727_SAMPLES_LATIN,
                 VintageDrumGenre.TR727_SAMPLES_HOUSE,
                 VintageDrumGenre.TR727_SAMPLES_REGGAE,
                 VintageDrumGenre.TR727_SAMPLES_DANCEHALL,
@@ -662,6 +617,14 @@ object VintageDrumSynth {
             "PHONK_MODERN" -> VintageDrumGenre.DMX_PHONK
             "BOOMBAP_MODERN" -> VintageDrumGenre.DMX_BOOMBAP
             "DANCEHALL_90S_MODERN" -> VintageDrumGenre.DMX_DANCEHALL_90S
+            // Removed TR-707 / TR-727 / LM-2 / DMX sample kits fall back to their original bank so saved kits still load.
+            "TR707_SAMPLES_HOUSE", "TR707_SAMPLES_ELECTRO", "TR707_SAMPLES_SYNTHPOP",
+            "TR707_SAMPLES_BOOMBAP", "TR707_SAMPLES_DANCEHALL" -> VintageDrumGenre.TR707_SAMPLES
+            "TR727_SAMPLES_LATIN" -> VintageDrumGenre.TR727_SAMPLES
+            "LM2_SAMPLES_BOOMBAP", "LM2_SAMPLES_BOOGIE", "LM2_SAMPLES_SYNTHPOP",
+            "LM2_SAMPLES_TRAP", "LM2_SAMPLES_PHONK" -> VintageDrumGenre.LM2_SAMPLES
+            "DMX_SAMPLES_BOOMBAP", "DMX_SAMPLES_ELECTRO", "DMX_SAMPLES_TRAP",
+            "DMX_SAMPLES_PHONK", "DMX_SAMPLES_DANCEHALL" -> VintageDrumGenre.DMX_SAMPLES
             else -> runCatching { VintageDrumGenre.valueOf(name) }
                 .getOrNull()
                 ?.let(::normalizeGenre)

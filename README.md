@@ -196,10 +196,10 @@ Copyright © 2026 DEDANCHE.
 
 `[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to pick from **10 bundled hardware sample-bank drum machines**:
 
-- **Oberheim DMX (1981)** — mono WAVs from `DMXDX.zip` (with `CLAP.w64` on pad **04**) recovered to 8-bit EPROM codes and decoded via the AM6070 model (`1` factory + `5` curated styles). `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice card.
-- **LinnDrum LM-2 (1982)** — factory ROMs from `Linndrum Factory ROMs.zip` + 44.1 kHz PCM kick (**01**) and clap (**04**), decoded via AM6070 (`1` factory + `5` curated styles). `[TWK]` shares `TUNE` (±12 semitones) across the 6 hardware pots (snare/sidestick linked, 3 toms, 2 congas), provides `DEC` on the closed hi-hat, and exposes `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
-- **Roland TR-707 (1985)** — 8/6-bit ROM voices at 25 / 12.5 kHz (`1` factory + `5` curated styles), with paired fader `VOL` in `[TWK]`.
-- **Roland TR-727 (1985)** — 44.1 kHz hardware Latin percussion captures (`Original` + `Latin / Percussion`), with paired fader `VOL` in `[TWK]`.
+- **Oberheim DMX (1981)** — mono WAVs from `DMXDX.zip` (with `CLAP.w64` on pad **04**) recovered to 8-bit EPROM codes and decoded via the AM6070 model (`Original` bank only). `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice card.
+- **LinnDrum LM-2 (1982)** — factory ROMs from `Linndrum Factory ROMs.zip` + 44.1 kHz PCM kick (**01**) and clap (**04**), decoded via AM6070 (`Original` bank only). `[TWK]` shares `TUNE` (±12 semitones) across the 6 hardware pots (snare/sidestick linked, 3 toms, 2 congas), provides `DEC` on the closed hi-hat, and exposes `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
+- **Roland TR-707 (1985)** — 8/6-bit ROM voices at 25 / 12.5 kHz (`Original` bank only), with paired fader `VOL` in `[TWK]`.
+- **Roland TR-727 (1985)** — 44.1 kHz hardware Latin percussion captures (`Original` bank only), with paired fader `VOL` in `[TWK]`.
 - **Roland TR-505 (1986)** — IC11 8-bit / 25 kHz ROM bank (factory samples only), with per-pad `VOL` in `[TWK]`.
 - **Casio RZ-1 (1986)** — CM5/CM6 8-bit / 20 kHz PCM ROM bank (factory samples only), with per-pad `VOL` in `[TWK]`.
 - **SCI Drumtraks (1984)** — AM6070 µ-law EPROM bank at 24 / 16 kHz (`1` factory + `5` curated styles), with per-pad 16-step `TUNE` (`-8..+7` semitones) and `VOL` in `[TWK]`.

@@ -57,7 +57,7 @@ internal object Tr707SampleBank {
     fun clockHz(id: Int): Int? = voice(id)?.clockHz
 
     fun isEmptyPad(genreName: String, index: Int): Boolean =
-        VintageDrumGenre.entries.firstOrNull { it.name == genreName }
+        VintageDrumSynth.parseGenreOrNull(genreName)
             ?.let { it.usesSampleBanks && it.machineGroup == VintageMachineGroup.TR707 } == true &&
             index in slots.indices && slots[index] == null
 

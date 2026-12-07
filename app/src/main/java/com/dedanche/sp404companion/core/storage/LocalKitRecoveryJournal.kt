@@ -34,7 +34,12 @@ internal class LocalKitRecoveryJournal(
         }
         val references = manifest?.let(::readManifestAudioReferences)
         val archived = archivedAudioFiles()
-        val diskAudio = checkNotNull(kitDir.listFiles()) { "Cannot list session audio for recovery" }
+        val diskFiles = if (kitDir.isDirectory) {
+            checkNotNull(kitDir.listFiles()) { "Cannot list session audio for recovery" }
+        } else {
+            emptyArray<File>()
+        }
+        val diskAudio = diskFiles
             .filter { it.isFile && versionedPcm.matches(it.name) }
             .map { it.name }
         val recoveryAudio = if (references == null) {

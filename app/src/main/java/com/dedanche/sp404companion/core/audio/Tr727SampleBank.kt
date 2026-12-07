@@ -51,7 +51,7 @@ internal object Tr727SampleBank {
     private fun voice(id: Int): Voice? = voiceLookup[id]
 
     fun isEmptyPad(genreName: String, index: Int): Boolean =
-        VintageDrumGenre.entries.firstOrNull { it.name == genreName }
+        VintageDrumSynth.parseGenreOrNull(genreName)
             ?.let { it.usesSampleBanks && it.machineGroup == VintageMachineGroup.TR727 } == true &&
             index in slots.indices && slots[index] == null
 
