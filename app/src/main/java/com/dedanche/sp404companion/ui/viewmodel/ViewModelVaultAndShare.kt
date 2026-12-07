@@ -163,13 +163,9 @@ internal fun RandomPadGeneratorViewModel.writeVaultBackupToUriImpl(uri: Uri?) {
 internal fun RandomPadGeneratorViewModel.restoreVaultFromUriImpl(uri: Uri?) {
     if (uri == null) return
     viewModelScope.launch(Dispatchers.IO) {
-        vaultMutationMutex.withLock {
-            val res = runCatchingCancellable {
-                val inp = getApplication<Application>().contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("Cannot open restore URI")
-                inp.use { vaultStorage.importVaultFromZip(it) }
-            }
-            val updatedList = vaultStorage.listKits()
+        vaultCoordinator.importVault(
+            openInput = { getApplication<Application>().contentResolver.openInputStream(uri) }
+        ) { updatedList, res ->
             _state.update {
                 it.copy(
                     savedKits = updatedList,
@@ -624,9 +620,7 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
 
 internal fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        vaultMutationMutex.withLock {
-            val result = vaultStorage.deleteKit(kitId)
-            val updatedList = vaultStorage.listKits()
+        vaultCoordinator.deleteKit(kitId) { updatedList, result ->
             _state.update {
                 it.copy(savedKits = updatedList, statusMessage = result.fold(
                     onSuccess = { "REMOVED KIT FROM VAULT" },

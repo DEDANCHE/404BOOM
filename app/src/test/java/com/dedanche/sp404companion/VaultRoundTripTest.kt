@@ -82,6 +82,35 @@ class VaultRoundTripTest {
         assertEquals("Saved", result.kits.single().name)
     }
 
+    @Test fun vaultCoordinatorDeletesAndImportsWithRefreshedResults() = runBlocking {
+        val source = PresetVaultStorage(temp.newFolder("coordinator-source"))
+        val pads = List(16) { i -> PadSlotUi(i, KitPad(i, "PAD$i", shortArrayOf(50))) }
+        val kit = requireNotNull(source.saveKit(
+            "Restore", "VA", "CUSTOM", seedHex = "0404", rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR, suggestedBpm = 120, shareCode = "", pads = pads
+        ))
+        val backup = ByteArrayOutputStream()
+        source.exportVaultToZip(backup)
+
+        val target = PresetVaultStorage(temp.newFolder("coordinator-target"))
+        val coordinator = VaultCoordinator(target, Mutex())
+        val imported = coordinator.importVault({ backup.toByteArray().inputStream() }) { kits, result ->
+            assertTrue(result.isSuccess)
+            assertEquals(1, kits.size)
+        }
+        assertEquals(1, imported.getOrThrow())
+
+        val deleted = coordinator.deleteKit(kit.id) { kits, result ->
+            assertTrue(result.isSuccess)
+            assertTrue(kits.isEmpty())
+        }
+        assertTrue(deleted.isSuccess)
+        assertTrue(target.listKits().isEmpty())
+
+        val failed = coordinator.importVault({ null }) { _, result -> assertTrue(result.isFailure) }
+        assertTrue(failed.isFailure)
+    }
+
     @Test fun partialBankAndStereoSurviveRestoreAndInterruptedReplacement() {
         val source = PresetVaultStorage(temp.newFolder("source"))
         val stereo = shortArrayOf(12000, 0, -12000, 0)

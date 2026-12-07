@@ -1,6 +1,8 @@
 package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import java.io.InputStream
+import java.util.concurrent.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -53,6 +55,33 @@ internal class VaultCoordinator(
     ): VaultSaveResult = mutationMutex.withLock {
         val result = VaultSaveResult(storage.saveKit(request), storage.listKits())
         publish(result)
+        result
+    }
+
+    suspend fun deleteKit(
+        kitId: String,
+        publish: (List<SavedUserKit>, Result<Unit>) -> Unit
+    ): Result<Unit> = mutationMutex.withLock {
+        val result = storage.deleteKit(kitId)
+        publish(storage.listKits(), result)
+        result
+    }
+
+    suspend fun importVault(
+        openInput: () -> InputStream?,
+        publish: (List<SavedUserKit>, Result<Int>) -> Unit
+    ): Result<Int> = mutationMutex.withLock {
+        val result = try {
+            Result.success(
+                openInput()?.use { storage.importVaultFromZip(it) }
+                    ?: throw IllegalStateException("Cannot open restore URI")
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+        publish(storage.listKits(), result)
         result
     }
 }
