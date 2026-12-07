@@ -239,45 +239,28 @@ internal fun AsciiSequencer(
         mappingFromExport = false
     }
 
+    var binImportSlot by rememberSaveable { mutableIntStateOf(-1) }
+    var binReplace by rememberSaveable { mutableStateOf(false) }
+    val exportActions = rememberSequencerExportActions(session) { uri ->
+        val slot = binImportSlot
+        binImportSlot = -1
+        if (uri != null && slot in 0 until SEQ_BANKS * SEQ_PADS) {
+            session.importBin(uri, SeqAddress(slot / SEQ_PADS, slot % SEQ_PADS), binReplace)
+        }
+    }
     val tabState = rememberSaveableStateHolder()
-    val midiLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("audio/midi"),
-        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.MIDI) }
-    )
-    val binExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.BIN) }
-    )
-    val bounceExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("audio/wav"),
-        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.WAV) }
-    )
-    val multipadExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip"),
-        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.STEMS) }
-    )
     fun exportPatternAudio(address: SeqAddress, multipad: Boolean) {
         session.preparePatternAudio(address, multipad, onBlocked = { sounds ->
             audioExportBlocker = SeqAudioExportBlocker(sounds) { exportPatternAudio(address, multipad) }
         }) { name ->
-            if (multipad) multipadExport.launch(name) else bounceExport.launch(name)
+            if (multipad) exportActions.launchStems(name) else exportActions.launchBounce(name)
         }
     }
 
     fun bounceChain(index: Int, chain: SeqPatternChain) {
         session.prepareChainBounce(index, chain, onBlocked = { sounds ->
             audioExportBlocker = SeqAudioExportBlocker(sounds) { bounceChain(index, chain) }
-        }) { bounceExport.launch(it) }
-    }
-
-    var binImportSlot by rememberSaveable { mutableIntStateOf(-1) }
-    var binReplace by rememberSaveable { mutableStateOf(false) }
-    val binImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val slot = binImportSlot
-        binImportSlot = -1
-        if (uri != null && slot in 0 until SEQ_BANKS * SEQ_PADS) {
-            session.importBin(uri, SeqAddress(slot / SEQ_PADS, slot % SEQ_PADS), binReplace)
-        }
+        }) { exportActions.launchBounce(it) }
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -340,14 +323,14 @@ internal fun AsciiSequencer(
                             mappingBank = bank
                             page = 1
                         },
-                        onExport = { address, profile -> session.prepareMidi(address, profile) { midiLauncher.launch(it) } },
-                        onExportBin = { address -> session.prepareBin(address) { binExport.launch(it) } },
+                        onExport = { address, profile -> session.prepareMidi(address, profile, exportActions.launchMidi) },
+                        onExportBin = { address -> session.prepareBin(address, exportActions.launchBin) },
                         onExportAudio = ::exportPatternAudio,
                         onBounceChain = ::bounceChain,
                         onImportBin = { address, replace ->
                             binImportSlot = address.index
                             binReplace = replace
-                            binImport.launch(arrayOf("*/*"))
+                            exportActions.launchBinImport()
                         },
                         onExportUsbBin = onExportUsbBin,
                         onImportUsbBin = onImportUsbBin,
@@ -379,8 +362,8 @@ internal fun AsciiSequencer(
                 SeqText(request.name, colors.fg)
                 SeqKey("RETRY SAVE", colors) {
                     session.retryAudioSave { pending ->
-                        if (pending.format == SequencerSession.PatternFile.STEMS) multipadExport.launch(pending.name)
-                        else bounceExport.launch(pending.name)
+                        if (pending.format == SequencerSession.PatternFile.STEMS) exportActions.launchStems(pending.name)
+                        else exportActions.launchBounce(pending.name)
                     }
                 }
                 if (request.format == SequencerSession.PatternFile.WAV) {
