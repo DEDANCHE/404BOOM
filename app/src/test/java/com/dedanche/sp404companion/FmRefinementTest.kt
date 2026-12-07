@@ -35,6 +35,32 @@ class FmRefinementTest {
     }
 
     @Test
+    fun directFmRenderRejectsNonFinitePatches() {
+        val invalid = tone.copy(carrierHz = Float.NaN)
+        assertThrows(IllegalArgumentException::class.java) {
+            FmDrumSynth.render(invalid)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
+                FmVoiceRenderer.renderFloat(invalid, 127) {}
+            }
+        }
+    }
+
+    @Test
+    fun randomPatchNeverRelabelsAnotherVoice() {
+        for (genre in FmDrumGenre.entries.filter { it != FmDrumGenre.ANY }) {
+            for (voice in DrumVoice.entries) {
+                val patch = FmDrumSynth.randomPatch(
+                    voice, genre, 36, MusicalScale.NATURAL_MINOR,
+                    Random(genre.ordinal * 97 + voice.ordinal)
+                )
+                assertEquals("$genre $voice", voice, patch.voice)
+            }
+        }
+    }
+
+    @Test
     fun secondCarrierSurvivesAndFilterResonanceHasNoTopologyCliff() {
         for (rate in listOf(48000, 96000)) {
             for (algorithm in listOf(FmAlgorithm.DUAL_CARRIER_1_2, FmAlgorithm.Y_BRANCH_3_TO_12)) {

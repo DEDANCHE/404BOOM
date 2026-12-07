@@ -23,6 +23,15 @@ internal object MembraneVoiceRenderer {
         return sum
     }
 
+    internal fun radialModeCoupling(mode: Int, radius: Double, rim: Boolean): Double {
+        val r = radius.coerceIn(0.0, 1.0)
+        return if (rim) {
+            .35 + .65 * abs(cos(PI * r * (mode + 1)))
+        } else {
+            bessel(ORDERS[mode], RATIOS[mode] * 2.4048 * r) / RADIAL_PEAKS[ORDERS[mode]]
+        }
+    }
+
     fun render(patch: MembraneDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray {
         val checked = percussionCancellation(checkCancelled)
         checked()
@@ -62,12 +71,27 @@ internal object MembraneVoiceRenderer {
             MembranePadRole.MALLET_ROLL -> doubleArrayOf(.95, .56, .32, .24, .16, .10, .06, .04)
         }
         private val weights = DoubleArray(8) { i ->
-            val radius = p.strikeRadius.toDouble()
-            val radial = if (rim) .35 + .65 * abs(cos(PI * radius * (i + 1))) else {
-                bessel(ORDERS[i], RATIOS[i] * 2.4048 * radius) / RADIAL_PEAKS[ORDERS[i]]
-            }
-            val strikeWeight = if (p.reference != null) .54 + .46 * abs(radial).coerceAtMost(1.0) else radial
+            val radial = radialModeCoupling(i, p.strikeRadius.toDouble(), rim)
+            val strikeWeight = if (p.reference != null) radial.coerceIn(-1.0, 1.0) else radial
             profile[i] * strikeWeight * (.45 + .55 * p.malletHardness).pow(i * .30) * (.65 + .35 * vel).pow(i * .25)
+        }.also { signed ->
+            if (p.reference == null) return@also
+            val legacy = DoubleArray(8) { i ->
+                val radial = radialModeCoupling(i, p.strikeRadius.toDouble(), rim)
+                profile[i] * (.54 + .46 * abs(radial).coerceAtMost(1.0)) *
+                    (.45 + .55 * p.malletHardness).pow(i * .30) * (.65 + .35 * vel).pow(i * .25)
+            }
+            val signedEnergy = signed.sumOf { it * it }
+            val legacyEnergy = legacy.sumOf { it * it }
+            val signedPeak = signed.sumOf { abs(it) }
+            val legacyPeak = legacy.sumOf { abs(it) }
+            if (signedEnergy > 0.0 && signedPeak > 0.0) {
+                val scale = minOf(
+                    sqrt(legacyEnergy / signedEnergy),
+                    legacyPeak / signedPeak
+                ).coerceIn(0.25, 1.5)
+                for (i in signed.indices) signed[i] *= scale
+            }
         }
         private val phases = DoubleArray(8) { if (it == 0) 0.0 else rng.nextUnitDouble() }
         private val env = DoubleArray(8) { if (isRoll) 0.62 else 1.0 }

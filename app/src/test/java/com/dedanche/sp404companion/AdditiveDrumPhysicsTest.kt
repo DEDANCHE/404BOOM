@@ -10,6 +10,33 @@ import kotlin.random.Random
 class AdditiveDrumPhysicsTest {
     private val sr = 48_000
 
+    @Test fun sparseSpectralBanksUsePowerNormalization() {
+        val lowEnergy = 0.04
+        val highEnergy = 4.0
+        val lowScale = AdditiveVoiceRenderer.spectralNormScale(lowEnergy)
+        val highScale = AdditiveVoiceRenderer.spectralNormScale(highEnergy)
+        assertEquals(0.56 / sqrt(lowEnergy), lowScale, 1e-12)
+        assertEquals(0.56 / sqrt(highEnergy), highScale, 1e-12)
+    }
+
+    @Test fun directRenderRejectsNonFiniteAdditiveFields() {
+        val patch = AdditiveDrumPatch(DrumVoice.KICK, 55f, 220f).copy(fundamentalHz = Float.NaN)
+        assertThrows(IllegalArgumentException::class.java) {
+            AdditiveDrumSynth.render(patch)
+        }
+    }
+
+    @Test fun caribbeanRandomPatchFallbackTerminatesForEveryVoice() {
+        for (genre in listOf(AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA)) {
+            for (voice in DrumVoice.entries) {
+                val patch = AdditiveKitGenerator.randomPatch(
+                    voice, genre, 36, MusicalScale.NATURAL_MINOR, Random(voice.ordinal + genre.ordinal * 97)
+                )
+                assertEquals("$genre $voice", voice, patch.voice)
+            }
+        }
+    }
+
     private fun rms(pcm: ShortArray, start: Int = 0, end: Int = pcm.size): Double {
         val lo = start.coerceIn(0, pcm.size)
         val hi = end.coerceIn(lo, pcm.size)

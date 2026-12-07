@@ -457,6 +457,19 @@ internal object LatVoiceRenderer {
 
             if (os == 0) updateControlRate(pitchMult, whoop)
 
+            if (isHeelToe && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
+                val inc = 1.0 / toeRampSamples
+                toeEnv = (toeEnv + inc).coerceAtMost(1.0)
+                if (isPandeiro) {
+                    for (j in jingleEnvs.indices) {
+                        jingleEnvs[j] = (jingleEnvs[j] + 0.58 * inc / (1.0 + j * 0.32)).coerceAtMost(1.0)
+                    }
+                }
+                for (m in 1 until minOf(4, modeCount)) {
+                    modeEnv[m] = (modeEnv[m] + (0.52 / (1.0 + (m - 1) * 0.5)) * inc).coerceAtMost(1.0)
+                }
+            }
+
             var membraneSum = 0.0
             modalCanReturn = false
             for (m in 0 until activeModeCount) {
@@ -511,20 +524,6 @@ internal object LatVoiceRenderer {
             val staveSig = if (staveResFilter != null) {
                 staveResFilter.processBandPass(cavInput) * (0.12 + 0.16 * p.cavityMix)
             } else 0.0
-
-            // Heel-Toe (manoteo / martillo / ponta-palma) second fingertip-toe strike
-            if (isHeelToe && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
-                val inc = 1.0 / toeRampSamples
-                toeEnv = (toeEnv + inc).coerceAtMost(1.0)
-                if (isPandeiro) {
-                    for (j in jingleEnvs.indices) {
-                        jingleEnvs[j] = (jingleEnvs[j] + 0.58 * inc / (1.0 + j * 0.32)).coerceAtMost(1.0)
-                    }
-                }
-                for (m in 1 until minOf(4, modeCount)) {
-                    modeEnv[m] = (modeEnv[m] + (0.52 / (1.0 + (m - 1) * 0.5)) * inc).coerceAtMost(1.0)
-                }
-            }
 
             val rattling = (isShaker || isScrape) &&
                 modeEnv[0] > 1e-5 && (!isScrape || strokeProgress < 1.0)

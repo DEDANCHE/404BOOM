@@ -24,7 +24,11 @@ internal object AdditiveKitGenerator {
         val matching = kit.mapNotNull { it.additivePatch }.filter { it.voice == voice }
         if (matching.isNotEmpty()) return matching[random.nextInt(matching.size)]
         if (targetGenre == AdditiveDrumGenre.BELE || targetGenre == AdditiveDrumGenre.GWO_KA) {
-            return randomPatch(voice, AdditiveDrumGenre.DANCEHALL_90S, rootNote, scale, random)
+            val fallbackKit = generateRandomAdditiveKit(
+                AdditiveDrumGenre.DANCEHALL_90S, rootNote, scale, random, activePadIndices = emptySet()
+            )
+            val fallbackMatch = fallbackKit.mapNotNull { it.additivePatch }.filter { it.voice == voice }
+            if (fallbackMatch.isNotEmpty()) return fallbackMatch[random.nextInt(fallbackMatch.size)]
         }
         val fallback = if (voice == DrumVoice.COWBELL) kit.getOrNull(11)?.additivePatch?.copy(voice = DrumVoice.COWBELL) else null
         return (fallback ?: kit.first().additivePatch!!.copy(voice = voice)).validated()

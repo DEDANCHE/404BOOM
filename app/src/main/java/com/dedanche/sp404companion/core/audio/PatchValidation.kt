@@ -160,6 +160,17 @@ fun ModalDrumPatch.validated(): ModalDrumPatch {
 }
 
 fun ChipDrumPatch.validated(): ChipDrumPatch {
+    val registerEngines = listOf(
+        nesProgramVersion != 0 || nesExpansionProfile != NesExpansionProfile.NONE,
+        ay38910,
+        huc6280,
+        dmgApu,
+        megaDrivePsg,
+        sid6581,
+        pokeyProgramVersion != 0
+    ).count { it }
+    require(registerEngines <= 1) { "Chip drum patch selects multiple register engines" }
+
     require(!pokeyXor || pokeyProgramVersion == AtariPokeyKit.VERSION)
     require(!ay38910 || ay38910ProgramVersion == Ay38910Kit.VERSION)
     require(!huc6280 || huc6280ProgramVersion == Huc6280Kit.VERSION)

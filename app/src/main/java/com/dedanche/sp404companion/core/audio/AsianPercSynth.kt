@@ -907,7 +907,12 @@ object AsianPercSynth {
         }
         private val modalGlide = if (measuredOperaGong) doubleArrayOf(1.0, 0.74, 0.46, 0.32, 0.22, 0.14, 0.08) else null
 
-        private val impactStep = exp(-1.0 / (renderRate * 0.0040))
+        private val impactDecay = when (p.voiceType) {
+            AsianPercVoice.GAMELAN_BRONZE, AsianPercVoice.OPERA_GONG, AsianPercVoice.CHAPPA_CYMBAL -> 0.0065
+            AsianPercVoice.HYOSHIGI_CLACK, AsianPercVoice.MOKUGYO_WOOD, AsianPercVoice.TAIKO_RIM -> 0.0026
+            AsianPercVoice.JANGGU_HEAD, AsianPercVoice.TAIKO_BARREL -> 0.0042
+        }
+        private val impactStep = exp(-1.0 / (renderRate * impactDecay))
         private var impactEnv = 1.0
         private val splashStep = exp(-1.0 / (renderRate * (decayTau * 0.55)))
         private var splashEnv = 1.0

@@ -33,6 +33,9 @@ internal object AdditiveVoiceRenderer {
         1.000, 2.756, 5.404, 8.933, 13.344, 18.637
     )
 
+    internal fun spectralNormScale(energySumSq: Double): Double =
+        if (energySumSq > 1e-12) 0.56 / sqrt(energySumSq) else 0.56
+
     // Hammond drawbar harmonic emphasis for HARMONIC_ORGAN
     private val DRAWBAR_WEIGHTS = doubleArrayOf(
         1.00, 0.78, 0.64, 0.56, 0.38, 0.44, 0.24, 0.36
@@ -41,18 +44,20 @@ internal object AdditiveVoiceRenderer {
     fun render(patch: AdditiveDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = additiveCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || !patch.level.isFinite() || patch.level <= 0f) {
+        val validated = patch.validated()
+        if (velocity <= 0 || validated.level <= 0f) {
             checked()
             return ShortArray(SAMPLE_RATE / 10)
         }
-        return AdditiveSession(patch, velocity, checked).execute()
+        return AdditiveSession(validated, velocity, checked).execute()
     }
 
     fun renderFloat(patch: AdditiveDrumPatch, velocity: Int, checkCancelled: () -> Unit): FloatArray {
         val checked = additiveCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || !patch.level.isFinite() || patch.level <= 0f) return FloatArray(SAMPLE_RATE / 10)
-        return FloatRenderCapture.captureNative { AdditiveSession(patch, velocity, checked, floatOnly = true).execute() }
+        val validated = patch.validated()
+        if (velocity <= 0 || validated.level <= 0f) return FloatArray(SAMPLE_RATE / 10)
+        return FloatRenderCapture.captureNative { AdditiveSession(validated, velocity, checked, floatOnly = true).execute() }
     }
 
     private class AdditiveSession(
@@ -367,7 +372,7 @@ internal object AdditiveVoiceRenderer {
         }
 
         // Normalize spectral bank power with headroom for harmonic phase alignment & formant peak boost
-        val normScale = if (energySumSq > 1e-6) 0.56 / sqrt(energySumSq.coerceAtLeast(1.0)) else 0.56
+        val normScale = spectralNormScale(energySumSq)
         for (p in 0 until activeCount) {
             partialAmp[p] *= normScale
         }

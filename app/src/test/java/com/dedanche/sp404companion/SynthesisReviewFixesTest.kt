@@ -8,6 +8,15 @@ import kotlin.math.*
 import kotlin.random.Random
 
 class SynthesisReviewFixesTest {
+    @Test fun membraneReferenceRadialCouplingPreservesModePolarityAcrossANode() {
+        val mode = 3
+        val node = 1.0 / 2.295
+        val inside = MembraneVoiceRenderer.radialModeCoupling(mode, node - 0.04, rim = false)
+        val outside = MembraneVoiceRenderer.radialModeCoupling(mode, node + 0.04, rim = false)
+        assertTrue("Expected positive coupling inside the radial node, got $inside", inside > 0.0)
+        assertTrue("Expected negative coupling outside the radial node, got $outside", outside < 0.0)
+    }
+
     @Test fun oversamplingPreservesExistingEchoTimeAndPhaserFrequency() {
         for (factor in listOf(1, 2, 4)) {
             val pole = poleAtRenderRate(.45, factor)

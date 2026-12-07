@@ -92,13 +92,14 @@ internal object FmVoiceRenderer {
     fun render(patch: FmDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = fmCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) <= 0f) {
+        val validated = patch.validated()
+        if (velocity <= 0 || validated.level <= 0f) {
             checked()
             return ShortArray(offlineRate / 10)
         }
-        if (!patch.refined) return FmSession(patch, velocity, checked).execute()
+        if (!validated.refined) return FmSession(validated, velocity, checked).execute()
         return OfflineFloatAdmission.run {
-            val samples = renderModern(patch, velocity, offlineRate, checked)
+            val samples = renderModern(validated, velocity, offlineRate, checked)
             OfflineFloatAdmission.shorts(samples.size) { i ->
                 if ((i and 1023) == 0) checked()
                 (samples[i] * 32767f).roundToInt().coerceIn(-32767, 32767).toShort()
@@ -109,9 +110,10 @@ internal object FmVoiceRenderer {
     fun renderFloat(patch: FmDrumPatch, velocity: Int, checkCancelled: () -> Unit): FloatArray {
         val checked = fmCancellation(checkCancelled)
         checked()
-        if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) <= 0f) return FloatArray(offlineRate / 10)
-        return if (patch.refined) OfflineFloatAdmission.run { renderModern(patch, velocity, offlineRate, checked) }
-        else FloatRenderCapture.captureNative { FmSession(patch, velocity, checked, floatOnly = true).execute() }
+        val validated = patch.validated()
+        if (velocity <= 0 || validated.level <= 0f) return FloatArray(offlineRate / 10)
+        return if (validated.refined) OfflineFloatAdmission.run { renderModern(validated, velocity, offlineRate, checked) }
+        else FloatRenderCapture.captureNative { FmSession(validated, velocity, checked, floatOnly = true).execute() }
     }
 
     internal fun renderPreviewAttack(
@@ -121,7 +123,7 @@ internal object FmVoiceRenderer {
         require(rate == SAMPLE_RATE || rate == OfflineRenderRate.HIGH)
         val checked = fmCancellation(checkCancelled)
         checked()
-        return OfflineFloatAdmission.run { renderModern(patch, velocity, rate, checked, frames) }
+        return OfflineFloatAdmission.run { renderModern(patch.validated(), velocity, rate, checked, frames) }
     }
 
     private fun renderModern(

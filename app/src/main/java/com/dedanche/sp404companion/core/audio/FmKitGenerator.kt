@@ -125,7 +125,15 @@ internal object FmKitGenerator {
             }
             return patch.validated()
         }
-        return kit.first().fmPatch!!.copy(voice = voice).validated()
+        val fallbackKit = generateRandomFmKit(
+            genre = FmDrumGenre.DANCEHALL_90S,
+            rootNote = rootNote,
+            scale = scale,
+            random = random,
+            activePadIndices = emptySet()
+        )
+        val fallback = fallbackKit.mapNotNull { it.fmPatch }.firstOrNull { it.voice == voice }
+        return requireNotNull(fallback) { "No FM fallback for $voice in ${targetGenre.name}" }.validated()
     }
 
 

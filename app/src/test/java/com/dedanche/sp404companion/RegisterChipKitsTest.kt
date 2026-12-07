@@ -10,6 +10,46 @@ import org.junit.Test
 class RegisterChipKitsTest {
     private val scale = MusicalScale.NATURAL_MINOR
 
+    @Test fun registerPatchRejectsMultipleEngines() {
+        val base = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.NES_NTSC, 36, scale, Random(404), emptySet()
+        ).first().chipPatch!!
+
+        val vrc6 = ChipDrumSynth.generateRandomChipKit(
+            ChipDrumGenre.NES_VRC6, 36, scale, Random(404), emptySet()
+        ).first().chipPatch!!
+        vrc6.validated()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            base.copy(dmgApu = true).validated()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            base.copy(
+                nesExpansionProfile = NesExpansionProfile.VRC6,
+                dmgApu = true
+            ).validated()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            base.copy(
+                nesProgramVersion = 0,
+                nesExpansionProfile = NesExpansionProfile.NONE,
+                ay38910 = true,
+                ay38910ProgramVersion = Ay38910Kit.VERSION,
+                sid6581 = true
+            ).validated()
+        }
+        val conflict = assertThrows(IllegalArgumentException::class.java) {
+            ChipDrumPatch(DrumVoice.PERC, 440f, 120f, dmgApu = true, megaDrivePsg = true).validated()
+        }
+        assertEquals("Chip drum patch selects multiple register engines", conflict.message)
+        assertThrows(IllegalArgumentException::class.java) {
+            base.copy(
+                pokeyProgramVersion = AtariPokeyKit.VERSION,
+                pokeyXor = false
+            ).validated()
+        }
+    }
+
     @Test fun roadmapProfilesGenerateDistinctRegisterAndStandaloneKits() {
         val profiles = mapOf(
             ChipDrumGenre.NES_VRC6 to NesExpansionProfile.VRC6,

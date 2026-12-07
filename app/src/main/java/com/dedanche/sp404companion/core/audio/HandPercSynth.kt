@@ -369,6 +369,16 @@ object HandPercSynth {
             } else p.squeezeSemi * squeezeEnv
             val pitchMult = africanPitch?.nextRatio() ?: FastDspMath.fastPow2Semi(pitchSemi)
 
+            if (djembe == DjembeStroke.FLAM && sampleIdx in flamDelay until (flamDelay + flamRamp)) {
+                for (m in modeEnv.indices) modeEnv[m] = (modeEnv[m] + .65 / ((1.0 + m * .2) * flamRamp)).coerceAtMost(1.0)
+                slapEnv = (slapEnv + .65 / flamRamp).coerceAtMost(1.0)
+            }
+            if (p.articulation == HandPercArticulation.HEEL_TOE && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
+                val inc = 1.0 / toeRampSamples
+                toeEnv = (toeEnv + inc).coerceAtMost(1.0)
+                for (m in 0 until minOf(3, modeCount)) modeEnv[m] = (modeEnv[m] + (0.45 / (1.0 + m)) * inc).coerceAtMost(1.0)
+            }
+
             var membraneSum = 0.0
             for (m in 0 until modeCount) {
                 if (pruneDjembeModes && sampleIdx > flamDelay + flamRamp && modeEnv[m] < 1e-8) continue
@@ -404,16 +414,6 @@ object HandPercSynth {
             } else 0.0
             val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum + pressure
             val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
-
-            if (djembe == DjembeStroke.FLAM && sampleIdx in flamDelay until (flamDelay + flamRamp)) {
-                for (m in modeEnv.indices) modeEnv[m] = (modeEnv[m] + .65 / ((1.0 + m * .2) * flamRamp)).coerceAtMost(1.0)
-                slapEnv = (slapEnv + .65 / flamRamp).coerceAtMost(1.0)
-            }
-            if (p.articulation == HandPercArticulation.HEEL_TOE && sampleIdx in toeDelaySamples until (toeDelaySamples + toeRampSamples)) {
-                val inc = 1.0 / toeRampSamples
-                toeEnv = (toeEnv + inc).coerceAtMost(1.0)
-                for (m in 0 until minOf(3, modeCount)) modeEnv[m] = (modeEnv[m] + (0.45 / (1.0 + m)) * inc).coerceAtMost(1.0)
-            }
 
             val white = rng.nextSignedDouble()
             hpLow += hpAlpha * (white - hpLow)
