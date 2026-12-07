@@ -99,8 +99,7 @@ object AfricanPercSynth {
 
     fun resolveGenre(genre: AfricanPercGenre, random: Random): AfricanPercGenre {
         if (genre != AfricanPercGenre.ANY) return genre
-        val pool = AfricanPercGenre.entries.filter { it != AfricanPercGenre.ANY }
-        return pool[random.nextInt(pool.size)]
+        return CuratedGenreSets.african.random(random)
     }
 
     fun randomPatch(

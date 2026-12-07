@@ -517,7 +517,7 @@ object HandPercSynth {
 
     fun resolveGenre(genre: HandPercGenre, random: Random): HandPercGenre =
         if (genre == HandPercGenre.ANY) {
-            HandPercGenre.entries.filter { it != HandPercGenre.ANY }.random(random)
+            CuratedGenreSets.latin.random(random)
         } else genre
 
     fun randomPatch(

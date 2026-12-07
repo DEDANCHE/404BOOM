@@ -1,9 +1,6 @@
 package com.dedanche.sp404companion.core.audio
 
-/**
- * Curated, synthesis-distinct genre pools. Non-curated enum values remain available
- * to saved kits, share codes, and direct API callers.
- */
+/** The active, synthesis-distinct genre pools exposed by each engine. */
 internal object CuratedGenreSets {
     val va808 = listOf(
         KitFlavor.TR808_AFROBEATS,
@@ -83,4 +80,68 @@ internal object CuratedGenreSets {
         AdditiveDrumGenre.TRAP
     )
 
+    val membrane = listOf(
+        MembraneDrumGenre.AFRO_DJEMBE_MEM,
+        MembraneDrumGenre.BRAZIL_BATUCADA,
+        MembraneDrumGenre.DUB_NYABINGHI_MEM,
+        MembraneDrumGenre.INDUSTRIAL_MEM,
+        MembraneDrumGenre.JAZZ_BRUSH_MEM,
+        MembraneDrumGenre.MARCHING_CORPS,
+        MembraneDrumGenre.MIDDLE_EAST_DARBUKA,
+        MembraneDrumGenre.TABLA_DOHOL,
+        MembraneDrumGenre.TAIKO_CINEMA,
+        MembraneDrumGenre.SHATTA
+    )
+
+    val latin = listOf(
+        HandPercGenre.AFRO_PERUVIAN,
+        HandPercGenre.BAILE_FUNK_RIO,
+        HandPercGenre.BOMBA_PLENA_PR,
+        HandPercGenre.BOSSA_NOVA,
+        HandPercGenre.CUMBIA_COLOMBIA,
+        HandPercGenre.FLAMENCO_CAJON,
+        HandPercGenre.REGGAETON_PERREO,
+        HandPercGenre.SALSA_CUBANA,
+        HandPercGenre.SAMBA_BATUCADA,
+        HandPercGenre.SHATTA
+    )
+
+    val african = listOf(
+        AfricanPercGenre.WEST_AFRICAN_MANDE,
+        AfricanPercGenre.AFROBEAT_LAGOS,
+        AfricanPercGenre.AMAPIANO_LOG,
+        AfricanPercGenre.GHANA_KPATSA_EWE,
+        AfricanPercGenre.NYABINGHI_ROOTS,
+        AfricanPercGenre.SENEGAL_SABAR,
+        AfricanPercGenre.SOUTH_AFRICA_GQOM,
+        AfricanPercGenre.AFRO_HOUSE_TRIBAL,
+        AfricanPercGenre.GNAGA_MOROCCAN,
+        AfricanPercGenre.SHATTA
+    )
+
+    val asian = listOf(
+        AsianPercGenre.TAIKO_MATSURI,
+        AsianPercGenre.JAVANESE_GAMELAN,
+        AsianPercGenre.BALINESE_KECAK,
+        AsianPercGenre.CHINESE_OPERA_PERC,
+        AsianPercGenre.KOREAN_SAMULNORI,
+        AsianPercGenre.ZEN_TEMPLE,
+        AsianPercGenre.OKINAWA_EISA,
+        AsianPercGenre.TIBETAN_SINGING,
+        AsianPercGenre.INDIAN_MRIDANGAM,
+        AsianPercGenre.VIETNAMESE_DAN_DA
+    )
+
+    val mallet = listOf(
+        MalletGenre.CONCERT_MARIMBA,
+        MalletGenre.LOFI_DUSTY_MARIMBA,
+        MalletGenre.ORCHESTRAL_XYLOPHONE,
+        MalletGenre.VINTAGE_XYLO,
+        MalletGenre.MANDE_BALAFON,
+        MalletGenre.AFRO_GROOVE_BALAFON,
+        MalletGenre.CEL_DREAMY,
+        MalletGenre.KAL_MBIRA,
+        MalletGenre.MUB_BROKEN,
+        MalletGenre.VIB_SOUL
+    )
 }

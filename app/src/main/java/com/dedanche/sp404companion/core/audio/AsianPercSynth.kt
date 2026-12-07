@@ -124,8 +124,7 @@ object AsianPercSynth {
 
     fun resolveGenre(genre: AsianPercGenre, random: Random): AsianPercGenre {
         if (genre != AsianPercGenre.ANY) return genre
-        val pool = AsianPercGenre.entries.filter { it != AsianPercGenre.ANY }
-        return pool[random.nextInt(pool.size)]
+        return CuratedGenreSets.asian.random(random)
     }
 
     fun randomPatch(

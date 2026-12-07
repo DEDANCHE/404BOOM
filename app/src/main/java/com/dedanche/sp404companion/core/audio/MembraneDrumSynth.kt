@@ -117,8 +117,7 @@ object MembraneDrumSynth {
 
     fun resolveGenre(genre: MembraneDrumGenre, random: Random): MembraneDrumGenre {
         if (genre != MembraneDrumGenre.ANY) return genre
-        val pool = MembraneDrumGenre.entries.filter { it != MembraneDrumGenre.ANY }
-        return pool[random.nextInt(pool.size)]
+        return CuratedGenreSets.membrane.random(random)
     }
 
     /** Generates a single genre- and role-aware [MembraneDrumPatch] with multi-archetype variation. */

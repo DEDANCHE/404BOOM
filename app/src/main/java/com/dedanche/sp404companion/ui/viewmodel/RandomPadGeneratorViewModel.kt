@@ -365,12 +365,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableModalGenres: List<ModalDrumGenre> = listOf(ModalDrumGenre.ANY) + CuratedGenreSets.modal
     val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
     val availableAdditiveGenres: List<AdditiveDrumGenre> = listOf(AdditiveDrumGenre.ANY) + CuratedGenreSets.additive
-    val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
+    val availablePercGenres: List<HandPercGenre> = listOf(HandPercGenre.ANY) + CuratedGenreSets.latin
     val availableSfx2Genres: List<Sfx2Genre> = Sfx2Genre.entries.toList()
-    val availableMembraneGenres: List<MembraneDrumGenre> = MembraneDrumGenre.entries.toList()
-    val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
-    val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
-    val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
+    val availableMembraneGenres: List<MembraneDrumGenre> = listOf(MembraneDrumGenre.ANY) + CuratedGenreSets.membrane
+    val availableAfricanPercGenres: List<AfricanPercGenre> = listOf(AfricanPercGenre.ANY) + CuratedGenreSets.african
+    val availableAsianPercGenres: List<AsianPercGenre> = listOf(AsianPercGenre.ANY) + CuratedGenreSets.asian
+    val availableMalletGenres: List<MalletGenre> = listOf(MalletGenre.ANY) + CuratedGenreSets.mallet
 
     init {
         viewModelScope.launch {
