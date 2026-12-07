@@ -249,7 +249,7 @@ internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
         val loaded = mutableMapOf<Char, BatchBankEntry>()
         favorites.forEachIndexed { idx, kit ->
             ensureActive()
-            val pads = runCatchingCancellable { vaultStorage.loadKitPads(kit) }.getOrNull() ?: return@forEachIndexed
+            val pads = runCatchingCancellable { vaultCoordinator.loadKitPads(kit) }.getOrNull() ?: return@forEachIndexed
             val bankChar = 'A' + idx
             loaded[bankChar] = BatchBankEntry(
                 bankChar = bankChar,

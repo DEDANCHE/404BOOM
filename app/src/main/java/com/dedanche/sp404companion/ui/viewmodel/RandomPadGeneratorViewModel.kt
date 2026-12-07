@@ -546,8 +546,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             viewModelScope.launch(Dispatchers.IO) {
-                val kits = vaultStorage.listKits()
-                _state.update { it.copy(savedKits = kits) }
+                vaultCoordinator.refreshKits { kits ->
+                    _state.update { it.copy(savedKits = kits) }
+                }
             }
         }
         viewModelScope.launch(Dispatchers.IO) { exporter.recoverLocalZipExports() }

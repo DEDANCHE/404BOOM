@@ -35,6 +35,15 @@ internal class VaultCoordinator(
     private val storage: PresetVaultStorage,
     private val mutationMutex: Mutex
 ) {
+    suspend fun refreshKits(publish: (List<SavedUserKit>) -> Unit): List<SavedUserKit> =
+        mutationMutex.withLock {
+            val kits = storage.listKits()
+            publish(kits)
+            kits
+        }
+
+    fun loadKitPads(kit: SavedUserKit): List<StoredPadSlot>? = storage.loadKitPads(kit)
+
     suspend fun toggleFavorite(
         kitId: String,
         publish: (FavoriteToggleResult) -> Unit = {}

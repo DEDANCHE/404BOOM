@@ -27,7 +27,7 @@ internal fun RandomPadGeneratorViewModel.morphWithVaultKitImpl(kit: SavedUserKit
     val tab = current.activeTab
     if (tab !in VALID_ENGINE_TABS || current.activePads.size != 16) return
     viewModelScope.launch(Dispatchers.IO) {
-        val donorPads = vaultStorage.loadKitPads(kit)?.toPadSlotsUi()
+        val donorPads = vaultCoordinator.loadKitPads(kit)?.toPadSlotsUi()
         if (donorPads?.size != 16) {
             _state.update { it.copy(statusMessage = "ERR: CANNOT READ MORPH DONOR") }
             return@launch
@@ -385,7 +385,7 @@ internal fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) 
 internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
     vaultLoadJob?.cancel()
     vaultLoadJob = viewModelScope.launch(Dispatchers.IO) {
-        val loadedPads = vaultStorage.loadKitPads(kit)?.toPadSlotsUi()
+        val loadedPads = vaultCoordinator.loadKitPads(kit)?.toPadSlotsUi()
         if (loadedPads == null || loadedPads.size != 16) {
             _state.update { it.copy(statusMessage = "ERR: CORRUPT VAULT KIT") }
             return@launch
