@@ -6,6 +6,8 @@ import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.storage.VaultKitSaveRequest
+import com.dedanche.sp404companion.core.storage.saveKit
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -270,13 +272,13 @@ internal fun RandomPadGeneratorViewModel.saveActiveKitToVaultImpl(customName: St
     val current = _state.value
     if (!canSaveActiveKit(current)) return
     viewModelScope.launch(Dispatchers.IO) {
-        vaultMutationMutex.withLock {
-            val saved = saveKitSnapshot(vaultStorage, current, customName, rawTags)
-            val updatedList = vaultStorage.listKits()
+        vaultCoordinator.saveKit(buildVaultKitSaveRequest(current, customName, rawTags)) { result ->
             _state.update {
                 it.copy(
-                    savedKits = updatedList,
-                    statusMessage = if (saved != null) "SAVED TO VAULT: ${saved.name.uppercase()}" else "ERR: VAULT SAVE FAILED"
+                    savedKits = result.kits,
+                    statusMessage = result.savedKit?.let { saved ->
+                        "SAVED TO VAULT: ${saved.name.uppercase()}"
+                    } ?: "ERR: VAULT SAVE FAILED"
                 )
             }
         }
@@ -289,6 +291,14 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
     customName: String = "",
     rawTags: String = ""
 ): SavedUserKit? {
+    return destination.saveKit(buildVaultKitSaveRequest(current, customName, rawTags))
+}
+
+internal fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
+    current: GeneratorUiState,
+    customName: String = "",
+    rawTags: String = ""
+): VaultKitSaveRequest {
     val (tag, genreShort, genreEnumName) = when (current.activeTab) {
         1 -> Triple("808", current.resolved808Genre.shortLabel, current.resolved808Genre.name)
         2 -> Triple("FM", current.resolvedFmGenre.shortLabel, current.resolvedFmGenre.name)
@@ -335,7 +345,7 @@ internal fun RandomPadGeneratorViewModel.saveKitSnapshot(
     }
     val extraTags = rawTags.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
     val tuning = current.kitTuning[current.activeTab] ?: KitTuning(current.rootNote, current.selectedScale)
-    return destination.saveKit(
+    return VaultKitSaveRequest(
         name = customName,
         engineTag = tag,
         genreShort = genreShort,

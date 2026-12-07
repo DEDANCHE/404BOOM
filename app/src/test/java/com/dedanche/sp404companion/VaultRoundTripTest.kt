@@ -7,6 +7,7 @@ import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.VaultCoordinator
+import com.dedanche.sp404companion.core.storage.VaultKitSaveRequest
 import com.dedanche.sp404companion.core.storage.FavoriteToggleResult
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
@@ -60,6 +61,25 @@ class VaultRoundTripTest {
         assertEquals(listOf(true, false), publishedFavorites)
         assertFalse(storage.listKits().single().isFavorite)
         assertTrue(results.all { it.updatedKit != null && it.updatedKit.isFavorite == it.kits.single().isFavorite })
+    }
+
+    @Test fun vaultCoordinatorSavesAndRefreshesUnderPublicationLock() = runBlocking {
+        val storage = PresetVaultStorage(temp.newFolder("save-coordinator"))
+        val pads = List(16) { i -> PadSlotUi(i, KitPad(i, "PAD$i", shortArrayOf(50))) }
+        val coordinator = VaultCoordinator(storage, Mutex())
+        var published: com.dedanche.sp404companion.core.storage.VaultSaveResult? = null
+        val result = coordinator.saveKit(
+            VaultKitSaveRequest(
+                name = "Saved", engineTag = "VA", genreShort = "VA", genreEnumName = "TEST",
+                seedHex = "0404", rootNote = 36, scale = MusicalScale.NATURAL_MINOR,
+                suggestedBpm = 120, shareCode = "", pads = pads, tags = listOf("test")
+            )
+        ) { published = it }
+
+        assertNotNull(result.savedKit)
+        assertSame(result, published)
+        assertEquals(1, result.kits.size)
+        assertEquals("Saved", result.kits.single().name)
     }
 
     @Test fun partialBankAndStereoSurviveRestoreAndInterruptedReplacement() {
