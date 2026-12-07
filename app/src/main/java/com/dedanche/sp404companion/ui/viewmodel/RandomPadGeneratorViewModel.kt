@@ -515,11 +515,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         tailLimitMode = restored.tailLimitMode,
                         dynamicsMode = restored.dynamicsMode,
                         masterColorMode = restored.masterColorMode,
-                        orientationMode = restored.orientationMode,
+                        orientationMode = runCatching { ScreenOrientationMode.valueOf(restored.orientationModeName) }
+                            .getOrDefault(ScreenOrientationMode.AUTO),
                         targetProject = restored.targetProject,
                         keepLocksOnGenreChange = restored.keepLocksOnGenreChange,
                         autoRollOnGenreChange = restored.autoRollOnGenreChange,
-                        asciiTheme = restored.asciiTheme,
+                        asciiTheme = runCatching { AsciiTheme.valueOf(restored.asciiThemeName) }
+                            .getOrDefault(AsciiTheme.PRISM),
                         hapticsEnabled = restored.hapticsEnabled,
                         statusMessage = if (restored.drumPads.size == 16) {
                             "RESTORED VA: ${restored.selectedDrumGenre.shortLabel.uppercase()} #${restored.drumSeedHex}"
@@ -715,7 +717,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val manifest = checkNotNull(savedEngineManifest)
         var migratedCowbells = false
         if (_state.value.padsForTab(tab.tabId).isEmpty()) {
-            val savedPads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab) }.toPadSlotsUi()
+            val savedPads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab.tabId) }.toPadSlotsUi()
             val replacedIndices = if (tab == EngineTab.CB && savedPads.size == 16) {
                 savedPads.filterNot { DrumHitBank.COWBELL.acceptsAt(it.index, it.kitPad) }.map { it.index }.toSet()
             } else emptySet()

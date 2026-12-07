@@ -130,12 +130,12 @@ class VaultRoundTripTest {
         assertTrue(storage.save(GeneratorUiState(hapticsEnabled = false).toKitSaveRequest()))
         val (_, saved) = requireNotNull(LocalKitStorage(dir).loadStartup())
         assertEquals(manifest.getJSONArray("fmPads").toString(), saved.getJSONArray("fmPads").toString())
-        val opened = storage.loadEnginePads(manifest, EngineTab.FM)
+        val opened = storage.loadEnginePads(manifest, EngineTab.FM.tabId)
         assertEquals(16, opened.size)
         assertTrue(opened[0].isLocked)
         assertArrayEquals(pads[0].kitPad.pcm, opened[0].kitPad.pcm)
         assertArrayEquals(stereo, opened[0].kitPad.stereoPcm)
-        assertTrue(storage.loadEnginePads(manifest, EngineTab.MLT).isEmpty())
+        assertTrue(storage.loadEnginePads(manifest, EngineTab.MLT.tabId).isEmpty())
         assertTrue(storage.isBankAwaitingRecovery(EngineTab.MLT.tabId))
     }
 

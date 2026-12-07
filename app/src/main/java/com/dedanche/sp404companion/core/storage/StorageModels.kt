@@ -27,6 +27,38 @@ data class StoredEngineBank(
     val pads: List<StoredPadSlot>
 )
 
+data class StoredEngineDescriptor(
+    val tabId: Int,
+    val tag: String,
+    val storageKey: String,
+    val storagePrefix: String
+)
+
+object StoredEngineDescriptors {
+    val all: List<StoredEngineDescriptor> = listOf(
+        StoredEngineDescriptor(0, "VA", "drumPads", "drum"),
+        StoredEngineDescriptor(1, "808", "sub808Pads", "sub808"),
+        StoredEngineDescriptor(2, "FM", "fmPads", "fm"),
+        StoredEngineDescriptor(3, "MDL", "modalPads", "modal"),
+        StoredEngineDescriptor(4, "CHP", "chipPads", "chip"),
+        StoredEngineDescriptor(5, "ADD", "additivePads", "additive"),
+        StoredEngineDescriptor(7, "LAT", "percPads", "perc"),
+        StoredEngineDescriptor(12, "PRC", "membranePads", "membrane"),
+        StoredEngineDescriptor(17, "AFR", "africanPercPads", "africanPerc"),
+        StoredEngineDescriptor(18, "ASI", "asianPercPads", "asianPerc"),
+        StoredEngineDescriptor(21, "SFX", "sfx2Pads", "sfx2"),
+        StoredEngineDescriptor(22, "CUI", "cuicaPads", "cuica"),
+        StoredEngineDescriptor(23, "CLG", "clavesGuiroPads", "clavesGuiro"),
+        StoredEngineDescriptor(24, "BD", "bassDrumPads", "bassDrum"),
+        StoredEngineDescriptor(25, "SN", "snareDrumPads", "snareDrum"),
+        StoredEngineDescriptor(26, "CB", "cowbellAgogoPads", "cowbellAgogo"),
+        StoredEngineDescriptor(27, "HH", "hiHatPads", "hiHat"),
+        StoredEngineDescriptor(32, "HC", "handclapPads", "handclap"),
+        StoredEngineDescriptor(28, "MLT", "malletPads", "mallet"),
+        StoredEngineDescriptor(31, "OLD", "vintageDrumPads", "vintageDrum")
+    )
+}
+
 data class KitSaveRequest(
     val selectedGenreNames: Map<String, String>,
     val resolvedGenreNames: Map<String, String>,

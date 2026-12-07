@@ -30,9 +30,6 @@ import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
-import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
-import com.dedanche.sp404companion.ui.viewmodel.EngineTab
-import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import org.json.JSONArray
 import org.json.JSONObject
@@ -385,15 +382,15 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val tailLimitMode = enumOrDefault(json.optString("tailLimitMode"), TailLimitMode.FULL)
             val dynamicsMode = enumOrDefault(json.optString("dynamicsMode"), KitDynamicsMode.HARD_127)
             val masterColorMode = enumOrDefault(json.optString("masterColorMode"), MasterColorMode.CLEAN)
-            val orientationMode = enumOrDefault(json.optString("orientationMode"), ScreenOrientationMode.AUTO)
+            val orientationModeName = json.optString("orientationMode", "AUTO")
             val targetProject = json.optInt("targetProject", 1).coerceIn(1, 16)
             val keepLocks = json.optBoolean("keepLocksOnGenreChange", true)
             val autoRoll = json.optBoolean("autoRollOnGenreChange", true)
-            val asciiTheme = enumOrDefault(json.optString("asciiTheme"), AsciiTheme.PRISM)
+            val asciiThemeName = json.optString("asciiTheme", "PRISM")
             val haptics = json.optBoolean("hapticsEnabled", true)
 
             unreadableBanks = emptySet()
-            val drumPads = loadEnginePads(json, EngineTab.VA)
+            val drumPads = loadEnginePads(json, 0)
             val snapshot = RestoredAppSnapshot(
                 resolvedDrumGenre = runCatching { KitFlavor.valueOf(json.optString("resolvedDrumGenre")) }.getOrNull(),
                 resolved808Genre = runCatching { Sub808Genre.valueOf(json.optString("resolved808Genre")) }.getOrNull(),
@@ -463,11 +460,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 tailLimitMode = tailLimitMode,
                 dynamicsMode = dynamicsMode,
                 masterColorMode = masterColorMode,
-                orientationMode = orientationMode,
+                orientationModeName = orientationModeName,
                 targetProject = targetProject,
                 keepLocksOnGenreChange = keepLocks,
                 autoRollOnGenreChange = autoRoll,
-                asciiTheme = asciiTheme,
+                asciiThemeName = asciiThemeName,
                 hapticsEnabled = haptics,
                 drumPads = drumPads,
                 sub808Pads = emptyList(),
@@ -503,10 +500,13 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         return pads
     }
 
-    internal fun loadEnginePads(json: JSONObject, tab: EngineTab): List<StoredPadSlot> = synchronized(ioLock) {
-        val manifest = json.optJSONArray(tab.storageKey)
-            ?: if (tab == EngineTab.VA) json.optJSONArray("pads") else null
-        restoreBank(tab.tabId, tab.storagePrefix, manifest)
+    internal fun loadEnginePads(json: JSONObject, tabId: Int): List<StoredPadSlot> = synchronized(ioLock) {
+        val descriptor = requireNotNull(StoredEngineDescriptors.all.firstOrNull { it.tabId == tabId }) {
+            "Unknown stored engine tab: $tabId"
+        }
+        val manifest = json.optJSONArray(descriptor.storageKey)
+            ?: if (tabId == 0) json.optJSONArray("pads") else null
+        restoreBank(descriptor.tabId, descriptor.storagePrefix, manifest)
     }
 
     fun loadDeferred(json: JSONObject): DeferredAppPads = synchronized(ioLock) {
@@ -542,25 +542,25 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val (startup, json) = loadStartup() ?: return null
         val deferred = loadDeferred(json)
         return startup.copy(
-            sub808Pads = loadEnginePads(json, EngineTab.SUB808),
-            fmPads = loadEnginePads(json, EngineTab.FM),
-            modalPads = loadEnginePads(json, EngineTab.MDL),
-            chipPads = loadEnginePads(json, EngineTab.CHP),
-            additivePads = loadEnginePads(json, EngineTab.ADD),
-            percPads = loadEnginePads(json, EngineTab.LAT),
-            sfx2Pads = loadEnginePads(json, EngineTab.SFX),
-            cuicaPads = loadEnginePads(json, EngineTab.CUI),
-            clavesGuiroPads = loadEnginePads(json, EngineTab.CLG),
-            bassDrumPads = loadEnginePads(json, EngineTab.BD),
-            snareDrumPads = loadEnginePads(json, EngineTab.SN),
-            cowbellAgogoPads = loadEnginePads(json, EngineTab.CB),
-            hiHatPads = loadEnginePads(json, EngineTab.HH),
-            handclapPads = loadEnginePads(json, EngineTab.HC),
-            membranePads = loadEnginePads(json, EngineTab.PRC),
-            africanPercPads = loadEnginePads(json, EngineTab.AFR),
-            asianPercPads = loadEnginePads(json, EngineTab.ASI),
-            malletPads = loadEnginePads(json, EngineTab.MLT),
-            vintageDrumPads = loadEnginePads(json, EngineTab.OLD),
+            sub808Pads = loadEnginePads(json, 1),
+            fmPads = loadEnginePads(json, 2),
+            modalPads = loadEnginePads(json, 3),
+            chipPads = loadEnginePads(json, 4),
+            additivePads = loadEnginePads(json, 5),
+            percPads = loadEnginePads(json, 7),
+            sfx2Pads = loadEnginePads(json, 21),
+            cuicaPads = loadEnginePads(json, 22),
+            clavesGuiroPads = loadEnginePads(json, 23),
+            bassDrumPads = loadEnginePads(json, 24),
+            snareDrumPads = loadEnginePads(json, 25),
+            cowbellAgogoPads = loadEnginePads(json, 26),
+            hiHatPads = loadEnginePads(json, 27),
+            handclapPads = loadEnginePads(json, 32),
+            membranePads = loadEnginePads(json, 12),
+            africanPercPads = loadEnginePads(json, 17),
+            asianPercPads = loadEnginePads(json, 18),
+            malletPads = loadEnginePads(json, 28),
+            vintageDrumPads = loadEnginePads(json, 31),
             collectorBanks = deferred.collectorBanks,
             activeCollectorBankIndex = deferred.activeCollectorBankIndex,
             batchQueue = deferred.batchQueue,

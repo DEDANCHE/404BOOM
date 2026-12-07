@@ -23,8 +23,6 @@ import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
-import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
-import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 
 data class RestoredAppSnapshot(
     val selectedDrumGenre: KitFlavor,
@@ -69,11 +67,11 @@ data class RestoredAppSnapshot(
     val tailLimitMode: TailLimitMode,
     val dynamicsMode: KitDynamicsMode,
     val masterColorMode: MasterColorMode,
-    val orientationMode: ScreenOrientationMode,
+    val orientationModeName: String,
     val targetProject: Int,
     val keepLocksOnGenreChange: Boolean,
     val autoRollOnGenreChange: Boolean,
-    val asciiTheme: AsciiTheme,
+    val asciiThemeName: String,
     val hapticsEnabled: Boolean,
     val drumPads: List<StoredPadSlot>,
     val sub808Pads: List<StoredPadSlot>,
