@@ -292,7 +292,7 @@ static jlong loadSample(JNIEnv* env,jlong h,jshortArray pcm,jshortArray attacks,
     if(attacks && (frames<32 || frames>4096 || frames>size/2 ||
         env->GetArrayLength(attacks)!=frames*Sample::attackLayers))return 0;
     if(!std::isfinite(tubeHz) || !std::isfinite(motorHz) || !std::isfinite(motorDepth))return 0;
-    if(!std::isfinite(tubeQ) || tubeQ<1.f || tubeQ>12.f)return 0;
+    if(!std::isfinite(tubeQ) || tubeQ<0.f || (tubeHz>0.f && (tubeQ<1.f || tubeQ>12.f)))return 0;
     const jsize attackSize=attacks?frames*Sample::attackLayers:0;
     try {
         std::lock_guard<std::mutex> lock(e.control);

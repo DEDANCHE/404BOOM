@@ -823,4 +823,51 @@ class MalletBarSynthTest {
         val rebuilt = KitShaper.recreatePad(vibePad) {}
         assertArrayEquals(vibePad.pcm, rebuilt.pcm)
     }
+
+    @Test
+    fun malletPreviewBuildsValidNativeParametersAcrossAllInstruments() {
+        val genres = listOf(
+            MalletGenre.CONCERT_MARIMBA,
+            MalletGenre.ORCHESTRAL_XYLOPHONE,
+            MalletGenre.MANDE_BALAFON,
+            MalletGenre.CEL_CONCERT,
+            MalletGenre.KAL_CLASSIC,
+            MalletGenre.MUB_CLASSIC,
+            MalletGenre.VIB_JAZZ
+        )
+        for (genre in genres) {
+            val kit = KitShaper.shapeKit(
+                MalletBarSynth.generateRandomMalletKit(
+                    genre, random = Random(77), activePadIndices = emptySet()
+                ),
+                KitDynamicsMode.HARD_127, TailLimitMode.FULL, 77
+            )
+            val pad = kit[0]
+            val preview = requireNotNull(MalletPreviewSample.build(pad)) {
+                "Expected preview for $genre"
+            }
+            assertTrue(preview.attackFrames in 32..3072)
+            assertEquals(6 * preview.attackFrames, preview.attacks.size)
+            if (genre.instrument == MalletInstrument.VIBRAPHONE) {
+                assertTrue(preview.tubeHz > 0f)
+                assertTrue(preview.tubeQ in 1f..12f)
+            } else {
+                assertEquals(0f, preview.tubeHz, 0f)
+                assertEquals(0f, preview.tubeQ, 0f)
+            }
+        }
+
+        val vibeBase = KitShaper.shapeKit(
+            MalletBarSynth.generateRandomMalletKit(
+                MalletGenre.VIB_JAZZ, random = Random(88), activePadIndices = emptySet()
+            ),
+            KitDynamicsMode.HARD_127, TailLimitMode.FULL, 88
+        )[0]
+        for (rawQ in listOf(0.2f, 20f)) {
+            val tweaked = vibeBase.copy(malletPatch = vibeBase.malletPatch!!.copy(resonatorQ = rawQ))
+            val preview = requireNotNull(MalletPreviewSample.build(tweaked))
+            assertTrue(preview.tubeHz > 0f)
+            assertTrue("Clamped tubeQ $rawQ -> ${preview.tubeQ}", preview.tubeQ in 1f..12f)
+        }
+    }
 }

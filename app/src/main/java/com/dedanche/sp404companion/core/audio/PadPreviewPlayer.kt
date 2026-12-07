@@ -342,14 +342,15 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         val bytes = ((mallet?.pcm?.size ?: loadPcm.size) + (layers?.attacks?.size ?: 0)) * 4L
         if (bytes > maxCacheBytes) throw NativeSampleLoadException()
         val maxEntries = maxOf(128, reserved.size)
-        val extraBytes = if (cached != null) (bytes - cached.bytes).coerceAtLeast(0L) else bytes
-        while (cache.isNotEmpty() && (cacheBytes + extraBytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
+        // NativeAudio.retire(cached.id) runs only after load succeeds, so native memory temporarily holds both.
+        while (cache.isNotEmpty() && (cacheBytes + bytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
             val oldest = checkNotNull(cache.entries.firstOrNull { it.key != key && it.key !in reserved }) {
                 "Groove exceeds audio sample budget"
             }
             NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
         }
-        val id = when {
+        var loadedWithAttacks = layers != null
+        var id = when {
             mallet != null -> NativeAudio.loadMallet(
                 handle, mallet.pcm, mallet.attacks, mallet.attackFrames,
                 mallet.tubeHz, mallet.tubeQ, mallet.motorHz, mallet.motorDepth
@@ -357,13 +358,18 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat)
             else -> NativeAudio.load(handle, loadPcm, key.hat, key.stereo)
         }
+        if (id == 0L && (mallet != null || fm != null)) {
+            if (cached != null) return cached.id
+            loadedWithAttacks = false
+            id = NativeAudio.load(handle, loadPcm, key.hat, key.stereo)
+        }
         if (id == 0L) throw NativeSampleLoadException()
         if (cached != null) {
             NativeAudio.retire(handle, cached.id)
             cacheBytes -= cached.bytes
         }
-        if (layers != null) prepared.remove(key)
-        cache[key] = CachedSample(id, bytes, hasPreparedAttacks = layers != null)
+        if (loadedWithAttacks) prepared.remove(key)
+        cache[key] = CachedSample(id, bytes, hasPreparedAttacks = loadedWithAttacks)
         cacheBytes += bytes
         return id
     }

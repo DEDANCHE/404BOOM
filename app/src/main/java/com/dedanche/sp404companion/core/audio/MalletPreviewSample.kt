@@ -29,7 +29,7 @@ internal class MalletPreviewSample private constructor(
             if (patch == null) 0 else (size / 2).coerceAtMost(strikeFrames) * variants
 
         fun build(pad: KitPad, checkCancelled: () -> Unit = {}): MalletPreviewSample? {
-            val p = patch(pad) ?: return null
+            val p = patch(pad)?.validated() ?: return null
             if (pad.pcm.size < 64) return null
             checkCancelled()
             val recipe = checkNotNull(pad.renderRecipe)
