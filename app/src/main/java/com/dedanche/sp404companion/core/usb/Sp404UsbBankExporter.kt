@@ -913,7 +913,7 @@ class Sp404UsbBankExporter(context: Context) {
         cancellation?.let { throw it }
         if (recoveredPublished) return Result.success(Unit)
         if (recovery.isFailure) export.exceptionOrNull()?.addSuppressed(recovery.exceptionOrNull())
-        export
+        return export
     }
 
     suspend fun importPatternBin(
