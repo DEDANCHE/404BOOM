@@ -2,6 +2,8 @@
 
 `[PADS]` contient les sons. Dans `[SEQ]`, `[PAT]` contient les patterns et `[MIX]` donne accès aux réglages des pads. Les contrôles de `[PAT]` suivent les gestes de création et d’édition du SP‑404MKII. `[GEN]` est câblé et l’entrée MIDI externe passe par `SeqMidiInput`.
 
+Le modèle pur JVM, le codec MIDI et le codec BIN résident dans le module Gradle `:core:sequencer`. Les adaptations Android, le stockage du projet, l’entrée MIDI matérielle, le moteur audio et l’UI restent dans `:app`.
+
 | Passe | Livraison | Critère de fin |
 | --- | --- | --- |
 | 1 · Édition et sauvegarde | Onglets `[PAT]` et `[MIX]`, banques A–J, matrice 4 × 4, TR‑REC, BPM, swing, signature, longueur, copie, effacement, audition de sons et export MIDI | Programmer plusieurs mesures avec des sons de deux banques, enregistrer une variation, fermer et rouvrir l’app, puis retrouver les deux patterns |
@@ -9,7 +11,9 @@
 | 3 · Enregistrement | `REC` en boucle, overdub, métronome, quantification, undo, sous-pas et Microscope pour le placement, la vélocité et la hauteur | Enregistrer une prise, corriger une frappe et réécouter la boucle à tempo constant |
 | 4 · Génération `[GEN]` (câblée) | Choix du genre et de la banque de sons (`BANK MAP`), génération, audition et variations, puis sauvegarde dans un emplacement de `[PAT]` | Générer deux variations d’un style avec les sons chargés, sauvegarder l’une et modifier ses notes dans `[PAT]` |
 | 5 · Arrangement et export | `PATTERN CHAIN`, `BOUNCE` WAV (avec fade-out final 5 ms) et `MULTIPAD` ZIP de stems WAV dans `[PAT]`, puis validation des exports | Importer les WAV de pads au même point dans un DAW et importer un pattern sur le SP‑404MKII après chargement des sons aux bonnes adresses |
-| 6 · Fichiers et USB natif | Import et export local des fichiers `.BIN`, primitives USB natives `exportPatternBin` / `importPatternBin` (`PTN00001.BIN`..`PTN00160.BIN`) dans `Sp404UsbBankExporter` et câblage UI/ViewModel (`USB BIN IN` / `USB BIN OUT` → `exportSeqBinToUsb` / `importSeqBinFromUsb`) ; test aller-retour sur machine ouvert | Vérifier l’écriture sur un slot libre, la relecture et l’intégrité des slots voisins sur la machine |
+| 6 · Fichiers et USB natif | Import et export local des fichiers `.BIN`, primitives USB natives `exportPatternBin` / `importPatternBin` (`PTN00001.BIN`..`PTN00160.BIN`) dans `Sp404UsbBankExporter`, transaction `.PART` / `.BAK`, récupération en nouvelle session USB et câblage UI/ViewModel (`USB BIN IN` / `USB BIN OUT` → `exportSeqBinToUsb` / `importSeqBinFromUsb`) | Implémentation livrée ; conserver comme test matériel la relecture, le remplacement confirmé et l’intégrité des slots voisins |
+
+Les écritures USB de pattern utilisent désormais un fichier `.PART`, puis une sauvegarde `.BAK` pour l’écrasement. La publication est vérifiée avant suppression de la sauvegarde ; une nouvelle session USB réconcilie l’état après perte d’accusé ou annulation.
 
 ## Données et lecture
 

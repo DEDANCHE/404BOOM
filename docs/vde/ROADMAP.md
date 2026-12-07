@@ -2,6 +2,8 @@
 
 Dans 404BOOM, `[ENG2]` → `[OLD]` propose les banques de samples usine de **10 machines** : **Oberheim DMX**, **LinnDrum LM‑2**, **Roland TR‑707**, **Roland TR‑727**, **Roland TR‑505**, **Casio RZ‑1**, **SCI Drumtraks**, **E‑mu Drumulator**, **Yamaha RX5** et **E‑mu SP‑12**. Leurs sons compatibles alimentent aussi les banques `[ENG3]`. Les banques DX, Kawai R‑100 et les anciens kits de synthèse DMX, LM‑2, TR‑707 et TR‑727 restent lisibles depuis les kits sauvegardés.
 
+Le choix `ANY` est à nouveau disponible à la racine du sélecteur ; il conserve le choix wildcard dans l’état UI et range la machine effectivement générée dans `resolvedVintageDrumGenre`.
+
 ## État des passes
 
 | Passe | Contenu principal | Statut |

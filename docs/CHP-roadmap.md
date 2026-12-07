@@ -1,8 +1,8 @@
 # Feuille de route `[CHP]`
 
-Le profil **NES 2A03 NTSC** sert de base pour les extensions NES/Famicom. Les chantiers ci-dessous sont planifiés.
+Le profil **NES 2A03 NTSC** sert de base pour les extensions NES/Famicom.
 
-> **Etat d’implementation** : les profils ci-dessous sont disponibles dans le moteur `[CHP]`, avec generation 16 pads, preview/export, styles de registres et persistance des patches.
+> **État d’implémentation** : les profils ci-dessous sont livrés dans le moteur `[CHP]`, avec génération 16 pads, préécoute/export, styles de registres et persistance des patches. La curation récente de genres des moteurs de synthèse ne modifie pas le catalogue `[CHP]`.
 
 ## Extensions NES/Famicom
 
@@ -10,13 +10,13 @@ Chaque extension aura un profil distinct associé au 2A03 NTSC. La validation co
 
 | Extension | Canaux à intégrer |
 | --- | --- |
-| Konami VRC6 | Deux canaux pulse et un canal en dent de scie |
-| Konami VRC7 | Six canaux FM |
-| Nintendo MMC5 | Deux canaux pulse et un canal PCM |
-| Namco 163 | Jusqu’à huit canaux à table d’ondes |
-| Sunsoft 5B | Trois canaux PSG |
+| Konami VRC6 | Deux canaux pulse et un canal en dent de scie — livré |
+| Konami VRC7 | Six canaux FM — livré |
+| Nintendo MMC5 | Deux canaux pulse et un canal PCM — livré |
+| Namco 163 | Jusqu’à huit canaux à table d’ondes — livré |
+| Sunsoft 5B | Trois canaux PSG — livré |
 
-## Autres puces prévues
+## Autres puces
 
-- **General Instrument AY‑3‑8910**. Ajouter un profil autonome avec ses canaux de tonalité, son générateur de bruit et son enveloppe matérielle.
-- **HuC6280 (PC Engine / TurboGrafx‑16)**. Ajouter un profil autonome basé sur la lecture de tables d’ondes, avec les modes bruit et DDA.
+- **General Instrument AY‑3‑8910** — profil autonome livré avec tonalités, bruit et enveloppe matérielle.
+- **HuC6280 (PC Engine / TurboGrafx‑16)** — profil autonome livré avec tables d’ondes, bruit et modes DDA.

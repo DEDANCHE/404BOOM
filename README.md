@@ -2,6 +2,8 @@
 
 404BOOM is an Android drum and percussion synthesizer and companion app for the **Roland SP-404MKII**. Generate playable 16-pad kits at 48 kHz, build your own banks from synthesized or imported sounds, and export them as WAV files or send them to the sampler over USB.
 
+See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and USB changes.
+
 ## Get started
 
 1. Open `[ENG1]` or `[ENG2]` for an engine kit, or `[ENG3]` for a bank dedicated to a particular instrument. Choose a machine/genre where available.
@@ -13,8 +15,8 @@
 
 | Group | Tabs |
 | --- | --- |
-| `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles), `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — 5 styles each), `[OLD]` 10 vintage hardware sample-bank drum machines (Oberheim DMX, LinnDrum LM-2, Roland TR-707 / TR-727 / TR-505, Casio RZ-1, SCI Drumtraks, E-mu Drumulator, Yamaha RX5, E-mu SP-12) |
+| `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles and SHATTA on both machines), `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` 10 vintage hardware sample-bank drum machines (Oberheim DMX, LinnDrum LM-2, Roland TR-707 / TR-727 / TR-505, Casio RZ-1, SCI Drumtraks, E-mu Drumulator, Yamaha RX5, E-mu SP-12) |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -26,6 +28,14 @@
 | `[HC]` | 16 handclaps |
 
 The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesized cowbells, campanas and African bells. `[HC]` includes handclaps from `[VA]`, the TR-808/TR-909 models and `[OLD]`, alongside clap patches from the other synthesis engines.
+
+### Genre selection
+
+- `[VA]` TR-808/TR-909, `[808]`, `[FM]`, `[MDL]` and `[ADD]` use a curated active menu and matching `ANY` pool. Their genre profiles are still synthesis-specific and all existing saved enum/share values remain readable.
+- `[PRC]`, `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists. Their `ANY` pools include every concrete style.
+- Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
+- `[MLT]` remains grouped by instrument, while `[CHP]`, `[SFX]`, `[OLD]` and `[ENG3]` keep their established catalogs.
+- SHATTA is available where supported across electronic and acoustic engines; Bèlè and Gwo Ka remain available in the applicable `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[MDL]`, `[ADD]` and `[808]` kits.
 
 ## Sequencer [SEQ]
 
@@ -156,7 +166,7 @@ Select the pattern slot in `PATTERN SELECT` with `VALUE` → pad, then use the A
 
 Pattern `BOUNCE` and `MULTIPAD` show render progress and offer `CANCEL EXPORT` before the file picker opens. `MULTIPAD` shows a separate ZIP progress percentage after rendering the stems. After choosing a destination, `SAVING` shows the WAV or ZIP transfer progress until the destination closes the file. If saving fails or the file picker is cancelled, `RETRY SAVE` lets you choose another destination for the rendered WAV or ZIP, including after restarting the app. For a rendered `BOUNCE` WAV waiting to be saved, `TO PAD` copies it to an empty pad in the chosen `[PADS]` bank, using the full stereo loop within the available audio budget. The WAV stays available for `RETRY SAVE` or `DISCARD`. `DISCARD` removes the temporary file. If an audible pad is unavailable, the audio export dialog lists the affected addresses for the pattern or chain. Use `LOAD SOUNDS` to restore the requested pads that are still on disk, then `RETRY EXPORT`. Tap a bank in the dialog to open `BANK MAP` and compare the candidate banks against every pad required by the export. `BACK TO EXPORT` or Android Back reopens the diagnostic with the new assignment. You can also load a sound into the required `[PADS]` slot. The WAV exports use the pattern's timing, pitch and gate, and apply `[MIX]` volume, pan, mute and choke groups. MULTIPAD stems come from before the shared limiter and retain headroom for DAW mixing. Drop the stems at the same start point in your DAW. [Roland pattern export guide](https://static.roland.com/manuals/sp-404mk2_app_v4/en-US/8027431578652811.html)
 
-To transfer a BIN to the sampler, keep the same sound addresses and BPM, then drag the exported file onto a free pattern pad in the Roland desktop app with the SP‑404MKII connected. Round-trip validation on the hardware is pending. [Roland pattern import guide](https://static.roland.com/manuals/sp-404mk2_app_v4/en-US/8026765978652043.html) · [SEQ roadmap](docs/SEQ-roadmap.md)
+To transfer a BIN directly to the sampler, keep the same sound addresses and BPM, connect the SP‑404MKII, then use `USB BIN OUT`. Occupied slots require explicit overwrite. The write is staged, verified and recoverable. `USB BIN IN` reads a pattern from the selected hardware slot into 404BOOM. A local BIN can still be moved through the Roland desktop app if desired. [Roland pattern import guide](https://static.roland.com/manuals/sp-404mk2_app_v4/en-US/8026765978652043.html) · [SEQ roadmap](docs/SEQ-roadmap.md)
 
 ## Export to the SP-404MKII
 
@@ -174,6 +184,11 @@ If Android disables **Use this folder** at the root of the SD card, open the `IM
 
 USB MIDI live triggering is controlled separately under `[OPT]` → **USB MIDI LIVE**.
 
+### USB safety
+
+- Sequencer pattern overwrites use a staged `.PART` file and a recoverable `.BAK` copy. The original is restored if publication, verification or acknowledgement fails.
+- A TR-X hardware fetch that references user samples is rejected unless the sample payload is actually available. 404BOOM never silently replaces referenced user tones with ROM defaults.
+
 ## Build from source
 
 Open the repository in Android Studio. Install Android SDK 35, NDK `27.2.12479018`, CMake `3.22.1` and a JDK 21 toolchain. The app requires Android 8.0 (API 26) or later.
@@ -181,6 +196,18 @@ Open the repository in Android Studio. Install Android SDK 35, NDK `27.2.1247901
 Run `./gradlew assembleDebug` on Linux or macOS, or `gradlew.bat assembleDebug` on Windows.
 
 Run `testDebugUnitTest` for the JVM suite. With an Android device or emulator attached, run `connectedDebugAndroidTest` to verify the JNI preview loader. The host C++ mixer tests are available through CMake and CTest in `app/src/main/cpp`.
+
+### Project structure
+
+The Gradle build contains three projects:
+
+| Module | Responsibility |
+| --- | --- |
+| `:app` | Android UI, ViewModel, persistence, USB, Oboe/native bridges and platform adapters |
+| `:core:audio-dsp` | Pure JVM audio support and DSP primitives shared by the app |
+| `:core:sequencer` | Pure JVM pattern model, MIDI codec and Roland pattern BIN codec |
+
+Compose screens and ViewModel responsibilities are split into focused files, including `AsciiGeneratorWorkspace`, `ViewModelPadEditing`, sequencer pattern tools and dedicated session/generation/export coordinators.
 
 ## Credits
 
@@ -233,9 +260,10 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 ### `[CHP]` Atari POKEY NTSC
 In `[CHP]`, choose **Atari POKEY NTSC**, then pick Original Drum / Percussion, Arcade 80s Coin & Laser, Phonk 8-Bit, 90s Dancehall Casio / 8-Bit, or Boom Bap. Each kit has 16 pads synthesized from POKEY register writes. The `AUTO` groove uses the selected kit's own pad layout.
 
-See the [CHP roadmap](docs/CHP-roadmap.md) for planned NES/Famicom audio expansions, AY‑3‑8910, and HuC6280 support.
+See the [CHP implementation roadmap](docs/CHP-roadmap.md) for the shipped NES/Famicom expansions, AY‑3‑8910, and HuC6280 profiles.
 
 ### Caribbean & Engine Notes
 - `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.
+- Genre profiles preserve the identity of Bèlè/Gwo Ka after their calibrated/reference voice routing; per-roll variation changes continuous parameters without randomly replacing the genre topology.
 - `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
 - See [VDE Roadmap](docs/vde/ROADMAP.md), [VDE Changelog](docs/vde/CHANGELOG.md), [Audio Validation](docs/vde/AUDIO_VALIDATION.md), and [SEQ Roadmap](docs/SEQ-roadmap.md) for engine architecture, validation metrics, and pass history.

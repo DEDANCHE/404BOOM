@@ -1,5 +1,14 @@
 # Vintage Drum Engine — CHANGELOG
 
+> Les changements globaux de 404BOOM (genres, refactor multi-module, preview audio, USB, TR-Xs et UI) sont maintenant consignés dans le [changelog racine](../../CHANGELOG.md). Ce fichier reste consacré au moteur `[OLD]` / VDE.
+
+## 2026-12-07 — Intégration avec la refonte globale
+
+- Le sélecteur `[OLD]` propose de nouveau `ANY` à la racine tout en conservant séparément le genre concret résolu.
+- Les 10 banques de samples restent inchangées par la curation des moteurs de synthèse.
+- Les exports de pattern SP-404 utilisent désormais une transaction `.PART` / `.BAK` avec vérification et restauration ; les anciennes données `[OLD]` ne sont pas modifiées.
+- `[MLT]` reste regroupé par instrument. `[OLD]`, `[CHP]`, `[SFX]` et `[ENG3]` ne partagent pas la liste curée des moteurs `[VA]`/`[808]`/`[FM]`/`[MDL]`/`[ADD]`.
+
 ## 2026-12-06 / 2026-12-07 — 10 machines de samples dans `[OLD]`, banque E-mu SP-12 embarquée & audit `[TWK]`
 
 - **Extension à 10 machines de samples dans `[OLD]`** :

@@ -15,6 +15,8 @@ Dans 404BOOM, les IDs `0..90` identifient les presets du moteur de synthèse nat
 
 Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte toutes les entrées `VintageDrumGenre` des 10 machines sélectionnables dans `[OLD]` (ainsi que `DX_SAMPLES` pour la rétrocompatibilité). `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
 
+Dans 404BOOM, `VintageDrumGenre.ANY` reste un choix UI séparé du genre résolu. Les appels de rendu reçoivent toujours une entrée concrète et l’état peut ainsi rejouer/re-sélectionner le wildcard sans perdre la traçabilité de la banque effectivement générée.
+
 ## 1. Objectif de portabilité
 Le cœur DSP dans `app/src/main/cpp/vde/` ne dépend d'aucune bibliothèque externe (uniquement la STL C++17 sans allocation temps réel). Deux façades sont exposées :
 - **API C++17** (`src/engine/VintageDrumEngine.hpp`) : intégration directe dans JUCE, VST3, CLAP, Daisy Seed, Korg logueSDK v2 ou applications standalone (incluant `triggerCustomPresetDirect()` pour le rendu de presets modifiés en calibration hors ligne).
