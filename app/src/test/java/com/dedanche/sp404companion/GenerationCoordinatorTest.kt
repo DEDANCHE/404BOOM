@@ -8,6 +8,12 @@ import org.junit.Test
 import kotlin.random.Random
 
 class GenerationCoordinatorTest {
+    @Test fun seedPreparationMatchesLegacyFormattingAndRng() {
+        val seed = GenerationCoordinator.prepareSeed(0x0B47)
+        assertEquals("0B47", seed.seedHex)
+        assertEquals(Random(0x0B47).nextInt(), seed.random.nextInt())
+    }
+
     @Test fun rollPreparationIsDeterministicForAProvidedSeed() {
         val first = GenerationCoordinator.prepare(ChipDrumGenre.ANY, ChipDrumSynth::resolveGenre, 0x404)
         val second = GenerationCoordinator.prepare(ChipDrumGenre.ANY, ChipDrumSynth::resolveGenre, 0x404)

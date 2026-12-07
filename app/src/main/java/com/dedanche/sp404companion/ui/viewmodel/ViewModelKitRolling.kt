@@ -9,7 +9,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
-import java.util.Locale
 import kotlin.random.Random
 
 /** Kit rolling (18 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
@@ -373,14 +372,15 @@ internal fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) 
     cuicaRollJob?.cancel()
     cuicaRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.cuicaPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.cuicaPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
-        val raw = CuicaBank.generate(Random(seed), emptySet()) { ensureActive() }
+        val raw = CuicaBank.generate(roll.random, emptySet()) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val merged = mergeRolledPads(_state.value.cuicaPads, shaped, unlocked, initial)
@@ -402,14 +402,15 @@ internal fun RandomPadGeneratorViewModel.rollClavesGuiroKit(initial: Boolean = f
     clavesGuiroRollJob?.cancel()
     clavesGuiroRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.clavesGuiroPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.clavesGuiroPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
-        val raw = ClavesGuiroBank.generate(Random(seed), emptySet()) { ensureActive() }
+        val raw = ClavesGuiroBank.generate(roll.random, emptySet()) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val merged = mergeRolledPads(_state.value.clavesGuiroPads, shaped, unlocked, initial)
@@ -432,15 +433,16 @@ internal fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = fals
     bassDrumRollJob?.cancel()
     bassDrumRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.bassDrumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.bassDrumPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = DrumHitBank.BASS_DRUM.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val raw = DrumHitBank.BASS_DRUM.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.bassDrumPads
@@ -466,15 +468,16 @@ internal fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = fal
     snareDrumRollJob?.cancel()
     snareDrumRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.snareDrumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.snareDrumPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = DrumHitBank.SNARE_DRUM.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val raw = DrumHitBank.SNARE_DRUM.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.snareDrumPads
@@ -500,15 +503,16 @@ internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = 
     cowbellAgogoRollJob?.cancel()
     cowbellAgogoRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.cowbellAgogoPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.cowbellAgogoPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = DrumHitBank.COWBELL.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val raw = DrumHitBank.COWBELL.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.cowbellAgogoPads
@@ -534,15 +538,16 @@ internal fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) 
     hiHatRollJob?.cancel()
     hiHatRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.hiHatPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.hiHatPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = DrumHitBank.HI_HAT.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val raw = DrumHitBank.HI_HAT.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.hiHatPads
@@ -568,15 +573,16 @@ internal fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = fals
     handclapRollJob?.cancel()
     handclapRollJob = launchRender launch@{
         val current = _state.value
-        val seed = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seed)
+        val roll = GenerationCoordinator.prepareSeed()
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
         val unlocked = if (initial || current.handclapPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.handclapPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = DrumHitBank.HANDCLAP.generate(current.rootNote, current.selectedScale, Random(seed)) { ensureActive() }
+        val raw = DrumHitBank.HANDCLAP.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.handclapPads
