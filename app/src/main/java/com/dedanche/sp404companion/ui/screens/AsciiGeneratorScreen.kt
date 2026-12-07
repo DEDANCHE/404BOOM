@@ -137,98 +137,11 @@ fun AsciiGeneratorScreen(
 
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
     val previewControls: @Composable () -> Unit = {
-        Row(
-            modifier = if (showPadTweakBar) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AsciiOledPeakMeter(
-                peakBars = viewModel.previewPeakBars,
-                fg = fg,
-                accent = accent,
-                groovePlaying = state.isGroovePlaying,
-                expanded = showPadTweakBar,
-                modifier = if (showPadTweakBar) Modifier.weight(1f) else Modifier,
-                onToggleGroove = if (showPadTweakBar) {
-                    {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.toggleGroovePlay()
-                    }
-                } else null
-            )
-
-            if (showPadTweakBar && !state.isExporting) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!state.isPadsTab) {
-                        Text(
-                            text = "[VLT:${state.savedKits.size}]",
-                            color = fg,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .border(1.dp, fg)
-                                .clickable {
-                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showVaultModal = true
-                                }
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                        )
-                    }
-                    Text(
-                        text = "[Q:${state.batchQueue.size}]",
-                        color = if (state.batchQueue.isNotEmpty()) contrastOnFill(accent, bg) else accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(if (state.batchQueue.isNotEmpty()) accent else bg)
-                            .border(1.dp, accent)
-                            .clickable {
-                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showBatchModal = true
-                            }
-                            .padding(horizontal = 3.dp, vertical = 1.dp)
-                    )
-                    if (state.canPrevActive) {
-                        Text(
-                            text = "[PREV]",
-                            color = contrastOnFill(accent, bg),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(accent)
-                                .clickable {
-                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.stepPrevKit()
-                                }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                    if (state.canNextActive) {
-                        Text(
-                            text = "[NEXT]",
-                            color = contrastOnFill(accent, bg),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(accent)
-                                .clickable {
-                                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.stepNextKit()
-                                }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
-        }
+        AsciiGeneratorPreviewControls(
+            state, viewModel, haptics, fg, bg, accent, showPadTweakBar,
+            onShowVault = { showVaultModal = true },
+            onShowBatch = { showBatchModal = true }
+        )
     }
 
     var containerPosInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -1210,63 +1123,31 @@ fun AsciiGeneratorScreen(
         }
 
 
-        if (showScalePicker) {
-            AsciiScalePickerModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                headerBorderBrush = headerBorderBrush, viewModel = viewModel,
-                onDismiss = { showScalePicker = false }
-            )
-        }
-        if (showGenrePicker && state.activeTab != 20 && !state.isCuicaTab && !state.isClavesGuiroTab &&
-            DrumHitBank.forTab(state.activeTab) == null) {
-            AsciiGenrePickerModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                prismColors = prismColors, headerBorderBrush = headerBorderBrush, viewModel = viewModel,
-                onDismiss = { showGenrePicker = false }
-            )
-        }
-        if (showBankPicker) {
-            AsciiExportBankModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                prismColors = prismColors, headerBorderBrush = headerBorderBrush, viewModel = viewModel,
-                onRequestUsbPermission = onRequestUsbPermission,
-                onOpenBatchModal = { showBatchModal = true },
-                onDismiss = { showBankPicker = false }
-            )
-        }
-        if (showVaultModal) {
-            AsciiVaultModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                headerBorderBrush = headerBorderBrush, viewModel = viewModel,
-                onLaunchActiveKitPack = onLaunchActiveKitPack,
-                onLaunchVaultBackup = onLaunchVaultBackup,
-                onLaunchVaultRestore = onLaunchVaultRestore,
-                onDismiss = { showVaultModal = false }
-            )
-        }
-        if (showBatchModal) {
-            AsciiBatchQueueModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                prismColors = prismColors, headerBorderBrush = headerBorderBrush, viewModel = viewModel,
-                onRequestBatchUsbPermission = onRequestBatchUsbPermission,
-                onLaunchBatchZipExport = onLaunchBatchZipExport,
-                onLaunchBatchUnzippedExport = onLaunchBatchUnzippedExport,
-                onDismiss = { showBatchModal = false }
-            )
-        }
-        if (showBlendModal) {
-            AsciiPadBlenderModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                headerBorderBrush = headerBorderBrush, viewModel = viewModel,
-                onDismiss = { showBlendModal = false }
-            )
-        }
-        if (state.showSampleChopModal && state.importedSampleAudio != null) {
-            AsciiSampleChopModal(
-                state = state, fg = fg, bg = bg, dim = dim, accent = accent,
-                headerBorderBrush = headerBorderBrush, viewModel = viewModel
-            )
-        }
+        AsciiGeneratorModals(
+            state = state,
+            viewModel = viewModel,
+            visibility = GeneratorModalVisibility(
+                showScalePicker, showGenrePicker, showBankPicker, showVaultModal, showBatchModal, showBlendModal
+            ),
+            actions = GeneratorModalActions(
+                dismissScale = { showScalePicker = false },
+                dismissGenre = { showGenrePicker = false },
+                dismissBank = { showBankPicker = false },
+                dismissVault = { showVaultModal = false },
+                dismissBatch = { showBatchModal = false },
+                dismissBlend = { showBlendModal = false },
+                showBatch = { showBatchModal = true }
+            ),
+            fg = fg, bg = bg, dim = dim, accent = accent,
+            prismColors = prismColors, headerBorderBrush = headerBorderBrush,
+            onRequestUsbPermission = onRequestUsbPermission,
+            onRequestBatchUsbPermission = onRequestBatchUsbPermission,
+            onLaunchBatchZipExport = onLaunchBatchZipExport,
+            onLaunchBatchUnzippedExport = onLaunchBatchUnzippedExport,
+            onLaunchVaultBackup = onLaunchVaultBackup,
+            onLaunchVaultRestore = onLaunchVaultRestore,
+            onLaunchActiveKitPack = onLaunchActiveKitPack
+        )
 
 
         activeDrag?.let { drag ->
