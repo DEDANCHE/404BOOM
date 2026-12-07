@@ -96,6 +96,9 @@ internal class SessionPersistenceCoordinator(
             recoveryArchivedState.value = hasRecoveryArchive()
         }
 
+    internal fun saveForExport(request: KitSaveRequest): Boolean =
+        saveNow(request).also { if (!it) requestPersist() }
+
     internal fun refreshRecoveryArchived() {
         recoveryArchivedState.value = hasRecoveryArchive()
     }
