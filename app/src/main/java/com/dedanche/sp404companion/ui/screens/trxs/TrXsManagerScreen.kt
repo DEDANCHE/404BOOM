@@ -200,7 +200,13 @@ internal fun TrXsManagerScreen(
             slot.sampleRate = snap.sampleRate
             slot.channels = snap.channels
             slot.name = snap.name
+            slot.category = snap.category
             slot.romToneId = snap.romToneId
+            slot.color = snap.color
+            slot.level = snap.level
+            slot.pan = snap.pan
+            slot.tune = snap.tune
+            slot.decay = snap.decay
         }
         if (copy.totalAllocatedBytes > KitData.MAX_KIT_BYTES && copy.totalAllocatedBytes > liveKit.totalAllocatedBytes) {
             onKitUpdated(liveKit, "ERR: ${if (isUndo) "UNDO" else "REDO"} EXCEEDS 12 MB (96 BLK) LIMIT", false)

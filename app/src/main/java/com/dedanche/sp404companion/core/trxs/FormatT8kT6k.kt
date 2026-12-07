@@ -815,6 +815,11 @@ object FormatT8kT6k {
         val padCount = machine.padCount
         val padIds = if (machine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS
         val kitBb = ByteBuffer.wrap(safeBody).order(ByteOrder.LITTLE_ENDIAN)
+        check((0 until padCount).none { i ->
+            (kitBb.getShort(INST_OFFSET + i * INST_STRIDE).toInt() and 0xFFFF) >= KitData.USER_TONE_BASE
+        }) {
+            "This hardware kit references user samples. Downloading user-sample data from TR-X is not supported; the existing kit was not replaced."
+        }
 
         val slots = mutableListOf<PadSlot>()
         for (i in 0 until padCount) {

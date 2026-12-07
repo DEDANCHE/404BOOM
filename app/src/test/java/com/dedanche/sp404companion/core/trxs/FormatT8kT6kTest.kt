@@ -8,6 +8,20 @@ import java.nio.ByteOrder
 class FormatT8kT6kTest {
 
     @Test
+    fun hardwareKitBodyRejectsMissingUserSamplePayload() {
+        val kit = KitData(machine = MachineType.TR_8S, name = "USER SAMPLE")
+        kit.slots[0].audio = ShortArray(512) { it.toShort() }
+        val serialized = FormatT8kT6k.serializeKit(kit)
+        val bodyStart = FormatT8kT6k.HEADER_SIZE + FormatT8kT6k.CHUNK_HEADER_SIZE +
+            16 + FormatT8kT6k.CHUNK_HEADER_SIZE
+        val body = serialized.copyOfRange(bodyStart, bodyStart + FormatT8kT6k.KIT_CHUNK_SIZE)
+
+        assertThrows(IllegalStateException::class.java) {
+            FormatT8kT6k.parseKitFromBody(body, MachineType.TR_8S)
+        }
+    }
+
+    @Test
     fun testKitSerializationAndRoundTrip() {
         val kit = KitData(machine = MachineType.TR_8S, name = "KOTLIN 909")
         assertEquals(11, kit.padCount)

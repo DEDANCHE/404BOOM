@@ -283,6 +283,13 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun isTuningRerollTab(tab: Int): Boolean =
+        tab in VALID_ENGINE_TABS &&
+            tab != 21 &&
+            tab != CuicaBank.TAB &&
+            tab != ClavesGuiroBank.TAB &&
+            tab != VintageDrumSynth.TAB
+
     internal var tabRestoreWaitJob: Job? = null
     internal var reshapeJob: Job? = null
     private val _liveGrooveStep = MutableStateFlow(-1)
@@ -791,6 +798,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
 
     fun selectDrumGenre(genre: KitFlavor) {
+        cancelRollForTab(0)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.drumPads else current.drumPads.map { it.copy(isLocked = false) }
             current.copy(selectedDrumGenre = genre, drumPads = updatedPads, grooveBpmOverride = null, statusMessage = "VA GENRE: ${genre.shortLabel.uppercase()}")
@@ -799,6 +807,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun select808Genre(genre: Sub808Genre) {
+        cancelRollForTab(1)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.sub808Pads else current.sub808Pads.map { it.copy(isLocked = false) }
             current.copy(selected808Genre = genre, sub808Pads = updatedPads, grooveBpmOverride = null, statusMessage = "808 GENRE: ${genre.shortLabel.uppercase()}")
@@ -807,6 +816,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectFmGenre(genre: FmDrumGenre) {
+        cancelRollForTab(2)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.fmPads else current.fmPads.map { it.copy(isLocked = false) }
             current.copy(selectedFmGenre = genre, fmPads = updatedPads, grooveBpmOverride = null, statusMessage = "FM GENRE: ${genre.shortLabel.uppercase()}")
@@ -815,6 +825,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectModalGenre(genre: ModalDrumGenre) {
+        cancelRollForTab(3)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.modalPads else current.modalPads.map { it.copy(isLocked = false) }
             current.copy(selectedModalGenre = genre, modalPads = updatedPads, grooveBpmOverride = null, statusMessage = "MDL GENRE: ${genre.shortLabel.uppercase()}")
@@ -823,6 +834,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectChipGenre(genre: ChipDrumGenre) {
+        cancelRollForTab(4)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.chipPads else current.chipPads.map { it.copy(isLocked = false) }
             current.copy(selectedChipGenre = genre, chipPads = updatedPads, grooveBpmOverride = null, statusMessage = "CHP GENRE: ${genre.shortLabel.uppercase()}")
@@ -831,6 +843,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectAdditiveGenre(genre: AdditiveDrumGenre) {
+        cancelRollForTab(5)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.additivePads else current.additivePads.map { it.copy(isLocked = false) }
             current.copy(selectedAdditiveGenre = genre, additivePads = updatedPads, grooveBpmOverride = null, statusMessage = "ADD GENRE: ${genre.shortLabel.uppercase()}")
@@ -839,6 +852,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectPercGenre(genre: HandPercGenre) {
+        cancelRollForTab(7)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.percPads else current.percPads.map { it.copy(isLocked = false) }
             current.copy(selectedPercGenre = genre, percPads = updatedPads, grooveBpmOverride = null, statusMessage = "LAT GENRE: ${genre.shortLabel.uppercase()}")
@@ -848,6 +862,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
 
     fun selectSfx2Genre(genre: Sfx2Genre) {
+        cancelRollForTab(21)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.sfx2Pads else current.sfx2Pads.map { it.copy(isLocked = false) }
             current.copy(selectedSfx2Genre = genre, sfx2Pads = updatedPads, grooveBpmOverride = null, statusMessage = "SFX GENRE: ${genre.shortLabel.uppercase()}")
@@ -856,6 +871,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectMembraneGenre(genre: MembraneDrumGenre) {
+        cancelRollForTab(12)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.membranePads else current.membranePads.map { it.copy(isLocked = false) }
             current.copy(selectedMembraneGenre = genre, membranePads = updatedPads, grooveBpmOverride = null, statusMessage = "PRC GENRE: ${genre.shortLabel.uppercase()}")
@@ -864,6 +880,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectAfricanPercGenre(genre: AfricanPercGenre) {
+        cancelRollForTab(17)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.africanPercPads else current.africanPercPads.map { it.copy(isLocked = false) }
             current.copy(selectedAfricanPercGenre = genre, africanPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "AFR GENRE: ${genre.shortLabel.uppercase()}")
@@ -872,6 +889,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectAsianPercGenre(genre: AsianPercGenre) {
+        cancelRollForTab(18)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.asianPercPads else current.asianPercPads.map { it.copy(isLocked = false) }
             current.copy(selectedAsianPercGenre = genre, asianPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "ASI GENRE: ${genre.shortLabel.uppercase()}")
@@ -880,6 +898,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectMalletGenre(genre: MalletGenre) {
+        cancelRollForTab(MalletBarSynth.TAB)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.malletPads else current.malletPads.map { it.copy(isLocked = false) }
             current.copy(selectedMalletGenre = genre, malletPads = updatedPads, grooveBpmOverride = null, statusMessage = "MLT GENRE: ${genre.shortLabel.uppercase()}")
@@ -896,6 +915,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
+        cancelRollForTab(VintageDrumSynth.TAB)
         val current = _state.value
         val prevMachine = current.selectedVintageDrumGenre.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup
         val keepLocks = current.keepLocksOnGenreChange && prevMachine != null && prevMachine == genre.machineGroup
@@ -910,14 +930,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectScale(scale: MusicalScale) {
+        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        if (isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
         _state.update { current ->
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
         }
-        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
         if (_state.value.autoRollOnGenreChange && effectiveTab != 21 && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
     }
 
     fun cycleRootNote() {
+        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        if (isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
         val nextNote = if (_state.value.rootNote >= 47) 36 else _state.value.rootNote + 1
         _state.update { current ->
             current.copy(
@@ -925,7 +948,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = "KEY: ${Sub808Synth.noteName(nextNote)} (${current.selectedScale.shortAsciiLabel()})"
             )
         }
-        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
         if (_state.value.autoRollOnGenreChange && effectiveTab != 21 && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
     }
 
@@ -1540,6 +1562,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         haptics: Boolean = _state.value.hapticsEnabled
     ) {
         val before = _state.value
+        if (rootNote.coerceIn(36, 47) != before.rootNote || selectedScale != before.selectedScale) {
+            val tab = before.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+            if (isTuningRerollTab(tab)) cancelRollForTab(tab)
+        }
         val prevMidi = before.midiLiveTarget
         val prevColor = before.masterColorMode
         val prevTail = before.tailLimitMode

@@ -403,6 +403,16 @@ internal fun AsciiGenrePickerModal(
                             }
                         } else {
                             val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
+                            item(key = VintageDrumGenre.ANY.name) {
+                                GenrePickerRow(
+                                    label = VintageDrumGenre.ANY.shortLabel,
+                                    selected = state.selectedVintageDrumGenre == VintageDrumGenre.ANY,
+                                    opensSubmenu = false, fg = itemColor, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectVintageDrumGenre(VintageDrumGenre.ANY)
+                                    onDismiss()
+                                }
+                            }
                             items(machines, key = { it.name }) { machine ->
                                 GenrePickerRow(
                                     label = machine.label,

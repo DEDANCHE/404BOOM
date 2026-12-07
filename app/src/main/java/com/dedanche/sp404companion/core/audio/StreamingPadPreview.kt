@@ -42,7 +42,6 @@ internal object StreamingPadPreview {
             val playStartedNs = System.nanoTime()
             var lastHead = 0
             var lastProgress = playStartedNs
-            var stoppedForDrain = false
             while (lastHead < totalFrames) {
                 coroutineContext.ensureActive()
                 val head = track.playbackHeadPosition
@@ -60,10 +59,6 @@ internal object StreamingPadPreview {
                     }
                     check(System.nanoTime() - lastProgress < 5_000_000_000L) { "Long audio preview stalled" }
                 } else {
-                    if (!stoppedForDrain) {
-                        runCatching { track.stop() }
-                        stoppedForDrain = true
-                    }
                     // Some HALs stop advancing playbackHeadPosition a few frames before totalFrames during drain,
                     // or complete tiny clips before playbackHeadPosition is ever polled > 0.
                     val nowNs = System.nanoTime()

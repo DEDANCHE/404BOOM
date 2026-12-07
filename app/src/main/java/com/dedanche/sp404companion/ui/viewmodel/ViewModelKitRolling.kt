@@ -772,8 +772,7 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
     vintageDrumRollJob = launchRender launch@{
         val current = _state.value
         val selected = current.selectedVintageDrumGenre
-        val effective = selected.takeIf { it != VintageDrumGenre.ANY } ?: current.resolvedVintageDrumGenre
-        val roll = GenerationCoordinator.prepare(effective, VintageDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepare(selected, VintageDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
         val resolvedGenre = roll.resolvedGenre
         val sameMachine = resolvedGenre.machineGroup != null &&
@@ -808,7 +807,9 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
             val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
-                    selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == selected) resolvedGenre else it.selectedVintageDrumGenre,
+                    selectedVintageDrumGenre = if (
+                        it.selectedVintageDrumGenre == selected && selected != VintageDrumGenre.ANY
+                    ) resolvedGenre else it.selectedVintageDrumGenre,
                     resolvedVintageDrumGenre = resolvedGenre,
                     vintageDrumSeedHex = seedHex,
                     vintageDrumPads = merged,

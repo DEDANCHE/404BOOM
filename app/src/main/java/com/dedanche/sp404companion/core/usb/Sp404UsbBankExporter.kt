@@ -827,20 +827,33 @@ class Sp404UsbBankExporter(context: Context) {
         val targetProj0 = projectNum1Based - 1
         val bankChar = 'A' + (patternIndex0 / 16)
         val slotLabel = "$bankChar${(patternIndex0 % 16) + 1}"
-        return withSp404Session(device, recoverFlashCleanup = true) { session ->
+        val stagingPath = flashPatternPath(projectNum1Based, patternIndex0) + ".PART"
+        val backupPath = flashPatternPath(projectNum1Based, patternIndex0) + ".BAK"
+        var originalExisted = false
+        var overwriteArmed = false
+        var publicationAttempted = false
+        var recoveredPublished = false
+        var cancellation: kotlinx.coroutines.CancellationException? = null
+        val export = try {
+            withSp404Session(device, recoverFlashCleanup = true) { session ->
             selectProjectAndCheckProtect(session, targetProj0, listOf(bankChar))
             val path = flashPatternPath(projectNum1Based, patternIndex0)
+            if (statFileSize(session, backupPath) != null) {
+                if (statFileSize(session, path) == null) {
+                    renameRemotePath(session, backupPath, path)
+                } else {
+                    error("Pattern $slotLabel has an unresolved backup. Existing pattern was left untouched.")
+                }
+            }
             if (!allowOverwrite) {
                 check(statFileSize(session, path) == null) {
                     "Pattern slot $slotLabel is already occupied on SP-404MKII"
                 }
             }
             requireActiveFlashProject(session, targetProj0)
-            val stagingPath = "$path.PART"
             runCatching { unlinkRemoteFile(session, stagingPath) }
             val handle = openFileWrite(session, stagingPath, "pattern $slotLabel")
             var closed = false
-            var targetUnlinked = false
             try {
                 transport.writeBatchedChecked(session, handle, binBytes, "write pattern $slotLabel")
                 closeWrittenFileChecked(session, handle, "close pattern $slotLabel")
@@ -848,23 +861,59 @@ class Sp404UsbBankExporter(context: Context) {
                 check(statFileSize(session, stagingPath) == binBytes.size.toLong()) {
                     "Pattern staging size mismatch on SP-404MKII for $slotLabel"
                 }
-                if (allowOverwrite && statFileSize(session, path) != null) {
-                    unlinkRemoteFile(session, path)
-                    targetUnlinked = true
+                originalExisted = statFileSize(session, path) != null
+                if (allowOverwrite && originalExisted) {
+                    if (statFileSize(session, backupPath) != null) {
+                        unlinkRemoteFile(session, backupPath)
+                    }
+                    check(statFileSize(session, backupPath) == null) {
+                        "Cannot clear stale pattern backup for $slotLabel"
+                    }
+                    overwriteArmed = true
+                    renameRemotePath(session, path, backupPath)
                 }
+                publicationAttempted = true
                 renameRemotePath(session, stagingPath, path)
-            } catch (t: Throwable) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    if (!closed) runCatching { closeRemoteFileHandle(session, handle, stagingPath) }
-                    if (!targetUnlinked) runCatching { unlinkRemoteFile(session, stagingPath) }
+                requireActiveFlashProject(session, targetProj0)
+                check(statFileSize(session, path) == binBytes.size.toLong() && remoteFileMatches(session, path, binBytes)) {
+                    "Pattern verification failed on SP-404MKII for $slotLabel"
                 }
-                throw t
+                runCatching { unlinkRemoteFile(session, backupPath) }
+            } finally {
+                if (!closed && session.fileRepliesReliable && !session.fileReplyPending) {
+                    runCatching { closeRemoteFileHandle(session, handle, stagingPath) }
+                }
             }
-            requireActiveFlashProject(session, targetProj0)
-            check(statFileSize(session, path) == binBytes.size.toLong() && remoteFileMatches(session, path, binBytes)) {
-                "Pattern verification failed on SP-404MKII for $slotLabel"
+            }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            cancellation = c
+            Result.failure(c)
+        }
+        if (export.isSuccess || (!overwriteArmed && !publicationAttempted)) {
+            cancellation?.let { throw it }
+            return export
+        }
+
+        val recovery = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            withSp404Session(device, recoverFlashCleanup = true) { session ->
+                ensureProjectSelected(session, targetProj0)
+                val path = flashPatternPath(projectNum1Based, patternIndex0)
+                val backupExists = statFileSize(session, backupPath) != null
+                if (overwriteArmed && backupExists) {
+                    if (statFileSize(session, path) != null) unlinkRemoteFile(session, path)
+                    renameRemotePath(session, backupPath, path)
+                } else if (!originalExisted && statFileSize(session, path) == binBytes.size.toLong() &&
+                    remoteFileMatches(session, path, binBytes)
+                ) {
+                    recoveredPublished = true
+                }
+                runCatching { unlinkRemoteFile(session, stagingPath) }
             }
         }
+        cancellation?.let { throw it }
+        if (recoveredPublished) return Result.success(Unit)
+        if (recovery.isFailure) export.exceptionOrNull()?.addSuppressed(recovery.exceptionOrNull())
+        export
     }
 
     suspend fun importPatternBin(

@@ -52,7 +52,13 @@ internal data class TrPadUndoSnapshot(
     val sampleRate: Int,
     val channels: Int,
     val name: String,
-    val romToneId: Int?
+    val category: Int,
+    val romToneId: Int?,
+    val color: Int,
+    val level: Int,
+    val pan: Int,
+    val tune: Int,
+    val decay: Int
 )
 
 internal data class TrKitUndoEntry(
@@ -65,7 +71,13 @@ internal fun captureSlotSnapshot(slot: PadSlot): TrPadUndoSnapshot = TrPadUndoSn
     sampleRate = slot.sampleRate,
     channels = slot.channels,
     name = slot.name,
-    romToneId = slot.romToneId
+    category = slot.category,
+    romToneId = slot.romToneId,
+    color = slot.color,
+    level = slot.level,
+    pan = slot.pan,
+    tune = slot.tune,
+    decay = slot.decay
 )
 
 
