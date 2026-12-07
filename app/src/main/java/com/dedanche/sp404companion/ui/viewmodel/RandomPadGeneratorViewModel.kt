@@ -359,12 +359,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val sessionSaveFailed = sessionPersistence.saveFailed
     val sessionRecoveryArchived = sessionPersistence.recoveryArchived
 
-    val availableDrumGenres: List<KitFlavor> = KitFlavor.entries.filter { it.rhythmModel != VaRhythmModel.VA }
-    val available808Genres: List<Sub808Genre> = Sub808Genre.entries.toList()
-    val availableFmGenres: List<FmDrumGenre> = FmDrumGenre.entries.toList()
-    val availableModalGenres: List<ModalDrumGenre> = ModalDrumGenre.entries.toList()
+    val availableDrumGenres: List<KitFlavor> = CuratedGenreSets.va808 + CuratedGenreSets.va909
+    val available808Genres: List<Sub808Genre> = listOf(Sub808Genre.ANY) + CuratedGenreSets.sub808
+    val availableFmGenres: List<FmDrumGenre> = listOf(FmDrumGenre.ANY) + CuratedGenreSets.fm
+    val availableModalGenres: List<ModalDrumGenre> = listOf(ModalDrumGenre.ANY) + CuratedGenreSets.modal
     val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
-    val availableAdditiveGenres: List<AdditiveDrumGenre> = AdditiveDrumGenre.entries.toList()
+    val availableAdditiveGenres: List<AdditiveDrumGenre> = listOf(AdditiveDrumGenre.ANY) + CuratedGenreSets.additive
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
     val availableSfx2Genres: List<Sfx2Genre> = Sfx2Genre.entries.toList()
     val availableMembraneGenres: List<MembraneDrumGenre> = MembraneDrumGenre.entries.toList()

@@ -93,7 +93,7 @@ object Sub808Synth {
         random: Random = Random.Default
     ): Sub808Genre {
         if (genre != Sub808Genre.ANY) return genre
-        val genres = Sub808Genre.entries.filter { it != Sub808Genre.ANY }
+        val genres = CuratedGenreSets.sub808
         return genres[random.nextInt(genres.size)]
     }
 

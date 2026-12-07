@@ -194,10 +194,7 @@ enum class KitFlavor(
 }
 
 object KitGenerator {
-    private val wildcardStyles = KitFlavor.entries.filter {
-        it.rhythmModel != VaRhythmModel.VA ||
-            it in setOf(KitFlavor.SHATTA, KitFlavor.BELE, KitFlavor.GWO_KA)
-    }
+    private val wildcardStyles = CuratedGenreSets.va808 + CuratedGenreSets.va909
 
     /**
      * Resolves [KitFlavor.RANDOM] to a concrete style flavor.

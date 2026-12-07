@@ -95,7 +95,7 @@ data class AdditiveDrumPatch(
 object AdditiveDrumSynth {
     fun resolveGenre(genre: AdditiveDrumGenre, random: Random = Random.Default): AdditiveDrumGenre {
         if (genre != AdditiveDrumGenre.ANY) return genre
-        val candidates = AdditiveDrumGenre.entries.filter { it != AdditiveDrumGenre.ANY }
+        val candidates = CuratedGenreSets.additive
         return candidates[random.nextInt(candidates.size)]
     }
 

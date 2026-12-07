@@ -410,9 +410,9 @@ internal object PadTweakEngine {
                 kp.drumPatch != null -> {
                     val orig = kp.drumPatch
                     val validArts = orig.voice.articulations()
-                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
-                    val nextDriveChar = if (rng.nextInt(4) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter
-                    val nextClick = if (orig.voice == DrumVoice.KICK && rng.nextInt(4) == 0) Sub808Click.entries[rng.nextInt(Sub808Click.entries.size)] else orig.clickType
+                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextDriveChar = orig.driveCharacter
+                    val nextClick = orig.clickType
                     val p = orig.copy(
                         pitchHz = orig.pitchHz * drift(0.92, 1.08),
                         decayMs = orig.decayMs * drift(0.84, 1.18),
@@ -462,9 +462,9 @@ internal object PadTweakEngine {
                     val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.carrierHz / 440.0)).roundToInt()
                     val namedNote = listOf("FMKick ", "FMLog ").any { kp.name == it + Sub808Synth.noteName(nominalMidi) }
                     val validArts = orig.voice.articulations()
-                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
-                    val nextWf = if (rng.nextInt(4) == 0) FmOperatorWaveform.entries[rng.nextInt(FmOperatorWaveform.entries.size)] else orig.operatorShape(2).waveform
-                    val nextAlg = if (orig.voice != DrumVoice.KICK && rng.nextInt(5) == 0) FmAlgorithm.entries[rng.nextInt(FmAlgorithm.entries.size)] else orig.algorithm
+                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextWf = orig.operatorShape(2).waveform
+                    val nextAlg = orig.algorithm
                     val nextMod1Ratio = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
                         orig.mod1Ratio * drift(0.82, 1.24)
                     } else orig.mod1Ratio
@@ -497,7 +497,7 @@ internal object PadTweakEngine {
                         resonance = orig.resonance * drift(0.90, 1.16),
                         filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-4.5, 4.5).toFloat(),
                         drive = orig.drive + delta(0.10),
-                        driveCharacter = if (rng.nextInt(5) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter,
+                        driveCharacter = orig.driveCharacter,
                         opDetuneCents = (orig.opDetuneCents + rng.nextDouble(-3.0, 5.0).toFloat()).coerceIn(0f, 35f),
                         transientIndexBoost = (orig.transientIndexBoost + delta(0.18)).coerceIn(0f, 1f),
                         articulation = nextArt,
@@ -512,9 +512,9 @@ internal object PadTweakEngine {
                         kp.name == it + Sub808Synth.noteName(nominalMidi)
                     }
                     val validArts = orig.voice.articulations()
-                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
-                    val nextGeo = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) ModalGeometry.entries[rng.nextInt(ModalGeometry.entries.size)] else orig.geometry
-                    val nextExciter = if (orig.voice != DrumVoice.KICK && rng.nextInt(5) == 0) ModalExciter.entries[rng.nextInt(ModalExciter.entries.size)] else orig.exciter
+                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextGeo = orig.geometry
+                    val nextExciter = orig.exciter
                     val p = orig.copy(
                         fundamentalHz = if (namedNote) orig.fundamentalHz else orig.fundamentalHz * drift(0.94, 1.06),
                         decayMs = orig.decayMs * drift(0.84, 1.18),
@@ -534,7 +534,7 @@ internal object PadTweakEngine {
                         shellRoomMix = orig.shellRoomMix + delta(0.08),
                         toneHz = orig.toneHz * drift(0.84, 1.18),
                         drive = orig.drive + delta(0.10),
-                        driveCharacter = if (rng.nextInt(5) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter,
+                        driveCharacter = orig.driveCharacter,
                         articulation = nextArt,
                         seed = newSeed
                     ).validated()
@@ -588,7 +588,7 @@ internal object PadTweakEngine {
                         (orig.dutyCycleEnd + delta(0.12)).coerceIn(0.10f, 0.85f)
                     } else orig.dutyCycleEnd
                     val validArts = orig.voice.articulations()
-                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) {
+                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) {
                         validArts[rng.nextInt(validArts.size)]
                     } else orig.articulation
                     val p = orig.copy(
@@ -622,11 +622,9 @@ internal object PadTweakEngine {
                         isTunedVoice -> orig.fundamentalHz * drift(0.985, 1.015)
                         else -> orig.fundamentalHz * drift(0.94, 1.06)
                     }
-                    val nextMode = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
-                        AdditiveSpectralMode.entries[rng.nextInt(AdditiveSpectralMode.entries.size)]
-                    } else orig.spectralMode
+                    val nextMode = orig.spectralMode
                     val validArts = orig.voice.articulations()
-                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(4) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
                     val nextStretch = when {
                         orig.voice == DrumVoice.KICK && kotlin.math.abs(orig.harmonicStretch) < 0.01f -> 0f
                         kotlin.math.abs(orig.harmonicStretch) < 0.08f -> (orig.harmonicStretch + delta(0.03)).coerceAtLeast(0f)
@@ -654,7 +652,7 @@ internal object PadTweakEngine {
                         toneHz = orig.toneHz * drift(0.84, 1.18),
                         resonance = orig.resonance * drift(0.88, 1.16),
                         drive = orig.drive + delta(0.10),
-                        driveCharacter = if (rng.nextInt(5) == 0) DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)] else orig.driveCharacter,
+                        driveCharacter = orig.driveCharacter,
                         partialBloomMs = if (orig.partialBloomMs > 1f || orig.voice == DrumVoice.CYMBAL) {
                             (orig.partialBloomMs + rng.nextDouble(-12.0, 16.0).toFloat()).coerceIn(0f, 180f)
                         } else 0f,
@@ -677,7 +675,7 @@ internal object PadTweakEngine {
                     )
                     val pitchDrift = if (isRigidTuned) drift(0.97, 1.03) else drift(0.93, 1.07)
                     val isFixedGuiroScrape = tab == ClavesGuiroBank.TAB && kp.percPatch.body == HandPercBody.SHAKER_GUIRO
-                    val nextArt = if (!isFixedGuiroScrape && rng.nextFloat() < 0.24f) {
+                    val nextArt = if (!isFixedGuiroScrape && rng.nextFloat() < 0.08f) {
                         val artPool = when (kp.percPatch.body) {
                             HandPercBody.CUICA -> listOf(HandPercArticulation.SQUEEZE_BEND, HandPercArticulation.OPEN)
                             HandPercBody.SHAKER_GUIRO -> listOf(HandPercArticulation.OPEN, HandPercArticulation.MUFFLED, HandPercArticulation.SCRAPE)
@@ -686,7 +684,7 @@ internal object PadTweakEngine {
                         }
                         artPool[rng.nextInt(artPool.size)]
                     } else kp.percPatch.articulation
-                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else kp.percPatch.driveCharacter
+                    val nextDriveChar = kp.percPatch.driveCharacter
                     val p = kp.percPatch.copy(
                         articulation = nextArt,
                         carrierHz = kp.percPatch.carrierHz * pitchDrift,
@@ -738,11 +736,8 @@ internal object PadTweakEngine {
                 }
                 kp.membranePatch != null -> {
                     val orig = kp.membranePatch
-                    val nextBloomDir = if (rng.nextFloat() < 0.22f) {
-                        val dirs = listOf(-1f, 1f)
-                        dirs[rng.nextInt(dirs.size)]
-                    } else orig.bloomDirection
-                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else orig.driveCharacter
+                    val nextBloomDir = orig.bloomDirection
+                    val nextDriveChar = orig.driveCharacter
                     val wireFloor = if (tab == DrumHitBank.SNARE_DRUM.tab) DrumHitBank.MIN_SNARE_WIRE else 0f
                     val p = orig.copy(
                         fundamentalHz = orig.fundamentalHz * drift(0.92, 1.09),
@@ -771,10 +766,8 @@ internal object PadTweakEngine {
                         AfricanPercVoice.GANKOGUI_BELL, AfricanPercVoice.LOG_DRUM
                     )
                     val pitchDrift = if (isPitchedAfr) drift(0.985, 1.015) else drift(0.94, 1.06)
-                    val nextBendUp = if (orig.voiceType == AfricanPercVoice.TAMA_TALKING && rng.nextFloat() < 0.28f) {
-                        !orig.pitchBendUp
-                    } else orig.pitchBendUp
-                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else orig.driveCharacter
+                    val nextBendUp = orig.pitchBendUp
+                    val nextDriveChar = orig.driveCharacter
                     val p = orig.copy(
                         fundamentalHz = orig.fundamentalHz * pitchDrift,
                         cavityHz = orig.cavityHz * pitchDrift,
@@ -809,11 +802,9 @@ internal object PadTweakEngine {
                     val pitchDrift = if (isTunedRigid) drift(0.985, 1.015) else drift(0.94, 1.06)
                     val nextGlide = if (kotlin.math.abs(orig.pitchGlideSemi) > 0.05f) {
                         val d = orig.pitchGlideSemi + delta(1.6)
-                        if (orig.voiceType == AsianPercVoice.OPERA_GONG && rng.nextFloat() < 0.25f) {
-                            -orig.pitchGlideSemi
-                        } else if (orig.pitchGlideSemi > 0f) d.coerceAtLeast(0.2f) else d.coerceAtMost(-0.2f)
+                        if (orig.pitchGlideSemi > 0f) d.coerceAtLeast(0.2f) else d.coerceAtMost(-0.2f)
                     } else 0f
-                    val nextDriveChar = if (rng.nextFloat() < 0.22f) DriveCharacter.entries[rng.nextInt(3)] else orig.driveCharacter
+                    val nextDriveChar = orig.driveCharacter
                     val p = orig.copy(
                         fundamentalHz = orig.fundamentalHz * pitchDrift,
                         decayMs = orig.decayMs * drift(0.84, 1.18),
@@ -834,9 +825,7 @@ internal object PadTweakEngine {
                     val orig = kp.malletPatch
                     val hasBuzz = orig.buzzAmount > 0.02f
                     val nextBuzz = if (hasBuzz) (orig.buzzAmount + delta(0.18)).coerceIn(0.14f, 0.96f) else 0f
-                    val nextDriveChar = if (rng.nextInt(5) == 0) {
-                        DriveCharacter.entries[rng.nextInt(DriveCharacter.entries.size)]
-                    } else orig.driveCharacter
+                    val nextDriveChar = orig.driveCharacter
                     val p = orig.copy(
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         malletHardness = orig.malletHardness + delta(0.14),

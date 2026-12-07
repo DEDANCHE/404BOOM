@@ -94,7 +94,7 @@ object ModalDrumSynth {
 
     fun resolveGenre(genre: ModalDrumGenre, random: Random = Random.Default): ModalDrumGenre {
         if (genre != ModalDrumGenre.ANY) return genre
-        val candidates = ModalDrumGenre.entries.filter { it != ModalDrumGenre.ANY }
+        val candidates = CuratedGenreSets.modal
         return candidates[random.nextInt(candidates.size)]
     }
 

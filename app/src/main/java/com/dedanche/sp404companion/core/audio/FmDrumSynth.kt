@@ -125,7 +125,7 @@ object FmDrumSynth {
 
     fun resolveGenre(genre: FmDrumGenre, random: Random = Random.Default): FmDrumGenre {
         if (genre != FmDrumGenre.ANY) return genre
-        val candidates = FmDrumGenre.entries.filter { it != FmDrumGenre.ANY }
+        val candidates = CuratedGenreSets.fm
         return candidates[random.nextInt(candidates.size)]
     }
 
