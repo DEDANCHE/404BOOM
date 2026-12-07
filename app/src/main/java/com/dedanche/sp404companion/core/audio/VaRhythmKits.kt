@@ -173,23 +173,77 @@ internal object VaRhythmKits {
             center.percMode == PercMode.CONGA ||
             (tr909 && center.voice in tunable909)
         val hasSnappy = center.voice == DrumVoice.SNARE
-        val hasTone = hasSnappy || center.voice == DrumVoice.CYMBAL || center.voice == DrumVoice.KICK
+        val hasNoise = center.voice in setOf(
+            DrumVoice.SNARE, DrumVoice.CLAP, DrumVoice.CLOSED_HAT,
+            DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL
+        )
         val decayScale = style?.let {
             val ratio = it.decayMs / standard.decayMs
             (1f + (ratio - 1f) * 0.68f).coerceIn(.53f, 1.92f)
         } ?: 1f
-        val pitchScale = sharedScaleOverride ?: if (tunable && style != null) {
-            (1f + (style.pitchHz / standard.pitchHz - 1f) * .34f).coerceIn(.82f, 1.20f)
+        val pitchScale = sharedScaleOverride ?: if (style != null && (tunable ||
+                center.voice in setOf(DrumVoice.KICK, DrumVoice.SNARE, DrumVoice.RIMSHOT,
+                    DrumVoice.COWBELL, DrumVoice.PERC))) {
+            val strength = if (center.voice == DrumVoice.COWBELL) .28f
+                else if (tunable) .34f else .18f
+            (1f + (style.pitchHz / standard.pitchHz - 1f) * strength).coerceIn(.82f, 1.20f)
         } else 1f
-        val toneScale = if (hasTone && style != null) {
-            (1f + (style.toneHz / standard.toneHz - 1f) * .48f).coerceIn(.68f, 1.28f)
+        val toneScale = if (style != null) {
+            val strength = if (center.voice == DrumVoice.SNARE) .72f else .42f
+            (1f + (style.toneHz / standard.toneHz - 1f) * strength).coerceIn(.62f, 1.38f)
         } else 1f
         val snappy = if (hasSnappy && style != null) {
-            (center.snareSnappy + .44f * (style.snareSnappy - .5f)).coerceIn(.28f, .94f)
+            (center.snareSnappy + .82f * (style.snareSnappy - .5f)).coerceIn(.20f, .98f)
         } else center.snareSnappy
         val click = if (tr909 && center.voice == DrumVoice.KICK && style != null) {
             center.clickLevel * (0.72f + 0.68f * style.transientPunch.coerceIn(0f, 1f))
         } else center.clickLevel
+        val noise = if (hasNoise && style != null) {
+            val strength = if (center.voice == DrumVoice.SNARE) .72f else .38f
+            (center.noise + (style.noise - center.noise) * strength).coerceIn(0f, 1f)
+        } else center.noise
+        val noiseDecayMs = if (center.voice == DrumVoice.SNARE && style != null) {
+            val effectiveStyleNoiseDecay = if (style.noiseDecayMs > 0f) style.noiseDecayMs else style.decayMs
+            (center.noiseDecayMs + (effectiveStyleNoiseDecay - center.noiseDecayMs) * .68f)
+                .coerceIn(5f, 420f)
+        } else if (hasNoise && style != null) {
+            val centerDecay = if (center.noiseDecayMs > 0f) center.noiseDecayMs else center.decayMs
+            val styleDecay = if (style.noiseDecayMs > 0f) style.noiseDecayMs else style.decayMs
+            (centerDecay + (styleDecay - centerDecay) * .52f).coerceIn(5f, 900f)
+        } else center.noiseDecayMs
+        val attackMs = if (style != null) {
+            (center.attackMs + (style.attackMs - center.attackMs) * .25f).coerceIn(.1f, 30f)
+        } else center.attackMs
+        val transientPunch = if (style != null) {
+            (center.transientPunch + (style.transientPunch - center.transientPunch) * .32f).coerceIn(-1f, 1f)
+        } else center.transientPunch
+        val resonance = if (style != null) {
+            (center.resonance + (style.resonance - center.resonance) * .30f).coerceIn(.5f, 8f)
+        } else center.resonance
+        val bellRatio = if (center.voice == DrumVoice.COWBELL && style != null) {
+            (center.bellRatio + (style.bellRatio - center.bellRatio) * .78f).coerceIn(1f, 3f)
+        } else center.bellRatio
+        val bellDamping = if (center.voice == DrumVoice.COWBELL && style != null) {
+            (center.bellDamping + (style.bellDamping - center.bellDamping) * .72f).coerceIn(0f, 1f)
+        } else center.bellDamping
+        val pitchDecayMs = if (style != null) {
+            (center.pitchDecayMs + (style.pitchDecayMs - center.pitchDecayMs) * .35f).coerceIn(1f, 300f)
+        } else center.pitchDecayMs
+        val filterEnvSemi = if (style != null) {
+            (center.filterEnvSemi + (style.filterEnvSemi - center.filterEnvSemi) * .46f).coerceIn(-36f, 48f)
+        } else center.filterEnvSemi
+        val filterDecayMs = if (style != null) {
+            (center.filterDecayMs + (style.filterDecayMs - center.filterDecayMs) * .46f).coerceIn(5f, 800f)
+        } else center.filterDecayMs
+        val clapSpreadMs = if (center.voice == DrumVoice.CLAP && style != null) {
+            (center.clapSpreadMs + (style.clapSpreadMs - center.clapSpreadMs) * .60f).coerceIn(4f, 32f)
+        } else center.clapSpreadMs
+        val noiseColorQ = if (style != null) {
+            (center.noiseColorQ + (style.noiseColorQ - center.noiseColorQ) * .40f).coerceIn(0f, 6f)
+        } else center.noiseColorQ
+        val sweep = if (style != null) {
+            (center.sweep + (style.sweep - center.sweep) * .42f).coerceIn(0f, 1f)
+        } else center.sweep
         val aggressive909 = flavor in setOf(
             KitFlavor.TR909_TECHNO_CLUB,
             KitFlavor.TR909_ACID_RAVE,
@@ -211,10 +265,24 @@ internal object VaRhythmKits {
             rhythmModel = flavor.rhythmModel,
             pitchHz = pitch,
             decayMs = center.decayMs * decayRatio,
-            noiseDecayMs = center.noiseDecayMs * decayRatio,
+            noiseDecayMs = noiseDecayMs * decayRatio,
+            noise = noise,
             toneHz = center.toneHz * toneScale * random.between(.96, 1.04),
-            sweep = (center.sweep + sweepBoost).coerceIn(0f, 1f),
-            drive = (center.drive + driveBoost).coerceIn(0f, 1f),
+            sweep = (sweep + sweepBoost).coerceIn(0f, 1f),
+            drive = (center.drive + driveBoost + if (style != null) style.drive * .24f else 0f).coerceIn(0f, 1f),
+            attackMs = attackMs,
+            transientPunch = transientPunch,
+            resonance = resonance,
+            pitchDecayMs = pitchDecayMs,
+            filterEnvSemi = filterEnvSemi,
+            filterDecayMs = filterDecayMs,
+            clapSpreadMs = clapSpreadMs,
+            noiseColorQ = noiseColorQ,
+            bellRatio = bellRatio,
+            bellDamping = bellDamping,
+            analogDrift = if (style != null) maxOf(center.analogDrift, style.analogDrift * .45f) else center.analogDrift,
+            vintageMode = if (style != null && style.vintageMode != VintageMode.CLEAN_16BIT) style.vintageMode else center.vintageMode,
+            driveCharacter = style?.driveCharacter ?: center.driveCharacter,
             snareSnappy = snappy,
             clickLevel = click,
             seed = random.nextInt()
