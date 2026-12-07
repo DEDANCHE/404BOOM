@@ -127,7 +127,7 @@ private fun AsianPercPatch.withGenreProfile(genre: AsianPercGenre): AsianPercPat
     return copy(
         decayMs = decayMs * p.decay,
         ombakBeatHz = if (supportsOmbak) ombakBeatHz * p.ombak else 0f,
-        pitchGlideSemi = pitchGlideSemi * p.glide,
+        pitchGlideSemi = if (referenceVoice == null) pitchGlideSemi * p.glide else pitchGlideSemi,
         barrelResonance = barrelResonance + p.barrel,
         brightness = brightness + p.brightness,
         cutoffHz = cutoffHz * p.cutoff,
