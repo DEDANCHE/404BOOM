@@ -1,0 +1,97 @@
+package com.dedanche.sp404companion.ui.viewmodel
+
+import com.dedanche.sp404companion.core.storage.KitSaveRequest
+import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal class SessionPersistenceCoordinator(
+    private val save: (KitSaveRequest) -> Boolean,
+    private val hasRecoveryArchive: () -> Boolean,
+    private val saveRequest: () -> KitSaveRequest,
+    private val startupRestore: () -> Job?,
+    private val deferredRestore: () -> Job?
+) {
+    constructor(
+        storage: LocalKitStorage,
+        saveRequest: () -> KitSaveRequest,
+        startupRestore: () -> Job?,
+        deferredRestore: () -> Job?
+    ) : this(
+        save = storage::save,
+        hasRecoveryArchive = storage::hasSessionRecoveryArchive,
+        saveRequest = saveRequest,
+        startupRestore = startupRestore,
+        deferredRestore = deferredRestore
+    )
+
+    companion object {
+        @Volatile private var closingWriter: Job? = null
+    }
+
+    internal val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val closing = CompletableDeferred<Unit>()
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+    internal val lock = Mutex()
+    private val saveFailedState = MutableStateFlow(false)
+    val saveFailed = saveFailedState.asStateFlow()
+    private val recoveryArchivedState = MutableStateFlow(false)
+    val recoveryArchived = recoveryArchivedState.asStateFlow()
+
+    internal val previousWriter: Job? = closingWriter
+    internal val writer: Job = run {
+        ioScope.launch {
+            previousWriter?.join()
+            while (requests.receiveCatching().isSuccess) {
+                withTimeoutOrNull(80L) { closing.await() }
+                startupRestore()?.join()
+                deferredRestore()?.join()
+                var retryDelay = 1_000L
+                while (true) {
+                    val isClosing = closing.isCompleted
+                    val saved = lock.withLock {
+                        requests.tryReceive()
+                        saveNow(saveRequest())
+                    }
+                    if (saved || isClosing) break
+                    withTimeoutOrNull(retryDelay) { closing.await() }
+                    retryDelay = (retryDelay * 2).coerceAtMost(8_000L)
+                }
+            }
+        }.also { job ->
+            job.invokeOnCompletion {
+                if (closingWriter === job) closingWriter = null
+            }
+        }
+    }
+
+    fun requestPersist() {
+        requests.trySend(Unit)
+    }
+
+    internal fun saveNow(request: KitSaveRequest): Boolean =
+        save(request).also {
+            saveFailedState.value = !it
+            recoveryArchivedState.value = hasRecoveryArchive()
+        }
+
+    internal fun refreshRecoveryArchived() {
+        recoveryArchivedState.value = hasRecoveryArchive()
+    }
+
+    internal fun close() {
+        closingWriter = writer
+        requests.close()
+        closing.complete(Unit)
+    }
+}

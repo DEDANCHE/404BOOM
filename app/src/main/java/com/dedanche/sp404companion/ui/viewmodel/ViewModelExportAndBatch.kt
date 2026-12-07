@@ -684,16 +684,16 @@ internal suspend fun RandomPadGeneratorViewModel.persistKitForUsb(kit: PendingKi
 }
 
 internal fun RandomPadGeneratorViewModel.saveExportSource(live: GeneratorUiState, request: GeneratorUiState): Boolean {
-    val saved = storage.save(live.copy(
-        targetProject = request.targetProject,
-        exportStereo = request.exportStereo,
-        exportWavFormats = request.exportWavFormats,
-        exportAsZip = request.exportAsZip,
-        exportTarget = request.exportTarget,
-        busFxMode = request.busFxMode
-    ).toKitSaveRequest())
-    _sessionSaveFailed.value = !saved
-    _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
+    val saved = sessionPersistence.saveNow(
+        live.copy(
+            targetProject = request.targetProject,
+            exportStereo = request.exportStereo,
+            exportWavFormats = request.exportWavFormats,
+            exportAsZip = request.exportAsZip,
+            exportTarget = request.exportTarget,
+            busFxMode = request.busFxMode
+        ).toKitSaveRequest()
+    )
     if (!saved) persistAsync()
     return saved
 }

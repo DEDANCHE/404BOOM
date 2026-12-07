@@ -67,7 +67,6 @@ internal data class PendingKitUsbExport(val kit: PendingKitFileExport, val expor
 class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val MAX_HISTORY = 3
-        @Volatile private var closingSessionWriter: Job? = null
         internal val VALID_ENGINE_TABS = EngineTab.VALID_IDS
     }
 
@@ -239,16 +238,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private val pendingEngineTabs = mutableSetOf<EngineTab>()
     private var savedEngineManifest: JSONObject? = null
     private var savedEngineTuning = KitTuning(36, MusicalScale.NATURAL_MINOR)
-    // A normal screen close drains pending saves after the session metadata has been restored.
-    internal val sessionIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    internal val sessionClosing = CompletableDeferred<Unit>()
-    internal val sessionWriter: Job
-    internal val persistRequests = Channel<Unit>(Channel.CONFLATED)
-    internal val persistenceLock = Mutex()
-    internal val _sessionSaveFailed = MutableStateFlow(false)
-    val sessionSaveFailed = _sessionSaveFailed.asStateFlow()
-    internal val _sessionRecoveryArchived = MutableStateFlow(false)
-    val sessionRecoveryArchived = _sessionRecoveryArchived.asStateFlow()
     internal var lastKitTab: Int = 0
     internal val padFlashJobs = mutableMapOf<Int, Job>()
     val trXsAudioPlayer = TrXsAudioPlayer(previewPlayer)
@@ -355,6 +344,18 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     internal val _state = MutableStateFlow(GeneratorUiState())
     val state: StateFlow<GeneratorUiState> = _state.asStateFlow()
+    internal val sessionPersistence = SessionPersistenceCoordinator(
+        storage = storage,
+        saveRequest = { _state.value.toKitSaveRequest() },
+        startupRestore = { startupRestoreJob },
+        deferredRestore = { deferredRestoreJob }
+    )
+    internal val sessionIoScope get() = sessionPersistence.ioScope
+    internal val sessionClosing get() = sessionPersistence.closing
+    internal val sessionWriter get() = sessionPersistence.writer
+    internal val persistenceLock get() = sessionPersistence.lock
+    val sessionSaveFailed = sessionPersistence.saveFailed
+    val sessionRecoveryArchived = sessionPersistence.recoveryArchived
 
     val availableDrumGenres: List<KitFlavor> = KitFlavor.entries.filter { it.rhythmModel != VaRhythmModel.VA }
     val available808Genres: List<Sub808Genre> = Sub808Genre.entries.toList()
@@ -370,33 +371,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
 
     init {
-        val previousWriter = closingSessionWriter
-        sessionWriter = sessionIoScope.launch {
-            previousWriter?.join()
-            while (persistRequests.receiveCatching().isSuccess) {
-                withTimeoutOrNull(80L) { sessionClosing.await() }
-                startupRestoreJob?.join()
-                deferredRestoreJob?.join()
-                var retryDelay = 1_000L
-                while (true) {
-                    val closing = sessionClosing.isCompleted
-                    val saved = persistenceLock.withLock {
-                        persistRequests.tryReceive()
-                        storage.save(_state.value.toKitSaveRequest()).also {
-                            _sessionSaveFailed.value = !it
-                            _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
-                        }
-                    }
-                    if (saved || closing) break
-                    withTimeoutOrNull(retryDelay) { sessionClosing.await() }
-                    retryDelay = (retryDelay * 2).coerceAtMost(8_000L)
-                }
-            }
-        }.also { writer ->
-            writer.invokeOnCompletion {
-                if (closingSessionWriter === writer) closingSessionWriter = null
-            }
-        }
         viewModelScope.launch {
             powerMonitor.isPowerDrainWarningActive.collect { warn ->
                 _state.update { it.copy(powerDrainWarning = warn) }
@@ -418,9 +392,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         startTrXsAutosaveWritersImpl()
         loadTrXsAutosavesImpl()
         startupRestoreJob = sessionIoScope.launch {
-            previousWriter?.join()
+            sessionPersistence.previousWriter?.join()
             val startupPair = storage.loadStartup()
-            _sessionRecoveryArchived.value = storage.hasSessionRecoveryArchive()
+            sessionPersistence.refreshRecoveryArchived()
             if (startupPair != null) {
                 val (restored, stateJson) = startupPair
                 val resDrum = restored.resolvedDrumGenre ?: (if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TR808_TRAP_DRILL else restored.selectedDrumGenre)
@@ -596,7 +570,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun persistAsync() {
-        persistRequests.trySend(Unit)
+        sessionPersistence.requestPersist()
     }
 
     internal fun launchRender(block: suspend CoroutineScope.() -> Unit): Job =
@@ -2666,12 +2640,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        closingSessionWriter = sessionWriter
+        sessionPersistence.close()
         markClosingTrXsWritersImpl()
-        persistRequests.close()
         tr6sPersistRequests.close()
         tr8sPersistRequests.close()
-        sessionClosing.complete(Unit)
         trXsDspJob?.cancel()
         trXsOpenJob?.cancel()
         trXsSampleLoadJob?.cancel()
