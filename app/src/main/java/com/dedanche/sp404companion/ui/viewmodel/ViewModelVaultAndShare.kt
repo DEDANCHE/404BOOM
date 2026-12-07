@@ -25,7 +25,7 @@ internal fun RandomPadGeneratorViewModel.morphWithVaultKitImpl(kit: SavedUserKit
     val tab = current.activeTab
     if (tab !in VALID_ENGINE_TABS || current.activePads.size != 16) return
     viewModelScope.launch(Dispatchers.IO) {
-        val donorPads = vaultStorage.loadKitPads(kit)
+        val donorPads = vaultStorage.loadKitPads(kit)?.toPadSlotsUi()
         if (donorPads?.size != 16) {
             _state.update { it.copy(statusMessage = "ERR: CANNOT READ MORPH DONOR") }
             return@launch
@@ -209,7 +209,7 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
     val shaping = buildShapingConfig(current, current.activeTab) ?: KitShapingConfig()
     if (KitShareCodec.supportsSnapshot(tag)) {
         return KitShareCodec.encodeSnapshot(tag, genreName, tuning.rootNote, tuning.scale,
-            current.activeBpm, seed, current.activePads, shaping)
+            current.activeBpm, seed, current.activePads.toStoredPadSlots(), shaping)
     }
     return KitShareCodec.encode(
         engineTag = tag,
@@ -218,7 +218,7 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
         scale = tuning.scale,
         bpm = current.activeBpm,
         seedHex = seed,
-        pads = current.activePads,
+        pads = current.activePads.toStoredPadSlots(),
         shaping = shaping
     )
 }
@@ -381,7 +381,7 @@ internal fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) 
 internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
     vaultLoadJob?.cancel()
     vaultLoadJob = viewModelScope.launch(Dispatchers.IO) {
-        val loadedPads = vaultStorage.loadKitPads(kit)
+        val loadedPads = vaultStorage.loadKitPads(kit)?.toPadSlotsUi()
         if (loadedPads == null || loadedPads.size != 16) {
             _state.update { it.copy(statusMessage = "ERR: CORRUPT VAULT KIT") }
             return@launch
@@ -673,7 +673,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
     }
 
     val snapshot = decoded.padSnapshot
-    val matchesBank = snapshot == null || acceptsBankPads(targetTab, snapshot.map { it.slot })
+    val matchesBank = snapshot == null || acceptsBankPads(targetTab, snapshot.map { it.slot.toPadSlotUi() })
     val legacyBellKit = targetTab == DrumHitBank.COWBELL.tab && !matchesBank
     if (!matchesBank && !legacyBellKit) {
         _state.update { it.copy(statusMessage = "ERR: SHARE PADS DO NOT MATCH BANK") }
@@ -687,7 +687,8 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
         val exactPads = if (snapshot != null) {
             runCatchingCancellable {
                 runInterruptible {
-                    AudioRenderWorkers.mapIndexed(snapshot) { _, (slot, pcmChecksum) ->
+                    AudioRenderWorkers.mapIndexed(snapshot) { _, (storedSlot, pcmChecksum) ->
+                        val slot = storedSlot.toPadSlotUi()
                         if (slot.kitPad.renderRecipe == null && slot.kitPad.pcm.isEmpty() &&
                             KitShareCodec.isDxEmptySlot(decoded.engineTag, decoded.genreName, slot.index)
                         ) return@mapIndexed slot

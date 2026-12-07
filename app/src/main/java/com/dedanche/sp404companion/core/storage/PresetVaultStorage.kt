@@ -4,7 +4,6 @@ import android.content.Context
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -162,7 +161,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         scale: MusicalScale,
         suggestedBpm: Int,
         shareCode: String,
-        pads: List<PadSlotUi>,
+        pads: List<out PadSlotData>,
         tags: List<String> = emptyList(),
         isFavorite: Boolean = false
     ): SavedUserKit? = synchronized(ioLock) {
@@ -274,12 +273,12 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         }.getOrNull()
     }
 
-    fun loadKitPads(kit: SavedUserKit): List<PadSlotUi>? = synchronized(ioLock) {
+    fun loadKitPads(kit: SavedUserKit): List<StoredPadSlot>? = synchronized(ioLock) {
         return runCatching {
             val current = readIndex().firstOrNull { it.id == kit.id } ?: return@runCatching null
             val kitFolder = audioFolder(current) ?: return@runCatching null
             if (!kitFolder.exists()) return@runCatching null
-            val out = ArrayList<PadSlotUi>(16)
+            val out = ArrayList<StoredPadSlot>(16)
             for (i in 0 until 16) {
                 val pcmFile = File(kitFolder, "pad_%02d.pcm".format(Locale.ROOT, i))
                 val pcm = PcmStorageIo.readShortArrayLE(pcmFile) ?: return@runCatching null
@@ -301,7 +300,7 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
                         ?.let { pad = pad.withStereoFloatAudio(it) }
                 }
                 out.add(
-                    PadSlotUi(
+                    StoredPadSlot(
                         index = i,
                         kitPad = PadPatchStorage.restore(pad, current.padPatches.getOrNull(i)),
                         isLocked = current.padLocked.getOrElse(i) { false }

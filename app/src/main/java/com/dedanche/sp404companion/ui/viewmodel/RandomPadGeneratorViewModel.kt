@@ -445,14 +445,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     savedEngineTuning = KitTuning(restored.rootNote, restored.selectedScale)
                 }
 
-                if (restored.drumPads.size == 16) drumHistory.push(restored.drumSeedHex, resDrum, restored.drumPads, restored.rootNote, restored.selectedScale)
+                val restoredDrumPads = restored.drumPads.toPadSlotsUi()
+                if (restoredDrumPads.size == 16) drumHistory.push(restored.drumSeedHex, resDrum, restoredDrumPads, restored.rootNote, restored.selectedScale)
 
                 _state.update {
                     it.copy(
                         selectedDrumGenre = restored.selectedDrumGenre,
                         resolvedDrumGenre = resDrum,
                         drumSeedHex = restored.drumSeedHex,
-                        drumPads = restored.drumPads,
+                        drumPads = restoredDrumPads,
                         selected808Genre = restored.selected808Genre,
                         resolved808Genre = res808,
                         sub808SeedHex = restored.sub808SeedHex,
@@ -531,7 +532,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     val def = storage.loadDeferred(stateJson)
                     withContext(Dispatchers.Main.immediate) {
                         _state.update { st ->
-                            val restoredBanks = def.collectorBanks
+                            val restoredBanks = def.collectorBanks.map { it.toPadSlotsUi() }
                             val hasLocalEdits = st.collectorBanks.any { bank -> bank.any { !it.isFreeCollectorSlot() } }
                             val hasStoredPads = restoredBanks.any { bank -> bank.any { !it.isFreeCollectorSlot() } }
                             val addedBeforeLocal = if (hasLocalEdits && hasStoredPads) restoredBanks.size else 0
@@ -714,7 +715,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val manifest = checkNotNull(savedEngineManifest)
         var migratedCowbells = false
         if (_state.value.padsForTab(tab.tabId).isEmpty()) {
-            val savedPads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab) }
+            val savedPads = withContext(Dispatchers.IO) { storage.loadEnginePads(manifest, tab) }.toPadSlotsUi()
             val replacedIndices = if (tab == EngineTab.CB && savedPads.size == 16) {
                 savedPads.filterNot { DrumHitBank.COWBELL.acceptsAt(it.index, it.kitPad) }.map { it.index }.toSet()
             } else emptySet()
