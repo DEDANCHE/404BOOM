@@ -4,20 +4,20 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-internal const val SEQ_BANKS = 10
-internal const val SEQ_PADS = 16
-internal const val SEQ_TRACKS = SEQ_BANKS * SEQ_PADS
-internal const val SEQ_TICKS_PER_BEAT = 480
-internal const val SEQ_STEP = SEQ_TICKS_PER_BEAT / 4
-internal const val SEQ_MAX_EVENTS = 24_000
-internal val SEQ_PLAYBACK_LENGTHS = listOf(1, 2, 4, 8, 16, 32, 64)
+const val SEQ_BANKS = 10
+const val SEQ_PADS = 16
+const val SEQ_TRACKS = SEQ_BANKS * SEQ_PADS
+const val SEQ_TICKS_PER_BEAT = 480
+const val SEQ_STEP = SEQ_TICKS_PER_BEAT / 4
+const val SEQ_MAX_EVENTS = 24_000
+val SEQ_PLAYBACK_LENGTHS = listOf(1, 2, 4, 8, 16, 32, 64)
 
-internal data class SeqAddress(val bank: Int, val pad: Int) {
+data class SeqAddress(val bank: Int, val pad: Int) {
     val label: String get() = "${'A' + bank}${(pad + 1).toString().padStart(2, '0')}"
     val index: Int get() = bank * SEQ_PADS + pad
 }
 
-internal data class SeqEvent(
+data class SeqEvent(
     val tick: Int,
     val sound: SeqAddress,
     val velocity: Int,
@@ -28,10 +28,10 @@ internal data class SeqEvent(
     val gate: Boolean = duration > SEQ_STEP / 2,
     val nativeNote: SeqNativeNote? = null
 )
-internal data class SeqNativeNote(val pitchCode: Int, val offVelocity: Int, val flags: Int)
-internal data class SeqTimedEvent(val event: SeqEvent, val start: Int, val end: Int)
+data class SeqNativeNote(val pitchCode: Int, val offVelocity: Int, val flags: Int)
+data class SeqTimedEvent(val event: SeqEvent, val start: Int, val end: Int)
 
-internal data class SeqPattern(
+data class SeqPattern(
     val bpm: Int = 120,
     val swing: Int = 0,
     val beats: Int = 4,
@@ -199,7 +199,7 @@ internal data class SeqPattern(
     }
 }
 
-internal enum class SeqQuantize(val label: String, val grid: Int, val shuffled: Boolean = false) {
+enum class SeqQuantize(val label: String, val grid: Int, val shuffled: Boolean = false) {
     OFF("OFF", 0),
     GRID_32("GRID 32", 60),
     GRID_16T("GRID 16.3", 80),
@@ -222,7 +222,7 @@ internal enum class SeqQuantize(val label: String, val grid: Int, val shuffled: 
     }
 }
 
-internal data class SeqSubstep(val label: String, val divisions: Int, val mask: Int) {
+data class SeqSubstep(val label: String, val divisions: Int, val mask: Int) {
     fun isActive(index: Int): Boolean = mask and (1 shl index) != 0
 
     fun offsets(): List<Int> = (0 until divisions).filter(::isActive)
@@ -239,11 +239,11 @@ internal data class SeqSubstep(val label: String, val divisions: Int, val mask: 
     }
 }
 
-internal data class SeqMix(val level: Int = 127, val muted: Boolean = false, val pan: Int = 0)
+data class SeqMix(val level: Int = 127, val muted: Boolean = false, val pan: Int = 0)
 
-internal const val SEQ_CHAIN_LIMIT = 16
-internal enum class SeqChainRepeat(val label: String) { ALL("ALL"), CURRENT("CURRENT"), OFF("OFF") }
-internal data class SeqPatternChain(val slots: List<SeqAddress> = emptyList(), val repeat: SeqChainRepeat = SeqChainRepeat.ALL) {
+const val SEQ_CHAIN_LIMIT = 16
+enum class SeqChainRepeat(val label: String) { ALL("ALL"), CURRENT("CURRENT"), OFF("OFF") }
+data class SeqPatternChain(val slots: List<SeqAddress> = emptyList(), val repeat: SeqChainRepeat = SeqChainRepeat.ALL) {
     companion object {
         fun chainOneShot(repeat: SeqChainRepeat): Boolean = repeat == SeqChainRepeat.OFF
         fun chainRepeats(repeat: SeqChainRepeat): Boolean =
@@ -251,7 +251,7 @@ internal data class SeqPatternChain(val slots: List<SeqAddress> = emptyList(), v
     }
 }
 
-internal data class SeqProject(
+data class SeqProject(
     val patterns: Map<SeqAddress, SeqPattern> = emptyMap(),
     val mix: Map<SeqAddress, SeqMix> = emptyMap(),
     val protectedBanks: Set<Int> = emptySet(),

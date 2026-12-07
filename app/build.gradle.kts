@@ -63,6 +63,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:audio-dsp"))
+    implementation(project(":core:sequencer"))
     implementation("com.google.code.gson:gson:2.13.1")
     implementation("com.google.oboe:oboe:1.11.0")
     implementation(libs.androidx.core.ktx)

@@ -6,7 +6,7 @@ import java.io.InputStream
 /** File-level SP-404MKII pad patterns, using the captured PTN record layout.
  * Reference: https://github.com/TuscanPL/SparkyMK2/blob/main/docs/re/04-patterns.md
  */
-internal object SeqPatternBin {
+object SeqPatternBin {
     private const val RECORD = 8
     private const val PAD_FIRST = 0x2f
     private const val PADS_PER_GROUP = 5 * SEQ_PADS
@@ -14,7 +14,7 @@ internal object SeqPatternBin {
     private const val END = 0x8c
     private const val BASE_PITCH = 0x8d
     private const val MAX_GATE_TICKS = 0x10000
-    internal const val MAX_BYTES = (SEQ_MAX_EVENTS + 1024) * RECORD
+    const val MAX_BYTES = (SEQ_MAX_EVENTS + 1024) * RECORD
 
     fun read(input: InputStream, bpm: Int): SeqPattern {
         val bytes = ByteArrayOutputStream()
@@ -28,7 +28,7 @@ internal object SeqPatternBin {
         return decode(bytes.toByteArray(), bpm)
     }
 
-    internal fun decode(bytes: ByteArray, bpm: Int): SeqPattern {
+    fun decode(bytes: ByteArray, bpm: Int): SeqPattern {
         require(bytes.size >= 2 * RECORD && bytes.size % RECORD == 0) { "INVALID MKII BIN LENGTH" }
         fun byte(index: Int): Int = bytes[index].toInt() and 255
         val footer = bytes.size - RECORD

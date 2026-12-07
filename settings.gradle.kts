@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "SP404MK2-ASCII-RANDOM-GEN"
 include(":app")
 include(":core:audio-dsp")
+include(":core:sequencer")

@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 
 /** Format 0 with sample-bank channels and pad notes. */
-internal object SeqMidi {
+object SeqMidi {
     enum class Profile { STANDARD, SP404 }
     data class Track(val chokeGroup: Int, val hatPriority: Int, val muted: Boolean = false)
 
