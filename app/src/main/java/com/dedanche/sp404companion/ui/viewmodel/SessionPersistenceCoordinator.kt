@@ -2,6 +2,8 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.storage.KitSaveRequest
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import com.dedanche.sp404companion.core.storage.RestoredAppSnapshot
+import org.json.JSONObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,8 @@ internal class SessionPersistenceCoordinator(
     private val save: (KitSaveRequest) -> Boolean,
     private val hasRecoveryArchive: () -> Boolean,
     private val saveRequest: () -> KitSaveRequest,
+    private val loadStartup: () -> Pair<RestoredAppSnapshot, JSONObject>?,
+    private val loadDeferred: (JSONObject) -> LocalKitStorage.DeferredAppPads,
     private val startupRestore: () -> Job?,
     private val deferredRestore: () -> Job?
 ) {
@@ -31,6 +35,8 @@ internal class SessionPersistenceCoordinator(
         save = storage::save,
         hasRecoveryArchive = storage::hasSessionRecoveryArchive,
         saveRequest = saveRequest,
+        loadStartup = storage::loadStartup,
+        loadDeferred = storage::loadDeferred,
         startupRestore = startupRestore,
         deferredRestore = deferredRestore
     )
@@ -78,6 +84,11 @@ internal class SessionPersistenceCoordinator(
     fun requestPersist() {
         requests.trySend(Unit)
     }
+
+    internal fun loadStartupSnapshot(): Pair<RestoredAppSnapshot, JSONObject>? = loadStartup()
+
+    internal fun loadDeferredSnapshot(manifest: JSONObject): LocalKitStorage.DeferredAppPads =
+        loadDeferred(manifest)
 
     internal fun saveNow(request: KitSaveRequest): Boolean =
         save(request).also {

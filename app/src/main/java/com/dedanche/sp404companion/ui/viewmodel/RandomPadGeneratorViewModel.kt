@@ -393,7 +393,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         loadTrXsAutosavesImpl()
         startupRestoreJob = sessionIoScope.launch {
             sessionPersistence.previousWriter?.join()
-            val startupPair = storage.loadStartup()
+            val startupPair = sessionPersistence.loadStartupSnapshot()
             sessionPersistence.refreshRecoveryArchived()
             if (startupPair != null) {
                 val (restored, stateJson) = startupPair
@@ -505,7 +505,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 deferredRestoreJob = sessionIoScope.launch {
-                    val def = storage.loadDeferred(stateJson)
+                    val def = sessionPersistence.loadDeferredSnapshot(stateJson)
                     withContext(Dispatchers.Main.immediate) {
                         _state.update { st ->
                             val restoredBanks = def.collectorBanks.map { it.toPadSlotsUi() }

@@ -25,6 +25,8 @@ class SessionPersistenceCoordinatorTest {
             },
             hasRecoveryArchive = { attempts.get() > 0 },
             saveRequest = { GeneratorUiState().toKitSaveRequest() },
+            loadStartup = { null },
+            loadDeferred = { error("Deferred restore is not exercised by this test") },
             startupRestore = { null },
             deferredRestore = { null }
         )
