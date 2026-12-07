@@ -51,16 +51,17 @@ internal fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = fals
     drumRollJob?.cancel()
     drumRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedDrumGenre, KitGenerator::resolveFlavor)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.drumPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.drumPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = KitGenerator.resolveFlavor(current.selectedDrumGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = KitGenerator.generateRandomKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
@@ -89,16 +90,17 @@ internal fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false
     sub808RollJob?.cancel()
     sub808RollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selected808Genre, Sub808Synth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.sub808Pads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.sub808Pads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = Sub808Synth.resolveGenre(current.selected808Genre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = Sub808KitGenerator.generateRandom808Kit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
@@ -128,16 +130,17 @@ internal fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false)
     fmRollJob?.cancel()
     fmRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedFmGenre, FmDrumSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.fmPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.fmPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = FmDrumSynth.resolveGenre(current.selectedFmGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = FmDrumSynth.generateRandomFmKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = runInterruptible {
@@ -172,16 +175,17 @@ internal fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = fal
     modalRollJob?.cancel()
     modalRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedModalGenre, ModalDrumSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.modalPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.modalPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = ModalDrumSynth.resolveGenre(current.selectedModalGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = ModalDrumSynth.generateRandomModalKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
@@ -211,16 +215,17 @@ internal fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = fals
     chipRollJob?.cancel()
     chipRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedChipGenre, ChipDrumSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.chipPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.chipPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = ChipDrumSynth.resolveGenre(current.selectedChipGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
@@ -250,16 +255,17 @@ internal fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = 
     additiveRollJob?.cancel()
     additiveRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedAdditiveGenre, AdditiveDrumSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.additivePads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.additivePads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = AdditiveDrumSynth.resolveGenre(current.selectedAdditiveGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = AdditiveDrumSynth.generateRandomAdditiveKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
@@ -289,16 +295,17 @@ internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = fals
     percRollJob?.cancel()
     percRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedPercGenre, HandPercSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.percPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.percPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = HandPercSynth.resolveGenre(current.selectedPercGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = HandPercSynth.generateRandomPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
@@ -329,16 +336,17 @@ internal fun RandomPadGeneratorViewModel.rollSfx2KitImpl(initial: Boolean = fals
     sfx2RollJob?.cancel()
     sfx2RollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedSfx2Genre, Sfx2Synth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.sfx2Pads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.sfx2Pads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = Sfx2Synth.resolveGenre(current.selectedSfx2Genre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val (_, rawGenerated) = Sfx2Synth.generateRandomSfx2Kit(resolvedGenre, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
@@ -594,16 +602,17 @@ internal fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = 
     membraneRollJob?.cancel()
     membraneRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedMembraneGenre, MembraneDrumSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.membranePads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.membranePads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = MembraneDrumSynth.resolveGenre(current.selectedMembraneGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val rawGenerated = MembraneDrumSynth.generateRandomMembraneKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
@@ -632,16 +641,17 @@ internal fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean
     africanPercRollJob?.cancel()
     africanPercRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedAfricanPercGenre, AfricanPercSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.africanPercPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.africanPercPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = AfricanPercSynth.resolveGenre(current.selectedAfricanPercGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val rawGenerated = AfricanPercSynth.generateRandomAfricanPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
@@ -670,16 +680,17 @@ internal fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean =
     asianPercRollJob?.cancel()
     asianPercRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val roll = GenerationCoordinator.prepare(current.selectedAsianPercGenre, AsianPercSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
 
         val unlocked = if (initial || current.asianPercPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.asianPercPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        val resolvedGenre = AsianPercSynth.resolveGenre(current.selectedAsianPercGenre, Random(seedInt xor 0x404B00))
+        val resolvedGenre = roll.resolvedGenre
         val rawGenerated = AsianPercSynth.generateRandomAsianPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
@@ -721,10 +732,11 @@ internal fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = fa
             }
             return@launch
         }
-        val seedInt = Random.nextInt(0x1000, 0x10000)
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
-        val resolvedGenre = MalletBarSynth.resolveGenre(current.selectedMalletGenre, Random(seedInt xor 0x404B00))
+        val roll = GenerationCoordinator.prepare(current.selectedMalletGenre, MalletBarSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
+        val resolvedGenre = roll.resolvedGenre
         val rawGenerated = MalletBarSynth.generateRandomMalletKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
@@ -753,13 +765,11 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
     vintageDrumRollJob?.cancel()
     vintageDrumRollJob = launchRender launch@{
         val current = _state.value
-        val seedInt = Random.nextInt(0x1000, 0x10000)
         val selected = current.selectedVintageDrumGenre
         val effective = selected.takeIf { it != VintageDrumGenre.ANY } ?: current.resolvedVintageDrumGenre
-        val resolvedGenre = VintageDrumSynth.resolveGenre(
-            effective,
-            Random(seedInt xor 0x404B00)
-        )
+        val roll = GenerationCoordinator.prepare(effective, VintageDrumSynth::resolveGenre)
+        val seedInt = roll.seedInt
+        val resolvedGenre = roll.resolvedGenre
         val sameMachine = resolvedGenre.machineGroup != null &&
             resolvedGenre.machineGroup == current.resolvedVintageDrumGenre.machineGroup
         val replaceKit = initial || (
@@ -779,8 +789,8 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
             }
             return@launch
         }
-        val seedHex = "%04X".format(Locale.ROOT, seedInt)
-        val seededRandom = Random(seedInt)
+        val seedHex = roll.seedHex
+        val seededRandom = roll.random
         val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, activePadIndices = emptySet()) { ensureActive() }
         val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
         ensureActive()
