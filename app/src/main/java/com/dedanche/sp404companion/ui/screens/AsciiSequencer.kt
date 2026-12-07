@@ -152,11 +152,7 @@ private enum class StepScale(val label: String, val intervals: IntArray) {
 internal data class SeqColors(
     val fg: Color, val bg: Color, val accent: Color, val dim: Color, val padPalette: List<Color>
 )
-private data class SeqConfirmation(val text: String, val action: () -> Unit)
-
 private data class SeqCropPreview(val address: SeqAddress, val pattern: SeqPattern)
-
-private data class SeqAudioExportBlocker(val requiredSounds: List<SeqAddress>, val retry: () -> Unit)
 
 @Composable
 internal fun AsciiSequencer(
@@ -394,128 +390,6 @@ internal fun AsciiSequencer(
             dismiss = { audioExportBlocker = null }
         )
     }
-}
-
-@Composable
-private fun SeqBouncePadDialog(
-    state: GeneratorUiState, colors: SeqColors, onPad: (Int, Int) -> Unit, dismiss: () -> Unit
-) {
-    var selectedBank by rememberSaveable { mutableIntStateOf(state.activeCollectorBankIndex) }
-    val bank = selectedBank.coerceIn(0, state.collectorBanks.lastIndex.coerceAtLeast(0))
-    val pads = state.collectorBanks.getOrNull(bank).orEmpty()
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { SeqText("BOUNCE TO [PADS] B${bank + 1}", colors.accent) },
-        text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SeqKeyRow {
-                    for (index in state.collectorBanks.indices) {
-                        val free = state.collectorBanks[index].count { it.isFreeCollectorSlot() }
-                        SeqKey("B${index + 1} · $free FREE", colors, selected = index == bank) { selectedBank = index }
-                    }
-                }
-                AsciiPadGrid(Modifier.fillMaxWidth()) { index, modifier, compact ->
-                    val slot = pads.getOrNull(index)
-                    val free = slot?.isFreeCollectorSlot() == true
-                    val label = when {
-                        free -> "[EMPTY]"
-                        slot?.collectorMemoryDeferred == true -> "[ON DISK]"
-                        slot?.collectorRecovery != null -> "[UNREADABLE]"
-                        else -> slot?.kitPad?.name.orEmpty()
-                    }
-                    SeqPad(index + 1, index, label, colors, modifier, compact,
-                        enabled = free, highlighted = false, filled = !free, lit = false, queued = false) {
-                        onPad(bank, index)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text("CLOSE") } },
-        containerColor = colors.bg
-    )
-}
-
-@Composable
-private fun SeqAudioExportDialog(
-    blocker: SeqAudioExportBlocker,
-    state: GeneratorUiState,
-    project: SeqProject,
-    colors: SeqColors,
-    onLoadSounds: (Map<Int, Set<Int>>) -> Unit,
-    onBankMap: (Int) -> Unit,
-    dismiss: () -> Unit
-) {
-    var loadRequested by remember(blocker) { mutableStateOf(false) }
-    val slots = blocker.requiredSounds.associateWith { address ->
-        state.collectorBanks.getOrNull(project.collectorBank(address.bank))?.getOrNull(address.pad)
-    }
-    val unavailable = slots.filterValues { it == null || it.isEmptyCollectorSlot() }
-    val onDisk = unavailable.filterValues { it?.collectorMemoryDeferred == true }.keys
-        .groupBy { project.collectorBank(it.bank) }.mapValues { (_, sounds) -> sounds.map { it.pad }.toSet() }
-
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { SeqText(if (unavailable.isEmpty()) "AUDIO EXPORT READY" else "AUDIO EXPORT BLOCKED", colors.accent) },
-        text = {
-            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (unavailable.isEmpty()) {
-                    SeqText("ALL REQUIRED SOUNDS LOADED", colors.fg)
-                } else {
-                    val byBank = unavailable.entries.groupBy { it.key.bank }
-                    for ((bank, entries) in byBank) {
-                        val source = project.collectorBank(bank)
-                        SeqKey("${'A' + bank} → B${source + 1} · BANK MAP", colors) { onBankMap(bank) }
-                        val byStatus = entries.groupBy { (_, slot) ->
-                            when {
-                                slot?.collectorMemoryDeferred == true -> "ON DISK"
-                                slot?.collectorRecovery != null -> "UNREADABLE"
-                                else -> "MISSING"
-                            }
-                        }
-                        for ((status, sounds) in byStatus) {
-                            SeqText("$status ${sounds.joinToString(" ") { it.key.label }}", colors.dim)
-                        }
-                    }
-                    if (loadRequested) SeqText(state.statusMessage, colors.fg)
-                }
-            }
-        },
-        confirmButton = {
-            if (unavailable.isEmpty()) {
-                TextButton(onClick = { dismiss(); blocker.retry() }) { Text("RETRY EXPORT") }
-            } else if (onDisk.isNotEmpty()) {
-                TextButton(onClick = {
-                    loadRequested = true
-                    onLoadSounds(onDisk)
-                }) { Text("LOAD SOUNDS") }
-            }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("CLOSE") } },
-        containerColor = colors.bg
-    )
-}
-
-@Composable
-private fun SeqConfirmDialog(
-    request: SeqConfirmation,
-    colors: SeqColors,
-    details: (@Composable () -> Unit)? = null,
-    dismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SeqText(request.text, colors.fg)
-                details?.invoke()
-            }
-        },
-        confirmButton = { TextButton(onClick = { dismiss(); request.action() }) { Text("CONFIRM") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("CANCEL") } },
-        containerColor = colors.bg
-    )
 }
 
 @Composable
