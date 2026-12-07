@@ -581,8 +581,8 @@ internal fun RandomPadGeneratorViewModel.reloadCollectorBanks(
                 continue
             }
             val restored = withContext(Dispatchers.IO) {
-                storage.reloadDeferredCollectorPads(index, bank, collectorPcmAvailable(current), pads)
-            }
+                storage.reloadDeferredCollectorPads(index, bank.toStoredPadSlots(), collectorPcmAvailable(current), pads)
+            }.toPadSlotsUi()
             _state.update { live ->
                 if (live.collectorBanks.getOrNull(index) !== bank || restored == bank ||
                     (!forPattern && live.activeCollectorBankIndex != index)) return@update live

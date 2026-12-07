@@ -24,17 +24,13 @@ import org.junit.Test
 
 class OberheimSampleBankTest {
     @Test
-    fun allThreeSampleBanksCanStillRenderLegacyStyles() {
+    fun retainedSampleBankStylesStillRenderWhileRemovedPresetsStayHidden() {
         val originalBanks = listOf(VintageDrumGenre.DMX_SAMPLES, VintageDrumGenre.DX_SAMPLES, VintageDrumGenre.LM2_SAMPLES)
-        val rolandStyles = listOf(
-            VintageDrumGenre.TR707_TRAP, VintageDrumGenre.TR707_DRILL, VintageDrumGenre.TR707_HOODTRAP,
-            VintageDrumGenre.TR707_PHONK, VintageDrumGenre.TR707_BOOMBAP
-        )
         for (original in originalBanks) {
-            val savedGenres = VintageDrumGenre.entries.filter {
-                it.usesSampleBanks && it.machineGroup == original.machineGroup && it.isModern && it.styleId in 1..5
-            }
-            assertEquals(rolandStyles.map { it.suggestedBpm() }, savedGenres.map { it.suggestedBpm() })
+            val savedGenres = VintageDrumSynth.menuBanksFor(requireNotNull(original.machineGroup))
+                .filter { it.isModern && it.styleId in 1..5 }
+            val expectedBpm = if (original == VintageDrumGenre.DX_SAMPLES) listOf(92, 140, 130, 142, 146) else emptyList()
+            assertEquals(expectedBpm, savedGenres.map { it.suggestedBpm() })
             val (_, base) = VintageDrumSynth.generateRandomKit(original, Random(1), emptySet())
             val kitPatches = savedGenres.map { genre ->
                 val (_, styled) = VintageDrumSynth.generateRandomKit(genre, Random(1), setOf(2))
@@ -44,7 +40,7 @@ class OberheimSampleBankTest {
                 assertTrue(patches.filterNotNull().all { it.usesSampleBank && !it.modernMode })
                 patches
             }
-            assertEquals(5, kitPatches.distinct().size)
+            assertEquals(if (original == VintageDrumGenre.DX_SAMPLES) 5 else 0, kitPatches.distinct().size)
         }
     }
 

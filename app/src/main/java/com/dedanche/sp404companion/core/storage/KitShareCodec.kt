@@ -17,7 +17,6 @@ import com.dedanche.sp404companion.core.audio.Tr707SampleBank
 import com.dedanche.sp404companion.core.audio.Tr727SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
-import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -26,7 +25,7 @@ import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-data class SharedPadSnapshot(val slot: PadSlotUi, val pcmChecksum: Int)
+data class SharedPadSnapshot(val slot: StoredPadSlot, val pcmChecksum: Int)
 
 data class DecodedKitShareCode(
     val engineTag: String,
@@ -104,7 +103,7 @@ object KitShareCodec {
         scale: MusicalScale,
         bpm: Int,
         seedHex: String,
-        pads: List<PadSlotUi>,
+        pads: List<out PadSlotData>,
         shaping: KitShapingConfig
     ): String {
         if (engineTag !in snapshotEngines || pads.map { it.index } != (0..15).toList()) return ""
@@ -146,7 +145,7 @@ object KitShareCodec {
         scale: MusicalScale,
         bpm: Int,
         seedHex: String,
-        pads: List<PadSlotUi>,
+        pads: List<out PadSlotData>,
         shaping: KitShapingConfig = KitShapingConfig()
     ): String {
         var lockMask = 0
@@ -223,7 +222,7 @@ object KitShareCodec {
             if (entry.optBoolean("empty")) {
                 if (!isDxEmptySlot(engineTag, genreName, index)) return null
                 val empty = ShortArray(0)
-                return@List SharedPadSnapshot(PadSlotUi(index, KitPad(index, "", empty), isLocked = locked), empty.contentHashCode())
+                return@List SharedPadSnapshot(StoredPadSlot(index, KitPad(index, "", empty), isLocked = locked), empty.contentHashCode())
             }
             val name = entry.getString("name")
             val mute = entry.getInt("mute")
@@ -231,7 +230,7 @@ object KitShareCodec {
             val pad = PadPatchStorage.restoreSnapshot(KitPad(index, name, ShortArray(0), muteGroup = mute), entry.getString("patch"))
                 ?: return null
             if (!acceptsSnapshotPatch(engineTag, pad)) return null
-            val slot = PadSlotUi(index, pad, isLocked = locked)
+            val slot = StoredPadSlot(index, pad, isLocked = locked)
             SharedPadSnapshot(slot, entry.getInt("pcmChecksum"))
         }
     }.getOrNull()

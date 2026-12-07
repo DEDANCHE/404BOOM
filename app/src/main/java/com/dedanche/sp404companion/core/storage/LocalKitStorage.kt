@@ -33,9 +33,7 @@ import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
-import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
-import com.dedanche.sp404companion.ui.viewmodel.emptyCollectorBank
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,8 +49,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     }
     constructor(context: Context) : this(context.applicationContext.filesDir)
 
+    private fun emptyStoredCollectorBank(): List<StoredPadSlot> =
+        List(16) { index -> StoredPadSlot(index, KitPad(index, "---", ShortArray(0))) }
+
     data class DeferredAppPads(
-        val collectorBanks: List<List<PadSlotUi>>,
+        val collectorBanks: List<List<StoredPadSlot>>,
         val activeCollectorBankIndex: Int,
         val batchQueue: Map<Char, BatchBankEntry>,
         val unreadableBatchCount: Int,
@@ -105,7 +106,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                         retainedAudio.add(file.removeSuffix(".pcm") + "_stereo.pcm")
                     }
                 }
-                fun bankPads(key: String, prefix: String, pads: List<PadSlotUi>): JSONArray {
+                fun bankPads(key: String, prefix: String, pads: List<StoredPadSlot>): JSONArray {
                     val existing = previous.optJSONArray(key)
                         ?: if (key == "drumPads") previous.optJSONArray("pads") else null
                     if (pads.isEmpty() && existing != null) {
@@ -195,12 +196,18 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     }
 
                     for (tab in EngineTab.entries) {
-                        put(tab.storageKey, bankPads(tab.storageKey, tab.storagePrefix, state.padsForTab(tab.tabId)))
+                        val pads = state.padsForTab(tab.tabId).map {
+                            StoredPadSlot(it.index, it.kitPad, it.isLocked, it.collectorRecovery, it.collectorMemoryDeferred)
+                        }
+                        put(tab.storageKey, bankPads(tab.storageKey, tab.storagePrefix, pads))
                     }
                     put("activeCollectorBankIndex", state.activeCollectorBankIndex)
                     val collectorArr = JSONArray()
                     state.collectorBanks.forEachIndexed { bIdx, bank ->
-                        val serialized = serializePads("collector_$bIdx", bank, nextPads, newFiles, collector = true)
+                        val storedBank = bank.map {
+                            StoredPadSlot(it.index, it.kitPad, it.isLocked, it.collectorRecovery, it.collectorMemoryDeferred)
+                        }
+                        val serialized = serializePads("collector_$bIdx", storedBank, nextPads, newFiles, collector = true)
                         bank.forEachIndexed { index, slot ->
                             slot.collectorRecovery?.let { raw ->
                                 val record = JSONObject(raw)
@@ -220,7 +227,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                         queue.put(record)
                     }
                     for ((bank, entry) in state.batchQueue.toSortedMap()) {
-                        val pads = serializePads("batch_$bank", entry.pads.map { PadSlotUi(it.padIndex, it) },
+                        val pads = serializePads("batch_$bank", entry.pads.map { StoredPadSlot(it.padIndex, it) },
                             nextPads, newFiles)
                         queue.put(serializeBatchBank(entry, pads))
                     }
@@ -311,7 +318,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
 
     private fun serializePads(
         prefix: String,
-        pads: List<PadSlotUi>,
+        pads: List<StoredPadSlot>,
         nextPads: MutableMap<String, SavedPad>,
         newFiles: MutableList<File>,
         collector: Boolean = false
@@ -532,21 +539,21 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 asianPercPads = emptyList(),
                 malletPads = emptyList(),
                 vintageDrumPads = emptyList(),
-                collectorBanks = listOf(emptyCollectorBank()),
+                collectorBanks = listOf(emptyStoredCollectorBank()),
                 activeCollectorBankIndex = 0
             )
             snapshot to json
         }.getOrNull()
     }
 
-    private fun restoreBank(tab: Int, prefix: String, manifest: JSONArray?): List<PadSlotUi> {
+    private fun restoreBank(tab: Int, prefix: String, manifest: JSONArray?): List<StoredPadSlot> {
         if (manifest == null || manifest.length() == 0) return emptyList()
         val pads = runCatching { deserializePads(prefix, manifest) }.getOrDefault(emptyList())
         unreadableBanks = if (pads.size == 16) unreadableBanks - tab else unreadableBanks + tab
         return pads
     }
 
-    internal fun loadEnginePads(json: JSONObject, tab: EngineTab): List<PadSlotUi> = synchronized(ioLock) {
+    internal fun loadEnginePads(json: JSONObject, tab: EngineTab): List<StoredPadSlot> = synchronized(ioLock) {
         val manifest = json.optJSONArray(tab.storageKey)
             ?: if (tab == EngineTab.VA) json.optJSONArray("pads") else null
         restoreBank(tab.tabId, tab.storagePrefix, manifest)
@@ -560,7 +567,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val indices = listOf(activeCollectorBankIdx) + (0 until collectorArr.length()).filter { it != activeCollectorBankIdx }
             var remaining = COLLECTOR_PCM_LIMIT_BYTES
             val restored = indices.associateWith { bankIndex ->
-                restoreCollectorSlots(bankIndex, emptyCollectorBank(), remaining) { slot ->
+                restoreCollectorSlots(bankIndex, emptyStoredCollectorBank(), remaining) { slot ->
                     collectorArr.optJSONArray(bankIndex)?.optJSONObject(slot.index)
                 }.also { bank ->
                     remaining -= bank.sumOf { collectorPadPcmBytes(it.kitPad) }
@@ -568,7 +575,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             }
             List(collectorArr.length()) { restored.getValue(it) }
         } else {
-            listOf(emptyCollectorBank())
+            listOf(emptyStoredCollectorBank())
         }
 
         val batchQueue = deserializeBatchQueue(json.optJSONArray("batchQueue"))
@@ -612,8 +619,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     }
 
     internal fun reloadDeferredCollectorPads(
-        bankIndex: Int, bank: List<PadSlotUi>, available: Long, pads: Set<Int>? = null
-    ): List<PadSlotUi> = synchronized(ioLock) {
+        bankIndex: Int, bank: List<StoredPadSlot>, available: Long, pads: Set<Int>? = null
+    ): List<StoredPadSlot> = synchronized(ioLock) {
         restoreCollectorSlots(bankIndex, bank, available, cache = false) { slot ->
             if (slot.collectorMemoryDeferred && (pads == null || slot.index in pads)) {
                 slot.collectorRecovery?.let(::JSONObject)
@@ -622,9 +629,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     }
 
     private fun restoreCollectorSlots(
-        bankIndex: Int, slots: List<PadSlotUi>, available: Long, cache: Boolean = true,
-        recordFor: (PadSlotUi) -> JSONObject?
-    ): List<PadSlotUi> {
+        bankIndex: Int, slots: List<StoredPadSlot>, available: Long, cache: Boolean = true,
+        recordFor: (StoredPadSlot) -> JSONObject?
+    ): List<StoredPadSlot> {
         var remaining = available
         return slots.mapIndexed { index, slot ->
             val record = recordFor(slot) ?: return@mapIndexed slot
@@ -671,7 +678,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     savedPads["collector_${bankIndex}_$index"] = SavedPad(pcmFile, pcm, stereo, pad.storedMonoFloat(), pad.storedStereoFloat())
                 }
                 remaining -= collectorPadPcmBytes(pad)
-                PadSlotUi(index, PadPatchStorage.restore(pad, record.optString("patch")), record.optBoolean("isLocked", false))
+                StoredPadSlot(index, PadPatchStorage.restore(pad, record.optString("patch")), record.optBoolean("isLocked", false))
             }
             restored.getOrElse {
                 slot.copy(
@@ -683,9 +690,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         }
     }
 
-    private fun deserializePads(prefix: String, arr: JSONArray?): List<PadSlotUi> {
+    private fun deserializePads(prefix: String, arr: JSONArray?): List<StoredPadSlot> {
         if (arr == null || arr.length() != 16) return emptyList()
-        val list = ArrayList<PadSlotUi>(16)
+        val list = ArrayList<StoredPadSlot>(16)
         val seen = BooleanArray(16)
         val pendingSaved = ArrayList<Pair<String, SavedPad>>(16)
         for (i in 0 until 16) {
@@ -717,7 +724,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             if (versionedPcm.matches(pcmFile.name)) {
                 pendingSaved.add("${prefix}_${idx}" to SavedPad(pcmFile, pcm, stereo, pad.storedMonoFloat(), pad.storedStereoFloat()))
             }
-            list.add(PadSlotUi(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
+            list.add(StoredPadSlot(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }
         for ((k, v) in pendingSaved) savedPads[k] = v
         return list

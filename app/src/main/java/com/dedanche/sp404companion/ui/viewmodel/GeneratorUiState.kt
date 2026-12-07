@@ -126,12 +126,12 @@ enum class ScreenOrientationMode(val label: String, val activityOrientation: Int
 }
 
 data class PadSlotUi(
-    val index: Int,
-    val kitPad: KitPad,
-    val isLocked: Boolean = false,
+    override val index: Int,
+    override val kitPad: KitPad,
+    override val isLocked: Boolean = false,
     val collectorRecovery: String? = null,
     val collectorMemoryDeferred: Boolean = false
-)
+): com.dedanche.sp404companion.core.storage.PadSlotData
 
 data class CollectorDropTarget(
     val bankIndex: Int,
