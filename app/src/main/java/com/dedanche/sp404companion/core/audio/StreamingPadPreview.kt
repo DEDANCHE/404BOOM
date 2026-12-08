@@ -27,6 +27,7 @@ internal object StreamingPadPreview {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(bufferBytes)
             .build()
+        check(track.state == AudioTrack.STATE_INITIALIZED) { "Long audio preview failed to initialize" }
         try {
             if (device != null) track.setPreferredDevice(device)
             track.setVolume(gain.coerceIn(0f, 1f))
@@ -42,6 +43,7 @@ internal object StreamingPadPreview {
             val playStartedNs = System.nanoTime()
             var lastHead = 0
             var lastProgress = playStartedNs
+            var stopRequested = false
             while (lastHead < totalFrames) {
                 coroutineContext.ensureActive()
                 val head = track.playbackHeadPosition
@@ -59,6 +61,10 @@ internal object StreamingPadPreview {
                     }
                     check(System.nanoTime() - lastProgress < 5_000_000_000L) { "Long audio preview stalled" }
                 } else {
+                    if (!stopRequested) {
+                        stopRequested = true
+                        track.stop()
+                    }
                     // Some HALs stop advancing playbackHeadPosition a few frames before totalFrames during drain,
                     // or complete tiny clips before playbackHeadPosition is ever polled > 0.
                     val nowNs = System.nanoTime()

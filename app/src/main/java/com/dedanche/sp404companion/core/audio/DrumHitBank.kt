@@ -146,6 +146,12 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
                 else -> kit
             }.map { it.copy(name = "${source.tag} ${it.name}") }.filter { pad ->
                 if (group == Group.DEFAULT) accepts(pad) else pad.hatGroup() == group
+            }.let { filtered ->
+                val seenOld = HashSet<Int>()
+                filtered.filter { pad ->
+                    val oldId = pad.vintageDrumPatch?.presetId ?: return@filter true
+                    seenOld.add(oldId)
+                }
             }
             if (candidates.isNotEmpty()) return candidates.random(random)
         }

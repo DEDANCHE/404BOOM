@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-08
+
+### Added
+
+- Added **Roland TR-626 (1987)** to `[OLD]` using 30 user-supplied 8-bit / 25 kHz PCM WAVs across **2×16-pad kits** (`Kit A (Drums)` and `Kit B (Alt & Latin)`), with per-voice `TUNE` (`±12st`), `DEC` (`10%–100%`), and `VOL`.
+- Added root `build.gradle.kts` (`apply false` plugin declarations) and explicit `NativeAudio` keep rule in `proguard-rules.pro`.
+
+### Changed
+
+- Filled all remaining empty pads in `[OLD]` (`TR-707`, `TR-727`, `RZ-1`, `Drumtraks`) with shared machine voices so every `[OLD]` machine populates all 16 pads, while preserving legacy `SP404K3` empty-slot decoding.
+
+### Fixed
+
+- Fixed `VintageDrumPatch` default `presetId` / `seed` preservation, LinnDrum `DrumVoice.TOM` filter routing, `VaVoiceRenderer` `decay` sanitization, `CoupledMalletModes` underdamped guard, `PostChainProcessor` non-integer sample-rate ratio, `TUBE_ASYMMETRIC` monotonicity, and `MasterColorProcessor` DC-blocker/softLimit order.
+- Hardened `PadPreviewPlayer` streaming latch/cache eviction, `StreamingPadPreview.stop()`, `AudioEngine.cpp` `presentationTime()` / `sequenceCapture()`, `Sp404UsbBankExporter` `.BAK` overwrite & flash receipt retirement, `RolandUsbMidi` pre-flight/DT1 filtering, `FormatT8kT6k` planar stereo offset, `TrDspProcessor` pre-allocation validation, `LocalKitStorage` float budget & `rootNote` bounds, `PresetVaultStorage` mute group bounds (`0..16`), and ViewModel/Sequencer concurrency & gesture keys.
+
 ## 2026-12-07
 
 ### Added

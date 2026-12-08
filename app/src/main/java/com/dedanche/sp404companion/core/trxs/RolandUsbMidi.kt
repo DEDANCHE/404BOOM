@@ -162,8 +162,8 @@ class RolandUsbMidi(private val context: Context) {
                         val full = partial.toByteArray()
                         partial.reset()
                         parseIfValidRolandDt1(full)
-                    } else if ((b and 0x80) != 0) {
-                        // Unexpected non-realtime status byte aborts truncated SysEx
+                    } else if ((b and 0x80) != 0 || partial.size() >= 8192) {
+                        // Unexpected non-realtime status byte or oversized SysEx aborts truncated message
                         partial.reset()
                         inSysEx = false
                     } else {
@@ -187,6 +187,7 @@ class RolandUsbMidi(private val context: Context) {
             val addr = pkt.copyOfRange(8, 12)
             val payload = pkt.copyOfRange(12, pkt.size - 2)
             synchronized(lock) {
+                if (queue.size >= 256) queue.removeFirst()
                 queue.addLast(Pair(addr, payload))
                 lock.notifyAll()
             }
@@ -280,13 +281,19 @@ class RolandUsbMidi(private val context: Context) {
         while (true) {
             val (address, reply) = receiver.awaitReply(10000L)
                 ?: throw IllegalStateException("Hardware stopped responding during transfer.")
+            val isProg = address.contentEquals(progAddr)
+            val isStart = address.contentEquals(startAddr)
+            if (!isProg && !isStart) continue
             val statusByte = reply.firstOrNull()?.let { it.toInt() and 0xFF }
-            if (address.contentEquals(progAddr) && statusByte != null) {
+            if (isProg && statusByte != null) {
                 if (statusByte > 100) {
                     throw IllegalStateException("Hardware rejected transfer (code $statusByte).")
                 }
-                if (statusByte == 100) return
-            } else if (address.contentEquals(startAddr) && statusByte != null && statusByte != 0) {
+                if (statusByte == 100) {
+                    if (pos >= payloadData.size) return
+                    throw IllegalStateException("Hardware terminated transfer early ($pos/${payloadData.size} bytes).")
+                }
+            } else if (isStart && statusByte != null && statusByte != 0) {
                 throw IllegalStateException("Hardware refused transfer (code $statusByte).")
             }
             if (pos < payloadData.size) {
@@ -339,6 +346,7 @@ class RolandUsbMidi(private val context: Context) {
 
         val handler = Handler(Looper.getMainLooper())
 
+        try {
         mm.openDevice(deviceInfo, { midiDevice: MidiDevice? ->
             if (midiDevice == null) {
                 transferInProgress.set(false)
@@ -349,6 +357,7 @@ class RolandUsbMidi(private val context: Context) {
             Thread {
                 var inputPort: MidiInputPort? = null
                 var outputPort: MidiOutputPort? = null
+                var receiver: SysExReceiver? = null
                 try {
                     val portInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
                     val portNumber = portInfo?.portNumber ?: 0
@@ -362,28 +371,40 @@ class RolandUsbMidi(private val context: Context) {
                     val modelId = if (kit.machine == MachineType.TR_6S) MODEL_ID_TR6S else MODEL_ID_TR8S
                     val outPortInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }
                     outputPort = outPortInfo?.let { midiDevice.openOutputPort(it.portNumber) }
-                    val receiver = outputPort?.let { port -> SysExReceiver(modelId).also { port.connect(it) } }
+                    receiver = outputPort?.let { port -> SysExReceiver(modelId).also { port.connect(it) } }
+                    if (receiver == null) {
+                        handler.post { completionCallback(false, "Device does not provide bidirectional USB MIDI output port") }
+                        return@Thread
+                    }
 
                     val slotIdx = (targetSlot - 1).coerceIn(0, 127)
                     val padIds = if (kit.machine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS
 
-                    if (receiver != null) {
-                        val playing = askCommand(inputPort, receiver, modelId, CMD_PLAYING)
-                        if ((playing.firstOrNull()?.toInt() ?: 0) != 0) {
-                            throw IllegalStateException("Stop playback on the ${kit.machine.displayName} before transferring data.")
+                    val playing = askCommand(inputPort, receiver, modelId, CMD_PLAYING)
+                    if ((playing.firstOrNull()?.toInt() ?: 0) != 0) {
+                        throw IllegalStateException("Stop playback on the ${kit.machine.displayName} before transferring data.")
+                    }
+
+                    // Pre-flight check total free memory and user sample slots before writing any pads to flash
+                    val totalUser = kit.slots.take(kit.padCount).count { it.isUserSample }
+                    if (totalUser > 0) {
+                        val freeAreaPre = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
+                        val longestFreePre = if (freeAreaPre.size >= 8) dec7(freeAreaPre.copyOfRange(4, 8)) else 0
+                        val topFreePre = if (freeAreaPre.size >= 12) dec7(freeAreaPre.copyOfRange(8, 12)) else kit.baseAddress
+                        val freeTonesPreReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
+                        val freeTonesPre = if (freeTonesPreReply.size >= 2) dec7(freeTonesPreReply.copyOfRange(0, 2)) else 0
+                        if (freeTonesPre < totalUser || kit.totalAllocatedBytes > longestFreePre ||
+                            topFreePre + kit.totalAllocatedBytes - 1 > MAX_SAMPLE_ADDR
+                        ) {
+                            throw IllegalStateException("Not enough free sample memory or slots on ${kit.machine.displayName} (run Optimize on hardware).")
                         }
                     }
 
                     // 1. Lock panel and show transfer message on hardware display (guarded by try/finally unlock)
                     val lockAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_LOCK))
-                    if (receiver != null) {
-                        val lockAck = askCommand(inputPort, receiver, modelId, CMD_LOCK, byteArrayOf(1))
-                        if ((lockAck.firstOrNull()?.toInt() ?: 0) != 0) {
-                            throw IllegalStateException("The ${kit.machine.displayName} refused to lock its panel.")
-                        }
-                    } else {
-                        val lockMsg = buildSysExMessage(modelId, CMD_DT1, lockAddr, byteArrayOf(1))
-                        inputPort.send(lockMsg, 0, lockMsg.size)
+                    val lockAck = askCommand(inputPort, receiver, modelId, CMD_LOCK, byteArrayOf(1))
+                    if ((lockAck.firstOrNull()?.toInt() ?: 0) != 0) {
+                        throw IllegalStateException("The ${kit.machine.displayName} refused to lock its panel.")
                     }
 
                     try {
@@ -396,7 +417,6 @@ class RolandUsbMidi(private val context: Context) {
                         val toneIds = mutableListOf<Int>()
                         var sampleAddr = kit.baseAddress
                         var userIdx = 0
-                        val totalUser = kit.slots.take(kit.padCount).count { it.isUserSample }
 
                         var totalStreamBytes = 1312
                         for (s in kit.slots.take(kit.padCount)) {
@@ -522,6 +542,7 @@ class RolandUsbMidi(private val context: Context) {
                 } catch (e: Exception) {
                     handler.post { completionCallback(false, "Transfer error: ${e.message}") }
                 } finally {
+                    try { receiver?.let { outputPort?.disconnect(it) } } catch (_: Exception) {}
                     try { inputPort?.close() } catch (_: Exception) {}
                     try { outputPort?.close() } catch (_: Exception) {}
                     try { midiDevice.close() } catch (_: Exception) {}
@@ -529,6 +550,10 @@ class RolandUsbMidi(private val context: Context) {
                 }
             }.start()
         }, Handler(Looper.getMainLooper()))
+        } catch (e: Exception) {
+            transferInProgress.set(false)
+            handler.post { completionCallback(false, "Failed to open USB MIDI device: ${e.message}") }
+        }
     }
 
     fun requestHardwareKit(
@@ -547,6 +572,7 @@ class RolandUsbMidi(private val context: Context) {
             return
         }
         val mainHandler = Handler(Looper.getMainLooper())
+        try {
         mgr.openDevice(deviceInfo, { midiDevice ->
             if (midiDevice == null) {
                 transferInProgress.set(false)
@@ -557,6 +583,7 @@ class RolandUsbMidi(private val context: Context) {
             Thread {
                 var inputPort: MidiInputPort? = null
                 var outputPort: MidiOutputPort? = null
+                var receiver: SysExReceiver? = null
                 try {
                     val outPortInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
                     val inPortInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }
@@ -584,7 +611,7 @@ class RolandUsbMidi(private val context: Context) {
                     }
                     val reqMsg = buildSysExMessage(modelId, CMD_DT1, startAddr, payload)
 
-                    val receiver = SysExReceiver(modelId)
+                    receiver = SysExReceiver(modelId)
                     outputPort.connect(receiver)
                     inputPort.send(reqMsg, 0, reqMsg.size)
 
@@ -618,6 +645,7 @@ class RolandUsbMidi(private val context: Context) {
                 } catch (e: Exception) {
                     mainHandler.post { completionCallback(false, null, "USB error: ${e.message}") }
                 } finally {
+                    try { receiver?.let { outputPort?.disconnect(it) } } catch (_: Exception) {}
                     try { inputPort?.close() } catch (_: Exception) {}
                     try { outputPort?.close() } catch (_: Exception) {}
                     try { midiDevice.close() } catch (_: Exception) {}
@@ -625,6 +653,10 @@ class RolandUsbMidi(private val context: Context) {
                 }
             }.start()
         }, Handler(Looper.getMainLooper()))
+        } catch (e: Exception) {
+            transferInProgress.set(false)
+            mainHandler.post { completionCallback(false, null, "Failed to open USB MIDI device: ${e.message}") }
+        }
     }
 
     private fun buildSysExMessage(modelId: ByteArray, cmd: Byte, address: ByteArray, payload: ByteArray): ByteArray {

@@ -236,9 +236,16 @@ class BiquadFilter(
     fun process(input: Double): Double {
         val x = if (input.isFinite()) input else 0.0
         val y = b0 * x + z1
+        if (!y.isFinite()) {
+            z1 = 0.0
+            z2 = 0.0
+            return 0.0
+        }
         z1 = b1 * x - a1 * y + z2
         z2 = b2 * x - a2 * y
-        return if (y.isFinite()) y else 0.0
+        if (abs(z1) < 1e-18) z1 = 0.0
+        if (abs(z2) < 1e-18) z2 = 0.0
+        return y
     }
 }
 
@@ -489,7 +496,8 @@ internal class FixedDriveSaturator(private val drive: Double, private val charac
             DriveCharacter.TUBE_ASYMMETRIC -> {
                 val x = sample * gain
                 val bias = 0.14 * drive
-                val wet = tanh(x + bias * x * x)
+                val asymGain = if (x >= 0.0) 1.0 + bias else 1.0 - bias
+                val wet = tanh(x * asymGain)
                 sample + drive * (wet / (if (gain > 1) norm else 1.0) - sample)
             }
             DriveCharacter.WAVEFOLD -> sample * (1.0 - drive * .7) + sin(sample * gain * (PI * .5)) * (drive * .7)
@@ -532,8 +540,8 @@ class PostChainProcessor(
     private var lofiQuantLp = 0.0
     private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
     private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
-    private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, renderRate / 48000)
-    private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, renderRate / 48000)
+    private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, renderRate / 48000.0)
+    private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, renderRate / 48000.0)
     // Authentic E-mu SP-1200 chain: pre-ADC emphasis -> 26.04 kHz 12-bit R-2R S&H -> 4-pole 24 dB/oct SSM2044 filter -> output transformer weight
     private val isSp12Mode = vintageActive && vintageMode == VintageMode.VINTAGE_12BIT
     private val sp12ClockStep = 26040.0 / renderRate
@@ -804,11 +812,12 @@ object SynthAudioCommon {
                 sample + drive * (wet - sample)
             }
             DriveCharacter.TUBE_ASYMMETRIC -> {
-                // Smooth C-infinity asymmetric soft-clipping curve producing even harmonics without DC blowup
+                // Smooth monotonic asymmetric soft-clipping curve producing even harmonics without foldback
                 val gain = 1.0 + drive * 5.0
                 val x = sample * gain
                 val bias = 0.14 * drive
-                val wet = tanh(x + bias * x * x)
+                val asymGain = if (x >= 0.0) 1.0 + bias else 1.0 - bias
+                val wet = tanh(x * asymGain)
                 val norm = if (gain > 1.0) tanh(gain) else 1.0
                 val saturated = wet / norm
                 sample + drive * (saturated - sample)

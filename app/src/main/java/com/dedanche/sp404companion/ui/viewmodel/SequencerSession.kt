@@ -963,8 +963,12 @@ internal class SequencerSession(
     }
 
     private suspend fun captureAt(atNs: Long): PadPreviewPlayer.SequencePosition? =
-        suspendCancellableCoroutine { continuation ->
-            player.captureSequence(atNs) { continuation.resume(it) }
+        kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+            suspendCancellableCoroutine { continuation ->
+                player.captureSequence(atNs) {
+                    if (continuation.isActive) continuation.resume(it)
+                }
+            }
         }
 
     fun recordTap(
@@ -1146,11 +1150,13 @@ internal class SequencerSession(
         fun requestIn(loop: Long): Long = history[2 + (loop - oldest).toInt()]
     }
 
-    private suspend fun erasePoint(timeNs: Long): ErasePoint? = suspendCancellableCoroutine { continuation ->
-        // Two header words followed by the native loop history.
-        val history = LongArray(34)
-        player.captureSequence(timeNs, history) { position ->
-            continuation.resume(position?.let { ErasePoint(it, history) })
+    private suspend fun erasePoint(timeNs: Long): ErasePoint? = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+        suspendCancellableCoroutine { continuation ->
+            // Two header words followed by the native loop history.
+            val history = LongArray(34)
+            player.captureSequence(timeNs, history) { position ->
+                if (continuation.isActive) continuation.resume(position?.let { ErasePoint(it, history) })
+            }
         }
     }
 
@@ -1446,7 +1452,9 @@ internal class SequencerSession(
             return
         }
         try {
-            val pattern = SeqPatternBin.read(bytes.inputStream(), previous?.bpm ?: 120)
+            val pattern = withContext(Dispatchers.Default) {
+                SeqPatternBin.read(bytes.inputStream(), previous?.bpm ?: 120)
+            }
             if (!canImportBin(address)) return
             if (_project.value?.patterns?.get(address) != previous) {
                 _status.value = "TARGET PATTERN CHANGED"

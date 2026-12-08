@@ -38,7 +38,7 @@ internal class CoupledMalletModes(
 
     private class Resonance(sampleRate: Int, hz: Double, t60: Double) {
         private val omega = 2.0 * PI * hz
-        private val damping = ln(1000.0) / t60
+        private val damping = minOf(ln(1000.0) / t60.coerceAtLeast(1e-4), omega * 0.995)
         val frequency = sqrt(omega * omega - damping * damping)
         private val radius = exp(-damping / sampleRate)
         private val cosine = radius * cos(frequency / sampleRate)

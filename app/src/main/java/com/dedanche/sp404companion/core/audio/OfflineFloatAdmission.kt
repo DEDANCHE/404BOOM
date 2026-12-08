@@ -29,23 +29,30 @@ internal object OfflineFloatAdmission {
             if (live.remove(ref)) liveBytes -= ref.bytes
         }
     }
-    private fun ensureCapacityLocked(bytes: Long) {
-        reap()
-        if (bytes <= MAX_BYTES - chargedBytes - liveBytes) return
-        if (liveBytes > 0L) {
-            // Reclaim dead weak-referenced IO/temp arrays before rejecting an offline operation.
+    private fun ensureCapacity(bytes: Long) {
+        val shouldGc = synchronized(budgetLock) {
+            reap()
+            if (bytes <= MAX_BYTES - chargedBytes - liveBytes) return
+            liveBytes > 0L
+        }
+        if (shouldGc) {
+            // Reclaim dead weak-referenced IO/temp arrays outside budgetLock to avoid blocking render threads.
             System.gc()
             System.runFinalization()
-            reap()
         }
-        if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
+        synchronized(budgetLock) {
+            reap()
+            if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
+        }
     }
     private fun <T : Any> allocate(size: Int, width: Int, factory: () -> T): T {
         require(size >= 0)
         RenderCancellation.checkpoint(0)
         val bytes = size.toLong() * width
+        ensureCapacity(bytes)
         synchronized(budgetLock) {
-            ensureCapacityLocked(bytes)
+            reap()
+            if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
             liveBytes += bytes
         }
         try {

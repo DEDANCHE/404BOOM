@@ -13,4 +13,5 @@
 -keep class com.dedanche.sp404companion.core.audio.**Patch$* { *; }
 -keep class com.dedanche.sp404companion.core.audio.FmOperatorShape { *; }
 -keep class com.dedanche.sp404companion.core.audio.KitPad { *; }
+-keep class com.dedanche.sp404companion.core.audio.NativeAudio { *; }
 -keep class com.dedanche.sp404companion.core.storage.** { *; }

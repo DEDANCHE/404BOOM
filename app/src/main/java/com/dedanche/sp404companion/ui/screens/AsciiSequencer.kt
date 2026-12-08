@@ -532,7 +532,7 @@ internal fun SeqPad(
     val latestStrike by rememberUpdatedState(strike)
     val latestErase by rememberUpdatedState(beginErase)
     val input = if (enabled && (strike != null || beginErase != null)) {
-        Modifier.pointerInput(number, inputKey ?: label, strike != null, beginErase != null) {
+        Modifier.pointerInput(number, inputKey, strike != null, beginErase != null) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 down.consume()

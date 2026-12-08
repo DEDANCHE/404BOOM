@@ -233,7 +233,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile internal var startupRestoreJob: Job? = null
     @Volatile internal var deferredRestoreJob: Job? = null
     private val engineRestoreLock = Mutex()
-    private val pendingEngineTabs = mutableSetOf<EngineTab>()
+    private val pendingEngineTabs: MutableSet<EngineTab> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var savedEngineManifest: JSONObject? = null
     private var savedEngineTuning = KitTuning(36, MusicalScale.NATURAL_MINOR)
     internal var lastKitTab: Int = 0
@@ -593,7 +593,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val engine = EngineTab.fromTabId(next)
         tabRestoreWaitJob?.cancel()
         val previousTab = _state.value.activeTab
-        val needsEngine = engine != null && engine in pendingEngineTabs && _state.value.padsForTab(next).isEmpty()
+        val needsEngine = engine != null &&
+            engine in pendingEngineTabs &&
+            _state.value.padsForTab(next).isEmpty()
         if (startupRestoreJob?.isActive == true || needsEngine ||
             (needsCollector && deferredRestoreJob?.isActive == true)
         ) {
@@ -784,6 +786,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectDrumGenre(genre: KitFlavor) {
         cancelRollForTab(0)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(0)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.drumPads else current.drumPads.map { it.copy(isLocked = false) }
             current.copy(selectedDrumGenre = genre, drumPads = updatedPads, grooveBpmOverride = null, statusMessage = "VA GENRE: ${genre.shortLabel.uppercase()}")
@@ -793,6 +798,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select808Genre(genre: Sub808Genre) {
         cancelRollForTab(1)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(1)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.sub808Pads else current.sub808Pads.map { it.copy(isLocked = false) }
             current.copy(selected808Genre = genre, sub808Pads = updatedPads, grooveBpmOverride = null, statusMessage = "808 GENRE: ${genre.shortLabel.uppercase()}")
@@ -802,6 +810,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectFmGenre(genre: FmDrumGenre) {
         cancelRollForTab(2)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(2)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.fmPads else current.fmPads.map { it.copy(isLocked = false) }
             current.copy(selectedFmGenre = genre, fmPads = updatedPads, grooveBpmOverride = null, statusMessage = "FM GENRE: ${genre.shortLabel.uppercase()}")
@@ -811,6 +822,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectModalGenre(genre: ModalDrumGenre) {
         cancelRollForTab(3)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(3)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.modalPads else current.modalPads.map { it.copy(isLocked = false) }
             current.copy(selectedModalGenre = genre, modalPads = updatedPads, grooveBpmOverride = null, statusMessage = "MDL GENRE: ${genre.shortLabel.uppercase()}")
@@ -820,6 +834,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectChipGenre(genre: ChipDrumGenre) {
         cancelRollForTab(4)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(4)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.chipPads else current.chipPads.map { it.copy(isLocked = false) }
             current.copy(selectedChipGenre = genre, chipPads = updatedPads, grooveBpmOverride = null, statusMessage = "CHP GENRE: ${genre.shortLabel.uppercase()}")
@@ -829,6 +846,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectAdditiveGenre(genre: AdditiveDrumGenre) {
         cancelRollForTab(5)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(5)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.additivePads else current.additivePads.map { it.copy(isLocked = false) }
             current.copy(selectedAdditiveGenre = genre, additivePads = updatedPads, grooveBpmOverride = null, statusMessage = "ADD GENRE: ${genre.shortLabel.uppercase()}")
@@ -838,6 +858,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectPercGenre(genre: HandPercGenre) {
         cancelRollForTab(7)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(7)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.percPads else current.percPads.map { it.copy(isLocked = false) }
             current.copy(selectedPercGenre = genre, percPads = updatedPads, grooveBpmOverride = null, statusMessage = "LAT GENRE: ${genre.shortLabel.uppercase()}")
@@ -849,6 +872,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectMembraneGenre(genre: MembraneDrumGenre) {
         cancelRollForTab(12)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(12)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.membranePads else current.membranePads.map { it.copy(isLocked = false) }
             current.copy(selectedMembraneGenre = genre, membranePads = updatedPads, grooveBpmOverride = null, statusMessage = "PRC GENRE: ${genre.shortLabel.uppercase()}")
@@ -858,6 +884,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectAfricanPercGenre(genre: AfricanPercGenre) {
         cancelRollForTab(17)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(17)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.africanPercPads else current.africanPercPads.map { it.copy(isLocked = false) }
             current.copy(selectedAfricanPercGenre = genre, africanPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "AFR GENRE: ${genre.shortLabel.uppercase()}")
@@ -867,6 +896,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectAsianPercGenre(genre: AsianPercGenre) {
         cancelRollForTab(18)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(18)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.asianPercPads else current.asianPercPads.map { it.copy(isLocked = false) }
             current.copy(selectedAsianPercGenre = genre, asianPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "ASI GENRE: ${genre.shortLabel.uppercase()}")
@@ -876,6 +908,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectMalletGenre(genre: MalletGenre) {
         cancelRollForTab(MalletBarSynth.TAB)
+        tweakJob?.cancel()
+        reshapeJob?.cancel()
+        clearPadUndoForTab(MalletBarSynth.TAB)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.malletPads else current.malletPads.map { it.copy(isLocked = false) }
             current.copy(selectedMalletGenre = genre, malletPads = updatedPads, grooveBpmOverride = null, statusMessage = "MLT GENRE: ${genre.shortLabel.uppercase()}")
@@ -1048,7 +1083,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             startupRestoreJob?.join()
             deferredRestoreJob?.join()
-            pendingUnlockAllTabs.addAll(pendingEngineTabs)
+            engineRestoreLock.withLock {
+                pendingUnlockAllTabs.addAll(pendingEngineTabs)
+            }
             unlockLoadedPads()
         }
     }
@@ -1590,8 +1627,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { st ->
                     applied = false
                     val liveEffectiveTab = st.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-                    if (liveEffectiveTab != tab) return@update st
                     val live = st.padsForTab(tab)
+                    if (liveEffectiveTab != tab || live !== existing) return@update st
                     val updatedSlots = existing.mapIndexed { idx, slot ->
                         val locked = live.getOrNull(idx)?.isLocked ?: slot.isLocked
                         slot.copy(kitPad = shaped[idx], isLocked = locked)

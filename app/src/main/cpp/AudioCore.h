@@ -82,10 +82,12 @@ struct MacroFilterState {
             return x;
         }
 
-        const double ratio = std::max(1.0, targetCutoff) / std::max(1.0, currentCutoff);
-        currentCutoff *= std::exp(0.008 * std::log(ratio));
-        if ((control++ & 15) == 0) {
-            svf.set(currentCutoff, resonanceQ, rate);
+        if (std::abs(targetCutoff - currentCutoff) > 1e-3) {
+            const double ratio = std::max(1.0, targetCutoff) / std::max(1.0, currentCutoff);
+            currentCutoff *= std::exp(0.008 * std::log(ratio));
+            if ((control++ & 15) == 0) {
+                svf.set(currentCutoff, resonanceQ, rate);
+            }
         }
         const double y = (activeMode == 1) ? svf.low(x) : svf.high(x);
         return static_cast<float>(x + (y - x) * wetMix);
@@ -461,14 +463,14 @@ class Mixer {
         seqPosition.store((sequence->id<<seqPositionBits)|static_cast<uint64_t>(tick),std::memory_order_release);
     }
     void readSeqMix() {
-        const auto revision=seqMixRevision.load();
+        const auto revision=seqMixRevision.load(std::memory_order_acquire);
         if(revision==seqAppliedMix || (revision&1u))return;
         std::array<SeqGain,seqTrackCount> mix;
         for(int track=0;track<seqTrackCount;++track) {
-            const auto packed=seqRequestedMix[track].load();
+            const auto packed=seqRequestedMix[track].load(std::memory_order_relaxed);
             mix[track]={static_cast<float>(packed>>16)/65535.f,static_cast<float>(packed&0xffffu)/65535.f};
         }
-        if(seqMixRevision.load()!=revision)return;
+        if(seqMixRevision.load(std::memory_order_acquire)!=revision)return;
         seqGains=mix;
         seqAppliedMix=revision;
     }
@@ -684,7 +686,11 @@ public:
         }
     }
     void cancelSequence(int slot,uint64_t through) {
-        if(slot>=0 && slot<=seqTrackCount)seqCanceledThrough[slot].store(through,std::memory_order_release);
+        if(slot>=0 && slot<=seqTrackCount) {
+            uint64_t cur=seqCanceledThrough[slot].load(std::memory_order_relaxed);
+            while(cur<through && !seqCanceledThrough[slot].compare_exchange_weak(
+                cur,through,std::memory_order_release,std::memory_order_relaxed)){}
+        }
     }
     void setSeqMetronome(int level) {seqMetronomeLevel.store(std::clamp(level,0,5),std::memory_order_relaxed);}
     void setSeqMix(const std::array<uint32_t,seqTrackCount>& mix) {

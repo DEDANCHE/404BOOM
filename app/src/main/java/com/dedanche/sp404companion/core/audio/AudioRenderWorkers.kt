@@ -88,6 +88,9 @@ internal object AudioRenderWorkers {
                         if (aborted.get() || Thread.currentThread().isInterrupted) throw CancellationException("Superseded render")
                         result[i] = OfflineRenderRate.at(rate) { transform(i, items[i]) }
                     }
+                } catch (t: Throwable) {
+                    aborted.set(true)
+                    throw t
                 } finally {
                     inWorker.remove()
                 }

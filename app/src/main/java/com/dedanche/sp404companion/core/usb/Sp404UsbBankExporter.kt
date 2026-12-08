@@ -289,6 +289,7 @@ class Sp404UsbBankExporter(context: Context) {
             } catch (failure: Exception) {
                 // A failed cleanup stays in the journal. Stop only if the transport itself needs reopening.
                 if (!session.fileRepliesReliable || session.fileReplyPending) throw failure
+                retireFlashExport(session, target, receipt)
             }
         }
     }
@@ -593,6 +594,7 @@ class Sp404UsbBankExporter(context: Context) {
                     exportStereo = exportStereo,
                     onProgress = onProgress
                 )
+                retireFlashExport(session, target, receipt)
             }
         }
     }
@@ -651,6 +653,7 @@ class Sp404UsbBankExporter(context: Context) {
                 batchExportId?.let { append("|$it") }
             })
             val sdReceiptKeys = mutableListOf<String>()
+            val flashTargets = mutableListOf<Pair<FlashTarget, FlashReceipt>>()
             entries.forEachIndexed { batchIdx, entry ->
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val baseStep = batchIdx * 16
@@ -681,9 +684,11 @@ class Sp404UsbBankExporter(context: Context) {
                     ) { cur, _, text ->
                         onProgress(baseStep + cur, totalPads, "[${batchIdx + 1}/${entries.size}] $text")
                     }
+                    flashTargets += target to receipt
                 }
             }
             if (sdReceiptKeys.isNotEmpty()) clearSdReceipts(sdReceiptKeys)
+            for ((target, receipt) in flashTargets) retireFlashExport(session, target, receipt)
         }
     }
 
@@ -751,6 +756,7 @@ class Sp404UsbBankExporter(context: Context) {
                 throw IllegalStateException(
                     "Active project mismatch on SP-404MKII (expected ${targetProj0 + 1}, got ${verifiedProj0 + 1})"
                 )
+                retireFlashExport(session, target, receipt)
             }
         }
     }
@@ -840,7 +846,7 @@ class Sp404UsbBankExporter(context: Context) {
             if (statFileSize(session, backupPath) != null) {
                 if (statFileSize(session, path) == null) {
                     renameRemotePath(session, backupPath, path)
-                } else {
+                } else if (!allowOverwrite) {
                     error("Pattern $slotLabel has an unresolved backup. Existing pattern was left untouched.")
                 }
             }
@@ -879,8 +885,20 @@ class Sp404UsbBankExporter(context: Context) {
                 }
                 runCatching { unlinkRemoteFile(session, backupPath) }
             } finally {
-                if (!closed && session.fileRepliesReliable && !session.fileReplyPending) {
-                    runCatching { closeRemoteFileHandle(session, handle, stagingPath) }
+                if (!closed) {
+                    withContext(NonCancellable) {
+                        withTimeoutOrNull(2000L) {
+                            runCatching {
+                                if (session.fileRepliesReliable && !session.fileReplyPending) {
+                                    closeRemoteFileHandle(session, handle, stagingPath)
+                                } else {
+                                    session.writeMutex.withLock {
+                                        sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(handle))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             }
@@ -894,20 +912,22 @@ class Sp404UsbBankExporter(context: Context) {
         }
 
         val recovery = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            withSp404Session(device, recoverFlashCleanup = true) { session ->
-                ensureProjectSelected(session, targetProj0)
-                val path = flashPatternPath(projectNum1Based, patternIndex0)
-                val backupExists = statFileSize(session, backupPath) != null
-                if (overwriteArmed && backupExists) {
-                    if (statFileSize(session, path) != null) unlinkRemoteFile(session, path)
-                    renameRemotePath(session, backupPath, path)
-                } else if (!originalExisted && statFileSize(session, path) == binBytes.size.toLong() &&
-                    remoteFileMatches(session, path, binBytes)
-                ) {
-                    recoveredPublished = true
+            withTimeoutOrNull(10_000L) {
+                withSp404Session(device, recoverFlashCleanup = true) { session ->
+                    ensureProjectSelected(session, targetProj0)
+                    val path = flashPatternPath(projectNum1Based, patternIndex0)
+                    val backupExists = statFileSize(session, backupPath) != null
+                    if (overwriteArmed && backupExists) {
+                        if (statFileSize(session, path) != null) unlinkRemoteFile(session, path)
+                        renameRemotePath(session, backupPath, path)
+                    } else if (!originalExisted && statFileSize(session, path) == binBytes.size.toLong() &&
+                        remoteFileMatches(session, path, binBytes)
+                    ) {
+                        recoveredPublished = true
+                    }
+                    runCatching { unlinkRemoteFile(session, stagingPath) }
                 }
-                runCatching { unlinkRemoteFile(session, stagingPath) }
-            }
+            } ?: Result.failure(IllegalStateException("Pattern recovery timed out"))
         }
         cancellation?.let { throw it }
         if (recoveredPublished) return Result.success(Unit)
@@ -1352,6 +1372,7 @@ class Sp404UsbBankExporter(context: Context) {
                         }
                     }
                 }
+                retireFlashExport(session, target, receipt)
             }
         }
     }

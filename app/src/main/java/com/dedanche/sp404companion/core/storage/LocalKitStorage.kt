@@ -40,7 +40,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         internal const val COLLECTOR_PCM_LIMIT_BYTES = 48 * 1024 * 1024L
 
         internal fun collectorPadPcmBytes(pad: KitPad): Long =
-            (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
+            (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES +
+                ((pad.storedMonoFloat()?.size?.toLong() ?: 0L) +
+                    (pad.storedStereoFloat()?.size?.toLong() ?: 0L)) * Float.SIZE_BYTES
     }
     constructor(context: Context) : this(context.applicationContext.filesDir)
 
@@ -353,7 +355,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             val malletGenre = enumOrDefault(json.optString("selectedMalletGenre"), MalletGenre.CONCERT_MARIMBA)
             val vintageDrumGenre = VintageDrumSynth.parseGenre(json.optString("selectedVintageDrumGenre"), VintageDrumGenre.DMX_SAMPLES)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
-            val rootNote = json.optInt("rootNote", 36).coerceIn(36, 47)
+            val rootNote = json.optInt("rootNote", 36).coerceIn(24, 84)
             val drumSeedHex = json.optString("drumSeedHex").ifEmpty { json.optString("currentSeedHex", "0404") }
             val sub808SeedHex = json.optString("sub808SeedHex", "0808")
             val fmSeedHex = json.optString("fmSeedHex", "0F04")

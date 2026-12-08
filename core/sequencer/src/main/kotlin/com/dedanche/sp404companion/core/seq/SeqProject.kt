@@ -187,10 +187,17 @@ data class SeqPattern(
     fun resized(beats: Int, bars: Int): SeqPattern {
         if (beats == this.beats && bars == this.bars) return this
         val newBarTicks = beats * SEQ_TICKS_PER_BEAT
+        val newLengthTicks = newBarTicks * bars
         val resized = events.mapNotNull { event ->
             val bar = event.tick / barTicks
             val inBar = event.tick % barTicks
-            if (bar < bars && inBar < newBarTicks) event.copy(tick = bar * newBarTicks + inBar) else null
+            if (bar < bars && inBar < newBarTicks) {
+                val newTick = bar * newBarTicks + inBar
+                event.copy(
+                    tick = newTick,
+                    duration = event.duration.coerceAtMost((newLengthTicks - newTick).coerceAtLeast(1))
+                )
+            } else null
         }
         val length = loopBars.takeIf { it in 1 until bars } ?: 0
         return copy(beats = beats, bars = bars, events = resized,

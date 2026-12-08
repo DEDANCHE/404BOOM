@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <thread>
 #include <time.h>
 
 namespace boom {
@@ -123,6 +124,7 @@ public:
         const auto timestamp=stream->getTimestamp(CLOCK_MONOTONIC);
         if(!timestamp) return 0;
         const auto t=timestamp.value();
+        if(t.timestamp<=0 || t.position<0) return 0;
         const auto frameDelta=frame-streamFrameOrigin-t.position;
         return t.timestamp+static_cast<int64_t>(std::llround(frameDelta*(1e9/rate)));
     }
@@ -148,7 +150,7 @@ public:
                 mixer.render(scratch,step,channels);
                 const int32_t samples=step*channels;
                 for(int32_t i=0;i<samples;i++) {
-                    const float clamped=std::clamp(scratch[i],-1.0f,1.0f);
+                    const float clamped=std::isfinite(scratch[i])?std::clamp(scratch[i],-1.0f,1.0f):0.0f;
                     dst[done*channels+i]=static_cast<int16_t>(std::lrintf(clamped*32767.0f));
                 }
                 done+=step;
@@ -542,9 +544,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
     auto* engine=ptr(h);if(!engine || inputNs<=0)return 0;
     std::lock_guard<std::mutex> lock(engine->control);
     auto& mixer=engine->mixer;
-    for(int attempt=0;attempt<3;++attempt) {
-        const auto version=mixer.seqClockVersion.load();
-        if(version&1u)continue;
+    for(int attempt=0;attempt<6;++attempt) {
+        const auto version=mixer.seqClockVersion.load(std::memory_order_acquire);
+        if(version&1u){std::this_thread::yield();continue;}
         const auto rendered=mixer.seqClockFrame.load();
         if(mixer.seqClockCount.load()==0 && mixer.seqClockVersion.load()==version)return 0;
         const auto presentation=engine->presentationTime(static_cast<int64_t>(rendered));

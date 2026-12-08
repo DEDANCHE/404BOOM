@@ -1,7 +1,9 @@
 package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -128,7 +130,14 @@ internal object Tr626SampleBank {
             check(wav.channels == 1 && wav.sampleRate == PLAYBACK_HZ) {
                 "Unexpected TR-626 WAV format: $path"
             }
-            FloatArray(wav.pcmData.size) { wav.pcmData[it] / 32768f }
+            FloatArray(wav.pcmData.size) { wav.pcmData[it] / 32768f }.also { pcm ->
+                if (pcm.size >= 8 && abs(pcm[0]) > 0.04f) {
+                    val atkLen = minOf((PLAYBACK_HZ * 0.0005f).roundToInt().coerceAtLeast(4), pcm.size / 8)
+                    for (i in 0 until atkLen) {
+                        pcm[i] *= 0.5f * (1f - cos((PI * i / atkLen).toFloat()))
+                    }
+                }
+            }
         }
         val tunedClock = (PLAYBACK_HZ * 2.0.pow(patch.pitchSemitones / 12.0))
             .roundToInt()
@@ -154,7 +163,11 @@ internal object Tr626SampleBank {
                 poles = 4,
                 resonance = 0.02f,
                 drive = 0.01f,
-                tailVcaMs = if (v.id in (FIRST_ID + 9)..(FIRST_ID + 11)) 85f else 0f
+                tailVcaMs = when (v.id) {
+                    in (FIRST_ID + 9)..(FIRST_ID + 11) -> 85f
+                    in (FIRST_ID + 12)..(FIRST_ID + 14) -> 60f
+                    else -> 0f
+                }
             )
             3 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(10_800f, tunedClock * 0.44f),
@@ -188,14 +201,17 @@ internal object Tr626SampleBank {
             val holdFrames = minOf(audio.size / 8, sampleRate / 125)
             val tauSec = ((audio.size.toDouble() / sampleRate) * decayScale * 0.45).coerceAtLeast(0.012)
             val decay = exp(-1.0 / (tauSec * sampleRate))
-            val outLen = minOf(
-                audio.size,
-                (holdFrames + (sampleRate * tauSec * 6.0).toInt()).coerceAtLeast(128)
-            )
+            val wet = ((1.0 - decayScale) / 0.15).coerceIn(0.0, 1.0)
+            val outLen = if (decayScale <= 0.85f) {
+                minOf(audio.size, (holdFrames + (sampleRate * tauSec * 6.0).toInt()).coerceAtLeast(128))
+            } else {
+                audio.size
+            }
             var env = 1.0
             OfflineFloatAdmission.floats(outLen) { i ->
                 if (i >= holdFrames) env *= decay
-                audio[i] * (gain * env.toFloat())
+                val envGain = 1.0 - wet + wet * env
+                audio[i] * (gain * envGain.toFloat())
             }
         } else {
             OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
@@ -205,7 +221,11 @@ internal object Tr626SampleBank {
             out,
             sampleRate,
             attackFadeMs = 0.6f,
-            releaseFadeMs = if (v.drumVoice == DrumVoice.OPEN_HAT || v.drumVoice == DrumVoice.CYMBAL) 15f else 4f
+            releaseFadeMs = when {
+                v.drumVoice == DrumVoice.OPEN_HAT || v.drumVoice == DrumVoice.CYMBAL -> 15f
+                v.id == FIRST_ID -> 12f
+                else -> 4f
+            }
         )
         return out
     }

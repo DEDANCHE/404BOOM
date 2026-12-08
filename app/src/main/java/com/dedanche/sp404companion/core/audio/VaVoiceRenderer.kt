@@ -89,7 +89,8 @@ internal object VaVoiceRenderer {
         val renderRate = SAMPLE_RATE * oversample
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decay)
         val colorShaper = VaMachineColorProfiles.resolve(patch)?.let { profile ->
-            val dScale = (patch.decayMs.toDouble() / profile.refDecayMs.coerceAtLeast(10.0)).coerceIn(0.45, 2.5)
+            val rawScale = (decay * 1000.0) / profile.refDecayMs.coerceAtLeast(10.0)
+            val dScale = if (rawScale.isFinite()) rawScale.coerceIn(0.45, 2.5) else 1.0
             VaColorContourShaper(profile, renderRate, dScale)
         }
         val dt = 1.0 / renderRate

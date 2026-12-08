@@ -121,7 +121,7 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
     grooveJob = viewModelScope.launch {
         val session = coroutineContext[Job]
         var revision = 0L
-        var lastSentClockBpm = -1
+        val lastSentClockBpm = java.util.concurrent.atomic.AtomicInteger(-1)
         launch {
             var previousPads: List<PadSlotUi>? = null
             var previousPattern: GroovePattern? = null
@@ -141,9 +141,9 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
                         onTimedHit = { event ->
                             val current = _state.value
                             if (current.isGroovePlaying && current.activeTab == st.activeTab) {
-                                if (current.midiClockSyncEnabled && event.bpm != lastSentClockBpm) {
+                                if (current.midiClockSyncEnabled && event.bpm != lastSentClockBpm.get()) {
                                     midiTrigger.updateMidiClockBpm(event.bpm)
-                                    lastSentClockBpm = event.bpm
+                                    lastSentClockBpm.set(event.bpm)
                                 }
                                 current.midiLiveTarget.bankIndex?.let { bank ->
                                     for (pad in 0..15) if (event.mask and (1 shl pad) != 0) {
@@ -298,22 +298,26 @@ internal fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, au
     }
     if (!started) return
     viewModelScope.launch {
-        val res = exporter.inspectHardwareBank(device, proj, bankChar)
-        _state.update { st ->
-            res.fold(
-                onSuccess = { list ->
-                    val populated = list.count { !it.isEmpty }
-                    st.copy(
-                        isExporting = false,
-                        hardwareInspectBank = bankChar,
-                        hardwareInspectResults = list,
-                        statusMessage = "404 BANK $bankChar: $populated/16 PADS POPULATED"
-                    )
-                },
-                onFailure = { err ->
-                    st.copy(isExporting = false, statusMessage = "ERR SCAN: ${err.message ?: "USB FAIL"}")
-                }
-            )
+        try {
+            val res = exporter.inspectHardwareBank(device, proj, bankChar)
+            _state.update { st ->
+                res.fold(
+                    onSuccess = { list ->
+                        val populated = list.count { !it.isEmpty }
+                        st.copy(
+                            isExporting = false,
+                            hardwareInspectBank = bankChar,
+                            hardwareInspectResults = list,
+                            statusMessage = "404 BANK $bankChar: $populated/16 PADS POPULATED"
+                        )
+                    },
+                    onFailure = { err ->
+                        st.copy(isExporting = false, statusMessage = "ERR SCAN: ${err.message ?: "USB FAIL"}")
+                    }
+                )
+            }
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
     }
 }

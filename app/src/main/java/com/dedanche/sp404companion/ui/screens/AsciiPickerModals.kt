@@ -257,7 +257,7 @@ internal fun AsciiGenrePickerModal(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 when (state.activeTab) {
-                    1 -> items(viewModel.available808Genres) { genre ->
+                    1 -> items(viewModel.available808Genres, key = { it.name }) { genre ->
                         val selected = genre == state.selected808Genre
                         val itemColor = if (isPrism) fg else accent
                         Text(
@@ -269,7 +269,7 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.select808Genre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    2 -> items(viewModel.availableFmGenres) { genre ->
+                    2 -> items(viewModel.availableFmGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedFmGenre
                         Text(
                             text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
@@ -280,7 +280,7 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectFmGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    3 -> items(viewModel.availableModalGenres) { genre ->
+                    3 -> items(viewModel.availableModalGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedModalGenre
                         val itemColor = if (isPrism) fg else accent
                         Text(
@@ -338,7 +338,7 @@ internal fun AsciiGenrePickerModal(
                             }
                         }
                     }
-                    5 -> items(viewModel.availableAdditiveGenres) { genre ->
+                    5 -> items(viewModel.availableAdditiveGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedAdditiveGenre
                         val itemColor = if (isPrism) fg else accent
                         Text(
@@ -350,7 +350,7 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectAdditiveGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    7 -> items(viewModel.availablePercGenres) { genre ->
+                    7 -> items(viewModel.availablePercGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedPercGenre
                         val itemColor = if (isPrism) prismColors.prismAt(1) else accent
                         Text(
@@ -407,7 +407,7 @@ internal fun AsciiGenrePickerModal(
                             }
                         }
                     }
-                    12 -> items(viewModel.availableMembraneGenres) { genre ->
+                    12 -> items(viewModel.availableMembraneGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedMembraneGenre
                         val itemColor = if (isPrism) prismColors.prismAt(2) else fg
                         Text(
@@ -419,7 +419,7 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectMembraneGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    17 -> items(viewModel.availableAfricanPercGenres) { genre ->
+                    17 -> items(viewModel.availableAfricanPercGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedAfricanPercGenre
                         val itemColor = if (isPrism) prismColors.prismAt(1) else accent
                         Text(
@@ -431,7 +431,7 @@ internal fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectAfricanPercGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    18 -> items(viewModel.availableAsianPercGenres) { genre ->
+                    18 -> items(viewModel.availableAsianPercGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedAsianPercGenre
                         val itemColor = if (isPrism) prismColors.prismAt(2) else fg
                         Text(

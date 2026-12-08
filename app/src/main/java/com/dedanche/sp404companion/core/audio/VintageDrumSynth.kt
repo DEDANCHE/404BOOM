@@ -80,7 +80,7 @@ enum class VintageDrumGenre(
 }
 
 data class VintageDrumPatch(
-    val presetId: Int = 1,
+    val presetId: Int = OberheimSampleBank.FIRST_ID,
     val machineId: Int = 0,
     val pitchSemitones: Float = 0f,
     val decayScale: Float = 1f,
@@ -103,7 +103,8 @@ data class VintageDrumPatch(
         LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
     fun validated(): VintageDrumPatch {
-        val pid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
+        val rawPid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
+        val pid = if (VintageDrumSynth.hasActivePreset(rawPid)) rawPid else OberheimSampleBank.FIRST_ID
         val info = VintageDrumSynth.presetInfo(pid)
         if (DrumtraksSampleBank.contains(pid)) {
             return VintageDrumPatch(
@@ -112,7 +113,8 @@ data class VintageDrumPatch(
                 pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
                     ?.coerceIn(DrumtraksSampleBank.PITCH_MIN, DrumtraksSampleBank.PITCH_MAX) ?: 0f,
                 decayScale = 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
+                seed = seed
             )
         }
         if (Sp12SampleBank.contains(pid)) {
@@ -123,7 +125,8 @@ data class VintageDrumPatch(
                     ?.coerceIn(Sp12SampleBank.PITCH_MIN, Sp12SampleBank.PITCH_MAX) ?: 0f,
                 decayScale = decayScale.takeIf { it.isFinite() }
                     ?.coerceIn(Sp12SampleBank.DECAY_MIN, Sp12SampleBank.DECAY_MAX) ?: 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
+                seed = seed
             )
         }
         if (Tr626SampleBank.contains(pid)) {
@@ -134,7 +137,8 @@ data class VintageDrumPatch(
                     ?.coerceIn(Tr626SampleBank.PITCH_MIN, Tr626SampleBank.PITCH_MAX) ?: 0f,
                 decayScale = decayScale.takeIf { it.isFinite() }
                     ?.coerceIn(Tr626SampleBank.DECAY_MIN, Tr626SampleBank.DECAY_MAX) ?: 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
+                seed = seed
             )
         }
         if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid) ||
@@ -154,7 +158,8 @@ data class VintageDrumPatch(
                 machineId = info.machineId,
                 pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-limit, limit) ?: 0f,
                 decayScale = if (hasHatDecay && decayScale.isFinite()) decayScale.coerceIn(0f, 2f) else 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
+                seed = seed
             )
         }
         error("Inactive OLD preset $pid")
@@ -262,6 +267,13 @@ object VintageDrumSynth {
         .distinct()
         .flatMap(::menuBanksFor)
         .distinct()
+
+    internal fun hasActivePreset(id: Int): Boolean =
+        OberheimSampleBank.contains(id) || LinnDrumSampleBank.contains(id) ||
+            DrumulatorSampleBank.contains(id) || Tr505SampleBank.contains(id) ||
+            Tr707SampleBank.contains(id) || Tr727SampleBank.contains(id) ||
+            Rz1SampleBank.contains(id) || DrumtraksSampleBank.contains(id) ||
+            Sp12SampleBank.contains(id) || Tr626SampleBank.contains(id)
 
     fun presetInfo(presetId: Int): VintagePresetInfo {
         val id = presetId.coerceIn(0, PRESET_COUNT - 1)

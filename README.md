@@ -178,7 +178,7 @@ To transfer a BIN directly to the sampler, keep the same sound addresses and BPM
 
 From the sampler's top screen, hold **SHIFT** and press **pad 14**, then select **SAMPLE** to import audio from the SD card. For this workflow, select **16-bit PCM** in 404BOOM. Local WAV export also supports 24-bit PCM at 96 kHz (native high-resolution procedural rendering where supported; imported audio may require resampling), with mono or stereo output. [Roland sample import guide](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7958977178537867.html)
 
-For the `[OLD]` sample banks (DMX, DX, LM-2, TR-707, TR-727, TR-505, RZ-1, Drumtraks, Drumulator, SP-12), **[STR]** writes each pad to a two-channel WAV with identical left and right channels. **[MNO]** writes a single channel. Pattern mixing and pan are handled in `[SEQ]`.
+For the `[OLD]` sample banks (DMX, LM-2, TR-707, TR-727, TR-505, TR-626, RZ-1, Drumtraks, Drumulator, SP-12), **[STR]** writes each pad to a two-channel WAV with identical left and right channels. **[MNO]** writes a single channel. Pattern mixing and pan are handled in `[SEQ]`.
 
 If Android disables **Use this folder** at the root of the SD card, open the `IMPORT` subfolder and select it there. Android 11 and later can restrict root selection for some SD cards. [Android storage picker documentation](https://developer.android.com/training/data-storage/shared/documents-files#document-tree-access)
 
@@ -221,7 +221,7 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to pick from **9 selectable bundled hardware sample-bank drum machines**:
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to pick from **10 selectable bundled hardware sample-bank drum machines**:
 
 - **Oberheim DMX (1981)** — mono WAVs from `DMXDX.zip` (with `CLAP.w64` on pad **04**) recovered to 8-bit EPROM codes and decoded via the AM6070 model (`Original` bank only). `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice card.
 - **LinnDrum LM-2 (1982)** — factory ROMs from `Linndrum Factory ROMs.zip` + 44.1 kHz PCM kick (**01**) and clap (**04**), decoded via AM6070 (`Original` bank only). `[TWK]` shares `TUNE` (±12 semitones) across the 6 hardware pots (snare/sidestick linked, 3 toms, 2 congas), provides `DEC` on the closed hi-hat, and exposes `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
@@ -232,6 +232,8 @@ Copyright © 2026 DEDANCHE.
 - **SCI Drumtraks (1984)** — AM6070 µ-law EPROM bank at 24 / 16 kHz (`1` factory + `5` curated styles), with per-pad 16-step `TUNE` (`-8..+7` semitones) and `VOL` in `[TWK]`.
 - **E-mu Drumulator (1983/1985)** — 6 factory µ-law EPROM banks at 26 kHz (Stock Set, Rock, Jazz, Electric Set 1, Electric Set 2, Alternative; factory samples only), with per-pad `VOL` in `[TWK]`.
 - **E-mu SP-12 (1985)** — 6 bundled 32 KB factory EPROMs (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`–`SP12MS4.bin`) decoded bit-exact at 12-bit / 26,042 Hz into **Factory Kit A (1985)** (acoustic) and **Factory Kit B (E-Drums)** covering all 24 factory sounds (pure factory samples only, no synthetic fallback). `[TWK]` exposes per-pad `TUNE` (`±12` st), `DEC` (`10%–100%` across all 24 voices), and `VOL`.
+- **Roland TR-626 (1987)** — 30 bundled 8-bit / 25 kHz PCM WAVs split across **Kit A (Drums)** and **Kit B (Alt & Latin)** (`2×16` pads). `[TWK]` exposes per-pad `TUNE` (`±12` st), `DEC` (`10%–100%`), and `VOL`.
+- TR-707, TR-727, RZ-1, and Drumtraks fill all 16 pads using shared machine voices on formerly empty slots.
 - New sample kits start at 0 semitones and 100% pad level. Tuned voices shift the playback clock and use the bandlimited resampler plus per-machine DAC reconstruction (`VintageDacDsp`).
 - `[OLD]` is sample-bank only. Removed DX, RX5 and native DMX/LM-2/R-100/TR-707/TR-727 synthesis paths are not retained for old Vault/share compatibility.
 
@@ -261,7 +263,7 @@ In `[CHP]`, choose **Atari POKEY NTSC**, then pick Original Drum / Percussion, A
 See the [CHP implementation roadmap](docs/CHP-roadmap.md) for the shipped NES/Famicom expansions, AY‑3‑8910, and HuC6280 profiles.
 
 ### Caribbean & Engine Notes
-- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.
+- `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves (`[PRC]`, `[LAT]`, and `[AFR]` expose Bèlè/Gwo Ka in the active genre picker).
 - Genre profiles preserve the identity of Bèlè/Gwo Ka after their calibrated/reference voice routing; per-roll variation changes continuous parameters without randomly replacing the genre topology.
 - `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
 - See the [global changelog](CHANGELOG.md) and [SEQ Roadmap](docs/SEQ-roadmap.md) for current architecture and feature history.

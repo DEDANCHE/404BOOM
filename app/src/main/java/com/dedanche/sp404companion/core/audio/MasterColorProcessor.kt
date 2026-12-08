@@ -52,7 +52,7 @@ object MasterColorProcessor {
             writeSample = { idx, v -> out[idx] = (v * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort() },
             applyFade = {
                 if (out.size >= 4) {
-                    val fade = minOf(16, out.size / 4)
+                    val fade = minOf((16.0 * sampleRate / 48000.0).roundToInt().coerceAtLeast(16), out.size / 4)
                     for (f in 0 until fade) {
                         val w = f.toDouble() / fade
                         out[f] = (out[f] * w).roundToInt().toShort()
@@ -156,12 +156,14 @@ object MasterColorProcessor {
                     val reconR = ssmR2.process(FastDspMath.fastTanh(ssmR1.process(heldR) * 1.12) * 0.90)
                     lowShelfL += lowShelfAlpha * (reconL - lowShelfL); lowShelfR += lowShelfAlpha * (reconR - lowShelfR)
                     val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
-                    val satL = SynthAudioCommon.softLimit(xL + ((reconL + lowShelfL * 0.14) - xL) * blend)
-                    val satR = SynthAudioCommon.softLimit(xR + ((reconR + lowShelfR * 0.14) - xR) * blend)
-                    val dcL = satL - dcInL + dcCoeff * dcOutL; dcInL = satL; dcOutL = dcL
-                    val dcR = satR - dcInR + dcCoeff * dcOutR; dcInR = satR; dcOutR = dcR
-                    output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val blendedL = xL + ((reconL + lowShelfL * 0.14) - xL) * blend
+                    val blendedR = xR + ((reconR + lowShelfR * 0.14) - xR) * blend
+                    val dcL = blendedL - dcInL + dcCoeff * dcOutL; dcInL = blendedL; dcOutL = dcL
+                    val dcR = blendedR - dcInR + dcCoeff * dcOutR; dcInR = blendedR; dcOutR = dcR
+                    val satL = SynthAudioCommon.softLimit(dcL)
+                    val satR = SynthAudioCommon.softLimit(dcR)
+                    output[i * 2] = (satL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    output[i * 2 + 1] = (satR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             } else {
                 val att = exp(-1.0 / (fs * 0.001))
@@ -176,12 +178,14 @@ object MasterColorProcessor {
                     env = if (linkedAbs > env) att * env + (1.0 - att) * linkedAbs
                     else rel * env + (1.0 - rel) * linkedAbs
                     val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.22) / env else 1.0
-                    val yL = SynthAudioCommon.softLimit(xL * gain)
-                    val yR = SynthAudioCommon.softLimit(xR * gain)
-                    val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL
-                    val dcR = yR - dcInR + dcCoeff * dcOutR; dcInR = yR; dcOutR = dcR
-                    output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val rawL = xL * gain
+                    val rawR = xR * gain
+                    val dcL = rawL - dcInL + dcCoeff * dcOutL; dcInL = rawL; dcOutL = dcL
+                    val dcR = rawR - dcInR + dcCoeff * dcOutR; dcInR = rawR; dcOutR = dcR
+                    val yL = SynthAudioCommon.softLimit(dcL)
+                    val yR = SynthAudioCommon.softLimit(dcR)
+                    output[i * 2] = (yL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    output[i * 2 + 1] = (yR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }
             if (frames >= 4) {
@@ -313,12 +317,12 @@ object MasterColorProcessor {
                 val reconR = ssmR2.process(FastDspMath.fastTanh(ssmR1.process(heldR) * 1.12) * 0.90)
                 lowShelfL += lowShelfAlpha * (reconL - lowShelfL); lowShelfR += lowShelfAlpha * (reconR - lowShelfR)
                 val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
-                val satL = SynthAudioCommon.softLimit(xL + ((reconL + lowShelfL * 0.14) - xL) * blend)
-                val satR = SynthAudioCommon.softLimit(xR + ((reconR + lowShelfR * 0.14) - xR) * blend)
-                val dcL = satL - dcInL + dcCoeff * dcOutL; dcInL = satL; dcOutL = dcL
-                val dcR = satR - dcInR + dcCoeff * dcOutR; dcInR = satR; dcOutR = dcR
-                outL[i] = finiteFloat(dcL)
-                outR[i] = finiteFloat(dcR)
+                val blendedL = xL + ((reconL + lowShelfL * 0.14) - xL) * blend
+                val blendedR = xR + ((reconR + lowShelfR * 0.14) - xR) * blend
+                val dcL = blendedL - dcInL + dcCoeff * dcOutL; dcInL = blendedL; dcOutL = dcL
+                val dcR = blendedR - dcInR + dcCoeff * dcOutR; dcInR = blendedR; dcOutR = dcR
+                outL[i] = finiteFloat(SynthAudioCommon.softLimit(dcL))
+                outR[i] = finiteFloat(SynthAudioCommon.softLimit(dcR))
             }
         } else {
             val att = exp(-1.0 / (fs * 0.001))
@@ -333,12 +337,12 @@ object MasterColorProcessor {
                 env = if (linkedAbs > env) att * env + (1.0 - att) * linkedAbs
                 else rel * env + (1.0 - rel) * linkedAbs
                 val gain = if (env > 0.72) (0.72 + (env - 0.72) * 0.22) / env else 1.0
-                val yL = SynthAudioCommon.softLimit(xL * gain)
-                val yR = SynthAudioCommon.softLimit(xR * gain)
-                val dcL = yL - dcInL + dcCoeff * dcOutL; dcInL = yL; dcOutL = dcL
-                val dcR = yR - dcInR + dcCoeff * dcOutR; dcInR = yR; dcOutR = dcR
-                outL[i] = finiteFloat(dcL)
-                outR[i] = finiteFloat(dcR)
+                val rawL = xL * gain
+                val rawR = xR * gain
+                val dcL = rawL - dcInL + dcCoeff * dcOutL; dcInL = rawL; dcOutL = dcL
+                val dcR = rawR - dcInR + dcCoeff * dcOutR; dcInR = rawR; dcOutR = dcR
+                outL[i] = finiteFloat(SynthAudioCommon.softLimit(dcL))
+                outR[i] = finiteFloat(SynthAudioCommon.softLimit(dcR))
             }
         }
         if (frames >= 4) {
@@ -367,7 +371,7 @@ object MasterColorProcessor {
             writeSample = { idx, v -> out[idx] = finiteFloat(v) },
             applyFade = {
                 if (out.size >= 4) {
-                    val fade = minOf(16, out.size / 4)
+                    val fade = minOf((16.0 * sampleRate / 48000.0).roundToInt().coerceAtLeast(16), out.size / 4)
                     for (f in 0 until fade) {
                         val w = f.toFloat() / fade
                         out[f] *= w
@@ -518,11 +522,11 @@ object MasterColorProcessor {
                     lowShelfLp += lowShelfAlpha * (recon - lowShelfLp)
                     val sp12Out = recon + lowShelfLp * 0.14
                     val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
-                    val sat = SynthAudioCommon.softLimit(x + (sp12Out - x) * blend)
-                    val dc = sat - dcIn + dcCoeff * dcOut
-                    dcIn = sat
+                    val blended = x + (sp12Out - x) * blend
+                    val dc = blended - dcIn + dcCoeff * dcOut
+                    dcIn = blended
                     dcOut = dc
-                    writeSample(i, dc)
+                    writeSample(i, SynthAudioCommon.softLimit(dc))
                 }
             }
 
@@ -547,11 +551,11 @@ object MasterColorProcessor {
                     val compGain = if (peakEnv > 0.72) {
                         (0.72 + (peakEnv - 0.72) * 0.22) / peakEnv
                     } else 1.0
-                    val limited = SynthAudioCommon.softLimit(x * compGain)
-                    val dc = limited - dcIn + dcCoeff * dcOut
-                    dcIn = limited
+                    val raw = x * compGain
+                    val dc = raw - dcIn + dcCoeff * dcOut
+                    dcIn = raw
                     dcOut = dc
-                    writeSample(i, dc)
+                    writeSample(i, SynthAudioCommon.softLimit(dc))
                 }
             }
         }

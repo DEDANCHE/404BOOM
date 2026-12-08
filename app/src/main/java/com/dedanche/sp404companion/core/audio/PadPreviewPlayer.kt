@@ -344,9 +344,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         val maxEntries = maxOf(128, reserved.size)
         // NativeAudio.retire(cached.id) runs only after load succeeds, so native memory temporarily holds both.
         while (cache.isNotEmpty() && (cacheBytes + bytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
-            val oldest = checkNotNull(cache.entries.firstOrNull { it.key != key && it.key !in reserved }) {
-                "Groove exceeds audio sample budget"
-            }
+            val oldest = cache.entries.firstOrNull { it.key != key && it.key !in reserved }
+                ?: throw NativeSampleLoadException()
             NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
         }
         var loadedWithAttacks = layers != null
@@ -518,9 +517,9 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             streamingSuspendedNative = true
             NativeAudio.suspend(handle, true)
         }
-        streamingPreview = scope.launch(Dispatchers.IO) {
-            previousPreview?.join()
+        streamingPreview = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
+                previousPreview?.join()
                 StreamingPadPreview.play(pcm, sampleRate, channels, gain, outputDevice)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -531,7 +530,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
                 submit {
                     if (streamingPreviewToken == myToken) {
                         streamingPreview = null
-                        streamingReleaseLatch = null
+                        if (streamingReleaseLatch === releaseLatch) streamingReleaseLatch = null
                         if (streamingSuspendedNative) {
                             streamingSuspendedNative = false
                             if (foreground && handle != 0L) {
@@ -767,6 +766,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             foreground = value
             if (value) {
                 if (!streamingSuspendedNative) {
+                    val latch = streamingReleaseLatch
+                    if (latch != null) latch.await(200, TimeUnit.MILLISECONDS)
                     resumeNativeAudio()
                 } else {
                     schedulePoll(0)
@@ -776,7 +777,6 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
                 streamingPreviewToken++
                 streamingPreview?.cancel()
                 streamingPreview = null
-                streamingReleaseLatch = null
                 streamingSuspendedNative = false
                 NativeAudio.suspend(handle, true)
                 pendingPoll?.cancel(false)

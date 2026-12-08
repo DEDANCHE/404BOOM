@@ -269,7 +269,18 @@ internal object PcmStorageIo {
                     RenderCancellation.checkpoint(0)
                     val read = input.read(buffer)
                     if (read < 0) break
-                    if (read == 0) continue
+                    if (read == 0) {
+                        val single = input.read()
+                        if (single < 0) break
+                        if (1 > maxBytes - total) {
+                            runCatching { fos.close() }
+                            destination.delete()
+                            return null
+                        }
+                        fos.write(single)
+                        total += 1
+                        continue
+                    }
                     if (read > maxBytes - total) {
                         runCatching { fos.close() }
                         destination.delete()

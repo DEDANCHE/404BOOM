@@ -205,6 +205,16 @@ class VintageDacDspTest {
                 0.035
             )
         )
+        val (_, pads626) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.TR626_SAMPLES, Random(626), (0..15).toSet())
+        for (idx in listOf(8, 9, 10)) {
+            cases.add(
+                Triple(
+                    "TR-626 pad $idx",
+                    com.dedanche.sp404companion.core.audio.Tr626SampleBank.render(requireNotNull(pads626[idx].vintageDrumPatch), sr) {},
+                    0.025
+                )
+            )
+        }
 
         for ((label, audio, maxRatio) in cases) {
             assertTrue("$label non-empty", audio.isNotEmpty())

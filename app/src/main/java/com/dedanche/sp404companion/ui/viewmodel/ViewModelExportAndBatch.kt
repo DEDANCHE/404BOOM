@@ -8,6 +8,7 @@ import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -555,33 +556,37 @@ internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: 
     if (!started) return
 
     viewModelScope.launch(Dispatchers.IO) {
-        val res = runCatchingCancellable {
-            exporter.exportUnzippedToTreeUri(
-                treeUri = treeUri,
-                folderName = folderName,
-                bankChar = bank,
-                genreTag = genreLabel,
-                suggestedBpm = bpm,
-                pads = pads.map { it.kitPad },
-                formats = formats,
-                engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
-                exportStereo = current.exportStereo,
-                shapingConfig = buildShapingConfig(current, tab),
-                groovePattern = resolveActiveGroovePattern(current),
-                swingOverride = current.grooveSwingOverride
-            )
-        }
-        val fmtTags = formats.joinToString("+") { it.shortTag }
-        _state.update {
-            it.copy(
-                isExporting = false,
-                statusMessage = res.fold(
-                    onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) -> BANK $bank" + request.usbNote },
-                    onFailure = { err -> "ERR: ${err.message ?: "FOLDER WRITE FAIL"}" }
+        try {
+            val res = runCatchingCancellable {
+                exporter.exportUnzippedToTreeUri(
+                    treeUri = treeUri,
+                    folderName = folderName,
+                    bankChar = bank,
+                    genreTag = genreLabel,
+                    suggestedBpm = bpm,
+                    pads = pads.map { it.kitPad },
+                    formats = formats,
+                    engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
+                    exportStereo = current.exportStereo,
+                    shapingConfig = buildShapingConfig(current, tab),
+                    groovePattern = resolveActiveGroovePattern(current),
+                    swingOverride = current.grooveSwingOverride
                 )
-            )
+            }
+            val fmtTags = formats.joinToString("+") { it.shortTag }
+            _state.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = res.fold(
+                        onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) -> BANK $bank" + request.usbNote },
+                        onFailure = { err -> "ERR: ${err.message ?: "FOLDER WRITE FAIL"}" }
+                    )
+                )
+            }
+            if (res.isSuccess && request.usbFailure == null) cleanKitAfterExport(request)
+        } finally {
+            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
-        if (res.isSuccess && request.usbFailure == null) cleanKitAfterExport(request)
     }
 }
 
@@ -608,30 +613,34 @@ internal fun RandomPadGeneratorViewModel.writeBatchUnzippedToTreeUriImpl(treeUri
     if (!started) return
 
     viewModelScope.launch(Dispatchers.IO) {
-        val res = runCatchingCancellable {
-            persistBatchForExport(current)
-            exporter.exportBatchUnzippedToTreeUri(
-                treeUri = treeUri,
-                projectNum1Based = current.targetProject,
-                entries = entries,
-                formats = formats,
-                exportStereo = current.exportStereo,
-                groovePattern = resolveActiveGroovePattern(current),
-                swingOverride = current.grooveSwingOverride,
-                batchExportId = current.batchExportId
-            )
-        }
-        val fmtTags = formats.joinToString("+") { it.shortTag }
-        _state.update {
-            it.copy(
-                isExporting = false,
-                statusMessage = res.fold(
-                    onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) FOR ${entries.size} BANKS" },
-                    onFailure = { err -> "ERR: ${err.message ?: "BATCH FOLDER FAIL"}" }
+        try {
+            val res = runCatchingCancellable {
+                persistBatchForExport(current)
+                exporter.exportBatchUnzippedToTreeUri(
+                    treeUri = treeUri,
+                    projectNum1Based = current.targetProject,
+                    entries = entries,
+                    formats = formats,
+                    exportStereo = current.exportStereo,
+                    groovePattern = resolveActiveGroovePattern(current),
+                    swingOverride = current.grooveSwingOverride,
+                    batchExportId = current.batchExportId
                 )
-            )
+            }
+            val fmtTags = formats.joinToString("+") { it.shortTag }
+            _state.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = res.fold(
+                        onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) FOR ${entries.size} BANKS" },
+                        onFailure = { err -> "ERR: ${err.message ?: "BATCH FOLDER FAIL"}" }
+                    )
+                )
+            }
+            if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
+        } finally {
+            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
-        if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
     }
 }
 
@@ -752,35 +761,39 @@ internal fun RandomPadGeneratorViewModel.writeBatchZipToUriImpl(uri: Uri?) {
     }
 
     viewModelScope.launch(Dispatchers.IO) {
-        val res = runCatchingCancellable {
-            try {
-                persistBatchForExport(current)
-            } catch (failure: Exception) {
-                exporter.discardUnusedZip(uri)
-                throw failure
+        try {
+            val res = runCatchingCancellable {
+                try {
+                    persistBatchForExport(current)
+                } catch (failure: Exception) {
+                    exporter.discardUnusedZip(uri)
+                    throw failure
+                }
+                publishLocalZip(uri) { stream ->
+                    exporter.exportBatchLocalZip(
+                        outputStream = stream,
+                        projectNum1Based = current.targetProject,
+                        entries = entries,
+                        formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
+                        exportStereo = current.exportStereo,
+                        groovePattern = resolveActiveGroovePattern(current),
+                        swingOverride = current.grooveSwingOverride
+                    )
+                }
             }
-            publishLocalZip(uri) { stream ->
-                exporter.exportBatchLocalZip(
-                    outputStream = stream,
-                    projectNum1Based = current.targetProject,
-                    entries = entries,
-                    formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
-                    exportStereo = current.exportStereo,
-                    groovePattern = resolveActiveGroovePattern(current),
-                    swingOverride = current.grooveSwingOverride
+            _state.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = res.fold(
+                        onSuccess = { "OK: SAVED ${entries.size}-BANK ZIP (${entries.joinToString("") { e -> e.bankChar.toString() }})" },
+                        onFailure = { err -> "ERR: ${err.message ?: "BATCH ZIP FAIL"}" }
+                    )
                 )
             }
+            if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
+        } finally {
+            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
-        _state.update {
-            it.copy(
-                isExporting = false,
-                statusMessage = res.fold(
-                    onSuccess = { "OK: SAVED ${entries.size}-BANK ZIP (${entries.joinToString("") { e -> e.bankChar.toString() }})" },
-                    onFailure = { err -> "ERR: ${err.message ?: "BATCH ZIP FAIL"}" }
-                )
-            )
-        }
-        if (res.isSuccess) cleanExportedCollectorBanks(snapshots)
     }
 }
 
@@ -814,31 +827,35 @@ internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(authorizedD
     val snapshots = batchCollectorSnapshots(entries)
 
     viewModelScope.launch {
-        val result = runCatchingCancellable {
-            persistBatchForExport(current)
-            exporter.exportBatchBanks(
-                device = device,
-                projectNum1Based = current.targetProject,
-                entries = entries,
-                mode = mode,
-                busFxMode = current.busFxMode,
-                exportStereo = current.exportStereo,
-                batchExportId = current.batchExportId,
-                onSdBankVerified = ::recordVerifiedSdFolder
-            ) { cur, total, msg ->
-                _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
-            }.getOrThrow()
-        }
-        _state.update {
-            it.copy(
-                isExporting = false,
-                statusMessage = result.fold(
-                    onSuccess = { "OK: ${entries.size} BANKS (${entries.joinToString("") { e -> e.bankChar.toString() }}) EXPORTED" },
-                    onFailure = { err -> "ERR: ${err.message ?: "BATCH USB FAIL"}" }
+        try {
+            val result = runCatchingCancellable {
+                persistBatchForExport(current)
+                exporter.exportBatchBanks(
+                    device = device,
+                    projectNum1Based = current.targetProject,
+                    entries = entries,
+                    mode = mode,
+                    busFxMode = current.busFxMode,
+                    exportStereo = current.exportStereo,
+                    batchExportId = current.batchExportId,
+                    onSdBankVerified = ::recordVerifiedSdFolder
+                ) { cur, total, msg ->
+                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+                }.getOrThrow()
+            }
+            _state.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = result.fold(
+                        onSuccess = { "OK: ${entries.size} BANKS (${entries.joinToString("") { e -> e.bankChar.toString() }}) EXPORTED" },
+                        onFailure = { err -> "ERR: ${err.message ?: "BATCH USB FAIL"}" }
+                    )
                 )
-            )
+            }
+            if (result.isSuccess) cleanExportedCollectorBanks(snapshots)
+        } finally {
+            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
-        if (result.isSuccess) cleanExportedCollectorBanks(snapshots)
     }
 }
 
@@ -967,33 +984,37 @@ internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
     }
 
     viewModelScope.launch(Dispatchers.IO) {
-        val res = runCatchingCancellable {
-            publishLocalZip(uri) { stream ->
-                exporter.exportLocalZip(
-                    outputStream = stream,
-                    bankChar = bank,
-                    genreTag = genreLabel,
-                    suggestedBpm = bpm,
-                    pads = pads.map { it.kitPad },
-                    formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
-                    engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
-                    exportStereo = current.exportStereo,
-                    shapingConfig = buildShapingConfig(current, tab),
-                    groovePattern = resolveActiveGroovePattern(current),
-                    swingOverride = current.grooveSwingOverride
+        try {
+            val res = runCatchingCancellable {
+                publishLocalZip(uri) { stream ->
+                    exporter.exportLocalZip(
+                        outputStream = stream,
+                        bankChar = bank,
+                        genreTag = genreLabel,
+                        suggestedBpm = bpm,
+                        pads = pads.map { it.kitPad },
+                        formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
+                        engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
+                        exportStereo = current.exportStereo,
+                        shapingConfig = buildShapingConfig(current, tab),
+                        groovePattern = resolveActiveGroovePattern(current),
+                        swingOverride = current.grooveSwingOverride
+                    )
+                }
+            }
+            _state.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = res.fold(
+                        onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote },
+                        onFailure = { err -> "ERR: ${err.message ?: "ZIP FAIL"}" }
+                    )
                 )
             }
+            if (res.isSuccess && request.usbFailure == null) cleanKitAfterExport(request)
+        } finally {
+            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
-        _state.update {
-            it.copy(
-                isExporting = false,
-                statusMessage = res.fold(
-                    onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote },
-                    onFailure = { err -> "ERR: ${err.message ?: "ZIP FAIL"}" }
-                )
-            )
-        }
-        if (res.isSuccess && request.usbFailure == null) cleanKitAfterExport(request)
     }
 }
 
@@ -1037,35 +1058,39 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
         return
     }
     viewModelScope.launch {
-        val result = runCatchingCancellable {
-            persistKitForUsb(request.kit)
-            exporter.exportBank(
-                device = device,
-                projectNum1Based = current.targetProject,
-                targetBank = bankChar,
-                pads = pads.map { it.kitPad },
-                mode = current.exportTarget,
-                busFxMode = current.busFxMode,
-                is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
-                suggestedBpm = bpm,
-                genreTag = genreTag,
-                exportStereo = current.exportStereo,
-                onSdBankVerified = ::recordVerifiedSdFolder
-            ) { cur, total, msg ->
-                _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
-            }.getOrThrow()
-        }
+        try {
+            val result = runCatchingCancellable {
+                persistKitForUsb(request.kit)
+                exporter.exportBank(
+                    device = device,
+                    projectNum1Based = current.targetProject,
+                    targetBank = bankChar,
+                    pads = pads.map { it.kitPad },
+                    mode = current.exportTarget,
+                    busFxMode = current.busFxMode,
+                    is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
+                    suggestedBpm = bpm,
+                    genreTag = genreTag,
+                    exportStereo = current.exportStereo,
+                    onSdBankVerified = ::recordVerifiedSdFolder
+                ) { cur, total, msg ->
+                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+                }.getOrThrow()
+            }
 
-        _state.update {
-            it.copy(
-                isExporting = false,
-                statusMessage = result.fold(
-                    onSuccess = { "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
-                    onFailure = { err -> "ERR: ${err.message ?: "USB FAIL"}" }
+            _state.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = result.fold(
+                        onSuccess = { "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
+                        onFailure = { err -> "ERR: ${err.message ?: "USB FAIL"}" }
+                    )
                 )
-            )
+            }
+            finishKitUsbExport(request, result.exceptionOrNull()?.let { it.message ?: "TRANSFER FAILED" })
+        } finally {
+            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }
-        finishKitUsbExport(request, result.exceptionOrNull()?.let { it.message ?: "TRANSFER FAILED" })
     }
 }
 

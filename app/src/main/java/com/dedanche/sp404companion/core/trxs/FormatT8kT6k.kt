@@ -486,8 +486,10 @@ object FormatT8kT6k {
             val sCat = toneBody[tOfs + 16].toInt() and 0xFF
 
             val pOfs = i * 64
+            val leftAddr = pcmtBb.getInt(pOfs + 0x00)
+            val rightAddr = pcmtBb.getInt(pOfs + 0x04)
             val endFrame = pcmtBb.getInt(pOfs + 0x10)
-            val sRate = pcmtBb.getInt(pOfs + 0x18).let { if (it > 0) it else 44100 }
+            val sRate = pcmtBb.getInt(pOfs + 0x18).let { if (it in 8000..192000) it else 44100 }
             val sCh = (pcmtBody[pOfs + 0x1C].toInt() and 0xFF).coerceIn(1, 2)
 
             require(q.toLong() + 16L <= waveBody.size.toLong() && waveBody.copyOfRange(q, q + 4).contentEquals(SMPL_MAGIC)) {
@@ -507,7 +509,15 @@ object FormatT8kT6k {
             val maxPossibleFrames = smplSize / (2 * sCh)
             val nFramesLong = ((endFrame.toLong() and 0xFFFFFFFFL) + 1L).coerceAtLeast(1L)
             val actualFrames = minOf(nFramesLong, maxPossibleFrames.toLong()).toInt().coerceAtLeast(1)
-            val audioShorts = decodePlanarPcm(rawBlock, sCh, actualFrames)
+            val planarDelta = rightAddr.toLong() - leftAddr.toLong()
+            val rightByteOffset = if (sCh == 2 && planarDelta >= actualFrames * 2L &&
+                planarDelta + actualFrames * 2L <= smplSize.toLong()
+            ) {
+                planarDelta.toInt()
+            } else {
+                actualFrames * 2
+            }
+            val audioShorts = decodePlanarPcm(rawBlock, sCh, actualFrames, rightByteOffset)
             parsedSamples.add(ParsedSample(sName, audioShorts, sRate, sCh, sCat))
             q += 16 + smplSize
         }
@@ -539,7 +549,7 @@ object FormatT8kT6k {
                         index = i,
                         padId = pid,
                         name = ps.name.ifEmpty { pid },
-                        audio = ps.audio,
+                        audio = ps.audio.clone(),
                         sampleRate = ps.sampleRate,
                         channels = ps.channels,
                         category = ps.category.coerceIn(0, KitData.CATEGORIES.size - 1),
@@ -587,7 +597,12 @@ object FormatT8kT6k {
         )
     }
 
-    private fun decodePlanarPcm(data: ByteArray, channels: Int, frames: Int): ShortArray {
+    private fun decodePlanarPcm(
+        data: ByteArray,
+        channels: Int,
+        frames: Int,
+        rightByteOffset: Int = frames * 2
+    ): ShortArray {
         val bb = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         return if (channels == 1) {
             val out = ShortArray(frames)
@@ -596,11 +611,12 @@ object FormatT8kT6k {
             }
             out
         } else {
-            // Planar stereo: [L0..L(frames-1), R0..R(frames-1)] -> Interleaved [L0, R0, L1, R1...]
+            // Planar stereo: [L0..L(frames-1), ...padding..., R0..R(frames-1)] -> Interleaved [L0, R0, L1, R1...]
             val out = ShortArray(frames * 2)
             val leftShorts = ShortArray(frames)
             val rightShorts = ShortArray(frames)
             for (i in 0 until frames) leftShorts[i] = bb.short
+            bb.position(rightByteOffset)
             for (i in 0 until frames) rightShorts[i] = bb.short
             for (i in 0 until frames) {
                 out[i * 2] = leftShorts[i]
@@ -800,6 +816,7 @@ object FormatT8kT6k {
             }
         }
         zip.finish()
+        zip.flush()
     }
 
     fun parseKitFromBody(kitBody: ByteArray, machine: MachineType): KitData {

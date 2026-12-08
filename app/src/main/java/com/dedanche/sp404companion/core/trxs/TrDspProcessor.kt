@@ -254,12 +254,17 @@ object TrDspProcessor {
         }
 
         if (!foundFmt || !foundData || sampleRate !in 8000..192000 || dataSize <= 0) return null
+        val supported = (fmtTag == 1 && (bitsPerSample == 8 || bitsPerSample == 16 || bitsPerSample == 24 || bitsPerSample == 32)) ||
+            (fmtTag == 3 && (bitsPerSample == 32 || bitsPerSample == 64))
+        if (!supported) return null
         val bytesPerSample = (bitsPerSample / 8).coerceAtLeast(1)
         val totalFrames = dataSize / (bytesPerSample * channels)
         if (totalFrames <= 0) return null
 
         val outChannels = channels.coerceIn(1, 2)
-        val out = ShortArray(totalFrames * outChannels)
+        val outSampleCountLong = totalFrames.toLong() * outChannels.toLong()
+        if (outSampleCountLong > 24_000_000L) return null
+        val out = ShortArray(outSampleCountLong.toInt())
         bb.position(dataOffset)
 
         for (f in 0 until totalFrames) {

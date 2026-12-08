@@ -83,32 +83,37 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         val mutesArr = obj.optJSONArray("padMuteGroups") ?: JSONArray()
         val locksArr = obj.optJSONArray("padLocked") ?: JSONArray()
         val tagsArr = obj.optJSONArray("tags")
-        val engineTag = obj.optString("engineTag", "VA")
-        val genreShort = obj.optString("genreShort", "CUSTOM")
+        val engineTag = obj.optString("engineTag", "VA").let { if (forImport) it.take(32) else it }
+        val genreShort = obj.optString("genreShort", "CUSTOM").let { if (forImport) it.take(64) else it }
         val scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
         val bpm = GrooveTempo.clamp(obj.optInt("suggestedBpm", 120))
         val tags = if (tagsArr != null) {
-            (0 until tagsArr.length()).mapNotNull { tIdx ->
-                tagsArr.optString(tIdx).takeIf { it.isNotBlank() }
+            val maxTags = if (forImport) minOf(tagsArr.length(), 16) else tagsArr.length()
+            (0 until maxTags).mapNotNull { tIdx ->
+                tagsArr.optString(tIdx).let { if (forImport) it.take(24) else it }.takeIf { it.isNotBlank() }
             }
         } else {
             PresetVaultFilter.buildDefaultTags(engineTag, genreShort, bpm, scale)
         }
         val rawName = obj.optString("name", if (forImport) "IMPORTED KIT" else "USER KIT")
+        val rawShare = obj.optString("shareCode", "")
         return SavedUserKit(
             id = id,
             name = if (forImport) rawName.take(28) else rawName,
             engineTag = engineTag,
             genreShort = genreShort,
-            genreEnumName = obj.optString("genreEnumName", ""),
-            seedHex = obj.optString("seedHex", "0404"),
+            genreEnumName = obj.optString("genreEnumName", "").let { if (forImport) it.take(64) else it },
+            seedHex = obj.optString("seedHex", "0404").let { if (forImport) it.take(32) else it },
             rootNote = obj.optInt("rootNote", 36).coerceIn(24, 84),
             scale = scale,
             suggestedBpm = bpm,
-            shareCode = obj.optString("shareCode", ""),
+            shareCode = if (forImport) rawShare.take(90_000) else rawShare,
             createdAtMs = obj.optLong("createdAtMs", if (forImport) System.currentTimeMillis() else 0L),
-            padNames = (0 until 16).map { idx -> namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1)) },
-            padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0).coerceIn(0, 10) },
+            padNames = (0 until 16).map { idx ->
+                namesArr.optString(idx, "PAD %02d".format(Locale.ROOT, idx + 1))
+                    .let { if (forImport) it.take(128) else it }
+            },
+            padMuteGroups = (0 until 16).map { idx -> mutesArr.optInt(idx, 0).coerceIn(0, 16) },
             padLocked = (0 until 16).map { idx -> locksArr.optBoolean(idx, false) },
             isFavorite = obj.optBoolean("isFavorite", false),
             tags = tags,

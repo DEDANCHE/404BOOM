@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.core.storage
 
-import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
@@ -8,14 +7,8 @@ import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.OberheimSampleBank
-import com.dedanche.sp404companion.core.audio.Rz1SampleBank
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
-import com.dedanche.sp404companion.core.audio.Tr707SampleBank
-import com.dedanche.sp404companion.core.audio.Tr727SampleBank
-import com.dedanche.sp404companion.core.audio.VintageDrumGenre
-import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -72,12 +65,13 @@ object KitShareCodec {
     }
 
     internal fun isSampleBankEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
-        engineTag == "OLD" && (
-                Tr707SampleBank.isEmptyPad(genre, index) ||
-                Tr727SampleBank.isEmptyPad(genre, index) ||
-                Rz1SampleBank.isEmptyPad(genre, index) ||
-                DrumtraksSampleBank.isEmptyPad(genre, index)
-            )
+        engineTag == "OLD" && when {
+            genre == "TR707_SAMPLES" -> index == 12
+            genre == "TR727_SAMPLES" -> index == 7
+            genre == "RZ1_SAMPLES" -> index == 1 || index == 5 || index == 12
+            genre.startsWith("DRUMTRAKS") -> index == 1 || index == 5 || index == 10
+            else -> false
+        }
 
     internal fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 

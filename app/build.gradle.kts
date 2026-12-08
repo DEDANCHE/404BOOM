@@ -49,6 +49,11 @@ android {
         compose = true
         prefab = true
     }
+    packaging {
+        resources {
+            excludes += "old/**/README.txt"
+        }
+    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
