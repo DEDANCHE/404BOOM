@@ -508,20 +508,4 @@ class Nes2A03Test {
         assertEquals(steady[1], delayed[1], 0f)
     }
 
-    @Test
-    fun threeReferencePadsRenderDeterministicallyAndCancel() {
-        for (pad in NesReferencePad.entries) {
-            val first = NesPadRenderer.renderMaster(pad.program())
-            assertTrue(first.size >= 12_000)
-            assertTrue(first.all { it.isFinite() && abs(it) < 1f })
-            assertTrue(first.maxOf { abs(it) } > .01f)
-            assertArrayEquals(first, NesPadRenderer.renderMaster(pad.program()), 0f)
-        }
-        var calls = 0
-        assertThrows(CancellationException::class.java) {
-            NesPadRenderer.renderMaster(NesReferencePad.NOISE_SNARE.program()) {
-                if (++calls == 5) throw CancellationException()
-            }
-        }
-    }
 }

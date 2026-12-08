@@ -32,7 +32,6 @@ internal fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState
         4 -> st.chipSeedHex
         5 -> st.additiveSeedHex
         7 -> st.percSeedHex
-        21 -> st.sfx2SeedHex
         CuicaBank.TAB -> st.cuicaSeedHex
         ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
@@ -74,7 +73,6 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
-        21 -> Triple("SFX", current.resolvedSfx2Genre.shortLabel, current.sfx2SeedHex)
         CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, current.cuicaSeedHex)
         ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, current.clavesGuiroSeedHex)
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.BASS_DRUM.label, current.bassDrumSeedHex)
@@ -158,13 +156,11 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
             MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('D', "SFX", "Street FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.DUB_STREET, r, emptySet(), cc).second }
         )
         MixtapeTemplate.BOOMBAP_LOFI -> listOf(
             MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('D', "SFX", "Warm FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.LOFI_VINYL, r, emptySet(), cc).second }
         )
         MixtapeTemplate.AFRO_AMAPIANO -> listOf(
             MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
@@ -176,13 +172,11 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
             MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('D', "SFX", "Arcade FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.ARCADE_RETRO, r, emptySet(), cc).second }
         )
         MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
             MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
             MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('D', "SFX", "Heavy FX", false) { r, _, _, cc -> Sfx2Synth.generateRandomSfx2Kit(Sfx2Genre.SOUND_SYSTEM, r, emptySet(), cc).second }
         )
         MixtapeTemplate.CINEMA_WORLD -> listOf(
             MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
@@ -453,7 +447,6 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> st.resolvedChipGenre.shortLabel
         5 -> st.resolvedAdditiveGenre.shortLabel
         7 -> st.resolvedPercGenre.shortLabel
-        21 -> st.resolvedSfx2Genre.shortLabel
         CuicaBank.TAB -> CuicaBank.LABEL
         ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
         DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
@@ -476,7 +469,6 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> st.chipSeedHex
         5 -> st.additiveSeedHex
         7 -> st.percSeedHex
-        21 -> st.sfx2SeedHex
         CuicaBank.TAB -> st.cuicaSeedHex
         ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
@@ -499,7 +491,6 @@ internal fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
-        21 -> "SP404_SFX"
         CuicaBank.TAB -> "SP404_CUI"
         ClavesGuiroBank.TAB -> "SP404_CLG"
         DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
@@ -535,7 +526,6 @@ internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: 
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-        21 -> Triple("SFX_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX")
         CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
         ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
@@ -861,7 +851,6 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         4 -> current.resolvedChipGenre.shortLabel
         5 -> current.resolvedAdditiveGenre.shortLabel
         7 -> current.resolvedPercGenre.shortLabel
-        21 -> current.resolvedSfx2Genre.shortLabel
         CuicaBank.TAB -> CuicaBank.LABEL
         ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
         DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
@@ -884,7 +873,6 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         4 -> current.chipSeedHex
         5 -> current.additiveSeedHex
         7 -> current.percSeedHex
-        21 -> current.sfx2SeedHex
         CuicaBank.TAB -> current.cuicaSeedHex
         ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
@@ -907,7 +895,6 @@ internal fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String?
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
-        21 -> "SP404_SFX"
         CuicaBank.TAB -> "SP404_CUI"
         ClavesGuiroBank.TAB -> "SP404_CLG"
         DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
@@ -949,7 +936,6 @@ internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-        21 -> Triple("SFX_${current.resolvedSfx2Genre.shortLabel}", current.resolvedSfx2Genre.suggestedBpm(), "SFX")
         CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
         ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
@@ -1020,7 +1006,6 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
         4 -> Triple(current.resolvedChipGenre.suggestedBpm(), "CHIP_${current.resolvedChipGenre.shortLabel}", "CHIP")
         5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
         7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")
-        21 -> Triple(current.resolvedSfx2Genre.suggestedBpm(), "SFX_${current.resolvedSfx2Genre.shortLabel}", "SFX")
         CuicaBank.TAB -> Triple(CuicaBank.BPM, "CUICA", "CUI")
         ClavesGuiroBank.TAB -> Triple(ClavesGuiroBank.BPM, "CLAVES_GUIRO", "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.BASS_DRUM.label, "BD")

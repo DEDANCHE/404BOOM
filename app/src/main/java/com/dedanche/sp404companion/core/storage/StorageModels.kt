@@ -46,7 +46,6 @@ object StoredEngineDescriptors {
         StoredEngineDescriptor(12, "PRC", "membranePads", "membrane"),
         StoredEngineDescriptor(17, "AFR", "africanPercPads", "africanPerc"),
         StoredEngineDescriptor(18, "ASI", "asianPercPads", "asianPerc"),
-        StoredEngineDescriptor(21, "SFX", "sfx2Pads", "sfx2"),
         StoredEngineDescriptor(22, "CUI", "cuicaPads", "cuica"),
         StoredEngineDescriptor(23, "CLG", "clavesGuiroPads", "clavesGuiro"),
         StoredEngineDescriptor(24, "BD", "bassDrumPads", "bassDrum"),

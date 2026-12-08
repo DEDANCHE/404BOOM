@@ -141,13 +141,6 @@ fun KitPad.telemetrySummary(): String = when {
         (percPatch.cavityMix * 100f).roundToInt(),
         percPatch.toneHz / 1000f
     )
-    sfx2Patch != null -> "%s | %dHZ | %.1fHZ | FMT %.2f".format(
-        Locale.ROOT,
-        sfx2Patch.voice.defaultLabel.take(9),
-        sfx2Patch.baseHz.roundToInt(),
-        sfx2Patch.modRateHz,
-        sfx2Patch.formantShift
-    )
     membranePatch != null -> "%s | %dHZ | BLM %d%% | SHL %d%%".format(
         Locale.ROOT,
         membranePatch.role.name.take(5),
@@ -203,7 +196,7 @@ fun KitPad.telemetrySummary(): String = when {
                 vintageDrumPatch.hasSampleHatDecay -> " · HH DEC"
                 else -> " · FIXED"
             }}"
-            0, 5 -> "${info.machineTag} 8B · CARD ${info.muteGroup} · ±6ST"
+            0 -> "${info.machineTag} 8B · CARD ${info.muteGroup} · ±6ST"
             3 -> {
                 val bd = com.dedanche.sp404companion.core.audio.Tr707SampleBank.bitDepth(vintageDrumPatch.presetId) ?: 8
                 val hz = com.dedanche.sp404companion.core.audio.Tr707SampleBank.clockHz(vintageDrumPatch.presetId) ?: 25_000
@@ -218,25 +211,6 @@ fun KitPad.telemetrySummary(): String = when {
             11 -> "SP-12 12B · 26kHz · TUNE ±12ST · DEC"
             else -> info.machineTag
         }
-    }
-    vintageDrumPatch != null -> {
-        val patch = vintageDrumPatch
-        val info = VintageDrumSynth.presetInfo(patch.presetId)
-        val edit = patch.takeIf { it.modernMode }
-        val modeTag = when {
-            edit == null -> "ORIG"
-            edit.modernStyle == 0 -> "MOD"
-            else -> VintageDrumSynth.STYLE_LABELS.getOrElse(edit.modernStyle) { "MOD" }
-        }
-        val revTag = if (edit?.reverse == true) " REV" else ""
-        "%s | %s%s | %+.0fST | %d%%".format(
-            Locale.ROOT,
-            info.machineTag,
-            modeTag,
-            revTag,
-            edit?.pitchSemitones ?: 0f,
-            ((edit?.decayScale ?: 1f) * 100f).roundToInt()
-        )
     }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
 }
@@ -321,14 +295,6 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pnc = "%d%%".format(Locale.ROOT, (percPatch.slapSnap * 100f).roundToInt()),
         res = "%.1f".format(Locale.ROOT, percPatch.resonanceQ)
     )
-    sfx2Patch != null -> TweakDisplayValues(
-        pit = formatCompactHz(sfx2Patch.baseHz),
-        dec = formatCompactMs(sfx2Patch.durationMs),
-        ton = "%d%%".format(Locale.ROOT, (sfx2Patch.brightness * 100f).roundToInt()),
-        drv = "%.1fH".format(Locale.ROOT, sfx2Patch.modRateHz),
-        pnc = "%d%%".format(Locale.ROOT, (sfx2Patch.modDepth * 100f).roundToInt()),
-        res = "%.1f".format(Locale.ROOT, sfx2Patch.resonanceQ)
-    )
     membranePatch != null -> TweakDisplayValues(
         pit = formatCompactHz(membranePatch.fundamentalHz),
         dec = formatCompactMs(membranePatch.decayMs),
@@ -364,14 +330,13 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
     )
     vintageDrumPatch != null -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
-        val edit = vintageDrumPatch.takeIf { it.modernMode }
         TweakDisplayValues(
-            pit = "%+.0fst".format(Locale.ROOT, edit?.pitchSemitones ?: 0f),
-            dec = formatCompactMs(info.nominalDecayMs * (edit?.decayScale ?: 1f)),
-            ton = "%d%%".format(Locale.ROOT, ((1f - (edit?.damping ?: 0f)) * 100f).roundToInt()),
-            drv = "%d%%".format(Locale.ROOT, ((edit?.saturation ?: 0f) * 100f).roundToInt()),
-            pnc = "%+d%%".format(Locale.ROOT, ((edit?.transientShaper ?: 0f) * 100f).roundToInt()),
-            res = "%d%%".format(Locale.ROOT, ((edit?.resonance ?: 0f) * 100f).roundToInt())
+            pit = "%+.0fst".format(Locale.ROOT, vintageDrumPatch.pitchSemitones),
+            dec = formatCompactMs(info.nominalDecayMs * vintageDrumPatch.decayScale),
+            ton = "---",
+            drv = "---",
+            pnc = "---",
+            res = "---"
         )
     }
     else -> TweakDisplayValues(

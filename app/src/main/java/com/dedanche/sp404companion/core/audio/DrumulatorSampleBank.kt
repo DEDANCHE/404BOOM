@@ -175,14 +175,7 @@ internal object DrumulatorSampleBank {
         )
     }
 
-    fun baseGenre(genre: VintageDrumGenre): VintageDrumGenre = when (genre) {
-        VintageDrumGenre.DRUMULATOR_BOOMBAP,
-        VintageDrumGenre.DRUMULATOR_DANCEHALL -> VintageDrumGenre.DRUMULATOR_STOCK
-        VintageDrumGenre.DRUMULATOR_ELECTRO -> VintageDrumGenre.DRUMULATOR_ELECTRIC1
-        VintageDrumGenre.DRUMULATOR_SYNTHPOP -> VintageDrumGenre.DRUMULATOR_ELECTRIC2
-        VintageDrumGenre.DRUMULATOR_INDUSTRIAL -> VintageDrumGenre.DRUMULATOR_ALTERNATIVE
-        else -> genre
-    }
+    fun baseGenre(genre: VintageDrumGenre): VintageDrumGenre = genre
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.second?.drumVoice
 

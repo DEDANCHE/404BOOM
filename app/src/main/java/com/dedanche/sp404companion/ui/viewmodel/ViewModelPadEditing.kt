@@ -159,7 +159,6 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
             4 -> st.copy(chipPads = updatedPads, statusMessage = statusMessage)
             5 -> st.copy(additivePads = updatedPads, statusMessage = statusMessage)
             7 -> st.copy(percPads = updatedPads, statusMessage = statusMessage)
-            21 -> st.copy(sfx2Pads = updatedPads, statusMessage = statusMessage)
             CuicaBank.TAB -> st.copy(cuicaPads = updatedPads, statusMessage = statusMessage)
             ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedPads, statusMessage = statusMessage)
             DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedPads, statusMessage = statusMessage)
@@ -221,20 +220,14 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
 fun RandomPadGeneratorViewModel.tweakSelectedVintageSampleVoice(
     pitchDelta: Float = 0f,
     levelDelta: Float = 0f,
-    hatDecayDelta: Float = 0f,
-    attackDeltaMs: Float = 0f,
-    bendDeltaSemis: Float = 0f,
-    toggleReverse: Boolean = false
+    hatDecayDelta: Float = 0f
 ) {
     val snap = _state.value
     val slot = snap.activePads.getOrNull(snap.selectedPadIndex) ?: return
     val patch = slot.kitPad.vintageDrumPatch?.takeIf { it.usesSampleBank } ?: return
     val updated = patch.copy(
         pitchSemitones = patch.pitchSemitones + pitchDelta,
-        attackMs = patch.attackMs + attackDeltaMs,
         decayScale = patch.decayScale + hatDecayDelta,
-        pitchEnvSemitones = patch.pitchEnvSemitones + bendDeltaSemis,
-        reverse = if (toggleReverse) !patch.reverse else patch.reverse,
         level = patch.level + levelDelta
     ).validated()
     if (updated == patch) return
@@ -282,10 +275,7 @@ fun RandomPadGeneratorViewModel.tweakSelectedVintageSampleVoice(
         }
         val replacement = other.copy(
             pitchSemitones = if (sharesTuning && pitchDelta != 0f) updated.pitchSemitones else other.pitchSemitones,
-            attackMs = if (candidate.index == slot.index && attackDeltaMs != 0f) updated.attackMs else other.attackMs,
             decayScale = if (candidate.index == slot.index && hatDecayDelta != 0f) updated.decayScale else other.decayScale,
-            pitchEnvSemitones = if (candidate.index == slot.index && bendDeltaSemis != 0f) updated.pitchEnvSemitones else other.pitchEnvSemitones,
-            reverse = if (candidate.index == slot.index && toggleReverse) updated.reverse else other.reverse,
             level = if (sharesLevel && levelDelta != 0f) updated.level else other.level
         ).validated()
         if (replacement == other) null else candidate to adjusted(candidate.kitPad, replacement)
@@ -618,75 +608,6 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletArticulation() = transform
     kp.copy(name = baseName + suffix, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT ART -> ${next.label.uppercase()}"
 }
 
-/** Cycles [Sfx2Voice] across the genre-first SFX palette on the selected `[SFX]` pad. */
-fun RandomPadGeneratorViewModel.cycleSelectedPadSfx2Voice() = transformSelectedPadPatch { kp ->
-    val p = kp.sfx2Patch ?: return@transformSelectedPadPatch null
-    val curGenre = _state.value.resolvedSfx2Genre
-    val ordered = (Sfx2Synth.bankLayoutForGenre(curGenre).toList() + Sfx2Voice.entries).distinct()
-    val nextVoice = ordered[(ordered.indexOf(p.voice) + 1) % ordered.size]
-    val rng = kotlin.random.Random(p.seed xor nextVoice.ordinal * 7919)
-    val fresh = Sfx2Synth.randomPatch(nextVoice, curGenre, rng).copy(seed = p.seed).validated()
-    kp.copy(name = nextVoice.defaultLabel, sfx2Patch = fresh, pcm = ShortArray(0)) to "SFX -> ${nextVoice.defaultLabel}"
-}
-
-/** Cycles the 4 internal circuit/contour topologies (`seed & 3`) on the selected `[SFX]` pad. */
-fun RandomPadGeneratorViewModel.cycleSelectedPadSfx2Variant() = transformSelectedPadPatch { kp ->
-    val p = kp.sfx2Patch ?: return@transformSelectedPadPatch null
-    val nextVar = ((p.seed and 3) + 1) and 3
-    val nextSeed = ((p.seed and 3.inv()) or nextVar).let { if (it <= 0) 4040 + nextVar else it }
-    val nextPatch = p.copy(seed = nextSeed).validated()
-    kp.copy(sfx2Patch = nextPatch, pcm = ShortArray(0)) to "SFX MODE -> V${nextVar + 1}"
-}
-
-/** Cycles through the vintage drum presets on the selected `[OLD]` pad. */
-fun RandomPadGeneratorViewModel.cycleSelectedPadVintagePreset() = transformSelectedPadPatch { kp ->
-    val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
-    if (p.usesSampleBank) return@transformSelectedPadPatch null
-    val bank = DrumHitBank.forTab(_state.value.activeTab)
-    val restricted = bank == DrumHitBank.COWBELL || bank == DrumHitBank.HANDCLAP
-    val candidateCount = if (restricted) OberheimSampleBank.FIRST_ID - 1 else 1
-    (1..candidateCount).firstNotNullOfOrNull { offset ->
-        val nextId = (p.presetId + offset) % OberheimSampleBank.FIRST_ID
-        val info = VintageDrumSynth.presetInfo(nextId)
-        val nextPatch = p.copy(presetId = nextId, machineId = info.machineId).validated()
-        val pad = kp.copy(
-            name = info.padLabel, muteGroup = if (restricted) kp.muteGroup else info.muteGroup,
-            vintageDrumPatch = nextPatch, pcm = ShortArray(0)
-        )
-        if (restricted && bank?.accepts(pad) != true) null else pad to "OLD -> ${info.name.uppercase()}"
-    }
-}
-
-/** Toggles Original Mode (historical accuracy) vs Modern Mode on the selected `[OLD]` pad. */
-fun RandomPadGeneratorViewModel.toggleSelectedPadVintageMode() = transformSelectedPadPatch { kp ->
-    val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
-    if (p.usesSampleBank) return@transformSelectedPadPatch null
-    val nextModern = !p.modernMode
-    val nextPatch = p.copy(modernMode = nextModern, modernStyle = if (nextModern) p.modernStyle else 0).validated()
-    kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
-        "OLD MODE -> ${if (nextModern) "MODERN" else "ORIGINAL"}"
-}
-
-/** Cycles Modern Mode style overlay (ORIG / TRAP / DRIL / HOOD / PHNK / BBAP) on the selected `[OLD]` pad. */
-fun RandomPadGeneratorViewModel.cycleSelectedPadVintageStyle() = transformSelectedPadPatch { kp ->
-    val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
-    if (p.usesSampleBank) return@transformSelectedPadPatch null
-    val nextStyle = (p.modernStyle + 1) % VintageDrumSynth.LEGACY_STYLE_COUNT
-    val nextPatch = p.copy(modernMode = nextStyle != 0, modernStyle = nextStyle).validated()
-    val label = VintageDrumSynth.STYLE_LABELS[nextStyle]
-    kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to "OLD STYLE -> $label"
-}
-
-/** Toggles Modern Mode Reverse playback on the selected `[OLD]` pad. */
-fun RandomPadGeneratorViewModel.toggleSelectedPadVintageReverse() = transformSelectedPadPatch { kp ->
-    val p = kp.vintageDrumPatch ?: return@transformSelectedPadPatch null
-    if (p.usesSampleBank) return@transformSelectedPadPatch null
-    val nextRev = !p.reverse
-    val nextPatch = p.copy(modernMode = if (nextRev) true else p.modernMode, reverse = nextRev).validated()
-    kp.copy(vintageDrumPatch = nextPatch, pcm = ShortArray(0)) to
-        "OLD REV -> ${if (nextRev) "ON" else "OFF"}"
-}
-
 /** Cycles [AdditiveSpectralMode] on the selected pad if it uses `[ADD]`. */
 fun RandomPadGeneratorViewModel.cycleSelectedPadAdditiveMode() = transformSelectedPadPatch { kp ->
     val p = kp.additivePatch ?: return@transformSelectedPadPatch null
@@ -845,19 +766,6 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 if (snap.selectedPercGenre != HandPercGenre.ANY) snap.selectedPercGenre else snap.resolvedPercGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
             )
-            21 -> {
-                val sfxGenre = if (snap.selectedSfx2Genre != Sfx2Genre.ANY) snap.selectedSfx2Genre else snap.resolvedSfx2Genre
-                val curVoice = originalSlot.kitPad.sfx2Patch?.voice
-                if (curVoice != null) {
-                    val p = Sfx2Synth.randomPatch(curVoice, sfxGenre, rng)
-                    List(16) { i ->
-                        if (i == padIdx) KitPad(i, curVoice.defaultLabel, ShortArray(0), sfx2Patch = p)
-                        else KitPad(i, "", ShortArray(0))
-                    }
-                } else {
-                    Sfx2Synth.generateRandomSfx2Kit(sfxGenre, rng, activeSet, checkCancel).second
-                }
-            }
             CuicaBank.TAB -> CuicaBank.generate(rng, emptySet(), checkCancel)
             ClavesGuiroBank.TAB -> ClavesGuiroBank.generate(rng, emptySet(), checkCancel)
             DrumHitBank.BASS_DRUM.tab -> {

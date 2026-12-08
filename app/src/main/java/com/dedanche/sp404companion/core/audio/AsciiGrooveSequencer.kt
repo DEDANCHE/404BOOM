@@ -796,18 +796,7 @@ object AsciiGrooveSequencer {
                 }.distinct()
             })
         }
-        if (!vintageDrumGenre.isDxSampleBank) return mapped
-        // DX has one kick, one hat sample, and one tom sample in the supplied bank.
-        return mapped.copy(steps = mapped.steps.map { step ->
-            step.map { pad ->
-                when (pad) {
-                    1 -> 0
-                    5, 6 -> 4
-                    9 -> 8
-                    else -> pad
-                }
-            }.distinct()
-        })
+        return mapped
     }
 
     /** Stock grooves use the VA role layout. Edited grids retain literal pad assignments. */
@@ -844,7 +833,7 @@ object AsciiGrooveSequencer {
         malletGenre: MalletGenre = MalletGenre.ANY,
         malletNotes: List<Int?>? = null,
         malletRootNote: Int = 60,
-        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_ORIGINAL
+        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SAMPLES
     ): GroovePattern {
         if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
         if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
@@ -888,16 +877,10 @@ object AsciiGrooveSequencer {
                 vintageDrumGenre.styleId == 8 -> ELECTRO_FUNK_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
                 vintageDrumGenre.styleId in 9..11 -> FOUR_FLOOR_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
                 vintageDrumGenre.styleId == 12 -> AFRO_DEMBOW_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                vintageDrumGenre == VintageDrumGenre.R100_ORIGINAL -> FOUR_FLOOR_GROOVE.copy(name = "OLD R-100")
                 else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
             }
             return remapForVintageMachine(forEngineLayout(baseOld, VintageDrumSynth.TAB), vintageDrumGenre)
         }
-        if (activeTab == 21) return CHORD_CHOP_GROOVE.copy(
-            name = "SFX FX",
-            swingPercent = 50
-        )
-
         if (activeTab == 4) pokeyGrooves[chipGenre]?.let { return it }
 
         val pattern = when (activeTab) {

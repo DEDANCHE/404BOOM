@@ -271,47 +271,18 @@ internal object PadTweakEngine {
                 }
                 kp.vintageDrumPatch != null -> {
                     val stored = kp.vintageDrumPatch
-                    if (stored.usesSampleBank) {
-                        val newDecay = when {
-                            stored.hasSampleHatDecay ->
-                                if (stored.decayScale <= 0.001f && decayMult > 1f) 0.15f else stored.decayScale * decayMult
-                            stored.isSp12Voice -> stored.decayScale * decayMult
-                            else -> stored.decayScale
-                        }
-                        val patch = stored.copy(
-                            pitchSemitones = stored.pitchSemitones + pitchDeltaSemis,
-                            decayScale = newDecay
-                        ).validated()
-                        if (patch == stored) return kp
-                        return kp.copy(vintageDrumPatch = patch, pcm = ShortArray(0), preserveRenderedAudio = false)
+                    val newDecay = when {
+                        stored.hasSampleHatDecay ->
+                            if (stored.decayScale <= 0.001f && decayMult > 1f) 0.15f else stored.decayScale * decayMult
+                        stored.isSp12Voice -> stored.decayScale * decayMult
+                        else -> stored.decayScale
                     }
-                    val enableModern = stored.modernMode || pitchDeltaSemis != 0f || decayMult != 1f ||
-                        toneMult != 1f || driveDelta != 0f || punchDelta != 0f || resDelta != 0f
-                    val orig = if (enableModern && !stored.modernMode) {
-                        VintageDrumPatch(presetId = stored.presetId, level = stored.level, seed = stored.seed)
-                    } else stored
-                    val p = orig.copy(
-                        modernMode = enableModern,
-                        pitchSemitones = (orig.pitchSemitones + pitchDeltaSemis).coerceIn(-48f, 48f),
-                        decayScale = (orig.decayScale * decayMult).coerceIn(0.05f, 6f),
-                        damping = (orig.damping - toneTilt * 0.22f).coerceIn(0f, 1f),
-                        saturation = (orig.saturation + driveDelta).coerceIn(0f, 1f),
-                        transientShaper = (orig.transientShaper + punchDelta * 0.8f).coerceIn(-1f, 1f),
-                        resonance = (orig.resonance + resDelta * 0.28f).coerceIn(0f, 1f)
+                    val patch = stored.copy(
+                        pitchSemitones = stored.pitchSemitones + pitchDeltaSemis,
+                        decayScale = newDecay
                     ).validated()
-                    kp.copy(vintageDrumPatch = p, pcm = ShortArray(0))
-                }
-                kp.sfx2Patch != null -> {
-                    val p = kp.sfx2Patch.copy(
-                        baseHz = kp.sfx2Patch.baseHz * pitchRatio,
-                        drive = (kp.sfx2Patch.drive + driveDelta).coerceIn(0f, 1f),
-                        modDepth = (kp.sfx2Patch.modDepth + punchDelta * 0.9f).coerceIn(0f, 1.5f),
-                        durationMs = kp.sfx2Patch.durationMs * decayMult,
-                        brightness = (kp.sfx2Patch.brightness + toneTilt * 0.25f).coerceIn(0.1f, 1f),
-                        formantShift = (kp.sfx2Patch.formantShift * (1f + toneTilt * 0.14f)).coerceIn(0.65f, 1.55f),
-                        resonanceQ = (kp.sfx2Patch.resonanceQ + resDelta).coerceIn(0.7f, 10f)
-                    ).validated()
-                    kp.copy(sfx2Patch = p, pcm = ShortArray(0))
+                    if (patch == stored) return kp
+                    kp.copy(vintageDrumPatch = patch, pcm = ShortArray(0), preserveRenderedAudio = false)
                 }
                 kp.membranePatch != null -> {
                     val p = kp.membranePatch.copy(
@@ -705,35 +676,7 @@ internal object PadTweakEngine {
                     ).validated()
                     kp.copy(percPatch = p, pcm = ShortArray(0))
                 }
-                kp.vintageDrumPatch != null -> {
-                    val orig = kp.vintageDrumPatch
-                    if (orig.usesSampleBank) return kp
-                    val p = orig.copy(
-                        modernMode = true,
-                        pitchSemitones = (orig.pitchSemitones + rng.nextDouble(-3.0, 3.0).toFloat()).coerceIn(-48f, 48f),
-                        decayScale = (orig.decayScale * drift(0.78, 1.32)).coerceIn(0.05f, 6f),
-                        damping = (orig.damping + delta(0.18)).coerceIn(0f, 1f),
-                        saturation = (orig.saturation + delta(0.18)).coerceIn(0f, 1f),
-                        transientShaper = (orig.transientShaper + delta(0.24)).coerceIn(-1f, 1f),
-                        resonance = (orig.resonance + delta(0.16)).coerceIn(0f, 1f),
-                        seed = newSeed
-                    ).validated()
-                    kp.copy(vintageDrumPatch = p, pcm = ShortArray(0))
-                }
-                kp.sfx2Patch != null -> {
-                    val p = kp.sfx2Patch.copy(
-                        baseHz = kp.sfx2Patch.baseHz * drift(0.86, 1.16),
-                        modRateHz = kp.sfx2Patch.modRateHz * drift(0.80, 1.25),
-                        modDepth = kp.sfx2Patch.modDepth * drift(0.85, 1.20),
-                        durationMs = kp.sfx2Patch.durationMs * drift(0.86, 1.18),
-                        formantShift = kp.sfx2Patch.formantShift * drift(0.90, 1.12),
-                        brightness = kp.sfx2Patch.brightness + delta(0.14),
-                        resonanceQ = kp.sfx2Patch.resonanceQ * drift(0.85, 1.20),
-                        drive = (kp.sfx2Patch.drive + delta(0.15)).coerceIn(0f, 1f),
-                        seed = newSeed
-                    ).validated()
-                    kp.copy(sfx2Patch = p, pcm = ShortArray(0))
-                }
+                kp.vintageDrumPatch != null -> kp
                 kp.membranePatch != null -> {
                     val orig = kp.membranePatch
                     val nextBloomDir = orig.bloomDirection

@@ -82,7 +82,6 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
             val isCuica = state.isCuicaTab
             val isClavesGuiro = state.isClavesGuiroTab
             val drumHitBank = DrumHitBank.forTab(state.activeTab)
-            val isSfx2 = state.isSfx2Tab
             val isMembrane = state.isMembraneTab
             val isAfricanPerc = state.isAfricanPercTab
             val isAsianPerc = state.isAsianPercTab
@@ -107,7 +106,6 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
                 isCuica -> CuicaBank.LABEL
                 isClavesGuiro -> ClavesGuiroBank.LABEL
                 drumHitBank != null -> "[${DrumHitBank.GENRE}]"
-                isSfx2 -> state.selectedSfx2Genre.shortLabel.uppercase()
                 isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                 isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                 isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
@@ -130,7 +128,6 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
                 isCuica -> "ROLL CUI"
                 isClavesGuiro -> "ROLL CLG"
                 drumHitBank != null -> "ROLL ${drumHitBank.tag}"
-                isSfx2 -> "ROLL SFX"
                 isMembrane -> "ROLL PRC"
                 isAfricanPerc -> "ROLL AFR"
                 isAsianPerc -> "ROLL ASI"

@@ -91,12 +91,6 @@ internal fun AsciiPadTweakBar(
     onCycleMalletTubeTuning: () -> Unit = {},
     malletPedalOpen: Boolean = true,
     onToggleMalletPedal: () -> Unit = {},
-    onCycleSfx2Voice: () -> Unit = {},
-    onCycleSfx2Variant: () -> Unit = {},
-    onCycleVintagePreset: () -> Unit = {},
-    onToggleVintageMode: () -> Unit = {},
-    onCycleVintageStyle: () -> Unit = {},
-    onToggleVintageReverse: () -> Unit = {}
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
@@ -398,88 +392,6 @@ internal fun AsciiPadTweakBar(
                         .padding(horizontal = 7.dp, vertical = 6.dp)
                 )
             }
-            val sfx2Patch = activePad?.sfx2Patch
-            if (sfx2Patch != null) {
-                Text(
-                    text = "[VOICE: ${sfx2Patch.voice.defaultLabel}]",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, accent)
-                        .clickable(enabled = canTweak, onClick = onCycleSfx2Voice)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                Text(
-                    text = "[MODE: V${(sfx2Patch.seed and 3) + 1}]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable(enabled = canTweak, onClick = onCycleSfx2Variant)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-            }
-            val vintagePatch = activePad?.vintageDrumPatch
-            if (vintagePatch != null) {
-                val vInfo = VintageDrumSynth.presetInfo(vintagePatch.presetId)
-                val styleTag = VintageDrumSynth.STYLE_LABELS.getOrElse(vintagePatch.modernStyle) { "ORIG" }
-                Text(
-                    text = "[VOX: ${vInfo.padLabel}]",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, accent)
-                        .clickable(enabled = canTweak, onClick = onCycleVintagePreset)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                if (!state.isVintageDrumTab) {
-                    Text(
-                        text = if (vintagePatch.modernMode) "[MOD]" else "[ORIG]",
-                        color = if (vintagePatch.modernMode) accent else fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, if (vintagePatch.modernMode) accent else dim)
-                            .clickable(enabled = canTweak, onClick = onToggleVintageMode)
-                            .padding(horizontal = 7.dp, vertical = 6.dp)
-                    )
-                    Text(
-                        text = "[STY: $styleTag]",
-                        color = if (vintagePatch.modernStyle > 0) accent else fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, if (vintagePatch.modernStyle > 0) accent else dim)
-                            .clickable(enabled = canTweak, onClick = onCycleVintageStyle)
-                            .padding(horizontal = 7.dp, vertical = 6.dp)
-                    )
-                }
-                Text(
-                    text = "[REV]",
-                    color = if (vintagePatch.reverse) accent else dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, if (vintagePatch.reverse) accent else dim)
-                        .clickable(enabled = canTweak, onClick = onToggleVintageReverse)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-            }
             if (state.canUndoSelectedPad && canTweak) {
                 val original = state.isAbComparingOriginal
                 PadTimbreControl(if (original) "[A*]" else "[A/B]", if (original) bg else accent,
@@ -487,7 +399,6 @@ internal fun AsciiPadTweakBar(
                 PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
             }
         }
-        val isSfx2Pad = kitPad?.sfx2Patch != null || (kitPad == null && state.isSfx2Tab)
         val isMalletPad = kitPad?.malletPatch != null || (kitPad == null && state.isMalletTab)
         val hasSidFilter = chipPatch?.sid6581 == true
         val hasApuNoiseControl = isRegisterApu && !hasSidFilter && chipPatch?.waveform == ChipWaveform.HYBRID_TRI_LFSR
@@ -501,12 +412,10 @@ internal fun AsciiPadTweakBar(
         }
         val drvLabel = when {
             hasNoiseBlend -> "MIX"
-            isSfx2Pad -> "MOD"
             else -> "DRV"
         }
         val drvStep = if (hasNoiseBlend) 0.05f else 0.12f
         val pncLabel = when {
-            isSfx2Pad -> "DPT"
             isMalletPad -> "HRD"
             else -> "PNC"
         }

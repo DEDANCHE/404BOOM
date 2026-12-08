@@ -117,15 +117,12 @@ internal fun AsciiGeneratorTweakPanel(
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        onVintageSampleTweak = { pitch, level, hatDecay, attackMs, bendSemis, toggleReverse ->
+                        onVintageSampleTweak = { pitch, level, hatDecay, _, _, _ ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.tweakSelectedVintageSampleVoice(
                                 pitchDelta = pitch,
                                 levelDelta = level,
-                                hatDecayDelta = hatDecay,
-                                attackDeltaMs = attackMs,
-                                bendDeltaSemis = bendSemis,
-                                toggleReverse = toggleReverse
+                                hatDecayDelta = hatDecay
                             )
                         },
                         onTweak = { pitch, decay, tone, drive, punch, res ->
@@ -215,30 +212,6 @@ internal fun AsciiGeneratorTweakPanel(
                         onCycleMalletArticulation = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletArticulation()
-                        },
-                        onCycleSfx2Voice = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadSfx2Voice()
-                        },
-                        onCycleSfx2Variant = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadSfx2Variant()
-                        },
-                        onCycleVintagePreset = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadVintagePreset()
-                        },
-                        onToggleVintageMode = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadVintageMode()
-                        },
-                        onCycleVintageStyle = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.cycleSelectedPadVintageStyle()
-                        },
-                        onToggleVintageReverse = {
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSelectedPadVintageReverse()
                         }
                     )
 

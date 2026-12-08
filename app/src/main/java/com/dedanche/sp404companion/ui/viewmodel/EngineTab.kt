@@ -21,7 +21,6 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
     PRC(12, "PRC", "membrane"),
     AFR(17, "AFR", "africanPerc"),
     ASI(18, "ASI", "asianPerc"),
-    SFX(21, "SFX", "sfx2"),
     CUI(CuicaBank.TAB, "CUI", "cuica"),
     CLG(ClavesGuiroBank.TAB, "CLG", "clavesGuiro"),
     BD(DrumHitBank.BASS_DRUM.tab, "BD", "bassDrum"),

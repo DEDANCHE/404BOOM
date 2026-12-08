@@ -43,7 +43,7 @@ internal object VintageSampleStyle {
     ): List<KitPad> {
         val profile = profiles.getOrNull(genre.styleId - 1) ?: return pads
         val families = pads.mapNotNull { it.vintageDrumPatch }.map { VintageDrumSynth.presetInfo(it.presetId) }
-        val oberheim = genre.machineGroup == VintageMachineGroup.DMX || genre.machineGroup == VintageMachineGroup.DX
+        val oberheim = genre.machineGroup == VintageMachineGroup.DMX
         val sharedChannel = oberheim ||
             genre.machineGroup == VintageMachineGroup.TR707 ||
             genre.machineGroup == VintageMachineGroup.TR727
@@ -83,8 +83,7 @@ internal object VintageSampleStyle {
                     original.hasSampleHatDecay -> profile.closedHatDecay
                     else -> 1f
                 },
-                attackMs = 0f,
-                pitchEnvSemitones = 0f
+                seed = original.seed
             ).validated()
             pad.copy(
                 vintageDrumPatch = patch,

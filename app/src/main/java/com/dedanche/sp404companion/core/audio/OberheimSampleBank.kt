@@ -7,10 +7,9 @@ import kotlin.math.roundToInt
 
 internal object OberheimSampleBank {
     const val FIRST_ID = 91
-    const val VOICE_COUNT = 28
+    const val VOICE_COUNT = 16
     const val DMX_CLAP_ID = 135
     const val DMX_MACHINE = 0
-    const val DX_MACHINE = 5
     const val TUNING_LIMIT = 6f
 
     private data class Voice(
@@ -22,8 +21,7 @@ internal object OberheimSampleBank {
         val playbackHz: Int? = null,
         val drumVoice: DrumVoice? = null
     ) {
-        val machineId = if (path.startsWith("DMX/")) DMX_MACHINE else DX_MACHINE
-        val info = VintagePresetInfo(id, label, label, machineId, family, channel, 0f, 0f)
+        val info = VintagePresetInfo(id, label, label, DMX_MACHINE, family, channel, 0f, 0f)
     }
 
     // Keep the original ZIP voices addressable by saved kit recipes.
@@ -44,23 +42,10 @@ internal object OberheimSampleBank {
         Voice(103, "DMX/DMX_Tambourine.wav", "DMX TAMB", 6, 7),
         Voice(104, "DMX/DMX_Shaker_Old_Style.wav", "DMX SHAKER", 6, 8),
         Voice(105, "DMX/DMX_Ride_Standard.wav", "DMX RIDE", 3, 6, 24000),
-        Voice(106, "DMX/DMX_Crash_Standard.wav", "DMX CRASH", 3, 6, 24000),
-        Voice(107, "DX/DX_Kick_64.wav", "DX KICK", 0, 2, 24000),
-        Voice(108, "DX/DX_Snare.wav", "DX SNARE", 1, 3, 32000),
-        Voice(109, "DX/DX_Handclap.wav", "DX CLAP", 4, 6),
-        Voice(110, "DX/DX_Hi-Hat.wav", "DX HI-HAT", 3, 1, 24000, DrumVoice.CLOSED_HAT),
-        Voice(111, "DX/DX_Rimshot.wav", "DX RIM", 7, 6),
-        Voice(112, "DX/DX_Tom.wav", "DX TOM", 2, 4),
-        Voice(113, "DX/DX_Conga.wav", "DX CONGA", 2, 6),
-        Voice(114, "DX/DX_Cowbell.wav", "DX COWBELL", 5, 6, drumVoice = DrumVoice.COWBELL),
-        Voice(115, "DX/DX_Tambourine.wav", "DX TAMB", 6, 6),
-        Voice(116, "DX/DX_Shaker.wav", "DX SHAKER", 6, 6),
-        Voice(117, "DX/DMX_DX_Ride_Cymbal-3.wav", "DX RIDE", 3, 5, 24000),
-        Voice(118, "DX/DMX_DX_Crash_Cymbal-3.wav", "DX CRASH", 3, 5, 24000)
+        Voice(106, "DMX/DMX_Crash_Standard.wav", "DMX CRASH", 3, 6, 24000)
     )
     private val dmxClap = Voice(DMX_CLAP_ID, "DMX/DMX_Clap.wav", "DMX CLAP", 4, 8)
     private val dmxPads = listOf(91, 92, 93, DMX_CLAP_ID, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106)
-    private val dxPads = listOf(107, null, 108, 109, 110, null, null, 111, 112, null, 113, 114, 115, 116, 117, 118)
     private data class Sample(val pcm: FloatArray, val playbackHz: Int)
     private val samples = ConcurrentHashMap<Int, Sample>()
 
@@ -72,18 +57,16 @@ internal object OberheimSampleBank {
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
-    fun isDxEmptyPad(index: Int): Boolean = index in dxPads.indices && dxPads[index] == null
-
     fun generateKit(
         machine: VintageMachineGroup,
         activePadIndices: Set<Int>,
         checkCancelled: () -> Unit
-    ): List<KitPad> = (if (machine == VintageMachineGroup.DX) dxPads else dmxPads).mapIndexed { index, id ->
-        checkCancelled()
-        if (id == null) KitPad(index, "", ShortArray(0))
-        else {
+    ): List<KitPad> {
+        require(machine == VintageMachineGroup.DMX)
+        return dmxPads.mapIndexed { index, id ->
+            checkCancelled()
             val voice = requireNotNull(voice(id))
-            val patch = VintageDrumPatch(presetId = id, machineId = voice.machineId, level = 1f)
+            val patch = VintageDrumPatch(presetId = id, machineId = DMX_MACHINE, level = 1f)
             KitPad(
                 padIndex = index,
                 name = voice.label,

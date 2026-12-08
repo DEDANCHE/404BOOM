@@ -11,11 +11,12 @@
 
 ### Changed
 
-- Yamaha RX5 code, sample resources, tests and UI support were removed completely from `[OLD]`.
+- Removed every engine and fixture that is not directly represented by the current interface: `SFX2`, hidden `[OLD]` aliases, `MIXED_VINTAGE`, native DMX/LM-2/R-100 synthesis, native TR-707/TR-727 synthesis, DX, RX5, the complete VDE C++/JNI engine and its tools/docs, `NesReferencePad`, and the disconnected spectral shaper.
+- TR-707 and TR-727 remain available only through their visible sample-bank machines. `[OLD]` is now sample-bank only.
 - `[PRC]`, `[LAT]`, `[AFR]` and `[ASI]` keep their complete genre catalogs.
 - Each acoustic genre now applies a deterministic sound profile to decay, drive, tone/cutoff, resonance, cavity/barrel character, and genre-specific pitch or noise behavior while retaining controlled per-roll variation.
 - `[MLT]` keeps its complete instrument-grouped picker and `ANY` pool.
-- Curated menus and `ANY` pools are shared for synthesis engines that use a reduced active genre set. `[CHP]`, `[SFX]`, `[MLT]`, `[OLD]` and `[ENG3]` keep their own established catalogs.
+- Curated menus and `ANY` pools are shared for synthesis engines that use a reduced active genre set. `[CHP]`, `[MLT]`, `[OLD]` and `[ENG3]` keep their own established catalogs.
 - The generator workspace UI, pad editing ViewModel operations, sequencer pattern tools, and pure audio/sequence models were split into focused source modules.
 - Added pure JVM Gradle modules `:core:audio-dsp` and `:core:sequencer`; Android adapters and platform services remain in `:app`.
 
@@ -31,8 +32,8 @@
 ### Validation
 
 - Android CI runs the JVM suite, builds the debug APK, and uploads `404BOOM-debug-apk`.
-- Validation is authoritative per run in `.github/workflows/android-ci.yml`; individual historical VDE metrics remain documented in `docs/vde/AUDIO_VALIDATION.md`.
+- Validation is authoritative per run in `.github/workflows/android-ci.yml`.
 
 ## Earlier versions
 
-Vintage Drum Engine releases and low-level audio validation history remain in [docs/vde/CHANGELOG.md](docs/vde/CHANGELOG.md) and [docs/vde/AUDIO_VALIDATION.md](docs/vde/AUDIO_VALIDATION.md).
+No archived VDE documentation or native engine is retained in the current codebase.

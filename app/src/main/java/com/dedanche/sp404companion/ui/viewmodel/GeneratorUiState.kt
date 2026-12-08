@@ -148,11 +148,11 @@ fun PadSlotUi.isEmptyCollectorSlot(): Boolean = kitPad.pcm.isEmpty()
 internal fun PadSlotUi.isFreeCollectorSlot(): Boolean = isEmptyCollectorSlot() && collectorRecovery == null
 
 enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
-    TRAP_DRILL("TRAP / DRILL (VA+808+FM+SFX)", 140),
-    BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+MDL+SFX)", 92),
+    TRAP_DRILL("TRAP / DRILL (VA+808+FM)", 140),
+    BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+MDL)", 92),
     AFRO_AMAPIANO("AFRO / AMAPIANO (AFR+808+MDL+LAT)", 114),
-    CLUB_RAVE("CLUB / RAVE (VA+FM+ADD+SFX)", 128),
-    DUB_SOUNDSYSTEM("DUB SOUND SYSTEM (VA+808+LAT+SFX)", 136),
+    CLUB_RAVE("CLUB / RAVE (VA+FM+ADD)", 128),
+    DUB_SOUNDSYSTEM("DUB SOUND SYSTEM (VA+808+LAT)", 136),
     CINEMA_WORLD("WORLD / CINEMA (ASI+PRC+LAT+AFR)", 118)
 }
 
@@ -207,10 +207,6 @@ data class GeneratorUiState(
     val percPads: List<PadSlotUi> = emptyList(),
     val canPrevPercKit: Boolean = false,
     val canNextPercKit: Boolean = false,
-    // Tab 21: SFX2 Lasers, Sirens, Alarms & Animal Vocals State
-    val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
-    val resolvedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
-    val sfx2SeedHex: String = "0524",
     val cuicaSeedHex: String = "C01C",
     val clavesGuiroSeedHex: String = "C10C",
     val bassDrumSeedHex: String = "B402",
@@ -218,7 +214,6 @@ data class GeneratorUiState(
     val cowbellAgogoSeedHex: String = "C8A0",
     val hiHatSeedHex: String = "A817",
     val handclapSeedHex: String = "C1A9",
-    val sfx2Pads: List<PadSlotUi> = emptyList(),
     val cuicaPads: List<PadSlotUi> = emptyList(),
     val clavesGuiroPads: List<PadSlotUi> = emptyList(),
     val bassDrumPads: List<PadSlotUi> = emptyList(),
@@ -226,7 +221,6 @@ data class GeneratorUiState(
     val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
     val hiHatPads: List<PadSlotUi> = emptyList(),
     val handclapPads: List<PadSlotUi> = emptyList(),
-    val canPrevSfx2Kit: Boolean = false,
     val canPrevCuicaKit: Boolean = false,
     val canPrevClavesGuiroKit: Boolean = false,
     val canPrevBassDrumKit: Boolean = false,
@@ -234,7 +228,6 @@ data class GeneratorUiState(
     val canPrevCowbellAgogoKit: Boolean = false,
     val canPrevHiHatKit: Boolean = false,
     val canPrevHandclapKit: Boolean = false,
-    val canNextSfx2Kit: Boolean = false,
     val canNextCuicaKit: Boolean = false,
     val canNextClavesGuiroKit: Boolean = false,
     val canNextBassDrumKit: Boolean = false,
@@ -435,7 +428,6 @@ data class GeneratorUiState(
     val isChipTab: Boolean get() = activeTab == 4
     val isAdditiveTab: Boolean get() = activeTab == 5
     val isPercTab: Boolean get() = activeTab == 7
-    val isSfx2Tab: Boolean get() = activeTab == 21
     val isCuicaTab: Boolean get() = activeTab == CuicaBank.TAB
     val isClavesGuiroTab: Boolean get() = activeTab == ClavesGuiroBank.TAB
     val isBassDrumTab: Boolean get() = activeTab == DrumHitBank.BASS_DRUM.tab
@@ -457,7 +449,6 @@ data class GeneratorUiState(
             4 -> resolvedChipGenre.suggestedBpm()
             5 -> resolvedAdditiveGenre.suggestedBpm()
             7 -> resolvedPercGenre.suggestedBpm()
-            21 -> resolvedSfx2Genre.suggestedBpm()
             CuicaBank.TAB -> CuicaBank.BPM
             ClavesGuiroBank.TAB -> ClavesGuiroBank.BPM
             DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BPM
@@ -483,7 +474,6 @@ data class GeneratorUiState(
         4 -> chipPads
         5 -> additivePads
         7 -> percPads
-        21 -> sfx2Pads
         CuicaBank.TAB -> cuicaPads
         ClavesGuiroBank.TAB -> clavesGuiroPads
         DrumHitBank.BASS_DRUM.tab -> bassDrumPads
@@ -512,7 +502,6 @@ data class GeneratorUiState(
             4 -> canPrevChipKit
             5 -> canPrevAdditiveKit
             7 -> canPrevPercKit
-            21 -> canPrevSfx2Kit
             CuicaBank.TAB -> canPrevCuicaKit
             ClavesGuiroBank.TAB -> canPrevClavesGuiroKit
             DrumHitBank.BASS_DRUM.tab -> canPrevBassDrumKit
@@ -536,7 +525,6 @@ data class GeneratorUiState(
             4 -> canNextChipKit
             5 -> canNextAdditiveKit
             7 -> canNextPercKit
-            21 -> canNextSfx2Kit
             CuicaBank.TAB -> canNextCuicaKit
             ClavesGuiroBank.TAB -> canNextClavesGuiroKit
             DrumHitBank.BASS_DRUM.tab -> canNextBassDrumKit

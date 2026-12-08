@@ -243,7 +243,7 @@ class PresetVaultAndShareCodecTest {
 
     @Test
     fun allGeneratedKitEnginesSupportExactSnapshots() {
-        for (engineTag in listOf("VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "SFX2", "PRC", "AFR", "ASI", "MLT", "OLD")) {
+        for (engineTag in listOf("VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PRC", "AFR", "ASI", "MLT", "OLD")) {
             assertTrue("Snapshot support missing for $engineTag", KitShareCodec.supportsSnapshot(engineTag))
         }
     }

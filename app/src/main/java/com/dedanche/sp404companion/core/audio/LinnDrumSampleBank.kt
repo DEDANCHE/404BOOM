@@ -7,7 +7,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal object LinnDrumSampleBank {
-    const val FIRST_ID = OberheimSampleBank.FIRST_ID + OberheimSampleBank.VOICE_COUNT
+    const val FIRST_ID = 119
     const val VOICE_COUNT = 16
     const val TUNING_LIMIT = 12f
     private const val MACHINE = 1

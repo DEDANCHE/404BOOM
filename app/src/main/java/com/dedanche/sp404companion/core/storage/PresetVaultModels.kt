@@ -9,7 +9,7 @@ import java.util.Locale
 data class SavedUserKit(
     val id: String,
     val name: String,
-    val engineTag: String,      // VA, 808, FM, MDL, ADD, LAT, SFX2, CUI, CLG, BD, SN, CB, HH, DRM, AFR, ASI, MLT...
+    val engineTag: String,      // VA, 808, FM, MDL, ADD, LAT, CUI, CLG, BD, SN, CB, HH, DRM, AFR, ASI, MLT...
     val genreShort: String,
     val genreEnumName: String = "",
     val seedHex: String,

@@ -46,12 +46,12 @@ object KitShareCodec {
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
-        "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER", "SFX2",
+        "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER",
         "CUI", "CLG", "BD", "SN", "CB", "HH", "HC", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val legacyShareEngines = setOf("MLT", "FM", "PRC", "OLD")
     private val snapshotEngines = setOf(
-        "VA", "808", "MDL", "ADD", "LAT", "SFX2", "AFR", "ASI",
+        "VA", "808", "MDL", "ADD", "LAT", "AFR", "ASI",
         "CUI", "CLG", "BD", "SN", "CB", "HH", "HC", "CHP"
     ) + legacyShareEngines
 
@@ -64,7 +64,6 @@ object KitShareCodec {
         "MDL" -> pad.modalPatch != null
         "ADD" -> pad.additivePatch != null
         "LAT" -> pad.percPatch != null
-        "SFX2" -> pad.sfx2Patch != null
         "PRC" -> pad.membranePatch != null
         "AFR" -> pad.africanPercPatch != null
         "ASI" -> pad.asianPercPatch != null
@@ -72,10 +71,8 @@ object KitShareCodec {
         else -> true
     }
 
-    internal fun isDxEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
+    internal fun isSampleBankEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
         engineTag == "OLD" && (
-            (VintageDrumGenre.entries.any { it.name == genre && it.isDxSampleBank } &&
-                OberheimSampleBank.isDxEmptyPad(index)) ||
                 Tr707SampleBank.isEmptyPad(genre, index) ||
                 Tr727SampleBank.isEmptyPad(genre, index) ||
                 Rz1SampleBank.isEmptyPad(genre, index) ||
@@ -108,7 +105,7 @@ object KitShareCodec {
         val snapshot = JSONArray()
         for (slot in pads) {
             val pad = slot.kitPad
-            if (isDxEmptySlot(engineTag, genreEnumName, slot.index) &&
+            if (isSampleBankEmptySlot(engineTag, genreEnumName, slot.index) &&
                 pad.name.isEmpty() && pad.pcm.isEmpty() && pad.stereoPcm == null && !KitShaper.hasPatch(pad)
             ) {
                 snapshot.put(JSONObject().put("empty", true))
@@ -170,9 +167,7 @@ object KitShareCodec {
         val engineTag = parts[1].uppercase(Locale.ROOT)
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
-        val genreName = if (engineTag == "OLD") {
-            VintageDrumSynth.normalizeGenreName(parts[2])
-        } else parts[2]
+        val genreName = parts[2]
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
@@ -218,7 +213,7 @@ object KitShareCodec {
             val entry = pads.getJSONObject(index)
             val locked = lockMask and (1 shl index) != 0
             if (entry.optBoolean("empty")) {
-                if (!isDxEmptySlot(engineTag, genreName, index)) return null
+                if (!isSampleBankEmptySlot(engineTag, genreName, index)) return null
                 val empty = ShortArray(0)
                 return@List SharedPadSnapshot(StoredPadSlot(index, KitPad(index, "", empty), isLocked = locked), empty.contentHashCode())
             }

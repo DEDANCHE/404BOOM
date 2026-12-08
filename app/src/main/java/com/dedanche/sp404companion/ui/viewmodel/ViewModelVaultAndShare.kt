@@ -58,7 +58,6 @@ internal fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
         4 -> chipHistory.prevPads()
         5 -> additiveHistory.prevPads()
         7 -> percHistory.prevPads()
-        21 -> sfx2History.prevPads()
         CuicaBank.TAB -> cuicaHistory.prevPads()
         ClavesGuiroBank.TAB -> clavesGuiroHistory.prevPads()
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.prevPads()
@@ -95,7 +94,6 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
         4 -> chipHistory.updateCurrentPads(pads)
         5 -> additiveHistory.updateCurrentPads(pads)
         7 -> percHistory.updateCurrentPads(pads)
-        21 -> sfx2History.updateCurrentPads(pads)
         CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
         ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
@@ -118,7 +116,6 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
             4 -> cur.copy(chipPads = pads, statusMessage = msg)
             5 -> cur.copy(additivePads = pads, statusMessage = msg)
             7 -> cur.copy(percPads = pads, statusMessage = msg)
-            21 -> cur.copy(sfx2Pads = pads, statusMessage = msg)
             CuicaBank.TAB -> cur.copy(cuicaPads = pads, statusMessage = msg)
             ClavesGuiroBank.TAB -> cur.copy(clavesGuiroPads = pads, statusMessage = msg)
             DrumHitBank.BASS_DRUM.tab -> cur.copy(bassDrumPads = pads, statusMessage = msg)
@@ -188,7 +185,6 @@ internal fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: Ge
         4 -> Triple("CHP", current.resolvedChipGenre.name, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.name, current.percSeedHex)
-        21 -> Triple("SFX2", current.resolvedSfx2Genre.name, current.sfx2SeedHex)
         CuicaBank.TAB -> Triple("CUI", "CUICA", current.cuicaSeedHex)
         ClavesGuiroBank.TAB -> Triple("CLG", "CLAVES_GUIRO", current.clavesGuiroSeedHex)
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.GENRE, current.bassDrumSeedHex)
@@ -302,7 +298,6 @@ internal fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.resolvedChipGenre.name)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
-        21 -> Triple("SFX2", current.resolvedSfx2Genre.shortLabel, current.resolvedSfx2Genre.name)
         CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, "CUICA")
         ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, "CLAVES_GUIRO")
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.GENRE, DrumHitBank.GENRE)
@@ -324,7 +319,6 @@ internal fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         4 -> current.chipSeedHex
         5 -> current.additiveSeedHex
         7 -> current.percSeedHex
-        21 -> current.sfx2SeedHex
         CuicaBank.TAB -> current.cuicaSeedHex
         ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
@@ -398,7 +392,6 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
             "CHP" -> 4
             "ADD" -> 5
             "LAT", "PER" -> 7
-            "SFX2" -> 21
             "CUI" -> CuicaBank.TAB
             "CLG" -> ClavesGuiroBank.TAB
             "BD" -> DrumHitBank.BASS_DRUM.tab
@@ -473,13 +466,6 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                     val g = HandPercSynth.resolveGenre(sel, Random.Default)
                     val (canPrev, canNext) = percHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = sel, resolvedPercGenre = g, percSeedHex = kit.seedHex, percPads = loadedPads, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED LAT: ${kit.name.uppercase()}") }
-                }
-                21 -> {
-                    sfx2RollJob?.cancel()
-                    val sel = runCatching { Sfx2Genre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfx2Genre }
-                    val g = Sfx2Synth.resolveGenre(sel, Random.Default)
-                    val (canPrev, canNext) = sfx2History.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
-                    _state.update { it.copy(activeTab = 21, selectedSfx2Genre = sel, resolvedSfx2Genre = g, sfx2SeedHex = kit.seedHex, sfx2Pads = loadedPads, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED SFX: ${kit.name.uppercase()}") }
                 }
                 CuicaBank.TAB -> {
                     cuicaRollJob?.cancel()
@@ -655,7 +641,6 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
         "CHP" -> 4
         "ADD" -> 5
         "LAT", "PER" -> 7
-        "SFX2" -> 21
         "CUI" -> CuicaBank.TAB
         "CLG" -> ClavesGuiroBank.TAB
         "BD" -> DrumHitBank.BASS_DRUM.tab
@@ -692,7 +677,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                     AudioRenderWorkers.mapIndexed(snapshot) { _, (storedSlot, pcmChecksum) ->
                         val slot = storedSlot.toPadSlotUi()
                         if (slot.kitPad.renderRecipe == null && slot.kitPad.pcm.isEmpty() &&
-                            KitShareCodec.isDxEmptySlot(decoded.engineTag, decoded.genreName, slot.index)
+                            KitShareCodec.isSampleBankEmptySlot(decoded.engineTag, decoded.genreName, slot.index)
                         ) return@mapIndexed slot
                         val pad = KitShaper.recreatePad(slot.kitPad, checkCancelled)
                         check(pad.pcm.isNotEmpty() && pad.pcm.contentHashCode() == pcmChecksum)
@@ -794,20 +779,6 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = percHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = resG, percSeedHex = decoded.seedHex, percPads = slots, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED LAT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
-                }
-            }
-            21 -> {
-                val g = runCatching { Sfx2Genre.valueOf(decoded.genreName) }.getOrElse { Sfx2Genre.ANY }
-                val resG = Sfx2Synth.resolveGenre(g, Random(seedInt xor 0x404B00))
-                val slots = exactPads ?: run {
-                    val (_, rawPads) = Sfx2Synth.generateRandomSfx2Kit(resG, seededRandom, emptySet(), checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
-                    shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
-                    val (canPrev, canNext) = sfx2History.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
-                    _state.update { it.copy(activeTab = 21, selectedSfx2Genre = g, resolvedSfx2Genre = resG, sfx2SeedHex = decoded.seedHex, sfx2Pads = slots, canPrevSfx2Kit = canPrev, canNextSfx2Kit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
             }
             CuicaBank.TAB -> {

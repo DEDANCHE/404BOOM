@@ -756,7 +756,7 @@ object Sub808Synth {
         private val sustainPunch = patch.sustainPunch.bounded(0f, -1f, 1f)
         private val programEnd = attackSec + decaySec + releaseSec
         private val tailExtraSec = if (texture != null) 0.65 + texture.tailSeconds else 0.15
-        private val tail = FxRenderTail(
+        private val tail = TransientRenderTail(
             offlineRate, programEnd + tailExtraSec, programEnd,
             maxOf(.05, (texture?.maximumDelaySeconds ?: 0.0) + .015)
         )

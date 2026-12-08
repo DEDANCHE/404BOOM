@@ -14,7 +14,6 @@ data class KitPad(
     val chipPatch: ChipDrumPatch? = null,
     val additivePatch: AdditiveDrumPatch? = null,
     val percPatch: HandPercPatch? = null,
-    val sfx2Patch: Sfx2Patch? = null,
     val membranePatch: MembraneDrumPatch? = null,
     val africanPercPatch: AfricanPercPatch? = null,
     val asianPercPatch: AsianPercPatch? = null,
@@ -83,7 +82,6 @@ data class KitPad(
             chipPatch == other.chipPatch &&
             additivePatch == other.additivePatch &&
             percPatch == other.percPatch &&
-            sfx2Patch == other.sfx2Patch &&
             membranePatch == other.membranePatch &&
             africanPercPatch == other.africanPercPatch &&
             asianPercPatch == other.asianPercPatch &&
@@ -108,7 +106,6 @@ data class KitPad(
         result = 31 * result + (chipPatch?.hashCode() ?: 0)
         result = 31 * result + (additivePatch?.hashCode() ?: 0)
         result = 31 * result + (percPatch?.hashCode() ?: 0)
-        result = 31 * result + (sfx2Patch?.hashCode() ?: 0)
         result = 31 * result + (membranePatch?.hashCode() ?: 0)
         result = 31 * result + (africanPercPatch?.hashCode() ?: 0)
         result = 31 * result + (asianPercPatch?.hashCode() ?: 0)

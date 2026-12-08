@@ -15,7 +15,6 @@ import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
-import com.dedanche.sp404companion.core.audio.Sfx2Genre
 import com.dedanche.sp404companion.core.audio.Sub808Genre
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
@@ -32,7 +31,6 @@ data class RestoredAppSnapshot(
     val selectedChipGenre: ChipDrumGenre,
     val selectedAdditiveGenre: AdditiveDrumGenre,
     val selectedPercGenre: HandPercGenre,
-    val selectedSfx2Genre: Sfx2Genre = Sfx2Genre.CLASSIC_FX,
     val selectedMembraneGenre: MembraneDrumGenre,
     val selectedAfricanPercGenre: AfricanPercGenre,
     val selectedAsianPercGenre: AsianPercGenre,
@@ -48,7 +46,6 @@ data class RestoredAppSnapshot(
     val chipSeedHex: String,
     val additiveSeedHex: String,
     val percSeedHex: String,
-    val sfx2SeedHex: String = "0524",
     val cuicaSeedHex: String = "C01C",
     val clavesGuiroSeedHex: String = "C10C",
     val bassDrumSeedHex: String = "B402",
@@ -80,7 +77,6 @@ data class RestoredAppSnapshot(
     val chipPads: List<StoredPadSlot>,
     val additivePads: List<StoredPadSlot>,
     val percPads: List<StoredPadSlot>,
-    val sfx2Pads: List<StoredPadSlot> = emptyList(),
     val cuicaPads: List<StoredPadSlot> = emptyList(),
     val clavesGuiroPads: List<StoredPadSlot> = emptyList(),
     val bassDrumPads: List<StoredPadSlot> = emptyList(),
@@ -109,7 +105,6 @@ data class RestoredAppSnapshot(
     val resolvedChipGenre: ChipDrumGenre? = null,
     val resolvedAdditiveGenre: AdditiveDrumGenre? = null,
     val resolvedPercGenre: HandPercGenre? = null,
-    val resolvedSfx2Genre: Sfx2Genre? = null,
     val resolvedMembraneGenre: MembraneDrumGenre? = null,
     val resolvedAfricanPercGenre: AfricanPercGenre? = null,
     val resolvedAsianPercGenre: AsianPercGenre? = null,

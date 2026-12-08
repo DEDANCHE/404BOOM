@@ -46,13 +46,12 @@ class LinnDrumSampleBankTest {
         assertEquals(LinnDrumSampleBank.tuningKnob(patches[2].presetId), LinnDrumSampleBank.tuningKnob(patches[5].presetId))
         assertFalse(LinnDrumSampleBank.sharesLevel(patches[2].presetId, patches[5].presetId))
         val kick = patches[0]
-        assertEquals(kick, kick.copy(pitchSemitones = 5f, modernMode = true, reverse = true).validated())
+        assertEquals(kick.copy(pitchSemitones = 0f), kick.copy(pitchSemitones = 5f).validated())
         val lowTom = patches[10]
         assertEquals(LinnDrumSampleBank.TUNING_LIMIT, lowTom.copy(pitchSemitones = 20f).validated().pitchSemitones, 0f)
         assertEquals(-LinnDrumSampleBank.TUNING_LIMIT, lowTom.copy(pitchSemitones = -20f).validated().pitchSemitones, 0f)
         assertTrue(VintageDrumSynth.render(lowTom.copy(pitchSemitones = 5f)).size < VintageDrumSynth.render(lowTom).size)
-        assertEquals(genre, VintageDrumSynth.factoryBank(VintageDrumGenre.LM2_TRAP.machineGroup))
-        assertFalse(VintageDrumGenre.LM2_TRAP in VintageDrumSynth.factoryBanks)
+        assertEquals(genre, VintageDrumSynth.factoryBank(genre.machineGroup))
     }
 
     @Test

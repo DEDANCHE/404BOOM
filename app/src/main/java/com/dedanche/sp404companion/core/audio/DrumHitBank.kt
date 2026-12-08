@@ -93,10 +93,10 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
             }.iterator())
         }
 
-        addSource("VA", KitFlavor.entries.filter { it.rhythmModel == VaRhythmModel.VA }, KitGenerator::generateRandomKit)
-        addSource("FM", FmDrumGenre.entries, FmDrumSynth::generateRandomFmKit)
-        addSource("MDL", ModalDrumGenre.entries, ModalDrumSynth::generateRandomModalKit)
-        addSource("ADD", AdditiveDrumGenre.entries, AdditiveDrumSynth::generateRandomAdditiveKit)
+        addSource("VA", CuratedGenreSets.va808 + CuratedGenreSets.va909, KitGenerator::generateRandomKit)
+        addSource("FM", CuratedGenreSets.fm, FmDrumSynth::generateRandomFmKit)
+        addSource("MDL", CuratedGenreSets.modal, ModalDrumSynth::generateRandomModalKit)
+        addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
         addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY }, ChipDrumSynth::generateRandomChipKit)
         if (group != Group.PEDAL_HAT) {
             addSource("OLD", VintageDrumSynth.factoryBanks, ::oldDrumKit)
@@ -108,18 +108,18 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
             addSource("LAT", HandPercGenre.entries, HandPercSynth::generateRandomPercKit)
         }
         if (this == COWBELL || this == HANDCLAP) {
-            addSource("VA", KitFlavor.entries.filter { it.rhythmModel == VaRhythmModel.TR808 }, KitGenerator::generateRandomKit)
+            addSource("VA", CuratedGenreSets.va808, KitGenerator::generateRandomKit)
         }
         if (this == COWBELL) {
             addSource("AFR", AfricanPercGenre.entries, AfricanPercSynth::generateRandomAfricanPercKit)
         }
         if (this == HANDCLAP) {
-            addSource("VA", KitFlavor.entries.filter { it.rhythmModel == VaRhythmModel.TR909 }, KitGenerator::generateRandomKit)
+            addSource("VA", CuratedGenreSets.va909, KitGenerator::generateRandomKit)
         }
         if (this == BASS_DRUM) {
             addSource("AFR", AfricanPercGenre.entries, AfricanPercSynth::generateRandomAfricanPercKit)
             addSource("ASI", AsianPercGenre.entries, AsianPercSynth::generateRandomAsianPercKit)
-            addSource("808", Sub808Genre.entries, Sub808KitGenerator::generateRandom808Kit)
+            addSource("808", CuratedGenreSets.sub808, Sub808KitGenerator::generateRandom808Kit)
         }
 
         // Give each engine a turn before taking another genre from it.

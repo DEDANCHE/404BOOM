@@ -208,7 +208,6 @@ internal fun AsciiGenrePickerModal(
                             ?: if (nesChipSubmenuOpen) "[CHIP] NES" else "[CHIP]"
                         5 -> "+-- SELECT ADDITIVE STYLE --+"
                         7 -> "+-- SELECT LATIN PERC STYLE --+"
-                        21 -> "+-- SELECT SFX STYLE --+"
                         12 -> "+-- SELECT PRC MEMBRANE --+"
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
@@ -361,18 +360,6 @@ internal fun AsciiGenrePickerModal(
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                 .clickable { viewModel.selectPercGenre(genre); onDismiss() }.padding(8.dp)
-                        )
-                    }
-                    21 -> items(viewModel.availableSfx2Genres) { genre ->
-                        val selected = genre == state.selectedSfx2Genre
-                        val itemColor = if (isPrism) prismColors.prismAt(4) else accent
-                        Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                            color = if (selected) bg else itemColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectSfx2Genre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
                     VintageDrumSynth.TAB -> {
@@ -594,7 +581,6 @@ internal fun AsciiExportBankModal(
                         4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
                         5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                         7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
-                        21 -> "+-- EXPORT 16 SFX PADS TO BANK --+"
                         CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
                         ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
                         DrumHitBank.BASS_DRUM.tab -> "+-- EXPORT 16 KICK PADS TO BANK --+"

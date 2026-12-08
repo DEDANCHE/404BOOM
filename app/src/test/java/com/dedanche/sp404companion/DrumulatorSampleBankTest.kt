@@ -167,7 +167,7 @@ class DrumulatorSampleBankTest {
         )
         val kick = requireNotNull(pads[0].vintageDrumPatch)
         assertFalse(kick.hasSampleTuning)
-        assertEquals(kick, kick.copy(pitchSemitones = 5f, modernMode = true).validated())
+        assertEquals(kick.copy(pitchSemitones = 0f), kick.copy(pitchSemitones = 5f).validated())
 
         val closed = requireNotNull(pads[4].vintageDrumPatch)
         assertFalse(closed.hasSampleTuning)

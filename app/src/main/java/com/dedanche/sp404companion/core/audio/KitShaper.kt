@@ -179,18 +179,6 @@ fun HandPercGenre.suggestedBpm(): Int = when (this) {
     HandPercGenre.ANY -> 116
 }
 
-fun Sfx2Genre.suggestedBpm(): Int = when (this) {
-    Sfx2Genre.CLASSIC_FX -> 110
-    Sfx2Genre.ARCADE_RETRO -> 128
-    Sfx2Genre.DUB_STREET -> 92
-    Sfx2Genre.SOUND_SYSTEM -> 86
-    Sfx2Genre.LOFI_VINYL -> 88
-    Sfx2Genre.CINEMATIC_FX -> 100
-    Sfx2Genre.HORROR_DARK -> 82
-    Sfx2Genre.CARTOON_ARCADE -> 132
-    Sfx2Genre.ANY -> 110
-}
-
 fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
     MembraneDrumGenre.TAIKO_CINEMA -> 108
     MembraneDrumGenre.FRAME_BODHRAN -> 116
@@ -338,14 +326,14 @@ object KitShaper {
             }
         }
         val stereo = pad.stereoPcm
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
             val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
             val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
             val interleaved = OfflineFloatAdmission.shorts(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
-            val colored = if (pad.sfx2Patch != null) interleaved else MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate, checkCancelled)
+            val colored = MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate, checkCancelled)
             val velocity = vel.coerceIn(1, 127) / 127.0
             val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
             val rawShaped = KitHeadroom.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
@@ -365,7 +353,6 @@ object KitShaper {
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
-                pad.sfx2Patch != null -> Sfx2Synth.render(pad.sfx2Patch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
@@ -387,7 +374,7 @@ object KitShaper {
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
-        val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE, checkCancelled)
+        val colored = MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE, checkCancelled)
         val scaled = KitHeadroom.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
         return pad.copy(
             pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled,
@@ -471,7 +458,6 @@ object KitShaper {
         if (pad.membranePatch != null) {
             return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
         }
-        if (pad.sfx2Patch != null) return -16.5f
         pad.vintageDrumPatch?.let { vp ->
             val fam = VintageDrumSynth.presetInfo(vp.presetId).familyId
             return when (fam) {
@@ -557,7 +543,7 @@ object KitShaper {
     fun hasPatch(pad: KitPad): Boolean =
         pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null ||
             pad.chipPatch != null || pad.additivePatch != null ||
-            pad.percPatch != null || pad.sfx2Patch != null ||
+            pad.percPatch != null ||
             pad.membranePatch != null ||
             pad.africanPercPatch != null || pad.asianPercPatch != null ||
             pad.malletPatch != null ||
@@ -579,7 +565,6 @@ object KitShaper {
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
-                pad.sfx2Patch != null -> Sfx2Synth.render(pad.sfx2Patch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
                 pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
@@ -670,10 +655,10 @@ object KitShaper {
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
-        val colored = if (pad.sfx2Patch != null) polished else MasterColorProcessor.processFloat(
+        val colored = MasterColorProcessor.processFloat(
             polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled
         )
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.sfx2Patch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0))
         pad.fmPatch?.takeIf { it.refined }?.let { fm ->
             val ceiling = fm.previewHeadroom.peak

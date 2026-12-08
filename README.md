@@ -34,7 +34,7 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 - `[VA]` TR-808/TR-909, `[808]`, `[FM]`, `[MDL]` and `[ADD]` use a curated active menu and matching `ANY` pool. Their genre profiles are still synthesis-specific and all existing saved enum/share values remain readable.
 - `[PRC]`, `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists. Their `ANY` pools include every concrete style.
 - Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
-- `[MLT]` remains grouped by instrument, while `[CHP]`, `[SFX]`, `[OLD]` and `[ENG3]` keep their established catalogs.
+- `[MLT]` remains grouped by instrument, while `[CHP]`, `[OLD]` and `[ENG3]` keep their established catalogs.
 - SHATTA is available where supported across electronic and acoustic engines; Bèlè and Gwo Ka remain available in the applicable `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[MDL]`, `[ADD]` and `[808]` kits.
 
 ## Sequencer [SEQ]
@@ -221,7 +221,7 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` replaces `[SFX]` in the `[ENG2]` tab bar (legacy `SFX2` classes remain intact internally for saved Vault/session backward compatibility) and also supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to pick from **9 selectable bundled hardware sample-bank drum machines**:
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to pick from **9 selectable bundled hardware sample-bank drum machines**:
 
 - **Oberheim DMX (1981)** — mono WAVs from `DMXDX.zip` (with `CLAP.w64` on pad **04**) recovered to 8-bit EPROM codes and decoded via the AM6070 model (`Original` bank only). `[TWK]` shares `TUNE` (±6 semitones) and `VOL` across variants on the same voice card.
 - **LinnDrum LM-2 (1982)** — factory ROMs from `Linndrum Factory ROMs.zip` + 44.1 kHz PCM kick (**01**) and clap (**04**), decoded via AM6070 (`Original` bank only). `[TWK]` shares `TUNE` (±12 semitones) across the 6 hardware pots (snare/sidestick linked, 3 toms, 2 congas), provides `DEC` on the closed hi-hat, and exposes `VOL`. [LM-2 recordings by Major Tom](https://danigb.github.io/audio-pack/published/LM-2/)
@@ -232,9 +232,8 @@ Copyright © 2026 DEDANCHE.
 - **SCI Drumtraks (1984)** — AM6070 µ-law EPROM bank at 24 / 16 kHz (`1` factory + `5` curated styles), with per-pad 16-step `TUNE` (`-8..+7` semitones) and `VOL` in `[TWK]`.
 - **E-mu Drumulator (1983/1985)** — 6 factory µ-law EPROM banks at 26 kHz (Stock Set, Rock, Jazz, Electric Set 1, Electric Set 2, Alternative; factory samples only), with per-pad `VOL` in `[TWK]`.
 - **E-mu SP-12 (1985)** — 6 bundled 32 KB factory EPROMs (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`–`SP12MS4.bin`) decoded bit-exact at 12-bit / 26,042 Hz into **Factory Kit A (1985)** (acoustic) and **Factory Kit B (E-Drums)** covering all 24 factory sounds (pure factory samples only, no synthetic fallback). `[TWK]` exposes per-pad `TUNE` (`±12` st), `DEC` (`10%–100%` across all 24 voices), and `VOL`.
-- New sample kits start at 0 semitones and 100% pad level. Tuned voices shift the playback clock and use the bandlimited resampler + per-machine DAC/SSM2044/CEM3320 reconstruction (`VintageDacDsp`). Archived DX, R-100, and legacy synthesis kits remain playable through Vault and share codes.
-- **Physical bronze-plate cymbal modeling & 44.1–96 kHz parity** (legacy C++17 VDE core): pairwise band-limited bronze ring-modulation (`cymbalRingMix`), 4-stage cascaded Schroeder all-pass plate dispersion (`BronzePlateDispersion`), gentle 12 dB/oct console cymbal HPF, double-precision `SecondOrderResonator` poles, and 10-band `MelFormantEq` + `DynamicSpectralTilt` + `PiecewiseLogContour`.
-- Full technical documentation: [VDE README](app/src/main/cpp/vde/README.md) · [VDE Roadmap](docs/vde/ROADMAP.md) · [VDE Changelog](docs/vde/CHANGELOG.md) · [VDE API](docs/vde/API.md) · [Audio Validation](docs/vde/AUDIO_VALIDATION.md) · [Hardware Research](docs/vde/RESEARCH.md) · [Offline Tools](tools/vde/README.md).
+- New sample kits start at 0 semitones and 100% pad level. Tuned voices shift the playback clock and use the bandlimited resampler plus per-machine DAC reconstruction (`VintageDacDsp`).
+- `[OLD]` is sample-bank only. Removed DX, RX5 and native DMX/LM-2/R-100/TR-707/TR-727 synthesis paths are not retained for old Vault/share compatibility.
 
 ### `[FM]` Four-Operator Percussion
 
@@ -265,4 +264,4 @@ See the [CHP implementation roadmap](docs/CHP-roadmap.md) for the shipped NES/Fa
 - `[MDL]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves.
 - Genre profiles preserve the identity of Bèlè/Gwo Ka after their calibrated/reference voice routing; per-roll variation changes continuous parameters without randomly replacing the genre topology.
 - `[VA]` includes hardware-calibrated spectral/contour coloration (`VaColorContourShaper`) for the Roland TR-808 (`8X8`) and TR-909 (`9X9`) voice families.
-- See [VDE Roadmap](docs/vde/ROADMAP.md), [VDE Changelog](docs/vde/CHANGELOG.md), [Audio Validation](docs/vde/AUDIO_VALIDATION.md), and [SEQ Roadmap](docs/SEQ-roadmap.md) for engine architecture, validation metrics, and pass history.
+- See the [global changelog](CHANGELOG.md) and [SEQ Roadmap](docs/SEQ-roadmap.md) for current architecture and feature history.

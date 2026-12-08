@@ -29,7 +29,6 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         4 -> rollChipKit(initial = false)
         5 -> rollAdditiveKit(initial = false)
         7 -> rollPercKit(initial = false)
-        21 -> rollSfx2Kit(initial = false)
         CuicaBank.TAB -> rollCuicaKit(initial = false)
         ClavesGuiroBank.TAB -> rollClavesGuiroKit(initial = false)
         DrumHitBank.BASS_DRUM.tab -> rollBassDrumKit(initial = false)
@@ -330,43 +329,6 @@ internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = fals
     }
 }
 
-
-internal fun RandomPadGeneratorViewModel.rollSfx2KitImpl(initial: Boolean = false) {
-    sfx2RollJob?.cancel()
-    sfx2RollJob = launchRender launch@{
-        val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedSfx2Genre, Sfx2Synth::resolveGenre)
-        val seedInt = roll.seedInt
-        val seedHex = roll.seedHex
-        val seededRandom = roll.random
-
-        val unlocked = if (initial || current.sfx2Pads.isEmpty()) {
-            Sub808KitGenerator.ALL_PADS
-        } else {
-            current.sfx2Pads.filter { !it.isLocked }.map { it.index }.toSet()
-        }
-        val resolvedGenre = roll.resolvedGenre
-        val (_, rawGenerated) = Sfx2Synth.generateRandomSfx2Kit(resolvedGenre, seededRandom, emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
-        ensureActive()
-        withContext(Dispatchers.Main.immediate) {
-            val livePads = _state.value.sfx2Pads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
-            val (canPrev, canNext) = sfx2History.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
-            _state.update {
-                it.copy(
-                    resolvedSfx2Genre = resolvedGenre,
-                    sfx2SeedHex = seedHex,
-                    sfx2Pads = merged,
-                    canPrevSfx2Kit = canPrev,
-                    canNextSfx2Kit = canNext,
-                    statusMessage = if (it.activeTab == 21) "SFX: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
-                )
-            }
-        }
-        persistAsync()
-    }
-}
 
 internal fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) {
     cuicaRollJob?.cancel()
@@ -853,9 +815,6 @@ internal fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
         7 -> percHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedPercGenre = if (it.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.ANY else e.genre, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
-        21 -> sfx2History.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(selectedSfx2Genre = if (it.selectedSfx2Genre == Sfx2Genre.ANY) Sfx2Genre.ANY else e.genre, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-        } }
         CuicaBank.TAB -> cuicaHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(cuicaSeedHex = e.seedHex, cuicaPads = e.pads, canPrevCuicaKit = prev, canNextCuicaKit = next, statusMessage = "PREV CUI: #${e.seedHex}") }
         } }
@@ -928,9 +887,6 @@ internal fun RandomPadGeneratorViewModel.stepNextKitImpl() {
         } }
         7 -> percHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedPercGenre = if (it.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.ANY else e.genre, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-        } }
-        21 -> sfx2History.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(selectedSfx2Genre = if (it.selectedSfx2Genre == Sfx2Genre.ANY) Sfx2Genre.ANY else e.genre, resolvedSfx2Genre = e.genre, sfx2SeedHex = e.seedHex, sfx2Pads = e.pads, canPrevSfx2Kit = prev, canNextSfx2Kit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         CuicaBank.TAB -> cuicaHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(cuicaSeedHex = e.seedHex, cuicaPads = e.pads, canPrevCuicaKit = prev, canNextCuicaKit = next, statusMessage = "NEXT CUI: #${e.seedHex}") }
