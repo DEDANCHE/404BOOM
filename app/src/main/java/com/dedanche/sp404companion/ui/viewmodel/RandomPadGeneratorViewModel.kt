@@ -195,9 +195,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun releasePreviewPad(padIndex: Int, tab: Int = _state.value.activeTab) {
-        previewPlayer.noteOff(tab * 16 + padIndex)
-    }
     internal val midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope) { reason ->
         viewModelScope.launch { _state.update { it.copy(statusMessage = "ERR: MIDI CC $reason") } }
     }
@@ -1223,7 +1220,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!fromSequencer) previewPlayer.playPad(
             slot.kitPad, current.activeTab * 16 + padIndex,
-            allowLive = current.masterColorMode == MasterColorMode.CLEAN,
             velocity = if (slot.kitPad.malletPatch?.refined == true || slot.kitPad.fmPatch?.refined == true) velocity else 127
         )
 
@@ -1719,7 +1715,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (sequencerDelegate.isInitialized()) sequencer.close(previewPlayer::shutdown)
         else previewPlayer.shutdown()
         trXsAudioPlayer.release()
-        rolandUsbMidi.closeLiveSession()
         midiTrigger.close()
         powerMonitor.cleanup()
         super.onCleared()

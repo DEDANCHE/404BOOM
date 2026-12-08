@@ -519,7 +519,6 @@ object FormatT8kT6k {
             val pid = padIds[i]
             val defaultRomId = KitData.DEFAULT_ROM_TONE_IDS[pid] ?: 27
             val defaultRomName = KitData.DEFAULT_ROM_NAMES[pid] ?: "909 TONE"
-            val defaultColor = KitData.DEFAULT_PAD_COLORS[pid] ?: 0
             val defaultCat = KitData.DEFAULT_PAD_CATEGORIES[pid] ?: 0
 
             val ofs = INST_OFFSET + i * INST_STRIDE

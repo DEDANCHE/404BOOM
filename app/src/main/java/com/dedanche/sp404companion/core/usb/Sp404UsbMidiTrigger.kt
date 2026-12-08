@@ -164,10 +164,6 @@ class Sp404UsbMidiTrigger(
         sendCc(bus.midiChannel0, 19, if (enabled) 127 else 0)
     }
 
-    fun setBusFxType(bus: Sp404FxBus, fxNumber: Int) {
-        sendCc(bus.midiChannel0, 83, fxNumber.coerceIn(0, 127))
-    }
-
     fun setBusFxParam(bus: Sp404FxBus, paramIndex1To6: Int, value: Int) {
         val cc = when (paramIndex1To6) {
             1 -> 16

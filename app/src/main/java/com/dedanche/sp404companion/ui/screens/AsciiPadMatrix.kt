@@ -768,7 +768,6 @@ private fun AsciiPadCell(
         }
         viewModel.previewActivePad(idx, velocity = velocity)
     }
-    val onTouchUp by rememberUpdatedState { viewModel.releasePreviewPad(idx, tabAtGesture) }
     val onHoldLock by rememberUpdatedState {
         if (!isEmptySlot) {
             if (currentHaptics) {
@@ -809,8 +808,6 @@ private fun AsciiPadCell(
                     var event = awaitPointerEvent()
                     if (event.changes.none { it.pressed }) return@awaitEachGesture
                     val holdTimers = mutableMapOf<PointerId, Job>()
-                    val activePointers = mutableSetOf<PointerId>()
-                    val releasedPointers = mutableSetOf<PointerId>()
                     val downPositions = mutableMapOf<PointerId, Offset>()
                     val draggingPointers = mutableSetOf<PointerId>()
                     val longPressedPointers = mutableSetOf<PointerId>()
@@ -821,8 +818,6 @@ private fun AsciiPadCell(
                                 val pid = change.id
                                 if (change.pressed && !change.previousPressed) {
                                     change.consume()
-                                    activePointers.add(pid)
-                                    releasedPointers.remove(pid)
                                     downPositions[pid] = change.position
                                     onTouchDown(change.padStrikeVelocity())
                                     holdTimers[pid] = launch {
@@ -845,14 +840,7 @@ private fun AsciiPadCell(
                                     if (shouldDrag) {
                                         draggingPointers.add(pid)
                                         change.consume()
-                                        if (outOfBounds && releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
-                                            onTouchUp()
-                                        }
                                         onDragMoveState(idx, pid.value, padLabelState, padPosInRoot + change.position)
-                                    } else if (outOfBounds) {
-                                        if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
-                                            onTouchUp()
-                                        }
                                     }
                                 } else if (!change.pressed && change.previousPressed) {
                                     change.consume()
@@ -866,9 +854,6 @@ private fun AsciiPadCell(
                                         }
                                     }
                                     downPositions.remove(pid)
-                                    if (releasedPointers.add(pid) && releasedPointers.size >= activePointers.size) {
-                                        onTouchUp()
-                                    }
                                 }
                             }
                             if (event.changes.none { it.pressed }) {
@@ -881,11 +866,6 @@ private fun AsciiPadCell(
                         holdTimers.clear()
                         draggingPointers.forEach { pid -> onDragCancelState(idx, pid.value) }
                         draggingPointers.clear()
-                        if (releasedPointers.size < activePointers.size) {
-                            releasedPointers.addAll(activePointers)
-                            onTouchUp()
-                        }
-                        releasedPointers.clear()
                         downPositions.clear()
                     }
                 }

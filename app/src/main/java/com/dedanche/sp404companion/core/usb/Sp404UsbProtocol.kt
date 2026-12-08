@@ -170,12 +170,6 @@ object Sp404UsbProtocol {
         return longControl(payload.array())
     }
 
-    /** Sets Bank Tempo (param 0x21 + bankIdx, value = bpm * 100, range 40.00..200.00 BPM). */
-    fun setBankTempo(bankIdx: Int, bpm: Int): ByteArray {
-        val clampedBpm100 = (bpm.coerceIn(40, 200)) * 100
-        return setGlobalParam(BANK_TEMPO_BASE + bankIdx.coerceIn(0, 9), clampedBpm100)
-    }
-
     private fun bankSettingsWordIn7D(payload7D: ByteArray, bankIdx: Int): Int? {
         if (bankIdx !in 0..9 || payload7D.size < PROJECT_SETTINGS_LEN) return null
         val wordOffset = 3 + (12 + bankIdx) * 4

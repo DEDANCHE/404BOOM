@@ -97,15 +97,6 @@ object Sub808Synth {
         return genres[random.nextInt(genres.size)]
     }
 
-    fun randomPatchWithGenre(
-        genre: Sub808Genre = Sub808Genre.ANY,
-        rootNote: Int = 36,
-        random: Random = Random.Default
-    ): Pair<Sub808Patch, Sub808Genre> {
-        val resolved = resolveGenre(genre, random)
-        return randomPatch(resolved, rootNote, random) to resolved
-    }
-
     fun randomPatch(
         genre: Sub808Genre = Sub808Genre.ANY,
         rootNote: Int = 36,
@@ -1123,15 +1114,6 @@ object Sub808Synth {
             return result
         }
     }
-
-    /**
-     * Renders a 16-pad chromatic kit covering 16 consecutive semitones (e.g. C1 to D#2 or C2 to D#3).
-     */
-    fun renderChromaticKit(
-        patch: Sub808Patch,
-        startNote: Int = 36, // C2 (or 24 for C1)
-        checkCancelled: () -> Unit = {}
-    ): List<Pair<Int, ShortArray>> = renderScaleKit(patch, startNote, MusicalScale.CHROMATIC, checkCancelled)
 
     /**
      * Renders a 16-pad kit quantized to a musical scale (e.g. Natural Minor, Minor Pentatonic, Dorian).

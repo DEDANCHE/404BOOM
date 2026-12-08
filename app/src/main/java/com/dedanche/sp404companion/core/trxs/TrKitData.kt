@@ -86,7 +86,6 @@ data class KitData(
     val userSampleCount: Int get() = slots.take(padCount).count { it.isUserSample }
     val totalAllocatedBlocks: Int get() = slots.take(padCount).sumOf { it.allocatedBlocks }
     val totalAllocatedBytes: Int get() = totalAllocatedBlocks * BLOCK_SIZE
-    val memoryUsagePercent: Float get() = (totalAllocatedBlocks.toFloat() / TOTAL_HARDWARE_BLOCKS).coerceIn(0f, 1f)
     val kitLimitPercent: Float get() = (totalAllocatedBlocks.toFloat() / MAX_KIT_BLOCKS).coerceIn(0f, 1f)
     val exceedsKitLimit: Boolean get() = totalAllocatedBlocks > MAX_KIT_BLOCKS
 
@@ -224,7 +223,6 @@ data class KitData(
 
     companion object {
         const val BLOCK_SIZE = 131072 // 128 KB
-        const val TOTAL_HARDWARE_BLOCKS = 408 // 408 blocks = 51 MB total Roland user sample flash memory
         const val MAX_SAMPLE_BYTES = 4 * 1024 * 1024 // 4 MB max per sample (32 blocks)
         const val MAX_KIT_BYTES = 12 * 1024 * 1024   // 12 MB max per kit (96 blocks)
         const val MAX_KIT_BLOCKS = MAX_KIT_BYTES / BLOCK_SIZE // 96 blocks
@@ -238,11 +236,6 @@ data class KitData(
 
         val TR8S_PADS = listOf("BD", "SD", "LT", "MT", "HT", "RS", "HC", "CH", "OH", "CC", "RC")
         val TR6S_PADS = listOf("BD", "SD", "LT", "HC", "CH", "OH")
-
-        val COLORS = listOf(
-            "Red", "Orange", "Yellow", "Lime", "Green", "SkyBlue",
-            "LightBlue", "Blue", "Purple", "Magenta", "Pink", "White"
-        )
 
         val CATEGORIES = listOf(
             "IMPORT", "BD", "SD", "TOM", "RS", "HC", "CH/OH", "CC/RC",

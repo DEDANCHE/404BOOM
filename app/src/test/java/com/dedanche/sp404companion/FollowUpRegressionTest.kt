@@ -159,7 +159,5 @@ class FollowUpRegressionTest {
         val high = ShortArray(48000) { (10000 * sin(2 * PI * 18000 * it / 48000)).roundToInt().toShort() }
         val shifted = AudioDecoder.pitchShiftPcm(high, 1, 12f)
         assertTrue(shifted.drop(100).dropLast(100).maxOf { abs(it.toInt()) } < 30)
-        val dithered = ExportDspMastering.ditherFloatTo24BitInt(FloatArray(2048) { 1f / 8388608f })
-        assertTrue(dithered.toSet().size > 1)
     }
 }

@@ -191,7 +191,6 @@ internal fun RandomPadGeneratorViewModel.startGroove() {
                     val installRevision = ++revision
                     previewPlayer.updateGroove(
                         st.activePads.map { it.kitPad }, pattern, st.activeBpm,
-                        allowLive = st.masterColorMode == MasterColorMode.CLEAN,
                         onTimedHit = { event ->
                             val current = _state.value
                             if (current.isGroovePlaying && current.activeTab == st.activeTab) {
@@ -708,7 +707,7 @@ internal fun RandomPadGeneratorViewModel.previewBlendedPadImpl(transientPad: Kit
     launchRender launch@{
         val blended = PadBlender.blendPads(transientPad, bodyPad, config, padIndex = 0)
         if (blended.pcm.isNotEmpty()) {
-            previewPlayer.playPad(blended, token = 999, allowLive = false)
+            previewPlayer.playPad(blended, token = 999)
         }
     }
 }
@@ -761,7 +760,7 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
         }
         if (committed) {
             clearPadUndoForTab(20, bankIdx, slotIdx)
-            previewPlayer.playPad(blended, token = slotIdx, allowLive = false)
+            previewPlayer.playPad(blended, token = slotIdx)
             persistAsync()
         }
     }

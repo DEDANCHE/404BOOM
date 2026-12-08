@@ -256,23 +256,6 @@ class PresetVaultStorage internal constructor(private val vaultDir: File) {
         }.getOrNull()
     }
 
-    fun updateKitTags(kitId: String, extraTags: List<String>): SavedUserKit? = synchronized(ioLock) {
-        runCatching {
-            val current = readIndex()
-            var updatedEntry: SavedUserKit? = null
-            val updated = current.map { k ->
-                if (k.id == kitId) {
-                    val merged = PresetVaultFilter.buildDefaultTags(k.engineTag, k.genreShort, k.suggestedBpm, k.scale, extraTags)
-                    k.copy(tags = merged).also { updatedEntry = it }
-                } else k
-            }
-            if (updatedEntry != null) {
-                writeIndex(updated)
-            }
-            updatedEntry
-        }.getOrNull()
-    }
-
     fun loadKitPads(kit: SavedUserKit): List<StoredPadSlot>? = synchronized(ioLock) {
         return runCatching {
             val current = readIndex().firstOrNull { it.id == kit.id } ?: return@runCatching null

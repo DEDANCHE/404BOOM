@@ -78,25 +78,6 @@ data class DrumPatch(
     }
 }
 
-data class VelocityLayer(
-    val velocity: Int,
-    val sampleRate: Int = DrumSynth.SAMPLE_RATE,
-    val pcm: ShortArray
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is VelocityLayer) return false
-        return velocity == other.velocity && sampleRate == other.sampleRate && pcm.contentEquals(other.pcm)
-    }
-
-    override fun hashCode(): Int {
-        var result = velocity
-        result = 31 * result + sampleRate
-        result = 31 * result + pcm.contentHashCode()
-        return result
-    }
-}
-
 /** Oscillators, filtered noise and envelopes, rendered at adaptive 2x/4x rate before downsampling. */
 object DrumSynth {
     const val SAMPLE_RATE = 48000
@@ -110,35 +91,10 @@ object DrumSynth {
         random: Random = Random.Default
     ): KitFlavor = KitGenerator.resolveFlavor(flavor, random)
 
-    fun randomPatchWithFlavor(
-        voice: DrumVoice,
-        flavor: KitFlavor = KitFlavor.RANDOM,
-        random: Random = Random.Default
-    ): Pair<DrumPatch, KitFlavor> {
-        val resolved = resolveFlavor(flavor, random)
-        return randomPatch(voice, resolved, random) to resolved
-    }
-
     fun randomPatch(
         voice: DrumVoice,
         flavor: KitFlavor = KitFlavor.RANDOM,
         random: Random = Random.Default
     ): DrumPatch = VaPatchGenerator.randomPatch(voice, flavor, random)
 
-    fun renderMultiVelocity(
-        patch: DrumPatch,
-        velocities: IntArray = intArrayOf(40, 80, 127),
-        checkCancelled: () -> Unit = {}
-    ): List<VelocityLayer> {
-        require(velocities.isNotEmpty()) { "Velocities must not be empty" }
-        val checked = vaCancellation(checkCancelled)
-        checked()
-        val result = velocities.copyOf().map { value ->
-            val velocity = value.coerceIn(0, 127)
-            val pcm = render(patch, velocity = velocity, checkCancelled = checked)
-            VelocityLayer(velocity = velocity, sampleRate = SAMPLE_RATE, pcm = pcm)
-        }
-        checked()
-        return result
-    }
 }

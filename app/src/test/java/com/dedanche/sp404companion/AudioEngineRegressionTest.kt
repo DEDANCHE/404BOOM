@@ -100,16 +100,11 @@ class AudioEngineRegressionTest {
         }
     }
 
-    @Test fun livePatchEncodingAndAcidConfigurationRemainValid() {
+    @Test fun acidPatchConfigurationRemainsValid() {
         val p = Sub808Synth.randomPatch(Sub808Genre.ACID_303, 36, Random(44))
         assertTrue(p.ladderFilter)
         assertEquals(Sub808Genre.ACID_303, p.genre)
-        assertEquals(40, p.liveValues().size)
-        assertTrue(p.liveValues().all { it.isFinite() })
         assertEquals(200f, p.copy(tempoBpm = 900f).validated().tempoBpm, 0f)
-        val logPatch = Sub808Synth.randomPatch(Sub808Genre.AMAPIANO_LOG, 36, Random(7)).liveValues()
-        assertEquals(LiveBassTexture.AMAPIANO_LOG.code, logPatch[35], 0f)
-        assertTrue(logPatch[39] in 0.18f..1.15f)
         val kit = Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, random = Random(9), activePadIndices = emptySet())
         assertTrue(kit.all { it.muteGroup == ChokeGroups.BASS })
     }

@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="sp_black">#080808</color>
-    <color name="sp_surface">#121212</color>
-    <color name="sp_surface_variant">#1E1E1E</color>
-    <color name="sp_orange">#FFB000</color>
-    <color name="sp_amber">#FFB000</color>
-    <color name="sp_pad_active">#33FF66</color>
-    <color name="sp_pad_idle">#141414</color>
-    <color name="sp_waveform">#FFB000</color>
-    <color name="sp_waveform_bg">#080808</color>
-    <color name="sp_slice_marker">#FFD600</color>
 </resources>

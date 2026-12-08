@@ -65,7 +65,7 @@ fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {
         padAbKeysOverride = abKeysSnapshot
     )
     if (applied) {
-        previewPlayer.playPad(targetPad, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+        previewPlayer.playPad(targetPad)
     } else {
         synchronized(padUndoLock) {
             if (prevAbEntry != null) padAbEdited[key] = prevAbEntry else padAbEdited.remove(key)
@@ -99,7 +99,7 @@ fun RandomPadGeneratorViewModel.undoSelectedPadEdit() {
         padAbKeysOverride = abSnapshot
     )
     if (applied) {
-        previewPlayer.playPad(restored, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+        previewPlayer.playPad(restored)
         persistAsync()
     } else {
         synchronized(padUndoLock) {
@@ -382,7 +382,7 @@ fun RandomPadGeneratorViewModel.tweakSelectedPad(
             commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
         }
         if (applied) {
-            previewPlayer.playPad(shaped, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+            previewPlayer.playPad(shaped)
             persistAsync()
         }
     }
@@ -402,7 +402,7 @@ fun RandomPadGeneratorViewModel.toggleSelectedPadMuteGroup() {
     val mgLabel = if (nextMg == 0) "OFF" else "MUTE GRP $nextMg"
     val msg = "PAD %02d: %s".format(Locale.ROOT, padIdx + 1, mgLabel)
     if (commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, updatedPad, msg)) {
-        previewPlayer.playPad(updatedPad, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+        previewPlayer.playPad(updatedPad)
         persistAsync()
     }
 }
@@ -725,7 +725,7 @@ private fun RandomPadGeneratorViewModel.transformSelectedPadPatch(
             commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, label)
         }
         if (applied) {
-            previewPlayer.playPad(shaped, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+            previewPlayer.playPad(shaped)
             persistAsync()
         }
     }
@@ -837,7 +837,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
             commitSinglePadEdit(tab, -1, padIdx, originalSlot, shaped, msg)
         }
         if (applied) {
-            previewPlayer.playPad(shaped, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+            previewPlayer.playPad(shaped)
             persistAsync()
         }
     }
@@ -882,7 +882,7 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
             commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
         }
         if (applied) {
-            previewPlayer.playPad(shaped, allowLive = (_state.value.masterColorMode == MasterColorMode.CLEAN))
+            previewPlayer.playPad(shaped)
             persistAsync()
         }
     }

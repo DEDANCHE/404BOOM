@@ -461,15 +461,10 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         }
     }
 
-    fun playPad(pad: KitPad, token: Int = pad.padIndex, allowLive: Boolean = true, velocity: Int = 127) {
+    fun playPad(pad: KitPad, token: Int = pad.padIndex, velocity: Int = 127) {
         submit {
             if (!foreground) return@submit
-            if (performance.live808 && allowLive && pad.sub808Patch != null) {
-                ensureEngineActiveForNativePlay()
-                val patch = pad.sub808Patch
-                accepted(NativeAudio.note(handle, patch.liveValues(), patch.rootNote, token, 1f, performance.legato, performance.hold, 0))
-                wakeMeter(pad.pcm.size)
-            } else if (pad.pcm.isNotEmpty() && velocity > 0) {
+            if (pad.pcm.isNotEmpty() && velocity > 0) {
                 playSample(pad.pcm, DrumSynth.SAMPLE_RATE, pad.muteGroup, velocity.coerceAtMost(127) / 127f, pad)
                 wakeMeter(pad.pcm.size)
             }
@@ -548,7 +543,6 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             }
         }
     }
-    fun noteOff(token: Int) { submit { if (performance.hold) accepted(NativeAudio.command(handle, 2, token)) } }
     private var lastMacroMode = 0
     private var lastMacroCutoffHz = 18000f
     private var lastMacroResonanceQ = 1.2f
@@ -561,23 +555,15 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             accepted(NativeAudio.macroFilter(handle, mode, cutoffHz, resonanceQ))
         }
     }
-    fun setPerformance(live808: Boolean? = null, legato: Boolean? = null, hold: Boolean? = null) {
-        submit {
-            performance = performance.copy(live808 = live808 ?: performance.live808, legato = legato ?: performance.legato, hold = hold ?: performance.hold)
-            _performance.value = performance
-            accepted(NativeAudio.command(handle, 0, -1)); needsGrooveInstall = requestedGroove != null
-        }
-    }
     fun updateGroove(
         pads: List<KitPad>,
         pattern: GroovePattern,
         bpm: Int,
-        allowLive: Boolean = true,
         onTimedHit: (PlayedGrooveStep) -> Unit = {},
         onFailure: (String) -> Unit = {}
     ) {
         submit(onUnavailable = { onFailure("Audio engine unavailable") }) {
-            requestedGroove = Request(++nextGrooveId, if (allowLive) pads else pads.map { it.copy(sub808Patch = null) },
+            requestedGroove = Request(++nextGrooveId, pads,
                 pattern, GrooveTempo.clamp(bpm), onTimedHit, onFailure)
             needsGrooveInstall = true
             while (grooveEvents.tryReceive().isSuccess) Unit
@@ -596,7 +582,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         try {
             val pads = request.pads.take(16)
             val sampleKeys = pads.asSequence()
-                .filter { it.pcm.isNotEmpty() && !(performance.live808 && it.sub808Patch != null) }
+                .filter { it.pcm.isNotEmpty() }
                 .map { sampleKey(it) }.toSet()
             val bytes = sampleKeys.sumOf { key ->
                 val extra = when (val patch = key.patch) {
@@ -610,10 +596,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             var waitingForAttacks = false
             pads.forEachIndexed { i, pad ->
                 groups[i] = pad.muteGroup
-                val bass = pad.sub808Patch
-                if (performance.live808 && bass != null) {
-                    notes[i] = bass.rootNote; bass.liveValues().copyInto(values, i * 40)
-                } else if (pad.pcm.isNotEmpty()) {
+                if (pad.pcm.isNotEmpty()) {
                     ids[i] = sample(pad.pcm, reserved = sampleKeys, pad = pad)
                     waitingForAttacks = waitingForAttacks || sampleKey(pad) in preparing
                 }
@@ -621,7 +604,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             val masks = CaribbeanGrooves.previewMasks(request.pattern)
             val installed = NativeAudio.groove(handle, request.id, ids, groups, masks,
                 request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes,
-                performance.legato, CaribbeanGrooves.previewVelocities(request.pattern),
+                false, CaribbeanGrooves.previewVelocities(request.pattern),
                 CaribbeanGrooves.previewDelays(request.pattern))
             if (installed) {
                 request.clearRetry()

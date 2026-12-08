@@ -57,7 +57,6 @@ internal object OfflineFloatAdmission {
             throw t
         }
     }
-    internal fun retainedBytes(): Long = synchronized(budgetLock) { reap(); liveBytes }
     private val scope = ThreadLocal<Scope>()
     internal fun charge(elements: Int, bytesPerElement: Int) {
         require(elements >= 0 && bytesPerElement > 0)
@@ -78,9 +77,6 @@ internal object OfflineFloatAdmission {
     fun copy(input: FloatArray, size: Int) = allocate(size, 4) {
         FloatArray(size) { RenderCancellation.checkpoint(it); if (it < input.size) input[it] else 0f }
     }
-    internal fun budgetBytes(): Long = MAX_BYTES
-    internal fun chargedBytes(): Long = synchronized(budgetLock) { chargedBytes }
-    internal fun concurrencyLimit(): Int = maxConcurrent
     fun shorts(size: Int, init: (Int) -> Short) = allocate(size, 2) { ShortArray(size) { RenderCancellation.checkpoint(it); init(it) } }
     fun doubles(size: Int, init: (Int) -> Double) = allocate(size, 8) { DoubleArray(size) { RenderCancellation.checkpoint(it); init(it) } }
     internal fun isHeldByCurrentThread(): Boolean = (scope.get()?.depth ?: 0) > 0

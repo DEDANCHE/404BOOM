@@ -159,35 +159,6 @@ object ExportDspMastering {
         return out
     }
 
-    fun ditherFloatTo24BitInt(
-        pcm: FloatArray,
-        seed: Int = 0x404D24
-    ): IntArray {
-        val out = OfflineFloatAdmission.ints(pcm.size)
-        var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
-        var silentRun = 0
-        for (i in pcm.indices) {
-            RenderCancellation.checkpoint(i)
-            val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
-            if (abs(s) < 1e-8) {
-                if (silentRun < 64) silentRun++
-                if (silentRun >= 64) {
-                    out[i] = 0
-                    continue
-                }
-            } else {
-                silentRun = 0
-            }
-            rng = nextRng32(rng)
-            val u1 = (rng ushr 8).toDouble() / 16777216.0
-            rng = nextRng32(rng)
-            val u2 = (rng ushr 8).toDouble() / 16777216.0
-            val tpdf = u1 - u2
-            out[i] = kotlin.math.round(s * 8388607.0 + tpdf).toInt().coerceIn(-8388608, 8388607)
-        }
-        return out
-    }
-
     /** Streams TPDF-dithered 24-bit little-endian samples directly into [buf] without an intermediate IntArray. */
     fun writeDithered24BitToBuffer(
         pcm: FloatArray,

@@ -684,46 +684,4 @@ object KitShaper {
         return@at result
     } }
 
-    /**
-     * Resolves a -1.0 dBTP true-peak limited and TPDF noise-shaped 16-bit PCM array directly
-     * from native Float32 synthesis when [pad] has a patch; falls back to [pad.resolvedPcm] otherwise.
-     */
-    fun resolvePadMastered16BitForExport(
-        pad: KitPad,
-        padsInKit: List<KitPad>,
-        config: KitShapingConfig?,
-        exportStereo: Boolean,
-        checkCancelled: () -> Unit = {}
-    ): Pair<ShortArray, Int> = OfflineFloatAdmission.run {
-        if (pad.pcm.isEmpty() && !hasPatch(pad)) return@run pad.resolvedPcm(exportStereo)
-        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
-            val mono = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
-                VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
-            }
-            val ch = if (exportStereo) 2 else 1
-            val floatPcm = if (exportStereo) {
-                OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] }
-            } else {
-                mono
-            }
-            val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
-            return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
-        }
-        if (!hasPatch(pad)) {
-            val useStereo = exportStereo && pad.stereoPcm != null
-            val ch = if (useStereo) 2 else 1
-            val floatPcm = if (useStereo) pad.resolvedStereoFloat() else pad.resolvedMonoFloat()
-            val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
-            return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
-        }
-        if (pad.preserveRenderedAudio && pad.renderRecipe == null) {
-            val (floatPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate = OfflineRenderRate.STANDARD)
-            val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
-            return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
-        }
-        val (highPcm, ch) = resolvePadFloatForExport(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate = OfflineRenderRate.HIGH)
-        val floatPcm = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(highPcm, ch)
-        val limited = ExportDspMastering.limitTruePeakFloat(floatPcm, ch, DrumSynth.SAMPLE_RATE, ceilingDb = -1.0)
-        return@run ExportDspMastering.ditherFloatTo16Bit(limited, ch, noiseShape = true) to ch
-    }
 }

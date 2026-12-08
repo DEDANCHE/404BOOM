@@ -127,12 +127,4 @@ internal class LocalKitRecoveryJournal(
         }
     }
 
-    fun clearArchives(): Int {
-        val archives = recoveryArchives() ?: return 0
-        var removed = 0
-        for (archive in archives) {
-            if (archive.delete()) removed++
-        }
-        return removed
-    }
 }
