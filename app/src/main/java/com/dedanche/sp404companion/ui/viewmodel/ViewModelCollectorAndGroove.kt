@@ -55,52 +55,6 @@ internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: Gene
     return GroovePattern(name = name, swingPercent = swing, steps = steps)
 }
 
-internal fun RandomPadGeneratorViewModel.cycleGroovePresetImpl() {
-    val all = GroovePreset.entries
-    _state.update { cur ->
-        val next = all[(all.indexOf(cur.groovePreset) + 1) % all.size]
-        cur.copy(
-            groovePreset = next,
-            customGrooveSteps = null,
-            grooveSwingOverride = null,
-            statusMessage = "GROOVE: ${next.label}"
-        )
-    }
-    persistAsync()
-}
-
-internal fun RandomPadGeneratorViewModel.cycleGrooveSwingImpl() {
-    val presets = listOf(50, 54, 58, 62, 66)
-    _state.update { cur ->
-        val curSwing = cur.grooveSwingOverride ?: resolveActiveGroovePattern(cur).swingPercent
-        val next = presets.firstOrNull { it > curSwing } ?: presets.first()
-        cur.copy(grooveSwingOverride = next, statusMessage = "GROOVE SWING: $next%")
-    }
-    persistAsync()
-}
-
-internal fun RandomPadGeneratorViewModel.toggleGrooveGridImpl() {
-    _state.update { cur ->
-        val nextShow = !cur.showGrooveGrid
-        val seededSteps = cur.customGrooveSteps ?: resolveActiveGroovePattern(cur).steps
-        cur.copy(showGrooveGrid = nextShow, customGrooveSteps = if (nextShow) seededSteps else cur.customGrooveSteps)
-    }
-}
-
-internal fun RandomPadGeneratorViewModel.toggleGrooveGridStepImpl(stepIdx: Int, padIdx: Int) {
-    if (stepIdx !in 0..15 || padIdx !in 0..15) return
-    _state.update { cur ->
-        val currentSteps = cur.customGrooveSteps ?: resolveActiveGroovePattern(cur).steps
-        val updated = currentSteps.mapIndexed { s, list ->
-            if (s != stepIdx) list
-            else if (padIdx in list) list - padIdx
-            else (list + padIdx).sorted()
-        }
-        cur.copy(customGrooveSteps = updated)
-    }
-    persistAsync()
-}
-
 internal fun RandomPadGeneratorViewModel.preparePatternMidiFilenameImpl(): String {
     val st = _state.value
     val pat = resolveActiveGroovePattern(st).name.replace(Regex("[^A-Za-z0-9]"), "")
@@ -155,13 +109,6 @@ internal fun RandomPadGeneratorViewModel.stopGrooveImpl() {
     midiTrigger.stopMidiClock()
     updateLiveGrooveStep(-1)
     _state.update { it.copy(isGroovePlaying = false, currentGrooveStep = -1) }
-}
-
-internal fun RandomPadGeneratorViewModel.nudgeGrooveBpmImpl() {
-    val cur = _state.value.activeBpm
-    val next = if (cur >= 175) 75 else cur + 5
-    _state.update { it.copy(grooveBpmOverride = next, statusMessage = "GROOVE TEMPO: $next BPM") }
-    persistAsync()
 }
 
 internal fun RandomPadGeneratorViewModel.startGroove() {

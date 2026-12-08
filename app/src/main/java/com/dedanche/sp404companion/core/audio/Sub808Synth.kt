@@ -53,14 +53,6 @@ object Sub808Synth {
     const val SAMPLE_RATE = 48000
     private val offlineRate get() = OfflineRenderRate.current
 
-    /** Keep 16 distinct in-scale pads in range, transposing the root only by whole octaves. */
-    fun padNotes(rootNote: Int, scale: MusicalScale): List<Int> {
-        return scale.generateNotes(fitRoot(rootNote, scaleSpan(scale)), 16)
-    }
-
-    internal fun scaleSpan(scale: MusicalScale): Int =
-        (15 / scale.intervals.size) * 12 + scale.intervals[15 % scale.intervals.size]
-
     /** Fit the complete layout by whole octaves, preserving the requested key. */
     internal fun fitRoot(rootNote: Int, maximumOffset: Int): Int {
         val pitchClass = Math.floorMod(rootNote, 12)
@@ -1115,23 +1107,4 @@ object Sub808Synth {
         }
     }
 
-    /**
-     * Renders a 16-pad kit quantized to a musical scale (e.g. Natural Minor, Minor Pentatonic, Dorian).
-     */
-    fun renderScaleKit(
-        patch: Sub808Patch,
-        rootNote: Int = patch.rootNote,
-        scale: MusicalScale = MusicalScale.NATURAL_MINOR,
-        checkCancelled: () -> Unit = {}
-    ): List<Pair<Int, ShortArray>> {
-        val checked = bassCancellation(checkCancelled)
-        checked()
-        val notes = padNotes(rootNote, scale)
-        val result = AudioRenderWorkers.mapIndexed(notes) { _, note ->
-            checked()
-            note to render(patch, overrideNote = note, checkCancelled = checked)
-        }
-        checked()
-        return result
-    }
 }

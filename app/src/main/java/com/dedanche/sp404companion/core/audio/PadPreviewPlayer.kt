@@ -578,7 +578,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         ensureEngineActiveForNativePlay()
         val now = System.nanoTime()
         if (request.nextAttemptNs?.let { now - it < 0 } == true) return
-        val ids = LongArray(16); val groups = IntArray(16); val notes = IntArray(16) { -1 }; val values = FloatArray(640)
+        val ids = LongArray(16); val groups = IntArray(16)
         try {
             val pads = request.pads.take(16)
             val sampleKeys = pads.asSequence()
@@ -603,8 +603,8 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             }
             val masks = CaribbeanGrooves.previewMasks(request.pattern)
             val installed = NativeAudio.groove(handle, request.id, ids, groups, masks,
-                request.bpm.toFloat(), request.pattern.swingPercent.toFloat(), values, notes,
-                false, CaribbeanGrooves.previewVelocities(request.pattern),
+                request.bpm.toFloat(), request.pattern.swingPercent.toFloat(),
+                CaribbeanGrooves.previewVelocities(request.pattern),
                 CaribbeanGrooves.previewDelays(request.pattern))
             if (installed) {
                 request.clearRetry()
@@ -645,7 +645,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
     private fun clearGroove() {
         requestedGroove = null
         needsGrooveInstall = false
-        accepted(NativeAudio.command(handle, 1, -1))
+        accepted(NativeAudio.command(handle, 1))
         NativeAudio.drainGrooveEvents(handle, nativeGrooveEvents)
         while (grooveEvents.tryReceive().isSuccess) Unit
     }
@@ -758,7 +758,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         } else {
             streamingPreview?.cancel()
             streamingPreview = null
-            if (handle != 0L) accepted(NativeAudio.command(handle, 0, -1))
+            if (handle != 0L) accepted(NativeAudio.command(handle, 0))
         }
     }
     internal fun setForeground(value: Boolean) {

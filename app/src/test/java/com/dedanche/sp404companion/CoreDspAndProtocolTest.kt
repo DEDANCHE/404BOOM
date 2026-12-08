@@ -149,10 +149,10 @@ class CoreDspAndProtocolTest {
         for (v in values) {
             val encoded = Sp404UsbProtocol.encodeSeptet(v)
             assertEquals(5, encoded.size)
-            assertEquals(v, Sp404UsbProtocol.decodeSeptetOrNull(encoded, 0))
+            assertEquals(v, Sp404UsbProtocol.decodeSeptetFullOrNull(encoded, 0)?.value)
         }
-        assertNull(Sp404UsbProtocol.decodeSeptetOrNull(byteArrayOf(0, 1, 2, 3), 0))
-        assertNull(Sp404UsbProtocol.decodeSeptetOrNull(byteArrayOf(0, 0x80.toByte(), 0, 0, 0), 0))
+        assertNull(Sp404UsbProtocol.decodeSeptetFullOrNull(byteArrayOf(0, 1, 2, 3), 0))
+        assertNull(Sp404UsbProtocol.decodeSeptetFullOrNull(byteArrayOf(0, 0x80.toByte(), 0, 0, 0), 0))
 
         val rfwv = Sp404UsbProtocol.buildRfwvHeader(4096)
         assertEquals(Sp404UsbProtocol.SMP_HEADER_LEN, rfwv.size)
@@ -239,7 +239,7 @@ class CoreDspAndProtocolTest {
         try {
             val file = File(tmpDir, "pad_01.pcm")
             val samples = shortArrayOf(0, 1234, -5678, 32767, -32768)
-            PcmStorageIo.writeShortArrayLE(file, samples)
+            PcmStorageIo.writeNewSessionPcm(file, samples)
             val readBack = PcmStorageIo.readShortArrayLE(file)
             assertNotNull(readBack)
             assertArrayEquals(samples, readBack)
@@ -488,7 +488,7 @@ class CoreDspAndProtocolTest {
         // 1. Signed septet (-1 == [0x7F; 5]) and FLAG_LAST (0x40) decoding
         val negOne = Sp404UsbProtocol.encodeSeptet(-1)
         assertArrayEquals(byteArrayOf(0x7F, 0x7F, 0x7F, 0x7F, 0x7F), negOne)
-        assertEquals(-1, Sp404UsbProtocol.decodeSeptetOrNull(negOne, 0))
+        assertEquals(-1, Sp404UsbProtocol.decodeSeptetFullOrNull(negOne, 0)?.value)
 
         val lenWithLast = Sp404UsbProtocol.encodeSeptet(8, topFlags = 0x40)
         val decodedFull = Sp404UsbProtocol.decodeSeptetFullOrNull(lenWithLast, 0)
@@ -532,7 +532,7 @@ class CoreDspAndProtocolTest {
         val opaqueHandle = 0x8043CDE8.toInt()
         val readFrame = Sp404UsbProtocol.fileRead(opaqueHandle, 512)
         assertArrayEquals(byteArrayOf(0x78, 0x02, 0x0F, 0x1B, 0x68), readFrame.copyOfRange(21, 26))
-        assertEquals(opaqueHandle, Sp404UsbProtocol.decodeSeptetOrNull(readFrame, 21))
+        assertEquals(opaqueHandle, Sp404UsbProtocol.decodeSeptetFullOrNull(readFrame, 21)?.value)
 
         // 4. Device error decoding (32 code:i32)
         val memFullPayload = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)

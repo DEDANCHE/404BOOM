@@ -212,9 +212,6 @@ object Sp404UsbProtocol {
         )
     }
 
-    fun decodeSeptetOrNull(bytes: ByteArray, offset: Int): Int? =
-        decodeSeptetFullOrNull(bytes, offset)?.value
-
     fun parseDeviceErrorCodeOrNull(payload: ByteArray): Int? {
         if (payload.size < 5 || payload[0] != REPLY_ERROR) return null
         return ByteBuffer.wrap(payload, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int

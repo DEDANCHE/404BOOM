@@ -364,9 +364,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_play(JNIEnv*,jobject,jlong h,jlong id,jint group,jlong frame,jfloat gain) {
     auto* ep=ptr(h);if(!ep || !std::isfinite(gain))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);return e.play(id,group,static_cast<uint64_t>(std::max<jlong>(0,frame)),gain);
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_command(JNIEnv*,jobject,jlong h,jint kind,jint token) {
-    auto* ep=ptr(h);if(!ep || kind<0 || kind>2)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
-    c.kind=kind==0?Kind::Stop:kind==1?Kind::StopGroove:Kind::BassOff;c.token=token;return e.mixer.enqueue(c);
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_command(JNIEnv*,jobject,jlong h,jint kind) {
+    auto* ep=ptr(h);if(!ep || kind<0 || kind>1)return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);Command c;
+    c.kind=kind==0?Kind::Stop:Kind::StopGroove;return e.mixer.enqueue(c);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_stopGrooveForReload(JNIEnv*,jobject,jlong h) {
     auto* ep=ptr(h);if(!ep)return;
@@ -375,45 +375,34 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
     command.kind=Kind::StopGrooveForReload;
     ep->mixer.enqueue(command);
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_note(JNIEnv* env,jobject,jlong h,jfloatArray values,jint note,jint token,jfloat velocity,jboolean legato,jboolean held,jlong frame) {
-    auto* ep=ptr(h);if(!ep || !values || !std::isfinite(velocity))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);if(env->GetArrayLength(values)!=40)return false;
-    Command c;c.kind=Kind::BassOn;env->GetFloatArrayRegion(values,0,40,c.bass.p.data());if(env->ExceptionCheck())return false;
-    for(float v:c.bass.p)if(!std::isfinite(v))return false;
-    c.note=note;c.token=token;c.gain=velocity;c.legato=legato;c.held=held;c.frame=std::max<jlong>(0,frame);
-    return e.mixer.enqueue(c);
-}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_macroFilter(JNIEnv*,jobject,jlong h,jint mode,jfloat cutoffHz,jfloat resonanceQ) {
     auto* ep=ptr(h);if(!ep || !std::isfinite(cutoffHz) || !std::isfinite(resonanceQ))return false;auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     Command c;c.kind=Kind::MacroFilter;c.macroMode=mode;c.macroCutoff=cutoffHz;c.macroQ=resonanceQ;
     return e.mixer.enqueue(c);
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlong requestId,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jfloatArray bassValues,jintArray notes,jboolean legato,jintArray velocities,jintArray delays) {
-    auto* ep=ptr(h);if(!ep || requestId<=0 || !ids || !groups || !masks || !bassValues || !notes || !velocities || !delays || !std::isfinite(bpm) || !std::isfinite(swing))return false;
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_groove(JNIEnv* env,jobject,jlong h,jlong requestId,jlongArray ids,jintArray groups,jintArray masks,jfloat bpm,jfloat swing,jintArray velocities,jintArray delays) {
+    auto* ep=ptr(h);if(!ep || requestId<=0 || !ids || !groups || !masks || !velocities || !delays || !std::isfinite(bpm) || !std::isfinite(swing))return false;
     auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     const int subdivisions=env->GetArrayLength(masks);
-    if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || (subdivisions!=12 && subdivisions!=16) || env->GetArrayLength(notes)!=16 || env->GetArrayLength(bassValues)!=640 || env->GetArrayLength(velocities)!=subdivisions*16 || env->GetArrayLength(delays)!=subdivisions*16)return false;
-    std::array<jlong,16> sampleIds{};std::array<jint,16> gs{},ms{},ns{};std::array<float,640> bs{};std::array<jint,256> vs{},ds{};
+    if(env->GetArrayLength(ids)!=16 || env->GetArrayLength(groups)!=16 || (subdivisions!=12 && subdivisions!=16) || env->GetArrayLength(velocities)!=subdivisions*16 || env->GetArrayLength(delays)!=subdivisions*16)return false;
+    std::array<jlong,16> sampleIds{};std::array<jint,16> gs{},ms{};std::array<jint,256> vs{},ds{};
     env->GetLongArrayRegion(ids,0,16,sampleIds.data());if(env->ExceptionCheck())return false;
     env->GetIntArrayRegion(groups,0,16,gs.data());if(env->ExceptionCheck())return false;
     env->GetIntArrayRegion(masks,0,subdivisions,ms.data());if(env->ExceptionCheck())return false;
-    env->GetIntArrayRegion(notes,0,16,ns.data());if(env->ExceptionCheck())return false;
-    env->GetFloatArrayRegion(bassValues,0,640,bs.data());if(env->ExceptionCheck())return false;
     env->GetIntArrayRegion(velocities,0,subdivisions*16,vs.data());if(env->ExceptionCheck())return false;
     env->GetIntArrayRegion(delays,0,subdivisions*16,ds.data());if(env->ExceptionCheck())return false;
     for(int i=0;i<subdivisions*16;i++)if(vs[i]<1 || vs[i]>127 || ds[i]<0 || ds[i]>12)return false;
-    for(float v:bs)if(!std::isfinite(v))return false;
     for(auto id:sampleIds) {
         if(id==0)continue;
         const auto* sample=e.find(id);
         if(!sample || sample->retired)return false;
     }
     try {
-        auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->subdivisions=subdivisions;bank->legato=legato;
+        auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->subdivisions=subdivisions;
         bank->requestId=static_cast<uint64_t>(requestId);
         for(int i=0;i<subdivisions*16;i++){bank->gains[i]=vs[i]/127.f;bank->delays[i]=ds[i];}
         for(int i=0;i<16;i++) {
-            bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);bank->notes[i]=ns[i];bank->isBass[i]=ns[i]>=0;
-            std::copy_n(bs.data()+40*i,40,bank->bass[i].p.data());
+            bank->groups[i]=gs[i];bank->masks[i]=static_cast<uint16_t>(ms[i]);
             if(auto* sample=e.find(sampleIds[i]); sample && !sample->retired) {sample->refs.fetch_add(1,std::memory_order_relaxed);bank->samples[i]=sample;}
         }
         return e.groove(std::move(bank));

@@ -16,10 +16,10 @@ internal object NativeAudio {
     external fun malletPedal(handle: Long, open: Boolean): Boolean
     external fun retire(handle: Long, sampleId: Long)
     external fun play(handle: Long, sampleId: Long, group: Int, frame: Long, gain: Float): Boolean
-    external fun command(handle: Long, kind: Int, token: Int): Boolean
+    external fun command(handle: Long, kind: Int): Boolean
     external fun stopGrooveForReload(handle: Long)
     external fun macroFilter(handle: Long, mode: Int, cutoffHz: Float, resonanceQ: Float): Boolean
-    external fun groove(handle: Long, requestId: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, bass: FloatArray, notes: IntArray, legato: Boolean, velocities: IntArray, delays: IntArray): Boolean
+    external fun groove(handle: Long, requestId: Long, ids: LongArray, groups: IntArray, masks: IntArray, bpm: Float, swing: Float, velocities: IntArray, delays: IntArray): Boolean
     external fun sequence(handle: Long, id: Long, slot: Int, bpm: Int, length: Int, beats: Int, ids: LongArray, groups: IntArray,
                           hits: IntArray, immediate: Boolean, countInBars: Int, countInVolume: Int,
                           oneShot: Boolean, afterId: Long): Boolean

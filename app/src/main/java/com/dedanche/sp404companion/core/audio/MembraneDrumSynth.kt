@@ -226,12 +226,6 @@ object MembraneDrumSynth {
 
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
-        fun pickMidi(minDeg: Int, maxDeg: Int): Int {
-            val lo = minDeg.coerceIn(0, scalePool.lastIndex)
-            val hi = maxDeg.coerceIn(lo, scalePool.lastIndex)
-            return scalePool[random.nextInt(lo, hi + 1)]
-        }
-
         val roles = if (g == MembraneDrumGenre.SHATTA) {
             listOf(
                 MembranePadRole.TAIKO_BOOM, MembranePadRole.TAIKO_BOOM,

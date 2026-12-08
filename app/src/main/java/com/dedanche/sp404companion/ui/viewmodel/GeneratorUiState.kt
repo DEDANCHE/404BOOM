@@ -277,7 +277,6 @@ data class GeneratorUiState(
     val groovePreset: GroovePreset = GroovePreset.AUTO,
     val grooveSwingOverride: Int? = null,
     val customGrooveSteps: List<List<Int>>? = null,
-    val showGrooveGrid: Boolean = false,
     val selectedPadIndex: Int = 0,
     // Shared Runtime & Options
     val selectedScale: MusicalScale = MusicalScale.NATURAL_MINOR,

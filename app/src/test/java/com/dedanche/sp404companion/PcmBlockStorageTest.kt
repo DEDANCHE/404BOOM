@@ -14,11 +14,11 @@ class PcmBlockStorageTest {
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun pcmAndFloatSidecarsPreserveBytesAcrossBlockBoundaries() {
-        val file = temp.newFile("pad.pcm")
+        val file = File(temp.root, "pad.pcm")
         val pcm = ShortArray(16_391) { (it * 1301).toShort() }
         val floats = FloatArray(pcm.size) { if (it % 3 == 0) -0.0f else pcm[it] / 32768f }
-        PcmStorageIo.writeShortArrayLE(file, pcm)
-        PcmStorageIo.writeFloatAudio(file, floats)
+        PcmStorageIo.writeNewSessionPcm(file, pcm)
+        PcmStorageIo.writeNewSessionFloat(file, floats)
 
         val expectedPcm = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         pcm.forEach { expectedPcm.putShort(it) }
@@ -31,9 +31,6 @@ class PcmBlockStorageTest {
         val restored = requireNotNull(PcmStorageIo.readFloatAudio(file))
         assertArrayEquals(floats.map { it.toRawBits() }.toIntArray(), restored.map { it.toRawBits() }.toIntArray())
 
-        PcmStorageIo.writeShortArrayLE(file, shortArrayOf(-1, 1))
-        assertNull(PcmStorageIo.readFloatAudio(file))
-        assertArrayEquals(shortArrayOf(-1, 1), PcmStorageIo.readShortArrayLE(file))
     }
 
     @Test fun malformedSamplesAreRejectedAlongsideValidEmptyPcm() {

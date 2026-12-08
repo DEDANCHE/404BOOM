@@ -883,14 +883,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.autoRollOnGenreChange) rollMalletKit() else persistAsync()
     }
 
-    fun selectVintageDrumMachine(machine: VintageMachineGroup) {
-        val bank = VintageDrumSynth.factoryBank(machine)
-        _state.update {
-            it.copy(selectedVintageDrumGenre = bank, grooveBpmOverride = null, statusMessage = "LOADING ${machine.shortLabel.uppercase()}...")
-        }
-        rollVintageDrumKit(initial = true)
-    }
-
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
         cancelRollForTab(VintageDrumSynth.TAB)
         val current = _state.value
@@ -1255,29 +1247,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         padFlashJobs[padIndex] = job
     }
 
-    fun cyclePreviewArticulation() {
-        val current = _state.value
-        if (current.isHiHatTab) return
-        val pad = current.activePads.getOrNull(current.selectedPadIndex)?.kitPad ?: return
-        pad.percPatch?.let { perc ->
-            val arts = if (current.isClavesGuiroTab) {
-                if (perc.body != HandPercBody.CLAVE_WOOD) return
-                ClavesGuiroBank.claveArticulations
-            } else {
-                HandPercArticulation.entries
-            }
-            val nextArt = arts[(arts.indexOf(perc.articulation).coerceAtLeast(0) + 1) % arts.size]
-            tweakSelectedPad(handPercArticulation = nextArt)
-            return
-        }
-        pad.malletPatch?.let {
-            cycleSelectedPadMalletArticulation()
-            return
-        }
-        val options = pad.voice?.articulations() ?: return
-        tweakSelectedPad(articulation = options[(options.indexOf(pad.articulation).coerceAtLeast(0) + 1) % options.size])
-    }
-
     internal fun tryBeginExport(statusMessage: String): Boolean {
         if (seqUsbJob?.isActive == true) return false
         var started = false
@@ -1401,16 +1370,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun preparedLocalZipFilename(): String? = preparedLocalZipFilenameImpl()
     fun writeLocalZipToUri(uri: Uri?) = writeLocalZipToUriImpl(uri)
     fun resolveActiveGroovePattern(st: GeneratorUiState = _state.value): GroovePattern = resolveActiveGroovePatternImpl(st)
-    fun cycleGroovePreset() = cycleGroovePresetImpl()
-    fun cycleGrooveSwing() = cycleGrooveSwingImpl()
-    fun toggleGrooveGrid() = toggleGrooveGridImpl()
-    fun toggleGrooveGridStep(stepIdx: Int, padIdx: Int) = toggleGrooveGridStepImpl(stepIdx, padIdx)
     fun preparePatternMidiFilename(): String = preparePatternMidiFilenameImpl()
     fun writePatternMidiToUri(uri: Uri?) = writePatternMidiToUriImpl(uri)
     fun togglePreviewAudioRouting() = togglePreviewAudioRoutingImpl()
     fun toggleGroovePlay() = toggleGroovePlayImpl()
     fun stopGroove() = stopGrooveImpl()
-    fun nudgeGrooveBpm() = nudgeGrooveBpmImpl()
     fun refreshUsbStatus() = refreshUsbStatusImpl()
     fun cycleLiveMacroFilter() = cycleLiveMacroFilterImpl()
     fun toggleMidiClockSync() = toggleMidiClockSyncImpl()

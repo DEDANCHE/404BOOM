@@ -307,24 +307,6 @@ int main() {
     }
     {
         Mixer mixer;
-        Command note;note.kind=Kind::BassOn;note.note=36;note.token=17;note.held=true;
-        note.bass.p[0]=2;note.bass.p[1]=80;note.bass.p[2]=.8f;note.bass.p[3]=25;
-        note.bass.p[12]=.3f;note.bass.p[32]=-1;note.bass.p[38]=120;
-        CHECK(mixer.enqueue(note));
-        std::array<float,4800> audio{};
-        mixer.render(audio.data(),audio.size());
-        Command filter;filter.kind=Kind::MacroFilter;
-        for(int i=0;i<256;i++)CHECK(mixer.enqueue(filter));
-        Command release;release.kind=Kind::BassOff;release.token=17;
-        CHECK(mixer.enqueue(release));
-        mixer.render(audio.data(),audio.size());
-        CHECK(audio.back()==0);
-        for(int i=0;i<4;i++)mixer.render(audio.data(),audio.size());
-        CHECK(mixer.enqueue(note));mixer.render(audio.data(),audio.size());
-        CHECK(std::abs(audio.back())>.001f);
-    }
-    {
-        Mixer mixer;
         Sample kick,hat;kick.pcm.assign(4,.1f);hat.pcm.assign(4,.1f);
         GrooveBank bank;bank.samples[0]=&kick;bank.samples[1]=&hat;
         bank.groups[0]=bank.groups[1]=2;bank.masks[0]=7;
@@ -345,49 +327,6 @@ int main() {
         std::thread producer([&]{for(int i=0;i<100000;i++)while(!q.push(i))std::this_thread::yield();});
         for(int i=0;i<100000;i++){int value;while(!q.pop(value))std::this_thread::yield();if(value!=i)valid=false;}
         producer.join();CHECK(valid);
-    }
-    {
-        Live808 voice;BassPatch p;p.p[4]=0;p.p[6]=0;p.p[9]=0;p.p[12]=.3f;p.p[32]=-1;p.p[33]=0;
-        voice.on(p,36,1,false,true,1);double energy=0;int crossings=0;float prev=0;
-        tracking=true;
-        for(int i=0;i<48000;i++){float x=voice.tick();CHECK(std::isfinite(x));if(i>24000){energy+=x*x;if(prev<=0 && x>0)crossings++;}prev=x;}
-        tracking=false;CHECK(energy>10);CHECK(crossings>=32 && crossings<=34);
-        voice.on(p,48,1,true,true,2);voice.off(1);CHECK(voice.active);
-        voice.off(2);for(int i=0;i<48000;i++)voice.tick();CHECK(!voice.active);
-    }
-    {
-        Live808 voice;BassPatch p;p.p[0]=2;p.p[4]=0;p.p[6]=0;p.p[12]=.5f;p.p[14]=120;p.p[32]=-1;p.p[35]=static_cast<float>(TextureMode::TechnoRumble);p.p[38]=128;
-        voice.on(p,36,1,false,true,1);
-        float beforeRetrigger=0;for(int i=0;i<2400;i++)beforeRetrigger=voice.tick();
-        voice.on(p,48,1,false,true,2);
-        float afterRetrigger=voice.tick();
-        CHECK(std::abs(afterRetrigger-beforeRetrigger)<0.05f);
-        // Non-legato retrigger without explicit glideFromNote jumps immediately to targetHz (48 -> 130.8 Hz, ~13 crossings in first 0.1s).
-        int earlyCrossings=0;float prev=0;
-        tracking=true;
-        for(int i=0;i<24000;i++){float x=voice.tick();CHECK(std::isfinite(x));if(i<4800 && prev<=0 && x>0)earlyCrossings++;prev=x;}
-        tracking=false;CHECK(earlyCrossings>=12 && earlyCrossings<=14);
-    }
-    {
-        Mixer m;
-        Command mf;mf.kind=Kind::MacroFilter;mf.macroMode=1;mf.macroCutoff=900.f;mf.macroQ=1.6f;CHECK(m.enqueue(mf));
-        Command c;c.kind=Kind::BassOn;c.note=36;c.token=7;c.gain=0.8f;c.held=true;CHECK(m.enqueue(c));
-        std::array<float,256> out{};double energy=0;
-        tracking=true;
-        for(int blk=0;blk<20;blk++){m.render(out.data(),256);for(float x:out){CHECK(std::isfinite(x));energy+=x*x;}}
-        tracking=false;
-        CHECK(energy>0.5);
-        Command off;off.kind=Kind::BassOff;off.token=7;CHECK(m.enqueue(off));
-        m.reset();
-    }
-    {
-        Mixer m; Command c; c.kind=Kind::BassOn; c.gain=.8f; c.note=36;
-        for(int i: {15,16,18,35}) c.bass.p[i]=1e30f;
-        c.bass.p[32]=36; c.bass.p[33]=std::numeric_limits<float>::quiet_NaN();
-        CHECK(m.enqueue(c)); std::array<float,256> out{};
-        m.render(nullptr,256); m.render(out.data(),256,0); CHECK(m.clock==0);
-        m.render(out.data(),256); for(float x:out) CHECK(std::isfinite(x));
-        m.reset();
     }
     {
         Mixer mixer;

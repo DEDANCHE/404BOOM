@@ -1464,10 +1464,6 @@ internal class SequencerSession(
         }
     }
 
-    fun importBinBytes(address: SeqAddress, bytes: ByteArray, replace: Boolean) {
-        scope.launch { importBinBytesSuspend(address, bytes, replace) }
-    }
-
     fun importBin(uri: Uri, address: SeqAddress, replace: Boolean) {
         scope.launch {
             loadProject.join()

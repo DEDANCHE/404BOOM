@@ -49,42 +49,6 @@ object TrSampleClassifier {
         val channels: Int
     )
 
-    fun smartAssignSamplesToPads(
-        samples: List<DiscoveredSample>,
-        machine: MachineType
-    ): Map<Int, DiscoveredSample> {
-        val padIds = if (machine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS
-        val assigned = mutableMapOf<Int, DiscoveredSample>()
-        val leftover = mutableListOf<DiscoveredSample>()
-
-        for (s in samples) {
-            val (_, _, prefPads) = classifyFileName(s.name)
-            var placed = false
-            for (pid in prefPads) {
-                val idx = padIds.indexOf(pid)
-                if (idx != -1 && !assigned.containsKey(idx)) {
-                    assigned[idx] = s
-                    placed = true
-                    break
-                }
-            }
-            if (!placed) {
-                leftover.add(s)
-            }
-        }
-
-        for (s in leftover) {
-            for (idx in padIds.indices) {
-                if (!assigned.containsKey(idx)) {
-                    assigned[idx] = s
-                    break
-                }
-            }
-        }
-
-        return assigned
-    }
-
     /**
      * Predicts the best pad slot index and Roland category for dropping a single named sample
      * into an existing TR-6S or TR-8S kit: prefers the first empty preferred pad, then the first

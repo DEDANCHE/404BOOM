@@ -59,34 +59,6 @@ internal object PcmStorageIo {
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
-    @Synchronized
-    internal fun publishPcm(tmp: File, file: File, replace: (File, File) -> Unit = ::replacePcmAtomically) {
-        recoverPcm(file)
-        val dir = parentDirOf(file)
-        val sidecar = floatFile(file)
-        val backup = if (sidecar.exists()) {
-            val staged = File(dir, ".${sidecar.name}.${tmp.name}.rollback")
-            check(!staged.exists())
-            try { replacePcmAtomically(sidecar, staged) } catch (t: Throwable) { staged.delete(); throw t }
-            staged
-        } else null
-        // Persist sidecar invalidation before publishing a different PCM.
-        try {
-            if (backup != null) syncDirectory(dir)
-            replace(tmp, file)
-        } catch (t: Throwable) {
-            if (backup != null) {
-                try { replacePcmAtomically(backup, sidecar); syncDirectory(dir) } catch (restore: Throwable) { t.addSuppressed(restore) }
-            }
-            throw t
-        }
-        syncDirectory(dir)
-        if (backup != null) {
-            Files.deleteIfExists(backup.toPath())
-            syncDirectory(dir)
-        }
-    }
-
     // A surviving staged PCM means the atomic rename did not commit.
     // Never recover legacy rollback names or ambiguous multiple transactions.
     @Synchronized
@@ -128,12 +100,6 @@ internal object PcmStorageIo {
         writeAtomicBytes(file, text.toByteArray(Charsets.UTF_8))
     }
 
-    @Synchronized
-    fun writeShortArrayLE(file: File, pcm: ShortArray) {
-        // Only invalidate after the replacement has been fully staged and synced.
-        writePcm(file, pcm) { tmp, target -> publishPcm(tmp, target) }
-    }
-
     /** A session generation uses unique files and syncs the directory before publishing its manifest. */
     @Synchronized
     fun writeNewSessionPcm(file: File, pcm: ShortArray) {
@@ -163,12 +129,6 @@ internal object PcmStorageIo {
     }
 
     fun floatFile(pcm: File): File = File(parentDirOf(pcm), "${pcm.nameWithoutExtension}.f32")
-
-    @Synchronized
-    fun writeFloatAudio(pcm: File, samples: FloatArray) {
-        recoverPcm(pcm)
-        writeFloats(pcm, samples)
-    }
 
     @Synchronized
     fun writeNewSessionFloat(pcm: File, samples: FloatArray) {

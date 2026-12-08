@@ -167,20 +167,6 @@ class FormatT8kT6kTest {
     @Test
     fun testSampleClassifierAndDropTarget() {
         val dummyPcm = ShortArray(500)
-        val samples = listOf(
-            TrSampleClassifier.DiscoveredSample("deep_sub_kick_01", dummyPcm, 44100, 1),
-            TrSampleClassifier.DiscoveredSample("crisp_snare_drum", dummyPcm, 44100, 1),
-            TrSampleClassifier.DiscoveredSample("tight_closed_hat", dummyPcm, 44100, 1),
-            TrSampleClassifier.DiscoveredSample("808_handclap", dummyPcm, 44100, 1),
-            TrSampleClassifier.DiscoveredSample("crash_cymbal_hit", dummyPcm, 44100, 1)
-        )
-        val mapping = TrSampleClassifier.smartAssignSamplesToPads(samples, MachineType.TR_8S)
-        assertEquals("deep_sub_kick_01", mapping[0]?.name)
-        assertEquals("crisp_snare_drum", mapping[1]?.name)
-        assertEquals("tight_closed_hat", mapping[7]?.name)
-        assertEquals("808_handclap", mapping[6]?.name)
-        assertEquals("crash_cymbal_hit", mapping[9]?.name)
-
         val kit6 = KitData(machine = MachineType.TR_6S)
         val (slot1, _) = TrSampleClassifier.findDropTargetSlot(kit6, "909_KICK_PUNCH")
         assertEquals(0, slot1) // BD
