@@ -9,7 +9,6 @@ import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.OberheimSampleBank
-import com.dedanche.sp404companion.core.audio.Rx5SampleBank
 import com.dedanche.sp404companion.core.audio.Rz1SampleBank
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
@@ -77,7 +76,6 @@ object KitShareCodec {
         engineTag == "OLD" && (
             (VintageDrumGenre.entries.any { it.name == genre && it.isDxSampleBank } &&
                 OberheimSampleBank.isDxEmptyPad(index)) ||
-                Rx5SampleBank.isEmptyPad(genre, index) ||
                 Tr707SampleBank.isEmptyPad(genre, index) ||
                 Tr727SampleBank.isEmptyPad(genre, index) ||
                 Rz1SampleBank.isEmptyPad(genre, index) ||

@@ -195,8 +195,6 @@ fun KitPad.telemetrySummary(): String = when {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
-    vintageDrumPatch?.isRx5Voice == true ->
-        "RX5 ${com.dedanche.sp404companion.core.audio.Rx5SampleBank.bitDepth(vintageDrumPatch.presetId) ?: 12}B 25kHz${if (vintageDrumPatch.reverse) " · REV" else ""}"
     vintageDrumPatch?.usesSampleBank == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         when (info.machineId) {

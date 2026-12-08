@@ -1,7 +1,6 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.DrumulatorSampleBank
-import com.dedanche.sp404companion.core.audio.Rx5SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.VintageMachineGroup
@@ -122,10 +121,7 @@ class DrumulatorSampleBankTest {
                 javaClass.getResourceAsStream("/old/drumulator/stock/$name") != null
             )
         }
-        assertEquals(
-            Rx5SampleBank.FIRST_ID,
-            DrumulatorSampleBank.FIRST_ID + DrumulatorSampleBank.VOICE_COUNT
-        )
+        assertEquals(232, DrumulatorSampleBank.FIRST_ID + DrumulatorSampleBank.VOICE_COUNT)
 
         val (_, pads) = VintageDrumSynth.generateRandomKit(
             VintageDrumGenre.DRUMULATOR_STOCK,

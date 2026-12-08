@@ -256,7 +256,6 @@ fun RandomPadGeneratorViewModel.tweakSelectedVintageSampleVoice(
     val channel = VintageDrumSynth.presetInfo(patch.presetId).muteGroup
     val linn = LinnDrumSampleBank.contains(patch.presetId)
     val drumulator = DrumulatorSampleBank.contains(patch.presetId)
-    val rx5 = Rx5SampleBank.contains(patch.presetId)
     val tr505 = Tr505SampleBank.contains(patch.presetId)
     val tr707 = Tr707SampleBank.contains(patch.presetId)
     val tr727 = Tr727SampleBank.contains(patch.presetId)
@@ -272,12 +271,12 @@ fun RandomPadGeneratorViewModel.tweakSelectedVintageSampleVoice(
         val sharesTuning = when {
             linn -> knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob
             drumulator || tr505 || tr707 || tr727 || rz1 -> false
-            rx5 || drumtraks || sp12 -> candidate.index == slot.index
+            drumtraks || sp12 -> candidate.index == slot.index
             else -> sameChannel
         }
         val sharesLevel = when {
             linn -> LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId)
-            drumulator || rx5 || tr505 || rz1 || drumtraks || sp12 -> candidate.index == slot.index
+            drumulator || tr505 || rz1 || drumtraks || sp12 -> candidate.index == slot.index
             tr707 || tr727 -> candidate.index == slot.index || (channel != 0 && sameChannel)
             else -> sameChannel
         }

@@ -1,6 +1,6 @@
 # VintageDrumEngine (VDE) — Rapport de Validation Technique & Audio
 
-Les sections 1 à 22 retracent les mesures de synthèse. La [section 23](#23-banques-de-samples-android-dmx-dx-et-lm2) décrit la validation des banques de samples DMX, DX et LM‑2, et la [section 24](#24-banque-e-mu-sp-12-eproms-usine-12-bits-et-audit-twk) consigne la validation de la banque E-mu SP-12 et de l'audit `[TWK]`. Les nouveaux kits utilisent les banques de samples des 9 machines actuellement sélectionnables dans `[OLD]` ; RX5 est conservé uniquement pour relire les sauvegardes historiques.
+Les sections 1 à 22 retracent les mesures de synthèse. La [section 23](#23-banques-de-samples-android-dmx-dx-et-lm2) décrit la validation des banques de samples DMX, DX et LM‑2, et la [section 24](#24-banque-e-mu-sp-12-eproms-usine-12-bits-et-audit-twk) consigne la validation de la banque E-mu SP-12 et de l'audit `[TWK]`. Les nouveaux kits utilisent les banques de samples des 9 machines actuellement sélectionnables dans `[OLD]`.
 
 > **Politique de transparence** : Tous les chiffres ci-dessous proviennent **exclusivement d'exécutions locales réelles** (compilateur `zig c++` 0.17.0 / Clang C++17 sur Windows x86_64, Python 3.15.1 + NumPy 2.5.4 + SciPy 1.18.1, et Android NDK / Gradle). Aucune métrique contre enregistrement matériel propriétaire n'est inventée ; la section §5 documente le protocole reproductible pour toute comparaison hardware locale.
 
@@ -507,10 +507,10 @@ Les nouvelles banques attendent une écoute sur téléphone et une nouvelle comp
 | --- | --- |
 | Intégrité des EPROMs SP-12 | Les 6 fichiers de 32 768 octets (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`–`SP12MS4.bin`) embarqués dans `app/src/main/resources/old/sp12/` correspondent aux empreintes SHA-256 de l'archive d'usine fournie. |
 | Décodage 12 bits pair/impair | Test de régularité sur les zones lisses (`Tom 1`) : dérivée seconde moyenne `d2 = 5,672` avec `even=lo / odd=hi`, contre `7,769` en 8 bits seuls et `13,305` avec nibbles inversés ; audit des 11 formes d'onde uniques sans chevauchement ni troncature (5 zéros initiaux confirmés). |
-| Tests unitaires ciblés | Exécution réelle de `VintageRolandKitsTest`, `DrumulatorSampleBankTest`, `LinnDrumSampleBankTest` et `Rx5SampleBankTest` après l'audit `[TWK]` (`DEC 10%–100%` sur les 24 voix SP-12 et libellé `26kHz` Drumulator) : **`BUILD SUCCESSFUL`**. |
+| Tests unitaires ciblés | Exécution réelle de `VintageRolandKitsTest`, `DrumulatorSampleBankTest` et `LinnDrumSampleBankTest` après l'audit `[TWK]` (`DEC 10%–100%` sur les 24 voix SP-12 et libellé `26kHz` Drumulator) : **`BUILD SUCCESSFUL`**. |
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest --tests com.dedanche.sp404companion.VintageRolandKitsTest --tests com.dedanche.sp404companion.DrumulatorSampleBankTest --tests com.dedanche.sp404companion.LinnDrumSampleBankTest --tests com.dedanche.sp404companion.Rx5SampleBankTest --no-daemon --offline
+.\gradlew.bat :app:testDebugUnitTest --tests com.dedanche.sp404companion.VintageRolandKitsTest --tests com.dedanche.sp404companion.DrumulatorSampleBankTest --tests com.dedanche.sp404companion.LinnDrumSampleBankTest --no-daemon --offline
 ```
 
 L'écoute sur appareil Android pour les nouvelles banques (dont la SP-12) reste à effectuer.

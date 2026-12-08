@@ -84,12 +84,6 @@ class VintageRolandKitsTest {
                 VintageMachineGroup.DRUMULATOR,
                 VintageMachineGroup.DRUMULATOR,
                 VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.RX5,
-                VintageMachineGroup.RX5,
-                VintageMachineGroup.RX5,
-                VintageMachineGroup.RX5,
-                VintageMachineGroup.RX5,
-                VintageMachineGroup.RX5,
                 VintageMachineGroup.SP12,
                 VintageMachineGroup.SP12
             ),
@@ -110,8 +104,6 @@ class VintageRolandKitsTest {
             VintageDrumSynth.factoryBank(VintageMachineGroup.DRUMTRAKS))
         assertEquals(VintageDrumGenre.DRUMULATOR_STOCK,
             VintageDrumSynth.factoryBank(VintageMachineGroup.DRUMULATOR))
-        assertEquals(VintageDrumGenre.RX5_WRC01A,
-            VintageDrumSynth.factoryBank(VintageMachineGroup.RX5))
         for (machine in listOf(VintageMachineGroup.DX, VintageMachineGroup.R100)) {
             assertEquals(VintageDrumGenre.DMX_SAMPLES, VintageDrumSynth.factoryBank(machine))
         }

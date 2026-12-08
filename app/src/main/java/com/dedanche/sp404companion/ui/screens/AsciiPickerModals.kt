@@ -387,11 +387,7 @@ internal fun AsciiGenrePickerModal(
                                 VintageDrumSynth.menuBanksFor(submenuMachine),
                                 key = { it.name }
                             ) { bank ->
-                                val rowLabel = if (submenuMachine == VintageMachineGroup.RX5 && !bank.isModern) {
-                                    bank.label.removePrefix("Yamaha RX5 — ")
-                                } else {
-                                    bank.styleLabel
-                                }
+                                val rowLabel = bank.styleLabel
                                 GenrePickerRow(
                                     label = rowLabel,
                                     selected = effectiveBank == bank,

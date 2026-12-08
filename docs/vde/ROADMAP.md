@@ -1,6 +1,6 @@
 # Vintage Drum Engine (`[OLD]` dans 404BOOM) — ROADMAP
 
-Dans 404BOOM, `[ENG2]` → `[OLD]` propose les banques de samples usine de **9 machines sélectionnables** : **Oberheim DMX**, **LinnDrum LM‑2**, **Roland TR‑707**, **Roland TR‑727**, **Roland TR‑505**, **Casio RZ‑1**, **SCI Drumtraks**, **E‑mu Drumulator** et **E‑mu SP‑12**. Le support RX5 reste interne pour les kits sauvegardés, mais il n'est plus exposé ni tiré dans le pool `[OLD]`. Leurs sons compatibles alimentent aussi les banques `[ENG3]`. Les banques DX, Kawai R‑100 et les anciens kits de synthèse DMX, LM‑2, TR‑707 et TR‑727 restent lisibles depuis les kits sauvegardés.
+Dans 404BOOM, `[ENG2]` → `[OLD]` propose les banques de samples usine de **9 machines sélectionnables** : **Oberheim DMX**, **LinnDrum LM‑2**, **Roland TR‑707**, **Roland TR‑727**, **Roland TR‑505**, **Casio RZ‑1**, **SCI Drumtraks**, **E‑mu Drumulator** et **E‑mu SP‑12**. Leurs sons compatibles alimentent aussi les banques `[ENG3]`. Les banques DX, Kawai R‑100 et les anciens kits de synthèse DMX, LM‑2, TR‑707 et TR‑727 restent lisibles depuis les kits sauvegardés.
 
 Le choix `ANY` est à nouveau disponible à la racine du sélecteur ; il conserve le choix wildcard dans l’état UI et range la machine effectivement générée dans `resolvedVintageDrumGenre`.
 
@@ -19,12 +19,12 @@ Le choix `ANY` est à nouveau disponible à la racine du sélecteur ; il conserv
 | **Passe 9** | Modélisation physique cymbales bronze (`MetallicBank` ring-mod par paires + `BronzePlateDispersion` 4 all-pass + HPF console 12 dB/oct + `SecondOrderResonator` en `double` pour parité 96 kHz) et intégration complète de `[OLD]` dans `[ENG3]` (`[BD]`, `[SN]`, `[CB]`, `[HH]`) | **Terminé** |
 | **Banques DMX / DX** | 28 WAV intégrés, récupération des codes EPROM, décodage AM6070, réglages partagés par voie et partage des kits DX avec quatre pads vides | **Fusionné** |
 | **Banque LM‑2** | 16 pads issus des ROM fournies et de deux prises audio, réglages de la machine, protection des crêtes et export stéréo centré | **Fusionné** |
-| **Banques TR-707 / TR-727 / TR-505 / RZ-1 / Drumtraks / Drumulator / RX5** | 7 banques de samples matériels historiquement intégrées ; RX5 reste lisible pour les sauvegardes mais est retirée du sélecteur `[OLD]` courant | **Support archivé pour RX5** |
+| **Banques TR-707 / TR-727 / TR-505 / RZ-1 / Drumtraks / Drumulator** | 6 banques de samples matériels avec horloges natives, profils DAC/VCF et contrôles `[TWK]` matériels | **Terminé** |
 | **Banque E-mu SP-12 & audit `[TWK]`** | 6 EPROMs usine 32 Ko embarquées (`12-bit / 26 042 Hz`), 24 sons répartis sur 2 kits samples uniquement (`Factory Kit A` & `Factory Kit B`), `TUNE ±12 st` + `DEC 10%–100%` sur les 24 voix + `VOL`, et télémétrie Drumulator `26kHz` | **Terminé** |
 
 ## Validation restante
 
-- Écouter les banques usine `[OLD]` (dont DMX, LM‑2, TR‑707/727/505, RZ‑1, Drumtraks, Drumulator, RX5 et SP‑12) sur téléphone et comparer des exports Android à 48 et 96 kHz avec les références retenues. Vérifier les fins de sons des toms, le découpage des charleys et le comportement des réglages `[TWK]`.
+- Écouter les banques usine `[OLD]` (DMX, LM‑2, TR‑707/727/505, RZ‑1, Drumtraks, Drumulator et SP‑12) sur téléphone et comparer des exports Android à 48 et 96 kHz avec les références retenues. Vérifier les fins de sons des toms, le découpage des charleys et le comportement des réglages `[TWK]`.
 
 ## Contraintes non négociables
 - **Cœur C++17 sans ressources sonores embarquées**. Les fichiers WAV et ROM des banques de lecture sont fournis comme ressources Android.

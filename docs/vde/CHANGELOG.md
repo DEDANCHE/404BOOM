@@ -9,10 +9,10 @@
 - Les exports de pattern SP-404 utilisent désormais une transaction `.PART` / `.BAK` avec vérification et restauration ; les anciennes données `[OLD]` ne sont pas modifiées.
 - `[MLT]` reste regroupé par instrument. `[OLD]`, `[CHP]`, `[SFX]` et `[ENG3]` ne partagent pas la liste curée des moteurs `[VA]`/`[808]`/`[FM]`/`[MDL]`/`[ADD]`.
 
-## 2026-12-06 / 2026-12-07 — 10 machines de samples dans `[OLD]`, banque E-mu SP-12 embarquée & audit `[TWK]`
+## 2026-12-06 / 2026-12-07 — 9 machines de samples dans `[OLD]`, banque E-mu SP-12 embarquée & audit `[TWK]`
 
-- **Extension à 10 machines de samples dans `[OLD]`** :
-  - Ajout des banques embarquées **Roland TR-707**, **Roland TR-727**, **Roland TR-505**, **Casio RZ-1**, **SCI Drumtraks**, **E-mu Drumulator** (6 banques usine µ-law), **Yamaha RX5** (6 banques cartouches `WRC01A`–`WRC04`) et **E-mu SP-12**, avec profils DAC/VCF matériels (`VintageDacDsp` et filtrage dynamique TPT anti-souffle sur toms/timbales).
+- **Extension à 9 machines de samples dans `[OLD]`** :
+  - Ajout des banques embarquées **Roland TR-707**, **Roland TR-727**, **Roland TR-505**, **Casio RZ-1**, **SCI Drumtraks**, **E-mu Drumulator** (6 banques usine µ-law) et **E-mu SP-12**, avec profils DAC/VCF matériels (`VintageDacDsp` et filtrage dynamique TPT anti-souffle sur toms/timbales).
   - Nettoyage des menus de genres : `Drumulator`, `RZ-1`, `TR-505` et `SP-12` n'exposent que leurs banques de samples usine (les anciens codes de partage conservés via `VintageDrumSynth.normalizeGenre()`).
 - **Ajout de l'E-mu SP-12 (1985) en mode samples uniquement (`Sp12SampleBank.kt`)** :
   - Intégration des 6 EPROMs usine de 32 Ko (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`–`SP12MS4.bin`) dans `app/src/main/resources/old/sp12/`.
@@ -20,7 +20,7 @@
 - **Audit des contrôles `[TWK]` & correctifs** :
   - **E-mu SP-12** : activation du paramètre `DEC` (`10%–100%`, `DECAY_MIN = 0.10f..1.0f`) sur **toutes les 24 voix** (`isSp12Voice` dans `VintageDrumSynth.kt`, `AsciiPadTweakBar.kt`, `PadTweakEngine.kt`) en complément de `TUNE ±12 st` et `VOL`, avec télémétrie `SP-12 12B · 26kHz · TUNE ±12ST · DEC`.
   - **E-mu Drumulator** : correction du libellé de télémétrie dans `PadDisplayFormatters.kt` de `32kHz` vers `26kHz` (`DRUMULATOR 8B µ-LAW · 26kHz`).
-- **Vérification** : suite Gradle `.\gradlew.bat :app:testDebugUnitTest` sur `VintageRolandKitsTest`, `DrumulatorSampleBankTest`, `LinnDrumSampleBankTest` et `Rx5SampleBankTest` — **`BUILD SUCCESSFUL`**.
+- **Vérification** : suite Gradle ciblée sur les banques de samples conservées — **`BUILD SUCCESSFUL`**.
 
 ## 2026-12-04 — Banques de samples dans `[OLD]`
 

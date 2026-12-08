@@ -38,7 +38,7 @@ enum class FmDrumGenre(
     DANCEHALL_90S("90s Dancehall Digital FM", "90s Dancehall", "TX81Z bashment bass kicks, FM laser zaps, timbale rims & cabasa"),
     DIGITONE_CLUB("Digitone / Elektron Club", "Digitone", "Punchy FM kicks, tight ghost snares, cabasa shakers & metallic cymbals"),
     DUB_TECHNO_STAB("Dub Techno Percussion FM", "Dub FM", "Deep sub-FM kicks, dark ghost snares, talk perc & ride cymbals"),
-    DX_80S_ELECTRO("DX7 / RX5 80s Electro", "DX Electro", "Classic 80s FM drums, digital ghosts, cabasa shakers & 80s crashes"),
+    DX_80S_ELECTRO("DX7 80s Electro", "DX Electro", "Classic 80s FM drums, digital ghosts, cabasa shakers & 80s crashes"),
     GABBER_DIST_FM("Gabber / Hardcore FM", "Gabber FM", "Clipped crunch FM kicks, screech clangs, harsh snares & trash hats"),
     GLITCH_IDM("Glitch & Micro-FM", "Glitch FM", "Laser zaps, break ghosts, bit shakers & high-index FM crashes"),
     HYPER_ZAP("Hyperpop / Laser FM", "Hyper FM", "Extreme pitch-drop zaps, zap ghosts, laser shakers & hyper crashes"),

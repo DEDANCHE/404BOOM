@@ -275,7 +275,7 @@ internal object PadTweakEngine {
                         val newDecay = when {
                             stored.hasSampleHatDecay ->
                                 if (stored.decayScale <= 0.001f && decayMult > 1f) 0.15f else stored.decayScale * decayMult
-                            stored.isRx5Voice || stored.isSp12Voice -> stored.decayScale * decayMult
+                            stored.isSp12Voice -> stored.decayScale * decayMult
                             else -> stored.decayScale
                         }
                         val patch = stored.copy(

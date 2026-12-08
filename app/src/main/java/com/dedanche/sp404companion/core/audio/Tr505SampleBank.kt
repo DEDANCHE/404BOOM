@@ -8,7 +8,7 @@ import kotlin.math.abs
  * Fixed native 25,000 Hz 8-bit unsigned PCM playback with authentic 8-channel TDM mute groups.
  */
 internal object Tr505SampleBank {
-    const val FIRST_ID = Rx5SampleBank.FIRST_ID + Rx5SampleBank.VOICE_COUNT
+    const val FIRST_ID = 316
     const val VOICE_COUNT = 16
     const val MACHINE = 8
     const val PLAYBACK_HZ = 25_000

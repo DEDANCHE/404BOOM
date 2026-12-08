@@ -5,7 +5,6 @@ Dans 404BOOM, les IDs `0..90` identifient les presets du moteur de synthèse nat
 - `91..106` & `135` : **Oberheim DMX** Samples (`107..118` : **Oberheim DX** Samples)
 - `119..134` : **LinnDrum LM-2** Samples
 - `136..231` : **E-mu Drumulator** (6 banques usine × 16 voix)
-- `232..315` : **Yamaha RX5** (6 banques cartouches `WRC01A`–`WRC04`, 84 voix)
 - `316..331` : **Roland TR-505** (16 voix IC11)
 - `332..346` : **Roland TR-707** (15 voix)
 - `347..361` : **Roland TR-727** (15 voix)
@@ -13,7 +12,7 @@ Dans 404BOOM, les IDs `0..90` identifient les presets du moteur de synthèse nat
 - `375..387` : **SCI Drumtraks** (13 voix)
 - `388..411` : **E-mu SP-12** (24 voix factory EPROM 12 bits, réparties sur `SP12_SAMPLES` et `SP12_ELEC_SAMPLES`)
 
-Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte toutes les entrées `VintageDrumGenre` des 9 machines actuellement sélectionnables dans `[OLD]` (ainsi que `DX_SAMPLES` pour la rétrocompatibilité). Les genres RX5 restent acceptés uniquement pour relire les sauvegardes historiques. `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
+Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte toutes les entrées `VintageDrumGenre` des 9 machines sélectionnables dans `[OLD]` (ainsi que `DX_SAMPLES` pour la rétrocompatibilité). Les IDs 232–315 sont réservés/inactifs. `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
 
 Dans 404BOOM, `VintageDrumGenre.ANY` reste un choix UI séparé du genre résolu. Les appels de rendu reçoivent toujours une entrée concrète et l’état peut ainsi rejouer/re-sélectionner le wildcard sans perdre la traçabilité de la banque effectivement générée.
 

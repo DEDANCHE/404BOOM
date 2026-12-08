@@ -152,63 +152,7 @@ internal fun AsciiPadTweakBar(
             )
         }
         if (samplePatch != null) {
-            if (samplePatch.isRx5Voice) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TweakStepGroup(
-                        TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, samplePatch.pitchSemitones),
-                            { onVintageSampleTweak(-1f, 0f, 0f, 0f, 0f, false) },
-                            { onVintageSampleTweak(1f, 0f, 0f, 0f, 0f, false) }),
-                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                    )
-                    TweakStepGroup(
-                        TweakParameter("ATK", "${samplePatch.attackMs.roundToInt()}ms",
-                            { onVintageSampleTweak(0f, 0f, 0f, -10f, 0f, false) },
-                            { onVintageSampleTweak(0f, 0f, 0f, 10f, 0f, false) }),
-                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                    )
-                    TweakStepGroup(
-                        TweakParameter("DEC", "${(samplePatch.decayScale * 100f).roundToInt()}%",
-                            { onVintageSampleTweak(0f, 0f, -0.1f, 0f, 0f, false) },
-                            { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
-                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TweakStepGroup(
-                        TweakParameter("BEND", "%+.0fst".format(Locale.ROOT, samplePatch.pitchEnvSemitones),
-                            { onVintageSampleTweak(0f, 0f, 0f, 0f, -2f, false) },
-                            { onVintageSampleTweak(0f, 0f, 0f, 0f, 2f, false) }),
-                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                    )
-                    TweakStepGroup(
-                        TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",
-                            { onVintageSampleTweak(0f, -0.05f, 0f, 0f, 0f, false) },
-                            { onVintageSampleTweak(0f, 0.05f, 0f, 0f, 0f, false) }),
-                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                    )
-                    val revOn = samplePatch.reverse
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .background(if (revOn && canTweak) accent else Color.Transparent)
-                            .border(1.dp, if (!canTweak) disabledColor else if (revOn) accent else dim)
-                            .clickable(enabled = canTweak) {
-                                onVintageSampleTweak(0f, 0f, 0f, 0f, 0f, true)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (revOn) "[REV ON]" else "[REV OFF]",
-                            color = if (!canTweak) disabledColor else if (revOn) bg else fg,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            } else {
+            run {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (samplePatch.hasSampleTuning) {
                         TweakStepGroup(
