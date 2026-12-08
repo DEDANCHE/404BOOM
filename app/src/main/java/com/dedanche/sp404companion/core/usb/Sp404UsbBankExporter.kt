@@ -289,7 +289,6 @@ class Sp404UsbBankExporter(context: Context) {
             } catch (failure: Exception) {
                 // A failed cleanup stays in the journal. Stop only if the transport itself needs reopening.
                 if (!session.fileRepliesReliable || session.fileReplyPending) throw failure
-                retireFlashExport(session, target, receipt)
             }
         }
     }
@@ -756,7 +755,6 @@ class Sp404UsbBankExporter(context: Context) {
                 throw IllegalStateException(
                     "Active project mismatch on SP-404MKII (expected ${targetProj0 + 1}, got ${verifiedProj0 + 1})"
                 )
-                retireFlashExport(session, target, receipt)
             }
         }
     }
@@ -1372,7 +1370,6 @@ class Sp404UsbBankExporter(context: Context) {
                         }
                     }
                 }
-                retireFlashExport(session, target, receipt)
             }
         }
     }

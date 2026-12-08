@@ -45,6 +45,10 @@ internal object OfflineFloatAdmission {
             if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
         }
     }
+    private fun ensureCapacityLocked(bytes: Long) {
+        reap()
+        if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
+    }
     private fun <T : Any> allocate(size: Int, width: Int, factory: () -> T): T {
         require(size >= 0)
         RenderCancellation.checkpoint(0)
