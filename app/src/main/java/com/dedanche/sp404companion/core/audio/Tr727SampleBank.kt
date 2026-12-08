@@ -24,15 +24,17 @@ internal object Tr727SampleBank {
         val nominalDecayMs: Float = 200f
     )
 
-    private val slots: List<Voice?> = listOf(
+    private val bongoHi = Voice(352, "TR-727 HI BONGO", "727 BONGO HI", "bongo_hi.wav", 2, 2, DrumVoice.PERC, 177f)
+
+    private val slots: List<Voice> = listOf(
         Voice(347, "TR-727 LOW CONGA", "727 CONGA LO", "conga_low.wav", 2, 0, DrumVoice.PERC, 327f),
         Voice(348, "TR-727 LOW BONGO", "727 BONGO LO", "bongo_low.wav", 2, 2, DrumVoice.PERC, 165f),
         Voice(349, "TR-727 HI CONGA OPEN", "727 CONGA OP", "conga_hi_open.wav", 2, 3, DrumVoice.PERC, 163f),
         Voice(350, "TR-727 HI CONGA MUTE", "727 CONGA MT", "conga_hi_mute.wav", 2, 3, DrumVoice.PERC, 145f),
         Voice(351, "TR-727 CABASA", "727 CABASA", "cabasa.wav", 6, 5, DrumVoice.SHAKER, 157f),
-        Voice(352, "TR-727 HI BONGO", "727 BONGO HI", "bongo_hi.wav", 2, 2, DrumVoice.PERC, 177f),
+        bongoHi,
         Voice(353, "TR-727 MARACAS", "727 MARACAS", "maracas.wav", 6, 5, DrumVoice.SHAKER, 105f),
-        null,
+        bongoHi,
         Voice(354, "TR-727 HI TIMBALE", "727 TIMBAL H", "timbale_hi.wav", 2, 0, DrumVoice.TOM, 656f),
         Voice(355, "TR-727 LOW TIMBALE", "727 TIMBAL L", "timbale_low.wav", 2, 0, DrumVoice.TOM, 658f),
         Voice(356, "TR-727 HI AGOGO", "727 AGOGO HI", "agogo_hi.wav", 5, 4, DrumVoice.COWBELL, 141f),
@@ -43,17 +45,14 @@ internal object Tr727SampleBank {
         Voice(361, "TR-727 STAR CHIME", "727 STARCHIM", "star_chime.wav", 3, 0, DrumVoice.CYMBAL, 1313f)
     )
 
-    private val voiceLookup = slots.filterNotNull().associateBy { it.id }
+    private val voiceLookup = slots.associateBy { it.id }
     private val samples = ConcurrentHashMap<Int, FloatArray>()
 
     fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
 
     private fun voice(id: Int): Voice? = voiceLookup[id]
 
-    fun isEmptyPad(genreName: String, index: Int): Boolean =
-        VintageDrumSynth.parseGenreOrNull(genreName)
-            ?.let { it.usesSampleBanks && it.machineGroup == VintageMachineGroup.TR727 } == true &&
-            index in slots.indices && slots[index] == null
+    fun isEmptyPad(genreName: String, index: Int): Boolean = false
 
     fun info(id: Int): VintagePresetInfo? = voice(id)?.let { v ->
         VintagePresetInfo(
@@ -73,20 +72,16 @@ internal object Tr727SampleBank {
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         slots.mapIndexed { index, voice ->
             checkCancelled()
-            if (voice == null) {
-                KitPad(index, "", ShortArray(0))
-            } else {
-                val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
-                KitPad(
-                    padIndex = index,
-                    name = voice.padLabel,
-                    pcm = if (index in activePadIndices) {
-                        VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
-                    } else ShortArray(0),
-                    muteGroup = voice.muteGroup,
-                    vintageDrumPatch = patch
-                )
-            }
+            val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
+            KitPad(
+                padIndex = index,
+                name = voice.padLabel,
+                pcm = if (index in activePadIndices) {
+                    VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
+                } else ShortArray(0),
+                muteGroup = voice.muteGroup,
+                vintageDrumPatch = patch
+            )
         }
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {

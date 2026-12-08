@@ -31,18 +31,22 @@ internal object DrumtraksSampleBank {
         val nominalDecayMs: Float = 171f
     )
 
-    private val slots: List<Voice?> = listOf(
-        Voice(375, "DRUMTRAKS BASS", "SCI BASS", "bass.bin", BASE_CLOCK_HZ, 0, 0, DrumVoice.KICK, 171f),
-        null,
+    private val bass = Voice(375, "DRUMTRAKS BASS", "SCI BASS", "bass.bin", BASE_CLOCK_HZ, 0, 0, DrumVoice.KICK, 171f)
+    private val chh = Voice(378, "DRUMTRAKS CLOSED HH", "SCI CHH", "hat.bin", BASE_CLOCK_HZ, 3, 1, DrumVoice.CLOSED_HAT, 100f)
+    private val tom2 = Voice(382, "DRUMTRAKS TOM 2", "SCI TOM 2", "tom.bin", TOM2_CLOCK_HZ, 2, 3, DrumVoice.TOM, 512f)
+
+    private val slots: List<Voice> = listOf(
+        bass,
+        bass,
         Voice(376, "DRUMTRAKS SNARE", "SCI SNARE", "snare.bin", BASE_CLOCK_HZ, 1, 2, DrumVoice.SNARE, 171f),
         Voice(377, "DRUMTRAKS CLAP", "SCI CLAP", "clap.bin", BASE_CLOCK_HZ, 4, 5, DrumVoice.CLAP, 171f),
-        Voice(378, "DRUMTRAKS CLOSED HH", "SCI CHH", "hat.bin", BASE_CLOCK_HZ, 3, 1, DrumVoice.CLOSED_HAT, 100f),
-        null,
+        chh,
+        chh,
         Voice(379, "DRUMTRAKS OPEN HH", "SCI OHH", "hat.bin", BASE_CLOCK_HZ, 3, 1, DrumVoice.OPEN_HAT, 341f),
         Voice(380, "DRUMTRAKS RIM", "SCI RIM", "rim.bin", BASE_CLOCK_HZ, 7, 2, DrumVoice.RIMSHOT, 171f),
         Voice(381, "DRUMTRAKS TOM 1", "SCI TOM 1", "tom.bin", BASE_CLOCK_HZ, 2, 3, DrumVoice.TOM, 341f),
-        Voice(382, "DRUMTRAKS TOM 2", "SCI TOM 2", "tom.bin", TOM2_CLOCK_HZ, 2, 3, DrumVoice.TOM, 512f),
-        null,
+        tom2,
+        tom2,
         Voice(383, "DRUMTRAKS COWBELL", "SCI COWBELL", "cowbell.bin", BASE_CLOCK_HZ, 5, 5, DrumVoice.COWBELL, 171f),
         Voice(384, "DRUMTRAKS CABASA", "SCI CABASA", "cabasa.bin", BASE_CLOCK_HZ, 6, 5, DrumVoice.SHAKER, 171f),
         Voice(385, "DRUMTRAKS TAMBOURINE", "SCI TAMB", "tamb.bin", BASE_CLOCK_HZ, 6, 5, DrumVoice.SHAKER, 171f),
@@ -50,17 +54,14 @@ internal object DrumtraksSampleBank {
         Voice(387, "DRUMTRAKS CRASH", "SCI CRASH", "crash.bin", BASE_CLOCK_HZ, 3, 4, DrumVoice.CYMBAL, 1365f)
     )
 
-    private val voiceLookup = slots.filterNotNull().associateBy { it.id }
+    private val voiceLookup = slots.associateBy { it.id }
     private val samples = ConcurrentHashMap<String, FloatArray>()
 
     fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
 
     private fun voice(id: Int): Voice? = voiceLookup[id]
 
-    fun isEmptyPad(genreName: String, index: Int): Boolean =
-        VintageDrumGenre.entries.firstOrNull { it.name == genreName }
-            ?.let { it.usesSampleBanks && it.machineGroup == VintageMachineGroup.DRUMTRAKS } == true &&
-            index in slots.indices && slots[index] == null
+    fun isEmptyPad(genreName: String, index: Int): Boolean = false
 
     fun info(id: Int): VintagePresetInfo? = voice(id)?.let { v ->
         VintagePresetInfo(
@@ -80,20 +81,16 @@ internal object DrumtraksSampleBank {
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         slots.mapIndexed { index, voice ->
             checkCancelled()
-            if (voice == null) {
-                KitPad(index, "", ShortArray(0))
-            } else {
-                val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
-                KitPad(
-                    padIndex = index,
-                    name = voice.padLabel,
-                    pcm = if (index in activePadIndices) {
-                        VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
-                    } else ShortArray(0),
-                    muteGroup = voice.muteGroup,
-                    vintageDrumPatch = patch
-                )
-            }
+            val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
+            KitPad(
+                padIndex = index,
+                name = voice.padLabel,
+                pcm = if (index in activePadIndices) {
+                    VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
+                } else ShortArray(0),
+                muteGroup = voice.muteGroup,
+                vintageDrumPatch = patch
+            )
         }
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {

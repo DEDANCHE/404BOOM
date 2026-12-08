@@ -26,26 +26,28 @@ internal object Tr707SampleBank {
         val nominalDecayMs: Float = 160f
     )
 
-    private val slots: List<Voice?> = listOf(
+    private val sd2 = Voice(337, "TR-707 SNARE 2", "707 SD 2", "sd2.wav", 25_000, 8, 1, 3, DrumVoice.SNARE, 152f)
+
+    private val slots: List<Voice> = listOf(
         Voice(332, "TR-707 BASS DRUM 1", "707 BD 1", "bd1.wav", 25_000, 8, 0, 2, DrumVoice.KICK, 104f),
         Voice(333, "TR-707 BASS DRUM 2", "707 BD 2", "bd2.wav", 25_000, 8, 0, 2, DrumVoice.KICK, 107f),
         Voice(334, "TR-707 SNARE 1", "707 SD 1", "sd1.wav", 25_000, 8, 1, 3, DrumVoice.SNARE, 140f),
         Voice(335, "TR-707 HAND CLAP", "707 CLAP", "clap.wav", 25_000, 8, 4, 5, DrumVoice.CLAP, 161f),
         Voice(336, "TR-707 CLOSED HH", "707 CHH", "hihat.wav", 25_000, 8, 3, 1, DrumVoice.CLOSED_HAT, 120f),
-        Voice(337, "TR-707 SNARE 2", "707 SD 2", "sd2.wav", 25_000, 8, 1, 3, DrumVoice.SNARE, 152f),
+        sd2,
         Voice(338, "TR-707 OPEN HH", "707 OHH", "hihat.wav", 25_000, 8, 3, 1, DrumVoice.OPEN_HAT, 325f),
         Voice(339, "TR-707 RIM SHOT", "707 RIM", "rim.wav", 25_000, 8, 7, 4, DrumVoice.RIMSHOT, 108f),
         Voice(340, "TR-707 HI TOM", "707 TOM HI", "tom_hi.wav", 12_500, 8, 2, 0, DrumVoice.TOM, 652f),
         Voice(341, "TR-707 MID TOM", "707 TOM MID", "tom_mid.wav", 12_500, 8, 2, 0, DrumVoice.TOM, 653f),
         Voice(342, "TR-707 LOW TOM", "707 TOM LOW", "tom_low.wav", 12_500, 8, 2, 0, DrumVoice.TOM, 651f),
         Voice(343, "TR-707 COWBELL", "707 COWBELL", "cowbell.wav", 25_000, 8, 5, 4, DrumVoice.COWBELL, 160f),
-        null,
+        sd2,
         Voice(344, "TR-707 TAMBOURINE", "707 TAMB", "tamb.wav", 25_000, 8, 6, 5, DrumVoice.SHAKER, 163f),
         Voice(345, "TR-707 RIDE", "707 RIDE", "ride.wav", 25_000, 6, 3, 0, DrumVoice.CYMBAL, 1310f),
         Voice(346, "TR-707 CRASH", "707 CRASH", "crash.wav", 25_000, 6, 3, 0, DrumVoice.CYMBAL, 1278f)
     )
 
-    private val voiceLookup = slots.filterNotNull().associateBy { it.id }
+    private val voiceLookup = slots.associateBy { it.id }
     private val samples = ConcurrentHashMap<String, FloatArray>()
 
     fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
@@ -56,10 +58,7 @@ internal object Tr707SampleBank {
 
     fun clockHz(id: Int): Int? = voice(id)?.clockHz
 
-    fun isEmptyPad(genreName: String, index: Int): Boolean =
-        VintageDrumSynth.parseGenreOrNull(genreName)
-            ?.let { it.usesSampleBanks && it.machineGroup == VintageMachineGroup.TR707 } == true &&
-            index in slots.indices && slots[index] == null
+    fun isEmptyPad(genreName: String, index: Int): Boolean = false
 
     fun info(id: Int): VintagePresetInfo? = voice(id)?.let { v ->
         VintagePresetInfo(
@@ -79,20 +78,16 @@ internal object Tr707SampleBank {
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         slots.mapIndexed { index, voice ->
             checkCancelled()
-            if (voice == null) {
-                KitPad(index, "", ShortArray(0))
-            } else {
-                val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
-                KitPad(
-                    padIndex = index,
-                    name = voice.padLabel,
-                    pcm = if (index in activePadIndices) {
-                        VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
-                    } else ShortArray(0),
-                    muteGroup = voice.muteGroup,
-                    vintageDrumPatch = patch
-                )
-            }
+            val patch = VintageDrumPatch(presetId = voice.id, machineId = MACHINE, level = 1f)
+            KitPad(
+                padIndex = index,
+                name = voice.padLabel,
+                pcm = if (index in activePadIndices) {
+                    VintageDrumSynth.render(patch, checkCancelled = checkCancelled)
+                } else ShortArray(0),
+                muteGroup = voice.muteGroup,
+                vintageDrumPatch = patch
+            )
         }
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {

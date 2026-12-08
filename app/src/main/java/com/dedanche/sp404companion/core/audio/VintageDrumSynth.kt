@@ -15,7 +15,8 @@ enum class VintageMachineGroup(
     TR505("Roland TR-505 (1986)", "TR-505"),
     RZ1("Casio RZ-1 (1986)", "RZ-1 86"),
     DRUMTRAKS("SCI Drumtraks (1984)", "DRUMTRAKS"),
-    SP12("E-mu SP-12 (1985)", "SP-12")
+    SP12("E-mu SP-12 (1985)", "SP-12"),
+    TR626("Roland TR-626 (1987)", "TR-626")
 }
 
 /**
@@ -49,20 +50,24 @@ enum class VintageDrumGenre(
     TR505_SAMPLES("Roland TR-505 — Original", "TR-505", "16 original 8-bit / 25 kHz IC11 ROM samples", 112, false, 0, VintageMachineGroup.TR505, "Original (1986)", true),
 
     // Roland TR-707 (1985) — IC34/35/19/22 8/6-bit ROM bank
-    TR707_SAMPLES("Roland TR-707 — Original", "TR-707", "15 original 8/6-bit ROM samples (IC34/35/19/22)", 122, false, 0, VintageMachineGroup.TR707, "Original (1985)", true),
+    TR707_SAMPLES("Roland TR-707 — Original", "TR-707", "16 pads from 15 original 8/6-bit ROM samples (IC34/35/19/22)", 122, false, 0, VintageMachineGroup.TR707, "Original (1985)", true),
 
     // Roland TR-727 (1985) — Latin percussion hardware sample bank
-    TR727_SAMPLES("Roland TR-727 — Original", "TR-727", "15 original Latin percussion hardware samples", 122, false, 0, VintageMachineGroup.TR727, "Original (1985)", true),
+    TR727_SAMPLES("Roland TR-727 — Original", "TR-727", "16 pads from 15 original Latin percussion hardware samples", 122, false, 0, VintageMachineGroup.TR727, "Original (1985)", true),
 
     // Casio RZ-1 (1986) — CM5/CM6 8-bit / 20 kHz stock PCM ROM bank
-    RZ1_SAMPLES("Casio RZ-1 — Original", "RZ-1", "13 original 8-bit / 20 kHz PCM ROM samples", 118, false, 0, VintageMachineGroup.RZ1, "Original (1986)", true),
+    RZ1_SAMPLES("Casio RZ-1 — Original", "RZ-1", "16 pads from 13 original 8-bit / 20 kHz PCM ROM samples", 118, false, 0, VintageMachineGroup.RZ1, "Original (1986)", true),
 
     // Sequential Circuits Drumtraks (1984) — AM6070 u-law EPROM bank (16-step tune)
-    DRUMTRAKS_SAMPLES("SCI Drumtraks — Original", "DRUMTRAKS", "13 original 8-bit µ-law EPROM samples (16-step tune)", 118, false, 0, VintageMachineGroup.DRUMTRAKS, "Original (1984)", true),
+    DRUMTRAKS_SAMPLES("SCI Drumtraks — Original", "DRUMTRAKS", "16 pads from 13 original 8-bit µ-law EPROM samples (16-step tune)", 118, false, 0, VintageMachineGroup.DRUMTRAKS, "Original (1984)", true),
 
     // E-mu SP-12 (1985) — 12-bit / 26,042 Hz factory EPROM sample kits (pure samples)
     SP12_SAMPLES("E-mu SP-12 — Factory Kit A", "SP-12 A", "16 original 12-bit / 26 kHz EPROM factory samples (Acoustic)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit A (1985)", true),
     SP12_ELEC_SAMPLES("E-mu SP-12 — Factory Kit B (E-Drums)", "SP-12 B", "16 original 12-bit / 26 kHz EPROM factory samples (E-Drums)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit B (E-Drums)", true),
+
+    // Roland TR-626 (1987) — 8-bit / 25 kHz user PCM sample kits (2x16 pads covering all 30 voices)
+    TR626_SAMPLES("Roland TR-626 — Kit A (Drums)", "TR-626 A", "16 original 8-bit / 25 kHz TR-626 drum samples", 118, false, 0, VintageMachineGroup.TR626, "Kit A (Drums)", true),
+    TR626_LATIN_SAMPLES("Roland TR-626 — Kit B (Alt & Latin)", "TR-626 B", "16 original 8-bit / 25 kHz TR-626 alt toms, cymbals & Latin samples", 118, false, 0, VintageMachineGroup.TR626, "Kit B (Alt & Latin)", true),
 
     // Curated genre presets per machine (original factory sound preserved above)
     DRUMTRAKS_SAMPLES_ELECTRO("Drumtraks — Electro / Boogie", "DTRAK ELEC", "SCI Drumtraks sample kit for Electro & Boogie", 118, true, 8, VintageMachineGroup.DRUMTRAKS, "Electro / Boogie", true),
@@ -83,15 +88,17 @@ data class VintageDrumPatch(
     val seed: Int = 1001
 ) {
     val isSp12Voice: Boolean get() = Sp12SampleBank.contains(presetId)
+    val isTr626Voice: Boolean get() = Tr626SampleBank.contains(presetId)
+    val hasSampleVoiceDecay: Boolean get() = isSp12Voice || isTr626Voice
     val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) ||
         LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId) ||
         Tr505SampleBank.contains(presetId) ||
         Tr707SampleBank.contains(presetId) || Tr727SampleBank.contains(presetId) ||
         Rz1SampleBank.contains(presetId) || DrumtraksSampleBank.contains(presetId) ||
-        Sp12SampleBank.contains(presetId)
+        Sp12SampleBank.contains(presetId) || Tr626SampleBank.contains(presetId)
     val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) ||
         LinnDrumSampleBank.hasTuning(presetId) || DrumtraksSampleBank.contains(presetId) ||
-        Sp12SampleBank.contains(presetId)
+        Sp12SampleBank.contains(presetId) || Tr626SampleBank.contains(presetId)
     val hasSampleHatDecay: Boolean get() =
         LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
@@ -116,6 +123,17 @@ data class VintageDrumPatch(
                     ?.coerceIn(Sp12SampleBank.PITCH_MIN, Sp12SampleBank.PITCH_MAX) ?: 0f,
                 decayScale = decayScale.takeIf { it.isFinite() }
                     ?.coerceIn(Sp12SampleBank.DECAY_MIN, Sp12SampleBank.DECAY_MAX) ?: 1f,
+                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+            )
+        }
+        if (Tr626SampleBank.contains(pid)) {
+            return VintageDrumPatch(
+                presetId = pid,
+                machineId = info.machineId,
+                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
+                    ?.coerceIn(Tr626SampleBank.PITCH_MIN, Tr626SampleBank.PITCH_MAX) ?: 0f,
+                decayScale = decayScale.takeIf { it.isFinite() }
+                    ?.coerceIn(Tr626SampleBank.DECAY_MIN, Tr626SampleBank.DECAY_MAX) ?: 1f,
                 level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
             )
         }
@@ -164,6 +182,7 @@ data class VintagePresetInfo(
             9 -> "RZ-1"
             10 -> "DRUMTRAKS"
             11 -> "SP-12"
+            12 -> "TR-626"
             else -> "OLD"
         }
 }
@@ -171,7 +190,7 @@ data class VintagePresetInfo(
 /** [OLD] kit generation and playback from packaged sample banks. */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = Tr626SampleBank.FIRST_ID + Tr626SampleBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.LM2_SAMPLES,
@@ -187,7 +206,9 @@ object VintageDrumSynth {
         VintageDrumGenre.DRUMULATOR_ELECTRIC2,
         VintageDrumGenre.DRUMULATOR_ALTERNATIVE,
         VintageDrumGenre.SP12_SAMPLES,
-        VintageDrumGenre.SP12_ELEC_SAMPLES
+        VintageDrumGenre.SP12_ELEC_SAMPLES,
+        VintageDrumGenre.TR626_SAMPLES,
+        VintageDrumGenre.TR626_LATIN_SAMPLES
     )
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> = when (machine) {
@@ -229,6 +250,10 @@ object VintageDrumSynth {
             VintageDrumGenre.SP12_SAMPLES,
             VintageDrumGenre.SP12_ELEC_SAMPLES
         )
+        VintageMachineGroup.TR626 -> listOf(
+            VintageDrumGenre.TR626_SAMPLES,
+            VintageDrumGenre.TR626_LATIN_SAMPLES
+        )
         else -> factoryBanks.filter { it.machineGroup == machine }
     }
 
@@ -245,6 +270,7 @@ object VintageDrumSynth {
             ?: Tr505SampleBank.info(id) ?: Tr707SampleBank.info(id)
             ?: Tr727SampleBank.info(id) ?: Rz1SampleBank.info(id)
             ?: DrumtraksSampleBank.info(id) ?: Sp12SampleBank.info(id)
+            ?: Tr626SampleBank.info(id)
             ?: error("No active OLD preset for id $id")
     }
 
@@ -257,6 +283,7 @@ object VintageDrumSynth {
             ?: Tr505SampleBank.drumVoice(presetId) ?: Tr707SampleBank.drumVoice(presetId)
             ?: Tr727SampleBank.drumVoice(presetId) ?: Rz1SampleBank.drumVoice(presetId)
             ?: DrumtraksSampleBank.drumVoice(presetId) ?: Sp12SampleBank.drumVoice(presetId)
+            ?: Tr626SampleBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -308,6 +335,8 @@ object VintageDrumSynth {
                     DrumtraksSampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.SP12 ->
                     Sp12SampleBank.generateKit(resolved, initialPads, checkCancelled)
+                VintageMachineGroup.TR626 ->
+                    Tr626SampleBank.generateKit(resolved, initialPads, checkCancelled)
                 else -> OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
             }
             return resolved to if (resolved.isModern) {
@@ -339,6 +368,8 @@ object VintageDrumSynth {
                 DrumtraksSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             Sp12SampleBank.contains(patch.presetId) ->
                 Sp12SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            Tr626SampleBank.contains(patch.presetId) ->
+                Tr626SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             else -> OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
         }
         VintageDacDsp.applyVelocityInPlace(out, OfflineRenderRate.current, velocity)

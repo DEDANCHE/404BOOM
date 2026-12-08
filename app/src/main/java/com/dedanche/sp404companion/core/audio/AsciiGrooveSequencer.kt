@@ -713,45 +713,12 @@ object AsciiGrooveSequencer {
     fun remapForVintageMachine(mapped: GroovePattern, vintageDrumGenre: VintageDrumGenre): GroovePattern {
         if (vintageDrumGenre.usesSampleBanks && (
                 vintageDrumGenre.machineGroup == VintageMachineGroup.LM2 ||
-                    vintageDrumGenre.machineGroup == VintageMachineGroup.TR505
+                    vintageDrumGenre.machineGroup == VintageMachineGroup.TR505 ||
+                    vintageDrumGenre == VintageDrumGenre.TR626_LATIN_SAMPLES
                 )
         ) {
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.map { pad -> if (pad == 1) 0 else pad }.distinct()
-            })
-        }
-        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.TR707) {
-            return mapped.copy(steps = mapped.steps.map { step ->
-                step.map { pad -> if (pad == 12) 5 else pad }.distinct()
-            })
-        }
-        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.TR727) {
-            return mapped.copy(steps = mapped.steps.map { step ->
-                step.map { pad -> if (pad == 7) 5 else pad }.distinct()
-            })
-        }
-        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.RZ1) {
-            return mapped.copy(steps = mapped.steps.map { step ->
-                step.map { pad ->
-                    when (pad) {
-                        1 -> 0
-                        5 -> 4
-                        12 -> 13
-                        else -> pad
-                    }
-                }.distinct()
-            })
-        }
-        if (vintageDrumGenre.usesSampleBanks && vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMTRAKS) {
-            return mapped.copy(steps = mapped.steps.map { step ->
-                step.map { pad ->
-                    when (pad) {
-                        1 -> 0
-                        5 -> 4
-                        10 -> 9
-                        else -> pad
-                    }
-                }.distinct()
             })
         }
         if (vintageDrumGenre.machineGroup == VintageMachineGroup.DMX && vintageDrumGenre.usesSampleBanks) {

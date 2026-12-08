@@ -255,6 +255,7 @@ fun RandomPadGeneratorViewModel.tweakSelectedVintageSampleVoice(
     val rz1 = Rz1SampleBank.contains(patch.presetId)
     val drumtraks = DrumtraksSampleBank.contains(patch.presetId)
     val sp12 = Sp12SampleBank.contains(patch.presetId)
+    val tr626 = Tr626SampleBank.contains(patch.presetId)
     val knob = LinnDrumSampleBank.tuningKnob(patch.presetId)
     val affected = snap.vintageDrumPads.mapNotNull { candidate ->
         val other = candidate.kitPad.vintageDrumPatch?.takeIf {
@@ -264,12 +265,12 @@ fun RandomPadGeneratorViewModel.tweakSelectedVintageSampleVoice(
         val sharesTuning = when {
             linn -> knob != 0 && LinnDrumSampleBank.tuningKnob(other.presetId) == knob
             drumulator || tr505 || tr707 || tr727 || rz1 -> false
-            drumtraks || sp12 -> candidate.index == slot.index
+            drumtraks || sp12 || tr626 -> candidate.index == slot.index
             else -> sameChannel
         }
         val sharesLevel = when {
             linn -> LinnDrumSampleBank.sharesLevel(patch.presetId, other.presetId)
-            drumulator || tr505 || rz1 || drumtraks || sp12 -> candidate.index == slot.index
+            drumulator || tr505 || rz1 || drumtraks || sp12 || tr626 -> candidate.index == slot.index
             tr707 || tr727 -> candidate.index == slot.index || (channel != 0 && sameChannel)
             else -> sameChannel
         }

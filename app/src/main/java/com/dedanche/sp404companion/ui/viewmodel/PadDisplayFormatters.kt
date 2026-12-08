@@ -209,6 +209,7 @@ fun KitPad.telemetrySummary(): String = when {
             9 -> "RZ-1 8B · 20kHz · FIXED"
             10 -> "DRUMTRAKS 8B µ-LAW · TUNE 00-15"
             11 -> "SP-12 12B · 26kHz · TUNE ±12ST · DEC"
+            12 -> "TR-626 8B · 25kHz · TUNE ±12ST · DEC"
             else -> info.machineTag
         }
     }
