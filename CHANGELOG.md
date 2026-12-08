@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Yamaha RX5 is removed from the selectable `[OLD]` machine list and factory-bank pool. Existing RX5 saved kits and share codes remain loadable through their preserved internal patch support.
 - `[PRC]`, `[LAT]`, `[AFR]` and `[ASI]` keep their complete genre catalogs.
 - Each acoustic genre now applies a deterministic sound profile to decay, drive, tone/cutoff, resonance, cavity/barrel character, and genre-specific pitch or noise behavior while retaining controlled per-roll variation.
 - `[MLT]` keeps its complete instrument-grouped picker and `ANY` pool.

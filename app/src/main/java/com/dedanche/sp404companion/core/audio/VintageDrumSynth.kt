@@ -389,12 +389,6 @@ object VintageDrumSynth {
         VintageDrumGenre.DRUMULATOR_ELECTRIC1,
         VintageDrumGenre.DRUMULATOR_ELECTRIC2,
         VintageDrumGenre.DRUMULATOR_ALTERNATIVE,
-        VintageDrumGenre.RX5_WRC01A,
-        VintageDrumGenre.RX5_WRC01B,
-        VintageDrumGenre.RX5_WRC02A,
-        VintageDrumGenre.RX5_WRC02B,
-        VintageDrumGenre.RX5_WRC03,
-        VintageDrumGenre.RX5_WRC04,
         VintageDrumGenre.SP12_SAMPLES,
         VintageDrumGenre.SP12_ELEC_SAMPLES
     )
@@ -438,19 +432,7 @@ object VintageDrumSynth {
             VintageDrumGenre.SP12_SAMPLES,
             VintageDrumGenre.SP12_ELEC_SAMPLES
         )
-        VintageMachineGroup.RX5 -> listOf(
-            VintageDrumGenre.RX5_WRC01A,
-            VintageDrumGenre.RX5_WRC01B,
-            VintageDrumGenre.RX5_WRC02A,
-            VintageDrumGenre.RX5_WRC02B,
-            VintageDrumGenre.RX5_WRC03,
-            VintageDrumGenre.RX5_WRC04,
-            VintageDrumGenre.RX5_BOOMBAP,
-            VintageDrumGenre.RX5_INDUSTRIAL,
-            VintageDrumGenre.RX5_SYNTHPOP,
-            VintageDrumGenre.RX5_ELECTRO,
-            VintageDrumGenre.RX5_DANCEHALL
-        )
+        VintageMachineGroup.RX5 -> emptyList()
         VintageMachineGroup.DX -> listOf(
             VintageDrumGenre.DX_SAMPLES,
             VintageDrumGenre.DX_SAMPLES_BOOMBAP,

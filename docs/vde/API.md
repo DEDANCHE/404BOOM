@@ -13,7 +13,7 @@ Dans 404BOOM, les IDs `0..90` identifient les presets du moteur de synthèse nat
 - `375..387` : **SCI Drumtraks** (13 voix)
 - `388..411` : **E-mu SP-12** (24 voix factory EPROM 12 bits, réparties sur `SP12_SAMPLES` et `SP12_ELEC_SAMPLES`)
 
-Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte toutes les entrées `VintageDrumGenre` des 10 machines sélectionnables dans `[OLD]` (ainsi que `DX_SAMPLES` pour la rétrocompatibilité). `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
+Pour générer un kit Android, `VintageDrumSynth.generateRandomKit` accepte toutes les entrées `VintageDrumGenre` des 9 machines actuellement sélectionnables dans `[OLD]` (ainsi que `DX_SAMPLES` pour la rétrocompatibilité). Les genres RX5 restent acceptés uniquement pour relire les sauvegardes historiques. `render` produit le PCM mono 16 bits et `renderFloat` produit le mono flottant à la fréquence de rendu courante. `KitShaper` duplique ce canal à l’export stéréo. Les API C et C++ ci-dessous opèrent sur les 91 presets natifs, dont les IDs d’origine servent toujours aux kits de synthèse sauvegardés.
 
 Dans 404BOOM, `VintageDrumGenre.ANY` reste un choix UI séparé du genre résolu. Les appels de rendu reçoivent toujours une entrée concrète et l’état peut ainsi rejouer/re-sélectionner le wildcard sans perdre la traçabilité de la banque effectivement générée.
 
