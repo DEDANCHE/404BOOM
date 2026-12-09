@@ -191,21 +191,17 @@ fun KitPad.telemetrySummary(): String = when {
     vintageDrumPatch?.usesSampleBank == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         when (info.machineId) {
-            1 -> "LM2${when {
-                vintageDrumPatch.hasSampleTuning -> " · TUNE ±12ST"
-                vintageDrumPatch.hasSampleHatDecay -> " · HH DEC"
-                else -> " · FIXED"
-            }}"
-            0 -> "DMX · TUNE ±6ST"
-            3 -> "707 · FIXED"
-            4 -> "727 · FIXED"
-            6 -> "DRUMULATOR"
-            8 -> "505 · FIXED"
-            9 -> "RZ-1 · FIXED"
-            10 -> "DRUMTRAKS · TUNE 00-15"
-            11 -> "SP-12 · TUNE ±12ST · DEC"
-            12 -> "626 · TUNE ±12ST · DEC"
-            else -> info.machineTag
+            0 -> "DMX · 6 CTRL"
+            1 -> "LM2 · 6 CTRL"
+            3 -> "707 · 6 CTRL"
+            4 -> "727 · 6 CTRL"
+            6 -> "DRUMULATOR · 6 CTRL"
+            8 -> "505 · 6 CTRL"
+            9 -> "RZ-1 · 6 CTRL"
+            10 -> "DRUMTRAKS · 6 CTRL"
+            11 -> "SP-12 · 6 CTRL"
+            12 -> "626 · 6 CTRL"
+            else -> "${info.machineTag} · 6 CTRL"
         }
     }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
@@ -325,14 +321,13 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         res = "%d%%".format(Locale.ROOT, (malletPatch.resonatorMix * 100f).roundToInt())
     )
     vintageDrumPatch != null -> {
-        val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         TweakDisplayValues(
             pit = "%+.0fst".format(Locale.ROOT, vintageDrumPatch.pitchSemitones),
-            dec = formatCompactMs(info.nominalDecayMs * vintageDrumPatch.decayScale),
-            ton = "---",
-            drv = "---",
-            pnc = "---",
-            res = "---"
+            dec = "%d%%".format(Locale.ROOT, (vintageDrumPatch.decayScale * 100f).roundToInt()),
+            ton = "%d%%".format(Locale.ROOT, (vintageDrumPatch.toneScale * 100f).roundToInt()),
+            drv = "%d%%".format(Locale.ROOT, (vintageDrumPatch.drive * 100f).roundToInt()),
+            pnc = "%+d%%".format(Locale.ROOT, (vintageDrumPatch.transientPunch * 100f).roundToInt()),
+            res = "%+.1f".format(Locale.ROOT, vintageDrumPatch.resonance)
         )
     }
     else -> TweakDisplayValues(

@@ -271,15 +271,13 @@ internal object PadTweakEngine {
                 }
                 kp.vintageDrumPatch != null -> {
                     val stored = kp.vintageDrumPatch
-                    val newDecay = when {
-                        stored.hasSampleHatDecay ->
-                            if (stored.decayScale <= 0.001f && decayMult > 1f) 0.15f else stored.decayScale * decayMult
-                        stored.hasSampleVoiceDecay -> stored.decayScale * decayMult
-                        else -> stored.decayScale
-                    }
                     val patch = stored.copy(
                         pitchSemitones = stored.pitchSemitones + pitchDeltaSemis,
-                        decayScale = newDecay
+                        decayScale = stored.decayScale * decayMult,
+                        toneScale = stored.toneScale * toneMult,
+                        drive = stored.drive + driveDelta,
+                        transientPunch = stored.transientPunch + punchDelta,
+                        resonance = stored.resonance + resDelta
                     ).validated()
                     if (patch == stored) return kp
                     kp.copy(vintageDrumPatch = patch, pcm = ShortArray(0), preserveRenderedAudio = false)

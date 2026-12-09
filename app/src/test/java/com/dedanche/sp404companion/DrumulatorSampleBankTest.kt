@@ -166,12 +166,13 @@ class DrumulatorSampleBankTest {
             activePadIndices = emptySet()
         )
         val kick = requireNotNull(pads[0].vintageDrumPatch)
-        assertFalse(kick.hasSampleTuning)
-        assertEquals(kick.copy(pitchSemitones = 0f), kick.copy(pitchSemitones = 5f).validated())
+        assertTrue(kick.hasSampleTuning)
+        assertEquals(5f, kick.copy(pitchSemitones = 5f).validated().pitchSemitones, 0f)
 
         val closed = requireNotNull(pads[4].vintageDrumPatch)
-        assertFalse(closed.hasSampleTuning)
+        assertTrue(closed.hasSampleTuning)
         assertFalse(closed.hasSampleHatDecay)
-        assertEquals(closed, closed.copy(decayScale = 0f, pitchSemitones = 5f).validated())
+        assertEquals(0.1f, closed.copy(decayScale = 0f).validated().decayScale, 0f)
+        assertEquals(5f, closed.copy(pitchSemitones = 5f).validated().pitchSemitones, 0f)
     }
 }

@@ -1,5 +1,8 @@
 package com.dedanche.sp404companion.core.audio
 
+import kotlin.math.abs
+import kotlin.math.log2
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -67,14 +70,7 @@ enum class VintageDrumGenre(
 
     // 626 (1987) kits
     TR626_SAMPLES("626 (1987) — Kit A (Drums)", "626 A", "16-pad 626 drum kit", 118, false, 0, VintageMachineGroup.TR626, "Kit A (Drums)", true),
-    TR626_LATIN_SAMPLES("626 (1987) — Kit B (Alt & Latin)", "626 B", "16-pad 626 alternative and Latin kit", 118, false, 0, VintageMachineGroup.TR626, "Kit B (Alt & Latin)", true),
-
-    // Curated styles
-    DRUMTRAKS_SAMPLES_ELECTRO("Drumtraks — Electro / Boogie", "DTRAK ELEC", "Drumtraks kit for Electro & Boogie", 118, true, 8, VintageMachineGroup.DRUMTRAKS, "Electro / Boogie", true),
-    DRUMTRAKS_SAMPLES_SYNTHPOP("Drumtraks — Synthpop", "DTRAK SYNT", "Drumtraks kit for 80s Synthpop", 122, true, 10, VintageMachineGroup.DRUMTRAKS, "Synthpop", true),
-    DRUMTRAKS_SAMPLES_INDUSTRIAL("Drumtraks — Industrial", "DTRAK IND", "Drumtraks kit for Industrial & EBM", 124, true, 11, VintageMachineGroup.DRUMTRAKS, "Industrial", true),
-    DRUMTRAKS_SAMPLES_BOOMBAP("Drumtraks — Boom Bap", "DTRAK BBAP", "Drumtraks kit for Boom Bap", 92, true, 5, VintageMachineGroup.DRUMTRAKS, "Boom Bap", true),
-    DRUMTRAKS_SAMPLES_REGGAE("Drumtraks — Reggae / Dub", "DTRAK DUB", "Drumtraks kit for Reggae & Dub", 78, true, 7, VintageMachineGroup.DRUMTRAKS, "Reggae / Dub", true);
+    TR626_LATIN_SAMPLES("626 (1987) — Kit B (Alt & Latin)", "626 B", "16-pad 626 alternative and Latin kit", 118, false, 0, VintageMachineGroup.TR626, "Kit B (Alt & Latin)", true);
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -84,85 +80,55 @@ data class VintageDrumPatch(
     val machineId: Int = 0,
     val pitchSemitones: Float = 0f,
     val decayScale: Float = 1f,
-    val level: Float = 0.95f,
+    val toneScale: Float = 1f,
+    val drive: Float = 0f,
+    val transientPunch: Float = 0f,
+    val resonance: Float = 0f,
+    val level: Float = 1f,
     val seed: Int = 1001
 ) {
     val isSp12Voice: Boolean get() = Sp12SampleBank.contains(presetId)
     val isTr626Voice: Boolean get() = Tr626SampleBank.contains(presetId)
-    val hasSampleVoiceDecay: Boolean get() = isSp12Voice || isTr626Voice
+    val hasSampleVoiceDecay: Boolean get() = usesSampleBank
     val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) ||
         LinnDrumSampleBank.contains(presetId) || DrumulatorSampleBank.contains(presetId) ||
         Tr505SampleBank.contains(presetId) ||
         Tr707SampleBank.contains(presetId) || Tr727SampleBank.contains(presetId) ||
         Rz1SampleBank.contains(presetId) || DrumtraksSampleBank.contains(presetId) ||
         Sp12SampleBank.contains(presetId) || Tr626SampleBank.contains(presetId)
-    val hasSampleTuning: Boolean get() = OberheimSampleBank.contains(presetId) ||
-        LinnDrumSampleBank.hasTuning(presetId) || DrumtraksSampleBank.contains(presetId) ||
-        Sp12SampleBank.contains(presetId) || Tr626SampleBank.contains(presetId)
+    val hasSampleTuning: Boolean get() = usesSampleBank
     val hasSampleHatDecay: Boolean get() =
         LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
+    val hasNativePitch: Boolean get() =
+        OberheimSampleBank.contains(presetId) ||
+            LinnDrumSampleBank.hasTuning(presetId) ||
+            DrumtraksSampleBank.contains(presetId) ||
+            Sp12SampleBank.contains(presetId) ||
+            Tr626SampleBank.contains(presetId)
+    val hasNativeDecay: Boolean get() =
+        hasSampleHatDecay || isSp12Voice || isTr626Voice
 
     fun validated(): VintageDrumPatch {
         val rawPid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
         val pid = if (VintageDrumSynth.hasActivePreset(rawPid)) rawPid else OberheimSampleBank.FIRST_ID
         val info = VintageDrumSynth.presetInfo(pid)
-        if (DrumtraksSampleBank.contains(pid)) {
-            return VintageDrumPatch(
-                presetId = pid,
-                machineId = info.machineId,
-                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
-                    ?.coerceIn(DrumtraksSampleBank.PITCH_MIN, DrumtraksSampleBank.PITCH_MAX) ?: 0f,
-                decayScale = 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
-                seed = seed
-            )
+        val pitchLimit = when {
+            DrumtraksSampleBank.contains(pid) -> DrumtraksSampleBank.PITCH_MAX
+            OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
+            else -> 12f
         }
-        if (Sp12SampleBank.contains(pid)) {
-            return VintageDrumPatch(
-                presetId = pid,
-                machineId = info.machineId,
-                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
-                    ?.coerceIn(Sp12SampleBank.PITCH_MIN, Sp12SampleBank.PITCH_MAX) ?: 0f,
-                decayScale = decayScale.takeIf { it.isFinite() }
-                    ?.coerceIn(Sp12SampleBank.DECAY_MIN, Sp12SampleBank.DECAY_MAX) ?: 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
-                seed = seed
-            )
-        }
-        if (Tr626SampleBank.contains(pid)) {
-            return VintageDrumPatch(
-                presetId = pid,
-                machineId = info.machineId,
-                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }
-                    ?.coerceIn(Tr626SampleBank.PITCH_MIN, Tr626SampleBank.PITCH_MAX) ?: 0f,
-                decayScale = decayScale.takeIf { it.isFinite() }
-                    ?.coerceIn(Tr626SampleBank.DECAY_MIN, Tr626SampleBank.DECAY_MAX) ?: 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
-                seed = seed
-            )
-        }
-        if (OberheimSampleBank.contains(pid) || LinnDrumSampleBank.contains(pid) ||
-            DrumulatorSampleBank.contains(pid) || Tr505SampleBank.contains(pid) ||
-            Tr707SampleBank.contains(pid) || Tr727SampleBank.contains(pid) ||
-            Rz1SampleBank.contains(pid)
-        ) {
-            val limit = when {
-                OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
-                LinnDrumSampleBank.contains(pid) && LinnDrumSampleBank.hasTuning(pid) ->
-                    LinnDrumSampleBank.TUNING_LIMIT
-                else -> 0f
-            }
-            val hasHatDecay = LinnDrumSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT
-            return VintageDrumPatch(
-                presetId = pid,
-                machineId = info.machineId,
-                pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-limit, limit) ?: 0f,
-                decayScale = if (hasHatDecay && decayScale.isFinite()) decayScale.coerceIn(0f, 2f) else 1f,
-                level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
-                seed = seed
-            )
-        }
-        error("Inactive OLD preset $pid")
+        return VintageDrumPatch(
+            presetId = pid,
+            machineId = info.machineId,
+            pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-pitchLimit, pitchLimit) ?: 0f,
+            decayScale = decayScale.takeIf { it.isFinite() }?.coerceIn(0.10f, 1f) ?: 1f,
+            toneScale = toneScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.25f, 4f) ?: 1f,
+            drive = drive.takeIf { it.isFinite() }?.coerceIn(0f, 0.6f) ?: 0f,
+            transientPunch = transientPunch.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
+            resonance = resonance.takeIf { it.isFinite() }?.coerceIn(-0.5f, 0.5f) ?: 0f,
+            level = 1f,
+            seed = seed
+        )
     }
 }
 
@@ -236,12 +202,7 @@ object VintageDrumSynth {
             VintageDrumGenre.RZ1_SAMPLES
         )
         VintageMachineGroup.DRUMTRAKS -> listOf(
-            VintageDrumGenre.DRUMTRAKS_SAMPLES,
-            VintageDrumGenre.DRUMTRAKS_SAMPLES_ELECTRO,
-            VintageDrumGenre.DRUMTRAKS_SAMPLES_SYNTHPOP,
-            VintageDrumGenre.DRUMTRAKS_SAMPLES_INDUSTRIAL,
-            VintageDrumGenre.DRUMTRAKS_SAMPLES_BOOMBAP,
-            VintageDrumGenre.DRUMTRAKS_SAMPLES_REGGAE
+            VintageDrumGenre.DRUMTRAKS_SAMPLES
         )
         VintageMachineGroup.DRUMULATOR -> listOf(
             VintageDrumGenre.DRUMULATOR_STOCK,
@@ -330,7 +291,7 @@ object VintageDrumSynth {
         val resolved = resolveGenre(genre, rng)
         if (resolved.usesSampleBanks) {
             val machine = requireNotNull(resolved.machineGroup)
-            val initialPads = if (resolved.isModern) emptySet() else activePadIndices
+            val initialPads = activePadIndices
             val pads = when (machine) {
                 VintageMachineGroup.LM2 -> LinnDrumSampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.DRUMULATOR ->
@@ -351,9 +312,7 @@ object VintageDrumSynth {
                     Tr626SampleBank.generateKit(resolved, initialPads, checkCancelled)
                 else -> OberheimSampleBank.generateKit(machine, initialPads, checkCancelled)
             }
-            return resolved to if (resolved.isModern) {
-                VintageSampleStyle.apply(resolved, pads, activePadIndices, checkCancelled)
-            } else pads
+            return resolved to pads
         }
         error("OLD genre ${resolved.name} has no kit")
     }
@@ -384,8 +343,76 @@ object VintageDrumSynth {
                 Tr626SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             else -> OberheimSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
         }
-        VintageDacDsp.applyVelocityInPlace(out, OfflineRenderRate.current, velocity)
-        return out
+        val tweaked = applyIndependentTweaks(out, patch, checkCancelled)
+        VintageDacDsp.applyVelocityInPlace(tweaked, OfflineRenderRate.current, velocity)
+        return tweaked
+    }
+
+    private fun applyIndependentTweaks(
+        source: FloatArray,
+        patch: VintageDrumPatch,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val sampleRate = OfflineRenderRate.current
+        var audio = source
+
+        if (!patch.hasNativePitch && abs(patch.pitchSemitones) > 0.001f) {
+            val ratio = 2.0.pow(patch.pitchSemitones / 12.0)
+            val targetRate = (sampleRate / ratio).roundToInt().coerceIn(8_000, 384_000)
+            audio = WavFileDecoder.resampleFloat(audio, 1, sampleRate, targetRate, checkCancelled)
+        }
+
+        if (!patch.hasNativeDecay && patch.decayScale < 0.999f) {
+            val frames = if (audio.size <= 32) audio.size
+                else (audio.size * patch.decayScale).roundToInt().coerceIn(32, audio.size)
+            audio = audio.copyOf(frames)
+            val hold = minOf(sampleRate / 200, frames / 8)
+            for (i in hold until audio.size) {
+                if ((i and 4095) == 0) checkCancelled()
+                val progress = (i - hold).toFloat() / (audio.size - hold).coerceAtLeast(1)
+                audio[i] *= (1f - progress) * (1f - progress)
+            }
+        }
+
+        if (abs(patch.toneScale - 1f) > 0.001f) {
+            VintageDacDsp.applyPeakingEqInPlace(
+                audio,
+                sampleRate,
+                3_800f * patch.toneScale.pow(0.35f),
+                log2(patch.toneScale) * 6f,
+                0.85f
+            )
+        }
+        if (patch.drive > 0.001f) {
+            VintageDacDsp.applyAnalogStageInPlace(audio, patch.drive, patch.drive * 0.05f)
+            VintageDacDsp.dcBlockInPlace(audio, sampleRate)
+        }
+        if (abs(patch.transientPunch) > 0.001f) {
+            for (i in audio.indices) {
+                if ((i and 4095) == 0) checkCancelled()
+                audio[i] *= SynthAudioCommon.transientMultiplier(
+                    i.toDouble() / sampleRate,
+                    patch.transientPunch
+                ).toFloat()
+            }
+        }
+        if (abs(patch.resonance) > 0.001f) {
+            VintageDacDsp.applyPeakingEqInPlace(
+                audio,
+                sampleRate,
+                650f * patch.toneScale.pow(0.5f),
+                patch.resonance * 10f,
+                1.8f
+            )
+        }
+        if (patch.toneScale != 1f || patch.drive != 0f ||
+            patch.transientPunch != 0f || patch.resonance != 0f
+        ) {
+            for (i in audio.indices) {
+                audio[i] = SynthAudioCommon.softLimit(audio[i].toDouble(), 0.98, 0.82).toFloat()
+            }
+        }
+        return audio
     }
 
     fun renderFloat(

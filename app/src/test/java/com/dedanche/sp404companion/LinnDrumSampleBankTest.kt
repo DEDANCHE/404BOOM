@@ -38,15 +38,15 @@ class LinnDrumSampleBankTest {
     }
 
     @Test
-    fun tuningChangesOnlyTheOriginalVariableClocks() {
+    fun everyVoiceSupportsIndependentTuning() {
         val genre = VintageDrumGenre.LM2_SAMPLES
         val (_, pads) = VintageDrumSynth.generateRandomKit(genre, Random(1), emptySet())
         val patches = pads.map { requireNotNull(it.vintageDrumPatch) }
-        assertEquals(listOf(1, 2, 5, 8, 9, 10, 12), patches.indices.filter { patches[it].hasSampleTuning })
+        assertEquals(patches.indices.toList(), patches.indices.filter { patches[it].hasSampleTuning })
         assertEquals(LinnDrumSampleBank.tuningKnob(patches[2].presetId), LinnDrumSampleBank.tuningKnob(patches[5].presetId))
         assertFalse(LinnDrumSampleBank.sharesLevel(patches[2].presetId, patches[5].presetId))
         val kick = patches[0]
-        assertEquals(kick.copy(pitchSemitones = 0f), kick.copy(pitchSemitones = 5f).validated())
+        assertEquals(5f, kick.copy(pitchSemitones = 5f).validated().pitchSemitones, 0f)
         val lowTom = patches[10]
         assertEquals(LinnDrumSampleBank.TUNING_LIMIT, lowTom.copy(pitchSemitones = 20f).validated().pitchSemitones, 0f)
         assertEquals(-LinnDrumSampleBank.TUNING_LIMIT, lowTom.copy(pitchSemitones = -20f).validated().pitchSemitones, 0f)

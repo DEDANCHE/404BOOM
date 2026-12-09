@@ -24,6 +24,7 @@ import com.dedanche.sp404companion.ui.viewmodel.PadTweakEngine
 import com.dedanche.sp404companion.ui.viewmodel.telemetrySummary
 import com.dedanche.sp404companion.ui.viewmodel.tweakDisplayValues
 import kotlin.random.Random
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,11 +33,58 @@ import org.junit.Test
 
 class VintageRolandKitsTest {
     @Test
-    fun modernOldGenresResolveAsRequestedInsteadOfFactoryBanks() {
-        for (genre in VintageDrumGenre.entries.filter { it.isModern && VintageDrumSynth.normalizeGenre(it) == it }) {
-            val resolved = VintageDrumSynth.resolveGenre(genre, Random(1985))
-            assertEquals(genre, resolved)
+    fun everyOldVoiceHasSixIndependentNeutralControls() {
+        val machineBases = VintageDrumSynth.factoryBanks
+            .mapNotNull { it.machineGroup }
+            .distinct()
+        assertEquals(10, machineBases.size)
+        val renderedMachines = mutableSetOf<VintageMachineGroup>()
+
+        for (genre in VintageDrumSynth.factoryBanks) {
+            val (_, pads) = VintageDrumSynth.generateRandomKit(
+                genre,
+                Random(1985),
+                activePadIndices = emptySet()
+            )
+            for (pad in pads) {
+                val original = requireNotNull(pad.vintageDrumPatch)
+                assertEquals(0f, original.pitchSemitones, 0f)
+                assertEquals(1f, original.decayScale, 0f)
+                assertEquals(1f, original.toneScale, 0f)
+                assertEquals(0f, original.drive, 0f)
+                assertEquals(0f, original.transientPunch, 0f)
+                assertEquals(0f, original.resonance, 0f)
+                assertEquals(1f, original.level, 0f)
+                assertEquals(1f, original.copy(level = 0.25f).validated().level, 0f)
+
+                val tweakedPad = PadTweakEngine.applyPadTweak(
+                    pad, 1f, 0.8f, 1.25f, 0.1f, 0.1f, 0.1f, null, null
+                ) {}
+                val tweaked = requireNotNull(tweakedPad.vintageDrumPatch)
+                assertEquals(1f, tweaked.pitchSemitones, 0f)
+                assertEquals(0.8f, tweaked.decayScale, 0.001f)
+                assertEquals(1.25f, tweaked.toneScale, 0.001f)
+                assertEquals(0.1f, tweaked.drive, 0.001f)
+                assertEquals(0.1f, tweaked.transientPunch, 0.001f)
+                assertEquals(0.1f, tweaked.resonance, 0.001f)
+                assertEquals(1f, tweaked.level, 0f)
+                assertEquals(
+                    listOf("+1st", "80%", "125%", "10%", "+10%", "+0.1"),
+                    with(tweakedPad.tweakDisplayValues()) { listOf(pit, dec, ton, drv, pnc, res) }
+                )
+
+                if (renderedMachines.add(requireNotNull(genre.machineGroup))) {
+                    val originalAudio = VintageDrumSynth.renderFloat(original)
+                    assertArrayEquals(
+                        originalAudio,
+                        VintageDrumSynth.renderFloat(original.copy().validated()),
+                        0f
+                    )
+                    assertFalse(VintageDrumSynth.renderFloat(tweaked).contentEquals(originalAudio))
+                }
+            }
         }
+        assertEquals(machineBases.toSet(), renderedMachines)
     }
 
     @Test
@@ -128,7 +176,7 @@ class VintageRolandKitsTest {
             val patch = requireNotNull(pad.vintageDrumPatch)
             assertEquals(Tr505SampleBank.MACHINE, patch.machineId)
             assertTrue(Tr505SampleBank.contains(patch.presetId))
-            assertFalse("TR-505 hardware has fixed 25 kHz tuning", patch.hasSampleTuning)
+            assertTrue(patch.hasSampleTuning)
             assertFalse("TR-505 hardware has no hat decay pot", patch.hasSampleHatDecay)
             assertTrue("$pad pcm", pad.pcm.isNotEmpty())
         }
@@ -149,7 +197,7 @@ class VintageRolandKitsTest {
         assertEquals(6, Tr707SampleBank.bitDepth(requireNotNull(pads707[15].vintageDrumPatch).presetId))
         for (pad in pads707) {
             val p = requireNotNull(pad.vintageDrumPatch)
-            assertFalse(p.hasSampleTuning)
+            assertTrue(p.hasSampleTuning)
             assertTrue(pad.pcm.isNotEmpty())
         }
 
@@ -164,7 +212,7 @@ class VintageRolandKitsTest {
         assertEquals(listOf(0, 2, 3, 3, 5, 2, 5, 2, 0, 0, 4, 4, 11, 11, 0, 0), pads727.map { it.muteGroup })
         for (pad in pads727) {
             val p = requireNotNull(pad.vintageDrumPatch)
-            assertFalse(p.hasSampleTuning)
+            assertTrue(p.hasSampleTuning)
             assertTrue(pad.pcm.isNotEmpty())
         }
 
@@ -206,7 +254,7 @@ class VintageRolandKitsTest {
         assertEquals(1, padsRz1[6].muteGroup)
         for (pad in padsRz1) {
             val p = requireNotNull(pad.vintageDrumPatch)
-            assertFalse(p.hasSampleTuning)
+            assertTrue(p.hasSampleTuning)
             assertTrue(pad.pcm.isNotEmpty())
         }
 
@@ -252,7 +300,7 @@ class VintageRolandKitsTest {
 
 
     @Test
-    fun menuBanksKeepFactoryFirstAndOnlyExposeRetainedCuratedGenres() {
+    fun everyOldMachineExposesOnlyItsFactoryBanks() {
         val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
         assertEquals(10, machines.size)
         for (machine in machines) {
@@ -260,20 +308,8 @@ class VintageRolandKitsTest {
             val factory = menu.filter { !it.isModern }
             val curated = menu.filter { it.isModern }
             assertTrue("Expected factory bank(s) for $machine", factory.isNotEmpty())
-            val expectedCuratedCount = when (machine) {
-                VintageMachineGroup.DMX,
-                VintageMachineGroup.LM2,
-                VintageMachineGroup.TR707,
-                VintageMachineGroup.TR727,
-                VintageMachineGroup.TR505,
-                VintageMachineGroup.RZ1,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.SP12,
-                VintageMachineGroup.TR626 -> 0
-                else -> 5
-            }
-            assertEquals("Unexpected curated genre count for $machine", expectedCuratedCount, curated.size)
-            assertEquals(factory + curated, menu)
+            assertTrue("Unexpected styles for $machine", curated.isEmpty())
+            assertEquals(factory, menu)
             for (genre in menu) {
                 val (resolved, pads) = VintageDrumSynth.generateRandomKit(
                     genre, Random(1985), activePadIndices = emptySet()
@@ -327,7 +363,7 @@ class VintageRolandKitsTest {
                 assertTrue("Expected audible peak for ${pad.name}, got $peak", peak > 1600)
                 seenPresetIds.add(patch.presetId)
             }
-            assertEquals("SP-12 · TUNE ±12ST · DEC", pads[0].telemetrySummary())
+            assertEquals("SP-12 · 6 CTRL", pads[0].telemetrySummary())
             assertEquals(1, pads[4].muteGroup)
             assertEquals(1, pads[5].muteGroup)
             assertEquals(1, pads[6].muteGroup)
@@ -378,7 +414,7 @@ class VintageRolandKitsTest {
             Random(1983),
             activePadIndices = emptySet()
         )
-        assertEquals("DRUMULATOR", drumulatorPads[0].telemetrySummary())
+        assertEquals("DRUMULATOR · 6 CTRL", drumulatorPads[0].telemetrySummary())
     }
 
     @Test
@@ -423,7 +459,7 @@ class VintageRolandKitsTest {
                 assertTrue("Expected audible peak for ${pad.name}, got $peak", peak > 1200)
                 seenIds.add(patch.presetId)
             }
-            assertEquals("626 · TUNE ±12ST · DEC", pads[0].telemetrySummary())
+            assertEquals("626 · 6 CTRL", pads[0].telemetrySummary())
             assertEquals(1, pads[4].muteGroup)
             if (genre == VintageDrumGenre.TR626_SAMPLES) {
                 assertEquals(1, pads[6].muteGroup)

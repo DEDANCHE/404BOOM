@@ -223,16 +223,17 @@ Copyright © 2026 DEDANCHE.
 
 `[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose a model:
 
-- **DMX (1981)** — `TUNE` (±6 semitones) and `VOL`.
-- **LM2 (1982)** — linked `TUNE` controls and `VOL`, plus `DEC` on the closed hi-hat.
-- **DRUMTRAKS (1984)** — 16-step `TUNE` and `VOL`, with five additional styles.
-- **707 (1985)** — `VOL`.
-- **727 (1985)** — `VOL`.
+- **DMX (1981)** — 16-pad kit.
+- **LM2 (1982)** — 16-pad kit.
+- **DRUMTRAKS (1984)** — one kit.
+- **707 (1985)** — 16-pad kit.
+- **727 (1985)** — 16-pad kit.
 - **DRUMULATOR (1985)** — six kits: Stock, Rock, Jazz, Electric 1, Electric 2 and Alternative.
-- **SP-12 (1985)** — Kit A and Kit B, with `TUNE`, `DEC` and `VOL`.
-- **505 (1986)** — `VOL`.
-- **RZ-1 (1986)** — `VOL`.
-- **626 (1987)** — Kit A and Kit B, with `TUNE`, `DEC` and `VOL`.
+- **SP-12 (1985)** — Kit A and Kit B.
+- **505 (1986)** — 16-pad kit.
+- **RZ-1 (1986)** — 16-pad kit.
+- **626 (1987)** — Kit A and Kit B.
+- Every `[OLD]` voice exposes independent `PIT`, `DEC`, `TON`, `DRV`, `PNC` and `RES` controls. `VOL` is fixed at 100%; all six controls are neutral by default so the bundled sample is unchanged.
 - 707, 727, RZ-1 and DRUMTRAKS fill all 16 pads.
 - New kits start at 0 semitones and 100% pad level.
 

@@ -117,14 +117,6 @@ internal fun AsciiGeneratorTweakPanel(
                         bg = bg,
                         dim = dim,
                         accent = accent,
-                        onVintageSampleTweak = { pitch, level, hatDecay, _, _, _ ->
-                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.tweakSelectedVintageSampleVoice(
-                                pitchDelta = pitch,
-                                levelDelta = level,
-                                hatDecayDelta = hatDecay
-                            )
-                        },
                         onTweak = { pitch, decay, tone, drive, punch, res ->
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.tweakSelectedPad(

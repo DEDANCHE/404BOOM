@@ -69,7 +69,6 @@ internal fun AsciiPadTweakBar(
     bg: Color,
     dim: Color,
     accent: Color,
-    onVintageSampleTweak: (pitchDelta: Float, levelDelta: Float, hatDecayDelta: Float, attackDeltaMs: Float, bendDeltaSemis: Float, toggleReverse: Boolean) -> Unit,
     onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
@@ -146,37 +145,38 @@ internal fun AsciiPadTweakBar(
             )
         }
         if (samplePatch != null) {
-            run {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (samplePatch.hasSampleTuning) {
-                        TweakStepGroup(
-                            TweakParameter("TUNE", "%+.0fst".format(Locale.ROOT, samplePatch.pitchSemitones),
-                                { onVintageSampleTweak(-1f, 0f, 0f, 0f, 0f, false) },
-                                { onVintageSampleTweak(1f, 0f, 0f, 0f, 0f, false) }),
-                            fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                        )
+            val vintageParameters = listOf(
+                TweakParameter("PIT", tweakVals.pit,
+                    { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) },
+                    { onTweak(1f, 1f, 1f, 0f, 0f, 0f) }),
+                TweakParameter("DEC", tweakVals.dec,
+                    { onTweak(0f, 0.8f, 1f, 0f, 0f, 0f) },
+                    { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) }),
+                TweakParameter("TON", tweakVals.ton,
+                    { onTweak(0f, 1f, 0.8f, 0f, 0f, 0f) },
+                    { onTweak(0f, 1f, 1.25f, 0f, 0f, 0f) }),
+                TweakParameter("DRV", tweakVals.drv,
+                    { onTweak(0f, 1f, 1f, -0.1f, 0f, 0f) },
+                    { onTweak(0f, 1f, 1f, 0.1f, 0f, 0f) }),
+                TweakParameter("PNC", tweakVals.pnc,
+                    { onTweak(0f, 1f, 1f, 0f, -0.1f, 0f) },
+                    { onTweak(0f, 1f, 1f, 0f, 0.1f, 0f) }),
+                TweakParameter("RES", tweakVals.res,
+                    { onTweak(0f, 1f, 1f, 0f, 0f, -0.1f) },
+                    { onTweak(0f, 1f, 1f, 0f, 0f, 0.1f) })
+            )
+            val columns = if (isLandscape && panelWidth >= 676.dp) 6
+                else if (panelWidth >= 394.dp) 3 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (row in vintageParameters.chunked(columns)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (parameter in row) {
+                            TweakStepGroup(
+                                parameter, fg, dim, accent,
+                                Modifier.weight(1f).height(32.dp), canTweak
+                            )
+                        }
                     }
-                    if (samplePatch.hasSampleHatDecay) {
-                        TweakStepGroup(
-                            TweakParameter("DEC", "${(samplePatch.decayScale * 50f).roundToInt()}%",
-                                { onVintageSampleTweak(0f, 0f, -0.1f, 0f, 0f, false) },
-                                { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
-                            fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                        )
-                    } else if (samplePatch.hasSampleVoiceDecay) {
-                        TweakStepGroup(
-                            TweakParameter("DEC", "${(samplePatch.decayScale * 100f).roundToInt()}%",
-                                { onVintageSampleTweak(0f, 0f, -0.1f, 0f, 0f, false) },
-                                { onVintageSampleTweak(0f, 0f, 0.1f, 0f, 0f, false) }),
-                            fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                        )
-                    }
-                    TweakStepGroup(
-                        TweakParameter("VOL", "${(samplePatch.level * 100f).roundToInt()}%",
-                            { onVintageSampleTweak(0f, -0.05f, 0f, 0f, 0f, false) },
-                            { onVintageSampleTweak(0f, 0.05f, 0f, 0f, 0f, false) }),
-                        fg, dim, accent, Modifier.weight(1f).height(32.dp), canTweak
-                    )
                 }
             }
             val showSampleToolbar = !state.isVintageDrumTab || (state.canUndoSelectedPad && canTweak)
