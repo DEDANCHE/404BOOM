@@ -27,22 +27,22 @@ internal object Tr505SampleBank {
     // Standard 16-pad layout with authentic TR-505 Owner's Manual mute groups:
     // 0=independent (BD, SD), 1=CHH/OHH, 2=Crash/Ride, 3=Toms+Timbale, 4=Congas, 5=Cowbells, 6=Rim/Clap.
     private val voices = listOf(
-        Voice(316, "TR-505 BASS DRUM", "505 BASS DRUM", "05_Bass_Drum.wav", 0, 0, DrumVoice.KICK, 81f),
-        Voice(317, "TR-505 CONGA LOW", "505 CONGA LOW", "06_Low_Conga.wav", 2, 4, DrumVoice.PERC, 163f),
-        Voice(318, "TR-505 SNARE", "505 SNARE", "07_Snare_Drum.wav", 1, 0, DrumVoice.SNARE, 163f),
-        Voice(319, "TR-505 HAND CLAP", "505 HAND CLAP", "09_Hand_Clap.wav", 4, 6, DrumVoice.CLAP, 161f),
-        Voice(320, "TR-505 CLOSED HH", "505 CLOSED HH", "16_Closed_HiHat.wav", 3, 1, DrumVoice.CLOSED_HAT, 184f),
-        Voice(321, "TR-505 TIMBALE", "505 TIMBALE", "01_Timbale.wav", 2, 3, DrumVoice.PERC, 327f),
-        Voice(322, "TR-505 OPEN HH", "505 OPEN HH", "15_Open_HiHat.wav", 3, 1, DrumVoice.OPEN_HAT, 325f),
-        Voice(323, "TR-505 RIM SHOT", "505 RIM SHOT", "11_Rim_Shot.wav", 7, 6, DrumVoice.RIMSHOT, 82f),
-        Voice(324, "TR-505 TOM HIGH", "505 TOM HIGH", "03_High_Tom.wav", 2, 3, DrumVoice.TOM, 326f),
-        Voice(325, "TR-505 TOM MID", "505 TOM MID", "04_Mid_Tom.wav", 2, 3, DrumVoice.TOM, 325f),
-        Voice(326, "TR-505 TOM LOW", "505 TOM LOW", "02_Low_Tom.wav", 2, 3, DrumVoice.TOM, 322f),
-        Voice(327, "TR-505 COWBELL HI", "505 COWBELL HI", "12_High_Cowbell.wav", 5, 5, DrumVoice.COWBELL, 163f),
-        Voice(328, "TR-505 CONGA HIGH", "505 CONGA HIGH", "08_High_Conga.wav", 2, 4, DrumVoice.PERC, 123f),
-        Voice(329, "TR-505 COWBELL LO", "505 COWBELL LO", "10_Low_Cowbell.wav", 5, 5, DrumVoice.COWBELL, 163f),
-        Voice(330, "TR-505 RIDE", "505 RIDE", "14_Ride_Cymbal.wav", 3, 2, DrumVoice.CYMBAL, 654f),
-        Voice(331, "TR-505 CRASH", "505 CRASH", "13_Crash_Cymbal.wav", 3, 2, DrumVoice.CYMBAL, 1291f)
+        Voice(316, "TR-505 BASS DRUM", "505 BASS DRUM", "9260431556.dtc", 0, 0, DrumVoice.KICK, 81f),
+        Voice(317, "TR-505 CONGA LOW", "505 CONGA LOW", "4942605961.dtc", 2, 4, DrumVoice.PERC, 163f),
+        Voice(318, "TR-505 SNARE", "505 SNARE", "2130071045.dtc", 1, 0, DrumVoice.SNARE, 163f),
+        Voice(319, "TR-505 HAND CLAP", "505 HAND CLAP", "5265905551.dtc", 4, 6, DrumVoice.CLAP, 161f),
+        Voice(320, "TR-505 CLOSED HH", "505 CLOSED HH", "3227370188.dtc", 3, 1, DrumVoice.CLOSED_HAT, 184f),
+        Voice(321, "TR-505 TIMBALE", "505 TIMBALE", "8782538977.dtc", 2, 3, DrumVoice.PERC, 327f),
+        Voice(322, "TR-505 OPEN HH", "505 OPEN HH", "7365802322.dtc", 3, 1, DrumVoice.OPEN_HAT, 325f),
+        Voice(323, "TR-505 RIM SHOT", "505 RIM SHOT", "2375283542.dtc", 7, 6, DrumVoice.RIMSHOT, 82f),
+        Voice(324, "TR-505 TOM HIGH", "505 TOM HIGH", "3077090591.dtc", 2, 3, DrumVoice.TOM, 326f),
+        Voice(325, "TR-505 TOM MID", "505 TOM MID", "7178479115.dtc", 2, 3, DrumVoice.TOM, 325f),
+        Voice(326, "TR-505 TOM LOW", "505 TOM LOW", "3466169793.dtc", 2, 3, DrumVoice.TOM, 322f),
+        Voice(327, "TR-505 COWBELL HI", "505 COWBELL HI", "7464761649.dtc", 5, 5, DrumVoice.COWBELL, 163f),
+        Voice(328, "TR-505 CONGA HIGH", "505 CONGA HIGH", "8881047705.dtc", 2, 4, DrumVoice.PERC, 123f),
+        Voice(329, "TR-505 COWBELL LO", "505 COWBELL LO", "9500457257.dtc", 5, 5, DrumVoice.COWBELL, 163f),
+        Voice(330, "TR-505 RIDE", "505 RIDE", "1158580836.dtc", 3, 2, DrumVoice.CYMBAL, 654f),
+        Voice(331, "TR-505 CRASH", "505 CRASH", "1413894291.dtc", 3, 2, DrumVoice.CYMBAL, 1291f)
     )
 
     private val samples = ConcurrentHashMap<Int, FloatArray>()

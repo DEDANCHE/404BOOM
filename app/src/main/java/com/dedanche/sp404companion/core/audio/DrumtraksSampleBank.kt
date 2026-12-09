@@ -31,27 +31,27 @@ internal object DrumtraksSampleBank {
         val nominalDecayMs: Float = 171f
     )
 
-    private val bass = Voice(375, "DRUMTRAKS BASS", "SCI BASS", "bass.bin", BASE_CLOCK_HZ, 0, 0, DrumVoice.KICK, 171f)
-    private val chh = Voice(378, "DRUMTRAKS CLOSED HH", "SCI CHH", "hat.bin", BASE_CLOCK_HZ, 3, 1, DrumVoice.CLOSED_HAT, 100f)
-    private val tom2 = Voice(382, "DRUMTRAKS TOM 2", "SCI TOM 2", "tom.bin", TOM2_CLOCK_HZ, 2, 3, DrumVoice.TOM, 512f)
+    private val bass = Voice(375, "DRUMTRAKS BASS", "SCI BASS", "7830425311.dtc", BASE_CLOCK_HZ, 0, 0, DrumVoice.KICK, 171f)
+    private val chh = Voice(378, "DRUMTRAKS CLOSED HH", "SCI CHH", "3075248330.dtc", BASE_CLOCK_HZ, 3, 1, DrumVoice.CLOSED_HAT, 100f)
+    private val tom2 = Voice(382, "DRUMTRAKS TOM 2", "SCI TOM 2", "2539138100.dtc", TOM2_CLOCK_HZ, 2, 3, DrumVoice.TOM, 512f)
 
     private val slots: List<Voice> = listOf(
         bass,
         bass,
-        Voice(376, "DRUMTRAKS SNARE", "SCI SNARE", "snare.bin", BASE_CLOCK_HZ, 1, 2, DrumVoice.SNARE, 171f),
-        Voice(377, "DRUMTRAKS CLAP", "SCI CLAP", "clap.bin", BASE_CLOCK_HZ, 4, 5, DrumVoice.CLAP, 171f),
+        Voice(376, "DRUMTRAKS SNARE", "SCI SNARE", "7694427897.dtc", BASE_CLOCK_HZ, 1, 2, DrumVoice.SNARE, 171f),
+        Voice(377, "DRUMTRAKS CLAP", "SCI CLAP", "3572013985.dtc", BASE_CLOCK_HZ, 4, 5, DrumVoice.CLAP, 171f),
         chh,
         chh,
-        Voice(379, "DRUMTRAKS OPEN HH", "SCI OHH", "hat.bin", BASE_CLOCK_HZ, 3, 1, DrumVoice.OPEN_HAT, 341f),
-        Voice(380, "DRUMTRAKS RIM", "SCI RIM", "rim.bin", BASE_CLOCK_HZ, 7, 2, DrumVoice.RIMSHOT, 171f),
-        Voice(381, "DRUMTRAKS TOM 1", "SCI TOM 1", "tom.bin", BASE_CLOCK_HZ, 2, 3, DrumVoice.TOM, 341f),
+        Voice(379, "DRUMTRAKS OPEN HH", "SCI OHH", "3075248330.dtc", BASE_CLOCK_HZ, 3, 1, DrumVoice.OPEN_HAT, 341f),
+        Voice(380, "DRUMTRAKS RIM", "SCI RIM", "7072032666.dtc", BASE_CLOCK_HZ, 7, 2, DrumVoice.RIMSHOT, 171f),
+        Voice(381, "DRUMTRAKS TOM 1", "SCI TOM 1", "2539138100.dtc", BASE_CLOCK_HZ, 2, 3, DrumVoice.TOM, 341f),
         tom2,
         tom2,
-        Voice(383, "DRUMTRAKS COWBELL", "SCI COWBELL", "cowbell.bin", BASE_CLOCK_HZ, 5, 5, DrumVoice.COWBELL, 171f),
-        Voice(384, "DRUMTRAKS CABASA", "SCI CABASA", "cabasa.bin", BASE_CLOCK_HZ, 6, 5, DrumVoice.SHAKER, 171f),
-        Voice(385, "DRUMTRAKS TAMBOURINE", "SCI TAMB", "tamb.bin", BASE_CLOCK_HZ, 6, 5, DrumVoice.SHAKER, 171f),
-        Voice(386, "DRUMTRAKS RIDE", "SCI RIDE", "ride.bin", BASE_CLOCK_HZ, 3, 4, DrumVoice.CYMBAL, 1365f),
-        Voice(387, "DRUMTRAKS CRASH", "SCI CRASH", "crash.bin", BASE_CLOCK_HZ, 3, 4, DrumVoice.CYMBAL, 1365f)
+        Voice(383, "DRUMTRAKS COWBELL", "SCI COWBELL", "6035878729.dtc", BASE_CLOCK_HZ, 5, 5, DrumVoice.COWBELL, 171f),
+        Voice(384, "DRUMTRAKS CABASA", "SCI CABASA", "4493181078.dtc", BASE_CLOCK_HZ, 6, 5, DrumVoice.SHAKER, 171f),
+        Voice(385, "DRUMTRAKS TAMBOURINE", "SCI TAMB", "2644843749.dtc", BASE_CLOCK_HZ, 6, 5, DrumVoice.SHAKER, 171f),
+        Voice(386, "DRUMTRAKS RIDE", "SCI RIDE", "8095280368.dtc", BASE_CLOCK_HZ, 3, 4, DrumVoice.CYMBAL, 1365f),
+        Voice(387, "DRUMTRAKS CRASH", "SCI CRASH", "5830207396.dtc", BASE_CLOCK_HZ, 3, 4, DrumVoice.CYMBAL, 1365f)
     )
 
     private val voiceLookup = slots.associateBy { it.id }

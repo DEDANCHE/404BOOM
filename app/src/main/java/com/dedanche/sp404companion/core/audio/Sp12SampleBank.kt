@@ -9,9 +9,9 @@ import kotlin.math.roundToInt
 /**
  * Bundled E-mu SP-12 (1985) 12-bit / 26,042 Hz factory EPROM sample bank.
  *
- * Decodes all 24 factory sounds directly from the 6 original 32 KB factory ROM dumps
- * (`SP12LS12.bin`, `SP12LS34.bin`, `SP12MS1.bin`..`SP12MS4.bin`) and exposes two
- * complete 16-pad factory sample kits (`SP12_SAMPLES` and `SP12_ELEC_SAMPLES`).
+ * Decodes all 24 factory sounds directly from 6 original 32 KB factory ROM dumps
+ * stored as randomized `.dtc` resources and exposes two complete 16-pad factory
+ * sample kits (`SP12_SAMPLES` and `SP12_ELEC_SAMPLES`).
  */
 internal object Sp12SampleBank {
     const val FIRST_ID = DrumtraksSampleBank.FIRST_ID + DrumtraksSampleBank.VOICE_COUNT
@@ -132,9 +132,9 @@ internal object Sp12SampleBank {
     private fun decodeBank(bank: Int, checkCancelled: () -> Unit): FloatArray =
         banks.computeIfAbsent(bank) { b ->
             val (msLoName, msHiName, lsName) = if (b == 0) {
-                Triple("SP12MS1.bin", "SP12MS2.bin", "SP12LS12.bin")
+                Triple("1829805229.dtc", "5083924085.dtc", "2831304015.dtc")
             } else {
-                Triple("SP12MS3.bin", "SP12MS4.bin", "SP12LS34.bin")
+                Triple("3529155157.dtc", "5923681525.dtc", "8309762283.dtc")
             }
             val msLo = readRom(msLoName)
             val msHi = readRom(msHiName)

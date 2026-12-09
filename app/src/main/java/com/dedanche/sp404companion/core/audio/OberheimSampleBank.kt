@@ -27,24 +27,24 @@ internal object OberheimSampleBank {
     // Keep the original ZIP voices addressable by saved kit recipes.
     // Fixed factory playback clocks are taken from the Oberheim Prommer manual.
     private val voices = listOf(
-        Voice(91, "DMX/DMX_Kick.wav", "DMX KICK", 0, 2, 24000),
-        Voice(92, "DMX/Oberheim_Reggae_Snare.wav", "DMX REGGAE SD", 1, 3),
-        Voice(93, "DMX/DMX_Snare.wav", "DMX SNARE", 1, 3, 32000),
-        Voice(94, "DMX/DMX_Handclaps_Old_Style.wav", "DMX CLAP", 4, 8),
-        Voice(95, "DMX/DMX_Hi-Hat.wav", "DMX HI-HAT", 3, 1, 24000, DrumVoice.CLOSED_HAT),
-        Voice(96, "DMX/DMX_Click.wav", "DMX CLICK", 7, 8),
-        Voice(97, "DMX/Oberheim_Long_Hi-Hat.wav", "DMX LONG HH", 3, 1, drumVoice = DrumVoice.OPEN_HAT),
-        Voice(98, "DMX/DMX_Rimshot.wav", "DMX RIM", 7, 7),
-        Voice(99, "DMX/DMX_Tom_Small.wav", "DMX TOM 1", 2, 4, 12000),
-        Voice(100, "DMX/DMX_Tom_Large.wav", "DMX TOM 2", 2, 5, 12000),
-        Voice(101, "DMX/DMX_Claves.wav", "DMX CLAVES", 7, 7),
-        Voice(102, "DMX/DMX_Cowbell.wav", "DMX COWBELL", 5, 7, drumVoice = DrumVoice.COWBELL),
-        Voice(103, "DMX/DMX_Tambourine.wav", "DMX TAMB", 6, 7),
-        Voice(104, "DMX/DMX_Shaker_Old_Style.wav", "DMX SHAKER", 6, 8),
-        Voice(105, "DMX/DMX_Ride_Standard.wav", "DMX RIDE", 3, 6, 24000),
-        Voice(106, "DMX/DMX_Crash_Standard.wav", "DMX CRASH", 3, 6, 24000)
+        Voice(91, "DMX/9263425491.dtc", "DMX KICK", 0, 2, 24000),
+        Voice(92, "DMX/3323627492.dtc", "DMX REGGAE SD", 1, 3),
+        Voice(93, "DMX/7339653599.dtc", "DMX SNARE", 1, 3, 32000),
+        Voice(94, "DMX/7970782110.dtc", "DMX CLAP", 4, 8),
+        Voice(95, "DMX/8201198831.dtc", "DMX HI-HAT", 3, 1, 24000, DrumVoice.CLOSED_HAT),
+        Voice(96, "DMX/8034713198.dtc", "DMX CLICK", 7, 8),
+        Voice(97, "DMX/9717693158.dtc", "DMX LONG HH", 3, 1, drumVoice = DrumVoice.OPEN_HAT),
+        Voice(98, "DMX/9677619239.dtc", "DMX RIM", 7, 7),
+        Voice(99, "DMX/8410219252.dtc", "DMX TOM 1", 2, 4, 12000),
+        Voice(100, "DMX/4886554214.dtc", "DMX TOM 2", 2, 5, 12000),
+        Voice(101, "DMX/7745950760.dtc", "DMX CLAVES", 7, 7),
+        Voice(102, "DMX/5972184783.dtc", "DMX COWBELL", 5, 7, drumVoice = DrumVoice.COWBELL),
+        Voice(103, "DMX/4791564966.dtc", "DMX TAMB", 6, 7),
+        Voice(104, "DMX/3623425135.dtc", "DMX SHAKER", 6, 8),
+        Voice(105, "DMX/5464695196.dtc", "DMX RIDE", 3, 6, 24000),
+        Voice(106, "DMX/6909191790.dtc", "DMX CRASH", 3, 6, 24000)
     )
-    private val dmxClap = Voice(DMX_CLAP_ID, "DMX/DMX_Clap.wav", "DMX CLAP", 4, 8)
+    private val dmxClap = Voice(DMX_CLAP_ID, "DMX/7139595696.dtc", "DMX CLAP", 4, 8)
     private val dmxPads = listOf(91, 92, 93, DMX_CLAP_ID, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106)
     private data class Sample(val pcm: FloatArray, val playbackHz: Int)
     private val samples = ConcurrentHashMap<Int, Sample>()

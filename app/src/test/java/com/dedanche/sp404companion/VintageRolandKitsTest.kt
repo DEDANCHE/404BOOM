@@ -46,19 +46,19 @@ class VintageRolandKitsTest {
             listOf(
                 VintageMachineGroup.DMX,
                 VintageMachineGroup.LM2,
+                VintageMachineGroup.DRUMTRAKS,
                 VintageMachineGroup.TR707,
                 VintageMachineGroup.TR727,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.DRUMULATOR,
+                VintageMachineGroup.SP12,
+                VintageMachineGroup.SP12,
                 VintageMachineGroup.TR505,
                 VintageMachineGroup.RZ1,
-                VintageMachineGroup.DRUMTRAKS,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.DRUMULATOR,
-                VintageMachineGroup.SP12,
-                VintageMachineGroup.SP12,
                 VintageMachineGroup.TR626,
                 VintageMachineGroup.TR626
             ),
@@ -87,10 +87,10 @@ class VintageRolandKitsTest {
     @Test
     fun tr505OriginalUsesAllSixteenIc11RomWavsWithAuthenticSettings() {
         val resources = listOf(
-            "01_Timbale.wav", "02_Low_Tom.wav", "03_High_Tom.wav", "04_Mid_Tom.wav",
-            "05_Bass_Drum.wav", "06_Low_Conga.wav", "07_Snare_Drum.wav", "08_High_Conga.wav",
-            "09_Hand_Clap.wav", "10_Low_Cowbell.wav", "11_Rim_Shot.wav", "12_High_Cowbell.wav",
-            "13_Crash_Cymbal.wav", "14_Ride_Cymbal.wav", "15_Open_HiHat.wav", "16_Closed_HiHat.wav"
+            "8782538977.dtc", "3466169793.dtc", "3077090591.dtc", "7178479115.dtc",
+            "9260431556.dtc", "4942605961.dtc", "2130071045.dtc", "8881047705.dtc",
+            "5265905551.dtc", "9500457257.dtc", "2375283542.dtc", "7464761649.dtc",
+            "1413894291.dtc", "1158580836.dtc", "7365802322.dtc", "3227370188.dtc"
         )
         for (resource in resources) {
             assertNotNull(
@@ -287,8 +287,8 @@ class VintageRolandKitsTest {
     @Test
     fun sp12FactoryRomsExposeAllTwentyFourAuthenticSamplesAcrossTwoKits() {
         val roms = listOf(
-            "SP12LS12.bin", "SP12LS34.bin",
-            "SP12MS1.bin", "SP12MS2.bin", "SP12MS3.bin", "SP12MS4.bin"
+            "2831304015.dtc", "8309762283.dtc",
+            "1829805229.dtc", "5083924085.dtc", "3529155157.dtc", "5923681525.dtc"
         )
         for (rom in roms) {
             val bytes = javaClass.getResourceAsStream("/old/sp12/$rom")?.use { it.readBytes() }
@@ -327,7 +327,7 @@ class VintageRolandKitsTest {
                 assertTrue("Expected audible peak for ${pad.name}, got $peak", peak > 1600)
                 seenPresetIds.add(patch.presetId)
             }
-            assertEquals("SP-12 12B · 26kHz · TUNE ±12ST · DEC", pads[0].telemetrySummary())
+            assertEquals("SP-12 · TUNE ±12ST · DEC", pads[0].telemetrySummary())
             assertEquals(1, pads[4].muteGroup)
             assertEquals(1, pads[5].muteGroup)
             assertEquals(1, pads[6].muteGroup)
@@ -378,17 +378,17 @@ class VintageRolandKitsTest {
             Random(1983),
             activePadIndices = emptySet()
         )
-        assertEquals("DRUMULATOR 8B µ-LAW · 26kHz", drumulatorPads[0].telemetrySummary())
+        assertEquals("DRUMULATOR", drumulatorPads[0].telemetrySummary())
     }
 
     @Test
     fun tr626UserSamplesExposeAllThirtyVoicesAcrossTwoSixteenPadKits() {
         val wavNames = listOf(
-            "BD1.wav", "BD2.wav", "SD1.wav", "SD2.wav", "SD3.wav", "HCP.wav", "RIM.wav",
-            "CHH.wav", "OHH.wav", "HT1.wav", "MT1.wav", "LT1.wav", "HT2.wav", "MT2.wav",
-            "LT2.wav", "CB.wav", "CLAVES.wav", "TA_MB.wav", "SHAKER.wav", "RCY.wav", "CCY.wav",
-            "CUP.wav", "CHY.wav", "H_AGOGO.wav", "L_AGOGO.wav", "M.HCG.wav", "O.HCG.wav",
-            "LCG.wav", "HTB.wav", "LTB.wav"
+            "9795585728.dtc", "2594875041.dtc", "6846947956.dtc", "5571264402.dtc", "3315849626.dtc", "2950609143.dtc", "5177434252.dtc",
+            "8537872055.dtc", "7024355751.dtc", "2143427863.dtc", "7222397259.dtc", "8137600958.dtc", "7680701562.dtc", "3348993708.dtc",
+            "3217077649.dtc", "9654230560.dtc", "1090579645.dtc", "8502102066.dtc", "6049732318.dtc", "9522707424.dtc", "2326341704.dtc",
+            "8659062980.dtc", "4983538525.dtc", "7837908065.dtc", "2678642266.dtc", "3342289552.dtc", "4991463073.dtc",
+            "2869392547.dtc", "5868472556.dtc", "8461034281.dtc"
         )
         for (name in wavNames) {
             assertNotNull("Missing TR-626 WAV $name", javaClass.getResourceAsStream("/old/tr626/$name"))
@@ -423,7 +423,7 @@ class VintageRolandKitsTest {
                 assertTrue("Expected audible peak for ${pad.name}, got $peak", peak > 1200)
                 seenIds.add(patch.presetId)
             }
-            assertEquals("TR-626 8B · 25kHz · TUNE ±12ST · DEC", pads[0].telemetrySummary())
+            assertEquals("626 · TUNE ±12ST · DEC", pads[0].telemetrySummary())
             assertEquals(1, pads[4].muteGroup)
             if (genre == VintageDrumGenre.TR626_SAMPLES) {
                 assertEquals(1, pads[6].muteGroup)

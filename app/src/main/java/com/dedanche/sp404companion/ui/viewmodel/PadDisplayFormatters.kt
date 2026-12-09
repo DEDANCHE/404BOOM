@@ -191,25 +191,20 @@ fun KitPad.telemetrySummary(): String = when {
     vintageDrumPatch?.usesSampleBank == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         when (info.machineId) {
-            1 -> "LM2 8B${when {
+            1 -> "LM2${when {
                 vintageDrumPatch.hasSampleTuning -> " · TUNE ±12ST"
                 vintageDrumPatch.hasSampleHatDecay -> " · HH DEC"
                 else -> " · FIXED"
             }}"
-            0 -> "${info.machineTag} 8B · CARD ${info.muteGroup} · ±6ST"
-            3 -> {
-                val bd = com.dedanche.sp404companion.core.audio.Tr707SampleBank.bitDepth(vintageDrumPatch.presetId) ?: 8
-                val hz = com.dedanche.sp404companion.core.audio.Tr707SampleBank.clockHz(vintageDrumPatch.presetId) ?: 25_000
-                val clk = if (hz == 12_500) "12.5kHz" else "25kHz"
-                "TR-707 ${bd}B · $clk · FIXED"
-            }
-            4 -> "TR-727 · 44.1kHz · FIXED"
-            6 -> "DRUMULATOR 8B µ-LAW · 26kHz"
-            8 -> "TR-505 8B · 25kHz · FIXED"
-            9 -> "RZ-1 8B · 20kHz · FIXED"
-            10 -> "DRUMTRAKS 8B µ-LAW · TUNE 00-15"
-            11 -> "SP-12 12B · 26kHz · TUNE ±12ST · DEC"
-            12 -> "TR-626 8B · 25kHz · TUNE ±12ST · DEC"
+            0 -> "DMX · TUNE ±6ST"
+            3 -> "707 · FIXED"
+            4 -> "727 · FIXED"
+            6 -> "DRUMULATOR"
+            8 -> "505 · FIXED"
+            9 -> "RZ-1 · FIXED"
+            10 -> "DRUMTRAKS · TUNE 00-15"
+            11 -> "SP-12 · TUNE ±12ST · DEC"
+            12 -> "626 · TUNE ±12ST · DEC"
             else -> info.machineTag
         }
     }

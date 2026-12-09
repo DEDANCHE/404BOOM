@@ -40,40 +40,40 @@ class DrumulatorSampleBankTest {
             assertTrue(pads[0].pcm.isNotEmpty())
             val resources = when (folder) {
                 "stock" -> listOf(
-                    "Kick-01.bin", "Kick-02.bin", "Snare-01.bin", "Clap.bin",
-                    "Closed_Hi_Hat-01.bin", "Closed_Hi_Hat-02.bin", "Open_Hi_Hat.bin",
-                    "Rim_Shot.bin", "Tom-01.bin", "Tom-02.bin", "Tom-03.bin",
-                    "Cowbell.bin", "Snare-02.bin", "Clave.bin", "Ride-01.bin", "Snare-03.bin"
+                    "7470497986.dtc", "1856380323.dtc", "4781084384.dtc", "9317198589.dtc",
+                    "4585216567.dtc", "9216725502.dtc", "7140902029.dtc",
+                    "5512414139.dtc", "1302157775.dtc", "3665314945.dtc", "9061062556.dtc",
+                    "9220300695.dtc", "8181144456.dtc", "1082732431.dtc", "1349157017.dtc", "5711374463.dtc"
                 )
                 "rock" -> listOf(
-                    "Kick-01.bin", "Kick-02.bin", "Snare-01.bin", "Clap.bin",
-                    "Closed_Hi_Hat.bin", "Snare-02.bin", "Open_Hi_Hat.bin", "Snare-04.bin",
-                    "Tom-01.bin", "Tom-02.bin", "T00.bin", "T01.bin",
-                    "Kick-03.bin", "Snare-03.bin", "Ride.bin", "Crash.bin"
+                    "7470497986.dtc", "1856380323.dtc", "4781084384.dtc", "9317198589.dtc",
+                    "7412932519.dtc", "8181144456.dtc", "7140902029.dtc", "7941429108.dtc",
+                    "1302157775.dtc", "3665314945.dtc", "7799899236.dtc", "9242094973.dtc",
+                    "4463253969.dtc", "5711374463.dtc", "8907241080.dtc", "1707606557.dtc"
                 )
                 "jazz" -> listOf(
-                    "Kick.bin", "K03.bin", "Snare.bin", "S04.bin",
-                    "Closed_Hi_Hat.bin", "Rim.bin", "Open_Hi_Hat.bin", "S03.bin",
-                    "Tom-01.bin", "Tom-02.bin", "Tom-03.bin", "K04.bin",
-                    "Ride-02.bin", "Ride.bin", "Crash.bin", "China.bin"
+                    "4759576040.dtc", "4570938920.dtc", "3568649828.dtc", "4592395426.dtc",
+                    "7412932519.dtc", "4446193718.dtc", "7140902029.dtc", "6560653051.dtc",
+                    "1302157775.dtc", "3665314945.dtc", "9061062556.dtc", "7294535896.dtc",
+                    "8660436126.dtc", "8907241080.dtc", "1707606557.dtc", "1937553597.dtc"
                 )
                 "electric1" -> listOf(
-                    "Kick.bin", "K01.bin", "S00.bin", "Clap.bin",
-                    "Closed_Hi_Hat.bin", "Rim.bin", "Open_Hi_Hat.bin", "K02.bin",
-                    "Tom-01.bin", "Tom-02.bin", "Tom-03.bin", "Cowbell.bin",
-                    "S01.bin", "Tamb.bin", "Slap.bin", "Snare.bin"
+                    "4759576040.dtc", "2302169695.dtc", "8781773108.dtc", "9317198589.dtc",
+                    "7412932519.dtc", "4446193718.dtc", "7140902029.dtc", "5047879539.dtc",
+                    "1302157775.dtc", "3665314945.dtc", "9061062556.dtc", "9220300695.dtc",
+                    "7625217868.dtc", "4446187293.dtc", "4004845409.dtc", "3568649828.dtc"
                 )
                 "electric2" -> listOf(
-                    "Kick-01.bin", "Kick-02.bin", "Snare-01.bin", "Snare-02.bin",
-                    "Closed_Hi_Hat.bin", "Kick-03.bin", "Open_Hi_Hat.bin", "Slap.bin",
-                    "Tom-01.bin", "Tom-02.bin", "Tom-03.bin", "Tamb.bin",
-                    "Snare-03.bin", "Sync_Cym.bin", "Ride.bin", "China.bin"
+                    "7470497986.dtc", "1856380323.dtc", "4781084384.dtc", "8181144456.dtc",
+                    "7412932519.dtc", "4463253969.dtc", "7140902029.dtc", "4004845409.dtc",
+                    "1302157775.dtc", "3665314945.dtc", "9061062556.dtc", "4446187293.dtc",
+                    "5711374463.dtc", "5533041985.dtc", "8907241080.dtc", "1937553597.dtc"
                 )
                 else -> listOf(
-                    "Kick.bin", "Electric_Kick.bin", "Snare.bin", "Clap.bin",
-                    "Close_Hi_Hat.bin", "Rim.bin", "Open_Hi_Hat.bin", "Shot.bin",
-                    "Tom-01.bin", "Tom-02.bin", "Car_Beep.bin", "Cabasa.bin",
-                    "Dog.bin", "Gun_Fire.bin", "Ride.bin", "Crash.bin"
+                    "4759576040.dtc", "3752310402.dtc", "3568649828.dtc", "9317198589.dtc",
+                    "9538572691.dtc", "4446193718.dtc", "7140902029.dtc", "3399417000.dtc",
+                    "1302157775.dtc", "3665314945.dtc", "5737800254.dtc", "4758244547.dtc",
+                    "4111635605.dtc", "5008158710.dtc", "8907241080.dtc", "1707606557.dtc"
                 )
             }
             assertTrue(resources.all { resource ->
@@ -110,10 +110,10 @@ class DrumulatorSampleBankTest {
     @Test
     fun stockSetUsesOnlyBundledMuLawResources() {
         val names = listOf(
-            "Clap.bin", "Clave.bin", "Closed_Hi_Hat-01.bin", "Closed_Hi_Hat-02.bin",
-            "Cowbell.bin", "Kick-01.bin", "Kick-02.bin", "Open_Hi_Hat.bin",
-            "Ride-01.bin", "Rim_Shot.bin", "Snare-01.bin", "Snare-02.bin",
-            "Snare-03.bin", "Tom-01.bin", "Tom-02.bin", "Tom-03.bin"
+            "9317198589.dtc", "1082732431.dtc", "4585216567.dtc", "9216725502.dtc",
+            "9220300695.dtc", "7470497986.dtc", "1856380323.dtc", "7140902029.dtc",
+            "1349157017.dtc", "5512414139.dtc", "4781084384.dtc", "8181144456.dtc",
+            "5711374463.dtc", "1302157775.dtc", "3665314945.dtc", "9061062556.dtc"
         )
         for (name in names) {
             assertTrue(

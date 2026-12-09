@@ -22,29 +22,30 @@ internal object LinnDrumSampleBank {
         val family: Int,
         val clock: Int = MUX_CLOCK,
         val tuningKnob: Int = 0,
-        val drumVoice: DrumVoice? = null
+        val drumVoice: DrumVoice? = null,
+        val recorded: Boolean = false
     )
 
     // Pad order follows the standard drum layout. The spare kick slot holds the low conga.
     // Variable clocks are estimates at the default knob positions in MAME's LinnDrum circuit model.
     // https://github.com/mamedev/mame/blob/master/src/mame/linn/linndrum.cpp
     private val voices = listOf(
-        Voice("KICK", "kick.wav", 0),
-        Voice("CNGL", "conga.bin", 2, 34_261, 6),
-        Voice("SNAR", "snare.bin", 1, SNARE_CLOCK, 1),
-        Voice("CLAP", "clap.wav", 4),
-        Voice("CHH", "hat.bin", 3, drumVoice = DrumVoice.CLOSED_HAT),
-        Voice("SIDE", "sidestick.bin", 7, SNARE_CLOCK, 1),
-        Voice("OHH", "hat.bin", 3, drumVoice = DrumVoice.OPEN_HAT),
-        Voice("SHAK", "shaker.bin", 6),
-        Voice("TOMH", "tom.bin", 2, 47_392, 2, drumVoice = DrumVoice.TOM),
-        Voice("TOMM", "tom.bin", 2, 40_827, 3, drumVoice = DrumVoice.TOM),
-        Voice("TOML", "tom.bin", 2, 34_261, 4, drumVoice = DrumVoice.TOM),
-        Voice("COWB", "cowbell.bin", 5, drumVoice = DrumVoice.COWBELL),
-        Voice("CNGH", "conga.bin", 2, 42_140, 5),
-        Voice("TAMB", "tambourine.bin", 6),
-        Voice("RIDE", "ride.bin", 3),
-        Voice("CRSH", "crash.bin", 3)
+        Voice("KICK", "4510782580.dtc", 0, recorded = true),
+        Voice("CNGL", "3079923005.dtc", 2, 34_261, 6),
+        Voice("SNAR", "7694427897.dtc", 1, SNARE_CLOCK, 1),
+        Voice("CLAP", "5106172972.dtc", 4, recorded = true),
+        Voice("CHH", "3075248330.dtc", 3, drumVoice = DrumVoice.CLOSED_HAT),
+        Voice("SIDE", "2732322103.dtc", 7, SNARE_CLOCK, 1),
+        Voice("OHH", "3075248330.dtc", 3, drumVoice = DrumVoice.OPEN_HAT),
+        Voice("SHAK", "5439191988.dtc", 6),
+        Voice("TOMH", "2539138100.dtc", 2, 47_392, 2, drumVoice = DrumVoice.TOM),
+        Voice("TOMM", "2539138100.dtc", 2, 40_827, 3, drumVoice = DrumVoice.TOM),
+        Voice("TOML", "2539138100.dtc", 2, 34_261, 4, drumVoice = DrumVoice.TOM),
+        Voice("COWB", "6035878729.dtc", 5, drumVoice = DrumVoice.COWBELL),
+        Voice("CNGH", "3079923005.dtc", 2, 42_140, 5),
+        Voice("TAMB", "6544340429.dtc", 6),
+        Voice("RIDE", "8095280368.dtc", 3),
+        Voice("CRSH", "5830207396.dtc", 3)
     )
     private val samples = ConcurrentHashMap<String, FloatArray>()
 
@@ -58,12 +59,15 @@ internal object LinnDrumSampleBank {
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
+    private fun isHat(id: Int): Boolean =
+        voice(id)?.drumVoice == DrumVoice.CLOSED_HAT || voice(id)?.drumVoice == DrumVoice.OPEN_HAT
+
     fun sharesLevel(first: Int, second: Int): Boolean =
-        first == second || (voice(first)?.resource == "hat.bin" && voice(second)?.resource == "hat.bin")
+        first == second || (isHat(first) && isHat(second))
 
     fun info(id: Int): VintagePresetInfo? = voice(id)?.let {
         val label = "LM2 ${it.name}"
-        VintagePresetInfo(id, label, label, MACHINE, it.family, if (it.resource == "hat.bin") 1 else 0, 0f, 0f)
+        VintagePresetInfo(id, label, label, MACHINE, it.family, if (isHat(id)) 1 else 0, 0f, 0f)
     }
 
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
@@ -75,14 +79,14 @@ internal object LinnDrumSampleBank {
                 padIndex = index,
                 name = "LM2 ${voice.name}",
                 pcm = if (index in activePadIndices) VintageDrumSynth.render(patch, checkCancelled = checkCancelled) else ShortArray(0),
-                muteGroup = if (voice.resource == "hat.bin") 1 else 0,
+                muteGroup = if (isHat(id)) 1 else 0,
                 vintageDrumPatch = patch
             )
         }
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val voice = requireNotNull(voice(patch.presetId))
-        val recorded = voice.resource.endsWith(".wav")
+        val recorded = voice.recorded
         val source = samples.computeIfAbsent(voice.resource) {
             val path = "/old/lm2/${voice.resource}"
             checkNotNull(javaClass.getResourceAsStream(path)) { "Missing LinnDrum sample: $path" }.use { stream ->

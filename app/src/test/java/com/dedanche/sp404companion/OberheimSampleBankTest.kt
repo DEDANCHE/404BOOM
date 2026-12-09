@@ -70,7 +70,7 @@ class OberheimSampleBankTest {
         val clap = requireNotNull(kit[3].vintageDrumPatch)
         assertEquals(135, clap.presetId)
         assertEquals(8, kit[3].muteGroup)
-        val bytes = requireNotNull(javaClass.getResourceAsStream("/old/oberheim/DMX/DMX_Clap.wav")).use { it.readBytes() }
+        val bytes = requireNotNull(javaClass.getResourceAsStream("/old/oberheim/DMX/7139595696.dtc")).use { it.readBytes() }
         val wav = requireNotNull(WavFileDecoder.decodeAtSourceRate(bytes) {})
         assertEquals(24_000, wav.sampleRate)
         val current = OberheimSampleBank.render(clap, wav.sampleRate) {}

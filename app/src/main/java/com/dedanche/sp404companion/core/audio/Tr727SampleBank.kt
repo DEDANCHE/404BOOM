@@ -24,25 +24,25 @@ internal object Tr727SampleBank {
         val nominalDecayMs: Float = 200f
     )
 
-    private val bongoHi = Voice(352, "TR-727 HI BONGO", "727 BONGO HI", "bongo_hi.wav", 2, 2, DrumVoice.PERC, 177f)
+    private val bongoHi = Voice(352, "TR-727 HI BONGO", "727 BONGO HI", "3863732489.dtc", 2, 2, DrumVoice.PERC, 177f)
 
     private val slots: List<Voice> = listOf(
-        Voice(347, "TR-727 LOW CONGA", "727 CONGA LO", "conga_low.wav", 2, 0, DrumVoice.PERC, 327f),
-        Voice(348, "TR-727 LOW BONGO", "727 BONGO LO", "bongo_low.wav", 2, 2, DrumVoice.PERC, 165f),
-        Voice(349, "TR-727 HI CONGA OPEN", "727 CONGA OP", "conga_hi_open.wav", 2, 3, DrumVoice.PERC, 163f),
-        Voice(350, "TR-727 HI CONGA MUTE", "727 CONGA MT", "conga_hi_mute.wav", 2, 3, DrumVoice.PERC, 145f),
-        Voice(351, "TR-727 CABASA", "727 CABASA", "cabasa.wav", 6, 5, DrumVoice.SHAKER, 157f),
+        Voice(347, "TR-727 LOW CONGA", "727 CONGA LO", "4483254835.dtc", 2, 0, DrumVoice.PERC, 327f),
+        Voice(348, "TR-727 LOW BONGO", "727 BONGO LO", "3745381641.dtc", 2, 2, DrumVoice.PERC, 165f),
+        Voice(349, "TR-727 HI CONGA OPEN", "727 CONGA OP", "4702138576.dtc", 2, 3, DrumVoice.PERC, 163f),
+        Voice(350, "TR-727 HI CONGA MUTE", "727 CONGA MT", "8791519991.dtc", 2, 3, DrumVoice.PERC, 145f),
+        Voice(351, "TR-727 CABASA", "727 CABASA", "4600779404.dtc", 6, 5, DrumVoice.SHAKER, 157f),
         bongoHi,
-        Voice(353, "TR-727 MARACAS", "727 MARACAS", "maracas.wav", 6, 5, DrumVoice.SHAKER, 105f),
+        Voice(353, "TR-727 MARACAS", "727 MARACAS", "3153883697.dtc", 6, 5, DrumVoice.SHAKER, 105f),
         bongoHi,
-        Voice(354, "TR-727 HI TIMBALE", "727 TIMBAL H", "timbale_hi.wav", 2, 0, DrumVoice.TOM, 656f),
-        Voice(355, "TR-727 LOW TIMBALE", "727 TIMBAL L", "timbale_low.wav", 2, 0, DrumVoice.TOM, 658f),
-        Voice(356, "TR-727 HI AGOGO", "727 AGOGO HI", "agogo_hi.wav", 5, 4, DrumVoice.COWBELL, 141f),
-        Voice(357, "TR-727 LOW AGOGO", "727 AGOGO LO", "agogo_low.wav", 5, 4, DrumVoice.COWBELL, 164f),
-        Voice(358, "TR-727 SHORT WHISTLE", "727 WHISTL S", "whistle_short.wav", 7, 11, DrumVoice.PERC, 139f),
-        Voice(359, "TR-727 LONG WHISTLE", "727 WHISTL L", "whistle_long.wav", 7, 11, DrumVoice.PERC, 269f),
-        Voice(360, "TR-727 QUIJADA", "727 QUIJADA", "quijada.wav", 6, 0, DrumVoice.PERC, 1306f),
-        Voice(361, "TR-727 STAR CHIME", "727 STARCHIM", "star_chime.wav", 3, 0, DrumVoice.CYMBAL, 1313f)
+        Voice(354, "TR-727 HI TIMBALE", "727 TIMBAL H", "6916691232.dtc", 2, 0, DrumVoice.TOM, 656f),
+        Voice(355, "TR-727 LOW TIMBALE", "727 TIMBAL L", "6546316678.dtc", 2, 0, DrumVoice.TOM, 658f),
+        Voice(356, "TR-727 HI AGOGO", "727 AGOGO HI", "6112260019.dtc", 5, 4, DrumVoice.COWBELL, 141f),
+        Voice(357, "TR-727 LOW AGOGO", "727 AGOGO LO", "8983715151.dtc", 5, 4, DrumVoice.COWBELL, 164f),
+        Voice(358, "TR-727 SHORT WHISTLE", "727 WHISTL S", "4133219330.dtc", 7, 11, DrumVoice.PERC, 139f),
+        Voice(359, "TR-727 LONG WHISTLE", "727 WHISTL L", "2260851889.dtc", 7, 11, DrumVoice.PERC, 269f),
+        Voice(360, "TR-727 QUIJADA", "727 QUIJADA", "9850260738.dtc", 6, 0, DrumVoice.PERC, 1306f),
+        Voice(361, "TR-727 STAR CHIME", "727 STARCHIM", "1910709865.dtc", 3, 0, DrumVoice.CYMBAL, 1313f)
     )
 
     private val voiceLookup = slots.associateBy { it.id }

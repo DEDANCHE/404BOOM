@@ -7,21 +7,21 @@ enum class VintageMachineGroup(
     val label: String,
     val shortLabel: String
 ) {
-    DMX("Oberheim DMX (1981)", "DMX 81"),
-    LM2("LinnDrum LM-2 (1982)", "LM-2 82"),
-    TR707("Roland TR-707 (1985)", "TR-707"),
-    TR727("Roland TR-727 (1985)", "TR-727"),
-    DRUMULATOR("E-mu Drumulator (1985)", "DRUMULATOR"),
-    TR505("Roland TR-505 (1986)", "TR-505"),
-    RZ1("Casio RZ-1 (1986)", "RZ-1 86"),
-    DRUMTRAKS("SCI Drumtraks (1984)", "DRUMTRAKS"),
-    SP12("E-mu SP-12 (1985)", "SP-12"),
-    TR626("Roland TR-626 (1987)", "TR-626")
+    DMX("DMX (1981)", "DMX (1981)"),
+    LM2("LM2 (1982)", "LM2 (1982)"),
+    DRUMTRAKS("DRUMTRAKS (1984)", "DRUMTRAKS (1984)"),
+    TR707("707 (1985)", "707 (1985)"),
+    TR727("727 (1985)", "727 (1985)"),
+    DRUMULATOR("DRUMULATOR (1985)", "DRUMULATOR (1985)"),
+    SP12("SP-12 (1985)", "SP-12 (1985)"),
+    TR505("505 (1986)", "505 (1986)"),
+    RZ1("RZ-1 (1986)", "RZ-1 (1986)"),
+    TR626("626 (1987)", "626 (1987)")
 }
 
 /**
  * Genre / machine bank selector for the `[OLD]` VintageDrumEngine tab inside `[ENG2]`.
- * Original kits and available Modern Mode genres are grouped by machine.
+ * Kits and available Modern Mode genres are grouped by machine.
  */
 enum class VintageDrumGenre(
     val label: String,
@@ -35,46 +35,46 @@ enum class VintageDrumGenre(
     val usesSampleBanks: Boolean = false
 ) {
     ANY("Any Vintage / Modern (Wildcard)", "ANY OLD", "Picks a classic machine or modern style on each roll", 114, false, 0, null, "Any"),
-    DMX_SAMPLES("Oberheim DMX — Original", "DMX", "16 sounds from the DMX sample bank", 112, false, 0, VintageMachineGroup.DMX, "Original", true),
-    LM2_SAMPLES("LinnDrum LM-2 — Original", "LM-2 82", "16 pads from factory ROMs and LinnDrum recordings", 116, false, 0, VintageMachineGroup.LM2, "Original", true),
+    DMX_SAMPLES("DMX (1981) — Kit", "DMX (1981)", "16-pad DMX kit", 112, false, 0, VintageMachineGroup.DMX, "Kit", true),
+    LM2_SAMPLES("LM2 (1982) — Kit", "LM2 (1982)", "16-pad LM2 kit", 116, false, 0, VintageMachineGroup.LM2, "Kit", true),
 
-    // E-mu Drumulator (1985) — bundled μ-law preset banks
-    DRUMULATOR_STOCK("E-mu Drumulator — Stock Set", "DRUM STOCK", "16 μ-law Stock Set samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Stock Set (1985)", true),
-    DRUMULATOR_ROCK("E-mu Drumulator — Rock Drums", "DRUM ROCK", "16 μ-law Rock Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Rock Drums", true),
-    DRUMULATOR_JAZZ("E-mu Drumulator — Jazz Drums", "DRUM JAZZ", "16 μ-law Jazz Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Jazz Drums", true),
-    DRUMULATOR_ELECTRIC1("E-mu Drumulator — Electric Set 1", "DRUM ELEC1", "16 μ-law Electric Set 1 samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 1", true),
-    DRUMULATOR_ELECTRIC2("E-mu Drumulator — Electric Set 2", "DRUM ELEC2", "16 μ-law Electric Set 2 samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 2", true),
-    DRUMULATOR_ALTERNATIVE("E-mu Drumulator — Alternative Drums", "DRUM ALT", "16 μ-law Alternative Drums samples", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Alternative Drums", true),
+    // Drumulator (1985) kits
+    DRUMULATOR_STOCK("Drumulator — Stock Set", "DRUM STOCK", "16-pad Stock Set", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Stock Set (1985)", true),
+    DRUMULATOR_ROCK("Drumulator — Rock Drums", "DRUM ROCK", "16-pad Rock Drums kit", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Rock Drums", true),
+    DRUMULATOR_JAZZ("Drumulator — Jazz Drums", "DRUM JAZZ", "16-pad Jazz Drums kit", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Jazz Drums", true),
+    DRUMULATOR_ELECTRIC1("Drumulator — Electric Set 1", "DRUM ELEC1", "16-pad Electric Set 1", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 1", true),
+    DRUMULATOR_ELECTRIC2("Drumulator — Electric Set 2", "DRUM ELEC2", "16-pad Electric Set 2", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 2", true),
+    DRUMULATOR_ALTERNATIVE("Drumulator — Alternative Drums", "DRUM ALT", "16-pad Alternative Drums kit", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Alternative Drums", true),
 
-    // Roland TR-505 (1986) — IC11 128 KB ROM 8-bit / 25 kHz bank
-    TR505_SAMPLES("Roland TR-505 — Original", "TR-505", "16 original 8-bit / 25 kHz IC11 ROM samples", 112, false, 0, VintageMachineGroup.TR505, "Original (1986)", true),
+    // 505 (1986) kit
+    TR505_SAMPLES("505 (1986) — Kit", "505 (1986)", "16-pad 505 kit", 112, false, 0, VintageMachineGroup.TR505, "Kit", true),
 
-    // Roland TR-707 (1985) — IC34/35/19/22 8/6-bit ROM bank
-    TR707_SAMPLES("Roland TR-707 — Original", "TR-707", "16 pads from 15 original 8/6-bit ROM samples (IC34/35/19/22)", 122, false, 0, VintageMachineGroup.TR707, "Original (1985)", true),
+    // 707 (1985) kit
+    TR707_SAMPLES("707 (1985) — Kit", "707 (1985)", "16-pad 707 kit", 122, false, 0, VintageMachineGroup.TR707, "Kit", true),
 
-    // Roland TR-727 (1985) — Latin percussion hardware sample bank
-    TR727_SAMPLES("Roland TR-727 — Original", "TR-727", "16 pads from 15 original Latin percussion hardware samples", 122, false, 0, VintageMachineGroup.TR727, "Original (1985)", true),
+    // 727 (1985) kit
+    TR727_SAMPLES("727 (1985) — Kit", "727 (1985)", "16-pad 727 kit", 122, false, 0, VintageMachineGroup.TR727, "Kit", true),
 
-    // Casio RZ-1 (1986) — CM5/CM6 8-bit / 20 kHz stock PCM ROM bank
-    RZ1_SAMPLES("Casio RZ-1 — Original", "RZ-1", "16 pads from 13 original 8-bit / 20 kHz PCM ROM samples", 118, false, 0, VintageMachineGroup.RZ1, "Original (1986)", true),
+    // RZ-1 (1986) kit
+    RZ1_SAMPLES("RZ-1 (1986) — Kit", "RZ-1 (1986)", "16-pad RZ-1 kit", 118, false, 0, VintageMachineGroup.RZ1, "Kit", true),
 
-    // Sequential Circuits Drumtraks (1984) — AM6070 u-law EPROM bank (16-step tune)
-    DRUMTRAKS_SAMPLES("SCI Drumtraks — Original", "DRUMTRAKS", "16 pads from 13 original 8-bit µ-law EPROM samples (16-step tune)", 118, false, 0, VintageMachineGroup.DRUMTRAKS, "Original (1984)", true),
+    // Drumtraks (1984) kit with 16-step tune
+    DRUMTRAKS_SAMPLES("Drumtraks (1984) — Kit", "DRUMTRAKS (1984)", "16-pad Drumtraks kit with 16-step tune", 118, false, 0, VintageMachineGroup.DRUMTRAKS, "Kit", true),
 
-    // E-mu SP-12 (1985) — 12-bit / 26,042 Hz factory EPROM sample kits (pure samples)
-    SP12_SAMPLES("E-mu SP-12 — Factory Kit A", "SP-12 A", "16 original 12-bit / 26 kHz EPROM factory samples (Acoustic)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit A (1985)", true),
-    SP12_ELEC_SAMPLES("E-mu SP-12 — Factory Kit B (E-Drums)", "SP-12 B", "16 original 12-bit / 26 kHz EPROM factory samples (E-Drums)", 96, false, 0, VintageMachineGroup.SP12, "Factory Kit B (E-Drums)", true),
+    // SP-12 (1985) kits
+    SP12_SAMPLES("SP-12 (1985) — Kit A", "SP-12 A", "16-pad SP-12 acoustic kit", 96, false, 0, VintageMachineGroup.SP12, "Kit A", true),
+    SP12_ELEC_SAMPLES("SP-12 (1985) — Kit B (E-Drums)", "SP-12 B", "16-pad SP-12 electronic kit", 96, false, 0, VintageMachineGroup.SP12, "Kit B (E-Drums)", true),
 
-    // Roland TR-626 (1987) — 8-bit / 25 kHz user PCM sample kits (2x16 pads covering all 30 voices)
-    TR626_SAMPLES("Roland TR-626 — Kit A (Drums)", "TR-626 A", "16 original 8-bit / 25 kHz TR-626 drum samples", 118, false, 0, VintageMachineGroup.TR626, "Kit A (Drums)", true),
-    TR626_LATIN_SAMPLES("Roland TR-626 — Kit B (Alt & Latin)", "TR-626 B", "16 original 8-bit / 25 kHz TR-626 alt toms, cymbals & Latin samples", 118, false, 0, VintageMachineGroup.TR626, "Kit B (Alt & Latin)", true),
+    // 626 (1987) kits
+    TR626_SAMPLES("626 (1987) — Kit A (Drums)", "626 A", "16-pad 626 drum kit", 118, false, 0, VintageMachineGroup.TR626, "Kit A (Drums)", true),
+    TR626_LATIN_SAMPLES("626 (1987) — Kit B (Alt & Latin)", "626 B", "16-pad 626 alternative and Latin kit", 118, false, 0, VintageMachineGroup.TR626, "Kit B (Alt & Latin)", true),
 
-    // Curated genre presets per machine (original factory sound preserved above)
-    DRUMTRAKS_SAMPLES_ELECTRO("Drumtraks — Electro / Boogie", "DTRAK ELEC", "SCI Drumtraks sample kit for Electro & Boogie", 118, true, 8, VintageMachineGroup.DRUMTRAKS, "Electro / Boogie", true),
-    DRUMTRAKS_SAMPLES_SYNTHPOP("Drumtraks — Synthpop", "DTRAK SYNT", "SCI Drumtraks sample kit for 80s Synthpop", 122, true, 10, VintageMachineGroup.DRUMTRAKS, "Synthpop", true),
-    DRUMTRAKS_SAMPLES_INDUSTRIAL("Drumtraks — Industrial", "DTRAK IND", "SCI Drumtraks sample kit for Industrial & EBM", 124, true, 11, VintageMachineGroup.DRUMTRAKS, "Industrial", true),
-    DRUMTRAKS_SAMPLES_BOOMBAP("Drumtraks — Boom Bap", "DTRAK BBAP", "SCI Drumtraks sample kit for Boom Bap", 92, true, 5, VintageMachineGroup.DRUMTRAKS, "Boom Bap", true),
-    DRUMTRAKS_SAMPLES_REGGAE("Drumtraks — Reggae / Dub", "DTRAK DUB", "SCI Drumtraks sample kit for Reggae & Dub", 78, true, 7, VintageMachineGroup.DRUMTRAKS, "Reggae / Dub", true);
+    // Curated styles
+    DRUMTRAKS_SAMPLES_ELECTRO("Drumtraks — Electro / Boogie", "DTRAK ELEC", "Drumtraks kit for Electro & Boogie", 118, true, 8, VintageMachineGroup.DRUMTRAKS, "Electro / Boogie", true),
+    DRUMTRAKS_SAMPLES_SYNTHPOP("Drumtraks — Synthpop", "DTRAK SYNT", "Drumtraks kit for 80s Synthpop", 122, true, 10, VintageMachineGroup.DRUMTRAKS, "Synthpop", true),
+    DRUMTRAKS_SAMPLES_INDUSTRIAL("Drumtraks — Industrial", "DTRAK IND", "Drumtraks kit for Industrial & EBM", 124, true, 11, VintageMachineGroup.DRUMTRAKS, "Industrial", true),
+    DRUMTRAKS_SAMPLES_BOOMBAP("Drumtraks — Boom Bap", "DTRAK BBAP", "Drumtraks kit for Boom Bap", 92, true, 5, VintageMachineGroup.DRUMTRAKS, "Boom Bap", true),
+    DRUMTRAKS_SAMPLES_REGGAE("Drumtraks — Reggae / Dub", "DTRAK DUB", "Drumtraks kit for Reggae & Dub", 78, true, 7, VintageMachineGroup.DRUMTRAKS, "Reggae / Dub", true);
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -192,18 +192,16 @@ data class VintagePresetInfo(
         }
 }
 
-/** [OLD] kit generation and playback from packaged sample banks. */
+/** [OLD] kit generation and playback. */
 object VintageDrumSynth {
     const val TAB: Int = 31
     const val PRESET_COUNT: Int = Tr626SampleBank.FIRST_ID + Tr626SampleBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.LM2_SAMPLES,
+        VintageDrumGenre.DRUMTRAKS_SAMPLES,
         VintageDrumGenre.TR707_SAMPLES,
         VintageDrumGenre.TR727_SAMPLES,
-        VintageDrumGenre.TR505_SAMPLES,
-        VintageDrumGenre.RZ1_SAMPLES,
-        VintageDrumGenre.DRUMTRAKS_SAMPLES,
         VintageDrumGenre.DRUMULATOR_STOCK,
         VintageDrumGenre.DRUMULATOR_ROCK,
         VintageDrumGenre.DRUMULATOR_JAZZ,
@@ -212,6 +210,8 @@ object VintageDrumSynth {
         VintageDrumGenre.DRUMULATOR_ALTERNATIVE,
         VintageDrumGenre.SP12_SAMPLES,
         VintageDrumGenre.SP12_ELEC_SAMPLES,
+        VintageDrumGenre.TR505_SAMPLES,
+        VintageDrumGenre.RZ1_SAMPLES,
         VintageDrumGenre.TR626_SAMPLES,
         VintageDrumGenre.TR626_LATIN_SAMPLES
     )
@@ -355,7 +355,7 @@ object VintageDrumSynth {
                 VintageSampleStyle.apply(resolved, pads, activePadIndices, checkCancelled)
             } else pads
         }
-        error("OLD genre ${resolved.name} has no sample bank")
+        error("OLD genre ${resolved.name} has no kit")
     }
 
     private fun renderSampleBank(

@@ -24,27 +24,27 @@ internal object Rz1SampleBank {
         val nominalDecayMs: Float = 160f
     )
 
-    private val kick = Voice(362, "RZ-1 KICK", "RZ1 KICK", "kick.bin", 0, 0, DrumVoice.KICK, 82f)
-    private val snare = Voice(363, "RZ-1 SNARE", "RZ1 SNARE", "snare.bin", 1, 0, DrumVoice.SNARE, 161f)
-    private val chh = Voice(365, "RZ-1 CLOSED HH", "RZ1 CHH", "chh.bin", 3, 1, DrumVoice.CLOSED_HAT, 61f)
+    private val kick = Voice(362, "RZ-1 KICK", "RZ1 KICK", "7451717021.dtc", 0, 0, DrumVoice.KICK, 82f)
+    private val snare = Voice(363, "RZ-1 SNARE", "RZ1 SNARE", "7694427897.dtc", 1, 0, DrumVoice.SNARE, 161f)
+    private val chh = Voice(365, "RZ-1 CLOSED HH", "RZ1 CHH", "8316857864.dtc", 3, 1, DrumVoice.CLOSED_HAT, 61f)
 
     private val slots: List<Voice> = listOf(
         kick,
         kick,
         snare,
-        Voice(364, "RZ-1 CLAP", "RZ1 CLAP", "clap.bin", 4, 0, DrumVoice.CLAP, 126f),
+        Voice(364, "RZ-1 CLAP", "RZ1 CLAP", "3572013985.dtc", 4, 0, DrumVoice.CLAP, 126f),
         chh,
         chh,
-        Voice(366, "RZ-1 OPEN HH", "RZ1 OHH", "ohh.bin", 3, 1, DrumVoice.OPEN_HAT, 601f),
-        Voice(367, "RZ-1 RIMSHOT", "RZ1 RIM", "rim.bin", 7, 0, DrumVoice.RIMSHOT, 65f),
-        Voice(368, "RZ-1 TOM 1", "RZ1 TOM 1", "tom1.bin", 2, 0, DrumVoice.TOM, 190f),
-        Voice(369, "RZ-1 TOM 2", "RZ1 TOM 2", "tom2.bin", 2, 0, DrumVoice.TOM, 192f),
-        Voice(370, "RZ-1 TOM 3", "RZ1 TOM 3", "tom3.bin", 2, 0, DrumVoice.TOM, 204f),
-        Voice(371, "RZ-1 COWBELL", "RZ1 COWBELL", "cowbell.bin", 5, 0, DrumVoice.COWBELL, 98f),
+        Voice(366, "RZ-1 OPEN HH", "RZ1 OHH", "8475708824.dtc", 3, 1, DrumVoice.OPEN_HAT, 601f),
+        Voice(367, "RZ-1 RIMSHOT", "RZ1 RIM", "7072032666.dtc", 7, 0, DrumVoice.RIMSHOT, 65f),
+        Voice(368, "RZ-1 TOM 1", "RZ1 TOM 1", "6628187645.dtc", 2, 0, DrumVoice.TOM, 190f),
+        Voice(369, "RZ-1 TOM 2", "RZ1 TOM 2", "2431968212.dtc", 2, 0, DrumVoice.TOM, 192f),
+        Voice(370, "RZ-1 TOM 3", "RZ1 TOM 3", "8754024809.dtc", 2, 0, DrumVoice.TOM, 204f),
+        Voice(371, "RZ-1 COWBELL", "RZ1 COWBELL", "6035878729.dtc", 5, 0, DrumVoice.COWBELL, 98f),
         snare,
-        Voice(372, "RZ-1 CLICK", "RZ1 CLICK", "click.bin", 7, 0, DrumVoice.PERC, 83f),
-        Voice(373, "RZ-1 RIDE", "RZ1 RIDE", "ride.bin", 3, 0, DrumVoice.CYMBAL, 697f),
-        Voice(374, "RZ-1 CRASH", "RZ1 CRASH", "crash.bin", 3, 0, DrumVoice.CYMBAL, 718f)
+        Voice(372, "RZ-1 CLICK", "RZ1 CLICK", "5979847800.dtc", 7, 0, DrumVoice.PERC, 83f),
+        Voice(373, "RZ-1 RIDE", "RZ1 RIDE", "8095280368.dtc", 3, 0, DrumVoice.CYMBAL, 697f),
+        Voice(374, "RZ-1 CRASH", "RZ1 CRASH", "5830207396.dtc", 3, 0, DrumVoice.CYMBAL, 718f)
     )
 
     private val voiceLookup = slots.associateBy { it.id }
