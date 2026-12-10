@@ -9,6 +9,7 @@ internal object NesChipKit {
     const val VERSION_1 = 1
     const val VERSION_2 = 2
     const val CURRENT_VERSION = 3
+    const val MMC5_PCM_VERSION = 4
     private const val CLOCK = Nes2A03.CLOCK_HZ
     private val noisePeriods = intArrayOf(4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068)
 
@@ -60,7 +61,8 @@ internal object NesChipKit {
                 decayMs = spec.decayMs * (0.94f + random.nextFloat() * 0.12f),
                 pitchSweepSemi = spec.sweep, lfsrRateHz = spec.noiseHz,
                 toneHz = 14000f, drive = 0f, transientPunch = 0f,
-                level = 0.85f, seed = random.nextInt(), nesProgramVersion = CURRENT_VERSION,
+                level = 0.85f, seed = random.nextInt(),
+                nesProgramVersion = if (expansion == NesExpansionProfile.MMC5) MMC5_PCM_VERSION else CURRENT_VERSION,
                 nesExpansionProfile = expansion
             ).validated()
             KitPad(i, "$prefix${spec.name.removePrefix("NES ")}", ShortArray(0),
@@ -222,7 +224,7 @@ internal object NesChipKit {
         } else ByteArray(0)
         if (dmc && patch.nesProgramVersion <= VERSION_2) write(at(duration), 0x4011, 64)
         write(at(duration), 0x4015, 0)
-        val profileWrites = expansionWrites(patch.nesExpansionProfile, ::at, duration, velocity)
+        val profileWrites = expansionWrites(patch.nesExpansionProfile, patch.nesProgramVersion, ::at, duration, velocity)
         writes += profileWrites
         return NesPadProgram(
             at(duration + 40),
@@ -262,6 +264,7 @@ internal object NesChipKit {
 
     private fun expansionWrites(
         expansion: NesExpansionProfile,
+        programVersion: Int,
         at: (Double) -> Int,
         duration: Double,
         velocity: Int
@@ -292,7 +295,16 @@ internal object NesChipKit {
                 NesRegisterWrite(at(duration * 0.75), 0x5010, 0x40),
                 NesRegisterWrite(end, 0x5000, 0),
                 NesRegisterWrite(end, 0x5004, 0)
-            )
+            ) + if (programVersion < MMC5_PCM_VERSION) emptyList() else {
+                val pcmDuration = minOf(40.0, duration * 0.28)
+                List(25) { step ->
+                    val progress = step / 24.0
+                    val envelope = (1.0 - progress) * (1.0 - progress)
+                    val sample = 128 + (volume * 5 * envelope *
+                        kotlin.math.sin(5.0 * kotlin.math.PI * progress)).roundToInt()
+                    NesRegisterWrite(at(pcmDuration * progress), 0x5011, sample)
+                }
+            }
             NesExpansionProfile.NAMCO_163 -> List(profileChannelCount(expansion)) { channel ->
                 NesRegisterWrite(if (channel == 0) 0 else at(duration * channel / 12.0),
                     0x4800 + channel * 0x40, 0x20 or (volume - channel).coerceIn(1, 15))

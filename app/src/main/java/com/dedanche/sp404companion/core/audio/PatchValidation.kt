@@ -182,7 +182,9 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
     require(!huc6280 || (nesProgramVersion == 0 && nesExpansionProfile == NesExpansionProfile.NONE &&
         !ay38910 && !dmgApu && !megaDrivePsg && !sid6581 && pokeyProgramVersion == 0))
     require(!huc6280 || Huc6280Kit.supports(waveform))
-    require(nesExpansionProfile == NesExpansionProfile.NONE ||
+    val usesMmc5Pcm = nesProgramVersion == NesChipKit.MMC5_PCM_VERSION &&
+        nesExpansionProfile == NesExpansionProfile.MMC5
+    require(nesExpansionProfile == NesExpansionProfile.NONE || usesMmc5Pcm ||
         (nesProgramVersion == NesChipKit.CURRENT_VERSION && NesExpansionProfile.entries.contains(nesExpansionProfile)))
     require(pokeyProgramVersion == 0 || (pokeyProgramVersion == AtariPokeyKit.VERSION &&
         nesProgramVersion == 0 && !dmgApu && !megaDrivePsg && !sid6581 && AtariPokeyKit.supports(waveform)))
@@ -191,7 +193,8 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
     require(!sid6581 || (!dmgApu && !megaDrivePsg && nesProgramVersion == 0 && Sid6581Kit.supports(waveform)))
     require(sidProgramVersion == 0 || usesRefinedSid)
     require(nesProgramVersion == 0 ||
-        (nesProgramVersion in NesChipKit.VERSION_1..NesChipKit.CURRENT_VERSION && NesChipKit.supports(waveform)))
+        ((nesProgramVersion in NesChipKit.VERSION_1..NesChipKit.CURRENT_VERSION || usesMmc5Pcm) &&
+            NesChipKit.supports(waveform)))
     requireFinite(
         baseHz, decayMs, pitchSweepSemi, pitchDecayMs, tickRateHz, dutyCycleEnd,
         noiseMix, lfsrRateHz, toneHz, resonance, filterEnvSemi, drive, attackMs, transientPunch, level,

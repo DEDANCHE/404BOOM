@@ -6,6 +6,7 @@ import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import java.io.ByteArrayInputStream
 import kotlin.random.Random
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -37,6 +38,36 @@ class SourceAuditRegressionTest {
             val restored = PadPatchStorage.restore(pad.copy(membranePatch = null), PadPatchStorage.encode(pad))
             assertEquals(patch, restored.membranePatch)
         }
+    }
+
+    @Test
+    fun restoresLegacyOldSettingsAndKeepsTheArchivedRender() {
+        val patch = VintageDrumPatch(presetId = LinnDrumSampleBank.FIRST_ID).validated()
+        val pcm = shortArrayOf(-2048, 1024, 4096)
+        val stereo = shortArrayOf(-2048, -1024, 1024, 512, 4096, 2048)
+        val slot = KitPad(0, "Archived LinnDrum", pcm, vintageDrumPatch = patch, stereoPcm = stereo,
+            renderRecipe = PadRenderRecipe(127, TailLimitMode.FULL, MasterColorMode.CLEAN))
+        val encoded = JSONObject(requireNotNull(PadPatchStorage.encode(slot)))
+        val legacy = encoded.getJSONObject("data").getJSONObject("vintageDrumPatch")
+        for (key in listOf("toneScale", "drive", "transientPunch")) legacy.remove(key)
+        legacy.put("modernMode", false).put("saturation", 0.2).put("transientShaper", -0.5).put("level", 0.75)
+
+        val bare = slot.copy(vintageDrumPatch = null, renderRecipe = null)
+        val restored = PadPatchStorage.restore(bare, encoded.toString())
+        assertEquals(patch.copy(drive = 0.2f, transientPunch = -0.5f), restored.vintageDrumPatch)
+        assertTrue(restored.preserveRenderedAudio)
+        assertNull(restored.renderRecipe)
+        val (audio, channels) = KitShaper.resolvePadFloatForExport(
+            restored, listOf(restored), config = null, exportStereo = true, sampleRate = OfflineRenderRate.STANDARD
+        )
+        assertEquals(2, channels)
+        assertArrayEquals(bare.resolvedStereoFloat(), audio, 0f)
+
+        legacy.put("presetId", 1)
+        val retired = PadPatchStorage.restore(bare, encoded.toString())
+        assertNull(retired.vintageDrumPatch)
+        assertTrue(retired.preserveRenderedAudio)
+        assertArrayEquals(pcm, retired.pcm)
     }
 
     @Test

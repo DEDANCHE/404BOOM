@@ -105,7 +105,11 @@ internal object LinnDrumSampleBank {
                 }
             }
         }
-        val clock = if (recorded) 44_100 else (voice.clock * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
+        val clock = when {
+            recorded -> 44_100
+            voice.tuningKnob != 0 -> (voice.clock * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
+            else -> voice.clock
+        }
         val audio = WavFileDecoder.resampleFloat(source, 1, clock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
         val dacProfile = when {

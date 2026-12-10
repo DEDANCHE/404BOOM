@@ -112,16 +112,17 @@ data class VintageDrumPatch(
         val rawPid = presetId.coerceIn(0, VintageDrumSynth.PRESET_COUNT - 1)
         val pid = if (VintageDrumSynth.hasActivePreset(rawPid)) rawPid else OberheimSampleBank.FIRST_ID
         val info = VintageDrumSynth.presetInfo(pid)
-        val pitchLimit = when {
-            DrumtraksSampleBank.contains(pid) -> DrumtraksSampleBank.PITCH_MAX
-            OberheimSampleBank.contains(pid) -> OberheimSampleBank.TUNING_LIMIT
-            else -> 12f
+        val pitchRange = when {
+            DrumtraksSampleBank.contains(pid) -> DrumtraksSampleBank.PITCH_MIN..DrumtraksSampleBank.PITCH_MAX
+            OberheimSampleBank.contains(pid) -> -OberheimSampleBank.TUNING_LIMIT..OberheimSampleBank.TUNING_LIMIT
+            else -> -12f..12f
         }
+        val decayRange = if (LinnDrumSampleBank.drumVoice(pid) == DrumVoice.CLOSED_HAT) 0f..2f else 0.10f..1f
         return VintageDrumPatch(
             presetId = pid,
             machineId = info.machineId,
-            pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(-pitchLimit, pitchLimit) ?: 0f,
-            decayScale = decayScale.takeIf { it.isFinite() }?.coerceIn(0.10f, 1f) ?: 1f,
+            pitchSemitones = pitchSemitones.takeIf { it.isFinite() }?.coerceIn(pitchRange) ?: 0f,
+            decayScale = decayScale.takeIf { it.isFinite() }?.coerceIn(decayRange) ?: 1f,
             toneScale = toneScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.25f, 4f) ?: 1f,
             drive = drive.takeIf { it.isFinite() }?.coerceIn(0f, 0.6f) ?: 0f,
             transientPunch = transientPunch.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,

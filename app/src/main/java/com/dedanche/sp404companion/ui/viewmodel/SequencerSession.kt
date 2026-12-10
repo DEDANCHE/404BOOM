@@ -125,7 +125,7 @@ internal class SequencerSession(
         }
     }
     private val storage = SeqProjectStorage(context)
-    val patternSaveFailed = storage.patternSaveFailed
+    val projectSaveFailed = storage.projectSaveFailed
     private val _project = MutableStateFlow<SeqProject?>(null)
     val project = _project.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)

@@ -11,11 +11,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Project metadata lives separately from the collector's audio. */
-internal class SeqProjectStorage(context: Context) {
-    private class PatternWrite(val pattern: SeqPattern?)
+internal class SeqProjectStorage(
+    private val prefs: SharedPreferences,
+    private val warn: (String, Throwable?) -> Unit = { message, error -> Log.w("SeqProjectStorage", message, error) }
+) {
+    constructor(context: Context) : this(context.getSharedPreferences("seq_project_v1", Context.MODE_PRIVATE))
 
-    private class PatternWrites {
+    private class PatternWrite(val pattern: SeqPattern?)
+    private class MetadataWrite(val value: Any?)
+
+    private class ProjectWrites {
         val pending = mutableMapOf<SeqAddress, PatternWrite>()
+        val metadata = mutableMapOf<String, MetadataWrite>()
         val failed = MutableStateFlow(false)
         var scheduled = false
         var retryDelayMs = 1_000L
@@ -23,18 +30,23 @@ internal class SeqProjectStorage(context: Context) {
 
     private companion object {
         val writer = Executors.newSingleThreadScheduledExecutor()
-        val writesByPrefs = WeakHashMap<SharedPreferences, PatternWrites>()
+        val writesByPrefs = WeakHashMap<SharedPreferences, ProjectWrites>()
     }
 
-    private val prefs = context.getSharedPreferences("seq_project_v1", Context.MODE_PRIVATE)
-    private val writes = synchronized(writesByPrefs) { writesByPrefs.getOrPut(prefs, ::PatternWrites) }
-    val patternSaveFailed = writes.failed.asStateFlow()
+    private val writes = synchronized(writesByPrefs) { writesByPrefs.getOrPut(prefs, ::ProjectWrites) }
+    val projectSaveFailed = writes.failed.asStateFlow()
 
     // A recreated session reads after the previous session's already queued edits.
     fun load(): SeqProject = writer.submit<SeqProject>(::readProject).get()
 
     private fun readProject(): SeqProject {
-        val values = prefs.all
+        val values = mutableMapOf<String, Any?>().apply { putAll(prefs.all) }
+        val pendingPatterns = synchronized(writes) {
+            for ((key, write) in writes.metadata) {
+                if (write.value == null) values.remove(key) else values[key] = write.value
+            }
+            writes.pending.toMap()
+        }
         val patterns = mutableMapOf<SeqAddress, SeqPattern>()
         val mix = mutableMapOf<SeqAddress, SeqMix>()
         for (bank in 0 until SEQ_BANKS) for (pad in 0 until SEQ_PADS) {
@@ -75,11 +87,9 @@ internal class SeqProjectStorage(context: Context) {
                 if (collector != bank) put(bank, collector)
             }
         }
-        synchronized(writes) {
-            for ((address, write) in writes.pending) {
-                val pattern = write.pattern
-                if (pattern == null) patterns.remove(address) else patterns[address] = pattern
-            }
+        for ((address, write) in pendingPatterns) {
+            val pattern = write.pattern
+            if (pattern == null) patterns.remove(address) else patterns[address] = pattern
         }
         return SeqProject(patterns, mix, protectedBanks, chains, soundBanks)
     }
@@ -90,14 +100,26 @@ internal class SeqProjectStorage(context: Context) {
         if (patterns.isEmpty()) return
         synchronized(writes) {
             for ((address, pattern) in patterns) writes.pending[address] = PatternWrite(pattern)
-            if (writes.scheduled) return
-            writes.scheduled = true
-            writer.execute(::writePendingPatterns)
+            scheduleWrite()
         }
     }
 
-    private fun writePendingPatterns() {
-        val batch = synchronized(writes) { writes.pending.toMap() }
+    private fun saveMetadata(vararg entries: Pair<String, Any?>) {
+        synchronized(writes) {
+            for ((key, value) in entries) writes.metadata[key] = MetadataWrite(value)
+            scheduleWrite()
+        }
+    }
+
+    // Called with the project write lock held.
+    private fun scheduleWrite() {
+        if (writes.scheduled) return
+        writes.scheduled = true
+        writer.execute(::writePending)
+    }
+
+    private fun writePending() {
+        val (batch, metadata) = synchronized(writes) { writes.pending.toMap() to writes.metadata.toMap() }
         val saved = try {
             val editor = prefs.edit()
             for ((address, write) in batch) {
@@ -105,9 +127,17 @@ internal class SeqProjectStorage(context: Context) {
                 val pattern = write.pattern
                 if (pattern == null) editor.remove(key) else editor.putString(key, encodePattern(pattern))
             }
+            for ((key, write) in metadata) {
+                when (val value = write.value) {
+                    null -> editor.remove(key)
+                    is Int -> editor.putInt(key, value)
+                    is String -> editor.putString(key, value)
+                    else -> error("Unsupported project preference: $key")
+                }
+            }
             editor.commit()
         } catch (error: Exception) {
-            Log.w("SeqProjectStorage", "Could not write patterns", error)
+            warn("Could not write sequencer project", error)
             false
         }
         synchronized(writes) {
@@ -115,14 +145,17 @@ internal class SeqProjectStorage(context: Context) {
                 for ((address, write) in batch) {
                     if (writes.pending[address] === write) writes.pending.remove(address)
                 }
+                for ((key, write) in metadata) {
+                    if (writes.metadata[key] === write) writes.metadata.remove(key)
+                }
                 writes.retryDelayMs = 1_000L
                 writes.failed.value = false
-                writes.scheduled = writes.pending.isNotEmpty()
-                if (writes.scheduled) writer.execute(::writePendingPatterns)
+                writes.scheduled = false
+                if (writes.pending.isNotEmpty() || writes.metadata.isNotEmpty()) scheduleWrite()
             } else {
-                if (!writes.failed.value) Log.w("SeqProjectStorage", "Pattern save failed; retrying")
+                if (!writes.failed.value) warn("Sequencer project save failed; retrying", null)
                 writes.failed.value = true
-                writer.schedule(Runnable(::writePendingPatterns), writes.retryDelayMs, TimeUnit.MILLISECONDS)
+                writer.schedule(Runnable(::writePending), writes.retryDelayMs, TimeUnit.MILLISECONDS)
                 writes.retryDelayMs = (writes.retryDelayMs * 2).coerceAtMost(8_000L)
             }
         }
@@ -130,43 +163,23 @@ internal class SeqProjectStorage(context: Context) {
 
     fun saveSoundBank(bank: Int, collector: Int) {
         if (bank !in 0 until SEQ_BANKS) return
-        writer.execute {
-            val key = "sound_bank_$bank"
-            val editor = prefs.edit()
-            if (bank == collector || collector < 0) editor.remove(key) else editor.putInt(key, collector)
-            editor.commit()
-        }
+        saveMetadata("sound_bank_$bank" to collector.takeIf { it >= 0 && it != bank })
     }
 
     fun saveChain(index: Int, chain: SeqPatternChain) {
         if (index !in 0 until SEQ_CHAIN_LIMIT) return
         val bounded = chain.slots.take(SEQ_CHAIN_LIMIT).map { it.index.toString() }
-        writer.execute {
-            prefs.edit().putString("chain_$index", (listOf(chain.repeat.name) + bounded).joinToString(",")).commit()
-        }
+        saveMetadata("chain_$index" to (listOf(chain.repeat.name) + bounded).joinToString(","))
     }
 
     fun saveBankProtection(banks: Set<Int>) {
         val mask = banks.filter { it in 0 until SEQ_BANKS }.fold(0) { result, bank -> result or (1 shl bank) }
-        writer.execute {
-            prefs.edit().putInt("protected_banks", mask).commit()
-        }
+        saveMetadata("protected_banks" to mask)
     }
 
     fun saveMix(address: SeqAddress, mix: SeqMix) {
-        writer.execute {
-            val key = "mix_${address.index}"
-            val panKey = "pan_${address.index}"
-            val editor = prefs.edit()
-            if (mix == SeqMix()) {
-                editor.remove(key)
-            } else {
-                val packed = 512 or mix.level.coerceIn(0, 127) or (if (mix.muted) 128 else 0)
-                editor.putInt(key, packed)
-            }
-            if (mix.pan == 0) editor.remove(panKey) else editor.putInt(panKey, mix.pan)
-            editor.commit()
-        }
+        val packed = if (mix == SeqMix()) null else 512 or mix.level.coerceIn(0, 127) or (if (mix.muted) 128 else 0)
+        saveMetadata("mix_${address.index}" to packed, "pan_${address.index}" to mix.pan.takeIf { it != 0 })
     }
 
     private fun encodePattern(pattern: SeqPattern): String = buildString {

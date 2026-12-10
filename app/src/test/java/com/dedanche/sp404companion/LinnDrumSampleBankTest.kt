@@ -6,6 +6,7 @@ import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.hatPriority
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,12 +56,30 @@ class LinnDrumSampleBankTest {
     }
 
     @Test
+    fun fixedAndTunableRomClocksApplyPitchOnce() {
+        val (_, pads) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.LM2_SAMPLES, Random(1), emptySet())
+        val lowTom = requireNotNull(pads[10].vintageDrumPatch)
+        val cowbell = requireNotNull(pads[11].vintageDrumPatch)
+        assertTrue(lowTom.hasNativePitch)
+        assertFalse(cowbell.hasNativePitch)
+        for (voice in listOf(lowTom, cowbell)) {
+            val original = VintageDrumSynth.renderFloat(voice).size.toDouble()
+            val higher = VintageDrumSynth.renderFloat(voice.copy(pitchSemitones = 6f)).size
+            val lower = VintageDrumSynth.renderFloat(voice.copy(pitchSemitones = -6f)).size
+            assertEquals(sqrt(2.0), original / higher, 0.002)
+            assertEquals(sqrt(2.0), lower / original, 0.002)
+        }
+    }
+
+    @Test
     fun closedHatHasTheOriginalDecayControl() {
         val (_, pads) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.LM2_SAMPLES, Random(1), emptySet())
         val closed = requireNotNull(pads[4].vintageDrumPatch)
         val open = requireNotNull(pads[6].vintageDrumPatch)
         assertTrue(closed.hasSampleHatDecay)
         assertFalse(open.hasSampleHatDecay)
+        assertEquals(0f, closed.copy(decayScale = 0f).validated().decayScale, 0f)
+        assertEquals(2f, closed.copy(decayScale = 2f).validated().decayScale, 0f)
         val short = VintageDrumSynth.renderFloat(closed.copy(decayScale = 0f))
         val long = VintageDrumSynth.renderFloat(closed.copy(decayScale = 2f))
         assertEquals(short.size, long.size)

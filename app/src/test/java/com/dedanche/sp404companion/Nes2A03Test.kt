@@ -28,6 +28,29 @@ class Nes2A03Test {
     @get:Rule val temp = TemporaryFolder()
 
     @Test
+    fun mmc5DirectPcmHoldsItsValueAndIgnoresWritesInReadMode() {
+        fun render(vararg writes: NesRegisterWrite) = NesPadRenderer.renderRaw(
+            NesPadProgram(2_000, writes.toList(), expansionProfile = NesExpansionProfile.MMC5,
+                expansionIsNoiseOnly = true)
+        )
+        val sample = NesRegisterWrite(0, 0x5011, 200)
+        val direct = render(sample)
+        val silent = render()
+        assertFalse(silent.contentEquals(direct))
+        assertArrayEquals(direct, render(sample, NesRegisterWrite(500, 0x5011, 0)), 0f)
+        assertArrayEquals(silent, render(NesRegisterWrite(0, 0x5010, 1), sample), 0f)
+
+        val pad = NesMmc5Kit.patches(36, MusicalScale.NATURAL_MINOR, Random(12)).first()
+        val patch = requireNotNull(pad.chipPatch)
+        assertEquals(NesChipKit.MMC5_PCM_VERSION, patch.nesProgramVersion)
+        val current = NesChipKit.program(patch, 127)
+        val previous = NesChipKit.program(patch.copy(nesProgramVersion = NesChipKit.CURRENT_VERSION), 127)
+        assertTrue(current.writes.any { it.address == 0x5011 && it.value != 128 })
+        assertEquals(previous.writes, current.writes.filterNot { it.address == 0x5011 })
+        assertFalse(NesPadRenderer.renderRaw(current).contentEquals(NesPadRenderer.renderRaw(previous)))
+    }
+
+    @Test
     fun ntscNoiseClockTweaksStepHardwarePeriodsWithoutChangingTrianglePitch() {
         val pads = NesChipKit.patches(36, MusicalScale.NATURAL_MINOR, Random(0x102A))
         fun tweak(pad: KitPad, pitch: Float = 0f, tone: Float = 1f) =

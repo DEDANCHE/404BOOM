@@ -24,7 +24,6 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
@@ -269,11 +268,10 @@ class MainActivity : ComponentActivity() {
             handleTrXsViewIntent(intent)
         }
 
+        val initialOrientation = viewModel.state.value.orientationMode
+        val orientationFlow = viewModel.state.map { it.orientationMode }.distinctUntilChanged()
         setContent {
-            val orientationFlow = remember(viewModel) {
-                viewModel.state.map { it.orientationMode }.distinctUntilChanged()
-            }
-            val orientationMode by orientationFlow.collectAsState(initial = viewModel.state.value.orientationMode)
+            val orientationMode by orientationFlow.collectAsState(initial = initialOrientation)
             LaunchedEffect(orientationMode) {
                 requestedOrientation = orientationMode.activityOrientation
             }

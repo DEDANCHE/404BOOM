@@ -37,6 +37,14 @@ internal object PadPatchStorage {
             val wrapper = JSONObject(encoded)
             if (wrapper.optInt("version") != 1) return pad
             val data = wrapper.getJSONObject("data")
+            val savedVintage = data.optJSONObject("vintageDrumPatch")
+            val legacyVintage = savedVintage != null &&
+                (!savedVintage.has("toneScale") || retiredVintageFields.any { savedVintage.has(it) })
+            val vintage = decode(data, "vintageDrumPatch", VintageDrumPatch::class.java)
+                ?.takeIf { VintageDrumSynth.hasActivePreset(it.presetId) }
+                ?.validated()
+            val preserveLegacyAudio = pad.pcm.isNotEmpty() && savedVintage != null &&
+                (legacyVintage || vintage == null)
             pad.copy(
                 drumPatch = decode(data, "drumPatch", DrumPatch::class.java)?.validated(),
                 sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java)?.validated(),
@@ -49,8 +57,9 @@ internal object PadPatchStorage {
                 africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
                 malletPatch = decode(data, "malletPatch", MalletBarPatch::class.java)?.validated(),
-                vintageDrumPatch = decode(data, "vintageDrumPatch", VintageDrumPatch::class.java)?.validated(),
-                renderRecipe = wrapper.optJSONObject("render")?.let(::decodeRecipe),
+                vintageDrumPatch = vintage,
+                preserveRenderedAudio = pad.preserveRenderedAudio || preserveLegacyAudio,
+                renderRecipe = if (preserveLegacyAudio) null else wrapper.optJSONObject("render")?.let(::decodeRecipe),
             )
         }.getOrDefault(pad)
     }
@@ -73,6 +82,13 @@ internal object PadPatchStorage {
         val json = data.optJSONObject(key) ?: return null
         val tree = JsonParser.parseString(json.toString())
         if (!tree.isJsonObject) return null
+        if (type == VintageDrumPatch::class.java) {
+            val vintage = tree.asJsonObject
+            vintage.get("saturation")?.takeIf { !vintage.has("drive") }?.let { vintage.add("drive", it) }
+            vintage.get("transientShaper")?.takeIf { !vintage.has("transientPunch") }
+                ?.let { vintage.add("transientPunch", it) }
+            retiredVintageFields.forEach { vintage.remove(it) }
+        }
         if (type == ChipDrumPatch::class.java) {
             val chipPatch = tree.asJsonObject
             if (!chipPatch.has("nesExpansionProfile")) {
@@ -96,6 +112,12 @@ internal object PadPatchStorage {
         return restored
     }
 
+    private val retiredVintageFields = setOf(
+        "modernMode", "modernStyle", "damping", "saturation", "transientShaper",
+        "bitDepth", "clockHz", "noiseLevel", "modalBalance", "harmonicBalance", "fmAmount",
+        "softClip", "hardClip", "reverse", "sustainLevel", "attackMs", "releaseMs",
+        "pitchEnvSemitones", "stereoWidth"
+    )
     private val sub808NullableFields = setOf("glideFromNote", "genre")
     private val fmNullableFields = setOf("operator1", "operator2", "operator3", "operator4", "snareShellGain", "snareWireGain")
     private val malletNullableFields = setOf("musicBoxProfile", "vibMotorHz", "vibMotorDepth")

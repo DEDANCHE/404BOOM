@@ -119,6 +119,8 @@ internal object NesPadRenderer {
         private var fmVolume = 0.0
         private var mmcPulse1Vol = 0.0
         private var mmcPulse2Vol = 0.0
+        private var mmcPcmReadMode = false
+        private var mmcPcmOutput = 0.0
         private val namcoVolumes = DoubleArray(8)
         private var sunsoftToneVol = 0.0
         private var sunsoftNoiseVol = 0.0
@@ -135,6 +137,9 @@ internal object NesPadRenderer {
                 NesExpansionProfile.MMC5 -> when (address) {
                     0x5000 -> mmcPulse1Vol = volume
                     0x5004 -> mmcPulse2Vol = volume
+                    0x5010 -> mmcPcmReadMode = value and 1 != 0
+                    // Direct DAC writes hold their last nonzero value.
+                    0x5011 -> if (!mmcPcmReadMode && value != 0) mmcPcmOutput = (value - 128) / 128.0
                 }
                 NesExpansionProfile.NAMCO_163 -> if (address in 0x4800..0x49FF) {
                     val channel = ((address - 0x4800) / 0x40).coerceIn(0, 7)
@@ -181,11 +186,12 @@ internal object NesPadRenderer {
                     }
                 }
                 NesExpansionProfile.MMC5 -> {
-                    if (isNoiseOnly) 0.0 else {
+                    val pulses = if (isNoiseOnly) 0.0 else {
                         val p1 = if (pulsePhase < 0.5) mmcPulse1Vol else -mmcPulse1Vol
                         val p2 = if (pulse2Phase < 0.25) mmcPulse2Vol else -mmcPulse2Vol
                         (p1 + p2) * 0.06
                     }
+                    pulses + mmcPcmOutput * 0.08
                 }
                 NesExpansionProfile.NAMCO_163 -> {
                     if (isNoiseOnly) 0.0 else {
