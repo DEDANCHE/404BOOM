@@ -2,6 +2,8 @@ package com.dedanche.sp404companion.core.usb
 
 import com.dedanche.sp404companion.core.audio.ExportDspMastering
 import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
+import com.dedanche.sp404companion.core.audio.OfflineRenderRate
+import com.dedanche.sp404companion.core.audio.RenderCancellation
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -16,7 +18,7 @@ enum class WavBitFormat(
     PCM_24BIT("24-BIT 96KHZ", "24B", "24bit_96kHz", 24),
     FLOAT_32BIT("32-BIT FLOAT", "32F", "32bit_float_48kHz", 32);
 
-    val exportSampleRate: Int get() = if (this == PCM_24BIT) 96000 else 48000
+    val exportSampleRate: Int get() = if (this == PCM_24BIT) OfflineRenderRate.HIGH else OfflineRenderRate.STANDARD
 
     companion object {
         val exportFormats = listOf(PCM_16BIT, PCM_24BIT)
@@ -467,7 +469,10 @@ object Sp404UsbProtocol {
         val buf = allocateWavBuffer(pcm.size, format, sampleRate, channels)
         when (format) {
             WavBitFormat.PCM_16BIT -> {
-                for (s in pcm) buf.putShort(s)
+                for (i in pcm.indices) {
+                    RenderCancellation.checkpoint(i)
+                    buf.putShort(pcm[i])
+                }
             }
             WavBitFormat.PCM_24BIT -> {
                 for (s in pcm) {
@@ -494,14 +499,11 @@ object Sp404UsbProtocol {
         channels: Int = 1
     ): ByteArray = OfflineFloatAdmission.run {
         val ch = channels
-        val mastered = ExportDspMastering.limitTruePeakFloat(pcm, ch, sampleRate, ceilingDb = -1.0)
+        val mastered = ExportDspMastering.limitWavPeak(pcm, ch, sampleRate, format.bitsPerSample)
         val buf = allocateWavBuffer(mastered.size, format, sampleRate, ch)
         when (format) {
             WavBitFormat.PCM_16BIT -> {
-                val dithered = ExportDspMastering.ditherFloatTo16Bit(mastered, ch, noiseShape = true)
-                for (s in dithered) {
-                    buf.putShort(s)
-                }
+                ExportDspMastering.writeDithered16BitToBuffer(mastered, buf, ch)
             }
             WavBitFormat.PCM_24BIT -> {
                 ExportDspMastering.writeDithered24BitToBuffer(mastered, buf, channels = ch)

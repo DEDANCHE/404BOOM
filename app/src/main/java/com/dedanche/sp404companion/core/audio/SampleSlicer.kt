@@ -66,21 +66,20 @@ object WavFileDecoder {
         }
         val count = (frames.toLong() * targetRate / sourceRate).coerceIn(1L, minOf(maxOutputFrames.toLong(), 12_582_912L / channels)).toInt()
         val output = FloatArray(count * channels)
-        val cutoff = min(1.0, targetRate.toDouble() / sourceRate) * 0.90
-        val radius = kotlin.math.ceil(24 / cutoff).coerceAtMost(512.0).toInt()
+        val step = sourceRate.toDouble() / targetRate
+        val design = RateConversionKernel(step, maxRadius = 512)
+        val radius = design.radius
         val tapCount = radius * 2 + 1
         // 64-phase precomputed polyphase Blackman-sinc filter bank (10-30x faster than per-sample trig).
         val phases = 64
         val table = DoubleArray((phases + 1) * tapCount)
         for (p in 0..phases) {
+            checkCancelled()
             val frac = p.toDouble() / phases
             val base = p * tapCount
             var norm = 0.0
             for (j in -radius..radius) {
-                val x = j - frac
-                val z = Math.PI * cutoff * x
-                val window = if (abs(x) >= radius) 0.0 else 0.42 + 0.5 * kotlin.math.cos(Math.PI * x / radius) + 0.08 * kotlin.math.cos(2 * Math.PI * x / radius)
-                val w = cutoff * (if (abs(z) < 1e-12) 1.0 else kotlin.math.sin(z) / z) * window
+                val w = design.weight(j - frac)
                 table[base + j + radius] = w
                 norm += w
             }
@@ -89,7 +88,6 @@ object WavFileDecoder {
                 for (k in 0 until tapCount) table[base + k] *= invNorm
             }
         }
-        val step = sourceRate.toDouble() / targetRate
         for (f in 0 until count) {
             if ((f and 255) == 0) checkCancelled()
             val position = f * step
@@ -290,7 +288,7 @@ object WavFileDecoder {
 
 
         val finalPcm = if (sampleRate != targetRate && finalFloat == null) {
-            AudioDecoder.resampleLinear(decodedShorts, channels, sampleRate, targetRate, checkCancelled)
+            AudioDecoder.resamplePcm(decodedShorts, channels, sampleRate, targetRate, checkCancelled)
         } else {
             decodedShorts
         }

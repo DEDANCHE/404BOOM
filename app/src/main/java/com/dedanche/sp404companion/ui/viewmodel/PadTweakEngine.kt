@@ -839,7 +839,7 @@ internal object PadTweakEngine {
         if (pcm.isEmpty()) return pcm
         var buf = if (pitchRatio != 1f) {
             val srcRate = (DrumSynth.SAMPLE_RATE * pitchRatio).roundToInt().coerceIn(8000, 192000)
-            AudioDecoder.resampleLinear(pcm, channels = 1, srcRate = srcRate, dstRate = DrumSynth.SAMPLE_RATE, checkCancelled = checkCancelled)
+            AudioDecoder.resamplePcm(pcm, channels = 1, srcRate = srcRate, dstRate = DrumSynth.SAMPLE_RATE, checkCancelled = checkCancelled)
         } else {
             pcm.copyOf()
         }

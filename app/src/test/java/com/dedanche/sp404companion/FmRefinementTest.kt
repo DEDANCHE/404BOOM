@@ -99,7 +99,7 @@ class FmRefinementTest {
         assertArrayEquals(downsampled, standard, 0f)
         val shorter = FmVoiceRenderer.renderPreviewAttack(bright, 127, 3072) {}
         assertEquals(3072, shorter.size)
-        assertArrayEquals(standard.copyOf(2900), shorter.copyOf(2900), 0f)
+        assertArrayEquals(standard.copyOf(3072), shorter, 0f)
         assertFalse(render(bright).contentEquals(render(bright.copy(operator2 = bright.operator2!!.copy(endLevel = 0f)))))
     }
 

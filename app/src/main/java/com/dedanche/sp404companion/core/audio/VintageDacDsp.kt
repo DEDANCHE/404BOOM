@@ -41,6 +41,7 @@ internal object VintageDacDsp {
         val minFrames = (sampleRate * minTrimMs / 1000f).toInt()
         var firstIdx = -1
         for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
             if (abs(pcm[i]) > threshold) {
                 firstIdx = i
                 break
@@ -63,7 +64,8 @@ internal object VintageDacDsp {
         var prevX = 0.0
         var prevY = 0.0
         for (i in pcm.indices) {
-            val x = pcm[i].toDouble()
+            RenderCancellation.checkpoint(i)
+            val x = finiteSample(pcm[i])
             val y = x - prevX + r * prevY
             prevX = x
             prevY = y
@@ -131,6 +133,7 @@ internal object VintageDacDsp {
         var a3 = g * a2
 
         for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
             if (i >= holdSamples && !settled) {
                 env *= decayCoeff
                 if (env < 1e-4) {
@@ -143,7 +146,7 @@ internal object VintageDacDsp {
                 a2 = g * a1
                 a3 = g * a2
             }
-            var s = pcm[i].toDouble()
+            var s = finiteSample(pcm[i])
             for (p in 0 until passes) {
                 val v3 = s - ic2[p]
                 val v1 = a1 * ic1[p] + a2 * v3
@@ -187,7 +190,8 @@ internal object VintageDacDsp {
         var y1 = 0.0
         var y2 = 0.0
         for (i in pcm.indices) {
-            val x0 = pcm[i].toDouble()
+            RenderCancellation.checkpoint(i)
+            val x0 = finiteSample(pcm[i])
             val y0 = nb0 * x0 + nb1 * x1 + nb2 * x2 - na1 * y1 - na2 * y2
             x2 = x1
             x1 = x0
@@ -203,7 +207,8 @@ internal object VintageDacDsp {
         val asym = asymmetry.coerceIn(0f, 0.08f).toDouble()
         val norm = 1.0 / tanh(g)
         for (i in pcm.indices) {
-            val x = pcm[i].toDouble()
+            RenderCancellation.checkpoint(i)
+            val x = finiteSample(pcm[i])
             val shaped = x + asym * x * x
             pcm[i] = (tanh(shaped * g) * norm).toFloat()
         }
@@ -220,6 +225,7 @@ internal object VintageDacDsp {
         val holdSamples = ((safeHoldMs / 1000f) * sampleRate).toInt().coerceAtMost(pcm.size)
         val tauSamples = ((decayMs / 1000f) * sampleRate).coerceAtLeast(1f)
         for (i in holdSamples until pcm.size) {
+            RenderCancellation.checkpoint(i)
             val env = kotlin.math.exp(-(i - holdSamples).toFloat() / tauSamples)
             pcm[i] *= env
         }
@@ -296,7 +302,8 @@ internal object VintageDacDsp {
             var y1 = 0.0
             var y2 = 0.0
             for (i in pcm.indices) {
-                val x0 = pcm[i].toDouble()
+                RenderCancellation.checkpoint(i)
+                val x0 = finiteSample(pcm[i])
                 val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
                 x2 = x1
                 x1 = x0
@@ -309,6 +316,7 @@ internal object VintageDacDsp {
             val drive = 1.0 + softClipDrive
             val norm = 1.0 / tanh(drive)
             for (i in pcm.indices) {
+                RenderCancellation.checkpoint(i)
                 pcm[i] = (tanh(pcm[i] * drive) * norm).toFloat()
             }
         }
@@ -328,15 +336,22 @@ internal object VintageDacDsp {
 
     fun applyVelocityInPlace(pcm: FloatArray, sampleRate: Int, velocity: Int) {
         if (velocity >= 127 || pcm.isEmpty() || sampleRate <= 0) return
-        val v = velocity.coerceIn(1, 127) / 127f
+        if (velocity <= 0) {
+            pcm.fill(0f)
+            return
+        }
+        val v = velocity / 127f
         val gain = 0.14f + 0.86f * v * v
         val fc = (3200f + 14_000f * v).coerceIn(500f, sampleRate * 0.44f).toDouble()
         val a = exp(-2.0 * PI * fc / sampleRate)
         val b = 1.0 - a
         var lp = 0.0
         for (i in pcm.indices) {
-            lp = b * pcm[i] + a * lp
+            RenderCancellation.checkpoint(i)
+            lp = b * finiteSample(pcm[i]) + a * lp
             pcm[i] = (lp * gain).toFloat()
         }
     }
+
+    private fun finiteSample(sample: Float): Double = if (sample.isFinite()) sample.toDouble() else 0.0
 }

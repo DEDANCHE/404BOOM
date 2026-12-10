@@ -97,10 +97,10 @@ class MalletBarSynthTest {
             val soft = MalletBarSynth.renderPreviewAttack(patch, 46, 3072)
             val hard = MalletBarSynth.renderPreviewAttack(patch, 120, 3072)
             val shifted = MalletBarSynth.renderPreviewAttack(patch.copy(strikePosition = .43f), 120, 3072)
-            assertEquals(3072, hard.size)
+            assertEquals(6144, hard.size)
             assertFalse(hard.contentEquals(soft))
             assertFalse(hard.contentEquals(shifted))
-            assertTrue(rms(hard, 0, hard.size) > rms(soft, 0, soft.size))
+            assertTrue(rmsFloat(hard) > rmsFloat(soft))
         }
         val vibe = kit[0].copy(instrument = MalletInstrument.VIBRAPHONE, vibMotorHz = 4.2f, vibMotorDepth = .32f)
         assertEquals(4.2f, vibe.copy(resonatorDetune = .96f).motorHz, 0f)

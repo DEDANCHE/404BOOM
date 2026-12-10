@@ -129,7 +129,7 @@ class ImportExportRegressionTest {
     @Test fun downsamplingRejectsFrequenciesAboveDestinationNyquist() {
         fun amplitudeAfterConversion(hz: Int, probe: Int): Double {
             val input = ShortArray(9600) { (10000 * sin(2 * PI * hz * it / 96000)).roundToInt().toShort() }
-            val output = AudioDecoder.resampleLinear(input, 1, 96000, 48000)
+            val output = AudioDecoder.resamplePcm(input, 1, 96000, 48000)
             val interior = 100 until output.size - 100
             return 2 * abs(interior.sumOf { output[it] * sin(2 * PI * probe * it / 48000) }) / interior.count()
         }

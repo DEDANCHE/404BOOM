@@ -12,6 +12,8 @@ import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.RenderCancellation
+import com.dedanche.sp404companion.core.audio.SynthesisRenderProfile
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,14 +64,19 @@ internal class Sp404LocalZipExporter(
         ): Map<WavBitFormat, ByteArray> = OfflineFloatAdmission.run {
             for (fmt in activeFormats) require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
             if (activeFormats.isEmpty()) return@run emptyMap()
-            val stored = (pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad)
-            val hasStoredFloat = if (exportStereo && pad.stereoPcm != null) {
-                pad.storedStereoFloat() != null
-            } else {
-                pad.storedMonoFloat() != null
-            }
-            val rendered96 = if (!stored || WavBitFormat.PCM_24BIT in activeFormats) {
-                KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
+            val stored = KitShaper.usesStoredAudio(pad)
+            val storedFloat = if (stored) {
+                KitShaper.resolveStoredPadFloat(pad, exportStereo, allowPcmFallback = false)
+            } else null
+            val rendered96 = if (!stored) {
+                KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
+            } else if (WavBitFormat.PCM_24BIT in activeFormats) {
+                if (storedFloat == null) {
+                    KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
+                } else {
+                    val (pcm, channels) = storedFloat
+                    ExportRateConverter.doubleRate(pcm, channels) to channels
+                }
             } else null
             buildMap(activeFormats.size) {
                 for (fmt in activeFormats) {
@@ -79,14 +87,15 @@ internal class Sp404LocalZipExporter(
                         }
                         !stored -> {
                             val (frames, channels) = checkNotNull(rendered96)
+                            val reduced = SynthesisRenderProfile.at(pad.renderRecipe?.profile ?: SynthesisRenderProfile.STEEP_FILTERS) {
+                                ExportRateConverter.halfRate(frames, channels)
+                            }
                             Sp404UsbProtocol.floatPcmToWav(
-                                ExportRateConverter.halfRate(frames, channels), fmt, fmt.exportSampleRate, channels
+                                reduced, fmt, fmt.exportSampleRate, channels
                             )
                         }
-                        hasStoredFloat -> {
-                            val (frames, channels) = KitShaper.resolvePadFloatForExport(
-                                pad, padsInKit, shapingConfig, exportStereo, sampleRate = fmt.exportSampleRate
-                            )
+                        storedFloat != null -> {
+                            val (frames, channels) = storedFloat
                             Sp404UsbProtocol.floatPcmToWav(frames, fmt, fmt.exportSampleRate, channels)
                         }
                         else -> {
@@ -276,7 +285,7 @@ internal class Sp404LocalZipExporter(
 
             val stagedFile = java.io.File.createTempFile(ZIP_STAGE_PREFIX, ".zip", appContext.cacheDir)
             temporary = stagedFile
-            val result = stagedFile.outputStream().buffered().use(render)
+            val result = runInterruptible { stagedFile.outputStream().buffered().use(render) }
             kotlin.coroutines.coroutineContext.ensureActive()
             val stagedHash = stagedFile.inputStream().use(::sha256Stream)
             check(resolver.openInputStream(destination)?.use { it.read() == -1 } == true) {
@@ -393,6 +402,7 @@ internal class Sp404LocalZipExporter(
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
 
                 entry.pads.forEachIndexed { idx, pad ->
+                    RenderCancellation.checkpoint(0)
                     if (pad.pcm.isEmpty()) return@forEachIndexed
                     val wavsByFmt = encodePadWavs(pad, entry.pads, activeFormats, exportStereo, entry.shapingConfig)
                     for (fmt in activeFormats) {
@@ -441,6 +451,7 @@ internal class Sp404LocalZipExporter(
         ZipOutputStream(outputStream).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)
             pads.forEachIndexed { idx, pad ->
+                RenderCancellation.checkpoint(0)
                 if (pad.pcm.isEmpty()) return@forEachIndexed
                 val wavsByFmt = encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)
                 for (fmt in activeFormats) {

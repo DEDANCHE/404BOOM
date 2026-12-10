@@ -13,6 +13,7 @@ import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import org.json.JSONObject
 import java.util.Locale
 
@@ -116,9 +117,11 @@ internal class Sp404SafFolderExporter(
             pads.forEachIndexed { idx, pad ->
                 kotlin.coroutines.coroutineContext.ensureActive()
                 if (pad.pcm.isEmpty()) return@forEachIndexed
-                val encodedByFmt = Sp404LocalZipExporter.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)
+                val encodedByFmt = runInterruptible {
+                    Sp404LocalZipExporter.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)
+                }
                 activeFormats.forEachIndexed { fmtIdx, fmt ->
-                    val wav = encodedByFmt[fmt] ?: return@forEachIndexed
+                    val wav = encodedByFmt.getValue(fmt)
                     val fileName = Sp404UsbBankExporter.formatExportWavName(
                         engineTag, pad, idx, seq + fmtIdx * activePadCount + padOrd
                     )

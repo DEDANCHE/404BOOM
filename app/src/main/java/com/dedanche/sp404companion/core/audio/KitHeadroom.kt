@@ -54,13 +54,19 @@ internal object KitHeadroom {
     /**
      * Float32 counterpart to [matchHeadroom] preserving full IEEE-754 precision.
      */
-    fun matchHeadroomFloat(pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0): FloatArray {
+    fun matchHeadroomFloat(
+        pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0,
+        checkCancelled: () -> Unit = {}
+    ): FloatArray {
         if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
         val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
         if (safePostGain <= 0.0) return OfflineFloatAdmission.floats(pcm.size)
         var peakAbs = 0.0
         var hasNonFinite = false
-        for (s in pcm) {
+        for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
+            if ((i and 1023) == 0) checkCancelled()
+            val s = pcm[i]
             if (!s.isFinite()) {
                 hasNonFinite = true
                 continue
@@ -81,7 +87,10 @@ internal object KitHeadroom {
         val activeThreshold = maxOf(peakAbs * 0.01, 2.0 / 32767.0)
         var sumSq = 0.0
         var activeCount = 0
-        for (s in pcm) {
+        for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
+            if ((i and 1023) == 0) checkCancelled()
+            val s = pcm[i]
             val v = if (s.isFinite()) s.toDouble() else 0.0
             val a = kotlin.math.abs(v)
             if (a >= activeThreshold) {
@@ -109,6 +118,7 @@ internal object KitHeadroom {
         val out = OfflineFloatAdmission.floats(pcm.size)
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
+            if ((i and 1023) == 0) checkCancelled()
             val s = if (pcm[i].isFinite()) pcm[i].toDouble() else 0.0
             val limited = SynthAudioCommon.softLimit(s * gain) * safePostGain
             out[i] = limited.toFloat()

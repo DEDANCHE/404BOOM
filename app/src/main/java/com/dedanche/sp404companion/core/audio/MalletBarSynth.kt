@@ -237,13 +237,13 @@ object MalletBarSynth {
 
     internal fun renderPreviewAttack(
         patch: MalletBarPatch, velocity: Int, frames: Int, checkCancelled: () -> Unit = {}
-    ): ShortArray {
+    ): FloatArray {
         require(frames in 1..4096)
         val previous = previewFrames.get()
         previewFrames.set(frames)
         return try {
-            withDirectRate {
-                OfflineRenderRate.at(SAMPLE_RATE) { render(patch, velocity, checkCancelled) }
+            OfflineRenderRate.at(OfflineRenderRate.HIGH) {
+                FloatRenderCapture.direct { render(patch, velocity, checkCancelled) }
             }
         } finally {
             if (previous == null) previewFrames.remove() else previewFrames.set(previous)
@@ -274,8 +274,8 @@ object MalletBarSynth {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val p = patch.validated()
-        if (velocity <= 0 || p.level <= 0f) return FloatRenderCapture.silence(offlineRate / 10)
         val rate = offlineRate
+        if (velocity <= 0 || p.level <= 0f) return FloatRenderCapture.silence(frameBudget(rate, rate / 10))
         if (directRate.get() == true) {
             if (FloatRenderCapture.nativeOnly()) {
                 return renderMaster(p, velocity, checked)

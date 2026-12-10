@@ -1,25 +1,60 @@
 package com.dedanche.sp404companion
 
+import com.dedanche.sp404companion.core.audio.AntiAliasFilter
+import com.dedanche.sp404companion.core.audio.DriveCharacter
+import com.dedanche.sp404companion.core.audio.PostChainProcessor
 import com.dedanche.sp404companion.core.audio.Tr505SampleBank
 import com.dedanche.sp404companion.core.audio.Tr707SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDacDsp
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
+import com.dedanche.sp404companion.core.audio.VintageMode
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.seq.SeqAddress
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqPattern
 import com.dedanche.sp404companion.core.seq.SeqPatternBin
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VintageDacDspTest {
+
+    @Test
+    fun damagedSamplesCannotPoisonTheDacReconstructionOrSynthesisFilterState() {
+        val original = FloatArray(4096) { (0.32 * sin(it * .14)).toFloat() }
+        val damaged = original.copyOf().apply { set(503, Float.NaN); set(917, Float.POSITIVE_INFINITY) }
+        val clean = original.copyOf().apply { set(503, 0f); set(917, 0f) }
+        for (rate in listOf(48000, 96000)) {
+            for (sweep in listOf(0f, 3600f)) {
+                val profile = VintageDacDsp.DacProfile(6500f, envSweepHz = sweep, poles = 4, drive = .12f, eqGainDb = 2f, eqFreqHz = 750f)
+                val expected = clean.copyOf()
+                val actual = damaged.copyOf()
+                VintageDacDsp.processMachineDacInPlace(expected, rate, profile)
+                VintageDacDsp.processMachineDacInPlace(actual, rate, profile)
+                assertArrayEquals(expected, actual, 0f)
+                assertTrue(rms(actual, 1300, actual.size) > .05)
+                VintageDacDsp.applyVelocityInPlace(actual, rate, 0)
+                assertTrue(actual.all { it == 0f })
+            }
+            for (filter in AntiAliasFilter.entries) {
+                fun render(input: FloatArray): DoubleArray {
+                    val chain = PostChainProcessor(.4, DriveCharacter.WAVEFOLD, VintageMode.VINTAGE_12BIT, filter, rate, 4)
+                    return input.indices.mapNotNull { i ->
+                        if (chain.step(i, input[i].toDouble())) chain.outputSample else null
+                    }.toDoubleArray()
+                }
+                assertArrayEquals(render(clean), render(damaged), 0.0)
+            }
+        }
+    }
 
     private fun rms(samples: FloatArray, start: Int, end: Int): Double {
         val from = start.coerceIn(0, samples.size)

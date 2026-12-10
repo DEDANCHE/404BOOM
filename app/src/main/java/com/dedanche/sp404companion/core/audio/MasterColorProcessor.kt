@@ -19,6 +19,80 @@ object MasterColorProcessor {
     private val INV_TANH_135 = 1.0 / tanh(1.35)
     private val INV_TANH_165 = 1.0 / tanh(1.65)
 
+    private class Sp1200Clock(sampleRate: Int) {
+        private val step = 26040.0 / sampleRate
+        private val release = exp(-1.0 / (sampleRate * 0.024))
+        private var phase = 1.0
+        private var envelope = 0.0
+        var latch = false
+            private set
+        var blend = 0.0
+            private set
+
+        fun advance(peak: Double) {
+            envelope = if (peak > envelope) peak else envelope * release + peak * (1.0 - release)
+            blend = ((envelope - 0.02) / 0.08).coerceIn(0.0, 1.0)
+            phase += step
+            latch = phase >= 1.0
+            if (latch) phase -= floor(phase)
+        }
+    }
+
+    private class Sp1200Channel(sampleRate: Int) {
+        private val emphasisAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / sampleRate)
+        private val shelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / sampleRate)
+        private val cutoff = minOf(9600.0, sampleRate * 0.40)
+        private val recon1 = ResonantSvf(cutoff, 0.62, sampleRate)
+        private val recon2 = ResonantSvf(cutoff, 1.38, sampleRate)
+        private val profile = SynthesisRenderProfile.current
+        private val adc = if (sampleRate > 26_040 && profile != SynthesisRenderProfile.ORIGINAL) {
+            ButterworthLowPass(10_000.0, sampleRate, order = if (profile == SynthesisRenderProfile.STEEP_FILTERS) 16 else 8)
+        } else null
+        private val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
+        private var emphasisLp = 0.0
+        private var shelf = 0.0
+        private var held = 0.0
+        private var dcIn = 0.0
+        private var dcOut = 0.0
+
+        fun process(x: Double, clock: Sp1200Clock): Double {
+            emphasisLp += emphasisAlpha * (x - emphasisLp)
+            val preWarm = FastDspMath.fastTanh((x + (x - emphasisLp) * 0.28) * 1.22) * 0.86
+            // Band-limit harmonics from the input stage before sampling at the slower hardware clock.
+            val adcIn = adc?.process(preWarm) ?: preWarm
+            if (clock.latch) {
+                held = if (clock.blend > 0.0) {
+                    val q = SynthAudioCommon.quantizeVintage(adcIn, VintageMode.VINTAGE_12BIT).coerceIn(-1.0, 1.0)
+                    q + 0.0012 * q * abs(q)
+                } else x
+            }
+            val recon = recon2.process(FastDspMath.fastTanh(recon1.process(held) * 1.12) * 0.90)
+            shelf += shelfAlpha * (recon - shelf)
+            val blended = x + ((recon + shelf * 0.14) - x) * clock.blend
+            val dc = blended - dcIn + dcCoeff * dcOut
+            dcIn = blended
+            dcOut = dc
+            return SynthAudioCommon.softLimit(dc)
+        }
+    }
+
+    private inline fun processSp1200Stereo(
+        frames: Int, sampleRate: Int, checkCancelled: () -> Unit,
+        readLeft: (Int) -> Double, readRight: (Int) -> Double,
+        write: (Int, Double, Double) -> Unit
+    ) {
+        val clock = Sp1200Clock(sampleRate)
+        val left = Sp1200Channel(sampleRate)
+        val right = Sp1200Channel(sampleRate)
+        for (i in 0 until frames) {
+            if ((i and 4095) == 0) checkCancelled()
+            val xL = readLeft(i)
+            val xR = readRight(i)
+            clock.advance(maxOf(abs(xL), abs(xR)))
+            write(i, left.process(xL, clock), right.process(xR, clock))
+        }
+    }
+
     /** 4-point Catmull-Rom cubic Hermite interpolation preserves HF clarity during pitch modulation. */
     private fun catmullRomRead(buf: DoubleArray, readPos: Double): Double {
         val idx1 = floor(readPos).toInt()
@@ -119,49 +193,7 @@ object MasterColorProcessor {
                     output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             } else if (mode == MasterColorMode.SP1200_26KHZ) {
-                val clockStep = 26040.0 / fs
-                var clockPhase = 1.0
-                var heldL = 0.0; var heldR = 0.0
-                var preEmphL = 0.0; var preEmphR = 0.0
-                val preEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / fs)
-                var lowShelfL = 0.0; var lowShelfR = 0.0
-                val lowShelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / fs)
-                val sp12Cut = minOf(9600.0, fs * 0.40)
-                val ssmL1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmL2 = ResonantSvf(sp12Cut, 1.38, fs)
-                val ssmR1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmR2 = ResonantSvf(sp12Cut, 1.38, fs)
-                val envRel = exp(-1.0 / (fs * 0.024))
-                var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
-                for (i in 0 until frames) {
-                    if (i % 4096 == 0) checkCancelled()
-                    val xL = pcm[i * 2] / 32768.0
-                    val xR = pcm[i * 2 + 1] / 32768.0
-                    val linkedAbs = maxOf(abs(xL), abs(xR))
-                    env = if (linkedAbs > env) linkedAbs else env * envRel + linkedAbs * (1.0 - envRel)
-                    preEmphL += preEmphAlpha * (xL - preEmphL); preEmphR += preEmphAlpha * (xR - preEmphR)
-                    val preWarmL = FastDspMath.fastTanh((xL + (xL - preEmphL) * 0.28) * 1.22) * 0.86
-                    val preWarmR = FastDspMath.fastTanh((xR + (xR - preEmphR) * 0.28) * 1.22) * 0.86
-                    clockPhase += clockStep
-                    if (clockPhase >= 1.0) {
-                        clockPhase -= floor(clockPhase)
-                        if (env > 0.02) {
-                            val qL = ((preWarmL * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
-                            val qR = ((preWarmR * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
-                            heldL = qL + 0.0012 * qL * abs(qL)
-                            heldR = qR + 0.0012 * qR * abs(qR)
-                        } else {
-                            heldL = xL; heldR = xR
-                        }
-                    }
-                    val reconL = ssmL2.process(FastDspMath.fastTanh(ssmL1.process(heldL) * 1.12) * 0.90)
-                    val reconR = ssmR2.process(FastDspMath.fastTanh(ssmR1.process(heldR) * 1.12) * 0.90)
-                    lowShelfL += lowShelfAlpha * (reconL - lowShelfL); lowShelfR += lowShelfAlpha * (reconR - lowShelfR)
-                    val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
-                    val blendedL = xL + ((reconL + lowShelfL * 0.14) - xL) * blend
-                    val blendedR = xR + ((reconR + lowShelfR * 0.14) - xR) * blend
-                    val dcL = blendedL - dcInL + dcCoeff * dcOutL; dcInL = blendedL; dcOutL = dcL
-                    val dcR = blendedR - dcInR + dcCoeff * dcOutR; dcInR = blendedR; dcOutR = dcR
-                    val satL = SynthAudioCommon.softLimit(dcL)
-                    val satR = SynthAudioCommon.softLimit(dcR)
+                processSp1200Stereo(frames, fs, checkCancelled, { pcm[it * 2] / 32768.0 }, { pcm[it * 2 + 1] / 32768.0 }) { i, satL, satR ->
                     output[i * 2] = (satL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                     output[i * 2 + 1] = (satR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
@@ -280,49 +312,12 @@ object MasterColorProcessor {
                 outR[i] = finiteFloat(dcR)
             }
         } else if (mode == MasterColorMode.SP1200_26KHZ) {
-            val clockStep = 26040.0 / fs
-            var clockPhase = 1.0
-            var heldL = 0.0; var heldR = 0.0
-            var preEmphL = 0.0; var preEmphR = 0.0
-            val preEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / fs)
-            var lowShelfL = 0.0; var lowShelfR = 0.0
-            val lowShelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / fs)
-            val sp12Cut = minOf(9600.0, fs * 0.40)
-            val ssmL1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmL2 = ResonantSvf(sp12Cut, 1.38, fs)
-            val ssmR1 = ResonantSvf(sp12Cut, 0.62, fs); val ssmR2 = ResonantSvf(sp12Cut, 1.38, fs)
-            val envRel = exp(-1.0 / (fs * 0.024))
-            var dcInL = 0.0; var dcOutL = 0.0; var dcInR = 0.0; var dcOutR = 0.0
-            for (i in 0 until frames) {
-                if ((i and 4095) == 0) checkCancelled()
-                val xL = left[i].toDouble().let { if (it.isFinite()) it else 0.0 }
-                val xR = right[i].toDouble().let { if (it.isFinite()) it else 0.0 }
-                val linkedAbs = maxOf(abs(xL), abs(xR))
-                env = if (linkedAbs > env) linkedAbs else env * envRel + linkedAbs * (1.0 - envRel)
-                preEmphL += preEmphAlpha * (xL - preEmphL); preEmphR += preEmphAlpha * (xR - preEmphR)
-                val preWarmL = FastDspMath.fastTanh((xL + (xL - preEmphL) * 0.28) * 1.22) * 0.86
-                val preWarmR = FastDspMath.fastTanh((xR + (xR - preEmphR) * 0.28) * 1.22) * 0.86
-                clockPhase += clockStep
-                if (clockPhase >= 1.0) {
-                    clockPhase -= floor(clockPhase)
-                    if (env > 0.02) {
-                        val qL = ((preWarmL * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
-                        val qR = ((preWarmR * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
-                        heldL = qL + 0.0012 * qL * abs(qL)
-                        heldR = qR + 0.0012 * qR * abs(qR)
-                    } else {
-                        heldL = xL; heldR = xR
-                    }
-                }
-                val reconL = ssmL2.process(FastDspMath.fastTanh(ssmL1.process(heldL) * 1.12) * 0.90)
-                val reconR = ssmR2.process(FastDspMath.fastTanh(ssmR1.process(heldR) * 1.12) * 0.90)
-                lowShelfL += lowShelfAlpha * (reconL - lowShelfL); lowShelfR += lowShelfAlpha * (reconR - lowShelfR)
-                val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
-                val blendedL = xL + ((reconL + lowShelfL * 0.14) - xL) * blend
-                val blendedR = xR + ((reconR + lowShelfR * 0.14) - xR) * blend
-                val dcL = blendedL - dcInL + dcCoeff * dcOutL; dcInL = blendedL; dcOutL = dcL
-                val dcR = blendedR - dcInR + dcCoeff * dcOutR; dcInR = blendedR; dcOutR = dcR
-                outL[i] = finiteFloat(SynthAudioCommon.softLimit(dcL))
-                outR[i] = finiteFloat(SynthAudioCommon.softLimit(dcR))
+            processSp1200Stereo(frames, fs, checkCancelled,
+                { left[it].toDouble().let { x -> if (x.isFinite()) x else 0.0 } },
+                { right[it].toDouble().let { x -> if (x.isFinite()) x else 0.0 } }
+            ) { i, l, r ->
+                outL[i] = finiteFloat(l)
+                outR[i] = finiteFloat(r)
             }
         } else {
             val att = exp(-1.0 / (fs * 0.001))
@@ -481,52 +476,13 @@ object MasterColorProcessor {
             }
 
             MasterColorMode.SP1200_26KHZ -> {
-                // Authentic E-mu SP-1200: pre-ADC emphasis -> 26.04 kHz 12-bit R-2R S&H -> 4-pole SSM2044 OTA filter -> 165 Hz transformer weight
-                val clockStep = 26040.0 / fs
-                var clockPhase = 1.0
-                var heldSample = 0.0
-                var preEmphLp = 0.0
-                val preEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / fs)
-                var lowShelfLp = 0.0
-                val lowShelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / fs)
-                val sp12Cut = minOf(9600.0, fs * 0.40)
-                val ssmStage1 = ResonantSvf(sp12Cut, 0.62, fs)
-                val ssmStage2 = ResonantSvf(sp12Cut, 1.38, fs)
-                var env = 0.0
-                val envRel = exp(-1.0 / (fs * 0.024))
-                var dcIn = 0.0
-                var dcOut = 0.0
-                val dcCoeff = exp(-2.0 * PI * 5.0 / fs)
-
+                val clock = Sp1200Clock(fs)
+                val channel = Sp1200Channel(fs)
                 for (i in 0 until size) {
                     if (i % 4096 == 0) checkCancelled()
                     val x = readSample(i)
-                    val ax = abs(x)
-                    env = if (ax > env) ax else env * envRel + ax * (1.0 - envRel)
-                    preEmphLp += preEmphAlpha * (x - preEmphLp)
-                    val emphasized = x + (x - preEmphLp) * 0.28
-                    val preWarm = FastDspMath.fastTanh(emphasized * 1.22) * 0.86
-                    clockPhase += clockStep
-                    if (clockPhase >= 1.0) {
-                        clockPhase -= floor(clockPhase)
-                        heldSample = if (env > 0.02) {
-                            val q = ((preWarm * 2048.0).roundToInt() / 2048.0).coerceIn(-1.0, 1.0)
-                            q + 0.0012 * q * abs(q)
-                        } else {
-                            x
-                        }
-                    }
-                    val st1 = ssmStage1.process(heldSample)
-                    val otaWarm = FastDspMath.fastTanh(st1 * 1.12) * 0.90
-                    val recon = ssmStage2.process(otaWarm)
-                    lowShelfLp += lowShelfAlpha * (recon - lowShelfLp)
-                    val sp12Out = recon + lowShelfLp * 0.14
-                    val blend = ((env - 0.02) / 0.08).coerceIn(0.0, 1.0)
-                    val blended = x + (sp12Out - x) * blend
-                    val dc = blended - dcIn + dcCoeff * dcOut
-                    dcIn = blended
-                    dcOut = dc
-                    writeSample(i, SynthAudioCommon.softLimit(dc))
+                    clock.advance(abs(x))
+                    writeSample(i, channel.process(x, clock))
                 }
             }
 
