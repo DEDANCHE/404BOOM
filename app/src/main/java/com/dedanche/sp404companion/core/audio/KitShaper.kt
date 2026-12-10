@@ -46,7 +46,7 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.INDUSTRIAL_EBM -> 132
     KitFlavor.TECH_HOUSE_GROOVE -> 126
     KitFlavor.RANDOM -> 115
-    KitFlavor.TR808_CLASSIC -> 124
+    KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY -> 124
     KitFlavor.TR909_CLASSIC -> 126
     else -> checkNotNull(baseStyle).suggestedBpm()
 }

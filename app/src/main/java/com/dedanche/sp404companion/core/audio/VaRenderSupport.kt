@@ -176,19 +176,28 @@ internal class Va808MetalVoice(
     drift: Double,
     voice: DrumVoice,
     renderRate: Int,
-    outputRate: Int
+    outputRate: Int,
+    calibrated808: Boolean
 ) {
     private val cymbal = voice == DrumVoice.CYMBAL
     private val closed = voice == DrumVoice.CLOSED_HAT
     private val oscillators = VaSixOscMetalBank(rng, drift, renderRate, outputRate)
-    private val upperBand = ResonantSvf(7100.0, 0.97, renderRate)
-    private val hatHighPass = ResonantSvf(if (closed) 7600.0 else 6600.0, 0.78, renderRate)
+    private val calibratedOpen = calibrated808 && voice == DrumVoice.OPEN_HAT
+    private val upperBand = ResonantSvf(if (calibratedOpen) 7600.0 else 7100.0,
+        if (calibratedOpen) 1.40 else 0.97, renderRate)
+    private val hatHighPass = ResonantSvf(when {
+        closed -> 7600.0
+        calibratedOpen -> 7400.0
+        else -> 6600.0
+    }, 0.78, renderRate)
     private val hatAir = ResonantSvf(if (closed) 10400.0 else 9300.0, 0.71, renderRate)
     private val hatSubClean = ResonantSvf(2800.0, 0.71, renderRate)
     private val lowerBand = ResonantSvf(3440.0, 1.10, renderRate)
     private val upperHighPass = ResonantSvf(5700.0, 0.77, renderRate)
     private val lowerHighPass = ResonantSvf(2200.0, 0.71, renderRate)
     private val attackHighPass = ResonantSvf(7900.0, 0.72, renderRate)
+    private val closedHatAir = if (closed && calibrated808) ResonantSvf(13000.0, 0.9, renderRate) else null
+    private val cymbalTransientAir = if (cymbal && calibrated808) ResonantSvf(11600.0, 1.35, renderRate) else null
 
     fun process(pitch: Double, decay: Double, transient: Double, toneNorm: Double = 0.65): Double {
         val bankPitch = if (cymbal) 360.0 * (pitch / 4200.0).coerceIn(0.75, 1.35) else pitch
@@ -198,7 +207,9 @@ internal class Va808MetalVoice(
             val band = hatHighPass.processHighPass(high)
             val air = hatAir.processHighPass(raw)
             // Calibrated to CH Combo 808 (8.4 kHz Cent, -7 dB Air) & OH 808 (8.3 kHz Cent, <-70 dB Low)
-            val mixture = if (closed) band * 0.84 + air * 0.62 else band + air * 0.34
+            val mixture = if (closed) band * 0.84 + air * 0.62 +
+                (closedHatAir?.processHighPass(raw) ?: 0.0) * 2.4
+            else band + air * (if (calibratedOpen) 0.18 else 0.34)
             return hatSubClean.processHighPass(vca(mixture, decay) * 4.6)
         }
 
@@ -208,7 +219,8 @@ internal class Va808MetalVoice(
         val edge = attackHighPass.processHighPass(vca(high, transient))
         val sizzle = upperHighPass.processHighPass(vca(high, decay))
         val body = lowerHighPass.processHighPass(vca(low, decay * (0.40 + 0.60 * transient)))
-        return edge * (0.95 + 0.75 * t) + sizzle * (1.45 + 1.35 * t) + body * (1.55 - 0.85 * t)
+        val tail = edge * (0.95 + 0.75 * t) + sizzle * (1.45 + 1.35 * t) + body * (1.55 - 0.85 * t)
+        return cymbalTransientAir?.let { tail + vca(it.processBandPass(raw), transient) * (2.8 + 1.55 * t) } ?: tail
     }
 
     private fun vca(input: Double, envelope: Double): Double {
@@ -222,7 +234,8 @@ internal class VaMachineClap(
     private val tr808: Boolean,
     spread: Double,
     decay: Double,
-    renderRate: Int
+    renderRate: Int,
+    calibrated808: Boolean
 ) {
     private val spacing = spread * (if (tr808) 0.84 else 1.0)
     private val burstCount = 4
@@ -231,11 +244,20 @@ internal class VaMachineClap(
     private val band = ResonantSvf(if (tr808) 1050.0 else 1100.0, if (tr808) 1.55 else 1.85, renderRate)
     private val tailBand = ResonantSvf(if (tr808) 1040.0 else 1080.0, if (tr808) 1.15 else 1.45, renderRate)
     private val edge = ResonantSvf(if (tr808) 2800.0 else 3600.0, if (tr808) 0.80 else 0.85, renderRate)
-    private val edgeGain = if (tr808) 0.16 else 0.24
+    private val edgeGain = when {
+        calibrated808 -> 0.22
+        tr808 -> 0.16
+        else -> 0.24
+    }
     private val tailDecayStep = exp(-1.0 / (renderRate * decay.coerceAtLeast(0.025)))
     private val tailRise = if (tr808) 0.0018 else 0.0016
     private val tailRiseStep = exp(-1.0 / (renderRate * tailRise))
-    private val tailLevel = if (tr808) 0.58 else 0.52
+    private val burstGains = if (calibrated808) doubleArrayOf(0.40, 0.62, 0.84, 1.0) else null
+    private val tailLevel = when {
+        calibrated808 -> 0.73
+        tr808 -> 0.58
+        else -> 0.52
+    }
     private var tailAttack = 1.0
     private var tailGain = 1.0
     val tailStart = spacing * (burstCount - 1)
@@ -248,7 +270,7 @@ internal class VaMachineClap(
             val age = t - spacing * burst
             val attack = smoothSpectralTransition(age / rise)
             val fall = exp(-shape * age / spacing)
-            tanh(filtered * (1.6 + 0.65 * accent)) * attack * fall
+            tanh(filtered * (1.6 + 0.65 * accent)) * attack * fall * (burstGains?.get(burst) ?: 1.0)
         } else 0.0
         if (t < tailStart) return pulse
 

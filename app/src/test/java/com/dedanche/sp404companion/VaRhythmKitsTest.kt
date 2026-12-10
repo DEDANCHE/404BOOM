@@ -1,10 +1,17 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.PadPatchStorage
+import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.sin
 import kotlin.random.Random
 
 class VaRhythmKitsTest {
@@ -27,6 +34,7 @@ class VaRhythmKitsTest {
         assertTrue(resolved.all { it.rhythmModel == VaRhythmModel.TR808 || it.rhythmModel == VaRhythmModel.TR909 })
         assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR808 })
         assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR909 })
+        assertFalse(KitFlavor.TR808_FACTORY in resolved)
     }
 
     @Test fun machinePatchesRenderAllVoicesAndKeepTheirIdentity() {
@@ -69,8 +77,8 @@ class VaRhythmKitsTest {
         }
     }
 
-    private fun energyTimeMs(pcm: ShortArray): Double {
-        val targetEnergy = pcm.sumOf { it.toLong() * it } * 0.9
+    private fun energyTimeMs(pcm: ShortArray, fraction: Double = 0.9): Double {
+        val targetEnergy = pcm.sumOf { it.toLong() * it } * fraction
         var energy = 0L
         for ((i, sample) in pcm.withIndex()) {
             energy += sample.toLong() * sample
@@ -92,6 +100,71 @@ class VaRhythmKitsTest {
         return high / total
     }
 
+    private fun tonePower(pcm: ShortArray, frequency: Double): Double {
+        val frames = minOf(pcm.size, DrumSynth.SAMPLE_RATE / 20)
+        val step = 2.0 * PI * frequency / DrumSynth.SAMPLE_RATE
+        var cosine = 0.0
+        var sine = 0.0
+        for (frame in 0 until frames) {
+            val window = 0.5 - 0.5 * cos(2 * PI * frame / (frames - 1))
+            cosine += pcm[frame] * window * cos(step * frame)
+            sine += pcm[frame] * window * sin(step * frame)
+        }
+        return cosine * cosine + sine * sine
+    }
+
+    @Test fun tr808FactoryPresetHasFixedTuningAndRestoresItsCalibratedAudio() {
+        val flavor = KitFlavor.TR808_FACTORY
+        val reference = KitGenerator.generateRandomKit(flavor, random = Random(808), activePadIndices = emptySet())
+        val anotherRoll = KitGenerator.generateRandomKit(
+            flavor, rootNote = 48, scale = MusicalScale.CHROMATIC, random = Random(123), activePadIndices = emptySet()
+        )
+        assertEquals(16, reference.size)
+        assertEquals(reference, anotherRoll)
+        assertEquals(ChokeGroups.HATS, reference[4].muteGroup)
+        assertEquals(ChokeGroups.HATS, reference[6].muteGroup)
+        assertTrue(reference.all { it.drumPatch?.calibratedTr808 == true })
+        val tunedPads = listOf(0 to 185f, 1 to 280f, 9 to 90f, 10 to 185f, 12 to 400f, 14 to 135f)
+        for ((index, frequency) in tunedPads) assertEquals(frequency, reference[index].drumPatch!!.pitchHz, 0f)
+
+        val raw = KitGenerator.generateRandomKit(flavor, random = Random(8))
+        assertTrue(raw.all { pad -> pad.pcm.maxOf { abs(it.toInt()) } > 400 })
+        val decayWindows = listOf(
+            2 to 200.0..305.0, 3 to 17.0..50.0, 4 to 15.0..36.0, 6 to 180.0..285.0,
+            8 to 35.0..80.0, 11 to 29.0..75.0, 13 to 6.0..21.0, 15 to 275.0..380.0
+        )
+        for ((index, range) in decayWindows) {
+            val ms = energyTimeMs(raw[index].pcm)
+            assertTrue("${raw[index].name} energy decay ${ms}ms outside $range", ms in range)
+        }
+        assertTrue(energyTimeMs(raw[6].pcm, 0.5) in 75.0..106.0)
+        assertTrue(energyTimeMs(raw[8].pcm, 0.5) in 28.0..42.0)
+        assertTrue(energyTimeMs(raw[15].pcm, 0.5) in 30.0..70.0)
+        val cowbell = raw[11].pcm
+        val lowToHighDb = 10.0 * log10(tonePower(cowbell, 540.0) / tonePower(cowbell, 800.0))
+        assertTrue("Cowbell partial balance ${lowToHighDb}dB", lowToHighDb in -22.0..-11.0)
+
+        val config = KitShapingConfig(seed = 808)
+        val shaped = KitShaper.shapeKit(reference, config.dynamics, config.tailLimit, config.seed, config.masterColor)
+        val code = KitShareCodec.encodeSnapshot(
+            "VA", flavor.name, 36, MusicalScale.NATURAL_MINOR, flavor.suggestedBpm(), "0328",
+            shaped.map { PadSlotUi(it.padIndex, it) }, config
+        )
+        val restored = requireNotNull(KitShareCodec.decode(code)?.padSnapshot)
+        for (index in listOf(0, 3, 11)) {
+            val pad = restored[index].slot.kitPad
+            assertEquals(shaped[index].drumPatch, pad.drumPatch)
+            assertArrayEquals(shaped[index].pcm, KitShaper.recreatePad(pad) {}.pcm)
+        }
+
+        val legacyPatch = DrumPatch.default(DrumVoice.SNARE).copy(rhythmModel = VaRhythmModel.TR808)
+        val legacyPad = KitPad(3, "Legacy snare", ShortArray(0), drumPatch = legacyPatch)
+        val legacyJson = JSONObject(requireNotNull(PadPatchStorage.encode(legacyPad)))
+        legacyJson.getJSONObject("data").getJSONObject("drumPatch").remove("calibratedTr808")
+        val restoredLegacy = PadPatchStorage.restore(legacyPad.copy(drumPatch = null), legacyJson.toString())
+        assertEquals(legacyPatch, restoredLegacy.drumPatch)
+    }
+
     @Test fun selectedGenreAffectsTheMachineControls() {
         fun kick(flavor: KitFlavor): DrumPatch = KitGenerator.generateRandomKit(
             flavor, random = Random(8765), activePadIndices = emptySet()
@@ -100,6 +173,9 @@ class VaRhythmKitsTest {
         assertNotEquals(kick(KitFlavor.TR909_ACID_RAVE).decayMs, kick(KitFlavor.TR909_UK_GARAGE).decayMs)
         assertEquals(0f, kick(KitFlavor.TR909_ACID_RAVE).bridgeMix, 0f)
         assertTrue(kick(KitFlavor.TR808_MIAMI_BASS).bridgeMix > .8f)
+        assertTrue(kick(KitFlavor.TR808_MIAMI_BASS).calibratedTr808)
+        assertFalse(kick(KitFlavor.TR808_CLASSIC).calibratedTr808)
+        assertFalse(kick(KitFlavor.TR909_ACID_RAVE).calibratedTr808)
         val legacyPatch = DrumPatch.default(DrumVoice.KICK)
         val legacyPad = KitPad(0, "Kick", ShortArray(0), drumPatch = legacyPatch)
         assertEquals(legacyPatch, PadPatchStorage.restore(

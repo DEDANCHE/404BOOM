@@ -20,7 +20,7 @@ fun DrumPatch.validated(): DrumPatch {
         else -> 600f
     }
     val minTone = if (voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
-    return copy(pitchHz = pitchHz.coerceIn(voice.pitchRange), decayMs = decayMs.coerceIn(if (voice == DrumVoice.CLOSED_HAT) 8f else 20f, maxDecay),
+    return copy(pitchHz = pitchHz.coerceIn(pitchRange), decayMs = decayMs.coerceIn(minimumDecayMs, maxDecay),
         sweep = sweep.coerceIn(0f, 1f), noise = noise.coerceIn(0f, 1f), toneHz = toneHz.coerceIn(minTone, 18000f),
         drive = drive.coerceIn(0f, 1f), attackMs = attackMs.coerceIn(.1f, 30f), level = level.coerceIn(0f, 1f),
         pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f), noiseDecayMs = noiseDecayMs.coerceIn(0f, maxDecay),

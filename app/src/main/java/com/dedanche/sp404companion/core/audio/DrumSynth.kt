@@ -59,7 +59,8 @@ data class DrumPatch(
     val noiseColorQ: Float = 0f,
     val bridgeMix: Float = 0.25f,
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
-    val rhythmModel: VaRhythmModel? = null
+    val rhythmModel: VaRhythmModel? = null,
+    val calibratedTr808: Boolean = false
 ) {
     companion object {
         fun default(voice: DrumVoice): DrumPatch = when (voice) {
@@ -77,6 +78,22 @@ data class DrumPatch(
         }
     }
 }
+
+internal val DrumPatch.pitchRange: ClosedFloatingPointRange<Float>
+    get() = if (rhythmModel == VaRhythmModel.TR808 && voice == DrumVoice.PERC && percMode == PercMode.CONGA) {
+        150f..voice.pitchRange.endInclusive
+    } else voice.pitchRange
+
+internal val DrumPatch.minimumDecayMs: Float
+    get() = when {
+        voice == DrumVoice.CLOSED_HAT -> 8f
+        rhythmModel == VaRhythmModel.TR808 && calibratedTr808 && when (voice) {
+            DrumVoice.PERC -> percMode == PercMode.WOODBLOCK
+            DrumVoice.RIMSHOT, DrumVoice.SHAKER -> true
+            else -> false
+        } -> 8f
+        else -> 20f
+    }
 
 /** Oscillators, filtered noise and envelopes, rendered at adaptive 2x/4x rate before downsampling. */
 object DrumSynth {

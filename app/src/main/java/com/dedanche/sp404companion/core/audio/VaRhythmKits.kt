@@ -67,6 +67,39 @@ internal object VaRhythmKits {
             it.copy(patch = it.patch.copy(pitchDecayMs = 16f, noiseDecayMs = decay * 0.55f))
         }
 
+    // Panel controls centered. Tom/conga tuning follows Roland's service chart.
+    // Envelope constants are fitted to Fischer's individual-output recordings.
+    private val tr808Factory = listOf(
+        conga("Low Conga", 185f, 55f),
+        conga("Mid Conga", 280f, 30f),
+        pad("Bass Drum", KICK, 52f, 264f, 950f, .24f, bridge = .94f).let {
+            it.copy(patch = it.patch.copy(pitchDecayMs = 18f))
+        },
+        pad("Snare Drum", SNARE, 173f, 24f, 8800f, noise = .86f, bridge = .92f).let {
+            it.copy(patch = it.patch.copy(noiseDecayMs = 29f, snareSnappy = .68f))
+        },
+        pad("Closed Hat", CLOSED_HAT, 340f, 21f, 17400f, choke = ChokeGroups.HATS),
+        pad("Maracas", SHAKER, 5500f, 17f, 16800f, noise = .96f),
+        pad("Open Hat", OPEN_HAT, 340f, 115f, 15600f, choke = ChokeGroups.HATS),
+        pad("Rim Shot", RIMSHOT, 460f, 11f, 9000f, noise = .02f, bridge = .94f),
+        pad("Hand Clap", CLAP, 350f, 30f, 8600f, noise = .96f).let {
+            it.copy(patch = it.patch.copy(clapSpreadMs = 12.6f))
+        },
+        tom808("Low Tom", 90f, 92f, 1400f),
+        tom808("High Tom", 185f, 40f, 2300f),
+        pad("Cowbell", COWBELL, 540f, 87f, 6800f).let {
+            it.copy(patch = it.patch.copy(bellRatio = 800f / 540f, bellDamping = .28f))
+        },
+        conga("High Conga", 400f, 24f),
+        pad("Clave", PERC, 810f, 10f, 7600f, bridge = .92f),
+        tom808("Mid Tom", 135f, 58f, 1800f),
+        pad("Cymbal", CYMBAL, 4000f, 590f, 15800f)
+    ).mapIndexed { index, pad ->
+        pad.copy(patch = pad.patch.copy(
+            rhythmModel = VaRhythmModel.TR808, calibratedTr808 = true, seed = 80800 + index
+        ).validated())
+    }
+
     private fun kick909(name: String, pitch: Float, decay: Float, click: Float): Pad =
         pad(name, KICK, pitch, decay, 3800f, .72f, .10f, choke = ChokeGroups.BASS).let {
             it.copy(patch = it.patch.copy(
@@ -105,10 +138,11 @@ internal object VaRhythmKits {
         pad("Crash", CYMBAL, 4400f, 820f, 15200f)
     )
 
-    private fun pads(model: VaRhythmModel): List<Pad> = when (model) {
-        VaRhythmModel.TR808 -> tr808
-        VaRhythmModel.TR909 -> tr909
-        VaRhythmModel.VA -> error("No dedicated voice layout for VA")
+    private fun pads(flavor: KitFlavor): List<Pad> = when {
+        flavor == KitFlavor.TR808_CLASSIC -> tr808
+        flavor.rhythmModel == VaRhythmModel.TR808 -> tr808Factory
+        flavor.rhythmModel == VaRhythmModel.TR909 -> tr909
+        else -> error("No dedicated voice layout for VA")
     }
 
     fun generate(
@@ -119,14 +153,17 @@ internal object VaRhythmKits {
     ): List<KitPad> {
         val sharedTomScale = sharedPitchScale(DrumVoice.TOM, flavor, random)
         val sharedCongaScale = sharedPitchScale(DrumVoice.PERC, flavor, random)
-        val pads = pads(flavor.rhythmModel).mapIndexed { index, pad ->
+        val pads = pads(flavor).mapIndexed { index, pad ->
             checkCancelled()
-            val fixedScale = when {
-                pad.patch.voice == DrumVoice.TOM -> sharedTomScale
-                pad.patch.percMode == PercMode.CONGA -> sharedCongaScale
-                else -> null
+            val patch = if (flavor == KitFlavor.TR808_FACTORY) pad.patch else {
+                val fixedScale = when {
+                    pad.patch.voice == DrumVoice.TOM -> sharedTomScale
+                    pad.patch.percMode == PercMode.CONGA -> sharedCongaScale
+                    else -> null
+                }
+                voicePatch(pad.patch, flavor, random, fixedScale)
             }
-            KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = voicePatch(pad.patch, flavor, random, fixedScale))
+            KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = patch)
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checkCancelled()
@@ -138,7 +175,7 @@ internal object VaRhythmKits {
     }
 
     fun randomPatch(voice: DrumVoice, flavor: KitFlavor, random: Random): DrumPatch {
-        val matching = pads(flavor.rhythmModel).filter { it.patch.voice == voice }
+        val matching = pads(flavor).filter { it.patch.voice == voice }
         val patch = if (matching.isNotEmpty()) {
             matching[random.nextInt(matching.size)].patch
         } else {
@@ -151,7 +188,7 @@ internal object VaRhythmKits {
                 .copy(rhythmModel = flavor.rhythmModel)
                 .validated()
         }
-        return voicePatch(patch, flavor, random)
+        return if (flavor == KitFlavor.TR808_FACTORY) patch else voicePatch(patch, flavor, random)
     }
 
     private fun sharedPitchScale(voice: DrumVoice, flavor: KitFlavor, random: Random): Float {
