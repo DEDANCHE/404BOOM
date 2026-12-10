@@ -1,5 +1,6 @@
 package com.dedanche.sp404companion.core.audio
 
+import com.dedanche.sp404companion.core.usb.ExportRateConverter
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.math.pow
@@ -41,14 +42,14 @@ internal class MalletPreviewSample private constructor(
             } else pad.pcm
             val frames = minOf(pad.pcm.size / 2, pcm.size / 2, strikeFrames)
             if (frames < 32) return null
-            val reference = rms(pcm, frames)
-            val baseStrike = dry.copy(
-                malletHardness = dry.malletHardness,
-                strikePosition = dry.strikePosition
-            )
-            val baseAttack = MalletBarSynth.renderPreviewAttack(baseStrike, 120, frames, checkCancelled)
-            val baseColored = MasterColorProcessor.process(baseAttack, recipe.masterColor)
-            val baseRms = rms(baseColored, frames).coerceAtLeast(1.0)
+            val reference = rms(frames) { pcm[it] / 32768.0 }
+            fun renderAttack(strike: MalletBarPatch, velocity: Int): FloatArray = SynthesisRenderProfile.at(recipe.profile) {
+                val master = MalletBarSynth.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, checkCancelled)
+                val colored = MasterColorProcessor.processFloat(master, recipe.masterColor, OfflineRenderRate.HIGH, checkCancelled)
+                ExportRateConverter.halfRate(colored, 1, checkCancelled)
+            }
+            val base = renderAttack(dry, 120)
+            val baseRms = rms(minOf(frames, base.size)) { base[it].toDouble() }.coerceAtLeast(1.0 / 32768)
             val referenceGain = (reference / baseRms).coerceIn(0.12, 4.0)
             val attacks = ShortArray(frames * variants)
             for ((layer, velocity) in velocities.withIndex()) {
@@ -59,13 +60,12 @@ internal class MalletPreviewSample private constructor(
                         strikePosition = dry.strikePosition + direction * 0.021f
                     )
                     checkCancelled()
-                    val rendered = MalletBarSynth.renderPreviewAttack(strike, velocity, frames, checkCancelled)
-                    val colored = MasterColorProcessor.process(rendered, recipe.masterColor)
+                    val colored = renderAttack(strike, velocity)
                     val velocityGain = liveVelocityGain(velocity) / liveVelocityGain(120)
                     val gain = (referenceGain * velocityGain).coerceIn(0.12, 4.0)
                     val offset = (layer * 2 + alternate) * frames
                     for (i in 0 until minOf(frames, colored.size)) {
-                        attacks[offset + i] = (colored[i] * gain).roundToInt().coerceIn(-32767, 32767).toShort()
+                        attacks[offset + i] = (colored[i] * gain * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                     }
                 }
             }
@@ -84,12 +84,11 @@ internal class MalletPreviewSample private constructor(
             return 0.30 + 0.70 * normalized.pow(1.22)
         }
 
-        private fun rms(pcm: ShortArray, frames: Int): Double {
-            val count = minOf(pcm.size, frames)
+        private inline fun rms(count: Int, sampleAt: (Int) -> Double): Double {
             if (count == 0) return 0.0
             var squareSum = 0.0
             for (i in 0 until count) {
-                val sample = pcm[i].toDouble()
+                val sample = sampleAt(i)
                 squareSum += sample * sample
             }
             return sqrt(squareSum / count)

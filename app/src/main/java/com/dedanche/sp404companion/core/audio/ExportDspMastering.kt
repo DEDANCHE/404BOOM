@@ -1,5 +1,6 @@
 package com.dedanche.sp404companion.core.audio
 
+import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -47,26 +48,47 @@ object ExportDspMastering {
     ): FloatArray {
         require(channels in 1..2 && pcm.size % channels == 0)
         require(sampleRate > 0 && ceilingDb.isFinite() && ceilingDb <= 0.0)
+        return limitPeak(pcm, channels, sampleRate, 10.0.pow(ceilingDb / 20.0))
+    }
+
+    internal fun limitWavPeak(pcm: FloatArray, channels: Int, sampleRate: Int, bits: Int): FloatArray {
+        require(channels in 1..2 && pcm.size % channels == 0)
+        require(sampleRate > 0)
+        // Leave room for quantizer error and the interpolator's small overshoot on that error.
+        val margin = when (bits) {
+            16 -> 4.0 / 32768.0
+            24 -> 2.0 / 8388608.0
+            32 -> 0.0
+            else -> error("Unsupported WAV bit depth: $bits")
+        }
+        return limitPeak(pcm, channels, sampleRate, 10.0.pow(-1.0 / 20.0) - margin)
+    }
+
+    private fun limitPeak(pcm: FloatArray, channels: Int, sampleRate: Int, ceiling: Double): FloatArray {
         val ch = channels
         val frames = pcm.size / ch
         if (frames <= 0) return pcm
-        val ceiling = 10.0.pow(ceilingDb / 20.0)
-
-        val framePeaks = OfflineFloatAdmission.doubles(frames)
-        val hasNonFinite = pcm.any { !it.isFinite() }
-        val sanitized = if (hasNonFinite) OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f } else pcm
-        val maxPeak = measurePeak(sanitized, ch, framePeaks)
-        if (maxPeak <= ceiling) return sanitized
+        if (measurePeak(pcm, ch, ceiling) <= ceiling) {
+            for (i in pcm.indices) {
+                RenderCancellation.checkpoint(i)
+                if (!pcm[i].isFinite()) {
+                    return OfflineFloatAdmission.floats(pcm.size) { safeSample(pcm[it]).toFloat() }
+                }
+            }
+            return pcm
+        }
 
         val lookahead = (sampleRate * 0.002).roundToInt().coerceIn(8, 256) // 2 ms lookahead
         val releaseCoeff = exp(-1.0 / (sampleRate * 0.065).coerceAtLeast(1.0))
 
-        // Lookahead minimum-gain envelope across the lookahead window
+        // Keep only the peaks needed by the lookahead window, regardless of clip duration.
         val out = OfflineFloatAdmission.floats(pcm.size)
+        val framePeaks = DoubleArray(lookahead + 1)
         val queue = OfflineFloatAdmission.ints(lookahead + 2)
         var head = 0
         var count = 0
         var next = 0
+        var precedingPeak = segmentPeak(pcm, ch, -1, frames)
         var curGain = 1.0
         for (f in 0 until frames) {
             RenderCancellation.checkpoint(f)
@@ -76,12 +98,16 @@ object ExportDspMastering {
                 count--
             }
             while (next <= endWin) {
-                while (count > 0 && framePeaks[queue[(head + count - 1) % queue.size]] <= framePeaks[next]) count--
+                val followingPeak = segmentPeak(pcm, ch, next, frames)
+                val peak = max(precedingPeak, followingPeak)
+                precedingPeak = followingPeak
+                framePeaks[next % framePeaks.size] = peak
+                while (count > 0 && framePeaks[queue[(head + count - 1) % queue.size] % framePeaks.size] <= peak) count--
                 queue[(head + count) % queue.size] = next++
                 count++
             }
             val peakIdx = queue[head]
-            val pk = framePeaks[peakIdx]
+            val pk = framePeaks[peakIdx % framePeaks.size]
             val minTargetGain = if (pk > ceiling) ceiling / pk else 1.0
             curGain = if (minTargetGain < curGain) {
                 // True linear ramp over remaining lookahead frames to peak
@@ -92,7 +118,8 @@ object ExportDspMastering {
                 1.0 - (1.0 - curGain) * releaseCoeff
             }
             // Guarantee exact sample safety right at peak frame
-            val immediateReq = if (framePeaks[f] > ceiling) ceiling / framePeaks[f] else 1.0
+            val framePeak = framePeaks[f % framePeaks.size]
+            val immediateReq = if (framePeak > ceiling) ceiling / framePeak else 1.0
             if (immediateReq < curGain) curGain = immediateReq
             val g = curGain.coerceIn(0.0, 1.0)
             for (c in 0 until ch) {
@@ -122,11 +149,26 @@ object ExportDspMastering {
         seed: Int = 0x404D17,
         noiseShape: Boolean = true
     ): ShortArray {
+        val out = OfflineFloatAdmission.shorts(pcm.size)
+        quantize16(pcm, channels, seed, noiseShape) { i, sample -> out[i] = sample }
+        return out
+    }
+
+    internal fun writeDithered16BitToBuffer(pcm: FloatArray, buf: ByteBuffer, channels: Int) {
+        quantize16(pcm, channels, 0x404D17, noiseShape = true) { _, sample -> buf.putShort(sample) }
+    }
+
+    private inline fun quantize16(
+        pcm: FloatArray,
+        channels: Int,
+        seed: Int,
+        noiseShape: Boolean,
+        write: (Int, Short) -> Unit
+    ) {
         require(channels in 1..2 && pcm.size % channels == 0)
         val ch = channels
-        val out = OfflineFloatAdmission.shorts(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x9E3779B9L else it }
-        val errHist = OfflineFloatAdmission.doubles(ch)
+        val errHist = DoubleArray(ch)
         val silentRun = IntArray(ch) { 64 }
         val shapeCoeff = if (noiseShape) 0.55 else 0.0
 
@@ -137,6 +179,7 @@ object ExportDspMastering {
             silentRun[c] = if (abs(s) < 1e-6) min(64, silentRun[c] + 1) else 0
             if (s == 0.0 || silentRun[c] == 64) {
                 errHist[c] = 0.0
+                write(i, 0)
                 continue
             }
             rng = nextRng32(rng)
@@ -148,15 +191,14 @@ object ExportDspMastering {
             val scaled = s * 32768.0 - shapeCoeff * errHist[c]
             val q = kotlin.math.round(scaled + tpdf).coerceIn(-32768.0, 32767.0)
             errHist[c] = (q - scaled).coerceIn(-2.0, 2.0)
-            out[i] = q.toInt().toShort()
+            write(i, q.toInt().toShort())
         }
-        return out
     }
 
     /** Streams TPDF-dithered 24-bit little-endian samples directly into [buf] without an intermediate IntArray. */
     fun writeDithered24BitToBuffer(
         pcm: FloatArray,
-        buf: java.nio.ByteBuffer,
+        buf: ByteBuffer,
         channels: Int = 1,
         seed: Int = 0x404D24
     ) {
@@ -183,25 +225,25 @@ object ExportDspMastering {
         }
     }
 
-    private fun measurePeak(pcm: FloatArray, channels: Int, peaks: DoubleArray? = null): Double {
+    private fun measurePeak(pcm: FloatArray, channels: Int, stopAbove: Double = Double.POSITIVE_INFINITY): Double {
         val frames = pcm.size / channels
         var maximum = 0.0
+        for (frame in -1 until frames) {
+            RenderCancellation.checkpoint(frame + 1)
+            maximum = max(maximum, segmentPeak(pcm, channels, frame, frames))
+            if (maximum > stopAbove) break
+        }
+        return maximum
+    }
+
+    private fun segmentPeak(pcm: FloatArray, channels: Int, frame: Int, frames: Int): Double {
+        var maximum = 0.0
         for (channel in 0 until channels) {
-            for (frame in -1 until frames) {
-                RenderCancellation.checkpoint(frame + 1)
-                val s0 = if (frame - 1 in 0 until frames) safeSample(pcm[(frame - 1) * channels + channel]) else 0.0
-                val s1 = if (frame in 0 until frames) safeSample(pcm[frame * channels + channel]) else 0.0
-                val s2 = if (frame + 1 in 0 until frames) safeSample(pcm[(frame + 1) * channels + channel]) else 0.0
-                val s3 = if (frame + 2 in 0 until frames) safeSample(pcm[(frame + 2) * channels + channel]) else 0.0
-                val peak = estimateSegmentTruePeak4x(s0, s1, s2, s3)
-                val peakFrame = frame.coerceAtLeast(0)
-                if (peaks != null) {
-                    if (peak > peaks[peakFrame]) peaks[peakFrame] = peak
-                    val nextFrame = frame + 1
-                    if (nextFrame in 0 until frames && peak > peaks[nextFrame]) peaks[nextFrame] = peak
-                }
-                if (peak > maximum) maximum = peak
-            }
+            val s0 = if (frame >= 1) safeSample(pcm[(frame - 1) * channels + channel]) else 0.0
+            val s1 = if (frame >= 0) safeSample(pcm[frame * channels + channel]) else 0.0
+            val s2 = if (frame < frames - 1) safeSample(pcm[(frame + 1) * channels + channel]) else 0.0
+            val s3 = if (frame < frames - 2) safeSample(pcm[(frame + 2) * channels + channel]) else 0.0
+            maximum = max(maximum, estimateSegmentTruePeak4x(s0, s1, s2, s3))
         }
         return maximum
     }

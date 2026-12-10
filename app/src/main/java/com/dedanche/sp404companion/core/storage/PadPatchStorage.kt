@@ -25,8 +25,10 @@ internal object PadPatchStorage {
         if (data.length() == 0) return null
         val wrapper = JSONObject().put("version", 1).put("data", data)
         pad.renderRecipe?.let {
-            wrapper.put("render", JSONObject().put("velocity", it.velocity)
-                .put("tail", it.tailLimit.name).put("color", it.masterColor.name))
+            val render = JSONObject().put("velocity", it.velocity)
+                .put("tail", it.tailLimit.name).put("color", it.masterColor.name)
+            if (it.profile != SynthesisRenderProfile.ORIGINAL) render.put("profile", it.profile.name)
+            wrapper.put("render", render)
         }
         return wrapper.toString()
     }
@@ -45,6 +47,8 @@ internal object PadPatchStorage {
                 ?.validated()
             val preserveLegacyAudio = pad.pcm.isNotEmpty() && savedVintage != null &&
                 (legacyVintage || vintage == null)
+            val recipe = wrapper.optJSONObject("render")?.let(::decodeRecipe)
+            val unreadableRecipe = pad.pcm.isNotEmpty() && wrapper.has("render") && recipe == null
             pad.copy(
                 drumPatch = decode(data, "drumPatch", DrumPatch::class.java)?.validated(),
                 sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java)?.validated(),
@@ -58,8 +62,8 @@ internal object PadPatchStorage {
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
                 malletPatch = decode(data, "malletPatch", MalletBarPatch::class.java)?.validated(),
                 vintageDrumPatch = vintage,
-                preserveRenderedAudio = pad.preserveRenderedAudio || preserveLegacyAudio,
-                renderRecipe = if (preserveLegacyAudio) null else wrapper.optJSONObject("render")?.let(::decodeRecipe),
+                preserveRenderedAudio = pad.preserveRenderedAudio || preserveLegacyAudio || unreadableRecipe,
+                renderRecipe = recipe.takeUnless { preserveLegacyAudio },
             )
         }.getOrDefault(pad)
     }
@@ -75,7 +79,8 @@ internal object PadPatchStorage {
         val velocity = data.getInt("velocity")
         if (velocity !in 1..127) return null
         PadRenderRecipe(velocity, TailLimitMode.valueOf(data.getString("tail")),
-            MasterColorMode.valueOf(data.getString("color")))
+            MasterColorMode.valueOf(data.getString("color")),
+            if (data.has("profile")) SynthesisRenderProfile.valueOf(data.getString("profile")) else SynthesisRenderProfile.ORIGINAL)
     }.getOrNull()
 
     private fun <T : Any> decode(data: JSONObject, key: String, type: Class<T>): T? {

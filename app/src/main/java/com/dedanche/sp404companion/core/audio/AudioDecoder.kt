@@ -203,7 +203,7 @@ object AudioDecoder {
                     )
                     ShortArray(sincFloat.size) { (sincFloat[it].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort() }
                 } else {
-                    resampleLinear(originalPcm, activeChannels, activeSampleRate, TARGET_SAMPLE_RATE,
+                    resamplePcm(originalPcm, activeChannels, activeSampleRate, TARGET_SAMPLE_RATE,
                         contextForCancellation::ensureActive)
                 }
                 resampled to activeChannels
@@ -241,7 +241,7 @@ object AudioDecoder {
         }
     }
 
-    internal fun resampleLinear(input: ShortArray, channels: Int, srcRate: Int, dstRate: Int,
+    internal fun resamplePcm(input: ShortArray, channels: Int, srcRate: Int, dstRate: Int,
         checkCancelled: () -> Unit = {}): ShortArray =
         PcmResampler.resample(input, channels, srcRate, dstRate, checkCancelled)
 
@@ -282,7 +282,7 @@ object AudioDecoder {
         if (srcFrames <= 0) return ShortArray(0)
         val maxDstFrames = minOf((Int.MAX_VALUE / ch).toLong(), (16_000_000L / ch)).coerceAtLeast(1L)
         val dstFrames = (srcFrames / ratio).roundToLong().coerceIn(1L, maxDstFrames).toInt()
-        if (ratio > 1.0) return PcmResampler.downsampleFiltered(pcm, ch, srcFrames, dstFrames, ratio, checkCancelled)
+        if (ratio > 1.0) return PcmResampler.resampleFiltered(pcm, ch, srcFrames, dstFrames, ratio, checkCancelled)
         val shifted = OfflineFloatAdmission.shorts(dstFrames * ch)
 
         for (dstF in 0 until dstFrames) {

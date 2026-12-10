@@ -671,6 +671,10 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
     shareImportJob?.cancel()
     shareImportJob = launchRender launch@{
         val checkCancelled: () -> Unit = { ensureActive() }
+        fun shapeLegacyPads(pads: List<KitPad>): List<KitPad> = KitShaper.shapeKit(
+            pads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor,
+            profile = SynthesisRenderProfile.ORIGINAL, checkCancelled = checkCancelled
+        )
         val exactPads = if (snapshot != null) {
             runCatchingCancellable {
                 runInterruptible {
@@ -702,7 +706,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = Sub808Synth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = Sub808KitGenerator.generateRandom808Kit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -716,7 +720,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = FmDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = FmDrumSynth.generateLegacyFmKit(resG, decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -730,7 +734,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = ModalDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = ModalDrumSynth.generateRandomModalKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -744,7 +748,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = ChipDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = ChipDrumSynth.generateRandomChipKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -758,7 +762,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = AdditiveDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = AdditiveDrumSynth.generateRandomAdditiveKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -772,7 +776,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = HandPercSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = HandPercSynth.generateRandomPercKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -784,7 +788,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             CuicaBank.TAB -> {
                 val slots = exactPads ?: run {
                     val raw = CuicaBank.generate(seededRandom, emptySet(), checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -807,7 +811,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             ClavesGuiroBank.TAB -> {
                 val slots = exactPads ?: run {
                     val raw = ClavesGuiroBank.generate(seededRandom, emptySet(), checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -830,7 +834,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             DrumHitBank.BASS_DRUM.tab -> {
                 val slots = exactPads ?: run {
                     val raw = DrumHitBank.BASS_DRUM.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -854,7 +858,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             DrumHitBank.SNARE_DRUM.tab -> {
                 val slots = exactPads ?: run {
                     val raw = DrumHitBank.SNARE_DRUM.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -878,7 +882,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             DrumHitBank.COWBELL.tab -> {
                 val slots = exactPads ?: run {
                     val raw = DrumHitBank.COWBELL.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -902,7 +906,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             DrumHitBank.HI_HAT.tab -> {
                 val slots = exactPads ?: run {
                     val raw = DrumHitBank.HI_HAT.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -926,7 +930,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
             DrumHitBank.HANDCLAP.tab -> {
                 val slots = exactPads ?: run {
                     val raw = DrumHitBank.HANDCLAP.generate(decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -952,7 +956,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = MembraneDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = MembraneDrumSynth.generateRandomMembraneKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -966,7 +970,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = AfricanPercSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = AfricanPercSynth.generateRandomAfricanPercKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -980,7 +984,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = AsianPercSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = AsianPercSynth.generateRandomAsianPercKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -994,7 +998,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = MalletBarSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val raw = MalletBarSynth.generateLegacyMalletKit(resG, decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -1008,7 +1012,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = VintageDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val (_, raw) = VintageDrumSynth.generateRandomKit(resG, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(raw, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -1022,7 +1026,7 @@ internal fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String)
                 val resG = KitGenerator.resolveFlavor(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = KitGenerator.generateRandomKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    val shaped = KitShaper.shapeKit(rawPads, shaping.dynamics, shaping.tailLimit, seedInt, shaping.masterColor, checkCancelled = checkCancelled)
+                    val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {

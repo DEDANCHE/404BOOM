@@ -8,6 +8,7 @@ import com.dedanche.sp404companion.core.seq.SEQ_STEP
 import com.dedanche.sp404companion.core.seq.SEQ_TRACKS
 import com.dedanche.sp404companion.core.seq.SeqAddress
 import com.dedanche.sp404companion.core.seq.SeqPattern
+import com.dedanche.sp404companion.core.usb.ExportRateConverter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,9 @@ enum class LiveMacroFilterPreset(
     HPF_CLEAN("HPF 240HZ CUT", 2, 240f, 1.1f),
     HPF_RADIO("HPF 900HZ LOFI", 2, 900f, 1.55f)
 }
+
+// 64 master-rate frames cover the rate converter's FIR radius plus the color processor's edge fade.
+internal const val PREVIEW_ATTACK_LOOKAHEAD = 64
 
 internal sealed interface PreparedPadPreview {
     val attacks: ShortArray
@@ -336,14 +340,19 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         if (pad != null && layers == null && cached?.hasPreparedAttacks != true) prepareSample(key, pad)
         if (cached != null && (layers == null || cached.hasPreparedAttacks)) return cached.id
         if (key.pcm.size * 4L * DrumSynth.SAMPLE_RATE / sampleRate > maxCacheBytes) throw NativeSampleLoadException()
-        val loadPcm = if (sampleRate != DrumSynth.SAMPLE_RATE) {
-            AudioDecoder.resampleLinear(key.pcm, if (key.stereo) 2 else 1, sampleRate, DrumSynth.SAMPLE_RATE)
-        } else key.pcm
-        val bytes = ((mallet?.pcm?.size ?: loadPcm.size) + (layers?.attacks?.size ?: 0)) * 4L
-        if (bytes > maxCacheBytes) throw NativeSampleLoadException()
+        val channelCount = if (key.stereo) 2 else 1
+        val loadPcm = when (sampleRate) {
+            DrumSynth.SAMPLE_RATE -> key.pcm
+            OfflineRenderRate.HIGH -> ExportRateConverter.halfRatePcm16(key.pcm, channelCount)
+            else -> PcmResampler.resample(key.pcm, channelCount, sampleRate, DrumSynth.SAMPLE_RATE)
+        }
+        var bytes = ((mallet?.pcm?.size ?: loadPcm.size).toLong() + (layers?.attacks?.size ?: 0)) * 4L
+        val baseBytes = loadPcm.size * 4L
+        val neededBytes = maxOf(bytes, baseBytes)
+        if (neededBytes > maxCacheBytes) throw NativeSampleLoadException()
         val maxEntries = maxOf(128, reserved.size)
         // NativeAudio.retire(cached.id) runs only after load succeeds, so native memory temporarily holds both.
-        while (cache.isNotEmpty() && (cacheBytes + bytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
+        while (cache.isNotEmpty() && (cacheBytes + neededBytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
             val oldest = cache.entries.firstOrNull { it.key != key && it.key !in reserved }
                 ?: throw NativeSampleLoadException()
             NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
@@ -360,6 +369,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         if (id == 0L && (mallet != null || fm != null)) {
             if (cached != null) return cached.id
             loadedWithAttacks = false
+            bytes = baseBytes
             id = NativeAudio.load(handle, loadPcm, key.hat, key.stereo)
         }
         if (id == 0L) throw NativeSampleLoadException()
@@ -407,7 +417,9 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
             submit {
                 if (preparing[key] !== job) return@submit
                 preparing.remove(key)
-                result.getOrNull()?.let { sample ->
+                result.onFailure { error ->
+                    if (error !is CancellationException) Log.w("404BOOM_AUDIO", "Could not prepare pad attack", error)
+                }.getOrNull()?.let { sample ->
                     prepared[key] = sample
                     var bytes = prepared.values.sumOf { it.bytes }
                     while (prepared.size > 32 || bytes > MAX_PREPARED_BYTES) {
@@ -455,6 +467,7 @@ class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = nu
         val safeSr = sampleRate.coerceIn(8000, 96000)
         submit {
             if (!foreground) return@submit
+            require(gain.isFinite()) { "Invalid audio preview gain" }
             playSample(alignedPcm, safeSr, muteGroup, gain.coerceIn(0f, 1.5f), pad = null, channels = safeCh)
             wakeMeter(alignedSize / safeCh, safeSr)
         }

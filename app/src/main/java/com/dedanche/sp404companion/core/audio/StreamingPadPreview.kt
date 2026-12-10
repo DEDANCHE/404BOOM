@@ -27,8 +27,9 @@ internal object StreamingPadPreview {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(bufferBytes)
             .build()
-        check(track.state == AudioTrack.STATE_INITIALIZED) { "Long audio preview failed to initialize" }
         try {
+            check(track.state == AudioTrack.STATE_INITIALIZED) { "Long audio preview failed to initialize" }
+            coroutineContext.ensureActive()
             if (device != null) track.setPreferredDevice(device)
             track.setVolume(gain.coerceIn(0f, 1f))
             val totalFrames = pcm.size / channels
@@ -36,7 +37,8 @@ internal object StreamingPadPreview {
             var offset = 0
             while (offset < pcm.size) {
                 val pre = track.write(pcm, offset, minOf(pcm.size - offset, 4096), AudioTrack.WRITE_NON_BLOCKING)
-                if (pre <= 0) break
+                check(pre >= 0) { "Long audio preview could not buffer ($pre)" }
+                if (pre == 0) break
                 offset += pre
             }
             track.play()

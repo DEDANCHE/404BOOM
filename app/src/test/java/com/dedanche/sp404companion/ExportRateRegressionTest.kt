@@ -1,6 +1,12 @@
 package com.dedanche.sp404companion
 
+import com.dedanche.sp404companion.core.audio.DrumPatch
+import com.dedanche.sp404companion.core.audio.DrumVoice
+import com.dedanche.sp404companion.core.audio.ExportDspMastering
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.KitShaper
+import com.dedanche.sp404companion.core.audio.SynthAudioCommon
+import com.dedanche.sp404companion.core.audio.SynthesisRenderProfile
 import com.dedanche.sp404companion.core.usb.ExportRateConverter
 import com.dedanche.sp404companion.core.usb.Sp404LocalZipExporter
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
@@ -10,6 +16,7 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Test
@@ -41,7 +48,9 @@ class ExportRateRegressionTest {
                     }
                     sum.toFloat().toRawBits()
                 }
-                val output = ExportRateConverter.halfRate(input, channels)
+                val output = SynthesisRenderProfile.at(SynthesisRenderProfile.WIDEBAND) {
+                    ExportRateConverter.halfRate(input, channels)
+                }
                 assertArrayEquals(expected, IntArray(output.size) { output[it].toRawBits() })
             }
         }
@@ -64,6 +73,39 @@ class ExportRateRegressionTest {
         }
         assertEquals(1.0 / sqrt(2.0), rms[0], 0.001)
         assertTrue("31 kHz image RMS = ${rms[1]}", rms[1] < 0.0002)
+    }
+
+    @Test fun highRatePcmPreviewUsesTheSameFirAndKeepsTheOddLastFrame() {
+        val pcm = ShortArray(957 * 2) { i -> (sin(i * .15) * 19500).roundToInt().toShort() }
+        val expected = ExportRateConverter.halfRate(FloatArray(pcm.size) { pcm[it].toFloat() }, 2)
+        val preview = ExportRateConverter.halfRatePcm16(pcm, 2)
+        assertEquals(958, preview.size)
+        for (i in preview.indices) assertTrue(abs(expected[i].roundToInt() - preview[i]) <= 1)
+    }
+
+    @Test fun conversionPreserves20kHzAndRejectsNearNyquistImages() {
+        val source = FloatArray(9600 * 2) { i ->
+            val hz = if (i % 2 == 0) 20_000.0 else 24_500.0
+            sin(2 * PI * hz * (i / 2) / 96000).toFloat()
+        }
+        val reduced = ExportRateConverter.halfRate(source, 2)
+        val interior = 128 until reduced.size / 2 - 128
+        fun rms(channel: Int) = sqrt(interior.sumOf {
+            val x = reduced[it * 2 + channel].toDouble()
+            x * x
+        } / interior.count())
+        assertEquals(1.0 / sqrt(2.0), rms(0), .002)
+        assertTrue("24.5 kHz folded RMS ${rms(1)}", rms(1) < .00013)
+
+        val input = FloatArray(4800) { sin(2 * PI * 22_000 * it / 48000).toFloat() }
+        val expanded = ExportRateConverter.doubleRate(input, 1)
+        fun amplitude(hz: Double): Double {
+            val range = 192 until expanded.size - 192
+            val sum = range.sumOf { expanded[it] * sin(2 * PI * hz * it / 96000) }
+            return abs(2.0 * sum / range.count())
+        }
+        assertTrue(amplitude(22000.0) > .99)
+        assertTrue(amplitude(26000.0) < .003)
     }
     @Test fun monoAndStereoPreserveDurationAndChannels() {
         for (ch in 1..2) {
@@ -124,5 +166,70 @@ class ExportRateRegressionTest {
         ).getValue(WavBitFormat.PCM_16BIT)
         val data = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
         assertArrayEquals(pcm, ShortArray(pcm.size) { data.getShort(44 + it * Short.SIZE_BYTES) })
+    }
+
+    @Test fun stereoExportsWidenTheFloatSourceWithoutFallingBackToMonoPcm() {
+        val source = FloatArray(4096) { (0.000013 * sin(it * 0.7)).toFloat() }
+        val pad = KitPad(7, "Mono float", ShortArray(source.size)).withFloatAudio(source)
+        val stereo = SynthAudioCommon.renderStereoFromMonoFloat(pad, source)
+        val wavs = Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), WavBitFormat.exportFormats, true, null)
+        for (format in WavBitFormat.exportFormats) {
+            val samples = if (format == WavBitFormat.PCM_24BIT) ExportRateConverter.doubleRate(stereo, 2) else stereo
+            val wav = wavs.getValue(format)
+            assertArrayEquals(Sp404UsbProtocol.floatPcmToWav(samples, format, format.exportSampleRate, 2), wav)
+            assertTrue(wav.copyOfRange(44, wav.size).any { it != 0.toByte() })
+        }
+
+        val storedStereo = ShortArray(source.size * 2) { if (it % 2 == 0) -1000 else 330 }
+        val realStereoPad = pad.copy(stereoPcm = storedStereo)
+        val wav16 = Sp404LocalZipExporter.encodePadWavs(
+            realStereoPad, listOf(realStereoPad), listOf(WavBitFormat.PCM_16BIT), true, null
+        ).getValue(WavBitFormat.PCM_16BIT)
+        assertArrayEquals(Sp404UsbProtocol.pcmToStandardWav(storedStereo, channels = 2), wav16)
+    }
+
+    @Test fun proceduralFilesComeFromTheSameNativeFloatMaster() {
+        val pad = KitPad(3, "Snare", shortArrayOf(123), drumPatch = DrumPatch.default(DrumVoice.SNARE))
+        val pads = listOf(pad)
+        val (master, ch) = KitShaper.resolvePadFloatForExport(pad, pads, null, exportStereo = true)
+        assertEquals(2, ch)
+        assertTrue(master.size > 2 * pad.pcm.size)
+        val wavs = Sp404LocalZipExporter.encodePadWavs(pad, pads, WavBitFormat.exportFormats, true, null)
+        val wav24 = wavs.getValue(WavBitFormat.PCM_24BIT)
+        val wav16 = wavs.getValue(WavBitFormat.PCM_16BIT)
+        assertArrayEquals(Sp404UsbProtocol.floatPcmToWav(master, WavBitFormat.PCM_24BIT, 96000, ch), wav24)
+        assertArrayEquals(Sp404UsbProtocol.floatPcmToWav(
+            ExportRateConverter.halfRate(master, ch), WavBitFormat.PCM_16BIT, 48000, ch
+        ), wav16)
+    }
+
+    @Test fun limitingKeepsStereoLinkedAndLeavesQuantizerHeadroomAcrossLookaheadWindows() {
+        val source = FloatArray(1800 * 2) { i ->
+            val frame = i / 2
+            val level = if (frame % 227 in 70..90 || frame == 1799) 0.94 else 0.19
+            val sample = if (frame % 4 < 2) level else -level
+            (if (i % 2 == 0) sample else -sample / 4).toFloat()
+        }
+        val limited = ExportDspMastering.limitTruePeakFloat(source, 2, 96000)
+        for (i in limited.indices step 2) assertEquals(-limited[i] / 4, limited[i + 1], 0f)
+
+        fun checkWavPeak(format: WavBitFormat) {
+            val wav = Sp404UsbProtocol.floatPcmToWav(source, format, format.exportSampleRate, 2)
+            val data = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+            fun at(frame: Int): Double {
+                if (frame !in 0 until source.size / 2) return 0.0
+                return if (format == WavBitFormat.PCM_16BIT) {
+                    data.getShort(44 + frame * 4) / 32768.0
+                } else {
+                    val i = 44 + frame * 6
+                    ((wav[i + 2].toInt() shl 16) or ((wav[i + 1].toInt() and 255) shl 8) or (wav[i].toInt() and 255)) / 8388608.0
+                }
+            }
+            val peak = (-1 until source.size / 2).maxOf {
+                ExportDspMastering.estimateSegmentTruePeak4x(at(it - 1), at(it), at(it + 1), at(it + 2))
+            }
+            assertTrue("$format output peak was $peak", peak in 0.86..0.891250939)
+        }
+        WavBitFormat.exportFormats.forEach(::checkWavPeak)
     }
 }

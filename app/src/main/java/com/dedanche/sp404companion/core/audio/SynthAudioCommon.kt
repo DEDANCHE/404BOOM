@@ -214,7 +214,9 @@ class BiquadFilter(
     private var z2 = 0.0
 
     init {
-        val safeCutoff = if (cutoffHz.isFinite()) cutoffHz.coerceIn(15.0, sampleRate * 0.45) else 1000.0
+        require(sampleRate > 0) { "Invalid biquad sample rate: $sampleRate" }
+        val maxCutoff = sampleRate * 0.45
+        val safeCutoff = (if (cutoffHz.isFinite()) cutoffHz else 1000.0).coerceIn(minOf(15.0, maxCutoff), maxCutoff)
         val safeQ = if (q.isFinite()) q.coerceIn(.5, 8.0) else 1.0 / sqrt(2.0)
         val omega = 2.0 * PI * safeCutoff / sampleRate
         val cosW = cos(omega)
@@ -241,11 +243,43 @@ class BiquadFilter(
             z2 = 0.0
             return 0.0
         }
-        z1 = b1 * x - a1 * y + z2
-        z2 = b2 * x - a2 * y
-        if (abs(z1) < 1e-18) z1 = 0.0
-        if (abs(z2) < 1e-18) z2 = 0.0
+        val next1 = b1 * x - a1 * y + z2
+        val next2 = b2 * x - a2 * y
+        if (!next1.isFinite() || !next2.isFinite()) {
+            z1 = 0.0
+            z2 = 0.0
+            return 0.0
+        }
+        z1 = if (abs(next1) < 1e-18) 0.0 else next1
+        z2 = if (abs(next2) < 1e-18) 0.0 else next2
         return y
+    }
+}
+
+internal class ButterworthLowPass(cutoffHz: Double, sampleRate: Int, order: Int = 8) {
+    private companion object {
+        // Keep the original coefficients for byte-exact reconstruction of saved recipes.
+        val eighthOrderQs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
+        fun sectionQs(order: Int) = DoubleArray(order / 2) { section -> 0.5 / cos(PI * (2 * section + 1) / (2 * order)) }
+        val twelfthOrderQs = sectionQs(12)
+        val sixteenthOrderQs = sectionQs(16)
+        val twentiethOrderQs = sectionQs(20)
+    }
+
+    private val stages = when (order) {
+        8 -> eighthOrderQs
+        12 -> twelfthOrderQs
+        16 -> sixteenthOrderQs
+        20 -> twentiethOrderQs
+        else -> error("Unsupported Butterworth order: $order")
+    }.let { qs ->
+        Array(qs.size) { BiquadFilter(cutoffHz, sampleRate, q = qs[it]) }
+    }
+
+    fun process(input: Double): Double {
+        var sample = input
+        for (stage in stages) sample = stage.process(sample)
+        return sample
     }
 }
 
@@ -391,7 +425,8 @@ class ResonantSvf(
         }
     }
 
-    internal fun processModes(input: Double, modes: Int): Double {
+    internal fun processModes(v0: Double, modes: Int): Double {
+        val input = if (v0.isFinite()) v0 else 0.0
         val v3 = input - ic2eq
         val v1 = a1 * ic1eq + a2 * v3
         val v2 = ic2eq + a2 * ic1eq + a3 * v3
@@ -507,7 +542,7 @@ internal class FixedDriveSaturator(private val drive: Double, private val charac
 }
 
 /**
- * Shared post-processing chain unified across all six synthesis engines:
+ * Shared post-processing chain for the procedural synthesis engines:
  * LR4 Sub Crossover -> ADAA Wavefold / Saturation -> Optional Vintage DAC Quantizer ->
  * DC Blocker -> Butterworth IIR or Linear-Phase Half-Band FIR Anti-Aliasing -> 2x or 4x Decimation.
  */
@@ -526,7 +561,10 @@ class PostChainProcessor(
     internal var outputHeadroom: Double = 1.0
     internal var limitOutputPeak = false
     private val saturator = FixedDriveSaturator(drive, driveCharacter)
-    private val renderRate = sampleRate * oversample
+    private val renderRate = (sampleRate * oversample).also {
+        require(oversample == 2 || oversample == 4) { "Unsupported synthesis oversampling: $oversample" }
+        require(sampleRate in 1..Int.MAX_VALUE / oversample) { "Invalid synthesis sample rate: $sampleRate" }
+    }
     private val vintageActive = applyVintageQuantize && vintageMode != VintageMode.CLEAN_16BIT
     private val subCrossover = if (subProtect && (drive > 0.0 || vintageActive)) CleanSubCrossover(subCutoffHz, renderRate) else null
     private val wavefoldAdaa = if (driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.0) WavefoldAdaa() else null
@@ -548,11 +586,11 @@ class PostChainProcessor(
     private var sp12HeldError = 0.0
     private var sp12PreEmphLp = 0.0
     private val sp12PreEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
-    private val sp12AdcCutoff = minOf(10_000.0, renderRate * 0.36)
-    private val sp12AdcStage1 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 0.509795579) else null
-    private val sp12AdcStage2 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 0.601344887) else null
-    private val sp12AdcStage3 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 0.899976223) else null
-    private val sp12AdcStage4 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 2.562915448) else null
+    private val profile = SynthesisRenderProfile.current
+    private val steepFilters = profile == SynthesisRenderProfile.STEEP_FILTERS
+    private val sp12Adc = if (isSp12Mode) {
+        ButterworthLowPass(minOf(10_000.0, renderRate * 0.36), renderRate, order = if (steepFilters) 16 else 8)
+    } else null
     private var sp12ErrorLp = 0.0
     private val sp12ErrorAlpha = 1.0 - exp(-2.0 * PI * 2800.0 / renderRate)
     private var sp12LowShelfLp = 0.0
@@ -569,37 +607,46 @@ class PostChainProcessor(
             BiquadFilter(cutoff, renderRate, q = 1.3066)
     }
 
-    private val aaIirCutoff = (sampleRate * 0.43).coerceIn(minOf(16000.0, sampleRate * 0.36), 20500.0)
-    private val aa0 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .509795579) else null
-    private val aa1 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .601344887) else null
-    private val aa2 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .899976223) else null
-    private val aa3 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = 2.562915448) else null
-    private val firStage1 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR) HalfBandFir() else null
-    private val firStage2 = if (filterType == AntiAliasFilter.LINEAR_PHASE_FIR && oversample == 4) HalfBandFir() else null
+    private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
+        val wideband = sampleRate == OfflineRenderRate.HIGH && profile != SynthesisRenderProfile.ORIGINAL
+        val cutoff = if (wideband) 30_000.0 else (sampleRate * 0.43).coerceIn(minOf(16000.0, sampleRate * 0.36), 20500.0)
+        val order = when {
+            steepFilters && wideband -> 16
+            steepFilters -> 20
+            wideband -> 12
+            else -> 8
+        }
+        ButterworthLowPass(cutoff, renderRate, order)
+    } else null
+    private val useFir = filterType == AntiAliasFilter.LINEAR_PHASE_FIR
+    private val firStage1 = if (useFir && (!steepFilters || oversample == 4)) HalfBandFir() else null
+    private val firStage2 = if (useFir && !steepFilters && oversample == 4) HalfBandFir() else null
+    private val steepFir = if (useFir && steepFilters) SynthesisDecimationFir() else null
 
     var outputSample: Double = 0.0
         private set
 
     fun step(tick: Int, inputSignal: Double, outputGain: Double = 1.0): Boolean {
+        val input = if (inputSignal.isFinite()) inputSignal else 0.0
+        val gain = if (outputGain.isFinite()) outputGain else 0.0
         val cleanSub: Double
         val upperDriven: Double
         if (subCrossover != null) {
-            subCrossover.split(inputSignal)
+            subCrossover.split(input)
             cleanSub = subCrossover.low
             val upperBody = subCrossover.high
             upperDriven = wavefoldAdaa?.process(upperBody, drive)
                 ?: saturator.process(upperBody)
         } else {
             cleanSub = 0.0
-            upperDriven = wavefoldAdaa?.process(inputSignal, drive)
-                ?: saturator.process(inputSignal)
+            upperDriven = wavefoldAdaa?.process(input, drive)
+                ?: saturator.process(input)
         }
         val driven = cleanSub + upperDriven
 
         val quantized = if (vintageActive) {
-            val safeGain = if (outputGain.isFinite()) abs(outputGain) else 1.0
             val quantTarget = upperDriven
-            val quantLevel = abs(quantTarget) * safeGain
+            val quantLevel = abs(quantTarget) * abs(gain)
             // Key the wet path from the band sent to the DAC. The bypassed sub cannot open it.
             vintageEnv = if (quantLevel > vintageEnv) {
                 quantLevel
@@ -612,8 +659,7 @@ class PostChainProcessor(
                 val emphasized = quantTarget + (quantTarget - sp12PreEmphLp) * 0.28
                 val preWarm = FastDspMath.fastTanh(emphasized * 1.22) * 0.86
                 // 2. Band-limit before the hardware clock to reduce aliasing into the audible band.
-                val adcInput = sp12AdcStage2!!.process(sp12AdcStage1!!.process(preWarm))
-                val adcIn = sp12AdcStage4!!.process(sp12AdcStage3!!.process(adcInput))
+                val adcIn = sp12Adc!!.process(preWarm)
                 sp12Phase += sp12ClockStep
                 if (sp12Phase >= 1.0) {
                     sp12Phase -= floor(sp12Phase)
@@ -655,12 +701,23 @@ class PostChainProcessor(
         lastDcOut = dc
 
         // The safety nonlinearity must precede decimation, including envelope/gain boosts.
-        val limited = SynthAudioCommon.softLimit(dc * outputGain)
+        val limited = SynthAudioCommon.softLimit(dc * gain)
         // Asymmetric clipping and time-varying gain can introduce a new mean after the first blocker.
         val gainStaged = limited - finalDcIn + dcCoeff * finalDcOut
         finalDcIn = limited
         finalDcOut = gainStaged
-        val emitted = if (firStage1 != null) {
+        val emitted = if (steepFir != null) {
+            if (firStage1 != null) {
+                firStage1.push(gainStaged)
+                if ((tick and 1) == 1) steepFir.push(firStage1.decimate())
+            } else {
+                steepFir.push(gainStaged)
+            }
+            if ((tick and (oversample - 1)) == oversample - 1) {
+                outputSample = steepFir.decimate()
+                true
+            } else false
+        } else if (firStage1 != null) {
             firStage1.push(gainStaged)
             if (oversample == 4) {
                 if ((tick and 1) == 1) {
@@ -681,7 +738,7 @@ class PostChainProcessor(
                 }
             }
         } else {
-            val filtered = aa3!!.process(aa2!!.process(aa1!!.process(aa0!!.process(gainStaged))))
+            val filtered = aaIir!!.process(gainStaged)
             if (tick % oversample == oversample - 1) {
                 outputSample = filtered
                 true
@@ -888,7 +945,7 @@ object SynthAudioCommon {
     /**
      * Transparent soft-knee limiter ensuring synthesizer outputs never clip past the digital ceiling.
      * Linear up to [knee] (-1.4 dBFS by default), smoothly compressing higher transients with tanh
-     * towards [ceiling] (-0.45 dBFS = 0.95 by default) to preserve dynamic punch without hard flat-top clipping.
+     * towards [ceiling] (0.95 by default) to preserve dynamic punch without hard flat-top clipping.
      */
     fun softLimit(sample: Double, ceiling: Double = 0.95, knee: Double = 0.85): Double {
         if (!sample.isFinite()) return 0.0
@@ -904,11 +961,14 @@ object SynthAudioCommon {
      * Unified kit-aware stereo renderer using LR4 120 Hz mono-sub phase lock, role panning,
      * complementary allpass decorrelation, and damped early-reflection stereo room staging.
      */
-    private fun renderStereoCoreFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
+    private fun renderStereoCoreFloat(
+        pad: KitPad, mono: FloatArray, sampleRate: Int, checkCancelled: () -> Unit = {}
+    ): FloatArray {
         if (mono.isEmpty()) return OfflineFloatAdmission.floats(0)
         // [OLD] sample-bank pads are strictly 100% dry (no room reflection, no Haas delay, no allpass decorrelation)
         if (pad.vintageDrumPatch?.usesSampleBank == true) {
             return OfflineFloatAdmission.floats(mono.size * 2) { idx ->
+                if ((idx and 1023) == 0) checkCancelled()
                 val s = mono[idx ushr 1]
                 if (s.isFinite()) s else 0f
             }
@@ -980,6 +1040,8 @@ object SynthAudioCommon {
         val out = OfflineFloatAdmission.floats(mono.size * 2)
         val tailFade = minOf(32 * rateScale, mono.size / 4)
         for (i in mono.indices) {
+            RenderCancellation.checkpoint(i)
+            if ((i and 1023) == 0) checkCancelled()
             val s = if (mono[i].isFinite()) mono[i].toDouble() else 0.0
             subCrossover.split(s)
             val subMono = subCrossover.low
@@ -1041,8 +1103,10 @@ object SynthAudioCommon {
      * Float32 counterpart to [renderStereoFromMonoPad] preserving full IEEE-754 dynamic range
      * without 16-bit intermediate quantization.
      */
-    fun renderStereoFromMonoFloat(pad: KitPad, mono: FloatArray, sampleRate: Int = 48000): FloatArray {
-        val out = renderStereoCoreFloat(pad, mono, sampleRate)
+    fun renderStereoFromMonoFloat(
+        pad: KitPad, mono: FloatArray, sampleRate: Int = 48000, checkCancelled: () -> Unit = {}
+    ): FloatArray {
+        val out = renderStereoCoreFloat(pad, mono, sampleRate, checkCancelled)
         return if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(out) else out
     }
 }

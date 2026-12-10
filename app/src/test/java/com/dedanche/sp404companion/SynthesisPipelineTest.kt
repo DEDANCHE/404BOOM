@@ -1,0 +1,198 @@
+package com.dedanche.sp404companion
+
+import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.PadPatchStorage
+import com.dedanche.sp404companion.core.usb.ExportRateConverter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.*
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class SynthesisPipelineTest {
+    private fun toneRms(
+        profile: SynthesisRenderProfile, frequency: Double, oversample: Int, rate: Int = 96000,
+        filter: AntiAliasFilter = AntiAliasFilter.BUTTERWORTH_IIR
+    ): Double =
+        SynthesisRenderProfile.at(profile) {
+            val chain = PostChainProcessor(0.0, DriveCharacter.CLEAN, VintageMode.CLEAN_16BIT,
+                filter, rate, oversample)
+            val ticks = rate * oversample
+            var energy = 0.0
+            var frames = 0
+            for (i in 0 until ticks / 4) {
+                if (chain.step(i, 0.1 * sin(2 * PI * frequency * i / ticks)) && i >= ticks / 20) {
+                    energy += chain.outputSample * chain.outputSample
+                    frames++
+                }
+            }
+            sqrt(energy / frames)
+        }
+
+        @Test fun steepSynthesisFiltersRejectEnergyNearTheDecimationBoundary() {
+            for (rate in listOf(48000, 96000)) for (factor in listOf(2, 4)) {
+                for (filter in AntiAliasFilter.entries) {
+                    val fir = filter == AntiAliasFilter.LINEAR_PHASE_FIR
+                    val pass = if (fir) rate * (20.0 / 48) else if (rate == 48000) 20_000.0 else 28_000.0
+                    val stop = if (fir) rate * (24.5 / 48) else if (rate == 48000) 28_000.0 else 50_000.0
+                    val profile = SynthesisRenderProfile.STEEP_FILTERS
+                    val reference = toneRms(profile, 2000.0, factor, rate, filter)
+                    val passDb = 20 * log10(toneRms(profile, pass, factor, rate, filter) / reference)
+                    val stopDb = 20 * log10(toneRms(profile, stop, factor, rate, filter) / reference)
+                    assertTrue("$filter $rate/${factor}x passband: $passDb dB", passDb > (if (fir) -.1 else -1.5))
+                    assertTrue("$filter $rate/${factor}x stopband: $stopDb dB", stopDb < (if (fir) -75.0 else -58.0))
+                }
+            }
+        }
+
+    @Test fun highRateIirWidensThePassbandWithoutMovingAliasingIntoAudibleFrequencies() {
+        for (oversample in listOf(2, 4)) {
+            val wide = SynthesisRenderProfile.WIDEBAND
+            val reference = toneRms(wide, 10_000.0, oversample)
+            fun db(frequency: Double) = 20 * log10(toneRms(wide, frequency, oversample) / reference)
+            val passband = db(28_000.0)
+            val stopband = db(50_000.0)
+            val foldback = db(76_000.0)
+            assertTrue("28 kHz passband at ${oversample}x: $passband dB", passband > -1.0)
+            assertTrue("50 kHz rejection at ${oversample}x: $stopband dB", stopband < -55.0)
+            assertTrue("20 kHz foldback at ${oversample}x: $foldback dB", foldback < -90.0)
+            assertTrue(toneRms(SynthesisRenderProfile.ORIGINAL, 28_000.0, oversample) < reference * 0.1)
+        }
+    }
+
+    private fun amplitude(rate: Int, hz: Double, samples: Int, at: (Int) -> Double): Double {
+        val start = rate / 10
+        var sine = 0.0
+        var cosine = 0.0
+        for (i in start until samples) {
+            val angle = 2 * PI * hz * i / rate
+            val x = at(i)
+            sine += x * sin(angle)
+            cosine += x * cos(angle)
+        }
+        return 2 * hypot(sine, cosine) / (samples - start)
+    }
+
+    @Test fun sp1200AdcRejectsFoldbackForMonoAndStereoWithoutDullingItsPassband() {
+        val mode = MasterColorMode.SP1200_26KHZ
+        for (rate in listOf(48000, 96000)) {
+            val high = FloatArray(rate / 2) { (.4 * sin(2 * PI * 20_000 * it / rate)).toFloat() }
+            val low = FloatArray(high.size) { (.4 * sin(2 * PI * 4_000 * it / rate)).toFloat() }
+            fun measured(x: FloatArray, hz: Double) = amplitude(rate, hz, x.size) { x[it].toDouble() }
+            val (oldLeft, oldRight) = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                MasterColorProcessor.processStereoFloat(high, low, mode, rate)
+            }
+            val mono = MasterColorProcessor.processFloat(high, mode, rate)
+            val (left, right) = MasterColorProcessor.processStereoFloat(high, low, mode, rate)
+            val alias = 6040.0
+            val folded = measured(oldLeft, alias)
+            assertTrue(folded > 0.1)
+            assertTrue("Mono foldback at $rate", measured(mono, alias) < folded * .015)
+            assertTrue("Stereo foldback at $rate", measured(left, alias) < folded * .015)
+            assertEquals(1.0, measured(right, 4000.0) / measured(oldRight, 4000.0), .02)
+
+            val interleaved = ShortArray(high.size * 2) {
+                ((if (it % 2 == 0) high[it / 2] else low[it / 2]) * 32768).roundToInt().toShort()
+            }
+            val pcm = MasterColorProcessor.processInterleaved(interleaved, 2, mode, rate)
+            assertTrue(amplitude(rate, alias, high.size) { pcm[it * 2] / 32768.0 } < folded * .015)
+        }
+    }
+
+    @Test fun recipeRoundTripKeepsTheOriginalAndWidebandRendersDistinct() {
+        val pads = listOf(
+            KitPad(0, "Open hat", ShortArray(0), drumPatch = DrumPatch.default(DrumVoice.OPEN_HAT)),
+            KitPad(1, "Marimba", ShortArray(0), malletPatch = MalletBarPatch())
+        )
+        fun shape(profile: SynthesisRenderProfile) = KitShaper.shapeKit(
+            pads, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 404, MasterColorMode.SP1200_26KHZ, profile = profile
+        )
+        val original = shape(SynthesisRenderProfile.ORIGINAL)
+        val wideband = shape(SynthesisRenderProfile.WIDEBAND)
+        val steep = shape(SynthesisRenderProfile.STEEP_FILTERS)
+        // Checksums from the pre-profile renderer, including direct 48 kHz mallet preview.
+        assertEquals(listOf(197034903, -948467588), original.map { it.pcm.contentHashCode() })
+        assertTrue(original.zip(wideband).none { (old, new) -> old.pcm.contentEquals(new.pcm) })
+        for (shaped in original + wideband + steep) {
+            val json = checkNotNull(PadPatchStorage.encode(shaped))
+            val restored = checkNotNull(PadPatchStorage.restoreSnapshot(KitPad(shaped.padIndex, shaped.name, ShortArray(0)), json))
+            assertEquals(shaped.renderRecipe, restored.renderRecipe)
+            assertArrayEquals(shaped.pcm, KitShaper.recreatePad(restored) {}.pcm)
+        }
+        val marimba = wideband[1]
+        val preview = SynthesisRenderProfile.at(SynthesisRenderProfile.WIDEBAND) {
+            ExportRateConverter.halfRate(KitShaper.resolvePadFloatForExport(marimba), 1)
+        }
+        val expected = ShortArray(preview.size) { (preview[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+        PreviewEdgeFade.apply(expected, 1, 48000)
+        assertArrayEquals(expected, marimba.pcm)
+
+        val futureRecipe = JSONObject(checkNotNull(PadPatchStorage.encode(wideband[0])))
+        futureRecipe.getJSONObject("render").put("profile", "FUTURE")
+        val fallback = PadPatchStorage.restore(wideband[0], futureRecipe.toString())
+        assertTrue(KitShaper.usesStoredAudio(fallback))
+        assertNull(PadPatchStorage.restoreSnapshot(pads[0], futureRecipe.toString()))
+    }
+
+    @Test fun pcmUpsamplerRejectsInterpolationImagesAndPreservesStereoLayout() {
+        val frequency = 8500.0
+        for (rate in listOf(24000, 32000)) {
+            val frames = rate / 2
+            val input = ShortArray(frames * 2) {
+                if (it % 2 == 0) (12_000 * sin(2 * PI * frequency * (it / 2) / rate)).roundToInt().toShort() else 0
+            }
+
+            val output = PcmResampler.resample(input, 2, rate, 48000)
+            assertEquals(48000, output.size)
+            assertTrue((1 until output.size step 2).all { output[it] == 0.toShort() })
+            assertEquals(12000.0, amplitude(48000, frequency, output.size / 2) { output[it * 2].toDouble() }, 65.0)
+            assertTrue(amplitude(48000, rate - frequency, output.size / 2) { output[it * 2].toDouble() } < 15)
+        }
+    }
+
+    @Test fun arbitraryRateDownsamplingRejectsFoldbackForBothInputPrecisions() {
+        val rate = 88200
+        val input = FloatArray(rate) {
+            val hz = if (it % 2 == 0) 20_000.0 else 24_500.0
+            (.5 * sin(2 * PI * hz * (it / 2) / rate)).toFloat()
+        }
+        val float = WavFileDecoder.resampleFloat(input, 2, rate, 48000)
+        val pcm = PcmResampler.resample(ShortArray(input.size) { (input[it] * 32768).roundToInt().toShort() }, 2, rate, 48000)
+        assertEquals(48000, float.size)
+        assertEquals(float.size, pcm.size)
+        for (samples in listOf(float, FloatArray(pcm.size) { pcm[it] / 32768f })) {
+            assertEquals(.5, amplitude(48000, 20000.0, samples.size / 2) { samples[it * 2].toDouble() }, .002)
+            assertTrue(amplitude(48000, 23500.0, samples.size / 2) { samples[it * 2 + 1].toDouble() } < .00015)
+        }
+    }
+
+    @Test fun aFailedRenderWorkerInterruptsAndJoinsTheOtherStripes() {
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 4)
+        val started = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        val releaseFailure = CountDownLatch(1)
+        val expected = IllegalStateException("render failure")
+        val actual = assertThrows(IllegalStateException::class.java) {
+            AudioRenderWorkers.mapIndexed((0..5).toList(), maxParallelism = 3) { i, _ ->
+                when (i) {
+                    1 -> try {
+                        started.countDown()
+                        check(CountDownLatch(1).await(5, TimeUnit.SECONDS)) { "Slow stripe was not interrupted" }
+                    } finally {
+                        stopped.countDown()
+                    }
+                    2 -> {
+                        check(started.await(5, TimeUnit.SECONDS) && releaseFailure.await(5, TimeUnit.SECONDS))
+                        throw expected
+                    }
+                    3 -> releaseFailure.countDown()
+                }
+            }
+        }
+        assertSame(expected, actual)
+        assertEquals(0L, stopped.count)
+        assertEquals((0..5).toList(), AudioRenderWorkers.mapIndexed((0..5).toList()) { i, _ -> i })
+    }
+}

@@ -29,21 +29,22 @@ internal object OfflineFloatAdmission {
             if (live.remove(ref)) liveBytes -= ref.bytes
         }
     }
-    private fun ensureCapacity(bytes: Long) {
-        val shouldGc = synchronized(budgetLock) {
-            reap()
-            if (bytes <= MAX_BYTES - chargedBytes - liveBytes) return
-            liveBytes > 0L
+    private fun tryReserve(bytes: Long, scanCleared: Boolean = false): Boolean = synchronized(budgetLock) {
+        reap()
+        if (scanCleared && bytes > MAX_BYTES - chargedBytes - liveBytes) {
+            // The GC can clear a reference before the reference handler enqueues it.
+            val entries = live.iterator()
+            while (entries.hasNext()) {
+                val ref = entries.next()
+                if (ref.get() == null) {
+                    liveBytes -= ref.bytes
+                    entries.remove()
+                }
+            }
         }
-        if (shouldGc) {
-            // Reclaim dead weak-referenced IO/temp arrays outside budgetLock to avoid blocking render threads.
-            System.gc()
-            System.runFinalization()
-        }
-        synchronized(budgetLock) {
-            reap()
-            if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
-        }
+        if (bytes > MAX_BYTES - chargedBytes - liveBytes) return@synchronized false
+        liveBytes += bytes
+        true
     }
     private fun ensureCapacityLocked(bytes: Long) {
         reap()
@@ -53,11 +54,10 @@ internal object OfflineFloatAdmission {
         require(size >= 0)
         RenderCancellation.checkpoint(0)
         val bytes = size.toLong() * width
-        ensureCapacity(bytes)
-        synchronized(budgetLock) {
-            reap()
-            if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
-            liveBytes += bytes
+        if (bytes > MAX_BYTES) throw OfflineAllocationLimitException()
+        if (!tryReserve(bytes)) {
+            System.gc()
+            if (!tryReserve(bytes, scanCleared = true)) throw OfflineAllocationLimitException()
         }
         try {
             val value = factory()

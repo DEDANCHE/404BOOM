@@ -226,7 +226,10 @@ class Nes2A03Test {
             pad.copy(chipPatch = pad.chipPatch!!.copy(nesProgramVersion = version))
         }
         fun hashes(kit: List<KitPad>) =
-            KitShaper.shapeKit(kit, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed, MasterColorMode.CLEAN)
+            KitShaper.shapeKit(
+                kit, KitDynamicsMode.HARD_127, TailLimitMode.FULL, seed, MasterColorMode.CLEAN,
+                profile = SynthesisRenderProfile.ORIGINAL
+            )
                 .map { it.pcm.contentHashCode() }
 
         val expectedV1 = listOf(

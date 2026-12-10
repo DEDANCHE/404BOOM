@@ -50,10 +50,12 @@ internal class FmPreviewSample private constructor(
                             else (patch.phaseStartDeg + direction * 4f + 360f) % 360f
                     )
                     val rate = OfflineRenderRate.HIGH
-                    val raw = FmVoiceRenderer.renderPreviewAttack(strike, velocity, frames, rate, checkCancelled)
-                    val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, rate)
-                    val master = MasterColorProcessor.processFloat(polished, recipe.masterColor, rate, checkCancelled)
-                    val colored = ExportRateConverter.halfRate(master, 1)
+                    val colored = SynthesisRenderProfile.at(recipe.profile) {
+                        val raw = FmVoiceRenderer.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, rate, checkCancelled)
+                        val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, rate, checkCancelled)
+                        val master = MasterColorProcessor.processFloat(polished, recipe.masterColor, rate, checkCancelled)
+                        ExportRateConverter.halfRate(master, 1, checkCancelled)
+                    }
                     val count = minOf(frames, colored.size)
                     var energy = 0.0
                     var peak = 0f

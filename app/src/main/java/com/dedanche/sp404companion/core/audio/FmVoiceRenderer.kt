@@ -129,20 +129,23 @@ internal object FmVoiceRenderer {
     private fun renderModern(
         patch: FmDrumPatch, velocity: Int, rate: Int, checked: () -> Unit, prefixFrames: Int? = null
     ): FloatArray {
+        val renderFrames = prefixFrames?.let { if (rate == SAMPLE_RATE) it + PREVIEW_ATTACK_LOOKAHEAD else it }
         val master = OfflineRenderRate.at(OfflineRenderRate.HIGH) {
             FloatRenderCapture.captureNative {
-                FmSession(patch.validated(), velocity, checked, floatOnly = true, frameLimit = prefixFrames?.times(2)).execute()
+                FmSession(patch.validated(), velocity, checked, floatOnly = true, frameLimit = renderFrames?.times(2)).execute()
             }
         }
         checked()
         val samples = if (rate == OfflineRenderRate.HIGH) master else
-            com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(master, 1)
+            com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(master, 1, checked)
         if (samples.isNotEmpty()) {
             samples[0] = 0f
             if (prefixFrames == null) samples[samples.lastIndex] = 0f
         }
         checked()
-        return samples
+        return if (prefixFrames != null && samples.size > prefixFrames && rate == SAMPLE_RATE) {
+            OfflineFloatAdmission.copy(samples, prefixFrames)
+        } else samples
     }
 
     private class FmSession(
