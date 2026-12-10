@@ -198,12 +198,15 @@ internal object NesChipKit {
             }
             val finalBurstMs = (bursts - 1) * minOf(10.0, duration / 5)
             val noiseSteps = if (patch.nesProgramVersion >= CURRENT_VERSION) 16 else 8
+            // End the hybrid kick's noise strike independently of its triangle body.
+            val noiseEndMs = if (triangle && patch.voice == DrumVoice.KICK) minOf(duration, 44.0) else duration
             for (step in 1 until noiseSteps) {
                 val gain = ((noiseSteps - step) * volume / noiseSteps).coerceAtLeast(
                     if (patch.nesProgramVersion >= CURRENT_VERSION && step >= noiseSteps - 1) 0 else 1
                 )
-                write(at(finalBurstMs + step * (duration - finalBurstMs) / noiseSteps), 0x400C, 0x30 or gain)
+                write(at(finalBurstMs + step * (noiseEndMs - finalBurstMs) / noiseSteps), 0x400C, 0x30 or gain)
             }
+            if (noiseEndMs < duration) write(at(noiseEndMs), 0x400C, 0x30)
         }
         val memory = if (dmc) {
             val count = ((duration * CLOCK / 54 / 8000 - 1) / 16).roundToInt().coerceIn(0, 255)

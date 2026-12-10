@@ -177,7 +177,8 @@ internal class Va808MetalVoice(
     voice: DrumVoice,
     renderRate: Int,
     outputRate: Int,
-    calibrated808: Boolean
+    calibrated808: Boolean,
+    refinedTransients: Boolean
 ) {
     private val cymbal = voice == DrumVoice.CYMBAL
     private val closed = voice == DrumVoice.CLOSED_HAT
@@ -198,6 +199,7 @@ internal class Va808MetalVoice(
     private val attackHighPass = ResonantSvf(7900.0, 0.72, renderRate)
     private val closedHatAir = if (closed && calibrated808) ResonantSvf(13000.0, 0.9, renderRate) else null
     private val cymbalTransientAir = if (cymbal && calibrated808) ResonantSvf(11600.0, 1.35, renderRate) else null
+    private val cymbalAttackShelf = if (cymbal && refinedTransients) ResonantSvf(9800.0, 0.82, renderRate) else null
 
     fun process(pitch: Double, decay: Double, transient: Double, toneNorm: Double = 0.65): Double {
         val bankPitch = if (cymbal) 360.0 * (pitch / 4200.0).coerceIn(0.75, 1.35) else pitch
@@ -220,7 +222,11 @@ internal class Va808MetalVoice(
         val sizzle = upperHighPass.processHighPass(vca(high, decay))
         val body = lowerHighPass.processHighPass(vca(low, decay * (0.40 + 0.60 * transient)))
         val tail = edge * (0.95 + 0.75 * t) + sizzle * (1.45 + 1.35 * t) + body * (1.55 - 0.85 * t)
-        return cymbalTransientAir?.let { tail + vca(it.processBandPass(raw), transient) * (2.8 + 1.55 * t) } ?: tail
+        val cymbalOutput = cymbalTransientAir?.let { tail + vca(it.processBandPass(raw), transient) * (2.8 + 1.55 * t) } ?: tail
+        return cymbalAttackShelf?.let {
+            val attack = transient * transient * transient
+            cymbalOutput * (1.0 - 0.10 * attack) + it.processHighPass(cymbalOutput) * (0.81 * attack)
+        } ?: cymbalOutput
     }
 
     private fun vca(input: Double, envelope: Double): Double {

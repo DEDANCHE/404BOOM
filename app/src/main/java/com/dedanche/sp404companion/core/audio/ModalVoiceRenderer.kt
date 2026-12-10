@@ -541,7 +541,11 @@ internal object ModalVoiceRenderer {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        )
+        ).apply {
+            if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM ||
+                patch.voice == DrumVoice.PERC && patch.geometry == ModalGeometry.MEMBRANE_CIRCULAR
+            ) limitVintageColorToTonalBand()
+        }
 
         var instHz = initialHz
         var lastUpdatedHz = initialHz

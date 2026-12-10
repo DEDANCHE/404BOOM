@@ -683,6 +683,11 @@ object ChipDrumSynth {
             } else 0.0
 
             // Quantize non-BLEP stepped waveforms to N-bit DAC while keeping PolyBLEP pulse edges anti-aliased
+            // Layered kicks use LFSR noise for the strike. Their pitched body has its own longer release.
+            val kickNoiseGain = if (isKick && noiseMix > 0.0) {
+                val fade = ((t - 0.008) / 0.036).coerceIn(0.0, 1.0)
+                1.0 - fade * fade * (3.0 - 2.0 * fade)
+            } else 1.0
             val chipSignal = (when (patch.waveform) {
                 ChipWaveform.PULSE_12_5, ChipWaveform.PULSE_25, ChipWaveform.PULSE_50, ChipWaveform.PULSE_75 -> {
                     val p1 = chipPulse(oscPhase, phaseInc, curDuty, dutyChange)
@@ -698,7 +703,7 @@ object ChipDrumSynth {
                         val qNoise = if (chipSnareLfsrHpf != null && chipSnareBodyBpf != null) {
                             chipSnareLfsrHpf.processHighPass(rawNoise) * 0.68 + chipSnareBodyBpf.processBandPass(rawNoise) * 0.52
                         } else rawNoise
-                        pulse * (1.0 - noiseMix * 0.45) + qNoise * noiseMix
+                        pulse * (1.0 - noiseMix * 0.45) + qNoise * noiseMix * kickNoiseGain
                     } else {
                         pulse
                     }
@@ -730,7 +735,7 @@ object ChipDrumSynth {
                     val qLfsr = if (chipSnareLfsrHpf != null && chipSnareBodyBpf != null) {
                         chipSnareLfsrHpf.processHighPass(rawLfsr) * 0.72 + chipSnareBodyBpf.processBandPass(rawLfsr) * 0.48
                     } else rawLfsr
-                    tri * (1.0 - noiseMix * 0.42) + qLfsr * noiseMix * 1.12
+                    tri * (1.0 - noiseMix * 0.42) + qLfsr * noiseMix * 1.12 * kickNoiseGain
                 }
                 ChipWaveform.SID_RING_MOD -> {
                     // Authentic MOS 6581/8580 12-bit triangle blended with 4-bit step grit * ring-mod MSB pulse

@@ -62,6 +62,7 @@ internal object AdditiveKitGenerator {
             AdditiveDrumGenre.DANCEHALL_90S, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.BOOM_BAP -> VintageMode.VINTAGE_12BIT
             else -> VintageMode.CLEAN_16BIT
         }
+        val shortNoiseTail = targetGenre == AdditiveDrumGenre.BOOM_BAP || targetGenre == AdditiveDrumGenre.DANCEHALL_90S
         val driveChar = when (targetGenre) {
             AdditiveDrumGenre.LASER_SPECTRAL, AdditiveDrumGenre.SUB_PHONK_COWBELL, AdditiveDrumGenre.TRAP -> DriveCharacter.TUBE_ASYMMETRIC
             else -> DriveCharacter.TAPE_WARMTH
@@ -241,7 +242,8 @@ internal object AdditiveKitGenerator {
             pitchSweepSemi = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL)) random.nextDouble(10.0, 16.0).toFloat() else random.nextDouble(7.0, 12.0).toFloat(),
             pitchDecayMs = random.nextDouble(8.0, 16.0).toFloat(),
             noiseMix = random.nextDouble(0.32, 0.54).toFloat(),
-            noiseDecayMs = random.nextDouble(75.0, 155.0).toFloat(),
+            noiseDecayMs = random.nextDouble(75.0, 155.0).toFloat() *
+                (if (shortNoiseTail) 0.68f else 1f),
             noiseHpHz = random.nextDouble(1200.0, 2100.0).toFloat(),
             toneHz = if (targetGenre == AdditiveDrumGenre.DUB_CHORD_PARTIAL) 7800f else random.nextDouble(8800.0, 13000.0).toFloat(),
             resonance = random.nextDouble(1.10, 1.75).toFloat(),
@@ -287,7 +289,8 @@ internal object AdditiveKitGenerator {
             combRate = random.nextDouble(0.8, 2.0).toFloat(),
             combDepth = random.nextDouble(0.24, 0.52).toFloat(),
             noiseMix = random.nextDouble(0.72, 0.88).toFloat(),
-            noiseDecayMs = random.nextDouble(95.0, 185.0).toFloat(),
+            noiseDecayMs = random.nextDouble(95.0, 185.0).toFloat() *
+                (if (shortNoiseTail) 0.65f else 1f),
             noiseHpHz = if (targetGenre == AdditiveDrumGenre.CRYSTAL_GLASS) 1550f else random.nextDouble(950.0, 1550.0).toFloat(),
             toneHz = if (targetGenre in setOf(AdditiveDrumGenre.BOOM_BAP)) random.nextDouble(6800.0, 9200.0).toFloat() else random.nextDouble(8800.0, 12600.0).toFloat(),
             resonance = random.nextDouble(1.15, 1.85).toFloat(),
@@ -439,7 +442,7 @@ internal object AdditiveKitGenerator {
             partialCount = random.nextInt(10, 16),
             harmonicStretch = random.nextDouble(0.03, 0.10).toFloat(),
             spectralTilt = random.nextDouble(0.46, 0.68).toFloat(),
-            highPartialDecayExp = random.nextDouble(1.45, 2.15).toFloat(),
+            highPartialDecayExp = random.nextDouble(1.45, 2.15).toFloat() + if (shortNoiseTail) 0.65f else 0f,
             formantCenter = random.nextDouble(2.6, 4.4).toFloat(),
             formantDepth = if (tomMode == AdditiveSpectralMode.FORMANT_RESONANT) random.nextDouble(0.55, 0.80).toFloat() else random.nextDouble(0.14, 0.30).toFloat(),
             formantSweep = if (targetGenre in setOf(AdditiveDrumGenre.DUB_CHORD_PARTIAL)) 2.4f else 0f,
@@ -448,7 +451,7 @@ internal object AdditiveKitGenerator {
             pitchSweepSemi = if (targetGenre in setOf(AdditiveDrumGenre.LASER_SPECTRAL)) random.nextDouble(14.0, 22.0).toFloat() else random.nextDouble(9.0, 15.0).toFloat(),
             pitchDecayMs = random.nextDouble(26.0, 42.0).toFloat(),
             noiseMix = random.nextDouble(0.04, 0.09).toFloat(),
-            noiseDecayMs = 18f,
+            noiseDecayMs = if (shortNoiseTail) 9f else 18f,
             toneHz = random.nextDouble(3600.0, 5600.0).toFloat(),
             resonance = random.nextDouble(1.2, 1.8).toFloat(),
             drive = random.nextDouble(0.12, 0.24).toFloat(),

@@ -1432,6 +1432,11 @@ internal object VaPatchGenerator {
                 val cleanVintage = if (!allowExtreme && rawPatch.vintageMode == VintageMode.LOFI_8BIT) VintageMode.VINTAGE_12BIT else rawPatch.vintageMode
                 rawPatch.copy(
                     noise = rawPatch.noise.coerceAtMost(if (allowExtreme) 0.92f else 0.80f),
+                    noiseDecayMs = when (targetFlavor) {
+                        KitFlavor.BOOM_BAP, KitFlavor.DANCEHALL_90S, KitFlavor.LOFI_CHILL ->
+                            (rawPatch.noiseDecayMs.takeIf { it > 0f } ?: rawPatch.decayMs) * 0.65f
+                        else -> rawPatch.noiseDecayMs
+                    },
                     toneHz = rawPatch.toneHz.coerceAtMost(if (allowExtreme) 16000f else 12800f),
                     driveCharacter = cleanDriveChar,
                     vintageMode = cleanVintage,
@@ -1442,6 +1447,11 @@ internal object VaPatchGenerator {
                 )
             }
             DrumVoice.CLAP -> rawPatch.copy(
+                noiseDecayMs = when (targetFlavor) {
+                    KitFlavor.BOOM_BAP, KitFlavor.DANCEHALL_90S, KitFlavor.LOFI_CHILL ->
+                        (rawPatch.noiseDecayMs.takeIf { it > 0f } ?: rawPatch.decayMs) * 0.68f
+                    else -> rawPatch.noiseDecayMs
+                },
                 noiseColorQ = random.nextDouble(1.4, 3.6).toFloat(),
                 filterEnvSemi = random.nextDouble(6.0, 16.0).toFloat(),
                 filterDecayMs = random.nextDouble(32.0, 78.0).toFloat()

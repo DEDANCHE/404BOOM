@@ -35,6 +35,7 @@ class VaRhythmKitsTest {
         assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR808 })
         assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR909 })
         assertFalse(KitFlavor.TR808_FACTORY in resolved)
+        assertFalse(KitFlavor.TR808_SHORT in resolved)
         assertFalse(KitFlavor.TR909_FACTORY in resolved)
     }
 
@@ -125,6 +126,7 @@ class VaRhythmKitsTest {
         assertEquals(ChokeGroups.HATS, reference[4].muteGroup)
         assertEquals(ChokeGroups.HATS, reference[6].muteGroup)
         assertTrue(reference.all { it.drumPatch?.calibratedTr808 == true })
+        assertTrue(reference.all { it.drumPatch?.refinedTr808Transients == true })
         val tunedPads = listOf(0 to 185f, 1 to 280f, 9 to 90f, 10 to 185f, 12 to 400f, 14 to 135f)
         for ((index, frequency) in tunedPads) assertEquals(frequency, reference[index].drumPatch!!.pitchHz, 0f)
 
@@ -132,7 +134,7 @@ class VaRhythmKitsTest {
         assertTrue(raw.all { pad -> pad.pcm.maxOf { abs(it.toInt()) } > 400 })
         val decayWindows = listOf(
             2 to 200.0..305.0, 3 to 17.0..50.0, 4 to 15.0..36.0, 6 to 180.0..285.0,
-            8 to 35.0..80.0, 11 to 29.0..75.0, 13 to 6.0..21.0, 15 to 275.0..380.0
+            8 to 35.0..80.0, 11 to 29.0..75.0, 13 to 6.0..21.0, 15 to 295.0..355.0
         )
         for ((index, range) in decayWindows) {
             val ms = energyTimeMs(raw[index].pcm)
@@ -141,6 +143,16 @@ class VaRhythmKitsTest {
         assertTrue(energyTimeMs(raw[6].pcm, 0.5) in 75.0..106.0)
         assertTrue(energyTimeMs(raw[8].pcm, 0.5) in 28.0..42.0)
         assertTrue(energyTimeMs(raw[15].pcm, 0.5) in 30.0..70.0)
+        val maracas = raw[5].pcm
+        assertTrue(energyTimeMs(maracas, 0.5) in 13.0..21.0)
+        assertTrue(energyTimeMs(maracas) in 17.0..28.0)
+        assertTrue(energyTimeMs(raw[7].pcm) in 4.0..9.0)
+        val cymbalAttackFrames = 18 * DrumSynth.SAMPLE_RATE / 1000
+        val oldCymbal = DrumSynth.render(requireNotNull(raw[15].drumPatch).copy(refinedTr808Transients = false))
+        assertTrue(
+            highBandEnergyShare(raw[15].pcm.copyOf(cymbalAttackFrames), 10000.0) >
+                highBandEnergyShare(oldCymbal.copyOf(cymbalAttackFrames), 10000.0)
+        )
         val cowbell = raw[11].pcm
         val lowToHighDb = 10.0 * log10(tonePower(cowbell, 540.0) / tonePower(cowbell, 800.0))
         assertTrue("Cowbell partial balance ${lowToHighDb}dB", lowToHighDb in -22.0..-11.0)
@@ -152,7 +164,7 @@ class VaRhythmKitsTest {
             shaped.map { PadSlotUi(it.padIndex, it) }, config
         )
         val restored = requireNotNull(KitShareCodec.decode(code)?.padSnapshot)
-        for (index in listOf(0, 3, 11)) {
+        for (index in listOf(0, 3, 5, 7, 11, 15)) {
             val pad = restored[index].slot.kitPad
             assertEquals(shaped[index].drumPatch, pad.drumPatch)
             assertArrayEquals(shaped[index].pcm, KitShaper.recreatePad(pad) {}.pcm)
@@ -162,8 +174,29 @@ class VaRhythmKitsTest {
         val legacyPad = KitPad(3, "Legacy snare", ShortArray(0), drumPatch = legacyPatch)
         val legacyJson = JSONObject(requireNotNull(PadPatchStorage.encode(legacyPad)))
         legacyJson.getJSONObject("data").getJSONObject("drumPatch").remove("calibratedTr808")
+        legacyJson.getJSONObject("data").getJSONObject("drumPatch").remove("refinedTr808Transients")
         val restoredLegacy = PadPatchStorage.restore(legacyPad.copy(drumPatch = null), legacyJson.toString())
         assertEquals(legacyPatch, restoredLegacy.drumPatch)
+    }
+
+    @Test fun tr808ShortPresetKeepsTheFactoryLayoutAndFourFixedAlternatives() {
+        fun roll(flavor: KitFlavor, seed: Int) =
+            KitGenerator.generateRandomKit(flavor, random = Random(seed), activePadIndices = emptySet())
+        val factory = roll(KitFlavor.TR808_FACTORY, 1)
+        val short = roll(KitFlavor.TR808_SHORT, 2)
+        assertEquals(16, short.size)
+        assertEquals(short, roll(KitFlavor.TR808_SHORT, 3))
+        val changed = mapOf(2 to (59f to 20f), 7 to (481f to 16f), 11 to (578f to 74f), 13 to (870f to 8f))
+        for ((original, alternative) in factory.zip(short)) {
+            val settings = changed[original.padIndex]
+            val expected = if (settings == null) original else original.copy(
+                drumPatch = original.drumPatch!!.copy(pitchHz = settings.first, decayMs = settings.second)
+            )
+            assertEquals(expected, alternative)
+        }
+        val shortKick = DrumSynth.render(short[2].drumPatch!!)
+        val factoryKick = DrumSynth.render(factory[2].drumPatch!!)
+        assertTrue(energyTimeMs(shortKick) < energyTimeMs(factoryKick) * 0.2)
     }
 
     @Test fun tr909FactoryRetainsFixedRecipesAcrossRollsAndShares() {
@@ -188,6 +221,11 @@ class VaRhythmKitsTest {
         assertTrue(energyTimeMs(raw[2].pcm) < energyTimeMs(raw[0].pcm))
         assertTrue(energyTimeMs(raw[5].pcm) < energyTimeMs(raw[4].pcm))
         assertTrue(energyTimeMs(raw[4].pcm) < energyTimeMs(raw[6].pcm))
+        for (index in listOf(1, 3, 12)) {
+            val attack = energyTimeMs(raw[index].pcm, 0.1)
+            assertTrue("${raw[index].name} should reach 10% energy in 3–5 ms: $attack", attack in 3.0..5.0)
+        }
+        assertTrue(energyTimeMs(raw[6].pcm, 0.1) in 6.0..10.0)
         assertTrue(energyTimeMs(raw[8].pcm) in 40.0..78.0)
         assertTrue(energyTimeMs(raw[11].pcm) in 200.0..365.0)
         assertTrue(highBandEnergyShare(raw[11].pcm, 6800.0) > 0.45)

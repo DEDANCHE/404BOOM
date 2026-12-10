@@ -504,7 +504,7 @@ object Sp404UsbProtocol {
                 }
             }
             WavBitFormat.PCM_24BIT -> {
-                ExportDspMastering.writeDithered24BitToBuffer(mastered, buf)
+                ExportDspMastering.writeDithered24BitToBuffer(mastered, buf, channels = ch)
             }
             WavBitFormat.FLOAT_32BIT -> {
                 for (s in mastered) {

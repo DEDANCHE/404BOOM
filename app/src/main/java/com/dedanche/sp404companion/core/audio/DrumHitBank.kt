@@ -198,26 +198,26 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         else -> null
     }
 
-    private fun KitPad.drumVoice(): DrumVoice? = drumPatch?.voice ?: fmPatch?.voice
-        ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice ?: vintageDrumVoice()
-
-    private fun KitPad.vintageDrumVoice(): DrumVoice? {
-        val patch = vintageDrumPatch ?: return null
-        VintageDrumSynth.sampleDrumVoice(patch.presetId)?.let { return it }
-        val info = VintageDrumSynth.presetInfo(patch.presetId)
-        return when {
-            info.familyId == 0 -> DrumVoice.KICK
-            info.familyId == 1 -> DrumVoice.SNARE
-            info.familyId == 4 -> DrumVoice.CLAP
-            patch.presetId in OLD_COWBELL_IDS -> DrumVoice.COWBELL
-            patch.presetId in OLD_CLOSED_HAT_IDS -> DrumVoice.CLOSED_HAT
-            patch.presetId in OLD_OPEN_HAT_IDS -> DrumVoice.OPEN_HAT
-            else -> null
-        }
-    }
-
     private fun KitPad.hatArticulation(): VoiceArticulation? = drumPatch?.articulation ?: fmPatch?.articulation
         ?: modalPatch?.articulation ?: chipPatch?.articulation ?: additivePatch?.articulation
+}
+
+internal fun KitPad.drumVoice(): DrumVoice? = drumPatch?.voice ?: fmPatch?.voice
+    ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice ?: vintageDrumVoice()
+
+private fun KitPad.vintageDrumVoice(): DrumVoice? {
+    val patch = vintageDrumPatch ?: return null
+    VintageDrumSynth.sampleDrumVoice(patch.presetId)?.let { return it }
+    val info = VintageDrumSynth.presetInfo(patch.presetId)
+    return when {
+        info.familyId == 0 -> DrumVoice.KICK
+        info.familyId == 1 -> DrumVoice.SNARE
+        info.familyId == 4 -> DrumVoice.CLAP
+        patch.presetId in OLD_COWBELL_IDS -> DrumVoice.COWBELL
+        patch.presetId in OLD_CLOSED_HAT_IDS -> DrumVoice.CLOSED_HAT
+        patch.presetId in OLD_OPEN_HAT_IDS -> DrumVoice.OPEN_HAT
+        else -> null
+    }
 }
 
 private val BASS_FOUNDATION_ENGINES = setOf("LAT", "AFR", "ASI")

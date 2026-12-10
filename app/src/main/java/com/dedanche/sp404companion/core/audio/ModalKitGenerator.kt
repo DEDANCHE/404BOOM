@@ -302,6 +302,8 @@ internal object ModalKitGenerator {
                 vintageMode = vintage,
                 seed = nextSeed()
             )
+        }.let { patch ->
+            if (vintage == VintageMode.VINTAGE_12BIT) patch.copy(wireDecayMs = patch.wireDecayMs * 0.70f) else patch
         }.validated()
         val snareLabel = when (targetGenre) {
             ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> "Brush Snare"
@@ -326,7 +328,8 @@ internal object ModalKitGenerator {
             damping = random.nextDouble(0.50, 0.76).toFloat(),
             malletHardness = random.nextDouble(0.52, 0.84).toFloat(),
             wireMix = if (targetGenre in setOf(ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT)) random.nextDouble(0.56, 0.74).toFloat() else random.nextDouble(0.52, 0.72).toFloat(),
-            wireDecayMs = random.nextDouble(85.0, 165.0).toFloat(),
+            wireDecayMs = random.nextDouble(85.0, 165.0).toFloat() *
+                (if (vintage == VintageMode.VINTAGE_12BIT) 0.68f else 1f),
             wireHpHz = random.nextDouble(1100.0, 1850.0).toFloat(),
             shellRoomMix = random.nextDouble(0.10, 0.24).toFloat(),
             toneHz = random.nextDouble(6500.0, 11500.0).toFloat(),

@@ -61,7 +61,8 @@ data class DrumPatch(
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
     val rhythmModel: VaRhythmModel? = null,
     val calibratedTr808: Boolean = false,
-    val calibratedTr909: Boolean = false
+    val calibratedTr909: Boolean = false,
+    val refinedTr808Transients: Boolean = false
 ) {
     companion object {
         fun default(voice: DrumVoice): DrumPatch = when (voice) {

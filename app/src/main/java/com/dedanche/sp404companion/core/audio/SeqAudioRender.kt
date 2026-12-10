@@ -40,7 +40,6 @@ internal fun List<SeqTimedEvent>.nativeSequenceWords(): IntArray {
 internal object SeqAudioRender {
     private const val CHANNELS = 2
     private const val CHUNK_FRAMES = 1024
-    private val unsafeName = Regex("[^A-Za-z0-9_-]+")
 
     enum class Phase { RENDER, ZIP }
 
@@ -245,8 +244,8 @@ internal object SeqAudioRender {
         val directory = Files.createTempDirectory(cacheDir.toPath(), "seq-stems-").toFile()
         try {
             val files = tracks.map { address ->
-                val padName = unsafeName.replace(sounds.getValue(address).name, "_").trim('_').take(64)
-                File(directory, if (padName.isEmpty()) "${address.label}.wav" else "${address.label}_$padName.wav")
+                val fileName = PadWavNames.fileName(sounds.getValue(address), "PADS", address.label, maxTitleLength = 64)
+                File(directory, fileName)
             }
             val renderProgress = ProgressCounter(frames.toLong()) { onProgress(Phase.RENDER, it) }
             val writers = ArrayList<OutputStream>(files.size)

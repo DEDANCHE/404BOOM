@@ -856,7 +856,8 @@ object AsciiGrooveSequencer {
                 KitFlavor.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
                 KitFlavor.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
-                KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY,
+                KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT,
+                KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY,
                 KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
                 KitFlavor.DISCO_BOOGIE, KitFlavor.INDUSTRIAL_EBM -> FOUR_FLOOR_GROOVE
                 KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> UKG_2STEP_GROOVE
