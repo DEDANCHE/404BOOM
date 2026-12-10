@@ -496,7 +496,10 @@ internal object AdditiveVoiceRenderer {
             oversample = oversample,
             subProtect = subProtect,
             applyVintageQuantize = true
-        ).apply { outputHeadroom = 0.90 }
+        ).apply {
+            outputHeadroom = 0.90
+            if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
+        }
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
         var lastCutoff = baseCutoffHz
 

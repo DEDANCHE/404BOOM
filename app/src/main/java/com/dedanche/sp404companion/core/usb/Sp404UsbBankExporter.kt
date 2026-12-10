@@ -11,6 +11,7 @@ import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.PadWavNames
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -374,32 +375,10 @@ class Sp404UsbBankExporter(context: Context) {
 
     companion object {
         private const val FLASH_OWNER_CLEANUP_PREFIX = Sp404UsbTransport.FLASH_OWNER_CLEANUP_PREFIX
-        private val CLEAN_ENGINE_REGEX = Regex("[^A-Z0-9]+")
-        private val SAFE_VOICE_REGEX = Regex("[^a-z0-9_.-]+")
-        private val MULTI_UNDERSCORE_REGEX = Regex("_+")
 
         internal fun sha256Key(value: String): String =
             MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(Locale.ROOT, it) }
-
-        internal fun resolvePadEngineTag(pad: KitPad, fallbackTag: String): String {
-            if (fallbackTag != "PADS") return fallbackTag
-            return when {
-                pad.drumPatch != null -> "VA"
-                pad.sub808Patch != null -> "808"
-                pad.fmPatch != null -> "FM"
-                pad.modalPatch != null -> "MDL"
-                pad.chipPatch != null -> "CHP"
-                pad.additivePatch != null -> "ADD"
-                pad.percPatch != null -> "LAT"
-                pad.membranePatch != null -> "PRC"
-                pad.africanPercPatch != null -> "AFR"
-                pad.asianPercPatch != null -> "ASI"
-                pad.malletPatch != null -> "MLT"
-                pad.vintageDrumPatch != null -> "OLD"
-                else -> "PADS"
-            }
-        }
 
         internal fun formatExportWavName(
             engineTag: String,
@@ -407,21 +386,9 @@ class Sp404UsbBankExporter(context: Context) {
             padIndex: Int,
             sequenceNumber: Long
         ): String {
-            val cleanEngine = resolvePadEngineTag(pad, fallbackTag = engineTag)
-                .uppercase(Locale.ROOT)
-                .replace(CLEAN_ENGINE_REGEX, "")
-                .take(24)
-                .ifEmpty { "KIT" }
-            val safeVoice = pad.name.lowercase(Locale.ROOT)
-                .replace("#", "_sharp")
-                .replace(SAFE_VOICE_REGEX, "_")
-                .replace(MULTI_UNDERSCORE_REGEX, "_")
-                .trim('_')
-                .take(150)
-                .ifBlank { "pad" }
-            val padTag = "P%02d".format(Locale.ROOT, padIndex + 1)
+            val padTag = PadWavNames.padNumber(padIndex)
             val seqTag = "%08d".format(Locale.ROOT, sequenceNumber.coerceAtLeast(1L))
-            return "${safeVoice}_${cleanEngine}_${padTag}_${seqTag}.wav"
+            return PadWavNames.fileName(pad, engineTag, "${padTag}_${seqTag}")
         }
     }
 
@@ -1269,7 +1236,7 @@ class Sp404UsbBankExporter(context: Context) {
             val old = SdStage(oldPath, destination = destination, receiptKey = oldReceiptKey)
             for (index in 0 until files.length()) {
                 val name = files.getString(index)
-                check(Regex("[0-9]{2}_[a-zA-Z0-9_-]{1,16}\\.wav").matches(name))
+                check(PadWavNames.isStagedSdName(name))
                 old.files.add("$oldPath/$name")
             }
             if (destination != null && statFileSize(session, destination) != null) {
@@ -1317,7 +1284,7 @@ class Sp404UsbBankExporter(context: Context) {
                 onProgress(i + 1, 16, "SD/IMPORT ${i + 1}/16 ${pad.name}")
                 val (pcmData, channels) = pad.resolvedPcm(exportStereo)
                 val wavBytes = Sp404UsbProtocol.pcmToStandardWav(pcmData, channels = channels)
-                val filePath = "${stage.path}/${sdWavName(i, pad)}"
+                val filePath = "${stage.path}/${PadWavNames.sdFileName(pad, i)}"
                 stage.files.add(filePath)
                 saveSdStage(stageKey, stage)
 
@@ -1386,7 +1353,7 @@ class Sp404UsbBankExporter(context: Context) {
             if (pad.pcm.isEmpty()) continue
             val (pcm, channels) = pad.resolvedPcm(stereo)
             val wav = Sp404UsbProtocol.pcmToStandardWav(pcm, channels = channels)
-            val path = "$directory/${sdWavName(index, pad)}"
+            val path = "$directory/${PadWavNames.sdFileName(pad, index)}"
             if (statFileSize(session, path) != wav.size.toLong() || !remoteFileMatches(session, path, wav)) {
                 check(readSdCardIdentity(session) == card) { "SD card changed during verification" }
                 return path
@@ -1425,11 +1392,6 @@ class Sp404UsbBankExporter(context: Context) {
     private suspend fun readSdCardIdentity(session: UsbSession): String? =
         readRemoteIdentity(session, sdCardIdPath, "SD card identifier")
 
-    private fun sdWavName(index: Int, pad: KitPad): String {
-        val name = pad.name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(16).ifBlank { "pad" }
-        return "%02d_%s.wav".format(Locale.ROOT, index + 1, name)
-    }
-
     private fun isSdExportDirectory(path: String): Boolean =
         Regex("/IMPORT/KIT_[A-J]_[a-zA-Z0-9]{1,10}_[0-9a-f]{32}").matches(path)
 
@@ -1447,7 +1409,7 @@ class Sp404UsbBankExporter(context: Context) {
         for ((index, pad) in pads.withIndex()) {
             if (pad.pcm.isEmpty()) continue
             val (pcm, channels) = pad.resolvedPcm(stereo)
-            digest.update(sdWavName(index, pad).toByteArray(Charsets.US_ASCII))
+            digest.update(PadWavNames.sdFileName(pad, index).toByteArray(Charsets.US_ASCII))
             digest.update(0.toByte())
             metadata.clear()
             metadata.putInt(channels).putInt(pcm.size)

@@ -190,6 +190,7 @@ internal object FmKitGenerator {
         }
         val pads = ArrayList<KitPad>(16)
 
+        val shortNoiseTail = targetGenre == FmDrumGenre.DANCEHALL_90S || targetGenre == FmDrumGenre.LOFI_TX81Z
         val vintage = when (targetGenre) {
             FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM, FmDrumGenre.DANCEHALL_90S -> VintageMode.VINTAGE_12BIT
             FmDrumGenre.LOFI_TX81Z -> if (random.nextBoolean()) VintageMode.LOFI_8BIT else VintageMode.VINTAGE_12BIT
@@ -650,6 +651,8 @@ internal object FmKitGenerator {
                 vintageMode = vintage,
                 seed = nextSeed()
             )
+        }.let { patch ->
+            if (shortNoiseTail) patch.copy(noiseDecayMs = patch.noiseDecayMs * 0.70f) else patch
         }.validated()
         pads.add(KitPad(2, "FM Snare", ShortArray(0), muteGroup = 0, fmPatch = snare))
 
@@ -692,7 +695,7 @@ internal object FmKitGenerator {
             noiseDecayMs = when (targetGenre) {
                 FmDrumGenre.LIQUID_DNB, FmDrumGenre.SY77_GARAGE -> random.nextDouble(80.0, 132.0).toFloat()
                 else -> random.nextDouble(105.0, 180.0).toFloat()
-            },
+            } * (if (shortNoiseTail) 0.68f else 1f),
             noiseHpHz = random.nextDouble(1050.0, 1850.0).toFloat(),
             toneHz = if (targetGenre in setOf(FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.LOFI_TX81Z)) 6400f else random.nextDouble(7200.0, 11800.0).toFloat(),
             resonance = if (clapArche == 2) random.nextDouble(1.3, 2.2).toFloat() else 1.0f,

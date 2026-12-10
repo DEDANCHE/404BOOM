@@ -536,24 +536,38 @@ class PostChainProcessor(
     private var finalDcIn = 0.0
     private var finalDcOut = 0.0
     private var vintageEnv = 0.0
-    private var vintageErr = 0.0
     private var lofiQuantLp = 0.0
     private val vintageReleaseCoeff = exp(-1.0 / (renderRate * 0.024))
     private val lofiLpAlpha = 1.0 - exp(-2.0 * PI * 6500.0 / renderRate)
-    private val vintageErrDecay = poleAtRenderRate(0.85 * 0.85, renderRate / 48000.0)
     private val lofiQuantDecay = poleAtRenderRate(0.90 * 0.90, renderRate / 48000.0)
     // Authentic E-mu SP-1200 chain: pre-ADC emphasis -> 26.04 kHz 12-bit R-2R S&H -> 4-pole 24 dB/oct SSM2044 filter -> output transformer weight
     private val isSp12Mode = vintageActive && vintageMode == VintageMode.VINTAGE_12BIT
     private val sp12ClockStep = 26040.0 / renderRate
     private var sp12Phase = 1.0
     private var sp12Hold = 0.0
+    private var sp12HeldError = 0.0
     private var sp12PreEmphLp = 0.0
     private val sp12PreEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
+    private val sp12AdcCutoff = minOf(10_000.0, renderRate * 0.36)
+    private val sp12AdcStage1 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 0.509795579) else null
+    private val sp12AdcStage2 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 0.601344887) else null
+    private val sp12AdcStage3 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 0.899976223) else null
+    private val sp12AdcStage4 = if (isSp12Mode) BiquadFilter(sp12AdcCutoff, renderRate, q = 2.562915448) else null
+    private var sp12ErrorLp = 0.0
+    private val sp12ErrorAlpha = 1.0 - exp(-2.0 * PI * 2800.0 / renderRate)
     private var sp12LowShelfLp = 0.0
     private val sp12LowShelfAlpha = 1.0 - exp(-2.0 * PI * 165.0 / renderRate)
     private val sp12Cutoff = minOf(9600.0, sampleRate * 0.38)
     private val sp12ReconStage1 = if (isSp12Mode) BiquadFilter(sp12Cutoff, renderRate, q = 0.62, highPass = false) else null
     private val sp12ReconStage2 = if (isSp12Mode) BiquadFilter(sp12Cutoff, renderRate, q = 1.38, highPass = false) else null
+    private var tonalVintageFilter: Pair<BiquadFilter, BiquadFilter>? = null
+
+    internal fun limitVintageColorToTonalBand() {
+        if (!isSp12Mode) return
+        val cutoff = minOf(3500.0, renderRate * 0.25)
+        tonalVintageFilter = BiquadFilter(cutoff, renderRate, q = 0.5412) to
+            BiquadFilter(cutoff, renderRate, q = 1.3066)
+    }
 
     private val aaIirCutoff = (sampleRate * 0.43).coerceIn(minOf(16000.0, sampleRate * 0.36), 20500.0)
     private val aa0 = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) BiquadFilter(aaIirCutoff, renderRate, q = .509795579) else null
@@ -584,50 +598,50 @@ class PostChainProcessor(
 
         val quantized = if (vintageActive) {
             val safeGain = if (outputGain.isFinite()) abs(outputGain) else 1.0
-            val absDriven = abs(driven) * safeGain
-            vintageEnv = if (absDriven > vintageEnv) {
-                absDriven
+            val quantTarget = upperDriven
+            val quantLevel = abs(quantTarget) * safeGain
+            // Key the wet path from the band sent to the DAC. The bypassed sub cannot open it.
+            vintageEnv = if (quantLevel > vintageEnv) {
+                quantLevel
             } else {
-                vintageEnv * vintageReleaseCoeff + absDriven * (1.0 - vintageReleaseCoeff)
+                vintageEnv * vintageReleaseCoeff + quantLevel * (1.0 - vintageReleaseCoeff)
             }
-            val quantTarget = if (subCrossover != null) upperDriven else driven
             val quantizedUpper = if (isSp12Mode) {
                 // 1. Pre-ADC high-frequency pre-emphasis (+2.2 dB above 3.6 kHz) + warm analog input saturation
                 sp12PreEmphLp += sp12PreEmphAlpha * (quantTarget - sp12PreEmphLp)
                 val emphasized = quantTarget + (quantTarget - sp12PreEmphLp) * 0.28
                 val preWarm = FastDspMath.fastTanh(emphasized * 1.22) * 0.86
-                // 2. 26.04 kHz zero-order Sample-and-Hold + 12-bit R-2R DAC quantization (with subtle MSB zero-crossing step)
+                // 2. Band-limit before the hardware clock to reduce aliasing into the audible band.
+                val adcInput = sp12AdcStage2!!.process(sp12AdcStage1!!.process(preWarm))
+                val adcIn = sp12AdcStage4!!.process(sp12AdcStage3!!.process(adcInput))
                 sp12Phase += sp12ClockStep
                 if (sp12Phase >= 1.0) {
                     sp12Phase -= floor(sp12Phase)
-                    sp12Hold = if (vintageEnv > 0.04) {
-                        val q = SynthAudioCommon.quantizeVintage(preWarm, VintageMode.VINTAGE_12BIT)
-                        // Smooth R-2R ladder integral nonlinearity (INL) — zero threshold step, warm 2nd/3rd DAC harmonic grit
-                        q + 0.0012 * q * abs(q)
-                    } else {
-                        quantTarget
-                    }
+                    val quantizedAdc = SynthAudioCommon.quantizeVintage(adcIn, VintageMode.VINTAGE_12BIT)
+                    // Keep the ladder's harmonic coloration and filter only its quantization residual.
+                    sp12Hold = adcIn + 0.0012 * quantizedAdc * abs(quantizedAdc)
+                    sp12HeldError = quantizedAdc - adcIn
                 }
+                sp12ErrorLp += sp12ErrorAlpha * (sp12HeldError - sp12ErrorLp)
                 // 3. 4-pole 24 dB/oct SSM2044 reconstruction LPF with inter-stage OTA warmth
-                val st1 = sp12ReconStage1!!.process(sp12Hold)
+                val st1 = sp12ReconStage1!!.process(sp12Hold + sp12ErrorLp)
                 val otaWarm = FastDspMath.fastTanh(st1 * 1.12) * 0.90
                 val recon = sp12ReconStage2!!.process(otaWarm)
                 // 4. Output transformer low-mid punch (~165 Hz shelf) smoothly envelope-gated for dead-silent tails
                 sp12LowShelfLp += sp12LowShelfAlpha * (recon - sp12LowShelfLp)
                 val sp12Out = recon + sp12LowShelfLp * 0.14
-                val blend = ((vintageEnv - 0.04) / 0.12).coerceIn(0.0, 1.0)
-                quantTarget + (sp12Out - quantTarget) * blend
+                val fade = ((vintageEnv - 0.04) / 0.12).coerceIn(0.0, 1.0)
+                val color = (sp12Out - quantTarget) * fade * fade * (3.0 - 2.0 * fade)
+                // Filter the DAC contribution of a tonal drum while retaining its dry strike.
+                val tonalFilter = tonalVintageFilter
+                quantTarget + if (tonalFilter == null) color else tonalFilter.second.process(tonalFilter.first.process(color))
             } else if (vintageEnv > 0.06) {
-                val feedback = 0.25
-                val target = quantTarget - vintageErr * feedback
-                val qOut = SynthAudioCommon.quantizeVintage(target, vintageMode)
-                vintageErr = (qOut - target).coerceIn(-0.015, 0.015)
+                val qOut = SynthAudioCommon.quantizeVintage(quantTarget, vintageMode)
                 val err = qOut - quantTarget
                 lofiQuantLp += lofiLpAlpha * (err - lofiQuantLp)
-                val blend = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
-                quantTarget + lofiQuantLp * blend
+                val fade = ((vintageEnv - 0.06) / 0.14).coerceIn(0.0, 1.0)
+                quantTarget + lofiQuantLp * fade * fade * (3.0 - 2.0 * fade)
             } else {
-                vintageErr *= vintageErrDecay
                 lofiQuantLp *= lofiQuantDecay
                 quantTarget
             }

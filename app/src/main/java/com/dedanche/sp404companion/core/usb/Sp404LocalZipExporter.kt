@@ -7,7 +7,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Base64
 import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
-import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
@@ -52,56 +51,51 @@ internal class Sp404LocalZipExporter(
         private val zipRecoveryDispatcher = Dispatchers.IO.limitedParallelism(4)
         private val SAFE_GENRE_REGEX = Regex("[^A-Za-z0-9_-]")
         private const val EMPTY_SHA256 = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
-    }
-
-    fun encodePadWav(
-        pad: KitPad,
-        padsInKit: List<KitPad>,
-        fmt: WavBitFormat,
-        exportStereo: Boolean,
-        shapingConfig: KitShapingConfig?
-    ): ByteArray = OfflineFloatAdmission.run {
-        require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
-        if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
-            val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-            return@run Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
-        }
-        val (floatPcm, channels) = KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
-        val output = if (fmt == WavBitFormat.PCM_24BIT) {
-            floatPcm
-        } else ExportRateConverter.halfRate(floatPcm, channels)
-        return@run Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
-    }
-
-    /** Renders 96 kHz float audio once when exporting multiple formats (e.g. 16-bit + 24-bit) for the same pad. */
-    fun encodePadWavs(
-        pad: KitPad,
-        padsInKit: List<KitPad>,
-        activeFormats: List<WavBitFormat>,
-        exportStereo: Boolean,
-        shapingConfig: KitShapingConfig?
-    ): Map<WavBitFormat, ByteArray> = OfflineFloatAdmission.run {
-        for (fmt in activeFormats) require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
-        if (activeFormats.size == 1) {
-            val fmt = activeFormats[0]
-            return@run mapOf(fmt to encodePadWav(pad, padsInKit, fmt, exportStereo, shapingConfig))
-        }
-        val needsHighRate = activeFormats.any { it == WavBitFormat.PCM_24BIT } ||
-            !((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))
-        val rendered96 = if (needsHighRate) {
-            KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
-        } else null
-        buildMap(activeFormats.size) {
-            for (fmt in activeFormats) {
-                val wav = if (fmt == WavBitFormat.PCM_16BIT && ((pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad))) {
-                    val (pcmData, channels) = pad.resolvedPcm(exportStereo)
-                    Sp404UsbProtocol.pcmToWav(pcmData, fmt, DrumSynth.SAMPLE_RATE, channels)
-                } else {
-                    val (floatPcm, channels) = checkNotNull(rendered96)
-                    val output = if (fmt == WavBitFormat.PCM_24BIT) floatPcm else ExportRateConverter.halfRate(floatPcm, channels)
-                    Sp404UsbProtocol.floatPcmToWav(output, fmt, fmt.exportSampleRate, channels)
+        /** A procedural pad shares one 96 kHz float render across the PCM formats. */
+        internal fun encodePadWavs(
+            pad: KitPad,
+            padsInKit: List<KitPad>,
+            activeFormats: List<WavBitFormat>,
+            exportStereo: Boolean,
+            shapingConfig: KitShapingConfig?
+        ): Map<WavBitFormat, ByteArray> = OfflineFloatAdmission.run {
+            for (fmt in activeFormats) require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
+            if (activeFormats.isEmpty()) return@run emptyMap()
+            val stored = (pad.preserveRenderedAudio && pad.renderRecipe == null) || !KitShaper.hasPatch(pad)
+            val hasStoredFloat = if (exportStereo && pad.stereoPcm != null) {
+                pad.storedStereoFloat() != null
+            } else {
+                pad.storedMonoFloat() != null
+            }
+            val rendered96 = if (!stored || WavBitFormat.PCM_24BIT in activeFormats) {
+                KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo, sampleRate = 96000)
+            } else null
+            buildMap(activeFormats.size) {
+                for (fmt in activeFormats) {
+                    val wav = when {
+                        fmt == WavBitFormat.PCM_24BIT -> {
+                            val (frames, channels) = checkNotNull(rendered96)
+                            Sp404UsbProtocol.floatPcmToWav(frames, fmt, fmt.exportSampleRate, channels)
+                        }
+                        !stored -> {
+                            val (frames, channels) = checkNotNull(rendered96)
+                            Sp404UsbProtocol.floatPcmToWav(
+                                ExportRateConverter.halfRate(frames, channels), fmt, fmt.exportSampleRate, channels
+                            )
+                        }
+                        hasStoredFloat -> {
+                            val (frames, channels) = KitShaper.resolvePadFloatForExport(
+                                pad, padsInKit, shapingConfig, exportStereo, sampleRate = fmt.exportSampleRate
+                            )
+                            Sp404UsbProtocol.floatPcmToWav(frames, fmt, fmt.exportSampleRate, channels)
+                        }
+                        else -> {
+                            val (frames, channels) = pad.resolvedPcm(exportStereo)
+                            Sp404UsbProtocol.pcmToWav(frames, fmt, fmt.exportSampleRate, channels)
+                        }
+                    }
+                    put(fmt, wav)
                 }
-                put(fmt, wav)
             }
         }
     }
@@ -129,7 +123,7 @@ internal class Sp404LocalZipExporter(
             append(AsciiGrooveSequencer.buildGrooveSummaryText(groovePattern, suggestedBpm, swingOverride))
         }
         appendLine()
-        appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/ and batch import to Bank $bankChar (SHIFT + PAD 14).")
+        appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/. For Bank $bankChar, use the P01–P16 suffix to match each file to its pad.")
     }
 
     private val _unverifiedZipCount = MutableStateFlow(0)

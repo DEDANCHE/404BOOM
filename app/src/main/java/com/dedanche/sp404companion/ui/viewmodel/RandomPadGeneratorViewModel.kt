@@ -360,7 +360,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val sessionRecoveryArchived = sessionPersistence.recoveryArchived
 
     val availableDrumGenres: List<KitFlavor> =
-        listOf(KitFlavor.TR808_FACTORY) + CuratedGenreSets.va808 + KitFlavor.TR909_FACTORY + CuratedGenreSets.va909
+        listOf(KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT) + CuratedGenreSets.va808 +
+            KitFlavor.TR909_FACTORY + CuratedGenreSets.va909
     val available808Genres: List<Sub808Genre> = listOf(Sub808Genre.ANY) + CuratedGenreSets.sub808
     val availableFmGenres: List<FmDrumGenre> = listOf(FmDrumGenre.ANY) + CuratedGenreSets.fm
     val availableModalGenres: List<ModalDrumGenre> = listOf(ModalDrumGenre.ANY) + CuratedGenreSets.modal

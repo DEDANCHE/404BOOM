@@ -178,6 +178,8 @@ To transfer a BIN directly to the sampler, keep the same sound addresses and BPM
 
 From the sampler's top screen, hold **SHIFT** and press **pad 14**, then select **SAMPLE** to import audio from the SD card. For this workflow, select **16-bit PCM** in 404BOOM. Local WAV export also supports 24-bit PCM at 96 kHz (native high-resolution procedural rendering where supported; imported audio may require resampling), with mono or stereo output. [Roland sample import guide](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7958977178537867.html)
 
+Pad WAVs begin with the voice and its render engine, for example `BD_MDL_dusty_sub_P02_00000042.wav`. Use the `P02` field to place the sample on pad 2 when importing from the SD card.
+
 For `[OLD]`, **[STR]** writes each pad to a two-channel WAV with identical left and right channels. **[MNO]** writes a single channel. Pattern mixing and pan are handled in `[SEQ]`.
 
 If Android disables **Use this folder** at the root of the SD card, open the `IMPORT` subfolder and select it there. Android 11 and later can restrict root selection for some SD cards. [Android storage picker documentation](https://developer.android.com/training/data-storage/shared/documents-files#document-tree-access)

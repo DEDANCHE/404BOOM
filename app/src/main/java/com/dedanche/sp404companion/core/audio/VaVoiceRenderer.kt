@@ -35,6 +35,7 @@ internal object VaVoiceRenderer {
         val noiseRng = FastAudioRng(patch.seed.toLong() xor 0x3C6EF372FE94F82BL)
         val is808 = patch.rhythmModel == VaRhythmModel.TR808
         val calibrated808 = is808 && patch.calibratedTr808
+        val refined808Transients = calibrated808 && patch.refinedTr808Transients
         val is909 = patch.rhythmModel == VaRhythmModel.TR909
         val calibrated909 = is909 && patch.calibratedTr909
         val drift = patch.analogDrift.bounded(0f, 0f, 1f).toDouble()
@@ -112,7 +113,10 @@ internal object VaVoiceRenderer {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        ).apply { outputHeadroom = 0.90 }
+        ).apply {
+            outputHeadroom = 0.90
+            if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
+        }
 
         val resQ = patch.resonance.bounded(0.707f, 0.5f, 8.0f).toDouble()
         val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -36f, 48f).toDouble()
@@ -186,7 +190,7 @@ internal object VaVoiceRenderer {
             Va909MetalVoice(patch.voice, patch.articulation == VoiceArticulation.RIDE, pitch.toDouble(), renderRate, calibrated909)
         } else null
         val metal808 = if (is808 && (isHat || isCymbal)) {
-            Va808MetalVoice(metalRng, drift, patch.voice, renderRate, SAMPLE_RATE, calibrated808)
+            Va808MetalVoice(metalRng, drift, patch.voice, renderRate, SAMPLE_RATE, calibrated808, refined808Transients)
         } else null
         val nativeArticulation = (metal909 != null && patch.articulation == VoiceArticulation.RIDE) ||
             (is808Maracas && patch.articulation == VoiceArticulation.STANDARD)
@@ -800,7 +804,8 @@ internal object VaVoiceRenderer {
                         val pulse2 = if (t < bridge2TrigSec) sin(PI * t / bridge2TrigSec) * bridge2TrigScale else 0.0
                         val low = bridgedT1.process(pulse1 * 0.82)
                         val high = bridgedT2.process(pulse2 * 0.82)
-                        val s = low * 1.15 + high * 0.95
+                        val s = if (refined808Transients) low * 1.05 + high * 1.18
+                        else low * 1.15 + high * 0.95
                         val clipped = tanh((s + 0.28 * s * s) * 1.65)
                         return rim808Hpf?.processHighPass(clipped) ?: clipped
                     }
@@ -948,7 +953,13 @@ internal object VaVoiceRenderer {
                     minOf(bursts + tailBurst, 1.18)
                 }
                 DrumVoice.SHAKER -> if (is808Maracas) {
-                    smoothSpectralTransition(t / .0025) * noiseDecayEnv
+                    if (refined808Transients) {
+                        // The filtered noise opens gradually, then the maracas gate closes quickly.
+                        val relativeTime = t / noiseDecay
+                        val rise = 0.20 * smoothSpectralTransition(relativeTime / 0.30) +
+                            0.80 * smoothSpectralTransition(relativeTime / 1.35)
+                        rise * (1.0 - smoothSpectralTransition((relativeTime - 1.10) / 0.48))
+                    } else smoothSpectralTransition(t / .0025) * noiseDecayEnv
                 } else {
                     val x = t / shakerPeakT
                     val base = if (x > 0.0) x * (0.30 + 0.70 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0

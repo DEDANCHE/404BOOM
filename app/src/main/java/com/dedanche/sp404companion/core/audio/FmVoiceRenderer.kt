@@ -357,7 +357,10 @@ internal object FmVoiceRenderer {
             subCutoffHz = 95.0,
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
-        ).apply { outputHeadroom = 0.90 }
+        ).apply {
+            outputHeadroom = 0.90
+            if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
+        }
 
         val isShaker = patch.voice == DrumVoice.SHAKER
         val isTom = patch.voice == DrumVoice.TOM

@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  * Offline mastering and quantization stage for WAV/hardware exports:
  * 1) 4x Catmull-Rom intersample true-peak lookahead limiter (-1.0 dBTP ceiling, linked stereo).
  * 2) Silence-gated TPDF dither + 1st-order psychoacoustic error-feedback noise shaping for 16-bit PCM.
- * 3) Gentle TPDF dither for 24-bit PCM.
+ * 3) Silence-gated TPDF dither for 24-bit PCM.
  */
 object ExportDspMastering {
 
@@ -127,23 +127,17 @@ object ExportDspMastering {
         val out = OfflineFloatAdmission.shorts(pcm.size)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x9E3779B9L else it }
         val errHist = OfflineFloatAdmission.doubles(ch)
-        val silentRun = IntArray(ch)
+        val silentRun = IntArray(ch) { 64 }
         val shapeCoeff = if (noiseShape) 0.55 else 0.0
 
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
             val c = i % ch
-            if (abs(s) < 1e-6) {
-                if (silentRun[c] < 64) silentRun[c]++
-                if (silentRun[c] >= 64) {
-                    errHist[c] *= 0.25
-                    if (abs(errHist[c]) < 1e-7) errHist[c] = 0.0
-                    out[i] = 0
-                    continue
-                }
-            } else {
-                silentRun[c] = 0
+            silentRun[c] = if (abs(s) < 1e-6) min(64, silentRun[c] + 1) else 0
+            if (s == 0.0 || silentRun[c] == 64) {
+                errHist[c] = 0.0
+                continue
             }
             rng = nextRng32(rng)
             val u1 = (rng ushr 8).toDouble() / 16777216.0
@@ -151,7 +145,7 @@ object ExportDspMastering {
             val u2 = (rng ushr 8).toDouble() / 16777216.0
             val tpdf = u1 - u2 // [-1.0, +1.0) LSB triangular PDF
 
-            val scaled = s * 32767.0 - shapeCoeff * errHist[c]
+            val scaled = s * 32768.0 - shapeCoeff * errHist[c]
             val q = kotlin.math.round(scaled + tpdf).coerceIn(-32768.0, 32767.0)
             errHist[c] = (q - scaled).coerceIn(-2.0, 2.0)
             out[i] = q.toInt().toShort()
@@ -163,22 +157,25 @@ object ExportDspMastering {
     fun writeDithered24BitToBuffer(
         pcm: FloatArray,
         buf: java.nio.ByteBuffer,
+        channels: Int = 1,
         seed: Int = 0x404D24
     ) {
+        require(channels in 1..2 && pcm.size % channels == 0)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
-        var silentRun = 0
+        val silentRun = IntArray(channels) { 64 }
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
-            val v24 = if (abs(s) < 1e-8 && (++silentRun >= 64)) {
+            val c = i % channels
+            silentRun[c] = if (abs(s) < 1e-8) min(64, silentRun[c] + 1) else 0
+            val v24 = if (s == 0.0 || silentRun[c] == 64) {
                 0
             } else {
-                if (abs(s) >= 1e-8) silentRun = 0
                 rng = nextRng32(rng)
                 val u1 = (rng ushr 8).toDouble() / 16777216.0
                 rng = nextRng32(rng)
                 val u2 = (rng ushr 8).toDouble() / 16777216.0
-                kotlin.math.round(s * 8388607.0 + (u1 - u2)).toInt().coerceIn(-8388608, 8388607)
+                kotlin.math.round(s * 8388608.0 + (u1 - u2)).toInt().coerceIn(-8388608, 8388607)
             }
             buf.put((v24 and 0xFF).toByte())
             buf.put(((v24 shr 8) and 0xFF).toByte())

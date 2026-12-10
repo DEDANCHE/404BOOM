@@ -327,14 +327,21 @@ class PresetVaultAndShareCodecTest {
 
     @Test
     fun exportWavNamingSchemeFormatsEngineVoicePadAndSequence() {
-        val fmPad = KitPad(padIndex = 0, name = "Metallic Snare #2", pcm = shortArrayOf(0, 100, 0))
+        val fmPad = KitPad(
+            padIndex = 0,
+            name = "FM Metallic Snare #2",
+            pcm = shortArrayOf(0, 100, 0),
+            fmPatch = com.dedanche.sp404companion.core.audio.FmDrumPatch(
+                com.dedanche.sp404companion.core.audio.DrumVoice.SNARE, 200f, 120f
+            )
+        )
         val name1 = com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter.formatExportWavName(
-            engineTag = "FM",
+            engineTag = "BD",
             pad = fmPad,
             padIndex = 0,
             sequenceNumber = 1L
         )
-        assertEquals("metallic_snare_sharp2_FM_P01_00000001.wav", name1)
+        assertEquals("SN_FM_metallic_snare_sharp2_P01_00000001.wav", name1)
 
         val latPad = KitPad(
             padIndex = 15,
@@ -348,6 +355,16 @@ class PresetVaultAndShareCodecTest {
             padIndex = 15,
             sequenceNumber = 42L
         )
-        assertEquals("conga_slap_LAT_P16_00000042.wav", name2)
+        assertEquals("PRC_LAT_conga_slap_P16_00000042.wav", name2)
+
+        val kick = KitPad(
+            padIndex = 1, name = "MDL Dusty Sub", pcm = shortArrayOf(0, 100, 0),
+            modalPatch = com.dedanche.sp404companion.core.audio.ModalDrumPatch(
+                com.dedanche.sp404companion.core.audio.DrumVoice.KICK, 55f, 230f
+            )
+        )
+        val sdName = com.dedanche.sp404companion.core.audio.PadWavNames.sdFileName(kick, 1)
+        assertEquals("BD_MDL_dusty_sub_P02.wav", sdName)
+        assertTrue(com.dedanche.sp404companion.core.audio.PadWavNames.isStagedSdName(sdName))
     }
 }

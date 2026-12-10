@@ -183,7 +183,8 @@ enum class KitFlavor(
     TR909_UK_GARAGE(VaRhythmModel.TR909, { UK_GARAGE }),
     TR909_SHATTA(VaRhythmModel.TR909, { SHATTA }),
     TR808_FACTORY("Réglage usine", "8X8 USINE", rhythmModel = VaRhythmModel.TR808),
-    TR909_FACTORY("Réglage usine", "9X9 USINE", rhythmModel = VaRhythmModel.TR909);
+    TR909_FACTORY("Réglage usine", "9X9 USINE", rhythmModel = VaRhythmModel.TR909),
+    TR808_SHORT("Réglage court", "8X8 COURT", rhythmModel = VaRhythmModel.TR808);
 
     private constructor(model: VaRhythmModel, style: () -> KitFlavor) :
         this("", "", rhythmModel = model, style = style)
@@ -191,8 +192,8 @@ enum class KitFlavor(
     val baseStyle: KitFlavor? get() = style?.invoke()
     val label: String get() = baseStyle?.label ?: title
     val shortLabel: String get() = baseStyle?.let { "${rhythmModel.label} ${it.shortLabel}" } ?: shortTitle
-    internal val isFactoryPreset: Boolean
-        get() = this == TR808_FACTORY || this == TR909_FACTORY
+    internal val isFixedPreset: Boolean
+        get() = this == TR808_FACTORY || this == TR909_FACTORY || this == TR808_SHORT
 }
 
 object KitGenerator {
