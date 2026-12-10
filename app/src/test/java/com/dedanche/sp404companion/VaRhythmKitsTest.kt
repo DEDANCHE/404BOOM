@@ -35,6 +35,7 @@ class VaRhythmKitsTest {
         assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR808 })
         assertTrue(resolved.any { it.rhythmModel == VaRhythmModel.TR909 })
         assertFalse(KitFlavor.TR808_FACTORY in resolved)
+        assertFalse(KitFlavor.TR909_FACTORY in resolved)
     }
 
     @Test fun machinePatchesRenderAllVoicesAndKeepTheirIdentity() {
@@ -165,6 +166,58 @@ class VaRhythmKitsTest {
         assertEquals(legacyPatch, restoredLegacy.drumPatch)
     }
 
+    @Test fun tr909FactoryRetainsFixedRecipesAcrossRollsAndShares() {
+        val flavor = KitFlavor.TR909_FACTORY
+        val source = KitGenerator.generateRandomKit(flavor, random = Random(909), activePadIndices = emptySet())
+        val anotherRoll = KitGenerator.generateRandomKit(
+            flavor, rootNote = 48, scale = MusicalScale.CHROMATIC, random = Random(123), activePadIndices = emptySet()
+        )
+        assertEquals(16, source.size)
+        assertEquals(source, anotherRoll)
+        assertTrue(source.all { it.drumPatch?.calibratedTr909 == true && !it.drumPatch.calibratedTr808 })
+        assertEquals(ChokeGroups.HATS, source[4].muteGroup)
+        assertEquals(ChokeGroups.HATS, source[6].muteGroup)
+        assertEquals(VoiceArticulation.RIDE, source[11].drumPatch?.articulation)
+
+        val raw = KitGenerator.generateRandomKit(flavor, random = Random(909))
+        for (pad in raw) {
+            val peak = pad.pcm.maxOf { abs(it.toInt()) }
+            assertTrue("${pad.name} peak outside usable PCM range: $peak", peak in 401..32766)
+        }
+        assertTrue(energyTimeMs(raw[1].pcm) < energyTimeMs(raw[2].pcm))
+        assertTrue(energyTimeMs(raw[2].pcm) < energyTimeMs(raw[0].pcm))
+        assertTrue(energyTimeMs(raw[5].pcm) < energyTimeMs(raw[4].pcm))
+        assertTrue(energyTimeMs(raw[4].pcm) < energyTimeMs(raw[6].pcm))
+        assertTrue(energyTimeMs(raw[8].pcm) in 40.0..78.0)
+        assertTrue(energyTimeMs(raw[11].pcm) in 200.0..365.0)
+        assertTrue(highBandEnergyShare(raw[11].pcm, 6800.0) > 0.45)
+        val crash = raw[15].pcm
+        assertTrue(energyTimeMs(crash) in 355.0..435.0)
+        val crashAttack = crash.copyOf(18 * DrumSynth.SAMPLE_RATE / 1000)
+        assertTrue(highBandEnergyShare(crashAttack, 4500.0) < 0.43)
+
+        val config = KitShapingConfig(seed = 909)
+        val shaped = KitShaper.shapeKit(source, config.dynamics, config.tailLimit, config.seed, config.masterColor)
+        val code = KitShareCodec.encodeSnapshot(
+            "VA", flavor.name, 36, MusicalScale.NATURAL_MINOR, flavor.suggestedBpm(), "038D",
+            shaped.map { PadSlotUi(it.padIndex, it) }, config
+        )
+        val restored = requireNotNull(KitShareCodec.decode(code)?.padSnapshot)
+        for (index in listOf(2, 3, 11, 15)) {
+            val pad = restored[index].slot.kitPad
+            assertEquals(shaped[index].drumPatch, pad.drumPatch)
+            assertArrayEquals(shaped[index].pcm, KitShaper.recreatePad(pad) {}.pcm)
+        }
+
+        val legacy = DrumPatch.default(DrumVoice.SNARE).copy(rhythmModel = VaRhythmModel.TR909)
+        val bare = KitPad(3, "Legacy snare", ShortArray(0))
+        val legacyJson = JSONObject(requireNotNull(PadPatchStorage.encode(bare.copy(drumPatch = legacy))))
+        legacyJson.getJSONObject("data").getJSONObject("drumPatch").remove("calibratedTr909")
+        val restoredLegacy = requireNotNull(PadPatchStorage.restore(bare, legacyJson.toString()).drumPatch)
+        assertFalse(restoredLegacy.calibratedTr909)
+        assertArrayEquals(DrumSynth.render(legacy), DrumSynth.render(restoredLegacy))
+    }
+
     @Test fun selectedGenreAffectsTheMachineControls() {
         fun kick(flavor: KitFlavor): DrumPatch = KitGenerator.generateRandomKit(
             flavor, random = Random(8765), activePadIndices = emptySet()
@@ -176,6 +229,8 @@ class VaRhythmKitsTest {
         assertTrue(kick(KitFlavor.TR808_MIAMI_BASS).calibratedTr808)
         assertFalse(kick(KitFlavor.TR808_CLASSIC).calibratedTr808)
         assertFalse(kick(KitFlavor.TR909_ACID_RAVE).calibratedTr808)
+        assertTrue(kick(KitFlavor.TR909_ACID_RAVE).calibratedTr909)
+        assertFalse(kick(KitFlavor.TR909_CLASSIC).calibratedTr909)
         val legacyPatch = DrumPatch.default(DrumVoice.KICK)
         val legacyPad = KitPad(0, "Kick", ShortArray(0), drumPatch = legacyPatch)
         assertEquals(legacyPatch, PadPatchStorage.restore(

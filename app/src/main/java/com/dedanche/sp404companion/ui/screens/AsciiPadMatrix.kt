@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.ui.screens
 
 import android.hardware.usb.UsbDevice
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -210,177 +212,47 @@ internal fun AsciiCollectorDropZone(
     val isTr8sHovered = hoveredTarget == DropZoneTarget.TR_8S || (state.trDropLinkBoth && hoveredTarget == DropZoneTarget.TR_6S)
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // === TARGET 1: SP404MK2 [PADS] ===
-        Column(
-            modifier = Modifier
-                .weight(1.3f)
-                .heightIn(min = 60.dp)
-                .onGloballyPositioned { coords -> onSp404BoundsChanged(coords.boundsInRoot()) }
-                .background(
-                    when {
-                        isSp404Hovered -> accent.copy(alpha = 0.24f)
-                        activeDrag != null -> fg.copy(alpha = 0.08f)
-                        else -> bg
-                    }
-                )
-                .border(
-                    if (isSp404Hovered) 2.dp else 1.dp,
-                    when {
-                        isSp404Hovered -> accent
-                        activeDrag != null -> fg
-                        else -> dim
-                    }
-                )
-                .clickable(enabled = activeDrag == null, onClick = onOpenSp404Tab)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (isSp404Hovered) ">> SP404 B$bankNum #$slotNum <<" else "[+] SP404MK2 B$bankNum",
-                color = if (isSp404Hovered || activeDrag != null) accent else fg,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "[$slotsBar]",
-                color = if (isSp404Hovered) accent else fg.copy(alpha = 0.9f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip
-            )
-            Text(
-                text = "%02d/16 • #%02d".format(Locale.ROOT, filled, slotNum),
-                color = if (isSp404Hovered) accent else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // === TARGET 2: TR-6S (.t6k) ===
-        Column(
-            modifier = Modifier
-                .weight(0.88f)
-                .heightIn(min = 60.dp)
-                .onGloballyPositioned { coords -> onTr6sBoundsChanged(coords.boundsInRoot()) }
-                .background(
-                    when {
-                        isTr6sHovered -> accent.copy(alpha = 0.24f)
-                        activeDrag != null -> fg.copy(alpha = 0.08f)
-                        else -> bg
-                    }
-                )
-                .border(
-                    if (isTr6sHovered) 2.dp else 1.dp,
-                    when {
-                        isTr6sHovered -> accent
-                        activeDrag != null -> fg
-                        else -> dim
-                    }
-                )
-                .clickable(enabled = activeDrag == null, onClick = onOpenTr6sTab)
-                .padding(horizontal = 5.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (isTr6sHovered && predTr6sPad != null) "> 6S:$predTr6sPad <" else "[+] TR-6S",
-                color = if (isTr6sHovered || activeDrag != null) accent else fg,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "[$tr6sBar]",
-                color = if (isTr6sHovered) accent else fg.copy(alpha = 0.9f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "${state.tr6sFilledCount}/6${predTr6sPad?.let { " ->$it" } ?: " .t6k"}",
-                color = if (isTr6sHovered) accent else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // === TARGET 3: TR-8S (.t8k) ===
-        Column(
-            modifier = Modifier
-                .weight(0.92f)
-                .heightIn(min = 60.dp)
-                .onGloballyPositioned { coords -> onTr8sBoundsChanged(coords.boundsInRoot()) }
-                .background(
-                    when {
-                        isTr8sHovered -> accent.copy(alpha = 0.24f)
-                        activeDrag != null -> fg.copy(alpha = 0.08f)
-                        else -> bg
-                    }
-                )
-                .border(
-                    if (isTr8sHovered) 2.dp else 1.dp,
-                    when {
-                        isTr8sHovered -> accent
-                        activeDrag != null -> fg
-                        else -> dim
-                    }
-                )
-                .clickable(enabled = activeDrag == null, onClick = onOpenTr8sTab)
-                .padding(horizontal = 5.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (isTr8sHovered && predTr8sPad != null) "> 8S:$predTr8sPad <" else "[+] TR-8S",
-                color = if (isTr8sHovered || activeDrag != null) accent else fg,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "[$tr8sBar]",
-                color = if (isTr8sHovered) accent else fg.copy(alpha = 0.9f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "${state.tr8sFilledCount}/11${predTr8sPad?.let { " ->$it" } ?: " .t8k"}",
-                color = if (isTr8sHovered) accent else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // === LINK TOGGLE: 6S+8S SIMULTANEOUS ===
+        CollectorDropTile(
+            title = if (isSp404Hovered) "SP404 B$bankNum #$slotNum" else "SP404MK2 B$bankNum",
+            slots = slotsBar,
+            count = "$filled/16",
+            hovered = isSp404Hovered,
+            dragging = activeDrag != null,
+            fg = fg, bg = bg, dim = dim, accent = accent,
+            modifier = Modifier.weight(1.16f),
+            onBoundsChanged = onSp404BoundsChanged,
+            onOpen = onOpenSp404Tab
+        )
+        CollectorDropTile(
+            title = if (isTr6sHovered && predTr6sPad != null) "TR-6S $predTr6sPad" else "TR-6S",
+            slots = tr6sBar,
+            count = "${state.tr6sFilledCount}/${state.tr6sKit.padCount}",
+            hovered = isTr6sHovered,
+            dragging = activeDrag != null,
+            fg = fg, bg = bg, dim = dim, accent = accent,
+            modifier = Modifier.weight(0.92f),
+            onBoundsChanged = onTr6sBoundsChanged,
+            onOpen = onOpenTr6sTab
+        )
+        CollectorDropTile(
+            title = if (isTr8sHovered && predTr8sPad != null) "TR-8S $predTr8sPad" else "TR-8S",
+            slots = tr8sBar,
+            count = "${state.tr8sFilledCount}/${state.tr8sKit.padCount}",
+            hovered = isTr8sHovered,
+            dragging = activeDrag != null,
+            fg = fg, bg = bg, dim = dim, accent = accent,
+            modifier = Modifier.weight(1f),
+            onBoundsChanged = onTr8sBoundsChanged,
+            onOpen = onOpenTr8sTab
+        )
         Box(
             modifier = Modifier
-                .widthIn(min = 38.dp)
+                .width(48.dp)
                 .heightIn(min = 60.dp)
+                .fillMaxHeight()
                 .background(if (state.trDropLinkBoth) accent else bg)
                 .border(1.dp, if (state.trDropLinkBoth) accent else dim)
                 .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
@@ -391,12 +263,85 @@ internal fun AsciiCollectorDropZone(
                 text = if (state.trDropLinkBoth) "6+8\nON" else "6+8\nOFF",
                 color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                lineHeight = 10.sp,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+@Composable
+private fun CollectorDropTile(
+    title: String,
+    slots: String,
+    count: String,
+    hovered: Boolean,
+    dragging: Boolean,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    modifier: Modifier,
+    onBoundsChanged: (Rect?) -> Unit,
+    onOpen: () -> Unit
+) {
+    val slotMarks = remember(slots) { slots.filterNot(Char::isWhitespace) }
+    val borderColor = when {
+        hovered -> accent
+        dragging -> fg
+        else -> dim
+    }
+    val fill = when {
+        hovered -> accent.copy(alpha = 0.24f)
+        dragging -> fg.copy(alpha = 0.08f)
+        else -> bg
+    }
+    Column(
+        modifier = modifier
+            .heightIn(min = 60.dp)
+            .fillMaxHeight()
+            .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
+            .background(fill)
+            .border(if (hovered) 2.dp else 1.dp, borderColor)
+            .clickable(enabled = !dragging, onClick = onOpen)
+            .padding(horizontal = 5.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+    ) {
+        Text(
+            text = title,
+            color = if (hovered || dragging) accent else fg,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+            if (slotMarks.isNotEmpty()) {
+                val slotWidth = size.width / slotMarks.length
+                val gap = minOf(2.dp.toPx(), slotWidth / 3)
+                for ((index, mark) in slotMarks.withIndex()) {
+                    val color = when (mark) {
+                        '█' -> if (hovered) accent else fg
+                        '▸' -> accent.copy(alpha = 0.70f)
+                        else -> dim.copy(alpha = 0.40f)
+                    }
+                    drawRect(color, Offset(index * slotWidth, 0f), Size(slotWidth - gap, size.height))
+                }
+            }
+        }
+        Text(
+            text = count,
+            color = if (hovered) accent else fg,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

@@ -23,9 +23,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.StateFlow
@@ -266,6 +269,12 @@ internal fun AsciiStatusText(
     )
 }
 
+private fun peakSegmentColor(segment: Int): Color = when (segment) {
+    in 0..3 -> Color(0xFF35E878)
+    in 4..5 -> Color(0xFFFFD740)
+    else -> Color(0xFFFF505B)
+}
+
 /** Keeps peak meter updates local to the meter during playback. */
 @Composable
 internal fun AsciiOledPeakMeter(
@@ -290,33 +299,28 @@ internal fun AsciiOledPeakMeter(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             repeat(8) { segment ->
-                val color = when {
-                    segment >= vuBars -> fg.copy(alpha = 0.18f)
-                    segment == 7 -> fg
-                    else -> accent
-                }
+                val color = if (segment < vuBars) peakSegmentColor(segment) else fg.copy(alpha = 0.18f)
                 Box(Modifier.weight(1f).fillMaxHeight().background(color))
             }
         }
         return
     }
-    val vuAscii = remember(vuBars) {
-        buildString(10) {
+    val vuAscii = remember(vuBars, fg) {
+        buildAnnotatedString {
             append('[')
-            for (b in 0 until 8) {
-                append(if (b < vuBars) (if (b >= 7) '!' else '|') else '.')
+            for (segment in 0 until 8) {
+                if (segment < vuBars) {
+                    withStyle(SpanStyle(color = peakSegmentColor(segment))) {
+                        append(if (segment == 7) '!' else '|')
+                    }
+                } else append('.')
             }
             append(']')
         }
     }
     Text(
         text = vuAscii,
-        color = when {
-            groovePlaying -> accent
-            vuBars <= 0 -> fg.copy(alpha = 0.25f)
-            vuBars >= 7 -> fg
-            else -> accent
-        },
+        color = fg.copy(alpha = 0.40f),
         fontFamily = FontFamily.Monospace,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,

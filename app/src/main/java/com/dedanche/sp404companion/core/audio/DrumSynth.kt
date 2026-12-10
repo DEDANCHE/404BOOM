@@ -60,7 +60,8 @@ data class DrumPatch(
     val bridgeMix: Float = 0.25f,
     val articulation: VoiceArticulation = VoiceArticulation.STANDARD,
     val rhythmModel: VaRhythmModel? = null,
-    val calibratedTr808: Boolean = false
+    val calibratedTr808: Boolean = false,
+    val calibratedTr909: Boolean = false
 ) {
     companion object {
         fun default(voice: DrumVoice): DrumPatch = when (voice) {

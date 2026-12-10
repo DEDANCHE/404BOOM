@@ -235,7 +235,8 @@ internal class VaMachineClap(
     spread: Double,
     decay: Double,
     renderRate: Int,
-    calibrated808: Boolean
+    calibrated808: Boolean,
+    calibrated909: Boolean
 ) {
     private val spacing = spread * (if (tr808) 0.84 else 1.0)
     private val burstCount = 4
@@ -246,6 +247,7 @@ internal class VaMachineClap(
     private val edge = ResonantSvf(if (tr808) 2800.0 else 3600.0, if (tr808) 0.80 else 0.85, renderRate)
     private val edgeGain = when {
         calibrated808 -> 0.22
+        calibrated909 -> 0.16
         tr808 -> 0.16
         else -> 0.24
     }

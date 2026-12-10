@@ -36,6 +36,7 @@ internal object VaVoiceRenderer {
         val is808 = patch.rhythmModel == VaRhythmModel.TR808
         val calibrated808 = is808 && patch.calibratedTr808
         val is909 = patch.rhythmModel == VaRhythmModel.TR909
+        val calibrated909 = is909 && patch.calibratedTr909
         val drift = patch.analogDrift.bounded(0f, 0f, 1f).toDouble()
         val driftPitch = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.015, 0.015) * drift else 1.0
         val driftCutoff = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
@@ -182,7 +183,7 @@ internal object VaVoiceRenderer {
 
         // Authentic TR-808 6-oscillator Schmitt-trigger metallic pulse bank (hats + cymbal)
         val metal909 = if (is909 && (isHat || isCymbal)) {
-            Va909MetalVoice(patch.voice, patch.articulation == VoiceArticulation.RIDE, pitch.toDouble(), renderRate)
+            Va909MetalVoice(patch.voice, patch.articulation == VoiceArticulation.RIDE, pitch.toDouble(), renderRate, calibrated909)
         } else null
         val metal808 = if (is808 && (isHat || isCymbal)) {
             Va808MetalVoice(metalRng, drift, patch.voice, renderRate, SAMPLE_RATE, calibrated808)
@@ -215,7 +216,9 @@ internal object VaVoiceRenderer {
         val snare808WireGain = (0.28 + 0.92 * snappy) * if (calibrated808) 2.6 else 1.0
         val snareWireAirHpf = if (isSnare && !is808 && noiseMix > 0f) ResonantSvf(5400.0, 0.95, renderRate) else null
         val snare909HighPass = if (is909 && isSnare) ResonantSvf(1500.0, 0.72, renderRate) else null
-        val snare909SnapBpf = if (is909 && isSnare) ResonantSvf(3100.0, 0.85, renderRate) else null
+        val snare909SnapBpf = if (is909 && isSnare) {
+            ResonantSvf(if (calibrated909) 6100.0 else 3100.0, 0.85, renderRate)
+        } else null
         val kick909ClickBpf = if (is909 && patch.voice == DrumVoice.KICK && patch.clickType == Sub808Click.ANALOG_TICK) {
             ResonantSvf(2600.0, 0.85, renderRate)
         } else null
@@ -261,7 +264,7 @@ internal object VaVoiceRenderer {
         // Rimshot wooden/metallic hoop resonator & shaker/conga formants
         val rimBpf = if (isRim) ResonantSvf((pitch * 3.8).coerceIn(1200.0, 2800.0), 1.65, renderRate) else null
         val rim808Hpf = if (is808 && isRim) ResonantSvf(420.0, 0.72, renderRate) else null
-        val rim909Hpf = if (is909 && isRim) ResonantSvf(420.0, 0.75, renderRate) else null
+        val rim909Hpf = if (is909 && isRim) ResonantSvf(if (calibrated909) 270.0 else 420.0, 0.75, renderRate) else null
         val shakerBodyBpf = if (patch.voice == DrumVoice.SHAKER && !is808Maracas) {
             ResonantSvf((pitch * 0.52).coerceIn(2400.0, 7200.0), 2.1, renderRate)
         } else null
@@ -312,7 +315,7 @@ internal object VaVoiceRenderer {
         val pitchDecayStep = exp(-dt / actualPitchDecay)
         val kickFastPitchStep = exp(-dt / 0.0035)
         val kick808Accent = minOf(1.0, velSweep / .20) * (0.52 + 0.48 * dynamic * dynamic)
-        val snareWireRiseStep = exp(-dt / 0.0014)
+        val snareWireRiseStep = exp(-dt / if (calibrated909) 0.013 else 0.0014)
 
         val noiseDecayStep = exp(-dt / noiseDecay)
         // Velocity-coupled snare wire decay: soft ghost hits decay tighter, hard hits bloom open
@@ -406,7 +409,7 @@ internal object VaVoiceRenderer {
         // Humanized multi-clap: TR-808/909 3 pre-flams + main impact + RC reverberant bloom tail
         val spreadSec = patch.clapSpreadMs.bounded(12f, 4f, 28f) / 1000.0
         val machineClap = if (isClap && (is808 || is909)) {
-            VaMachineClap(is808, spreadSec, maxOf(decay, noiseDecay), renderRate, calibrated808)
+            VaMachineClap(is808, spreadSec, maxOf(decay, noiseDecay), renderRate, calibrated808, calibrated909)
         } else null
         val clapStepSec = spreadSec * 0.74
         val clapBurstGain = DoubleArray(4) { if (isClap) 0.86 + clapRng.nextUnitDouble() * 0.26 else 1.0 }
@@ -473,8 +476,11 @@ internal object VaVoiceRenderer {
                         mainDecayEnv * (1.0 + 1.25 * t / decay)
                     } else openHatFastEnv * 0.32 + mainDecayEnv * 0.68
                     DrumVoice.CLOSED_HAT -> mainDecayEnv * (0.78 + 0.22 * closedHatFastEnv)
-                    DrumVoice.CYMBAL -> cymbalFastEnv * 0.34 + mainDecayEnv * 0.66
+                    DrumVoice.CYMBAL -> if (calibrated909 && patch.articulation != VoiceArticulation.RIDE) {
+                        mainDecayEnv * (1.0 + 0.72 * t / decay)
+                    } else cymbalFastEnv * 0.34 + mainDecayEnv * 0.66
                     DrumVoice.COWBELL -> cowbellFastEnv * 0.42 + mainDecayEnv * 0.58
+                    DrumVoice.TOM -> if (calibrated909) mainDecayEnv * (1.0 + 2.8 * t / decay) else mainDecayEnv
                     else -> mainDecayEnv
                 }
 
@@ -668,11 +674,12 @@ internal object VaVoiceRenderer {
                 }
                 DrumVoice.SNARE -> {
                     if (is909) {
-                        // Authentic TR-909 dual VCOs (1.0x + 1.82x: ~182 + ~331 Hz) + trigger click.
-                        snarePhase1 = (snarePhase1 + dPhase * 1.82) % TWO_PI
+                        // The tuned body excites two VCOs ahead of the separate wire noise.
+                        snarePhase1 = (snarePhase1 + dPhase * (if (calibrated909) 1.46 else 1.82)) % TWO_PI
                         val trigClick = if (t < 0.0009) (1.0 - t / 0.0009) * 0.22 * dynamic else 0.0
+                        val upper = if (calibrated909) 0.61 else 0.44
                         val body909 = 0.74 * vaDiodeSineShaper(phase, 0.30) +
-                            0.44 * vaDiodeSineShaper(snarePhase1, 0.22) * snareHarm1Env + trigClick
+                            upper * vaDiodeSineShaper(snarePhase1, 0.22) * snareHarm1Env + trigClick
                         return tanh(body909 * 1.15)
                     }
                     if (is808 && bridgedT1 != null && bridgedT2 != null) {
@@ -977,10 +984,16 @@ internal object VaVoiceRenderer {
                     val body = tonal * envelope * (1.0 - 0.26 * snappy)
                     val hp = snare909HighPass?.processHighPass(noiseSource) ?: noiseSource
                     val snapBand = snare909SnapBpf?.processBandPass(hp) ?: hp
-                    val air = snareWireAirHpf?.processHighPass(noiseSource) ?: 0.0
-                    val wire = (hp * 0.55 + snapBand * 0.65) * (0.65 - 0.15 * snappy) * snareWireNoiseEnv
-                    val snap = air * (0.25 + 1.25 * snappy) * (0.35 + 0.65 * dynamic) * snare909AirEnv
-                    body + (wire + snap) * noiseMix * (0.28 + 0.82 * snappy)
+                    if (calibrated909) {
+                        val rise = 1.0 - snareWireRiseEnv
+                        val wire = (hp * 0.29 + snapBand * 0.91) * snareWireNoiseEnv * rise * rise
+                        body + wire * noiseMix * (0.18 + 0.87 * snappy)
+                    } else {
+                        val air = snareWireAirHpf?.processHighPass(noiseSource) ?: 0.0
+                        val wire = (hp * 0.55 + snapBand * 0.65) * (0.65 - 0.15 * snappy) * snareWireNoiseEnv
+                        val snap = air * (0.25 + 1.25 * snappy) * (0.35 + 0.65 * dynamic) * snare909AirEnv
+                        body + (wire + snap) * noiseMix * (0.28 + 0.82 * snappy)
+                    }
                 }
                 is808 && isSnare -> {
                     val snappyHpf = snare808SnappyHpf?.processHighPass(white) ?: noiseSource
