@@ -115,6 +115,8 @@ internal object VaVoiceRenderer {
             applyVintageQuantize = true
         ).apply {
             outputHeadroom = 0.90
+            // Decimation can overshoot on the calibrated TR-909 transients.
+            limitOutputPeak = calibrated909
             if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
         }
 

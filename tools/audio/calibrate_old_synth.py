@@ -809,11 +809,11 @@ def write_models(path, machine, models):
     path.write_text("\n".join(lines) + "\n")
 
 
-def read_dmx_models(source):
-    """Read serialized DMX parameters for measurement and refinement."""
+def read_models(source, machine):
+    """Read serialized model parameters for measurement and refinement."""
     lines = iter(line for line in source.read_text().splitlines() if line and not line.startswith("#"))
-    if next(lines) != "OSM1 DMX":
-        raise ValueError("Expected an OSM1 DMX model")
+    if next(lines) != f"OSM1 {machine}":
+        raise ValueError(f"Expected an OSM1 {machine} model")
     for header in lines:
         tag, *fields = header.split()
         if tag != "voice":
@@ -838,12 +838,81 @@ def read_dmx_models(source):
         yield vid, model
 
 
+def recalibrate_drumulator(source, output, report_only, excluded, refine_noise):
+    """Refine the shipped synthesis gain and noise balance after mu-law quantization."""
+    references = {vid: (folder, stem) for vid, folder, stem, _ in drumulator_voices()}
+    shipped = list(read_models(source, "DRUMULATOR"))
+    if len(shipped) != len(references) or {vid for vid, _ in shipped} != references.keys():
+        raise ValueError("Drumulator model must contain all 96 voices exactly once")
+
+    def shift(codes, steps):
+        return np.where(codes == SILENT_CODE, SILENT_CODE, np.clip(codes + steps, 0, 254))
+
+    models = []
+    before_all, after_all = [], []
+    print("  id reference                    env dB before/after   spec dB before/after")
+    for vid, model in shipped:
+        folder, stem = references[vid]
+        ref = load_drumulator(folder, stem)
+        clock = model["clock"]
+        if clock != 26_042 or model["length"] != len(ref):
+            raise ValueError(f"Voice {vid}: Drumulator clock or length mismatch")
+        ref_energy = np.dot(ref, ref)
+        original = quantize_drumulator_mulaw(synth(model))
+        original_energy_error = abs(10 * np.log10(np.dot(original, original) / ref_energy))
+        before = scores(ref, original, clock)
+        best, best_scores = model, before
+        if not report_only and vid not in excluded:
+            if refine_noise and sum(before) >= 1.0:
+                candidate, signal, env, spec = refine_noise_seed(
+                    dict(model), ref, quantize_drumulator_mulaw, 16
+                )
+                energy_error = abs(10 * np.log10(np.dot(signal, signal) / ref_energy))
+                if (energy_error <= max(1.0, original_energy_error) and env <= before[0]
+                        and spec <= before[1] and env + spec < sum(before) - 0.001):
+                    best, best_scores = candidate, (env, spec)
+            components = (slice(0, 10), slice(10, 21), slice(21, BANDS)) if refine_noise else ("all", "noise", "partials")
+            for component in components:
+                base = best
+                for steps in (-4, -2, -1, 1, 2, 4):
+                    candidate = dict(base)
+                    if isinstance(component, slice):
+                        candidate["noise"] = base["noise"].copy()
+                        candidate["noise"][component] = shift(base["noise"][component], steps)
+                    if component in ("all", "noise"):
+                        candidate["noise"] = shift(base["noise"], steps)
+                    if component in ("all", "partials"):
+                        candidate["partials"] = [dict(p, amp=shift(p["amp"], steps)) for p in base["partials"]]
+                    if component == "all":
+                        onset, gains = base["transient"]
+                        candidate["transient"] = onset, np.round(gains * 10 ** (-steps / 40), 5)
+                    signal = quantize_drumulator_mulaw(synth(candidate))
+                    energy_error = abs(10 * np.log10(np.dot(signal, signal) / ref_energy))
+                    if energy_error > max(1.0, original_energy_error):
+                        continue
+                    result = scores(ref, signal, clock)
+                    if (result[0] <= before[0] and result[1] <= before[1]
+                            and sum(result) < sum(best_scores) - 0.001):
+                        best, best_scores = candidate, result
+        print(f"{vid:>4} {folder+'/'+stem:<28} {before[0]:.4f} / {best_scores[0]:.4f}"
+              f"        {before[1]:.4f} / {best_scores[1]:.4f}")
+        models.append((vid, best))
+        before_all.append(before)
+        after_all.append(best_scores)
+        _NOISE.clear()
+    before_all, after_all = np.array(before_all), np.array(after_all)
+    print(f"Improved voices: {np.count_nonzero(np.any(after_all < before_all, axis=1))}/{len(models)}")
+    print(f"Mean envelope/spectrum error (dB): {before_all.mean(axis=0)} -> {after_all.mean(axis=0)}")
+    if not report_only:
+        write_models(output, "DRUMULATOR", models)
+
+
 def recalibrate_dmx(source, output, report_only, excluded):
     """Audit the shipped model and refine component levels against its EPROM."""
     references = {vid: (stem, label, clock) for vid, stem, label, _, clock, _ in DMX_VOICES}
     models = []
     print("  id voice       clock   env dB before/after   spec dB before/after")
-    for vid, model in read_dmx_models(source):
+    for vid, model in read_models(source, "DMX"):
         clock, length = model["clock"], model["length"]
         stem, label, fixed_clock = references[vid]
         ref, rate = load_dmx(stem)
@@ -1106,18 +1175,23 @@ def main():
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
     parser.add_argument("--out", type=Path, help="write only the selected model to this path")
-    parser.add_argument("--refine-model", type=Path, help="audit and refine an existing complete DMX model")
+    parser.add_argument("--refine-model", type=Path, help="audit and refine an existing complete DMX, TR-626 or Drumulator model")
     parser.add_argument("--keep-voice", type=int, action="append", default=[],
-                        help="leave a DMX preset unchanged during --refine-model")
+                        help="leave a preset unchanged during --refine-model")
+    parser.add_argument("--refine-noise", action="store_true", help="refine Drumulator noise bands and seeds")
     args = parser.parse_args()
+    if args.refine_noise and (args.machine != "drumulator" or not args.refine_model):
+        parser.error("--refine-noise requires --refine-model for Drumulator")
 
     if args.refine_model:
-        if args.machine not in ("dmx", "tr626") or args.voice is not None or args.wav is not None:
-            parser.error("--refine-model requires the complete DMX or TR-626 model")
+        if args.machine not in ("dmx", "tr626", "drumulator") or args.voice is not None or args.wav is not None:
+            parser.error("--refine-model requires the complete DMX, TR-626 or Drumulator model")
         if not args.report and args.out is None:
             parser.error("--refine-model requires --out or --report")
         if args.machine == "dmx":
             recalibrate_dmx(args.refine_model, args.out, args.report, args.keep_voice)
+        elif args.machine == "drumulator":
+            recalibrate_drumulator(args.refine_model, args.out, args.report, args.keep_voice, args.refine_noise)
         else:
             recalibrate_tr626(args.refine_model, args.out, args.report, args.keep_voice)
         return
