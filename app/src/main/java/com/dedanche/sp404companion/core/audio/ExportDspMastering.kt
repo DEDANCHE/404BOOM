@@ -1,44 +1,46 @@
 package com.dedanche.sp404companion.core.audio
 
 import java.nio.ByteBuffer
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Offline mastering and quantization stage for WAV/hardware exports:
- * 1) 4x Catmull-Rom intersample true-peak lookahead limiter (-1.0 dBTP ceiling, linked stereo).
+ * 1) Polyphase FIR true-peak lookahead limiter (-1.0 dBTP ceiling, linked stereo).
  * 2) Silence-gated TPDF dither + 1st-order psychoacoustic error-feedback noise shaping for 16-bit PCM.
  * 3) Silence-gated TPDF dither for 24-bit PCM.
  */
 object ExportDspMastering {
 
-    internal fun estimateSegmentTruePeak4x(
-        sPrev: Double,
-        s0: Double,
-        s1: Double,
-        s2: Double
-    ): Double {
-        var peak = max(abs(s0), abs(s1))
-        val c0 = s0
-        val c1 = 0.5 * (s1 - sPrev)
-        val c2 = sPrev - 2.5 * s0 + 2.0 * s1 - 0.5 * s2
-        val c3 = 0.5 * (s2 - sPrev) + 1.5 * (s0 - s1)
-        for (sub in 1..3) {
-            val t = sub * 0.25
-            val v = ((c3 * t + c2) * t + c1) * t + c0
-            val a = abs(v)
-            if (a > peak) peak = a
+    internal const val DEFAULT_DITHER_16_SEED = 0x404D17
+    internal const val DEFAULT_DITHER_24_SEED = 0x404D24
+    private const val PEAK_PHASES = 8
+    private const val PEAK_RADIUS = 64
+    // Reserve room for a peak between the interpolated points.
+    private val peakGridMargin = 10.0.pow(-0.2 / 20.0)
+    private val peakKernels = Array(PEAK_PHASES - 1) { phase ->
+        val offset = (phase + 1).toDouble() / PEAK_PHASES
+        val taps = DoubleArray(2 * PEAK_RADIUS) { tap ->
+            val distance = tap - PEAK_RADIUS + 1 - offset
+            val angle = PI * distance
+            sin(angle) / angle * (0.5 + 0.5 * cos(angle / PEAK_RADIUS))
         }
-        return peak
+        val sum = taps.sum()
+        for (tap in taps.indices) taps[tap] /= sum
+        taps
     }
+    private val peakKernelGain = peakKernels.maxOf { taps -> taps.sumOf { abs(it) } }
 
     /**
-     * Limits [pcm] (mono or interleaved stereo) so 4x oversampled intersample true peaks do not
-     * exceed [ceilingDb] (default -1.0 dBTP ~= 0.89125). Returns [pcm] directly if already below ceiling.
+     * Limits [pcm] (mono or interleaved stereo) using an 8x band-limited peak estimate
+     * and a margin below [ceilingDb]. Returns [pcm] directly if the input needs no gain reduction.
      */
     fun limitTruePeakFloat(
         pcm: FloatArray,
@@ -48,35 +50,37 @@ object ExportDspMastering {
     ): FloatArray {
         require(channels in 1..2 && pcm.size % channels == 0)
         require(sampleRate > 0 && ceilingDb.isFinite() && ceilingDb <= 0.0)
-        return limitPeak(pcm, channels, sampleRate, 10.0.pow(ceilingDb / 20.0))
+        return limitPeak(pcm, channels, sampleRate, 10.0.pow(ceilingDb / 20.0) * peakGridMargin)
     }
 
     internal fun limitWavPeak(pcm: FloatArray, channels: Int, sampleRate: Int, bits: Int): FloatArray {
         require(channels in 1..2 && pcm.size % channels == 0)
         require(sampleRate > 0)
-        // Leave room for quantizer error and the interpolator's small overshoot on that error.
+        // Bound the reconstructed quantization error by the maximum absolute sum of a FIR phase.
         val margin = when (bits) {
-            16 -> 4.0 / 32768.0
-            24 -> 2.0 / 8388608.0
+            16 -> peakKernelGain * 2.6 / 32768.0 // 1.5 LSB for TPDF and rounding, plus 2 * 0.55 LSB feedback.
+            24 -> peakKernelGain * 1.5 / 8388608.0
             32 -> 0.0
             else -> error("Unsupported WAV bit depth: $bits")
         }
-        return limitPeak(pcm, channels, sampleRate, 10.0.pow(-1.0 / 20.0) - margin)
+        return limitPeak(pcm, channels, sampleRate, (10.0.pow(-1.0 / 20.0) - margin) * peakGridMargin)
     }
 
-    private fun limitPeak(pcm: FloatArray, channels: Int, sampleRate: Int, ceiling: Double): FloatArray {
+    private fun limitPeak(input: FloatArray, channels: Int, sampleRate: Int, ceiling: Double): FloatArray {
         val ch = channels
-        val frames = pcm.size / ch
-        if (frames <= 0) return pcm
-        if (measurePeak(pcm, ch, ceiling) <= ceiling) {
-            for (i in pcm.indices) {
-                RenderCancellation.checkpoint(i)
-                if (!pcm[i].isFinite()) {
-                    return OfflineFloatAdmission.floats(pcm.size) { safeSample(pcm[it]).toFloat() }
-                }
-            }
-            return pcm
+        val frames = input.size / ch
+        if (frames <= 0) return input
+        var samplePeak = 0.0
+        var needsSanitizing = false
+        for (i in input.indices) {
+            RenderCancellation.checkpoint(i)
+            val x = input[i]
+            if (x.isFinite()) samplePeak = max(samplePeak, abs(x.toDouble())) else needsSanitizing = true
         }
+        val pcm = if (needsSanitizing) OfflineFloatAdmission.floats(input.size) { safeSample(input[it]).toFloat() } else input
+        if (samplePeak <= ceiling &&
+            (samplePeak * peakKernelGain <= ceiling || measurePeak(pcm, ch, ceiling) <= ceiling)
+        ) return pcm
 
         val lookahead = (sampleRate * 0.002).roundToInt().coerceIn(8, 256) // 2 ms lookahead
         val releaseCoeff = exp(-1.0 / (sampleRate * 0.065).coerceAtLeast(1.0))
@@ -124,7 +128,7 @@ object ExportDspMastering {
             val g = curGain.coerceIn(0.0, 1.0)
             for (c in 0 until ch) {
                 val idx = f * ch + c
-                out[idx] = (safeSample(pcm[idx]) * g).toFloat()
+                out[idx] = (pcm[idx] * g).toFloat()
             }
         }
         val renderedPeak = measurePeak(out, ch)
@@ -146,7 +150,7 @@ object ExportDspMastering {
     fun ditherFloatTo16Bit(
         pcm: FloatArray,
         channels: Int = 1,
-        seed: Int = 0x404D17,
+        seed: Int = DEFAULT_DITHER_16_SEED,
         noiseShape: Boolean = true
     ): ShortArray {
         val out = OfflineFloatAdmission.shorts(pcm.size)
@@ -154,8 +158,8 @@ object ExportDspMastering {
         return out
     }
 
-    internal fun writeDithered16BitToBuffer(pcm: FloatArray, buf: ByteBuffer, channels: Int) {
-        quantize16(pcm, channels, 0x404D17, noiseShape = true) { _, sample -> buf.putShort(sample) }
+    internal fun writeDithered16BitToBuffer(pcm: FloatArray, buf: ByteBuffer, channels: Int, seed: Int) {
+        quantize16(pcm, channels, seed, noiseShape = true) { _, sample -> buf.putShort(sample) }
     }
 
     private inline fun quantize16(
@@ -200,7 +204,7 @@ object ExportDspMastering {
         pcm: FloatArray,
         buf: ByteBuffer,
         channels: Int = 1,
-        seed: Int = 0x404D24
+        seed: Int = DEFAULT_DITHER_24_SEED
     ) {
         require(channels in 1..2 && pcm.size % channels == 0)
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
@@ -228,8 +232,9 @@ object ExportDspMastering {
     private fun measurePeak(pcm: FloatArray, channels: Int, stopAbove: Double = Double.POSITIVE_INFINITY): Double {
         val frames = pcm.size / channels
         var maximum = 0.0
-        for (frame in -1 until frames) {
-            RenderCancellation.checkpoint(frame + 1)
+        // Include ringing outside the file boundaries, treating absent samples as digital silence.
+        for (frame in -PEAK_RADIUS until frames + PEAK_RADIUS - 1) {
+            RenderCancellation.checkpoint(frame + PEAK_RADIUS)
             maximum = max(maximum, segmentPeak(pcm, channels, frame, frames))
             if (maximum > stopAbove) break
         }
@@ -238,12 +243,20 @@ object ExportDspMastering {
 
     private fun segmentPeak(pcm: FloatArray, channels: Int, frame: Int, frames: Int): Double {
         var maximum = 0.0
+        val first = frame - PEAK_RADIUS + 1
+        val startTap = max(0, -first)
+        val endTap = min(2 * PEAK_RADIUS, frames - first)
         for (channel in 0 until channels) {
-            val s0 = if (frame >= 1) safeSample(pcm[(frame - 1) * channels + channel]) else 0.0
-            val s1 = if (frame >= 0) safeSample(pcm[frame * channels + channel]) else 0.0
-            val s2 = if (frame < frames - 1) safeSample(pcm[(frame + 1) * channels + channel]) else 0.0
-            val s3 = if (frame < frames - 2) safeSample(pcm[(frame + 2) * channels + channel]) else 0.0
-            maximum = max(maximum, estimateSegmentTruePeak4x(s0, s1, s2, s3))
+            if (frame in 0 until frames) maximum = max(maximum, abs(pcm[frame * channels + channel].toDouble()))
+            for (kernel in peakKernels) {
+                var sample = 0.0
+                var index = (first + startTap) * channels + channel
+                for (tap in startTap until endTap) {
+                    sample += pcm[index] * kernel[tap]
+                    index += channels
+                }
+                maximum = max(maximum, abs(sample))
+            }
         }
         return maximum
     }

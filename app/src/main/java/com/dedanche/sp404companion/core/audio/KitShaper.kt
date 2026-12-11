@@ -265,7 +265,7 @@ object KitShaper {
         masterColor: MasterColorMode = MasterColorMode.CLEAN,
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         maxParallelism: Int = Int.MAX_VALUE,
-        profile: SynthesisRenderProfile = SynthesisRenderProfile.STEEP_FILTERS,
+        profile: SynthesisRenderProfile = SynthesisRenderProfile.default,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         checkCancelled()
@@ -644,7 +644,7 @@ object KitShaper {
         sampleRate: Int = OfflineRenderRate.HIGH
     ): Pair<FloatArray, Int> = OfflineFloatAdmission.run {
         val profile = pad.renderRecipe?.profile
-            ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.STEEP_FILTERS else SynthesisRenderProfile.ORIGINAL
+            ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
         SynthesisRenderProfile.at(profile) { renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate) }
     }
 

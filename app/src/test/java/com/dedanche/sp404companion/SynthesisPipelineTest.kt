@@ -31,21 +31,29 @@ class SynthesisPipelineTest {
             sqrt(energy / frames)
         }
 
-        @Test fun steepSynthesisFiltersRejectEnergyNearTheDecimationBoundary() {
-            for (rate in listOf(48000, 96000)) for (factor in listOf(2, 4)) {
-                for (filter in AntiAliasFilter.entries) {
-                    val fir = filter == AntiAliasFilter.LINEAR_PHASE_FIR
-                    val pass = if (fir) rate * (20.0 / 48) else if (rate == 48000) 20_000.0 else 28_000.0
-                    val stop = if (fir) rate * (24.5 / 48) else if (rate == 48000) 28_000.0 else 50_000.0
-                    val profile = SynthesisRenderProfile.STEEP_FILTERS
-                    val reference = toneRms(profile, 2000.0, factor, rate, filter)
-                    val passDb = 20 * log10(toneRms(profile, pass, factor, rate, filter) / reference)
-                    val stopDb = 20 * log10(toneRms(profile, stop, factor, rate, filter) / reference)
-                    assertTrue("$filter $rate/${factor}x passband: $passDb dB", passDb > (if (fir) -.1 else -1.5))
-                    assertTrue("$filter $rate/${factor}x stopband: $stopDb dB", stopDb < (if (fir) -75.0 else -58.0))
-                }
+    @Test fun steepSynthesisFiltersRejectEnergyNearTheDecimationBoundary() {
+        for (rate in listOf(48000, 96000)) for (factor in listOf(2, 4)) {
+            for (filter in AntiAliasFilter.entries) {
+                val fir = filter == AntiAliasFilter.LINEAR_PHASE_FIR
+                val pass = if (fir) rate * (20.0 / 48) else if (rate == 48000) 20_000.0 else 28_000.0
+                val stop = if (fir) rate * (24.5 / 48) else if (rate == 48000) 28_000.0 else 50_000.0
+                val profile = SynthesisRenderProfile.MULTISTAGE_IIR
+                val reference = toneRms(profile, 2000.0, factor, rate, filter)
+                val passDb = 20 * log10(toneRms(profile, pass, factor, rate, filter) / reference)
+                val stopDb = 20 * log10(toneRms(profile, stop, factor, rate, filter) / reference)
+                assertTrue("$filter $rate/${factor}x passband: $passDb dB", passDb > (if (fir) -.1 else -1.5))
+                val stopLimit = if (fir) -75.0 else if (rate == 48000) -80.0 else -58.0
+                assertTrue("$filter $rate/${factor}x stopband: $stopDb dB", stopDb < stopLimit)
             }
         }
+    }
+
+    @Test fun firstIirStageRejectsFrequenciesThatWouldFoldIntoTheSecondPassband() {
+        val profile = SynthesisRenderProfile.MULTISTAGE_IIR
+        val reference = toneRms(profile, 2000.0, 4, 48000)
+        val aliased = toneRms(profile, 76000.0, 4, 48000)
+        assertTrue("76 kHz foldback: ${20 * log10(aliased / reference)} dB", aliased < reference * 0.00001)
+    }
 
     @Test fun highRateIirWidensThePassbandWithoutMovingAliasingIntoAudibleFrequencies() {
         for (oversample in listOf(2, 4)) {
@@ -112,10 +120,17 @@ class SynthesisPipelineTest {
         val original = shape(SynthesisRenderProfile.ORIGINAL)
         val wideband = shape(SynthesisRenderProfile.WIDEBAND)
         val steep = shape(SynthesisRenderProfile.STEEP_FILTERS)
+        val multistage = KitShaper.shapeKit(
+            pads, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 404, MasterColorMode.SP1200_26KHZ
+        )
         // Checksums from the pre-profile renderer, including direct 48 kHz mallet preview.
         assertEquals(listOf(197034903, -948467588), original.map { it.pcm.contentHashCode() })
         assertTrue(original.zip(wideband).none { (old, new) -> old.pcm.contentEquals(new.pcm) })
-        for (shaped in original + wideband + steep) {
+        for ((old, current) in steep.zip(multistage)) {
+            assertEquals(SynthesisRenderProfile.MULTISTAGE_IIR, current.renderRecipe?.profile)
+            assertArrayEquals(old.pcm, current.pcm)
+        }
+        for (shaped in original + wideband + steep + multistage) {
             val json = checkNotNull(PadPatchStorage.encode(shaped))
             val restored = checkNotNull(PadPatchStorage.restoreSnapshot(KitPad(shaped.padIndex, shaped.name, ShortArray(0)), json))
             assertEquals(shaped.renderRecipe, restored.renderRecipe)

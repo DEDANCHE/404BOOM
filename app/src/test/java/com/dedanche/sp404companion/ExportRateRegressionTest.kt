@@ -16,6 +16,7 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -23,6 +24,12 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ExportRateRegressionTest {
+    private fun encodeReference(pad: KitPad, samples: FloatArray, format: WavBitFormat, channels: Int): ByteArray =
+        Sp404UsbProtocol.floatPcmToWav(
+            samples, format, format.exportSampleRate, channels,
+            Sp404LocalZipExporter.padDitherSeed(pad.name, pad.padIndex, format, "", null)
+        )
+
     @Test fun downsamplingMatchesClampedFirAtBoundariesAndInTheInterior() {
         val radius = 31
         val taps = DoubleArray(2 * radius + 1) { i ->
@@ -151,7 +158,7 @@ class ExportRateRegressionTest {
             val single = Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), listOf(format), false, null)
             assertArrayEquals(single.getValue(format), both.getValue(format))
         }
-        val direct16 = Sp404UsbProtocol.floatPcmToWav(source, WavBitFormat.PCM_16BIT, 48000, 1)
+        val direct16 = encodeReference(pad, source, WavBitFormat.PCM_16BIT, 1)
         assertArrayEquals(direct16, both.getValue(WavBitFormat.PCM_16BIT))
         assertTrue(direct16.copyOfRange(44, direct16.size).any { it != 0.toByte() })
         val wav24 = both.getValue(WavBitFormat.PCM_24BIT)
@@ -176,7 +183,7 @@ class ExportRateRegressionTest {
         for (format in WavBitFormat.exportFormats) {
             val samples = if (format == WavBitFormat.PCM_24BIT) ExportRateConverter.doubleRate(stereo, 2) else stereo
             val wav = wavs.getValue(format)
-            assertArrayEquals(Sp404UsbProtocol.floatPcmToWav(samples, format, format.exportSampleRate, 2), wav)
+            assertArrayEquals(encodeReference(pad, samples, format, 2), wav)
             assertTrue(wav.copyOfRange(44, wav.size).any { it != 0.toByte() })
         }
 
@@ -197,10 +204,58 @@ class ExportRateRegressionTest {
         val wavs = Sp404LocalZipExporter.encodePadWavs(pad, pads, WavBitFormat.exportFormats, true, null)
         val wav24 = wavs.getValue(WavBitFormat.PCM_24BIT)
         val wav16 = wavs.getValue(WavBitFormat.PCM_16BIT)
-        assertArrayEquals(Sp404UsbProtocol.floatPcmToWav(master, WavBitFormat.PCM_24BIT, 96000, ch), wav24)
-        assertArrayEquals(Sp404UsbProtocol.floatPcmToWav(
-            ExportRateConverter.halfRate(master, ch), WavBitFormat.PCM_16BIT, 48000, ch
-        ), wav16)
+        assertArrayEquals(encodeReference(pad, master, WavBitFormat.PCM_24BIT, ch), wav24)
+        assertArrayEquals(
+            encodeReference(pad, ExportRateConverter.halfRate(master, ch), WavBitFormat.PCM_16BIT, ch),
+            wav16
+        )
+    }
+
+    @Test fun identicalAudioHasRepeatableDitherPerPadAndDecorrelationAcrossPadsAndBanks() {
+        val source = FloatArray(16384) { 0.125f }
+        val pad = KitPad(0, "Identical pad", ShortArray(source.size), preserveRenderedAudio = true)
+            .withFloatAudio(source)
+        val formats = WavBitFormat.exportFormats
+        fun encode(index: Int, bank: String, formats: List<WavBitFormat>) =
+            Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), formats, false, null, bank, index)
+        val first = encode(0, "A/MDL", formats)
+        val nextPad = encode(1, "A/MDL", formats)
+        val nextBank = encode(0, "B/MDL", formats)
+        for (format in formats) {
+            val wav = first.getValue(format)
+            assertArrayEquals(wav, encode(0, "A/MDL", listOf(format)).getValue(format))
+            val firstNoise = ditherResidual(wav, format)
+            for (other in listOf(nextPad, nextBank)) {
+                val secondNoise = ditherResidual(other.getValue(format), format)
+                val firstMean = firstNoise.average()
+                val secondMean = secondNoise.average()
+                var cross = 0.0
+                var powerA = 0.0
+                var powerB = 0.0
+                for (i in firstNoise.indices) {
+                    val a = firstNoise[i] - firstMean
+                    val b = secondNoise[i] - secondMean
+                    cross += a * b
+                    powerA += a * a
+                    powerB += b * b
+                }
+                val correlation = cross / sqrt(powerA * powerB)
+                assertTrue("$format dither correlation between distinct pads: $correlation", abs(correlation) < 0.05)
+            }
+        }
+    }
+
+    private fun ditherResidual(wav: ByteArray, format: WavBitFormat): DoubleArray {
+        val data = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+        val bytesPerSample = format.bitsPerSample / 8
+        val fullScale = 1 shl (format.bitsPerSample - 1)
+        return DoubleArray(data.getInt(40) / bytesPerSample) { frame ->
+            val i = 44 + frame * bytesPerSample
+            val sample = if (format == WavBitFormat.PCM_16BIT) data.getShort(i).toInt() else {
+                (wav[i + 2].toInt() shl 16) or ((wav[i + 1].toInt() and 255) shl 8) or (wav[i].toInt() and 255)
+            }
+            sample - 0.125 * fullScale
+        }
     }
 
     @Test fun limitingKeepsStereoLinkedAndLeavesQuantizerHeadroomAcrossLookaheadWindows() {
@@ -225,11 +280,63 @@ class ExportRateRegressionTest {
                     ((wav[i + 2].toInt() shl 16) or ((wav[i + 1].toInt() and 255) shl 8) or (wav[i].toInt() and 255)) / 8388608.0
                 }
             }
-            val peak = (-1 until source.size / 2).maxOf {
-                ExportDspMastering.estimateSegmentTruePeak4x(at(it - 1), at(it), at(it + 1), at(it + 2))
-            }
-            assertTrue("$format output peak was $peak", peak in 0.86..0.891250939)
+            val peak = referenceTruePeak(source.size / 2, ::at)
+            assertTrue("$format output peak was $peak", peak in 0.86..10.0.pow(-1.0 / 20.0))
         }
         WavBitFormat.exportFormats.forEach(::checkWavPeak)
     }
+
+    @Test fun encodedWavLimitsTheIntersampleSineMissedByCubicInterpolation() {
+        val ceiling = 10.0.pow(-1.0 / 20.0)
+        for (format in WavBitFormat.exportFormats) {
+            val rate = format.exportSampleRate
+            val frames = rate / 20
+            for (relativeFrequency in listOf(0.25, 0.375, 0.475)) {
+                val signal = FloatArray(frames) { i ->
+                    val fade = minOf(1.0, minOf(i, frames - 1 - i) / (rate * 0.01))
+                    (0.99 * fade * sin(2 * PI * relativeFrequency * i + PI / 4)).toFloat()
+                }
+                val wav = Sp404UsbProtocol.floatPcmToWav(signal, format, rate, 1)
+                val data = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+                val peak = referenceTruePeak(frames) { frame ->
+                    if (format == WavBitFormat.PCM_16BIT) {
+                        data.getShort(44 + 2 * frame) / 32768.0
+                    } else {
+                        val i = 44 + 3 * frame
+                        ((wav[i + 2].toInt() shl 16) or
+                            ((wav[i + 1].toInt() and 255) shl 8) or (wav[i].toInt() and 255)) / 8388608.0
+                    }
+                }
+                assertTrue("$format at ${rate * relativeFrequency} Hz produced a peak of $peak",
+                    peak in 0.86..ceiling)
+            }
+        }
+    }
+}
+
+/** Independent, longer Blackman-sinc reconstruction on a finer grid than the production meter. */
+internal fun referenceTruePeak(frames: Int, sampleAt: (Int) -> Double): Double {
+    val radius = 96
+    val phases = 16
+    val samples = DoubleArray(frames, sampleAt)
+    var peak = samples.maxOf { abs(it) }
+    for (phase in 1 until phases) {
+        val offset = phase.toDouble() / phases
+        val weights = DoubleArray(2 * radius) { i ->
+            val t = (i - radius + 1 - offset) * PI
+            val window = 0.42 + 0.5 * cos(t / radius) + 0.08 * cos(2 * t / radius)
+            sin(t) / t * window
+        }
+        val sum = weights.sum()
+        for (i in weights.indices) weights[i] /= sum
+        for (center in -radius until frames + radius - 1) {
+            val start = center - radius + 1
+            var value = 0.0
+            for (i in maxOf(0, -start) until minOf(weights.size, frames - start)) {
+                value += weights[i] * samples[start + i]
+            }
+            peak = maxOf(peak, abs(value))
+        }
+    }
+    return peak
 }
