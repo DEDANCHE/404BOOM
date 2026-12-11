@@ -19,6 +19,7 @@ enum class VintageMachineGroup(
     TR707("707 (1985)", "707 (1985)"),
     TR727("727 (1985)", "727 (1985)"),
     DRUMULATOR("DRUMULATOR (1985)", "DRUMULATOR (1985)"),
+    DRUMULATOR_SYNTH("DRUMULATOR SYNTH", "DRUMULATOR SYNTH"),
     SP12("SP-12 (1985)", "SP-12 (1985)"),
     SP12_SYNTH("SP-12 SYNTH", "SP-12 SYNTH"),
     TR505("505 (1986)", "505 (1986)"),
@@ -54,6 +55,12 @@ enum class VintageDrumGenre(
     DRUMULATOR_ELECTRIC1("Drumulator — Electric Set 1", "DRUM ELEC1", "16-pad Electric Set 1", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 1", true),
     DRUMULATOR_ELECTRIC2("Drumulator — Electric Set 2", "DRUM ELEC2", "16-pad Electric Set 2", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Electric Set 2", true),
     DRUMULATOR_ALTERNATIVE("Drumulator — Alternative Drums", "DRUM ALT", "16-pad Alternative Drums kit", 112, false, 0, VintageMachineGroup.DRUMULATOR, "Alternative Drums", true),
+    DRUMULATOR_SYNTH_STOCK("Drumulator SYNTH — Stock Set", "DRUM SYNTH STK", "16-pad Drumulator Stock Set by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Stock Set", true),
+    DRUMULATOR_SYNTH_ROCK("Drumulator SYNTH — Rock Drums", "DRUM SYNTH RCK", "16-pad Drumulator Rock Drums by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Rock Drums", true),
+    DRUMULATOR_SYNTH_JAZZ("Drumulator SYNTH — Jazz Drums", "DRUM SYNTH JZZ", "16-pad Drumulator Jazz Drums by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Jazz Drums", true),
+    DRUMULATOR_SYNTH_ELECTRIC1("Drumulator SYNTH — Electric Set 1", "DRUM SYNTH E1", "16-pad Drumulator Electric Set 1 by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Electric Set 1", true),
+    DRUMULATOR_SYNTH_ELECTRIC2("Drumulator SYNTH — Electric Set 2", "DRUM SYNTH E2", "16-pad Drumulator Electric Set 2 by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Electric Set 2", true),
+    DRUMULATOR_SYNTH_ALTERNATIVE("Drumulator SYNTH — Alternative Drums", "DRUM SYNTH ALT", "16-pad Drumulator Alternative Drums by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Alternative Drums", true),
 
     // 505 (1986) kit
     TR505_SAMPLES("505 (1986) — Kit", "505 (1986)", "16-pad 505 kit", 112, false, 0, VintageMachineGroup.TR505, "Kit", true),
@@ -102,6 +109,7 @@ data class VintageDrumPatch(
     /** Dry six-control `[OLD]` machine voice (EPROM bank or calibrated DMX SYNTH). */
     val usesSampleBank: Boolean get() = OberheimSampleBank.contains(presetId) || DmxSynthBank.contains(presetId) ||
         LinnDrumSampleBank.contains(presetId) || Lm2SynthBank.contains(presetId) || DrumulatorSampleBank.contains(presetId) ||
+        DrumulatorSynthBank.contains(presetId) ||
         Tr505SampleBank.contains(presetId) ||
         Tr707SampleBank.contains(presetId) || Tr727SampleBank.contains(presetId) ||
         Rz1SampleBank.contains(presetId) || DrumtraksSampleBank.contains(presetId) ||
@@ -170,6 +178,7 @@ data class VintagePresetInfo(
             3 -> "TR-707"
             4 -> "TR-727"
             6 -> "DRUMULATOR"
+            DrumulatorSynthBank.MACHINE -> "DRUMULATOR SYNTH"
             8 -> "TR-505"
             9 -> "RZ-1"
             10 -> "DRUMTRAKS"
@@ -185,7 +194,7 @@ data class VintagePresetInfo(
 /** [OLD] kit generation and playback. */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = Lm2SynthBank.FIRST_ID + Lm2SynthBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = DrumulatorSynthBank.FIRST_ID + DrumulatorSynthBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.DMX_SYNTH,
@@ -201,6 +210,12 @@ object VintageDrumSynth {
         VintageDrumGenre.DRUMULATOR_ELECTRIC1,
         VintageDrumGenre.DRUMULATOR_ELECTRIC2,
         VintageDrumGenre.DRUMULATOR_ALTERNATIVE,
+        VintageDrumGenre.DRUMULATOR_SYNTH_STOCK,
+        VintageDrumGenre.DRUMULATOR_SYNTH_ROCK,
+        VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ,
+        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1,
+        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2,
+        VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE,
         VintageDrumGenre.SP12_SAMPLES,
         VintageDrumGenre.SP12_ELEC_SAMPLES,
         VintageDrumGenre.SP12_SYNTH_A,
@@ -250,6 +265,14 @@ object VintageDrumSynth {
             VintageDrumGenre.DRUMULATOR_ELECTRIC2,
             VintageDrumGenre.DRUMULATOR_ALTERNATIVE
         )
+        VintageMachineGroup.DRUMULATOR_SYNTH -> listOf(
+            VintageDrumGenre.DRUMULATOR_SYNTH_STOCK,
+            VintageDrumGenre.DRUMULATOR_SYNTH_ROCK,
+            VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ,
+            VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1,
+            VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2,
+            VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE
+        )
         VintageMachineGroup.SP12 -> listOf(
             VintageDrumGenre.SP12_SAMPLES,
             VintageDrumGenre.SP12_ELEC_SAMPLES
@@ -278,7 +301,8 @@ object VintageDrumSynth {
             Rz1SampleBank.contains(id) || DrumtraksSampleBank.contains(id) ||
             Sp12SampleBank.contains(id) || Tr626SampleBank.contains(id) ||
             DmxSynthBank.contains(id) || Sp12SynthBank.contains(id) ||
-            DrumtraksSynthBank.contains(id) || Lm2SynthBank.contains(id)
+            DrumtraksSynthBank.contains(id) || Lm2SynthBank.contains(id) ||
+            DrumulatorSynthBank.contains(id)
 
     fun presetInfo(presetId: Int): VintagePresetInfo {
         val id = presetId.coerceIn(0, PRESET_COUNT - 1)
@@ -291,6 +315,7 @@ object VintageDrumSynth {
             ?: Sp12SynthBank.info(id)
             ?: DrumtraksSynthBank.info(id)
             ?: Lm2SynthBank.info(id)
+            ?: DrumulatorSynthBank.info(id)
             ?: error("No active OLD preset for id $id")
     }
 
@@ -307,6 +332,7 @@ object VintageDrumSynth {
             ?: Sp12SynthBank.drumVoice(presetId)
             ?: DrumtraksSynthBank.drumVoice(presetId)
             ?: Lm2SynthBank.drumVoice(presetId)
+            ?: DrumulatorSynthBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -348,6 +374,8 @@ object VintageDrumSynth {
                     Lm2SynthBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.DRUMULATOR ->
                     DrumulatorSampleBank.generateKit(resolved, initialPads, checkCancelled)
+                VintageMachineGroup.DRUMULATOR_SYNTH ->
+                    DrumulatorSynthBank.generateKit(resolved, initialPads, checkCancelled)
                 VintageMachineGroup.TR505 ->
                     Tr505SampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.TR707 ->
@@ -387,6 +415,8 @@ object VintageDrumSynth {
                 Lm2SynthBank.render(patch, OfflineRenderRate.current, checkCancelled)
             DrumulatorSampleBank.contains(patch.presetId) ->
                 DrumulatorSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            DrumulatorSynthBank.contains(patch.presetId) ->
+                DrumulatorSynthBank.render(patch, OfflineRenderRate.current, checkCancelled)
             Tr505SampleBank.contains(patch.presetId) ->
                 Tr505SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             Tr707SampleBank.contains(patch.presetId) ->

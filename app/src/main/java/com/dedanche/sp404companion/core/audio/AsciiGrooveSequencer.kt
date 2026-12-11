@@ -730,7 +730,8 @@ object AsciiGrooveSequencer {
                 step.map { pad -> if (pad == 1) 0 else pad }.distinct()
             })
         }
-        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR) {
+        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR ||
+            vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR_SYNTH) {
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.mapNotNull { pad ->
                     when (DrumulatorSampleBank.baseGenre(vintageDrumGenre)) {

@@ -27,6 +27,7 @@ Dependencies: numpy and scipy.
 """
 
 import argparse
+import re
 import wave
 from pathlib import Path
 
@@ -825,9 +826,62 @@ def quantize_lm2_recorded(x):
     return np.clip(np.rint(np.asarray(x) * 32768.0), -32768.0, 32767.0) / 32768.0
 
 
+def decode_drumulator_mulaw(code):
+    code = int(code) & 0xFF
+    negative = code & 0x80 != 0
+    chord = (code >> 4) & 7
+    step = code & 15
+    units = (((2 * step + 33) << chord) - 33)
+    units = max(0, units)
+    magnitude = units / 8031.0
+    return -magnitude if negative else magnitude
+
+
+_MULAW_CURVE = np.array([decode_drumulator_mulaw(code) for code in range(256)])
+_MULAW_POSITIVE = _MULAW_CURVE[_MULAW_CURVE >= 0]
+_MULAW_NEGATIVE = _MULAW_CURVE[_MULAW_CURVE < 0]
+
+
+def quantize_drumulator_mulaw(x):
+    x = np.asarray(x)
+    out = np.empty_like(x)
+    positive = x >= 0
+    out[positive] = _MULAW_POSITIVE[np.abs(
+        _MULAW_POSITIVE[:, None] - x[positive][None, :]
+    ).argmin(axis=0)]
+    out[~positive] = _MULAW_NEGATIVE[np.abs(
+        _MULAW_NEGATIVE[:, None] - x[~positive][None, :]
+    ).argmin(axis=0)]
+    return out
+
+
+def load_drumulator(folder, stem):
+    data = (RES / "drumulator" / folder / f"{stem}.dtc").read_bytes()
+    return np.array([decode_drumulator_mulaw(code) for code in data], dtype=float)
+
+
+def drumulator_voices():
+    """Read the six exact preset tables directly from DrumulatorSampleBank.kt."""
+    source = (ROOT / "app/src/main/java/com/dedanche/sp404companion/core/audio/DrumulatorSampleBank.kt").read_text()
+    preset_pattern = re.compile(
+        r'Preset\(\s*VintageDrumGenre\.[A-Z0-9_]+,\s*"([^"]+)",\s*listOf\((.*?)\)\s*\)',
+        re.S
+    )
+    voice_pattern = re.compile(
+        r'Voice\(\s*(\d+),\s*"[^"]+",\s*"([^"]+\.dtc)",\s*(\d+),'
+    )
+    voices = []
+    for folder, body in preset_pattern.findall(source):
+        for vid, resource, family in voice_pattern.findall(body):
+            voices.append((int(vid), folder, resource[:-4], int(family)))
+    if len(voices) != 96:
+        raise ValueError(f"Expected 96 Drumulator voices, found {len(voices)}")
+    return voices
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2"])
+    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
@@ -905,6 +959,35 @@ def main():
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
+    elif args.machine == "drumulator":
+        for vid, folder, stem, family in drumulator_voices():
+            if args.voice is not None and vid != args.voice:
+                continue
+            ref = load_drumulator(folder, stem)
+            clock = 26_042
+            max_partials = {0: 12, 1: 16, 2: 12, 3: 16, 4: 12, 5: 16, 6: 12, 7: 12}[family]
+            base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize_drumulator_mulaw, blend=blend)
+                out = quantize_drumulator_mulaw(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(
+                model, ref, quantize_drumulator_mulaw, DRUMTRAKS_SEED_SEARCH_COUNT
+            )
+            print(f"{vid:>4} {folder+'/'+stem:<28} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+            if args.wav:
+                args.wav.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(args.wav / f"{vid}_{stem}_ref.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(ref, -1, 1) * 32767).astype("<i2").tobytes())
+                with wave.open(str(args.wav / f"{vid}_{stem}_syn.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            models.append((vid, model))
     elif args.machine == "sp12":
         for vid, label, bank, start, length, base_pitch, family, _mute, _decay, max_partials in SP12_VOICES:
             if args.voice is not None and vid != args.voice:
@@ -961,8 +1044,8 @@ def main():
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
     if not args.report:
-        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2"}[args.machine]
-        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm"}[args.machine]
+        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR"}[args.machine]
+        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm"}[args.machine]
         path = args.out or (RES / "synth" / filename)
         write_models(path, name, models)
 

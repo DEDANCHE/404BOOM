@@ -7,6 +7,7 @@ import com.dedanche.sp404companion.core.audio.OberheimEprom
 import com.dedanche.sp404companion.core.audio.OberheimSampleBank
 import com.dedanche.sp404companion.core.audio.DrumtraksSynthBank
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
+import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.Sp12SynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
@@ -84,7 +85,7 @@ class DmxSynthBankTest {
     fun kitMirrorsTheDmxLayoutAndRendersSynthesizedVoices() {
         assertEquals(VintageDrumGenre.DMX_SYNTH, VintageDrumSynth.factoryBanks[1])
         assertEquals(listOf(VintageDrumGenre.DMX_SYNTH), VintageDrumSynth.menuBanksFor(VintageMachineGroup.DMX_SYNTH))
-        assertEquals(Lm2SynthBank.FIRST_ID + Lm2SynthBank.VOICE_COUNT, VintageDrumSynth.PRESET_COUNT)
+        assertEquals(DrumulatorSynthBank.FIRST_ID + DrumulatorSynthBank.VOICE_COUNT, VintageDrumSynth.PRESET_COUNT)
         val (_, dmx) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SAMPLES, Random(1), emptySet())
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SYNTH, Random(1), setOf(0, 2, 14))
         assertEquals(VintageDrumGenre.DMX_SYNTH, resolved)

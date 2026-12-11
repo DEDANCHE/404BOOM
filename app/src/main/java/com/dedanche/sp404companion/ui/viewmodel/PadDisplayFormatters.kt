@@ -203,6 +203,7 @@ fun KitPad.telemetrySummary(): String = when {
             12 -> "626 · 6 CTRL"
             15 -> "DRUMTRAKS SYNTH · 6 CTRL"
             16 -> "LM2 SYNTH · 6 CTRL"
+            17 -> "DRUMULATOR SYNTH · 6 CTRL"
             else -> "${info.machineTag} · 6 CTRL"
         }
     }
