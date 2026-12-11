@@ -113,12 +113,13 @@ internal class Sp404SafFolderExporter(
                 }
             }
             val activePadCount = pads.count { it.pcm.isNotEmpty() }
+            val bankKey = "$bankChar/$genreTag"
             var padOrd = 0
             pads.forEachIndexed { idx, pad ->
                 kotlin.coroutines.coroutineContext.ensureActive()
                 if (pad.pcm.isEmpty()) return@forEachIndexed
                 val encodedByFmt = runInterruptible {
-                    Sp404LocalZipExporter.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig)
+                    Sp404LocalZipExporter.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig, bankKey, idx)
                 }
                 activeFormats.forEachIndexed { fmtIdx, fmt ->
                     val wav = encodedByFmt.getValue(fmt)

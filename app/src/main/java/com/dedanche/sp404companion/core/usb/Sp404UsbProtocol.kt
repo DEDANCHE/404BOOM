@@ -497,16 +497,28 @@ object Sp404UsbProtocol {
         format: WavBitFormat = WavBitFormat.FLOAT_32BIT,
         sampleRate: Int = 48000,
         channels: Int = 1
+    ): ByteArray = floatPcmToWav(
+        pcm, format, sampleRate, channels,
+        if (format == WavBitFormat.PCM_16BIT) ExportDspMastering.DEFAULT_DITHER_16_SEED
+        else ExportDspMastering.DEFAULT_DITHER_24_SEED
+    )
+
+    internal fun floatPcmToWav(
+        pcm: FloatArray,
+        format: WavBitFormat,
+        sampleRate: Int,
+        channels: Int,
+        ditherSeed: Int
     ): ByteArray = OfflineFloatAdmission.run {
         val ch = channels
         val mastered = ExportDspMastering.limitWavPeak(pcm, ch, sampleRate, format.bitsPerSample)
         val buf = allocateWavBuffer(mastered.size, format, sampleRate, ch)
         when (format) {
             WavBitFormat.PCM_16BIT -> {
-                ExportDspMastering.writeDithered16BitToBuffer(mastered, buf, ch)
+                ExportDspMastering.writeDithered16BitToBuffer(mastered, buf, ch, ditherSeed)
             }
             WavBitFormat.PCM_24BIT -> {
-                ExportDspMastering.writeDithered24BitToBuffer(mastered, buf, channels = ch)
+                ExportDspMastering.writeDithered24BitToBuffer(mastered, buf, channels = ch, seed = ditherSeed)
             }
             WavBitFormat.FLOAT_32BIT -> {
                 for (s in mastered) {

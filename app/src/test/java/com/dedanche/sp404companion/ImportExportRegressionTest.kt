@@ -86,11 +86,8 @@ class ImportExportRegressionTest {
         val floatWav = Sp404UsbProtocol.floatPcmToWav(scratch, WavBitFormat.FLOAT_32BIT)
         val payload = ByteBuffer.wrap(floatWav).order(ByteOrder.LITTLE_ENDIAN)
         val rendered = FloatArray(scratch.size) { payload.getFloat(58 + 4 * it) }
-        for (i in rendered.indices) {
-            fun at(frame: Int) = rendered.getOrElse(frame) { 0f }.toDouble()
-            val peak = ExportDspMastering.estimateSegmentTruePeak4x(at(i - 1), at(i), at(i + 1), at(i + 2))
-            assertTrue("Peak $peak exceeds $ceiling", peak <= ceiling + 1e-7)
-        }
+        val peak = referenceTruePeak(rendered.size) { rendered[it].toDouble() }
+        assertTrue("Peak $peak exceeds $ceiling", peak <= ceiling + 1e-7)
         val shortWav = Sp404UsbProtocol.pcmToWav(shortArrayOf(1000), WavBitFormat.PCM_24BIT)
         val pcmWav = Sp404UsbProtocol.floatPcmToWav(floatArrayOf(.1f), WavBitFormat.PCM_24BIT)
         for (wav in listOf(shortWav, pcmWav)) {

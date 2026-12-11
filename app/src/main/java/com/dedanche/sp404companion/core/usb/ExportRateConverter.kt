@@ -26,7 +26,7 @@ internal object ExportRateConverter {
     fun doubleRate(input: FloatArray, channels: Int, checkCancelled: () -> Unit = {}): FloatArray {
         require(channels in 1..2 && input.size % channels == 0)
         require(input.size <= Int.MAX_VALUE / 2)
-        val steep = SynthesisRenderProfile.current == SynthesisRenderProfile.STEEP_FILTERS
+        val steep = SynthesisRenderProfile.current.usesSteepFilters
         val weights = if (steep) steepWeights else legacyWeights
         val radius = weights.size / 2
         val frames = input.size / channels
@@ -83,7 +83,7 @@ internal object ExportRateConverter {
         write: (Int, Double) -> Unit
     ) {
         val outFrames = frames / 2 + frames % 2
-        val steep = SynthesisRenderProfile.current == SynthesisRenderProfile.STEEP_FILTERS
+        val steep = SynthesisRenderProfile.current.usesSteepFilters
         val kernel = if (steep) DecimationKernel.steep else DecimationKernel.legacy
         val halfTaps = kernel.taps
         val radius = kernel.radius

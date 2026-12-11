@@ -46,7 +46,7 @@ object MasterColorProcessor {
         private val recon2 = ResonantSvf(cutoff, 1.38, sampleRate)
         private val profile = SynthesisRenderProfile.current
         private val adc = if (sampleRate > 26_040 && profile != SynthesisRenderProfile.ORIGINAL) {
-            ButterworthLowPass(10_000.0, sampleRate, order = if (profile == SynthesisRenderProfile.STEEP_FILTERS) 16 else 8)
+            ButterworthLowPass(10_000.0, sampleRate, order = if (profile.usesSteepFilters) 16 else 8)
         } else null
         private val dcCoeff = exp(-2.0 * PI * 5.0 / sampleRate)
         private var emphasisLp = 0.0

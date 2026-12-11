@@ -261,6 +261,7 @@ internal class ButterworthLowPass(cutoffHz: Double, sampleRate: Int, order: Int 
         // Keep the original coefficients for byte-exact reconstruction of saved recipes.
         val eighthOrderQs = doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
         fun sectionQs(order: Int) = DoubleArray(order / 2) { section -> 0.5 / cos(PI * (2 * section + 1) / (2 * order)) }
+        val tenthOrderQs = sectionQs(10)
         val twelfthOrderQs = sectionQs(12)
         val sixteenthOrderQs = sectionQs(16)
         val twentiethOrderQs = sectionQs(20)
@@ -268,6 +269,7 @@ internal class ButterworthLowPass(cutoffHz: Double, sampleRate: Int, order: Int 
 
     private val stages = when (order) {
         8 -> eighthOrderQs
+        10 -> tenthOrderQs
         12 -> twelfthOrderQs
         16 -> sixteenthOrderQs
         20 -> twentiethOrderQs
@@ -587,7 +589,7 @@ class PostChainProcessor(
     private var sp12PreEmphLp = 0.0
     private val sp12PreEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
     private val profile = SynthesisRenderProfile.current
-    private val steepFilters = profile == SynthesisRenderProfile.STEEP_FILTERS
+    private val steepFilters = profile.usesSteepFilters
     private val sp12Adc = if (isSp12Mode) {
         ButterworthLowPass(minOf(10_000.0, renderRate * 0.36), renderRate, order = if (steepFilters) 16 else 8)
     } else null
@@ -607,6 +609,10 @@ class PostChainProcessor(
             BiquadFilter(cutoff, renderRate, q = 1.3066)
     }
 
+    // At 192 kHz, reject the band that could fold below 48 kHz before reusing the 96 kHz IIR stage.
+    private val aaIirFirst = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR &&
+        profile == SynthesisRenderProfile.MULTISTAGE_IIR && sampleRate == OfflineRenderRate.STANDARD && oversample == 4
+    ) ButterworthLowPass(40_000.0, renderRate, order = 10) else null
     private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
         val wideband = sampleRate == OfflineRenderRate.HIGH && profile != SynthesisRenderProfile.ORIGINAL
         val cutoff = if (wideband) 30_000.0 else (sampleRate * 0.43).coerceIn(minOf(16000.0, sampleRate * 0.36), 20500.0)
@@ -616,7 +622,7 @@ class PostChainProcessor(
             wideband -> 12
             else -> 8
         }
-        ButterworthLowPass(cutoff, renderRate, order)
+        ButterworthLowPass(cutoff, if (aaIirFirst == null) renderRate else renderRate / 2, order)
     } else null
     private val useFir = filterType == AntiAliasFilter.LINEAR_PHASE_FIR
     private val firStage1 = if (useFir && (!steepFilters || oversample == 4)) HalfBandFir() else null
@@ -738,12 +744,13 @@ class PostChainProcessor(
                 }
             }
         } else {
-            val filtered = aaIir!!.process(gainStaged)
-            if (tick % oversample == oversample - 1) {
-                outputSample = filtered
-                true
-            } else {
-                false
+            val prefiltered = aaIirFirst?.process(gainStaged) ?: gainStaged
+            if (aaIirFirst != null && (tick and 1) == 0) false else {
+                val filtered = aaIir!!.process(prefiltered)
+                if (tick % oversample == oversample - 1) {
+                    outputSample = filtered
+                    true
+                } else false
             }
         }
         if (emitted) {
