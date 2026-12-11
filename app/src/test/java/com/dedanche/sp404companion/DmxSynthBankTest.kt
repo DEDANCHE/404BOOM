@@ -61,6 +61,24 @@ class DmxSynthBankTest {
     }
 
     @Test
+    fun revisedNoiseEnvelopesMatchAfterDmxReconstruction() {
+        val limits = mapOf(OberheimSampleBank.DMX_CLAP_ID to 0.82, 96 to 0.92, 98 to 0.56)
+        val (_, references) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SAMPLES, Random(1), emptySet())
+        val (_, models) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SYNTH, Random(1), emptySet())
+        for (rate in listOf(OfflineRenderRate.STANDARD, OfflineRenderRate.HIGH)) OfflineRenderRate.at(rate) {
+            for ((index, pad) in references.withIndex()) {
+                val patch = requireNotNull(pad.vintageDrumPatch)
+                val limit = limits[patch.presetId] ?: continue
+                val reference = VintageDrumSynth.renderFloat(patch)
+                val rendered = VintageDrumSynth.renderFloat(requireNotNull(models[index].vintageDrumPatch))
+                assertEquals(reference.size, rendered.size)
+                val error = envelopeErrorDb(reference, rendered, rate)
+                assertTrue("${pad.name} at $rate Hz has $error dB envelope error", error < limit)
+            }
+        }
+    }
+
+    @Test
     fun kitMirrorsTheDmxLayoutAndRendersSynthesizedVoices() {
         assertEquals(VintageDrumGenre.DMX_SYNTH, VintageDrumSynth.factoryBanks[1])
         assertEquals(listOf(VintageDrumGenre.DMX_SYNTH), VintageDrumSynth.menuBanksFor(VintageMachineGroup.DMX_SYNTH))

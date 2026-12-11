@@ -3,6 +3,8 @@
 Usage:
   python tools/audio/calibrate_old_synth.py dmx [--report]
   python tools/audio/calibrate_old_synth.py sp12 [--report]
+  python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --report
+  python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --out <new.osm>
 
 Each bundled voice is analysed at its hardware playback clock, after the same
 leading-silence trim the app applies before playback, and reduced to a parametric
@@ -666,6 +668,86 @@ def write_models(path, machine, models):
     path.write_text("\n".join(lines) + "\n")
 
 
+def read_dmx_models(source):
+    """Read serialized DMX parameters for measurement and refinement."""
+    lines = iter(line for line in source.read_text().splitlines() if line and not line.startswith("#"))
+    if next(lines) != "OSM1 DMX":
+        raise ValueError("Expected an OSM1 DMX model")
+    for header in lines:
+        tag, *fields = header.split()
+        if tag != "voice":
+            raise ValueError(f"Expected voice header: {header}")
+        vid, clock, length, seed, count = map(int, fields)
+
+        def read(tag):
+            actual, *values = next(lines).split()
+            if actual != tag:
+                raise ValueError(f"Voice {vid}: expected {tag}, got {actual}")
+            return values
+
+        def codes(tag):
+            return np.frombuffer(bytes.fromhex(read(tag)[0]), dtype=np.uint8).astype(int)
+
+        partials = [dict(freq=list(map(int, read("f"))), amp=codes("a"), phase=codes("q"))
+                    for _ in range(count)]
+        onset, *gains = read("t")
+        model = dict(clock=clock, length=length, seed=seed, partials=partials,
+                     transient=(int(onset), np.array(gains, dtype=float)),
+                     noise=np.array([codes("n") for _ in range(BANDS)]))
+        yield vid, model
+
+
+def recalibrate_dmx(source, output, report_only, excluded):
+    """Audit the shipped model and refine component levels against its EPROM."""
+    references = {vid: (stem, label, clock) for vid, stem, label, _, clock, _ in DMX_VOICES}
+    models = []
+    print("  id voice       clock   env dB before/after   spec dB before/after")
+    for vid, model in read_dmx_models(source):
+        clock, length = model["clock"], model["length"]
+        stem, label, fixed_clock = references[vid]
+        ref, rate = load_dmx(stem)
+        ref = trim_leading_silence(ref, clock)
+        if clock != (fixed_clock or rate) or length != len(ref):
+            raise ValueError(f"Voice {vid}: EPROM clock or length mismatch")
+        before = scores(ref, companded_8bit(synth(model)), clock)
+        best, best_scores = model, before
+        if not report_only and vid not in excluded:
+            def shift(codes, steps):
+                return np.where(codes == SILENT_CODE, SILENT_CODE, np.clip(codes + steps, 0, 254))
+
+            ref_energy = np.dot(ref, ref)
+            noise_regions = (slice(0, 10), slice(10, 21), slice(21, BANDS))
+            for component in ("noise", "partials", "transient", *noise_regions):
+                base = best
+                for steps in (-4, -2, -1, 1, 2, 4):
+                    candidate = dict(base)
+                    if component == "noise":
+                        candidate["noise"] = shift(base["noise"], steps)
+                    elif component == "partials":
+                        candidate["partials"] = [dict(p, amp=shift(p["amp"], steps)) for p in base["partials"]]
+                    elif component == "transient":
+                        onset, gains = base["transient"]
+                        candidate["transient"] = onset, np.round(gains * 10 ** (-steps / 40), 5)
+                    else:
+                        candidate["noise"] = base["noise"].copy()
+                        candidate["noise"][component] = shift(base["noise"][component], steps)
+                    signal = companded_8bit(synth(candidate))
+                    energy_db = 10 * np.log10(np.dot(signal, signal) / ref_energy)
+                    if abs(energy_db) >= 1.45:
+                        continue
+                    result = scores(ref, signal, clock)
+                    if (result[0] <= min(before[0], 1.45) and result[1] <= before[1]
+                            and sum(result) < sum(best_scores) - 0.001):
+                        best, best_scores = candidate, result
+        print(f"{vid:>4} {label:<10} {clock:>6}     {before[0]:.3f} / {best_scores[0]:.3f}"
+              f"         {before[1]:.3f} / {best_scores[1]:.3f}")
+        models.append((vid, best))
+    if set(vid for vid, _ in models) != references.keys() or len(models) != len(references):
+        raise ValueError("DMX model must contain all 16 voices exactly once")
+    if not report_only:
+        write_models(output, "DMX", models)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("machine", choices=["dmx", "sp12"])
@@ -673,7 +755,18 @@ def main():
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
     parser.add_argument("--out", type=Path, help="write only the selected model to this path")
+    parser.add_argument("--refine-model", type=Path, help="audit and refine an existing complete DMX model")
+    parser.add_argument("--keep-voice", type=int, action="append", default=[],
+                        help="leave a DMX preset unchanged during --refine-model")
     args = parser.parse_args()
+
+    if args.refine_model:
+        if args.machine != "dmx" or args.voice is not None or args.wav is not None:
+            parser.error("--refine-model requires the complete DMX model")
+        if not args.report and args.out is None:
+            parser.error("--refine-model requires --out or --report")
+        recalibrate_dmx(args.refine_model, args.out, args.report, args.keep_voice)
+        return
 
     models = []
     print(f"{'id':>4} {'voice':<10} {'clock':>6} {'part':>4} {'env dB':>7} {'spec dB':>7}")
