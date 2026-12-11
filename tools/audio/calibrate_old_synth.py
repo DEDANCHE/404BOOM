@@ -51,7 +51,11 @@ NOISE_BLENDS = (0.0, 0.5, 1.0)  # residual-power vs power-difference noise targe
 SEED_SEARCH_COUNT = 256
 SP12_SEED_SEARCH_COUNT = 64
 DRUMTRAKS_SEED_SEARCH_COUNT = 64
+<<<<<<< HEAD
 TR626_SEED_SEARCH_COUNT = 64
+=======
+TR505_SEED_SEARCH_COUNT = 64
+>>>>>>> 38adb73 (Refine TR-505 SYNTH calibration)
 SILENT_CODE = 255  # 0.5 dB steps: 0 = 0 dBFS, 254 = -127 dBFS, 255 = silence
 
 # --- Oberheim DMX ---------------------------------------------------------------
@@ -190,8 +194,8 @@ TR505_VOICES = (
     (318, "2130071045", "SNARE", 1, 8),
     (319, "5265905551", "HAND CLAP", 4, 8),
     (320, "3227370188", "CLOSED HH", 3, 12),
-    (321, "8782538977", "TIMBALE", 2, 8),
-    (322, "7365802322", "OPEN HH", 3, 16),
+    (321, "8782538977", "TIMBALE", 2, 12),
+    (322, "7365802322", "OPEN HH", 3, 18),
     (323, "2375283542", "RIM SHOT", 7, 6),
     (324, "3077090591", "TOM HIGH", 2, 8),
     (325, "7178479115", "TOM MID", 2, 8),
@@ -202,6 +206,13 @@ TR505_VOICES = (
     (330, "1158580836", "RIDE", 3, 16),
     (331, "1413894291", "CRASH", 3, 16),
 )
+
+TR505_REFINE_PARTIALS = {
+    322: 18,
+    321: 12,
+    330: 24,
+    417: 8,
+}
 
 # AM6070 companding curve used by the DMX EPROM images (mirrors OberheimEprom.kt).
 PIECEWISE = np.array([max(0, (((2 * (c & 15) + 33) << (c >> 4)) - 33) * 4 - 1) for c in range(128)])

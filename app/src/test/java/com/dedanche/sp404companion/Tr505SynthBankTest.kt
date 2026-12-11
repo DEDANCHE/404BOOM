@@ -17,6 +17,20 @@ import org.junit.Test
 
 class Tr505SynthBankTest {
     @Test
+    fun refinedModelContainsAllSixteen25kHzVoices() {
+        val model = javaClass.getResourceAsStream("/old/synth/tr505.osm")
+            ?.bufferedReader()?.use { it.readText() }
+        assertTrue(model?.startsWith("OSM1 TR505") == true)
+        assertEquals(16, Regex("(?m)^voice ").findAll(requireNotNull(model)).count())
+        assertEquals(16 * 32, model.lines().count { it.startsWith("n ") })
+        for (index in 0 until Tr505SynthBank.VOICE_COUNT) {
+            val id = Tr505SynthBank.FIRST_ID + index
+            assertEquals(25_000, Tr505SynthBank.clock(id))
+            assertTrue(Tr505SynthBank.eprom(id).isNotEmpty())
+        }
+    }
+
+    @Test
     fun synthKitCoversAllSixteenVoicesAndKeepsSamplesSeparate() {
         assertEquals(
             listOf(VintageDrumGenre.TR505_SYNTH),
