@@ -18,6 +18,7 @@ enum class VintageMachineGroup(
     TR727("727 (1985)", "727 (1985)"),
     DRUMULATOR("DRUMULATOR (1985)", "DRUMULATOR (1985)"),
     SP12("SP-12 (1985)", "SP-12 (1985)"),
+    SP12_SYNTH("SP-12 SYNTH", "SP-12 SYNTH"),
     TR505("505 (1986)", "505 (1986)"),
     RZ1("RZ-1 (1986)", "RZ-1 (1986)"),
     TR626("626 (1987)", "626 (1987)")
@@ -69,6 +70,8 @@ enum class VintageDrumGenre(
     // SP-12 (1985) kits
     SP12_SAMPLES("SP-12 (1985) — Kit A", "SP-12 A", "16-pad SP-12 acoustic kit", 96, false, 0, VintageMachineGroup.SP12, "Kit A", true),
     SP12_ELEC_SAMPLES("SP-12 (1985) — Kit B (E-Drums)", "SP-12 B", "16-pad SP-12 electronic kit", 96, false, 0, VintageMachineGroup.SP12, "Kit B (E-Drums)", true),
+    SP12_SYNTH_A("SP-12 SYNTH — Kit A", "SP-12 SYNTH A", "16-pad SP-12 acoustic kit by pure synthesis", 96, false, 0, VintageMachineGroup.SP12_SYNTH, "Kit A", true),
+    SP12_SYNTH_B("SP-12 SYNTH — Kit B (E-Drums)", "SP-12 SYNTH B", "16-pad SP-12 electronic kit by pure synthesis", 96, false, 0, VintageMachineGroup.SP12_SYNTH, "Kit B (E-Drums)", true),
 
     // 626 (1987) kits
     TR626_SAMPLES("626 (1987) — Kit A (Drums)", "626 A", "16-pad 626 drum kit", 118, false, 0, VintageMachineGroup.TR626, "Kit A (Drums)", true),
@@ -89,7 +92,7 @@ data class VintageDrumPatch(
     val level: Float = 1f,
     val seed: Int = 1001
 ) {
-    val isSp12Voice: Boolean get() = Sp12SampleBank.contains(presetId)
+    val isSp12Voice: Boolean get() = Sp12SampleBank.contains(presetId) || Sp12SynthBank.contains(presetId)
     val isTr626Voice: Boolean get() = Tr626SampleBank.contains(presetId)
     val hasSampleVoiceDecay: Boolean get() = usesSampleBank
     /** Dry six-control `[OLD]` machine voice (EPROM bank or calibrated DMX SYNTH). */
@@ -98,7 +101,7 @@ data class VintageDrumPatch(
         Tr505SampleBank.contains(presetId) ||
         Tr707SampleBank.contains(presetId) || Tr727SampleBank.contains(presetId) ||
         Rz1SampleBank.contains(presetId) || DrumtraksSampleBank.contains(presetId) ||
-        Sp12SampleBank.contains(presetId) || Tr626SampleBank.contains(presetId)
+        Sp12SampleBank.contains(presetId) || Sp12SynthBank.contains(presetId) || Tr626SampleBank.contains(presetId)
     val hasSampleTuning: Boolean get() = usesSampleBank
     val hasSampleHatDecay: Boolean get() =
         LinnDrumSampleBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
@@ -107,6 +110,7 @@ data class VintageDrumPatch(
             LinnDrumSampleBank.hasTuning(presetId) ||
             DrumtraksSampleBank.contains(presetId) ||
             Sp12SampleBank.contains(presetId) ||
+            Sp12SynthBank.contains(presetId) ||
             Tr626SampleBank.contains(presetId)
     val hasNativeDecay: Boolean get() =
         hasSampleHatDecay || isSp12Voice || isTr626Voice
@@ -160,6 +164,7 @@ data class VintagePresetInfo(
             11 -> "SP-12"
             12 -> "TR-626"
             DmxSynthBank.MACHINE -> "DMX SYNTH"
+            Sp12SynthBank.MACHINE -> "SP-12 SYNTH"
             else -> "OLD"
         }
 }
@@ -167,7 +172,7 @@ data class VintagePresetInfo(
 /** [OLD] kit generation and playback. */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = DmxSynthBank.FIRST_ID + DmxSynthBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = Sp12SynthBank.FIRST_ID + Sp12SynthBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SAMPLES,
         VintageDrumGenre.DMX_SYNTH,
@@ -183,6 +188,8 @@ object VintageDrumSynth {
         VintageDrumGenre.DRUMULATOR_ALTERNATIVE,
         VintageDrumGenre.SP12_SAMPLES,
         VintageDrumGenre.SP12_ELEC_SAMPLES,
+        VintageDrumGenre.SP12_SYNTH_A,
+        VintageDrumGenre.SP12_SYNTH_B,
         VintageDrumGenre.TR505_SAMPLES,
         VintageDrumGenre.RZ1_SAMPLES,
         VintageDrumGenre.TR626_SAMPLES,
@@ -226,6 +233,10 @@ object VintageDrumSynth {
             VintageDrumGenre.SP12_SAMPLES,
             VintageDrumGenre.SP12_ELEC_SAMPLES
         )
+        VintageMachineGroup.SP12_SYNTH -> listOf(
+            VintageDrumGenre.SP12_SYNTH_A,
+            VintageDrumGenre.SP12_SYNTH_B
+        )
         VintageMachineGroup.TR626 -> listOf(
             VintageDrumGenre.TR626_SAMPLES,
             VintageDrumGenre.TR626_LATIN_SAMPLES
@@ -245,7 +256,7 @@ object VintageDrumSynth {
             Tr707SampleBank.contains(id) || Tr727SampleBank.contains(id) ||
             Rz1SampleBank.contains(id) || DrumtraksSampleBank.contains(id) ||
             Sp12SampleBank.contains(id) || Tr626SampleBank.contains(id) ||
-            DmxSynthBank.contains(id)
+            DmxSynthBank.contains(id) || Sp12SynthBank.contains(id)
 
     fun presetInfo(presetId: Int): VintagePresetInfo {
         val id = presetId.coerceIn(0, PRESET_COUNT - 1)
@@ -255,6 +266,7 @@ object VintageDrumSynth {
             ?: Tr727SampleBank.info(id) ?: Rz1SampleBank.info(id)
             ?: DrumtraksSampleBank.info(id) ?: Sp12SampleBank.info(id)
             ?: Tr626SampleBank.info(id) ?: DmxSynthBank.info(id)
+            ?: Sp12SynthBank.info(id)
             ?: error("No active OLD preset for id $id")
     }
 
@@ -268,6 +280,7 @@ object VintageDrumSynth {
             ?: Tr727SampleBank.drumVoice(presetId) ?: Rz1SampleBank.drumVoice(presetId)
             ?: DrumtraksSampleBank.drumVoice(presetId) ?: Sp12SampleBank.drumVoice(presetId)
             ?: Tr626SampleBank.drumVoice(presetId) ?: DmxSynthBank.drumVoice(presetId)
+            ?: Sp12SynthBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -319,6 +332,8 @@ object VintageDrumSynth {
                     DrumtraksSampleBank.generateKit(initialPads, checkCancelled)
                 VintageMachineGroup.SP12 ->
                     Sp12SampleBank.generateKit(resolved, initialPads, checkCancelled)
+                VintageMachineGroup.SP12_SYNTH ->
+                    Sp12SynthBank.generateKit(resolved, initialPads, checkCancelled)
                 VintageMachineGroup.TR626 ->
                     Tr626SampleBank.generateKit(resolved, initialPads, checkCancelled)
                 VintageMachineGroup.DMX_SYNTH ->
@@ -352,6 +367,8 @@ object VintageDrumSynth {
                 DrumtraksSampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             Sp12SampleBank.contains(patch.presetId) ->
                 Sp12SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
+            Sp12SynthBank.contains(patch.presetId) ->
+                Sp12SynthBank.render(patch, OfflineRenderRate.current, checkCancelled)
             Tr626SampleBank.contains(patch.presetId) ->
                 Tr626SampleBank.render(patch, OfflineRenderRate.current, checkCancelled)
             DmxSynthBank.contains(patch.presetId) ->

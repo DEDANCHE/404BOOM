@@ -1,6 +1,8 @@
 """Fit pure-synthesis [OLD] voice models to the machine banks bundled with the app.
 
-Usage: python tools/audio/calibrate_old_synth.py dmx [--report]
+Usage:
+  python tools/audio/calibrate_old_synth.py dmx [--report]
+  python tools/audio/calibrate_old_synth.py sp12 [--report]
 
 Each bundled voice is analysed at its hardware playback clock, after the same
 leading-silence trim the app applies before playback, and reduced to a parametric
@@ -40,6 +42,7 @@ SMOOTHNESS = 0.02  # frame-to-frame complex-amplitude penalty (per sample of spa
 RIDGE = 1e-6
 NOISE_BLENDS = (0.0, 0.5, 1.0)  # residual-power vs power-difference noise targets
 SEED_SEARCH_COUNT = 256
+SP12_SEED_SEARCH_COUNT = 64
 SILENT_CODE = 255  # 0.5 dB steps: 0 = 0 dBFS, 254 = -127 dBFS, 255 = silence
 
 # --- Oberheim DMX ---------------------------------------------------------------
@@ -63,6 +66,39 @@ DMX_VOICES = (
     (106, "6909191790", "CRASH", 3, 24000, 12),
 )
 
+# --- E-mu SP-12 -------------------------------------------------------------------
+# (source preset id, label, bank, slice start, slice length, base pitch, family, mute,
+#  nominal decay ms, max partials)
+SP12_VOICES = (
+    (388, "BASS 1", 0, 0x8000, 3918, 0, 0, 2, 150, 3),
+    (389, "BASS 2", 0, 0x8000, 3918, -2, 0, 2, 169, 3),
+    (390, "SNARE 1", 1, 0x6106, 7004, 0, 1, 3, 269, 6),
+    (391, "SNARE 2", 1, 0x6106, 7004, -1, 1, 3, 285, 6),
+    (392, "ESNARE 1", 0, 0x0000, 10757, 7, 1, 3, 276, 6),
+    (393, "ESNARE 2", 0, 0x0000, 10757, 0, 1, 3, 413, 6),
+    (394, "RIM", 0, 0x2a05, 3333, 0, 7, 3, 128, 4),
+    (395, "COWBELL", 0, 0x370a, 3333, 0, 5, 0, 128, 6),
+    (396, "TOM 1", 0, 0x440f, 15343, 12, 2, 5, 295, 4),
+    (397, "TOM 2", 0, 0x440f, 15343, 9, 2, 6, 350, 4),
+    (398, "TOM 3", 0, 0x440f, 15343, 5, 2, 5, 441, 4),
+    (399, "TOM 4", 0, 0x440f, 15343, 2, 2, 6, 525, 4),
+    (400, "E TOM 1", 0, 0x8f4e, 10495, 7, 2, 5, 269, 4),
+    (401, "E TOM 2", 0, 0x8f4e, 10495, 4, 2, 6, 320, 4),
+    (402, "E TOM 3", 0, 0x8f4e, 10495, 1, 2, 5, 380, 4),
+    (403, "E TOM 4", 0, 0x8f4e, 10495, -4, 2, 6, 508, 4),
+    (404, "HIHAT 1", 0, 0xb854, 13736, 0, 3, 1, 75, 8),
+    (405, "HIHAT 2", 0, 0xb854, 13736, 0, 3, 1, 190, 8),
+    (406, "HIHAT 3", 0, 0xb854, 13736, 0, 3, 1, 527, 10),
+    (407, "CLAPS 1", 0, 0xedfc, 4092, -2, 4, 4, 176, 4),
+    (408, "CLAPS 2", 0, 0xedfc, 4092, -3, 4, 4, 187, 4),
+    (409, "RIDE 1", 1, 0x0000, 24838, 0, 3, 7, 520, 12),
+    (410, "RIDE 2", 1, 0x0000, 24838, 0, 3, 7, 954, 12),
+    (411, "CRASH", 1, 0x8000, 32257, 0, 3, 7, 1239, 12),
+)
+SP12_PLAYBACK_HZ = 26_042
+SP12_ROM_BYTES = 32_768
+SP12_PRE_SKIP = 5
+
 # AM6070 companding curve used by the DMX EPROM images (mirrors OberheimEprom.kt).
 PIECEWISE = np.array([max(0, (((2 * (c & 15) + 33) << (c >> 4)) - 33) * 4 - 1) for c in range(128)])
 LOGARITHMIC = np.array([int(32767.0 * np.exp(c / 23.08) / 255.0) for c in range(128)])
@@ -77,6 +113,36 @@ def load_dmx(stem):
             codes = np.searchsorted(curve, np.abs(pcm))
             return np.where(pcm >= 0, PIECEWISE[codes], -PIECEWISE[codes]) / 32768.0, rate
     raise ValueError(f"{stem}: not a DMX EPROM image")
+
+
+def read_sp12_rom(name):
+    data = (RES / "sp12" / name).read_bytes()
+    if len(data) != SP12_ROM_BYTES:
+        raise ValueError(f"{name}: unexpected SP-12 ROM size {len(data)}")
+    return data
+
+
+def load_sp12(bank, start, length):
+    if bank == 0:
+        ms_lo_name, ms_hi_name, ls_name = "1829805229.dtc", "5083924085.dtc", "2831304015.dtc"
+    else:
+        ms_lo_name, ms_hi_name, ls_name = "3529155157.dtc", "5923681525.dtc", "8309762283.dtc"
+    ms_lo = read_sp12_rom(ms_lo_name)
+    ms_hi = read_sp12_rom(ms_hi_name)
+    ls = read_sp12_rom(ls_name)
+    out = np.empty(65_536)
+    for pos in range(65_536):
+        ms = (ms_lo[pos] if pos < SP12_ROM_BYTES else ms_hi[pos - SP12_ROM_BYTES]) & 0xFF
+        ls_byte = ls[pos >> 1] & 0xFF
+        nibble = ls_byte & 0x0F if (pos & 1) == 0 else ls_byte >> 4
+        out[pos] = ((ms << 4) | nibble) - 0x800
+    count = max(0, length - SP12_PRE_SKIP)
+    return (out[(start + SP12_PRE_SKIP + np.arange(count)) & 0xFFFF] / 2048.0).astype(float)
+
+
+def quantize_sp12_12bit(x):
+    """Nearest signed 12-bit SP-12 DAC level, matching the 12-bit bank's 1/2048 quantization."""
+    return np.clip(np.rint(np.asarray(x) * 2048.0), -2048.0, 2047.0) / 2048.0
 
 
 def trim_leading_silence(x, clock, threshold=0.005, min_trim_ms=1.5):
@@ -555,14 +621,14 @@ def scores(ref, out, clock):
 
 # --- Model file -----------------------------------------------------------------------
 
-def refine_noise_seed(model, ref, quantize):
+def refine_noise_seed(model, ref, quantize, seed_count=SEED_SEARCH_COUNT):
     """Fit the deterministic band-noise phase without touching the sampled DMX bank."""
     base_seed = model["seed"]
     best_seed = base_seed
     best_out = quantize(synth(model))
     best_env, best_spec = scores(ref, best_out, model["clock"])
     best_key = best_env + best_spec
-    for i in range(1, SEED_SEARCH_COUNT + 1):
+    for i in range(1, seed_count + 1):
         seed = (base_seed + i * 0x9E3779B1) & 0xFFFFFFFF
         candidate = dict(model)
         candidate["seed"] = seed
@@ -602,39 +668,68 @@ def write_models(path, machine, models):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx"])
+    parser.add_argument("machine", choices=["dmx", "sp12"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     args = parser.parse_args()
 
     models = []
     print(f"{'id':>4} {'voice':<10} {'clock':>6} {'part':>4} {'env dB':>7} {'spec dB':>7}")
-    for vid, stem, label, _family, clock, max_partials in DMX_VOICES:
-        ref, rate = load_dmx(stem)
-        clock = clock or rate
-        ref = trim_leading_silence(ref, clock)
-        base = analyse(ref, clock, max_partials, vid * 7919 + 1981, _family)
-        best = None
-        for blend in NOISE_BLENDS:
-            model = fit_noise(dict(base), ref, companded_8bit, blend=blend)
-            out = companded_8bit(synth(model))
-            env_err, lsd = scores(ref, out, clock)
-            if best is None or env_err + lsd < best[0]:
-                best = (env_err + lsd, model, out, env_err, lsd)
-        _, model, out, env_err, lsd = best
-        model, out, env_err, lsd = refine_noise_seed(model, ref, companded_8bit)
-        print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
-        if args.wav:
-            args.wav.mkdir(parents=True, exist_ok=True)
-            for name, sig in (("ref", ref), ("syn", out)):
-                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_{name}.wav"), "wb") as w:
-                    w.setnchannels(1)
-                    w.setsampwidth(2)
-                    w.setframerate(clock)
-                    w.writeframes((np.clip(sig, -1, 1) * 32767).astype("<i2").tobytes())
-        models.append((vid, model))
+    if args.machine == "dmx":
+        for vid, stem, label, family, fixed_clock, max_partials in DMX_VOICES:
+            ref, rate = load_dmx(stem)
+            clock = fixed_clock or rate
+            quantize = companded_8bit
+            ref = trim_leading_silence(ref, clock)
+            base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize, blend=blend)
+                out = quantize(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(model, ref, quantize)
+            print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+            if args.wav:
+                args.wav.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_ref.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(ref, -1, 1) * 32767).astype("<i2").tobytes())
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_syn.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            models.append((vid, model))
+    else:
+        for vid, label, bank, start, length, base_pitch, family, _mute, _decay, max_partials in SP12_VOICES:
+            ref = load_sp12(bank, start, length)
+            clock = SP12_PLAYBACK_HZ
+            base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize_sp12_12bit, blend=blend)
+                out = quantize_sp12_12bit(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(
+                model, ref, quantize_sp12_12bit, SP12_SEED_SEARCH_COUNT
+            )
+            print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+            if args.wav:
+                args.wav.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_ref.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(ref, -1, 1) * 32767).astype("<i2").tobytes())
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_syn.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            models.append((vid, model))
     if not args.report:
-        write_models(RES / "synth/dmx.osm", "DMX", models)
+        path = RES / "synth" / ("dmx.osm" if args.machine == "dmx" else "sp12.osm")
+        write_models(path, "DMX" if args.machine == "dmx" else "SP12", models)
 
 
 if __name__ == "__main__":
