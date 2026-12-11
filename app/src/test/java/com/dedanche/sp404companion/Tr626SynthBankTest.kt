@@ -19,6 +19,20 @@ import org.junit.Test
 
 class Tr626SynthBankTest {
     @Test
+    fun refinedModelContainsExactlyThirtyCompleteVoices() {
+        val model = javaClass.getResourceAsStream("/old/synth/tr626.osm")
+            ?.bufferedReader()?.use { it.readText() }
+        assertTrue(model?.startsWith("OSM1 TR626") == true)
+        assertEquals(30, Regex("(?m)^voice ").findAll(requireNotNull(model)).count())
+        assertEquals(30 * 32, model.lines().count { it.startsWith("n ") })
+        for (index in 0 until Tr626SynthBank.VOICE_COUNT) {
+            val id = Tr626SynthBank.FIRST_ID + index
+            assertEquals(25_000, Tr626SynthBank.clock(id))
+            assertTrue(Tr626SynthBank.eprom(id).isNotEmpty())
+        }
+    }
+
+    @Test
     fun twoSynthKitsCoverAllThirtyVoicesAndKeepSamplesSeparate() {
         assertEquals(
             listOf(VintageDrumGenre.TR626_SYNTH_A, VintageDrumGenre.TR626_SYNTH_LATIN),

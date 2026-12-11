@@ -51,6 +51,7 @@ NOISE_BLENDS = (0.0, 0.5, 1.0)  # residual-power vs power-difference noise targe
 SEED_SEARCH_COUNT = 256
 SP12_SEED_SEARCH_COUNT = 64
 DRUMTRAKS_SEED_SEARCH_COUNT = 64
+TR626_SEED_SEARCH_COUNT = 64
 SILENT_CODE = 255  # 0.5 dB steps: 0 = 0 dBFS, 254 = -127 dBFS, 255 = silence
 
 # --- Oberheim DMX ---------------------------------------------------------------
@@ -880,6 +881,126 @@ def recalibrate_dmx(source, output, report_only, excluded):
         write_models(output, "DMX", models)
 
 
+def read_tr626_models(source):
+    """Read serialized TR-626 parameters for audit and refinement."""
+    lines = iter(line for line in source.read_text().splitlines() if line and not line.startswith("#"))
+    if next(lines) != "OSM1 TR626":
+        raise ValueError("Expected an OSM1 TR626 model")
+    for header in lines:
+        tag, *fields = header.split()
+        if tag != "voice":
+            raise ValueError(f"Expected voice header: {header}")
+        vid, clock, length, seed, count = map(int, fields)
+
+        def read(tag):
+            actual, *values = next(lines).split()
+            if actual != tag:
+                raise ValueError(f"Voice {vid}: expected {tag}, got {actual}")
+            return values
+
+        def codes(tag):
+            return np.frombuffer(bytes.fromhex(read(tag)[0]), dtype=np.uint8).astype(int)
+
+        partials = [dict(freq=list(map(int, read("f"))), amp=codes("a"), phase=codes("q"))
+                    for _ in range(count)]
+        onset, *gains = read("t")
+        model = dict(clock=clock, length=length, seed=seed, partials=partials,
+                     transient=(int(onset), np.array(gains, dtype=float)),
+                     noise=np.array([codes("n") for _ in range(BANDS)]))
+        yield vid, model
+
+
+def recalibrate_tr626(source, output, report_only, excluded):
+    """Audit and refine the shipped TR-626 model against bundled 25 kHz voices."""
+    references = {vid: (stem, label, family, max_partials)
+                  for vid, stem, label, family, max_partials in TR626_VOICES}
+    models = []
+    print("  id voice       clock   env dB before/after   spec dB before/after")
+    for vid, model in read_tr626_models(source):
+        clock, length = model["clock"], model["length"]
+        stem, label, family, max_partials = references[vid]
+        ref = load_tr626(stem)
+        if clock != 25000 or length != len(ref):
+            raise ValueError(f"Voice {vid}: TR-626 clock or length mismatch")
+
+        before = scores(ref, quantize_tr626(synth(model)), clock)
+        best, best_scores = model, before
+
+        if not report_only and vid not in excluded:
+            ref_energy = np.dot(ref, ref)
+
+            # Reanalyse selected voices with more useful partial resolution.
+            increased = {420: 24, 433: 20, 440: 16}
+            if vid in increased:
+                base = analyse(ref, clock, increased[vid], vid * 7919 + 1981, family)
+                for blend in NOISE_BLENDS:
+                    candidate = fit_noise(dict(base), ref, quantize_tr626, blend=blend)
+                    candidate, candidate_out, candidate_env, candidate_spec = refine_noise_seed(
+                        candidate, ref, quantize_tr626, TR626_SEED_SEARCH_COUNT
+                    )
+                    candidate_scores = (candidate_env, candidate_spec)
+                    if (candidate_env <= before[0] + 0.001
+                            and candidate_spec <= before[1] + 0.001
+                            and sum(candidate_scores) < sum(best_scores) - 0.001):
+                        signal = quantize_tr626(synth(candidate))
+                        energy_db = 10 * np.log10(np.dot(signal, signal) / ref_energy)
+                        if abs(energy_db) < 1.45:
+                            best, best_scores = candidate, candidate_scores
+
+            # Deterministic seed refinement is useful for all voices.
+            candidate, candidate_out, candidate_env, candidate_spec = refine_noise_seed(
+                dict(best), ref, quantize_tr626, TR626_SEED_SEARCH_COUNT
+            )
+            candidate_scores = (candidate_env, candidate_spec)
+            if (candidate_env <= before[0] + 0.001
+                    and candidate_spec <= before[1] + 0.001
+                    and sum(candidate_scores) < sum(best_scores) - 0.001):
+                best, best_scores = candidate, candidate_scores
+
+            def shift(codes, steps):
+                return np.where(codes == SILENT_CODE, SILENT_CODE,
+                                np.clip(codes + steps, 0, 254))
+
+            noise_regions = (slice(0, 10), slice(10, 21), slice(21, BANDS))
+            for component in ("noise", "partials", "transient", *noise_regions):
+                base = best
+                for steps in (-4, -2, -1, 1, 2, 4):
+                    candidate = dict(base)
+                    if component == "noise":
+                        candidate["noise"] = shift(base["noise"], steps)
+                    elif component == "partials":
+                        candidate["partials"] = [
+                            dict(p, amp=shift(p["amp"], steps)) for p in base["partials"]
+                        ]
+                    elif component == "transient":
+                        onset, gains = base["transient"]
+                        candidate["transient"] = onset, np.round(
+                            gains * 10 ** (-steps / 40), 5
+                        )
+                    else:
+                        candidate["noise"] = base["noise"].copy()
+                        candidate["noise"][component] = shift(
+                            base["noise"][component], steps
+                        )
+                    signal = quantize_tr626(synth(candidate))
+                    energy_db = 10 * np.log10(np.dot(signal, signal) / ref_energy)
+                    if abs(energy_db) >= 1.45:
+                        continue
+                    result = scores(ref, signal, clock)
+                    if (result[0] <= min(before[0], 1.45)
+                            and result[1] <= before[1]
+                            and sum(result) < sum(best_scores) - 0.001):
+                        best, best_scores = candidate, result
+
+        print(f"{vid:>4} {label:<10} {clock:>6}     {before[0]:.3f} / {best_scores[0]:.3f}"
+              f"         {before[1]:.3f} / {best_scores[1]:.3f}")
+        models.append((vid, best))
+    if set(vid for vid, _ in models) != references.keys() or len(models) != len(references):
+        raise ValueError("TR-626 model must contain all 30 voices exactly once")
+    if not report_only:
+        write_models(output, "TR626", models)
+
+
 def quantize_lm2_recorded(x):
     return np.clip(np.rint(np.asarray(x) * 32768.0), -32768.0, 32767.0) / 32768.0
 
@@ -983,11 +1104,14 @@ def main():
     args = parser.parse_args()
 
     if args.refine_model:
-        if args.machine != "dmx" or args.voice is not None or args.wav is not None:
-            parser.error("--refine-model requires the complete DMX model")
+        if args.machine not in ("dmx", "tr626") or args.voice is not None or args.wav is not None:
+            parser.error("--refine-model requires the complete DMX or TR-626 model")
         if not args.report and args.out is None:
             parser.error("--refine-model requires --out or --report")
-        recalibrate_dmx(args.refine_model, args.out, args.report, args.keep_voice)
+        if args.machine == "dmx":
+            recalibrate_dmx(args.refine_model, args.out, args.report, args.keep_voice)
+        else:
+            recalibrate_tr626(args.refine_model, args.out, args.report, args.keep_voice)
         return
 
     models = []
