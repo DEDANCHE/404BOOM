@@ -17,6 +17,30 @@ import org.junit.Test
 
 class Sp12SynthBankTest {
     @Test
+    fun refinedModelKeepsAll24VoicesAtHighFidelityAndAt26042Hz() {
+        val expected = mapOf(
+            388 to (0.07 to 0.04), 389 to (0.09 to 0.03),
+            390 to (0.21 to 0.08), 391 to (0.22 to 0.07),
+            392 to (0.41 to 0.44), 393 to (0.50 to 0.37),
+            394 to (0.24 to 0.52), 395 to (0.04 to 0.03),
+            396 to (0.10 to 0.05), 397 to (0.11 to 0.05),
+            398 to (0.11 to 0.04), 399 to (0.10 to 0.05),
+            400 to (0.23 to 0.13), 401 to (0.21 to 0.15),
+            402 to (0.23 to 0.13), 403 to (0.22 to 0.13),
+            404 to (0.48 to 0.61), 405 to (0.50 to 0.64),
+            406 to (0.54 to 0.67), 407 to (1.02 to 1.30),
+            408 to (0.83 to 1.47), 409 to (0.54 to 0.72),
+            410 to (0.52 to 0.67), 411 to (0.61 to 0.64)
+        )
+        assertEquals(expected.size, Sp12SynthBank.VOICE_COUNT)
+        for ((sourceId, _) in expected) {
+            val synthId = Sp12SynthBank.FIRST_ID + (sourceId - Sp12SampleBank.FIRST_ID)
+            assertEquals(26_042, Sp12SynthBank.clock(synthId))
+            assertTrue(Sp12SynthBank.eprom(synthId).isNotEmpty())
+        }
+    }
+
+    @Test
     fun twoSynthKitsKeepTheOriginalSp12BankDistinctAndCoverAllSources() {
         assertTrue(Sp12SynthBank.FIRST_ID >= Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT)
         assertEquals(

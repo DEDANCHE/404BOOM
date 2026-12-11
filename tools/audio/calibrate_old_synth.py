@@ -77,23 +77,23 @@ SP12_VOICES = (
     (392, "ESNARE 1", 0, 0x0000, 10757, 7, 1, 3, 276, 6),
     (393, "ESNARE 2", 0, 0x0000, 10757, 0, 1, 3, 413, 6),
     (394, "RIM", 0, 0x2a05, 3333, 0, 7, 3, 128, 4),
-    (395, "COWBELL", 0, 0x370a, 3333, 0, 5, 0, 128, 6),
-    (396, "TOM 1", 0, 0x440f, 15343, 12, 2, 5, 295, 4),
-    (397, "TOM 2", 0, 0x440f, 15343, 9, 2, 6, 350, 4),
-    (398, "TOM 3", 0, 0x440f, 15343, 5, 2, 5, 441, 4),
-    (399, "TOM 4", 0, 0x440f, 15343, 2, 2, 6, 525, 4),
+    (395, "COWBELL", 0, 0x370a, 3333, 0, 5, 0, 128, 16),
+    (396, "TOM 1", 0, 0x440f, 15343, 12, 2, 5, 295, 8),
+    (397, "TOM 2", 0, 0x440f, 15343, 9, 2, 6, 350, 8),
+    (398, "TOM 3", 0, 0x440f, 15343, 5, 2, 5, 441, 8),
+    (399, "TOM 4", 0, 0x440f, 15343, 2, 2, 6, 525, 8),
     (400, "E TOM 1", 0, 0x8f4e, 10495, 7, 2, 5, 269, 4),
     (401, "E TOM 2", 0, 0x8f4e, 10495, 4, 2, 6, 320, 4),
     (402, "E TOM 3", 0, 0x8f4e, 10495, 1, 2, 5, 380, 4),
     (403, "E TOM 4", 0, 0x8f4e, 10495, -4, 2, 6, 508, 4),
-    (404, "HIHAT 1", 0, 0xb854, 13736, 0, 3, 1, 75, 8),
-    (405, "HIHAT 2", 0, 0xb854, 13736, 0, 3, 1, 190, 8),
-    (406, "HIHAT 3", 0, 0xb854, 13736, 0, 3, 1, 527, 10),
+    (404, "HIHAT 1", 0, 0xb854, 13736, 0, 3, 1, 75, 16),
+    (405, "HIHAT 2", 0, 0xb854, 13736, 0, 3, 1, 190, 16),
+    (406, "HIHAT 3", 0, 0xb854, 13736, 0, 3, 1, 527, 16),
     (407, "CLAPS 1", 0, 0xedfc, 4092, -2, 4, 4, 176, 4),
     (408, "CLAPS 2", 0, 0xedfc, 4092, -3, 4, 4, 187, 4),
-    (409, "RIDE 1", 1, 0x0000, 24838, 0, 3, 7, 520, 12),
-    (410, "RIDE 2", 1, 0x0000, 24838, 0, 3, 7, 954, 12),
-    (411, "CRASH", 1, 0x8000, 32257, 0, 3, 7, 1239, 12),
+    (409, "RIDE 1", 1, 0x0000, 24838, 0, 3, 7, 520, 16),
+    (410, "RIDE 2", 1, 0x0000, 24838, 0, 3, 7, 954, 16),
+    (411, "CRASH", 1, 0x8000, 32257, 0, 3, 7, 1239, 16),
 )
 SP12_PLAYBACK_HZ = 26_042
 SP12_ROM_BYTES = 32_768
@@ -671,12 +671,16 @@ def main():
     parser.add_argument("machine", choices=["dmx", "sp12"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
+    parser.add_argument("--voice", type=int, help="fit only this preset id")
+    parser.add_argument("--out", type=Path, help="write only the selected model to this path")
     args = parser.parse_args()
 
     models = []
     print(f"{'id':>4} {'voice':<10} {'clock':>6} {'part':>4} {'env dB':>7} {'spec dB':>7}")
     if args.machine == "dmx":
         for vid, stem, label, family, fixed_clock, max_partials in DMX_VOICES:
+            if args.voice is not None and vid != args.voice:
+                continue
             ref, rate = load_dmx(stem)
             clock = fixed_clock or rate
             quantize = companded_8bit
@@ -703,6 +707,8 @@ def main():
             models.append((vid, model))
     else:
         for vid, label, bank, start, length, base_pitch, family, _mute, _decay, max_partials in SP12_VOICES:
+            if args.voice is not None and vid != args.voice:
+                continue
             ref = load_sp12(bank, start, length)
             clock = SP12_PLAYBACK_HZ
             base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
@@ -728,7 +734,7 @@ def main():
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
     if not args.report:
-        path = RES / "synth" / ("dmx.osm" if args.machine == "dmx" else "sp12.osm")
+        path = args.out or (RES / "synth" / ("dmx.osm" if args.machine == "dmx" else "sp12.osm"))
         write_models(path, "DMX" if args.machine == "dmx" else "SP12", models)
 
 
