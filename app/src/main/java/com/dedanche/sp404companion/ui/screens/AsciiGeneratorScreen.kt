@@ -285,9 +285,6 @@ fun AsciiGeneratorScreen(
                             ) {
                                 viewModel.setTab(lastPadsSubTab)
                             }
-                            AsciiTabButton("[SEQ]", state.isSequencerTab, accent, bg) {
-                                viewModel.setTab(EngineTab.SEQUENCER_TAB_ID)
-                            }
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
