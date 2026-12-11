@@ -4,6 +4,7 @@ Usage:
   python tools/audio/calibrate_old_synth.py dmx [--report]
   python tools/audio/calibrate_old_synth.py sp12 [--report]
   python tools/audio/calibrate_old_synth.py drumtraks [--report]
+  python tools/audio/calibrate_old_synth.py lm2 [--report]
   python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --report
   python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --out <new.osm>
 
@@ -121,6 +122,27 @@ DRUMTRAKS_VOICES = (
     (387, "5830207396", "CRASH", 24000, 3, 16),
 )
 
+# --- LinnDrum LM-2 ------------------------------------------------------------
+# (preset id, resource stem, label, playback clock, family, recorded PCM?, max partials)
+LM2_VOICES = (
+    (119, "4510782580", "KICK", 44100, 0, True, 6),
+    (120, "3079923005", "CNGL", 34261, 2, False, 6),
+    (121, "7694427897", "SNAR", 23286, 1, False, 8),
+    (122, "5106172972", "CLAP", 44100, 4, True, 6),
+    (123, "3075248330", "CHH", 24836, 3, False, 16),
+    (124, "2732322103", "SIDE", 23286, 7, False, 6),
+    (125, "3075248330", "OHH", 24836, 3, False, 16),
+    (126, "5439191988", "SHAK", 24836, 6, False, 8),
+    (127, "2539138100", "TOMH", 47392, 2, False, 8),
+    (128, "2539138100", "TOMM", 40827, 2, False, 8),
+    (129, "2539138100", "TOML", 34261, 2, False, 8),
+    (130, "6035878729", "COWB", 24836, 5, False, 12),
+    (131, "3079923005", "CNGH", 42140, 2, False, 8),
+    (132, "6544340429", "TAMB", 24836, 6, False, 12),
+    (133, "8095280368", "RIDE", 24836, 3, False, 16),
+    (134, "5830207396", "CRSH", 24836, 3, False, 16),
+)
+
 # AM6070 companding curve used by the DMX EPROM images (mirrors OberheimEprom.kt).
 PIECEWISE = np.array([max(0, (((2 * (c & 15) + 33) << (c >> 4)) - 33) * 4 - 1) for c in range(128)])
 LOGARITHMIC = np.array([int(32767.0 * np.exp(c / 23.08) / 255.0) for c in range(128)])
@@ -176,6 +198,22 @@ def load_sp12(bank, start, length):
 def quantize_sp12_12bit(x):
     """Nearest signed 12-bit SP-12 DAC level, matching the 12-bit bank's 1/2048 quantization."""
     return np.clip(np.rint(np.asarray(x) * 2048.0), -2048.0, 2047.0) / 2048.0
+
+
+def load_lm2(stem, recorded):
+    path = RES / "lm2" / f"{stem}.dtc"
+    if recorded:
+        with wave.open(str(path), "rb") as w:
+            pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
+            rate = w.getframerate()
+        return pcm / 32768.0, rate
+    data = path.read_bytes()
+    out = np.empty(len(data), dtype=float)
+    for i, code in enumerate(data):
+        code = code & 0xFF
+        magnitude = PIECEWISE[code & 0x7F]
+        out[i] = (magnitude if code >= 0x80 else -magnitude) / 32768.0
+    return out, None
 
 
 def trim_leading_silence(x, clock, threshold=0.005, min_trim_ms=1.5):
@@ -783,9 +821,13 @@ def recalibrate_dmx(source, output, report_only, excluded):
         write_models(output, "DMX", models)
 
 
+def quantize_lm2_recorded(x):
+    return np.clip(np.rint(np.asarray(x) * 32768.0), -32768.0, 32767.0) / 32768.0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks"])
+    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
@@ -823,6 +865,36 @@ def main():
                     best = (env_err + lsd, model, out, env_err, lsd)
             _, model, out, env_err, lsd = best
             model, out, env_err, lsd = refine_noise_seed(model, ref, quantize)
+            print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+            if args.wav:
+                args.wav.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_ref.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(ref, -1, 1) * 32767).astype("<i2").tobytes())
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_syn.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            models.append((vid, model))
+    elif args.machine == "lm2":
+        for vid, stem, label, clock, family, recorded, max_partials in LM2_VOICES:
+            if args.voice is not None and vid != args.voice:
+                continue
+            ref, rate = load_lm2(stem, recorded)
+            if recorded:
+                clock = rate or clock
+            quantize = quantize_lm2_recorded if recorded else companded_8bit
+            base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize, blend=blend)
+                out = quantize(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(
+                model, ref, quantize, DRUMTRAKS_SEED_SEARCH_COUNT
+            )
             print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
             if args.wav:
                 args.wav.mkdir(parents=True, exist_ok=True)
@@ -889,8 +961,8 @@ def main():
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
     if not args.report:
-        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS"}[args.machine]
-        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm"}[args.machine]
+        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2"}[args.machine]
+        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm"}[args.machine]
         path = args.out or (RES / "synth" / filename)
         write_models(path, name, models)
 

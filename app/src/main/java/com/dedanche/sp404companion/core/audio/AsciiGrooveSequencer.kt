@@ -713,6 +713,7 @@ object AsciiGrooveSequencer {
     fun remapForVintageMachine(mapped: GroovePattern, vintageDrumGenre: VintageDrumGenre): GroovePattern {
         if (vintageDrumGenre.usesSampleBanks && (
                 vintageDrumGenre.machineGroup == VintageMachineGroup.LM2 ||
+                    vintageDrumGenre.machineGroup == VintageMachineGroup.LM2_SYNTH ||
                     vintageDrumGenre.machineGroup == VintageMachineGroup.TR505 ||
                     vintageDrumGenre == VintageDrumGenre.TR626_LATIN_SAMPLES
                 )
