@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
+import com.dedanche.sp404companion.core.audio.DrumtraksSynthBank
 import com.dedanche.sp404companion.core.audio.Sp12SampleBank
 import com.dedanche.sp404companion.core.audio.Sp12SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
@@ -48,7 +49,7 @@ class Sp12SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.SP12_SYNTH)
         )
         assertEquals(
-            Sp12SynthBank.FIRST_ID + Sp12SynthBank.VOICE_COUNT,
+            DrumtraksSynthBank.FIRST_ID + DrumtraksSynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
 
