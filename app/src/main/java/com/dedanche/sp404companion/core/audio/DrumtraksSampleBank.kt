@@ -78,6 +78,12 @@ internal object DrumtraksSampleBank {
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
+    internal fun clock(id: Int): Int = voice(id)?.clockHz ?: 0
+
+    internal fun family(id: Int): Int = voice(id)?.family ?: -1
+
+    internal fun resource(id: Int): String? = voice(id)?.resource
+
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         slots.mapIndexed { index, voice ->
             checkCancelled()
@@ -106,9 +112,22 @@ internal object DrumtraksSampleBank {
             }
         }
         val tunedClock = (v.clockHz * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
-        val audio = WavFileDecoder.resampleFloat(source, 1, tunedClock, sampleRate, checkCancelled)
+        return reconstruct(source, tunedClock, v.family, v.drumVoice, patch, sampleRate, checkCancelled)
+    }
+
+    /** Shared Drumtraks clock/DAC reconstruction for the ROM bank and DRUMTRAKS SYNTH. */
+    internal fun reconstruct(
+        dac: FloatArray,
+        tunedClock: Int,
+        family: Int,
+        drumVoice: DrumVoice?,
+        patch: VintageDrumPatch,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val audio = WavFileDecoder.resampleFloat(dac, 1, tunedClock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
-        val dacProfile = when (v.family) {
+        val dacProfile = when (family) {
             0 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(6_500f, tunedClock * 0.36f),
                 envSweepHz = 3_800f,
@@ -157,7 +176,7 @@ internal object DrumtraksSampleBank {
         val headroom = if (peak > 0.96f) 0.96f / peak else 1f
         val gain = patch.level * headroom
 
-        val out = when (v.drumVoice) {
+        val out = when (drumVoice) {
             DrumVoice.CLOSED_HAT -> {
                 val holdFrames = (sampleRate * 0.004).toInt()
                 val decay = exp(-1.0 / (0.055 * sampleRate))
@@ -172,7 +191,7 @@ internal object DrumtraksSampleBank {
         VintageDacDsp.applyCosineEdgeFadesInPlace(
             out,
             sampleRate,
-            releaseFadeMs = if (v.drumVoice == DrumVoice.OPEN_HAT) 15f else 3f
+            releaseFadeMs = if (drumVoice == DrumVoice.OPEN_HAT) 15f else 3f
         )
         return out
     }

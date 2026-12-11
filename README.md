@@ -233,6 +233,7 @@ Copyright © 2026 DEDANCHE.
 - **DMX SYNTH** — the DMX kit rendered by pure synthesis (no samples). Each voice model was fitted only to the bundled DMX voice at its playback clock by `tools/audio/calibrate_old_synth.py`, then written to a virtual 8-bit companded EPROM and played through the DMX clock and DAC stage. `PIT` changes the playback clock like the DMX.
 - **LM2 (1982)** — 16-pad kit.
 - **DRUMTRAKS (1984)** — one kit.
+- **DRUMTRAKS SYNTH** — the 16-pad Drumtraks kit rendered by pure synthesis, calibrated only on the bundled Drumtraks EPROM bank. The original Drumtraks samples remain separate and unchanged.
 - **707 (1985)** — 16-pad kit.
 - **727 (1985)** — 16-pad kit.
 - **DRUMULATOR (1985)** — six kits: Stock, Rock, Jazz, Electric 1, Electric 2 and Alternative.
