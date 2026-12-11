@@ -51,11 +51,8 @@ NOISE_BLENDS = (0.0, 0.5, 1.0)  # residual-power vs power-difference noise targe
 SEED_SEARCH_COUNT = 256
 SP12_SEED_SEARCH_COUNT = 64
 DRUMTRAKS_SEED_SEARCH_COUNT = 64
-<<<<<<< HEAD
 TR626_SEED_SEARCH_COUNT = 64
-=======
 TR505_SEED_SEARCH_COUNT = 64
->>>>>>> 38adb73 (Refine TR-505 SYNTH calibration)
 SILENT_CODE = 255  # 0.5 dB steps: 0 = 0 dBFS, 254 = -127 dBFS, 255 = silence
 
 # --- Oberheim DMX ---------------------------------------------------------------
