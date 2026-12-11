@@ -235,8 +235,10 @@ class BiquadFilter(
         a2 = (1.0 - alpha) / norm
     }
 
-    fun process(input: Double): Double {
-        val x = if (input.isFinite()) input else 0.0
+    fun process(input: Double): Double = processFinite(if (input.isFinite()) input else 0.0)
+
+    // Both the normal result and the reset result of a section are finite.
+    internal fun processFinite(x: Double): Double {
         val y = b0 * x + z1
         if (!y.isFinite()) {
             z1 = 0.0
@@ -279,8 +281,8 @@ internal class ButterworthLowPass(cutoffHz: Double, sampleRate: Int, order: Int 
     }
 
     fun process(input: Double): Double {
-        var sample = input
-        for (stage in stages) sample = stage.process(sample)
+        var sample = if (input.isFinite()) input else 0.0
+        for (stage in stages) sample = stage.processFinite(sample)
         return sample
     }
 }
@@ -827,8 +829,12 @@ object SynthAudioCommon {
     /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0) (~96 dB SNR). */
     fun fastSinNorm(phaseNorm: Double): Double {
         if (!phaseNorm.isFinite()) return 0.0
-        val wrapped = phaseNorm - floor(phaseNorm)
-        val pos = wrapped * SIN_LUT_SIZE
+        return fastSinUnitPhase(phaseNorm - floor(phaseNorm))
+    }
+
+    /** Same interpolation for oscillators whose phase is already in [0, 1). */
+    internal fun fastSinUnitPhase(phase: Double): Double {
+        val pos = phase * SIN_LUT_SIZE
         val i0 = pos.toInt() and SIN_LUT_MASK
         val i1 = (i0 + 1) and SIN_LUT_MASK
         val frac = pos - i0

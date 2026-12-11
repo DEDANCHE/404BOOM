@@ -56,6 +56,8 @@ internal object LatVoiceRenderer {
         val isMuffled = p.articulation == HandPercArticulation.MUFFLED
         val isHeelToe = p.articulation == HandPercArticulation.HEEL_TOE
         val isScrape = p.articulation == HandPercArticulation.SCRAPE
+        val isSqueezeBend = p.articulation == HandPercArticulation.SQUEEZE_BEND
+        val usesWhoop = isCuica || isScrape || isSqueezeBend
         val reference = p.latReferenceVoice
         val measuredCuica = reference == LatReferenceVoice.CUICA
         val measuredGuiro = reference == LatReferenceVoice.GUIRO
@@ -69,6 +71,10 @@ internal object LatVoiceRenderer {
         val outputRate = SAMPLE_RATE
         val renderRate = outputRate * oversample
         val dt = 1.0 / renderRate
+        val bandScale = outputRate / 48000.0
+        val bandCeiling = 22000.0 * bandScale
+        val bandWidth = 2500.0 * bandScale
+        val fullBandCeiling = bandCeiling - bandWidth
         // Preserve the seeded excitation clock across offline output rates.
         val noiseStride = (outputRate / 48000).coerceAtLeast(1)
         var heldWhite = 0.0
@@ -101,6 +107,7 @@ internal object LatVoiceRenderer {
         }
         val modeCount = ratios.size
         val activeModeCount = if (isCuica) 2 else modeCount
+        val modeBaseHz = DoubleArray(activeModeCount) { baseHz * ratios[it] }
         val contact = 0.16 + 0.34 * (1.0 - p.slapSnap)
         val modePhase = DoubleArray(modeCount) { if (it == 0) 0.0 else phaseRng.nextUnitDouble() }
         val modeAmp = DoubleArray(modeCount)
@@ -186,7 +193,8 @@ internal object LatVoiceRenderer {
         var toneRadEnv = if (useToneRad) 1.0 else 0.0
         var lastToneCutoff = (baseToneHz * 2.0.pow(toneRadBoostOct)).coerceIn(500.0, 18500.0)
         val toneSvf = ResonantSvf(lastToneCutoff, p.resonanceQ.toDouble(), renderRate)
-        val velSqueezeMult = if (p.articulation == HandPercArticulation.SQUEEZE_BEND && isCuica) 1.0 else (0.72 + 0.28 * dynamic)
+        val velSqueezeMult = if (isSqueezeBend && isCuica) 1.0 else (0.72 + 0.28 * dynamic)
+        val squeezeDepth = p.squeezeSemi * velSqueezeMult
 
         // Voice-specific physical formant & transient filters
         val slapCrackBpf = if (isSlap && (p.body == HandPercBody.CONGA || p.body == HandPercBody.BONGO || isCajon || isPandeiro)) {
@@ -230,6 +238,8 @@ internal object LatVoiceRenderer {
         val cuicaF2 = if (isCuica) ResonantSvf(lastCuicaF2, 2.4, renderRate) else null
         val cuicaDryMix = if (measuredCuica) 0.52 else 0.30
         val cuicaUpperMix = if (measuredCuica) 0.30 else 0.54
+        val cuicaGrip = 0.35 + 0.65 * p.slapSnap
+        val cuicaClothGain = 0.045 + 0.03 * p.slapSnap
         var cuicaStickPhase = 0.0
         val cuicaReleaseStep = exp(-8.0 * dt * invDecaySec)
         var cuicaReleaseEnv = 1.0
@@ -384,17 +394,21 @@ internal object LatVoiceRenderer {
         private fun wrapNorm(phase: Double): Double =
             if (phase < 1.0) phase else if (phase < 2.0) phase - 1.0 else phase - floor(phase)
 
+        private fun bandGain(frequency: Double): Double =
+            if (frequency <= fullBandCeiling) 1.0 else smoothSpectralTransition((bandCeiling - frequency) / bandWidth)
+
         fun execute(): ShortArray {
             renderLoop@ for (outIdx in 0 until totalOut) {
                 RenderCancellation.checkpoint(outIdx)
                 if ((outIdx and 255) == 0) checked()
+                val tailFade = tail.fade(outIdx)
                 for (os in 0 until oversample) {
                     val sampleIdx = outIdx * oversample + os
                     val t = sampleIdx * dt
                     val raw = stepSample(sampleIdx, os, t)
                     val shaped = toneSvf.process(raw)
                     val attackFade = if (sampleIdx < attackTicks) 0.5 * (1.0 - cos(PI * sampleIdx / attackTicks)) else 1.0
-                    if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * tail.fade(outIdx))) {
+                    if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * tailFade)) {
                         val s16 = (postChain.outputSample * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                         if (pcm.isNotEmpty()) pcm[outIdx] = s16
                         if (tail.shouldStop(outIdx, s16) && !modalCanReturn) {
@@ -446,12 +460,14 @@ internal object LatVoiceRenderer {
 
         private fun stepSample(sampleIdx: Int, os: Int, t: Double): Double {
             val strokeProgress = t * invDecaySec
-            val whoop = if (strokeProgress < 1.0) SynthAudioCommon.fastSinNorm(0.5 * strokeProgress).coerceAtLeast(0.0) else 0.0
+            val whoop = if (usesWhoop && strokeProgress < 1.0) {
+                SynthAudioCommon.fastSinUnitPhase(0.5 * strokeProgress).coerceAtLeast(0.0)
+            } else 0.0
             val pressure = if (p.caribbeanHeel) CaribbeanHeel.pressure(sampleIdx.toDouble() / renderRate, decaySec) else 0.0
-            val pitchSemi = if (p.caribbeanHeel) p.squeezeSemi * pressure else (if (p.articulation == HandPercArticulation.SQUEEZE_BEND) {
-                p.squeezeSemi * velSqueezeMult * (if (isCuica) 0.22 * squeezeEnv + 0.78 * whoop else whoop)
+            val pitchSemi = if (p.caribbeanHeel) p.squeezeSemi * pressure else (if (isSqueezeBend) {
+                squeezeDepth * (if (isCuica) 0.22 * squeezeEnv + 0.78 * whoop else whoop)
             } else {
-                p.squeezeSemi * velSqueezeMult * squeezeEnv
+                squeezeDepth * squeezeEnv
             }) + skinDroopSemi * skinDroopEnv
             val pitchMult = LatPitchRatio.at(pitchSemi)
 
@@ -474,13 +490,13 @@ internal object LatVoiceRenderer {
             modalCanReturn = false
             for (m in 0 until activeModeCount) {
                 if (modeEnv[m] < 1e-8 && sampleIdx > toeDelaySamples + toeRampSamples) continue
-                val rawFreq = baseHz * ratios[m] * pitchMult
-                val nyqAtten = percussionBandGain(rawFreq, outputRate)
+                val rawFreq = modeBaseHz[m] * pitchMult
+                val nyqAtten = bandGain(rawFreq)
                 if (nyqAtten < 1.0 && abs(pitchSemi) > 0.01 && modeEnv[m] > 1e-4) modalCanReturn = true
                 val ph = wrapNorm(modePhase[m] + rawFreq * dt)
                 modePhase[m] = ph
                 if (nyqAtten > 0.0) {
-                    membraneSum += SynthAudioCommon.fastSinNorm(ph) * modeAmp[m] * modeEnv[m] * nyqAtten
+                    membraneSum += SynthAudioCommon.fastSinUnitPhase(ph) * modeAmp[m] * modeEnv[m] * nyqAtten
                 }
                 modeEnv[m] *= modeDecayStep[m] * if (p.caribbeanHeel) CaribbeanHeel.damping(pressure, m, renderRate.toDouble()) else 1.0
             }
@@ -488,10 +504,10 @@ internal object LatVoiceRenderer {
             // Paired beating doublet (Surdo bottom head, Campana folded steel wall, Clave paired rosewood bar)
             if (hasDoublet && doubletEnv > 1e-7) {
                 val dFreq = baseHz * doubletRatio * pitchMult
-                val doubletGain = percussionBandGain(dFreq, outputRate)
+                val doubletGain = bandGain(dFreq)
                 doubletPhase = wrapNorm(doubletPhase + dFreq * dt)
                 if (doubletGain < 1.0 && abs(pitchSemi) > 0.01 && doubletEnv > 1e-4) modalCanReturn = true
-                membraneSum += SynthAudioCommon.fastSinNorm(doubletPhase) * doubletWeight * doubletEnv * doubletGain
+                membraneSum += SynthAudioCommon.fastSinUnitPhase(doubletPhase) * doubletWeight * doubletEnv * doubletGain
                 doubletEnv *= doubletStep
             }
 
@@ -502,14 +518,14 @@ internal object LatVoiceRenderer {
                     val modFreq = baseHz * pitchMult * modRatio
                     fmModPhase = wrapNorm(fmModPhase + modFreq * dt)
                     val fmIdx = ((if (isSlap) 2.25 else 1.85) * slapEnv + 0.40 * modeEnv[1]) * (0.7 + 0.3 * dynamic)
-                    val fmNyq = percussionBandGain(baseHz * pitchMult + modFreq * (1.0 + fmIdx), outputRate)
+                    val fmNyq = bandGain(baseHz * pitchMult + modFreq * (1.0 + fmIdx))
                     SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * bellFmMix * fmNyq
                 }
                 isTimbale && !isCascara -> {
                     val modFreq = baseHz * pitchMult * 2.11
                     fmModPhase = wrapNorm(fmModPhase + modFreq * dt)
                     val fmIdx = 0.55 * slapEnv + 0.14 * modeEnv[1]
-                    val fmNyq = percussionBandGain(baseHz * pitchMult + modFreq * (1.0 + fmIdx), outputRate)
+                    val fmNyq = bandGain(baseHz * pitchMult + modFreq * (1.0 + fmIdx))
                     SynthAudioCommon.fastSinNorm(modePhase[0] + (fmIdx / TWO_PI) * SynthAudioCommon.fastSinNorm(fmModPhase)) * modeEnv[0] * timbaleFmMix * fmNyq
                 }
                 else -> 0.0
@@ -542,10 +558,10 @@ internal object LatVoiceRenderer {
                 val stickFreq = (baseHz * pitchMult).coerceIn(60.0, 3200.0)
                 val stickInc = stickFreq * dt
                 cuicaStickPhase = wrapNorm(cuicaStickPhase + stickInc)
-                val grip = (0.35 + 0.65 * p.slapSnap) * (0.35 + 0.65 * whoop)
+                val grip = cuicaGrip * (0.35 + 0.65 * whoop)
                 val bowEnv = modeEnv[0] * (0.28 + 0.72 * whoop) * cuicaReleaseEnv
                 val rawStick = if (bowEnv > 1e-5) latCuicaStickSlip(cuicaStickPhase, stickInc, grip) * bowEnv else 0.0
-                val clothWhisper = hpNoise * bowEnv * (0.045 + 0.03 * p.slapSnap)
+                val clothWhisper = hpNoise * bowEnv * cuicaClothGain
                 val excited = rawStick + clothWhisper
                 val f1 = cuicaF1!!.processBandPass(excited)
                 val f2 = cuicaF2!!.processBandPass(excited)
