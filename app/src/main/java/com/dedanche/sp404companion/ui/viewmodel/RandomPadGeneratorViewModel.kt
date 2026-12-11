@@ -381,15 +381,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             state.map { current ->
-                when (current.activeTab) {
+                val pads = when (current.activeTab) {
                     2 -> current.fmPads
                     MalletBarSynth.TAB -> current.malletPads
-                    VintageDrumSynth.TAB -> current.vintageDrumPads
                     else -> null
                 }
+                pads to if (pads != null) current.selectedPadIndex else -1
             }
-                .distinctUntilChanged { previous, next -> previous === next }
-                .collect { pads -> previewPlayer.prepareKit(pads.orEmpty().map { it.kitPad }) }
+                .distinctUntilChanged { previous, next -> previous.first === next.first && previous.second == next.second }
+                .collect { (pads, selected) -> previewPlayer.prepareKit(pads.orEmpty().map { it.kitPad }, selected) }
         }
         refreshUsbStatus()
         startTrXsAutosaveWritersImpl()
