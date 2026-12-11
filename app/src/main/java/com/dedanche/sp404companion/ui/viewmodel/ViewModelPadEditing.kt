@@ -694,7 +694,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 val effectiveVintage = snap.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
                     ?: snap.resolvedVintageDrumGenre
                 val resolvedVintage = VintageDrumSynth.resolveGenre(
-                    effectiveVintage,
+                    VintageDrumSynth.playableSelection(effectiveVintage),
                     Random(System.nanoTime() xor 0x404B00)
                 )
                 VintageDrumSynth.generateRandomKit(
