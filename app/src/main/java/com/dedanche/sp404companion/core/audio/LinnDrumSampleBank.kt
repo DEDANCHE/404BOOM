@@ -59,6 +59,17 @@ internal object LinnDrumSampleBank {
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
+    internal fun recorded(id: Int): Boolean = voice(id)?.recorded == true
+
+    internal fun family(id: Int): Int = voice(id)?.family ?: -1
+
+    internal fun playbackClock(id: Int, pitchSemitones: Float = 0f): Int {
+        val v = requireNotNull(voice(id))
+        return if (v.recorded) 44_100
+        else if (v.tuningKnob != 0) (v.clock * 2.0.pow(pitchSemitones / 12.0)).roundToInt()
+        else v.clock
+    }
+
     private fun isHat(id: Int): Boolean =
         voice(id)?.drumVoice == DrumVoice.CLOSED_HAT || voice(id)?.drumVoice == DrumVoice.OPEN_HAT
 
@@ -105,11 +116,30 @@ internal object LinnDrumSampleBank {
                 }
             }
         }
-        val clock = when {
-            recorded -> 44_100
-            voice.tuningKnob != 0 -> (voice.clock * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
-            else -> voice.clock
-        }
+        val clock = playbackClock(patch.presetId, patch.pitchSemitones)
+        return reconstruct(
+            source,
+            clock,
+            recorded,
+            voice.family,
+            voice.drumVoice,
+            patch,
+            sampleRate,
+            checkCancelled
+        )
+    }
+
+    /** Shared LM-2 clock/DAC reconstruction for the original bank and LM2 SYNTH. */
+    internal fun reconstruct(
+        source: FloatArray,
+        clock: Int,
+        recorded: Boolean,
+        family: Int,
+        drumVoice: DrumVoice?,
+        patch: VintageDrumPatch,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
         val audio = WavFileDecoder.resampleFloat(source, 1, clock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
         val dacProfile = when {
@@ -119,7 +149,7 @@ internal object LinnDrumSampleBank {
                 drive = 0.05f,
                 asymmetry = 0.015f
             )
-            voice.family == 1 || voice.family == 7 -> VintageDacDsp.DacProfile(
+            family == 1 || family == 7 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(9_200f, clock * 0.40f),
                 envSweepHz = 3_400f,
                 envDecayMs = 18f,
@@ -131,8 +161,8 @@ internal object LinnDrumSampleBank {
                 eqGainDb = 0.8f,
                 eqQ = 1.1f
             )
-            voice.family == 2 -> VintageDacDsp.DacProfile(
-                cutoffHz = if (voice.drumVoice == DrumVoice.TOM) 1_100f else 1_750f,
+            family == 2 -> VintageDacDsp.DacProfile(
+                cutoffHz = if (drumVoice == DrumVoice.TOM) 1_100f else 1_750f,
                 envSweepHz = 7_200f,
                 envDecayMs = 18f,
                 poles = 4,
@@ -150,7 +180,7 @@ internal object LinnDrumSampleBank {
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
         val level = patch.level * (if (peak > 1e-6f) minOf(OUTPUT_GAIN, 0.96f / peak) else OUTPUT_GAIN)
         // Both hats read the same chips. The original switched RC circuit shortens the closed hat.
-        val release = when (voice.drumVoice) {
+        val release = when (drumVoice) {
             DrumVoice.CLOSED_HAT -> {
                 val closedResistanceKohm = 10.125 + 50 * patch.decayScale
                 closedResistanceKohm / (1000.0 + closedResistanceKohm)

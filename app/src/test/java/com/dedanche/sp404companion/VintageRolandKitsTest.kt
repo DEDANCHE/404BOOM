@@ -38,7 +38,7 @@ class VintageRolandKitsTest {
         val machineBases = VintageDrumSynth.factoryBanks
             .mapNotNull { it.machineGroup }
             .distinct()
-        assertEquals(13, machineBases.size)
+        assertEquals(14, machineBases.size)
         val renderedMachines = mutableSetOf<VintageMachineGroup>()
 
         for (genre in VintageDrumSynth.factoryBanks) {
@@ -96,6 +96,7 @@ class VintageRolandKitsTest {
                 VintageMachineGroup.DMX,
                 VintageMachineGroup.DMX_SYNTH,
                 VintageMachineGroup.LM2,
+                VintageMachineGroup.LM2_SYNTH,
                 VintageMachineGroup.DRUMTRAKS,
                 VintageMachineGroup.DRUMTRAKS_SYNTH,
                 VintageMachineGroup.TR707,
@@ -307,7 +308,7 @@ class VintageRolandKitsTest {
     @Test
     fun everyOldMachineExposesOnlyItsFactoryBanks() {
         val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
-        assertEquals(13, machines.size)
+        assertEquals(14, machines.size)
         for (machine in machines) {
             val menu = VintageDrumSynth.menuBanksFor(machine)
             val factory = menu.filter { !it.isModern }
