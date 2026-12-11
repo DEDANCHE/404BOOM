@@ -721,8 +721,10 @@ object AsciiGrooveSequencer {
                 step.map { pad -> if (pad == 1) 0 else pad }.distinct()
             })
         }
-        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DMX && vintageDrumGenre.usesSampleBanks) {
-            // DMX_SAMPLES pad 1 is Reggae Snare, not Alt Kick.
+        if ((vintageDrumGenre.machineGroup == VintageMachineGroup.DMX ||
+                vintageDrumGenre.machineGroup == VintageMachineGroup.DMX_SYNTH) && vintageDrumGenre.usesSampleBanks
+        ) {
+            // DMX_SAMPLES and DMX_SYNTH pad 1 is Reggae Snare, not Alt Kick.
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.map { pad -> if (pad == 1) 0 else pad }.distinct()
             })

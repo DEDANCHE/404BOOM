@@ -1,0 +1,641 @@
+"""Fit pure-synthesis [OLD] voice models to the machine banks bundled with the app.
+
+Usage: python tools/audio/calibrate_old_synth.py dmx [--report]
+
+Each bundled voice is analysed at its hardware playback clock, after the same
+leading-silence trim the app applies before playback, and reduced to a parametric
+model: partials (tracked glides for membranes, fixed modes otherwise) with
+per-frame complex amplitudes, a trigger pulse through the band filterbank for the
+attack, and independent noise per band.  The filterbank has 32 ERB-spaced bands
+built from power-complementary fourth-order Butterworth crossovers, so the bands
+sum to a flat spectrum.  Noise gains are fitted in expectation (seed independent):
+band energies of what the partials and pulse leave unexplained are matched by the
+expected filterbank output, with non-negative least squares on the band
+cross-leakage, then corrected for the per-sample gain interpolation and for the
+noise added by the machine's 8-bit companding.
+
+Only the machine's own bundled bank is read.  The output is a text model file
+under app/src/main/resources/old/synth/ that contains no audio samples.
+The synthesis below must stay in lockstep with OldMachineSynth.kt.
+Dependencies: numpy and scipy.
+"""
+
+import argparse
+import wave
+from pathlib import Path
+
+import numpy as np
+from scipy.optimize import nnls
+from scipy.signal import lfilter
+from scipy.sparse import block_diag, csr_matrix, diags, hstack, identity
+from scipy.sparse.linalg import spsolve
+
+ROOT = Path(__file__).resolve().parents[2]
+RES = ROOT / "app/src/main/resources/old"
+
+BANDS = 32
+BAND_LO_HZ = 30.0
+TRANSIENT_MS = 6.0
+SMOOTHNESS = 0.02  # frame-to-frame complex-amplitude penalty (per sample of spacing)
+RIDGE = 1e-6
+NOISE_BLENDS = (0.0, 0.5, 1.0)  # residual-power vs power-difference noise targets
+SEED_SEARCH_COUNT = 256
+SILENT_CODE = 255  # 0.5 dB steps: 0 = 0 dBFS, 254 = -127 dBFS, 255 = silence
+
+# --- Oberheim DMX ---------------------------------------------------------------
+# (preset id, EPROM file, label, family, playback clock or None for the file rate, max partials)
+DMX_VOICES = (
+    (91, "9263425491", "KICK", 0, 24000, 3),
+    (92, "3323627492", "REGGAE SD", 1, None, 16),
+    (93, "7339653599", "SNARE", 1, 32000, 6),
+    (135, "7139595696", "CLAP", 4, None, 2),
+    (95, "8201198831", "HI-HAT", 3, 24000, 16),
+    (96, "8034713198", "CLICK", 7, None, 4),
+    (97, "9717693158", "LONG HH", 3, None, 16),
+    (98, "9677619239", "RIM", 7, None, 4),
+    (99, "8410219252", "TOM 1", 2, 12000, 4),
+    (100, "4886554214", "TOM 2", 2, 12000, 4),
+    (101, "7745950760", "CLAVES", 7, None, 4),
+    (102, "5972184783", "COWBELL", 5, None, 16),
+    (103, "4791564966", "TAMB", 6, None, 16),
+    (104, "3623425135", "SHAKER", 6, None, 16),
+    (105, "5464695196", "RIDE", 3, 24000, 12),
+    (106, "6909191790", "CRASH", 3, 24000, 12),
+)
+
+# AM6070 companding curve used by the DMX EPROM images (mirrors OberheimEprom.kt).
+PIECEWISE = np.array([max(0, (((2 * (c & 15) + 33) << (c >> 4)) - 33) * 4 - 1) for c in range(128)])
+LOGARITHMIC = np.array([int(32767.0 * np.exp(c / 23.08) / 255.0) for c in range(128)])
+
+
+def load_dmx(stem):
+    with wave.open(str(RES / "oberheim/DMX" / f"{stem}.dtc")) as w:
+        rate = w.getframerate()
+        pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(int)
+    for curve in (PIECEWISE, LOGARITHMIC):
+        if np.all(np.isin(np.abs(pcm), curve)):
+            codes = np.searchsorted(curve, np.abs(pcm))
+            return np.where(pcm >= 0, PIECEWISE[codes], -PIECEWISE[codes]) / 32768.0, rate
+    raise ValueError(f"{stem}: not a DMX EPROM image")
+
+
+def trim_leading_silence(x, clock, threshold=0.005, min_trim_ms=1.5):
+    """Mirrors VintageDacDsp.trimLeadingSilence, applied by OberheimSampleBank before playback."""
+    loud = np.flatnonzero(np.abs(x) > threshold)
+    if len(loud) == 0 or loud[0] <= int(clock * min_trim_ms / 1000):
+        return x
+    out = x[max(0, loud[0] - 2):].copy()
+    fade = min(4, len(out))
+    out[:fade] *= 0.5 * (1 - np.cos(np.pi * np.arange(1, fade + 1) / (fade + 1)))
+    return out
+
+
+def companded_8bit(x):
+    """Nearest AM6070 code, then its DAC level (mirrors OberheimEprom.quantize)."""
+    m = np.minimum(np.abs(x) * 32768.0, PIECEWISE[-1])
+    hi = np.clip(np.searchsorted(PIECEWISE, m), 1, 127)
+    lo = hi - 1
+    code = np.where(m - PIECEWISE[lo] <= PIECEWISE[hi] - m, lo, hi)
+    return np.where(x >= 0, PIECEWISE[code], -PIECEWISE[code]) / 32768.0
+
+
+# --- Shared model geometry (mirrors OldMachineSynth.kt) -----------------------------
+
+def frame_positions(length, clock):
+    """1 ms hops for 50 ms, 2.5 ms to 120 ms, 5 ms to 300 ms, then 10 ms."""
+    pos, t = [], 0
+    while t < length:
+        pos.append(t)
+        ms = t * 1000 // clock
+        hop_ms10 = 10 if ms < 50 else 25 if ms < 120 else 50 if ms < 300 else 100
+        t += max(1, clock * hop_ms10 // 10000)
+    if pos[-1] != length - 1:
+        pos.append(length - 1)
+    return np.array(pos)
+
+
+def band_edges(clock):
+    """ERB-rate spaced band edges from 30 Hz to 0.49 clock."""
+    hi = clock * 0.49
+    lo_erb, hi_erb = (21.4 * np.log10(1 + 0.00437 * f) for f in (BAND_LO_HZ, hi))
+    return (10 ** ((lo_erb + (hi_erb - lo_erb) * np.arange(BANDS + 1) / BANDS) / 21.4) - 1) / 0.00437
+
+
+def band_centres(clock):
+    edges = band_edges(clock)
+    return np.sqrt(edges[:-1] * edges[1:]), edges[1:] - edges[:-1]
+
+
+# Fourth-order Butterworth crossovers as two biquads.  LP and HP at the same edge are
+# power complementary, so the bank (each band = HP chain of its last CHAIN lower edges,
+# then LP at its upper edge) sums to a flat power response within 0.15 dB.
+BUTTER_Q = (0.5411961001461970, 1.3065629648763766)
+CHAIN = 3
+
+
+def crossover_biquad(fc, q, clock, high):
+    w0 = 2 * np.pi * fc / clock
+    cw, alpha = np.cos(w0), np.sin(w0) / (2 * q)
+    a0 = 1 + alpha
+    if high:
+        bb = np.array([(1 + cw) / 2, -(1 + cw), (1 + cw) / 2])
+    else:
+        bb = np.array([(1 - cw) / 2, 1 - cw, (1 - cw) / 2])
+    return bb / a0, np.array([1.0, -2 * cw / a0, (1 - alpha) / a0])
+
+
+def band_sections(band, clock):
+    """Biquads of one band, in processing order: high-pass chain, then low-pass."""
+    edges = band_edges(clock)
+    sections = []
+    for e in range(max(1, band - CHAIN + 1), band + 1):
+        sections += [crossover_biquad(edges[e], q, clock, True) for q in BUTTER_Q]
+    if band < BANDS - 1:
+        sections += [crossover_biquad(edges[band + 1], q, clock, False) for q in BUTTER_Q]
+    return sections
+
+
+def band_filter(x, band, clock):
+    for bb, aa in band_sections(band, clock):
+        x = lfilter(bb, aa, x)
+    return x
+
+
+_NORM = {}
+
+
+def band_norm(band, clock):
+    if (band, clock) not in _NORM:
+        imp = np.zeros(1 << 15)
+        imp[0] = 1.0
+        _NORM[(band, clock)] = np.sqrt(np.sum(band_filter(imp, band, clock) ** 2))
+    return _NORM[(band, clock)]
+
+
+class XorShift32:
+    def __init__(self, seed):
+        self.s = (seed & 0xFFFFFFFF) or 0x9E3779B9
+
+    def block(self, n):
+        out = np.empty(n)
+        s = self.s
+        for i in range(n):
+            s ^= (s << 13) & 0xFFFFFFFF
+            s ^= s >> 17
+            s ^= (s << 5) & 0xFFFFFFFF
+            out[i] = s
+        self.s = s
+        # Uniform in [-1, 1) scaled to unit variance.
+        return (out / 2147483648.0 - 1.0) * np.sqrt(3.0)
+
+
+def code_to_amp(code):
+    code = np.asarray(code)
+    return np.where(code >= SILENT_CODE, 0.0, 10 ** (-code / 40.0))
+
+
+def amp_to_code(amp):
+    db = 20 * np.log10(np.maximum(amp, 1e-12))
+    return np.where(amp <= 10 ** (-127.25 / 20), SILENT_CODE, np.clip(np.round(-db * 2), 0, 254)).astype(int)
+
+
+def interp_frames(values, pos, length):
+    return np.interp(np.arange(length), pos, values)
+
+
+def synth(model, noise=True):
+    length, clock = model["length"], model["clock"]
+    pos = frame_positions(length, clock)
+    out = np.zeros(length)
+    for p in model["partials"]:
+        phi = partial_phase(p["freq"], pos, length, clock)
+        amp = code_to_amp(p["amp"])
+        theta = np.asarray(p["phase"]) * (2 * np.pi / 256)
+        re = interp_frames(amp * np.cos(theta), pos, length)
+        im = interp_frames(amp * np.sin(theta), pos, length)
+        out += re * np.cos(phi) - im * np.sin(phi)
+    if model.get("transient") is not None:
+        out += transient_signal(model["transient"], length, clock)
+    if noise:
+        for b, n in enumerate(band_noise(model["seed"], length, clock)):
+            out += n * interp_frames(code_to_amp(model["noise"][b]), pos, length)
+    return out
+
+
+_NOISE = {}
+_IMPULSE = {}
+
+
+def band_impulses(length, clock):
+    """Impulse response of every band (normalised like the noise bands)."""
+    key = (length, clock)
+    if key not in _IMPULSE:
+        imp = np.zeros(length)
+        imp[0] = 1.0
+        _IMPULSE[key] = np.array([band_filter(imp, b, clock) / band_norm(b, clock)
+                                  for b in range(BANDS)])
+    return _IMPULSE[key]
+
+
+def transient_signal(transient, length, clock):
+    """Trigger pulse through the band filterbank: onset sample and one signed gain per band."""
+    onset, gains = transient
+    out = np.zeros(length)
+    out[onset:] = np.asarray(gains) @ band_impulses(length - onset, clock)
+    return out
+
+
+def band_noise(seed, length, clock):
+    """Unit-RMS band-limited noise, one independent generator per band."""
+    key = (seed, length, clock)
+    if key not in _NOISE:
+        bands = []
+        for b in range(BANDS):
+            rng = XorShift32(noise_seed(seed, b))
+            raw = rng.block(length)
+            bands.append(band_filter(raw, b, clock) / band_norm(b, clock))
+        _NOISE[key] = bands
+    return _NOISE[key]
+
+
+def noise_seed(seed, band):
+    return (seed * 0x9E3779B1 + band * 0x85EBCA6B) & 0xFFFFFFFF
+
+
+# --- Analysis -------------------------------------------------------------------------
+
+def band_envelopes(x, clock):
+    """Band RMS at frame positions, linear."""
+    centres, widths = band_centres(clock)
+    pos = frame_positions(len(x), clock)
+    env = np.empty((BANDS, len(pos)))
+    for b in range(BANDS):
+        y = band_filter(x, b, clock)
+        win = int(np.clip(1.0 * clock / widths[b], clock * 0.001, clock * 0.012)) | 1
+        k = np.hanning(win + 2)[1:-1]
+        p = np.convolve(y * y, k / k.sum(), "same")
+        env[b] = np.sqrt(np.maximum(p[pos], 0.0))
+    return env
+
+
+def smooth(x, win):
+    win = max(3, int(win) | 1)
+    k = np.hanning(win + 2)[1:-1]
+    k /= k.sum()
+    pad = win // 2
+    return np.convolve(np.pad(x, pad, mode="edge"), k, "valid")
+
+
+def track_partial(x, f0, clock, periods=1.5, iterations=6):
+    """Phase-locked heterodyne tracking: returns frequency (Hz), amplitude and phase per sample."""
+    n = len(x)
+    f = np.full(n, f0)
+    for _ in range(iterations):
+        phi = np.concatenate(([0.0], np.cumsum(2 * np.pi * f[:-1] / clock)))
+        z = x * np.exp(-1j * phi)
+        win = int(np.clip(periods * clock / max(np.median(f), 20.0), 8, n // 2))
+        c = smooth(z.real, win) + 1j * smooth(z.imag, win)
+        theta = np.unwrap(np.angle(c))
+        df = np.gradient(theta) * clock / (2 * np.pi)
+        f = np.clip(f + smooth(df, win), 15.0, clock * 0.48)
+    phi = np.concatenate(([0.0], np.cumsum(2 * np.pi * f[:-1] / clock)))
+    z = x * np.exp(-1j * phi)
+    win = int(np.clip(periods * clock / max(np.median(f), 20.0), 8, n // 2))
+    c = smooth(z.real, win) + 1j * smooth(z.imag, win)
+    amp = 2 * np.abs(c)
+    full_phase = phi + np.unwrap(np.angle(c))
+    inst_f = np.gradient(full_phase) * clock / (2 * np.pi)
+    return np.clip(smooth(inst_f, win), 15.0, clock * 0.48), amp, full_phase
+
+
+def partial_candidates(x, clock, limit):
+    seg = x[: min(len(x), int(clock * 0.25))]
+    nfft = 1 << 16
+    spec = 20 * np.log10(np.abs(np.fft.rfft(seg * np.hanning(len(seg)), nfft)) + 1e-9)
+    freqs = np.fft.rfftfreq(nfft, 1 / clock)
+    bin_hz = freqs[1]
+    found = []
+    order = np.argsort(spec)[::-1]
+    top = spec.max()
+    for i in order:
+        if spec[i] < top - 40 or len(found) >= limit:
+            break
+        f = freqs[i]
+        if f < 20 or f > clock * 0.45 or not (spec[i] >= spec[i - 1] and spec[i] >= spec[i + 1]):
+            continue
+        if any(abs(f - g) < max(25.0, 0.06 * g) for g in found):
+            continue
+        span = int(max(150.0, f * 0.25) / bin_hz)
+        lo, hi = max(1, i - span), min(len(spec) - 1, i + span)
+        if spec[i] - np.median(spec[lo:hi]) < 12.0:
+            continue
+        found.append(f)
+    return found
+
+
+def partial_phase(freq_codes, pos, length, clock):
+    f = interp_frames(np.asarray(freq_codes) / 10.0, pos, length)
+    return np.concatenate(([0.0], np.cumsum(2 * np.pi * f[:-1] / clock)))
+
+
+def hat_basis(pos, length):
+    """Sparse linear-interpolation basis: column k is the hat function of frame k."""
+    rows, cols, vals = [], [], []
+    for k in range(len(pos)):
+        lo = pos[k - 1] if k > 0 else pos[k]
+        hi = pos[k + 1] if k + 1 < len(pos) else pos[k]
+        n = np.arange(lo, hi + 1)
+        w = np.ones(len(n))
+        if hi > pos[k]:
+            w[n > pos[k]] = (hi - n[n > pos[k]]) / (hi - pos[k])
+        if pos[k] > lo:
+            w[n < pos[k]] = (n[n < pos[k]] - lo) / (pos[k] - lo)
+        rows += list(n)
+        cols += [k] * len(n)
+        vals += list(w)
+    return csr_matrix((vals, (rows, cols)), shape=(length, len(pos)))
+
+
+def solve_complex_amplitudes(x, tracks, pos, clock):
+    """Joint linear least squares for every partial's per-frame complex amplitude.
+
+    With the phase trajectory fixed, the waveform is linear in the frame amplitudes,
+    so overlapping partials share energy correctly and noise is not double-counted.
+    """
+    length, frames = len(x), len(pos)
+    hats = hat_basis(pos, length)
+    blocks = []
+    for freq in tracks:
+        phi = partial_phase(freq, pos, length, clock)
+        blocks.append(diags(np.cos(phi)) @ hats)
+        blocks.append(diags(-np.sin(phi)) @ hats)
+    design = hstack(blocks).tocsr()
+    # Penalise frame-to-frame changes (scaled to the frame spacing) and add a tiny ridge.
+    diff = diags([np.ones(frames - 1) * -1, np.ones(frames - 1)], [0, 1], shape=(frames - 1, frames))
+    hop = np.maximum(np.diff(pos), 1)
+    smooth_w = diags(np.sqrt(SMOOTHNESS * hop)) @ diff
+    reg = block_diag([smooth_w] * len(blocks))
+    normal = (design.T @ design + reg.T @ reg + RIDGE * identity(design.shape[1])).tocsc()
+    v = spsolve(normal, design.T @ x)
+    out = []
+    for i, freq in enumerate(tracks):
+        re = v[(2 * i) * frames:(2 * i + 1) * frames]
+        im = v[(2 * i + 1) * frames:(2 * i + 2) * frames]
+        out.append({
+            "freq": np.asarray(freq),
+            "amp": amp_to_code(np.abs(re + 1j * im)),
+            "phase": np.round(np.angle(re + 1j * im) / (2 * np.pi) * 256).astype(int) & 255,
+        })
+    return out
+
+
+def fixed_partial(x, f0, clock):
+    """Constant-frequency mode: refine the peak, then demodulate its envelope."""
+    seg = x[: min(len(x), int(clock * 0.25))]
+    nfft = 1 << 18
+    spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), nfft))
+    i = int(round(f0 * nfft / clock))
+    lo, hi = max(1, i - 8), min(len(spec) - 2, i + 8)
+    i = lo + int(np.argmax(spec[lo:hi]))
+    a, b, c = np.log(spec[i - 1:i + 2] + 1e-12)
+    f = (i + 0.5 * (a - c) / (a - 2 * b + c)) * clock / nfft
+    n = len(x)
+    phi = 2 * np.pi * f * np.arange(n) / clock
+    win = int(np.clip(4.0 * clock / f, 16, n // 2))
+    z = x * np.exp(-1j * phi)
+    cplx = smooth(z.real, win) + 1j * smooth(z.imag, win)
+    return np.full(n, f), 2 * np.abs(cplx), phi + np.angle(cplx)
+
+
+def fit_transient(residual, clock):
+    """Trigger pulse: onset and least-squares band gains, emphasising the first TRANSIENT_MS.
+
+    Later samples keep a smaller weight so slowly ringing low bands cannot add
+    energy the bank does not contain.
+    """
+    best = None
+    for onset in range(0, int(clock * 0.004) + 1, max(1, clock // 4000)):
+        basis = np.zeros((BANDS, len(residual)))
+        basis[:, onset:] = band_impulses(len(residual) - onset, clock)
+        n = np.arange(len(residual))
+        weight = np.where(n < onset + clock * TRANSIENT_MS / 1000, 1.0, 0.3)
+        wb = basis * weight
+        gains = np.linalg.solve(wb @ wb.T + 1e-6 * np.eye(BANDS), wb @ (residual * weight))
+        err = np.sum(((residual - gains @ basis) * weight) ** 2)
+        if best is None or err < best[0]:
+            best = (err, onset, np.round(gains, 5))
+    return best[1], best[2]
+
+
+def analyse(x, clock, max_partials, seed, family):
+    length = len(x)
+    pos = frame_positions(length, clock)
+    residual = x.copy()
+    tracks = []
+    membrane = family in (0, 1, 2)
+    for f0 in partial_candidates(x, clock, max_partials):
+        before = np.sum(residual ** 2)
+        f, amp, phase = track_partial(residual, f0, clock) if membrane else fixed_partial(residual, f0, clock)
+        recon = amp * np.cos(phase)
+        after = np.sum((residual - recon) ** 2)
+        # Keep only components that genuinely explain energy (tonal, not noise).
+        if before - after < 0.02 * before:
+            continue
+        track = np.round(f[pos] * 10).astype(int)
+        if any(np.mean(np.abs(track - t) < 0.06 * t) > 0.5 for t in tracks):
+            continue
+        residual -= recon
+        tracks.append(track)
+    partials = solve_complex_amplitudes(x, tracks, pos, clock) if tracks else []
+    probe = {"clock": clock, "length": length, "seed": seed, "partials": partials, "noise": []}
+    residual = x - synth(probe, noise=False)
+    transient = fit_transient(residual, clock)
+    probe["transient"] = transient
+    residual = x - synth(probe, noise=False)
+    noise = np.array([amp_to_code(e) for e in band_envelopes(residual, clock)])
+    return {"clock": clock, "length": length, "seed": seed, "partials": partials, "transient": transient, "noise": noise}
+
+
+_LEAK = {}
+
+
+def band_leakage(clock):
+    """leak[j, b]: power that unit-RMS synthesis band b contributes to analysis band j."""
+    if clock not in _LEAK:
+        imp = np.zeros(1 << 15)
+        imp[0] = 1.0
+        resp = [band_filter(imp, b, clock) / band_norm(b, clock) for b in range(BANDS)]
+        _LEAK[clock] = np.array([[np.sum(band_filter(resp[b], j, clock) ** 2)
+                                  for b in range(BANDS)] for j in range(BANDS)])
+    return _LEAK[clock]
+
+
+def hat_band_power(x, clock, hat, weight):
+    """Band power integrated under every frame's interpolation hat: [band, frame]."""
+    sq = np.array([band_filter(x, b, clock) ** 2 for b in range(BANDS)])
+    return np.asarray(hat.T @ sq.T).T / weight
+
+
+def fit_noise(model, target, quantize, refine=24, blend=0.0):
+    """Fit the noise gains to the bank's residual band energies in expectation (seed independent).
+
+    Band power is measured under each frame's linear-interpolation hat, so every sample
+    of the bank counts exactly once.  Expected band power is linear in the squared band
+    gains, giving a per-frame non-negative least-squares start; multiplicative updates
+    then correct for the per-sample linear interpolation of the gain amplitudes, which
+    loses power between frames whose gains differ.  A second pass removes the companding
+    noise the 8-bit encoder adds to the synthesised signal, which the bank already holds.
+    """
+    clock, length = model["clock"], model["length"]
+    pos = frame_positions(length, clock)
+    hat = hat_basis(pos, length)
+    weight = np.asarray(hat.sum(axis=0)).ravel()
+    leak = band_leakage(clock)
+    # The partials and trigger pulse are least-squares fits of the waveform, so the noise
+    # models what they leave behind; a power difference would also add noise wherever a
+    # partial is a little too quiet, and low ERB bands are narrow enough to cancel it.
+    # The power difference suits noisy voices whose trigger pulse absorbed part of the
+    # noise; [blend] mixes the two targets and the caller keeps the best-scoring mix.
+    tonal_sig = synth(model, noise=False)
+    residual = hat_band_power(target - tonal_sig, clock, hat, weight)
+    if blend > 0.0:
+        difference = np.maximum(hat_band_power(target, clock, hat, weight)
+                                - hat_band_power(tonal_sig, clock, hat, weight), 0.0)
+        residual = (1.0 - blend) * residual + blend * difference
+    qnoise = np.zeros_like(residual)
+    for _ in range(2):
+        need = np.maximum(residual - qnoise, 0.0)
+        gains = np.empty_like(need)
+        for k in range(need.shape[1]):
+            gains[:, k] = nnls(leak, need[:, k])[0]
+        num = leak.T @ need
+        for _ in range(refine):
+            amps = np.sqrt(gains)
+            realised = np.asarray(hat.T @ (np.asarray(hat @ amps.T) ** 2)).T / weight
+            ratio = num / np.maximum(leak.T @ (leak @ realised), 1e-30)
+            gains *= np.clip(ratio, 0.25, 4.0)
+        model["noise"] = np.array([amp_to_code(np.sqrt(g)) for g in gains])
+        out = synth(model)
+        qnoise = hat_band_power(quantize(out) - out, clock, hat, weight)
+    return model
+
+
+# --- Scoring --------------------------------------------------------------------------
+
+def scores(ref, out, clock):
+    """Energy-weighted errors in dB: 5 ms broadband envelope, and 1/6-octave spectra of three segments."""
+    win = max(1, int(clock * 0.005))
+    ea = np.convolve(ref * ref, np.ones(win) / win, "same")
+    eb = np.convolve(out * out, np.ones(win) / win, "same")
+    live = ea > ea.max() * 1e-5
+    env_err = float(np.sum(np.abs(10 * np.log10((ea[live] + 1e-12) / (eb[live] + 1e-12))) * ea[live]) / np.sum(ea[live]))
+    errs, weights = [], []
+    bounds = [0, int(clock * 0.03), int(clock * 0.12), len(ref)]
+    for lo, hi in zip(bounds[:-1], bounds[1:]):
+        if hi - lo < 64:
+            continue
+        nfft = 1 << 15
+        sa = np.abs(np.fft.rfft(ref[lo:hi], nfft)) ** 2
+        sb = np.abs(np.fft.rfft(out[lo:hi], nfft)) ** 2
+        f = np.fft.rfftfreq(nfft, 1 / clock)
+        edges = 25.0 * 2 ** (np.arange(0, 80) / 6)
+        edges = edges[edges < clock * 0.47]
+        pa, pb = [], []
+        for e0, e1 in zip(edges[:-1], edges[1:]):
+            m = (f >= e0) & (f < e1)
+            pa.append(sa[m].mean())
+            pb.append(sb[m].mean())
+        pa, pb = np.array(pa), np.array(pb)
+        keep = pa > pa.max() * 1e-4
+        errs.append(np.sum(np.abs(10 * np.log10((pa[keep] + 1e-12) / (pb[keep] + 1e-12))) * pa[keep]) / np.sum(pa[keep]))
+        weights.append(np.sum(ref[lo:hi] ** 2))
+    spec_err = float(np.dot(errs, weights) / np.sum(weights))
+    return env_err, spec_err
+
+
+# --- Model file -----------------------------------------------------------------------
+
+def refine_noise_seed(model, ref, quantize):
+    """Fit the deterministic band-noise phase without touching the sampled DMX bank."""
+    base_seed = model["seed"]
+    best_seed = base_seed
+    best_out = quantize(synth(model))
+    best_env, best_spec = scores(ref, best_out, model["clock"])
+    best_key = best_env + best_spec
+    for i in range(1, SEED_SEARCH_COUNT + 1):
+        seed = (base_seed + i * 0x9E3779B1) & 0xFFFFFFFF
+        candidate = dict(model)
+        candidate["seed"] = seed
+        out = quantize(synth(candidate))
+        env_err, spec_err = scores(ref, out, model["clock"])
+        key = env_err + spec_err
+        if key < best_key:
+            best_key = key
+            best_seed = seed
+            best_out = out
+            best_env = env_err
+            best_spec = spec_err
+    model["seed"] = best_seed
+    return model, best_out, best_env, best_spec
+
+
+def write_models(path, machine, models):
+    lines = [
+        f"OSM1 {machine}",
+        "# Generated by tools/audio/calibrate_old_synth.py from the bundled bank; do not edit.",
+        "# voice <id> <clock> <length> <seed> <partials>; f <frame freq, 0.1 Hz>; a/n <hex 0.5 dB attenuation>;"
+        " q <hex phase, 1/256 turn>; t <onset> <trigger-pulse band gains>",
+    ]
+    for vid, model in models:
+        lines.append(f"voice {vid} {model['clock']} {model['length']} {model['seed']} {len(model['partials'])}")
+        for p in model["partials"]:
+            lines.append("f " + " ".join(str(int(v)) for v in p["freq"]))
+            lines.append("a " + bytes(int(c) for c in p["amp"]).hex())
+            lines.append("q " + bytes(int(c) for c in p["phase"]).hex())
+        onset, gains = model["transient"]
+        lines.append(f"t {onset} " + " ".join(f"{g:.5f}" for g in gains))
+        for band in model["noise"]:
+            lines.append("n " + bytes(int(c) for c in band).hex())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("machine", choices=["dmx"])
+    parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
+    parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
+    args = parser.parse_args()
+
+    models = []
+    print(f"{'id':>4} {'voice':<10} {'clock':>6} {'part':>4} {'env dB':>7} {'spec dB':>7}")
+    for vid, stem, label, _family, clock, max_partials in DMX_VOICES:
+        ref, rate = load_dmx(stem)
+        clock = clock or rate
+        ref = trim_leading_silence(ref, clock)
+        base = analyse(ref, clock, max_partials, vid * 7919 + 1981, _family)
+        best = None
+        for blend in NOISE_BLENDS:
+            model = fit_noise(dict(base), ref, companded_8bit, blend=blend)
+            out = companded_8bit(synth(model))
+            env_err, lsd = scores(ref, out, clock)
+            if best is None or env_err + lsd < best[0]:
+                best = (env_err + lsd, model, out, env_err, lsd)
+        _, model, out, env_err, lsd = best
+        model, out, env_err, lsd = refine_noise_seed(model, ref, companded_8bit)
+        print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+        if args.wav:
+            args.wav.mkdir(parents=True, exist_ok=True)
+            for name, sig in (("ref", ref), ("syn", out)):
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_{name}.wav"), "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(clock)
+                    w.writeframes((np.clip(sig, -1, 1) * 32767).astype("<i2").tobytes())
+        models.append((vid, model))
+    if not args.report:
+        write_models(RES / "synth/dmx.osm", "DMX", models)
+
+
+if __name__ == "__main__":
+    main()

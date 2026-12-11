@@ -77,9 +77,12 @@ internal object OberheimSampleBank {
         }
     }
 
-    fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
-        val voice = requireNotNull(voice(patch.presetId))
-        val sample = samples.computeIfAbsent(voice.id) {
+    /** Decoded 8-bit DAC levels of a bank voice and its factory playback clock. */
+    internal fun dacLevels(id: Int, checkCancelled: () -> Unit = {}): Pair<FloatArray, Int> =
+        sample(requireNotNull(voice(id)), checkCancelled).let { it.pcm to it.playbackHz }
+
+    private fun sample(voice: Voice, checkCancelled: () -> Unit): Sample =
+        samples.computeIfAbsent(voice.id) {
             val path = "/old/oberheim/${voice.path}"
             val bytes = checkNotNull(javaClass.getResourceAsStream(path)) { "Missing Oberheim WAV: $path" }
                 .use { checkNotNull(WavFileDecoder.readRiff(it, 128 * 1024, checkCancelled)) { "Invalid WAV: $path" } }
@@ -93,12 +96,32 @@ internal object OberheimSampleBank {
             val playbackHz = voice.playbackHz ?: decoded.sampleRate
             Sample(VintageDacDsp.trimLeadingSilence(dac, playbackHz), playbackHz)
         }
-        val tunedClock = (sample.playbackHz * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
+
+    fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
+        val voice = requireNotNull(voice(patch.presetId))
+        val sample = sample(voice, checkCancelled)
+        return reconstruct(sample.pcm, sample.playbackHz, voice.family, patch, sampleRate, checkCancelled)
+    }
+
+    /**
+     * DMX playback stage shared by the EPROM bank and DMX SYNTH: tuned playback clock,
+     * bandlimited reconstruction, per-family DAC/output filter, headroom and edge fades.
+     * [dac] holds the 8-bit DAC levels at [playbackHz].
+     */
+    internal fun reconstruct(
+        dac: FloatArray,
+        playbackHz: Int,
+        family: Int,
+        patch: VintageDrumPatch,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val tunedClock = (playbackHz * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
         // Reconstruct the tuned DAC output with the existing bandlimited interpolator.
-        val audio = WavFileDecoder.resampleFloat(sample.pcm, 1, tunedClock, sampleRate, checkCancelled)
+        val audio = WavFileDecoder.resampleFloat(dac, 1, tunedClock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
-        if (sampleRate > sample.playbackHz) {
-            val dacProfile = when (voice.family) {
+        if (sampleRate > playbackHz) {
+            val dacProfile = when (family) {
                 0 -> VintageDacDsp.DacProfile(
                     cutoffHz = minOf(6_800f, tunedClock * 0.36f),
                     envSweepHz = 4_200f,
@@ -149,11 +172,11 @@ internal object OberheimSampleBank {
         }
         // Apply one gain when sinc reconstruction overshoots full scale (preserves 24 kHz source-rate exactness).
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
-        val ceiling = if (sampleRate > sample.playbackHz) 0.96f else 0.98f
+        val ceiling = if (sampleRate > playbackHz) 0.96f else 0.98f
         val headroom = if (peak > ceiling) ceiling / peak else 1f
         val gain = patch.level * headroom
         val out = OfflineFloatAdmission.floats(audio.size) { audio[it] * gain }
-        if (sampleRate > sample.playbackHz) {
+        if (sampleRate > playbackHz) {
             VintageDacDsp.applyCosineEdgeFadesInPlace(out, sampleRate)
         }
         return out

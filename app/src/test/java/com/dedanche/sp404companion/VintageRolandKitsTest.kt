@@ -3,6 +3,7 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
 import com.dedanche.sp404companion.core.audio.Sp12SampleBank
 import com.dedanche.sp404companion.core.audio.Tr626SampleBank
+import com.dedanche.sp404companion.core.audio.DmxSynthBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
@@ -37,7 +38,7 @@ class VintageRolandKitsTest {
         val machineBases = VintageDrumSynth.factoryBanks
             .mapNotNull { it.machineGroup }
             .distinct()
-        assertEquals(10, machineBases.size)
+        assertEquals(11, machineBases.size)
         val renderedMachines = mutableSetOf<VintageMachineGroup>()
 
         for (genre in VintageDrumSynth.factoryBanks) {
@@ -93,6 +94,7 @@ class VintageRolandKitsTest {
         assertEquals(
             listOf(
                 VintageMachineGroup.DMX,
+                VintageMachineGroup.DMX_SYNTH,
                 VintageMachineGroup.LM2,
                 VintageMachineGroup.DRUMTRAKS,
                 VintageMachineGroup.TR707,
@@ -156,7 +158,7 @@ class VintageRolandKitsTest {
         )
         assertEquals(
             Tr626SampleBank.FIRST_ID + Tr626SampleBank.VOICE_COUNT,
-            VintageDrumSynth.PRESET_COUNT
+            DmxSynthBank.FIRST_ID
         )
 
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(
@@ -302,7 +304,7 @@ class VintageRolandKitsTest {
     @Test
     fun everyOldMachineExposesOnlyItsFactoryBanks() {
         val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
-        assertEquals(10, machines.size)
+        assertEquals(11, machines.size)
         for (machine in machines) {
             val menu = VintageDrumSynth.menuBanksFor(machine)
             val factory = menu.filter { !it.isModern }
