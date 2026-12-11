@@ -44,6 +44,13 @@ internal object Sp12SampleBank {
 
     private data class SliceKey(val bank: Int, val start: Int, val length: Int)
 
+    internal data class DecayProfile(
+        val drumVoice: DrumVoice,
+        val nominalDecayMs: Float,
+        val decayHoldMs: Float?,
+        val decayTauMs: Float?
+    )
+
     private val voices: List<Voice> = listOf(
         Voice(FIRST_ID + 0,  "SP-12 BASS 1",   "SP12 BASS 1",   0, 0x8000,  3918,  0f, 0, 2, DrumVoice.KICK,       150f),
         Voice(FIRST_ID + 1,  "SP-12 BASS 2",   "SP12 BASS 2",   0, 0x8000,  3918, -2f, 0, 2, DrumVoice.KICK,       169f),
@@ -95,6 +102,12 @@ internal object Sp12SampleBank {
     }
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
+
+    internal fun basePitchSemitones(id: Int): Float = voice(id)?.basePitchSemitones ?: 0f
+
+    internal fun decayProfile(id: Int): DecayProfile? = voice(id)?.let {
+        DecayProfile(it.drumVoice, it.nominalDecayMs, it.decayHoldMs, it.decayTauMs)
+    }
 
     fun generateKit(
         genre: VintageDrumGenre,
@@ -149,26 +162,24 @@ internal object Sp12SampleBank {
             }
         }
 
-    fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
-        val v = requireNotNull(voice(patch.presetId))
-        val key = SliceKey(v.bank, v.start, v.length)
-        val source = slices.computeIfAbsent(key) {
-            val bankPcm = decodeBank(v.bank, checkCancelled)
-            val count = (v.length - PRE_SKIP).coerceAtLeast(0)
-            FloatArray(count) { i ->
-                if ((i and 4095) == 0) checkCancelled()
-                bankPcm[(v.start + PRE_SKIP + i) and 0xFFFF]
-            }
-        }
-        val totalPitch = v.basePitchSemitones + patch.pitchSemitones
-        val tunedClock = (PLAYBACK_HZ * 2.0.pow(totalPitch / 12.0))
-            .roundToInt()
-            .coerceIn(4_000, 192_000)
-        val audio = WavFileDecoder.resampleFloat(source, 1, tunedClock, sampleRate, checkCancelled)
+    /**
+     * SP-12 clock/DAC reconstruction shared by the original EPROM bank and SP-12 SYNTH.
+     * [dac] is held at the native SP-12 clock; [tunedClock] includes the voice base pitch.
+     */
+    internal fun reconstruct(
+        dac: FloatArray,
+        tunedClock: Int,
+        family: Int,
+        patch: VintageDrumPatch,
+        profile: DecayProfile,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val audio = WavFileDecoder.resampleFloat(dac, 1, tunedClock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
 
         val dacProfile = when {
-            v.family == 0 -> VintageDacDsp.DacProfile(
+            family == 0 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(9_200f, tunedClock * 0.40f),
                 poles = 4,
                 resonance = 0.08f,
@@ -178,7 +189,7 @@ internal object Sp12SampleBank {
                 eqGainDb = 0.8f,
                 eqQ = 0.9f
             )
-            v.family == 2 -> VintageDacDsp.DacProfile(
+            family == 2 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(2_200f, tunedClock * 0.35f),
                 envSweepHz = minOf(6_800f, tunedClock * 0.38f),
                 envDecayMs = 36f,
@@ -187,7 +198,7 @@ internal object Sp12SampleBank {
                 drive = 0.09f,
                 asymmetry = 0.015f
             )
-            v.family == 1 || v.family == 7 || v.family == 4 -> VintageDacDsp.DacProfile(
+            family == 1 || family == 7 || family == 4 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(9_800f, tunedClock * 0.42f),
                 poles = 4,
                 resonance = 0.07f,
@@ -209,9 +220,9 @@ internal object Sp12SampleBank {
 
         val decayScale = patch.decayScale.coerceIn(DECAY_MIN, DECAY_MAX)
         val out = when {
-            v.decayHoldMs != null && v.decayTauMs != null -> {
-                val holdFrames = (sampleRate * (v.decayHoldMs / 1000.0)).toInt()
-                val tauSec = ((v.decayTauMs * decayScale) / 1000.0).coerceAtLeast(0.008)
+            profile.decayHoldMs != null && profile.decayTauMs != null -> {
+                val holdFrames = (sampleRate * (profile.decayHoldMs / 1000.0)).toInt()
+                val tauSec = ((profile.decayTauMs * decayScale) / 1000.0).coerceAtLeast(0.008)
                 val decay = exp(-1.0 / (tauSec * sampleRate))
                 val outLen = minOf(
                     audio.size,
@@ -243,8 +254,34 @@ internal object Sp12SampleBank {
         VintageDacDsp.applyCosineEdgeFadesInPlace(
             out,
             sampleRate,
-            releaseFadeMs = if (v.drumVoice == DrumVoice.OPEN_HAT || v.drumVoice == DrumVoice.CYMBAL) 15f else 3f
+            releaseFadeMs = if (profile.drumVoice == DrumVoice.OPEN_HAT || profile.drumVoice == DrumVoice.CYMBAL) 15f else 3f
         )
         return out
+    }
+
+    fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
+        val v = requireNotNull(voice(patch.presetId))
+        val key = SliceKey(v.bank, v.start, v.length)
+        val source = slices.computeIfAbsent(key) {
+            val bankPcm = decodeBank(v.bank, checkCancelled)
+            val count = (v.length - PRE_SKIP).coerceAtLeast(0)
+            FloatArray(count) { i ->
+                if ((i and 4095) == 0) checkCancelled()
+                bankPcm[(v.start + PRE_SKIP + i) and 0xFFFF]
+            }
+        }
+        val totalPitch = v.basePitchSemitones + patch.pitchSemitones
+        val tunedClock = (PLAYBACK_HZ * 2.0.pow(totalPitch / 12.0))
+            .roundToInt()
+            .coerceIn(4_000, 192_000)
+        return reconstruct(
+            source,
+            tunedClock,
+            v.family,
+            patch,
+            DecayProfile(v.drumVoice, v.nominalDecayMs, v.decayHoldMs, v.decayTauMs),
+            sampleRate,
+            checkCancelled
+        )
     }
 }

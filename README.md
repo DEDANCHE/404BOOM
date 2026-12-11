@@ -237,6 +237,7 @@ Copyright © 2026 DEDANCHE.
 - **727 (1985)** — 16-pad kit.
 - **DRUMULATOR (1985)** — six kits: Stock, Rock, Jazz, Electric 1, Electric 2 and Alternative.
 - **SP-12 (1985)** — Kit A and Kit B.
+- **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC. The SP-12 sample kits remain unchanged and available separately.
 - **505 (1986)** — 16-pad kit.
 - **RZ-1 (1986)** — 16-pad kit.
 - **626 (1987)** — Kit A and Kit B.
