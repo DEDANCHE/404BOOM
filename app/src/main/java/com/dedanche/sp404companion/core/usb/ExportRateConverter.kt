@@ -62,10 +62,28 @@ internal object ExportRateConverter {
         require(channels in 1..2 && input.size % channels == 0)
         val frames = input.size / channels
         val output = OfflineFloatAdmission.floats((frames / 2 + frames % 2) * channels)
-        decimate(frames, channels, checkCancelled, { safe(input[it]) }) { index, sample ->
-            output[index] = finiteFloat(sample)
+        // Most masters are finite. Validate once and keep the tap loop free of sample checks.
+        if (allFinite(input, checkCancelled)) {
+            decimate(frames, channels, checkCancelled, { input[it].toDouble() }) { index, sample ->
+                output[index] = finiteFloat(sample)
+            }
+        } else {
+            decimate(frames, channels, checkCancelled, { safe(input[it]) }) { index, sample ->
+                output[index] = finiteFloat(sample)
+            }
         }
         return output
+    }
+
+    private fun allFinite(input: FloatArray, checkCancelled: () -> Unit): Boolean {
+        for (i in input.indices) {
+            if ((i and 8191) == 0) {
+                RenderCancellation.checkpoint(i)
+                checkCancelled()
+            }
+            if (!input[i].isFinite()) return false
+        }
+        return true
     }
 
     fun halfRatePcm16(input: ShortArray, channels: Int): ShortArray {
@@ -82,9 +100,19 @@ internal object ExportRateConverter {
         frames: Int, channels: Int, checkCancelled: () -> Unit, read: (Int) -> Double,
         write: (Int, Double) -> Unit
     ) {
+        if (SynthesisRenderProfile.current.usesSteepFilters) {
+            decimateSteep(frames, channels, checkCancelled, read, write)
+        } else {
+            decimateLegacy(frames, channels, checkCancelled, read, write)
+        }
+    }
+
+    private inline fun decimateSteep(
+        frames: Int, channels: Int, checkCancelled: () -> Unit, read: (Int) -> Double,
+        write: (Int, Double) -> Unit
+    ) {
         val outFrames = frames / 2 + frames % 2
-        val steep = SynthesisRenderProfile.current.usesSteepFilters
-        val kernel = if (steep) DecimationKernel.steep else DecimationKernel.legacy
+        val kernel = DecimationKernel.steep
         val halfTaps = kernel.taps
         val radius = kernel.radius
         for (frame in 0 until outFrames) {
@@ -92,29 +120,76 @@ internal object ExportRateConverter {
                 RenderCancellation.checkpoint(frame)
                 checkCancelled()
             }
-            val firstSource = frame * 2 - radius
+            val center = frame * 2
+            val firstSource = center - radius
             val interior = firstSource >= 0 && firstSource <= frames - halfTaps.size
+            if (interior) {
+                val centerIndex = center * channels
+                var left = firstSource * channels
+                var right = (center + radius) * channels
+                val centerTap = halfTaps[radius]
+                if (channels == 1) {
+                    var sum = read(centerIndex) * centerTap
+                    for (i in 0 until radius) {
+                        sum += (read(left++) + read(right--)) * halfTaps[i]
+                    }
+                    write(frame, sum)
+                } else {
+                    // Keep the tap order independent and identical for both channels.
+                    var sumLeft = read(centerIndex) * centerTap
+                    var sumRight = read(centerIndex + 1) * centerTap
+                    for (i in 0 until radius) {
+                        val tap = halfTaps[i]
+                        sumLeft += (read(left) + read(right)) * tap
+                        sumRight += (read(left + 1) + read(right + 1)) * tap
+                        left += 2
+                        right -= 2
+                    }
+                    write(frame * 2, sumLeft)
+                    write(frame * 2 + 1, sumRight)
+                }
+                continue
+            }
+            for (ch in 0 until channels) {
+                var sum = read(center * channels + ch) * halfTaps[radius]
+                for (i in 0 until radius) {
+                    val distance = radius - i
+                    val left = (center - distance).coerceAtLeast(0)
+                    val right = center + minOf(distance, frames - 1 - center)
+                    sum += (read(left * channels + ch) + read(right * channels + ch)) * halfTaps[i]
+                }
+                write(frame * channels + ch, sum)
+            }
+        }
+    }
+
+    private inline fun decimateLegacy(
+        frames: Int, channels: Int, checkCancelled: () -> Unit, read: (Int) -> Double,
+        write: (Int, Double) -> Unit
+    ) {
+        val outFrames = frames / 2 + frames % 2
+        val kernel = DecimationKernel.legacy
+        val taps = kernel.taps
+        val radius = kernel.radius
+        for (frame in 0 until outFrames) {
+            if ((frame and 1023) == 0) {
+                RenderCancellation.checkpoint(frame)
+                checkCancelled()
+            }
+            val firstSource = frame * 2 - radius
+            val interior = firstSource >= 0 && firstSource <= frames - taps.size
             for (ch in 0 until channels) {
                 var sum = 0.0
-                if (steep) {
-                    val center = frame * 2
-                    sum = read(center * channels + ch) * halfTaps[radius]
-                    for (i in 0 until radius) {
-                        val distance = radius - i
-                        val left = if (interior) center - distance else (center - distance).coerceAtLeast(0)
-                        val right = if (interior) center + distance else center + minOf(distance, frames - 1 - center)
-                        sum += (read(left * channels + ch) + read(right * channels + ch)) * halfTaps[i]
-                    }
-                } else if (interior) {
+                if (interior) {
                     var source = firstSource * channels + ch
-                    for (i in halfTaps.indices) {
-                        sum += read(source) * halfTaps[i]
+                    for (i in taps.indices) {
+                        sum += read(source) * taps[i]
                         source += channels
                     }
                 } else {
-                    for (i in halfTaps.indices) {
+                    for (i in taps.indices) {
                         val src = (firstSource + i).coerceIn(0, frames - 1)
-                        sum += read(src * channels + ch) * halfTaps[i]
+                        sum += read(src * channels + ch) * taps[i]
                     }
                 }
                 write(frame * channels + ch, sum)

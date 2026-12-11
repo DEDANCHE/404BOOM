@@ -27,7 +27,7 @@ internal object LatPitchRatio {
 internal fun latCuicaStickSlip(phaseNorm: Double, inc: Double, grip: Double): Double {
     val w = inc.coerceIn(1e-7, 0.44)
     val saw = (1.0 - 2.0 * phaseNorm) + SynthAudioCommon.polyBlep(phaseNorm, w)
-    val sine = SynthAudioCommon.fastSinNorm(phaseNorm)
+    val sine = SynthAudioCommon.fastSinUnitPhase(phaseNorm)
     val slip = saw * (0.48 + 0.34 * grip) + sine * (0.52 - 0.18 * grip)
     return FastDspMath.fastTanh(slip * (1.25 + 0.85 * grip)) * 0.82
 }

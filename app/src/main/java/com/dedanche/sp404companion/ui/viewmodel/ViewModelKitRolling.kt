@@ -3,6 +3,7 @@ package com.dedanche.sp404companion.ui.viewmodel
 import com.dedanche.sp404companion.core.audio.*
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -10,6 +11,24 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import kotlin.random.Random
+
+internal suspend fun shapeBank(
+    pads: List<KitPad>,
+    dynamics: KitDynamicsMode,
+    tailLimit: TailLimitMode,
+    seed: Int,
+    masterColor: MasterColorMode,
+    activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+    maxParallelism: Int = Int.MAX_VALUE
+): List<KitPad> {
+    val context = currentCoroutineContext()
+    // Interrupt semaphore waits on the calling thread, and notify helpers through the same job.
+    return runInterruptible {
+        KitShaper.shapeKit(pads, dynamics, tailLimit, seed, masterColor, activePadIndices, maxParallelism) {
+            context.ensureActive()
+        }
+    }
+}
 
 /** Kit rolling (18 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
 internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
@@ -62,7 +81,7 @@ internal fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = fals
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = KitGenerator.generateRandomKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -101,7 +120,7 @@ internal fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = Sub808KitGenerator.generateRandom808Kit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -141,12 +160,10 @@ internal fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false)
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = FmDrumSynth.generateRandomFmKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = runInterruptible {
-            KitShaper.shapeKit(
-                rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-                maxParallelism = if (current.isGroovePlaying) 2 else Int.MAX_VALUE
-            ) { ensureActive() }
-        }
+        val shapedGenerated = shapeBank(
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
+            maxParallelism = if (current.isGroovePlaying) 2 else Int.MAX_VALUE
+        )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -186,7 +203,7 @@ internal fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = fal
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = ModalDrumSynth.generateRandomModalKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -226,7 +243,7 @@ internal fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = fals
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -266,7 +283,7 @@ internal fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = 
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = AdditiveDrumSynth.generateRandomAdditiveKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -306,7 +323,7 @@ internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = fals
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = HandPercSynth.generateRandomPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -343,7 +360,7 @@ internal fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) 
             current.cuicaPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         val raw = CuicaBank.generate(roll.random, emptySet()) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val merged = mergeRolledPads(_state.value.cuicaPads, shaped, unlocked, initial)
             val (prev, next) = cuicaHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -373,7 +390,7 @@ internal fun RandomPadGeneratorViewModel.rollClavesGuiroKit(initial: Boolean = f
             current.clavesGuiroPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         val raw = ClavesGuiroBank.generate(roll.random, emptySet()) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val merged = mergeRolledPads(_state.value.clavesGuiroPads, shaped, unlocked, initial)
             val (prev, next) = clavesGuiroHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -405,7 +422,7 @@ internal fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = fals
         }
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.BASS_DRUM.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.bassDrumPads
             val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
@@ -440,7 +457,7 @@ internal fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = fal
         }
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.SNARE_DRUM.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.snareDrumPads
             val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
@@ -475,7 +492,7 @@ internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = 
         }
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.COWBELL.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.cowbellAgogoPads
             val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
@@ -510,7 +527,7 @@ internal fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) 
         }
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.HI_HAT.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.hiHatPads
             val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
@@ -545,7 +562,7 @@ internal fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = fals
         }
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.HANDCLAP.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
-        val shaped = KitShaper.shapeKit(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked) { ensureActive() }
+        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.handclapPads
             val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
@@ -582,7 +599,7 @@ internal fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = 
         }
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = MembraneDrumSynth.generateRandomMembraneKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -621,7 +638,7 @@ internal fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean
         }
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = AfricanPercSynth.generateRandomAfricanPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -660,7 +677,7 @@ internal fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean =
         }
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = AsianPercSynth.generateRandomAsianPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
 
@@ -706,7 +723,7 @@ internal fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = fa
         val seededRandom = roll.random
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = MalletBarSynth.generateRandomMalletKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             tweakJob?.cancel()
@@ -759,7 +776,7 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
         val seedHex = roll.seedHex
         val seededRandom = roll.random
         val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, activePadIndices = emptySet()) { ensureActive() }
-        val shapedGenerated = KitShaper.shapeKit(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked) { ensureActive() }
+        val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             tweakJob?.cancel()

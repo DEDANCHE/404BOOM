@@ -3,9 +3,18 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.core.usb.ExportRateConverter
+import com.dedanche.sp404companion.ui.viewmodel.shapeBank
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.math.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -181,6 +190,132 @@ class SynthesisPipelineTest {
             assertEquals(.5, amplitude(48000, 20000.0, samples.size / 2) { samples[it * 2].toDouble() }, .002)
             assertTrue(amplitude(48000, 23500.0, samples.size / 2) { samples[it * 2 + 1].toDouble() } < .00015)
         }
+    }
+
+    @Test fun butterworthCascadeMatchesIndividuallyGuardedSections() {
+        val sampleRate = 192_000
+        val cutoff = 20_500.0
+        for (order in listOf(8, 10, 12, 16, 20)) {
+            val qs = if (order == 8) doubleArrayOf(.509795579, .601344887, .899976223, 2.562915448)
+                else DoubleArray(order / 2) { 0.5 / cos(PI * (2 * it + 1) / (2 * order)) }
+            val reference = qs.map { BiquadFilter(cutoff, sampleRate, q = it) }
+            val cascade = ButterworthLowPass(cutoff, sampleRate, order)
+            for (i in 0 until 4096) {
+                val input = when (i) {
+                    100 -> Double.NaN
+                    500 -> Double.NEGATIVE_INFINITY
+                    900 -> Double.MAX_VALUE
+                    901 -> -Double.MAX_VALUE
+                    1300 -> Double.POSITIVE_INFINITY
+                    else -> if (i < 2400) sin(i * 0.25) else 0.0
+                }
+                val expected = reference.fold(input) { sample, section -> section.process(sample) }
+                assertEquals(expected.toRawBits(), cascade.process(input).toRawBits())
+            }
+        }
+    }
+
+    @Test fun firDecimationMatchesTheReferenceAtEdgesAndInTheInterior() {
+        for (profile in SynthesisRenderProfile.entries) SynthesisRenderProfile.at(profile) {
+            val steep = profile.usesSteepFilters
+            val kernel = if (steep) DecimationKernel.steep else DecimationKernel.legacy
+            val radius = kernel.radius
+
+            for (channels in 1..2) for (frames in listOf(0, 1, 2, 2 * radius, 2 * radius + 1, 2 * radius + 2, 513)) {
+                val pcm = ShortArray(frames * channels) { i -> (i * 19379 - 32768).toShort() }
+                val floats = FloatArray(pcm.size) { i -> pcm[i] / 32768f }
+                val mixed = floats.copyOf().apply {
+                    if (isNotEmpty()) this[0] = Float.NaN
+                    if (size > 1) this[1] = Float.NEGATIVE_INFINITY
+                    if (size > 2) this[size / 2] = Float.MAX_VALUE
+                    if (size > 3) this[lastIndex] = Float.POSITIVE_INFINITY
+                }
+                fun reference(index: Int, read: (Int) -> Double): Double {
+                    val center = (index / channels) * 2
+                    val channel = index % channels
+                    fun sample(frame: Int) = read(frame.coerceIn(0, frames - 1) * channels + channel)
+                    if (steep) {
+                        var sum = sample(center) * kernel.taps[radius]
+                        for (i in 0 until radius) {
+                            val distance = radius - i
+                            sum += (sample(center - distance) + sample(center + distance)) * kernel.taps[i]
+                        }
+                        return sum
+                    }
+                    var sum = 0.0
+                    for (i in kernel.taps.indices) sum += sample(center - radius + i) * kernel.taps[i]
+                    return sum
+                }
+                val size = ((frames + 1) / 2) * channels
+                for (input in listOf(floats, mixed)) {
+                    val actual = ExportRateConverter.halfRate(input, channels)
+                    val expected = IntArray(size) { index ->
+                        val sum = reference(index) { input[it].takeIf(Float::isFinite)?.toDouble() ?: 0.0 }
+                        sum.coerceIn(-Float.MAX_VALUE.toDouble(), Float.MAX_VALUE.toDouble()).toFloat().toRawBits()
+                    }
+                    assertArrayEquals(expected, IntArray(actual.size) { actual[it].toRawBits() })
+                }
+                val expectedPcm = ShortArray(size) { index ->
+                    reference(index) { pcm[it].toDouble() }.roundToInt().coerceIn(-32768, 32767).toShort()
+                }
+                assertArrayEquals(expectedPcm, ExportRateConverter.halfRatePcm16(pcm, channels))
+            }
+        }
+    }
+
+    @Test fun identicalPreviewRecipesReuseAudioWithIndependentMutableBuffers() {
+        val source = KitPad(2, "Cache test", ShortArray(0), drumPatch = DrumPatch(DrumVoice.KICK, 55f, 600f, seed = 9246))
+        fun render(pad: KitPad, tail: TailLimitMode = TailLimitMode.FULL): KitPad =
+            KitShaper.shapeKit(listOf(pad), KitDynamicsMode.HARD_127, tail, seed = 9246).single()
+
+        val first = render(source)
+        val expected = first.pcm.copyOf()
+        assertArrayEquals(expected, KitShaper.recreatePad(first) {}.pcm)
+        first.pcm.fill(0)
+        val reused = render(source.copy(pcm = shortArrayOf(123)))
+        assertArrayEquals(expected, reused.pcm)
+        assertNotSame(first.pcm, reused.pcm)
+        reused.pcm.fill(0)
+        assertArrayEquals(expected, render(source).pcm)
+
+        val stereo = render(source.copy(stereoPcm = ShortArray(0)))
+        val stereoPcm = checkNotNull(stereo.stereoPcm)
+        val expectedStereo = stereoPcm.copyOf()
+        stereoPcm.fill(0)
+        assertArrayEquals(expectedStereo, render(source.copy(stereoPcm = ShortArray(0))).stereoPcm)
+        val short = render(source, TailLimitMode.TIGHT_035S)
+        assertEquals(TailLimitMode.TIGHT_035S, short.renderRecipe?.tailLimit)
+        assertArrayEquals(KitShaper.recreatePad(short) {}.pcm, short.pcm)
+    }
+
+    @Test fun cancelledBankLeavesTheAdmissionQueueWhileTheOlderBankStillHoldsIt() = runBlocking {
+        val admitted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val owner = thread(isDaemon = true) {
+            AudioRenderWorkers.mapIndexed(listOf(Unit)) { _, _ ->
+                admitted.countDown()
+                release.await()
+            }
+        }
+        try {
+            assertTrue(admitted.await(5, TimeUnit.SECONDS))
+            val caller = CompletableDeferred<Thread>()
+            val obsolete = launch(Dispatchers.IO) {
+                caller.complete(Thread.currentThread())
+                shapeBank(listOf(KitPad(0, "Cancelled", shortArrayOf(123))), KitDynamicsMode.HARD_127,
+                    TailLimitMode.FULL, 1, MasterColorMode.CLEAN)
+            }
+            withTimeout(5_000) {
+                val waiting = caller.await()
+                while (waiting.state != Thread.State.WAITING) delay(1)
+                obsolete.cancelAndJoin()
+                assertTrue(owner.isAlive)
+            }
+        } finally {
+            release.countDown()
+            owner.join(5_000)
+        }
+        assertFalse(owner.isAlive)
     }
 
     @Test fun aFailedRenderWorkerInterruptsAndJoinsTheOtherStripes() {

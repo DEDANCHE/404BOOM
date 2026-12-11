@@ -63,6 +63,19 @@ data class KitPad(
         return result
     }
 
+    internal fun previewRenderKey(recipe: PadRenderRecipe): KitPad {
+        val emptyPcm = ShortArray(0)
+        return copy(
+            pcm = emptyPcm,
+            stereoPcm = stereoPcm?.let { emptyPcm },
+            chipPatch = chipPatch?.let { it.copy(arpSemitones = it.arpSemitones.copyOf()) },
+            fmPatch = fmPatch?.let { it.copy(chordSemitones = it.chordSemitones.toList()) },
+            renderRecipe = recipe,
+            floatAudio = null,
+            stereoFloatAudio = null
+        )
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is KitPad) return false

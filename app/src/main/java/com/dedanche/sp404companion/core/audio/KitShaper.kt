@@ -255,7 +255,7 @@ data class PadRenderRecipe(
 data class KitTuning(val rootNote: Int, val scale: MusicalScale)
 
 object KitShaper {
-
+    private val previewCache = KitPreviewCache()
 
     fun shapeKit(
         pads: List<KitPad>,
@@ -275,7 +275,7 @@ object KitShaper {
         if (positions.isEmpty()) return pads
         val shaped = AudioRenderWorkers.mapIndexed(positions, maxParallelism) { _, index ->
             checkCancelled()
-            shapePad(pads[index], PadRenderRecipe(velocities[index], tailLimit, masterColor, profile), checkCancelled)
+            shapePreviewPad(pads[index], PadRenderRecipe(velocities[index], tailLimit, masterColor, profile), checkCancelled)
         }
         if (positions.size == pads.size) return shaped
         return pads.toMutableList().apply { positions.forEachIndexed { index, position -> this[position] = shaped[index] } }
@@ -286,6 +286,27 @@ object KitShaper {
         check(hasPatch(pad))
         checkCancelled()
         return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled)
+    }
+
+    private fun shapePreviewPad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
+        if (pad.preserveRenderedAudio || pad.vintageDrumPatch != null || !hasPatch(pad)) {
+            return shapePad(pad, recipe, checkCancelled)
+        }
+        val key = pad.previewRenderKey(recipe)
+        previewCache.get(key)?.let { cached ->
+            return OfflineFloatAdmission.run {
+                checkCancelled()
+                pad.copy(
+                    pcm = OfflineFloatAdmission.shorts(cached.mono.size) { cached.mono[it] },
+                    stereoPcm = cached.stereo?.let { pcm -> OfflineFloatAdmission.shorts(pcm.size) { pcm[it] } },
+                    renderRecipe = recipe
+                )
+            }
+        }
+        val shaped = shapePad(pad, recipe, checkCancelled)
+        checkCancelled()
+        previewCache.put(key, shaped)
+        return shaped
     }
 
     private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run {

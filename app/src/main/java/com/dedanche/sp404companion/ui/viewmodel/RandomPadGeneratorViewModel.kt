@@ -1617,12 +1617,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val color = current.masterColorMode
         _state.update { it.copy(statusMessage = "RESHAPING ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} (${color.label})...") }
         reshapeJob = launchRender launch@{
-            val checkCancelled: () -> Unit = { coroutineContext.ensureActive() }
             val sourcePads = existing.map { slot ->
                 val kp = slot.kitPad
                 if (KitShaper.hasPatch(kp)) kp.copy(preserveRenderedAudio = false) else kp
             }
-            val shaped = KitShaper.shapeKit(sourcePads, dyn, tail, seedInt, color, checkCancelled = checkCancelled)
+            val shaped = shapeBank(sourcePads, dyn, tail, seedInt, color)
             withContext(Dispatchers.Main.immediate) {
                 var mergedSlots: List<PadSlotUi> = emptyList()
                 var applied = false
