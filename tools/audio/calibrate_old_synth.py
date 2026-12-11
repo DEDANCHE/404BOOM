@@ -5,6 +5,8 @@ Usage:
   python tools/audio/calibrate_old_synth.py sp12 [--report]
   python tools/audio/calibrate_old_synth.py drumtraks [--report]
   python tools/audio/calibrate_old_synth.py lm2 [--report]
+  python tools/audio/calibrate_old_synth.py tr626 [--report]
+  python tools/audio/calibrate_old_synth.py tr505 [--report]
   python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --report
   python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --out <new.osm>
 
@@ -142,6 +144,62 @@ LM2_VOICES = (
     (132, "6544340429", "TAMB", 24836, 6, False, 12),
     (133, "8095280368", "RIDE", 24836, 3, False, 16),
     (134, "5830207396", "CRSH", 24836, 3, False, 16),
+)
+
+# --- Roland TR-626 -------------------------------------------------------------
+# (preset id, WAV file stem, label, family, max partials)
+TR626_VOICES = (
+    (412, "9795585728", "BASS 1", 0, 6),
+    (413, "2594875041", "BASS 2", 0, 6),
+    (414, "6846947956", "SNARE 1", 1, 8),
+    (415, "5571264402", "SNARE 2", 1, 8),
+    (416, "3315849626", "SNARE 3", 1, 8),
+    (417, "2950609143", "CLAP", 4, 8),
+    (418, "5177434252", "RIM", 7, 6),
+    (419, "8537872055", "CHH", 3, 12),
+    (420, "7024355751", "OHH", 3, 16),
+    (421, "2143427863", "TOM HI 1", 2, 8),
+    (422, "7222397259", "TOM MID 1", 2, 8),
+    (423, "8137600958", "TOM LOW 1", 2, 8),
+    (424, "7680701562", "TOM HI 2", 2, 8),
+    (425, "3348993708", "TOM MID 2", 2, 8),
+    (426, "3217077649", "TOM LOW 2", 2, 8),
+    (427, "9654230560", "COWBELL", 5, 12),
+    (428, "1090579645", "CLAVES", 7, 6),
+    (429, "8502102066", "TAMB", 6, 12),
+    (430, "6049732318", "SHAKER", 6, 12),
+    (431, "9522707424", "RIDE", 3, 16),
+    (432, "2326341704", "CRASH", 3, 16),
+    (433, "8659062980", "CUP", 3, 12),
+    (434, "4983538525", "CHINA", 3, 16),
+    (435, "7837908065", "AGOGO HI", 5, 12),
+    (436, "2678642266", "AGOGO LOW", 5, 12),
+    (437, "3342289552", "CONGA MUTE", 2, 8),
+    (438, "4991463073", "CONGA OPEN", 2, 8),
+    (439, "2869392547", "CONGA LOW", 2, 8),
+    (440, "5868472556", "TIMBALE HI", 2, 8),
+    (441, "8461034281", "TIMBALE LOW", 2, 8),
+)
+
+# --- Roland TR-505 -------------------------------------------------------------
+# (preset id, WAV file stem, label, family, max partials)
+TR505_VOICES = (
+    (316, "9260431556", "BASS DRUM", 0, 6),
+    (317, "4942605961", "CONGA LOW", 2, 8),
+    (318, "2130071045", "SNARE", 1, 8),
+    (319, "5265905551", "HAND CLAP", 4, 8),
+    (320, "3227370188", "CLOSED HH", 3, 12),
+    (321, "8782538977", "TIMBALE", 2, 8),
+    (322, "7365802322", "OPEN HH", 3, 16),
+    (323, "2375283542", "RIM SHOT", 7, 6),
+    (324, "3077090591", "TOM HIGH", 2, 8),
+    (325, "7178479115", "TOM MID", 2, 8),
+    (326, "3466169793", "TOM LOW", 2, 8),
+    (327, "7464761649", "COWBELL HI", 5, 12),
+    (328, "8881047705", "CONGA HIGH", 2, 8),
+    (329, "9500457257", "COWBELL LO", 5, 12),
+    (330, "1158580836", "RIDE", 3, 16),
+    (331, "1413894291", "CRASH", 3, 16),
 )
 
 # AM6070 companding curve used by the DMX EPROM images (mirrors OberheimEprom.kt).
@@ -826,6 +884,39 @@ def quantize_lm2_recorded(x):
     return np.clip(np.rint(np.asarray(x) * 32768.0), -32768.0, 32767.0) / 32768.0
 
 
+def load_tr626(stem):
+    path = RES / "tr626" / f"{stem}.dtc"
+    with wave.open(str(path), "rb") as w:
+        if w.getnchannels() != 1 or w.getframerate() != 25000 or w.getsampwidth() != 1:
+            raise ValueError(f"{stem}: unexpected TR-626 WAV format")
+        code = np.frombuffer(w.readframes(w.getnframes()), dtype=np.uint8).astype(float)
+    pcm = (code - 128.0) / 128.0
+    if len(pcm) >= 8 and abs(pcm[0]) > 0.04:
+        atk_len = min(max(4, int(25000 * 0.0005)), len(pcm) // 8)
+        for i in range(atk_len):
+            pcm[i] *= 0.5 * (1 - np.cos(np.pi * i / atk_len))
+    return pcm
+
+
+def quantize_tr626(x):
+    code = np.clip(np.rint(np.asarray(x) * 128.0) + 128.0, 0.0, 255.0)
+    return (code - 128.0) / 128.0
+
+
+def load_tr505(stem):
+    path = RES / "tr505" / f"{stem}.dtc"
+    with wave.open(str(path), "rb") as w:
+        if w.getnchannels() != 1 or w.getframerate() != 25000 or w.getsampwidth() != 1:
+            raise ValueError(f"{stem}: unexpected TR-505 WAV format")
+        code = np.frombuffer(w.readframes(w.getnframes()), dtype=np.uint8).astype(float)
+    return (code - 128.0) / 128.0
+
+
+def quantize_tr505(x):
+    code = np.clip(np.rint(np.asarray(x) * 128.0) + 128.0, 0.0, 255.0)
+    return (code - 128.0) / 128.0
+
+
 def decode_drumulator_mulaw(code):
     code = int(code) & 0xFF
     negative = code & 0x80 != 0
@@ -881,7 +972,7 @@ def drumulator_voices():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator"])
+    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
@@ -1043,9 +1134,65 @@ def main():
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
+    elif args.machine == "tr505":
+        for vid, stem, label, family, max_partials in TR505_VOICES:
+            if args.voice is not None and vid != args.voice:
+                continue
+            ref = load_tr505(stem)
+            clock = 25000
+            base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize_tr505, blend=blend)
+                out = quantize_tr505(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(
+                model, ref, quantize_tr505, DRUMTRAKS_SEED_SEARCH_COUNT
+            )
+            print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+            if args.wav:
+                args.wav.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_ref.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(ref, -1, 1) * 32767).astype("<i2").tobytes())
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_syn.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            models.append((vid, model))
+    elif args.machine == "tr626":
+        for vid, stem, label, family, max_partials in TR626_VOICES:
+            if args.voice is not None and vid != args.voice:
+                continue
+            ref = load_tr626(stem)
+            clock = 25000
+            base = analyse(ref, clock, max_partials, vid * 7919 + 1981, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize_tr626, blend=blend)
+                out = quantize_tr626(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(
+                model, ref, quantize_tr626, DRUMTRAKS_SEED_SEARCH_COUNT
+            )
+            print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
+            if args.wav:
+                args.wav.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_ref.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(ref, -1, 1) * 32767).astype("<i2").tobytes())
+                with wave.open(str(args.wav / f"{vid}_{label.replace(' ', '_')}_syn.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
+                    w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            models.append((vid, model))
     if not args.report:
-        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR"}[args.machine]
-        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm"}[args.machine]
+        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505"}[args.machine]
+        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm"}[args.machine]
         path = args.out or (RES / "synth" / filename)
         write_models(path, name, models)
 

@@ -3,6 +3,8 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.DrumulatorSampleBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
+import com.dedanche.sp404companion.core.audio.Tr626SynthBank
+import com.dedanche.sp404companion.core.audio.Tr505SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -29,7 +31,7 @@ class DrumulatorSynthBankTest {
         assertEquals(genres, VintageDrumSynth.menuBanksFor(VintageMachineGroup.DRUMULATOR_SYNTH))
         assertEquals(96, DrumulatorSynthBank.VOICE_COUNT)
         assertEquals(
-            DrumulatorSynthBank.FIRST_ID + DrumulatorSynthBank.VOICE_COUNT,
+            Tr505SynthBank.FIRST_ID + Tr505SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         val seen = mutableSetOf<Int>()

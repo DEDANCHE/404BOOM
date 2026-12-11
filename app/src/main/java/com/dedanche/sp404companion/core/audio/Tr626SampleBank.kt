@@ -91,6 +91,10 @@ internal object Tr626SampleBank {
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
+    internal fun family(id: Int): Int = voice(id)?.family ?: -1
+
+    internal fun clock(id: Int): Int = PLAYBACK_HZ
+
     fun generateKit(
         genre: VintageDrumGenre,
         activePadIndices: Set<Int>,
@@ -142,10 +146,24 @@ internal object Tr626SampleBank {
         val tunedClock = (PLAYBACK_HZ * 2.0.pow(patch.pitchSemitones / 12.0))
             .roundToInt()
             .coerceIn(4_000, 192_000)
-        val audio = WavFileDecoder.resampleFloat(source, 1, tunedClock, sampleRate, checkCancelled)
+        return reconstruct(source, tunedClock, v.id, v.family, v.drumVoice, patch, sampleRate, checkCancelled)
+    }
+
+    /** Shared TR-626 clock/DAC reconstruction for the sample bank and TR-626 SYNTH. */
+    internal fun reconstruct(
+        dac: FloatArray,
+        tunedClock: Int,
+        voiceId: Int,
+        family: Int,
+        drumVoice: DrumVoice?,
+        patch: VintageDrumPatch,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val audio = WavFileDecoder.resampleFloat(dac, 1, tunedClock, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
 
-        val dacProfile = when (v.family) {
+        val dacProfile = when (family) {
             0 -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(8_800f, tunedClock * 0.40f),
                 poles = 2,
@@ -157,13 +175,13 @@ internal object Tr626SampleBank {
                 eqQ = 0.9f
             )
             2 -> VintageDacDsp.DacProfile(
-                cutoffHz = minOf(if (v.drumVoice == DrumVoice.TOM) 1_350f else 2_100f, tunedClock * 0.36f),
+                cutoffHz = minOf(if (drumVoice == DrumVoice.TOM) 1_350f else 2_100f, tunedClock * 0.36f),
                 envSweepHz = minOf(7_000f, tunedClock * 0.38f),
                 envDecayMs = 22f,
                 poles = 4,
                 resonance = 0.02f,
                 drive = 0.01f,
-                tailVcaMs = when (v.id) {
+                tailVcaMs = when (voiceId) {
                     in (FIRST_ID + 9)..(FIRST_ID + 11) -> 85f
                     in (FIRST_ID + 12)..(FIRST_ID + 14) -> 60f
                     else -> 0f
@@ -174,7 +192,7 @@ internal object Tr626SampleBank {
                 poles = 2,
                 resonance = 0.02f,
                 drive = 0.05f,
-                tailVcaMs = if (v.drumVoice == DrumVoice.CYMBAL) 100f else 0f
+                tailVcaMs = if (drumVoice == DrumVoice.CYMBAL) 100f else 0f
             )
             else -> VintageDacDsp.DacProfile(
                 cutoffHz = minOf(9_600f, tunedClock * 0.42f),
@@ -187,9 +205,9 @@ internal object Tr626SampleBank {
         VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
 
         val voiceTrim = when {
-            v.family == 2 -> 0.82f
-            v.id == FIRST_ID + 20 || v.id == FIRST_ID + 22 -> 0.78f
-            v.family == 0 -> 0.90f
+            family == 2 -> 0.82f
+            voiceId == FIRST_ID + 20 || voiceId == FIRST_ID + 22 -> 0.78f
+            family == 0 -> 0.90f
             else -> 0.94f
         }
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f
@@ -222,8 +240,8 @@ internal object Tr626SampleBank {
             sampleRate,
             attackFadeMs = 0.6f,
             releaseFadeMs = when {
-                v.drumVoice == DrumVoice.OPEN_HAT || v.drumVoice == DrumVoice.CYMBAL -> 15f
-                v.id == FIRST_ID -> 12f
+                drumVoice == DrumVoice.OPEN_HAT || drumVoice == DrumVoice.CYMBAL -> 15f
+                voiceId == FIRST_ID -> 12f
                 else -> 4f
             }
         )

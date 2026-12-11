@@ -242,8 +242,10 @@ Copyright © 2026 DEDANCHE.
 - **SP-12 (1985)** — Kit A and Kit B.
 - **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC. The SP-12 sample kits remain unchanged and available separately.
 - **505 (1986)** — 16-pad kit.
+- **505 SYNTH** — 16-pad pure-synthesis 505 kit calibrated only on the bundled 25 kHz TR-505 voices. The original 505 samples remain separate and unchanged.
 - **RZ-1 (1986)** — 16-pad kit.
 - **626 (1987)** — Kit A and Kit B.
+- **626 SYNTH** — Kit A and Kit B rendered by pure synthesis, calibrated only on the bundled 25 kHz TR-626 WAV voices. The original TR-626 sample banks remain separate and unchanged.
 - Every `[OLD]` voice exposes independent `PIT`, `DEC`, `TON`, `DRV`, `PNC` and `RES` controls. `VOL` is fixed at 100%; all six controls are neutral by default so the bundled sample is unchanged.
 - 707, 727, RZ-1 and DRUMTRAKS fill all 16 pads.
 - New kits start at 0 semitones and 100% pad level.
