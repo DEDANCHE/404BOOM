@@ -175,9 +175,21 @@ internal object DrumulatorSampleBank {
         )
     }
 
-    fun baseGenre(genre: VintageDrumGenre): VintageDrumGenre = genre
+    fun baseGenre(genre: VintageDrumGenre): VintageDrumGenre = when (genre) {
+        VintageDrumGenre.DRUMULATOR_SYNTH_STOCK -> VintageDrumGenre.DRUMULATOR_STOCK
+        VintageDrumGenre.DRUMULATOR_SYNTH_ROCK -> VintageDrumGenre.DRUMULATOR_ROCK
+        VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ -> VintageDrumGenre.DRUMULATOR_JAZZ
+        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1 -> VintageDrumGenre.DRUMULATOR_ELECTRIC1
+        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2 -> VintageDrumGenre.DRUMULATOR_ELECTRIC2
+        VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE -> VintageDrumGenre.DRUMULATOR_ALTERNATIVE
+        else -> genre
+    }
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.second?.drumVoice
+
+    internal fun family(id: Int): Int = voice(id)?.second?.family ?: -1
+
+    internal fun clock(id: Int): Int = PLAYBACK_HZ
 
     fun generateKit(
         genre: VintageDrumGenre,
@@ -214,9 +226,20 @@ internal object DrumulatorSampleBank {
                 decodeMuLaw(bytes[i].toInt() and 255)
             }
         }
-        val audio = WavFileDecoder.resampleFloat(source, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
+        return reconstruct(source, voice.family, patch, sampleRate, checkCancelled)
+    }
+
+    /** Shared μ-law clock/DAC reconstruction for the original bank and DRUMULATOR SYNTH. */
+    internal fun reconstruct(
+        dac: FloatArray,
+        family: Int,
+        patch: VintageDrumPatch,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val audio = WavFileDecoder.resampleFloat(dac, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
-        val dacProfile = when (voice.family) {
+        val dacProfile = when (family) {
             0 -> VintageDacDsp.DacProfile(
                 cutoffHz = 7_600f,
                 envSweepHz = 2_800f,
@@ -267,12 +290,27 @@ internal object DrumulatorSampleBank {
         return out
     }
 
-    private fun decodeMuLaw(code: Int): Float {
+    internal fun decodeMuLaw(code: Int): Float {
         val negative = code and 0x80 != 0
         val chord = (code ushr 4) and 7
         val step = code and 15
         val units = (((2 * step + 33) shl chord) - 33).coerceAtLeast(0)
         val magnitude = units / 8031f
         return if (negative) -magnitude else magnitude
+    }
+
+    internal fun encodeMuLaw(sample: Float): Float {
+        val magnitude = sample.coerceIn(-1f, 1f)
+        var bestCode = 0
+        var bestError = Float.POSITIVE_INFINITY
+        for (code in 0 until 256) {
+            val candidate = decodeMuLaw(code)
+            val error = abs(candidate - magnitude)
+            if (error < bestError) {
+                bestError = error
+                bestCode = code
+            }
+        }
+        return decodeMuLaw(bestCode)
     }
 }
