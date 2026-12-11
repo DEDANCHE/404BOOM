@@ -39,25 +39,26 @@ TRANSIENT_MS = 6.0
 SMOOTHNESS = 0.02  # frame-to-frame complex-amplitude penalty (per sample of spacing)
 RIDGE = 1e-6
 NOISE_BLENDS = (0.0, 0.5, 1.0)  # residual-power vs power-difference noise targets
+SEED_SEARCH_COUNT = 256
 SILENT_CODE = 255  # 0.5 dB steps: 0 = 0 dBFS, 254 = -127 dBFS, 255 = silence
 
 # --- Oberheim DMX ---------------------------------------------------------------
 # (preset id, EPROM file, label, family, playback clock or None for the file rate, max partials)
 DMX_VOICES = (
     (91, "9263425491", "KICK", 0, 24000, 3),
-    (92, "3323627492", "REGGAE SD", 1, None, 6),
+    (92, "3323627492", "REGGAE SD", 1, None, 16),
     (93, "7339653599", "SNARE", 1, 32000, 6),
     (135, "7139595696", "CLAP", 4, None, 2),
-    (95, "8201198831", "HI-HAT", 3, 24000, 8),
+    (95, "8201198831", "HI-HAT", 3, 24000, 16),
     (96, "8034713198", "CLICK", 7, None, 4),
-    (97, "9717693158", "LONG HH", 3, None, 8),
+    (97, "9717693158", "LONG HH", 3, None, 16),
     (98, "9677619239", "RIM", 7, None, 4),
     (99, "8410219252", "TOM 1", 2, 12000, 4),
     (100, "4886554214", "TOM 2", 2, 12000, 4),
     (101, "7745950760", "CLAVES", 7, None, 4),
-    (102, "5972184783", "COWBELL", 5, None, 6),
-    (103, "4791564966", "TAMB", 6, None, 8),
-    (104, "3623425135", "SHAKER", 6, None, 4),
+    (102, "5972184783", "COWBELL", 5, None, 16),
+    (103, "4791564966", "TAMB", 6, None, 16),
+    (104, "3623425135", "SHAKER", 6, None, 16),
     (105, "5464695196", "RIDE", 3, 24000, 12),
     (106, "6909191790", "CRASH", 3, 24000, 12),
 )
@@ -554,6 +555,30 @@ def scores(ref, out, clock):
 
 # --- Model file -----------------------------------------------------------------------
 
+def refine_noise_seed(model, ref, quantize):
+    """Fit the deterministic band-noise phase without touching the sampled DMX bank."""
+    base_seed = model["seed"]
+    best_seed = base_seed
+    best_out = quantize(synth(model))
+    best_env, best_spec = scores(ref, best_out, model["clock"])
+    best_key = best_env + best_spec
+    for i in range(1, SEED_SEARCH_COUNT + 1):
+        seed = (base_seed + i * 0x9E3779B1) & 0xFFFFFFFF
+        candidate = dict(model)
+        candidate["seed"] = seed
+        out = quantize(synth(candidate))
+        env_err, spec_err = scores(ref, out, model["clock"])
+        key = env_err + spec_err
+        if key < best_key:
+            best_key = key
+            best_seed = seed
+            best_out = out
+            best_env = env_err
+            best_spec = spec_err
+    model["seed"] = best_seed
+    return model, best_out, best_env, best_spec
+
+
 def write_models(path, machine, models):
     lines = [
         f"OSM1 {machine}",
@@ -597,6 +622,7 @@ def main():
             if best is None or env_err + lsd < best[0]:
                 best = (env_err + lsd, model, out, env_err, lsd)
         _, model, out, env_err, lsd = best
+        model, out, env_err, lsd = refine_noise_seed(model, ref, companded_8bit)
         print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f}")
         if args.wav:
             args.wav.mkdir(parents=True, exist_ok=True)
