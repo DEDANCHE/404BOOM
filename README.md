@@ -16,7 +16,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and
 | Group | Tabs |
 | --- | --- |
 | `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles and SHATTA on both machines), `[FM]` FM percussion, `[MDL]` modal resonators, `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` 10 selectable vintage drum machines plus DMX SYNTH |
+| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` seven vintage machines rendered by synthesis |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -227,27 +227,16 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose a model:
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose a synth model. Bundled sample banks are retained for references and saved kits.
 
-- **DMX (1981)** — 16-pad kit.
 - **DMX SYNTH** — the DMX kit rendered by pure synthesis (no samples). Each voice model was fitted only to the bundled DMX voice at its playback clock by `tools/audio/calibrate_old_synth.py`, then written to a virtual 8-bit companded EPROM and played through the DMX clock and DAC stage. `PIT` changes the playback clock like the DMX.
-- **LM2 (1982)** — 16-pad kit.
-- **LM2 SYNTH** — 16-pad LM2 kit rendered by pure synthesis and calibrated only on the bundled LM-2 capture/ROM resources. The original LM2 samples remain available separately.
-- **DRUMTRAKS (1984)** — one kit.
-- **DRUMTRAKS SYNTH** — the 16-pad Drumtraks kit rendered by pure synthesis, calibrated only on the bundled Drumtraks EPROM bank. The original Drumtraks samples remain separate and unchanged.
-- **707 (1985)** — 16-pad kit.
-- **727 (1985)** — 16-pad kit.
-- **DRUMULATOR (1985)** — six kits: Stock, Rock, Jazz, Electric 1, Electric 2 and Alternative.
+- **LM2 SYNTH** — 16-pad LM2 kit rendered by pure synthesis and calibrated only on the bundled LM-2 capture/ROM resources.
+- **DRUMTRAKS SYNTH** — the 16-pad Drumtraks kit rendered by pure synthesis, calibrated only on the bundled Drumtraks EPROM bank.
 - **DRUMULATOR SYNTH** — pure-synthesis variants of all six bundled Drumulator kits, calibrated only on the corresponding Drumulator preset resources.
-- **SP-12 (1985)** — Kit A and Kit B.
-- **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC. The SP-12 sample kits remain unchanged and available separately.
-- **505 (1986)** — 16-pad kit.
-- **505 SYNTH** — 16-pad pure-synthesis 505 kit calibrated only on the bundled 25 kHz TR-505 voices. The original 505 samples remain separate and unchanged.
-- **RZ-1 (1986)** — 16-pad kit.
-- **626 (1987)** — Kit A and Kit B.
-- **626 SYNTH** — Kit A and Kit B rendered by pure synthesis, calibrated only on the bundled 25 kHz TR-626 WAV voices. The original TR-626 sample banks remain separate and unchanged.
-- Every `[OLD]` voice exposes independent `PIT`, `DEC`, `TON`, `DRV`, `PNC` and `RES` controls. `VOL` is fixed at 100%; all six controls are neutral by default so the bundled sample is unchanged.
-- 707, 727, RZ-1 and DRUMTRAKS fill all 16 pads.
+- **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC.
+- **505 SYNTH** — 16-pad pure-synthesis 505 kit calibrated only on the bundled 25 kHz TR-505 voices.
+- **626 SYNTH** — Kit A and Kit B rendered by pure synthesis, calibrated only on the bundled 25 kHz TR-626 WAV voices.
+- Every `[OLD]` voice exposes independent `PIT`, `DEC`, `TON`, `DRV`, `PNC` and `RES` controls. `VOL` is fixed at 100%; all six controls are neutral by default to preserve the factory voicing.
 - New kits start at 0 semitones and 100% pad level.
 
 ### `[FM]` Four-Operator Percussion

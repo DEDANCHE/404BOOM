@@ -74,6 +74,34 @@ class Tr505SynthBankTest {
     }
 
     @Test
+    fun revisedClapAndCrashKeepTheirReferenceEnvelopesAfterTheDac() {
+        val references = Tr505SampleBank.generateKit(emptySet()) {}
+        val models = Tr505SynthBank.generateKit(emptySet()) {}
+        for (rate in listOf(48_000, 96_000)) OfflineRenderRate.at(rate) {
+            for ((index, limitDb) in listOf(3 to 1.25, 15 to 0.41)) {
+                val reference = VintageDrumSynth.renderFloat(requireNotNull(references[index].vintageDrumPatch))
+                val result = VintageDrumSynth.renderFloat(requireNotNull(models[index].vintageDrumPatch))
+                assertEquals(reference.size, result.size)
+                val window = rate / 200
+                fun envelope(pcm: FloatArray): DoubleArray {
+                    val energy = DoubleArray(pcm.size + 1)
+                    for (i in pcm.indices) energy[i + 1] = energy[i] + pcm[i].toDouble() * pcm[i]
+                    return DoubleArray(pcm.size) { i ->
+                        (energy[minOf(pcm.size, i + window / 2 + 1)] - energy[maxOf(0, i - window / 2)]) / window
+                    }
+                }
+                val a = envelope(reference)
+                val b = envelope(result)
+                val floor = a.max() * 1e-5
+                val live = a.indices.filter { a[it] > floor }
+                val error = live.sumOf { a[it] * abs(10 * log10((a[it] + 1e-12) / (b[it] + 1e-12))) } /
+                    live.sumOf { a[it] }
+                assertTrue("${references[index].name} at $rate Hz has $error dB envelope error", error < limitDb)
+            }
+        }
+    }
+
+    @Test
     fun seedAndHardwareDecayBehaviorRemainStable() {
         val patch = VintageDrumPatch(
             presetId = Tr505SynthBank.FIRST_ID,

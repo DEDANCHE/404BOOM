@@ -99,7 +99,7 @@ internal enum class DrumHitBank(val tab: Int, val tag: String, val label: String
         addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
         addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY }, ChipDrumSynth::generateRandomChipKit)
         if (group != Group.PEDAL_HAT) {
-            addSource("OLD", VintageDrumSynth.factoryBanks, ::oldDrumKit)
+            addSource("OLD", VintageDrumSynth.selectableBanks, ::oldDrumKit)
         }
         if (this == BASS_DRUM || this == SNARE_DRUM) {
             addSource("PRC", MembraneDrumGenre.entries, MembraneDrumSynth::generateRandomMembraneKit)

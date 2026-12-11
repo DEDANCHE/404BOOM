@@ -11,22 +11,22 @@ enum class VintageMachineGroup(
     val shortLabel: String
 ) {
     DMX("DMX (1981)", "DMX (1981)"),
-    DMX_SYNTH("DMX SYNTH", "DMX SYNTH"),
+    DMX_SYNTH("DMX (1981)", "DMX SYNTH"),
     LM2("LM2 (1982)", "LM2 (1982)"),
-    LM2_SYNTH("LM2 SYNTH", "LM2 SYNTH"),
+    LM2_SYNTH("LM2 (1982)", "LM2 SYNTH"),
     DRUMTRAKS("DRUMTRAKS (1984)", "DRUMTRAKS (1984)"),
-    DRUMTRAKS_SYNTH("DRUMTRAKS SYNTH", "DRUMTRAKS SYNTH"),
+    DRUMTRAKS_SYNTH("DRUMTRAKS (1984)", "DRUMTRAKS SYNTH"),
     TR707("707 (1985)", "707 (1985)"),
     TR727("727 (1985)", "727 (1985)"),
     DRUMULATOR("DRUMULATOR (1985)", "DRUMULATOR (1985)"),
-    DRUMULATOR_SYNTH("DRUMULATOR SYNTH", "DRUMULATOR SYNTH"),
+    DRUMULATOR_SYNTH("DRUMULATOR (1985)", "DRUMULATOR SYNTH"),
     SP12("SP-12 (1985)", "SP-12 (1985)"),
-    SP12_SYNTH("SP-12 SYNTH", "SP-12 SYNTH"),
+    SP12_SYNTH("SP-12 (1985)", "SP-12 SYNTH"),
     TR505("505 (1986)", "505 (1986)"),
-    TR505_SYNTH("505 SYNTH", "505 SYNTH"),
+    TR505_SYNTH("505 (1986)", "505 SYNTH"),
     RZ1("RZ-1 (1986)", "RZ-1 (1986)"),
     TR626("626 (1987)", "626 (1987)"),
-    TR626_SYNTH("626 SYNTH", "626 SYNTH")
+    TR626_SYNTH("626 (1987)", "626 SYNTH")
 }
 
 /**
@@ -310,11 +310,24 @@ object VintageDrumSynth {
         else -> factoryBanks.filter { it.machineGroup == machine }
     }
 
-    private val wildcardBanks: List<VintageDrumGenre> = factoryBanks
-        .mapNotNull { it.machineGroup }
-        .distinct()
-        .flatMap(::menuBanksFor)
-        .distinct()
+    private val synthMachines = mapOf(
+        VintageMachineGroup.DMX to VintageMachineGroup.DMX_SYNTH,
+        VintageMachineGroup.LM2 to VintageMachineGroup.LM2_SYNTH,
+        VintageMachineGroup.DRUMTRAKS to VintageMachineGroup.DRUMTRAKS_SYNTH,
+        VintageMachineGroup.DRUMULATOR to VintageMachineGroup.DRUMULATOR_SYNTH,
+        VintageMachineGroup.SP12 to VintageMachineGroup.SP12_SYNTH,
+        VintageMachineGroup.TR505 to VintageMachineGroup.TR505_SYNTH,
+        VintageMachineGroup.TR626 to VintageMachineGroup.TR626_SYNTH
+    )
+
+    val selectableBanks: List<VintageDrumGenre> = factoryBanks.filter { it.machineGroup in synthMachines.values }
+
+    fun playableSelection(genre: VintageDrumGenre): VintageDrumGenre =
+        if (genre == VintageDrumGenre.ANY || genre in selectableBanks) genre
+        else selectableBanks.firstOrNull { it.machineGroup == synthMachines[genre.machineGroup] }
+            ?: VintageDrumGenre.DMX_SYNTH
+
+    private val wildcardBanks = selectableBanks
 
     internal fun hasActivePreset(id: Int): Boolean =
         OberheimSampleBank.contains(id) || LinnDrumSampleBank.contains(id) ||

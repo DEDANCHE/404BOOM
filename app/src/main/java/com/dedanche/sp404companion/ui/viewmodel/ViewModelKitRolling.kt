@@ -36,7 +36,9 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
     val st = _state.value
     val targetTab = st.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
     val currentPads = st.padsForTab(targetTab)
-    if (currentPads.size == 16 && currentPads.all { it.isLocked }) {
+    val replacesLegacyOldKit = targetTab == VintageDrumSynth.TAB &&
+        st.resolvedVintageDrumGenre !in VintageDrumSynth.selectableBanks
+    if (!replacesLegacyOldKit && currentPads.size == 16 && currentPads.all { it.isLocked }) {
         _state.update { it.copy(statusMessage = "ALL 16 PADS LOCKED — UNLOCK A PAD TO ROLL") }
         return
     }
@@ -751,7 +753,7 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
     vintageDrumRollJob = launchRender launch@{
         val current = _state.value
         val selected = current.selectedVintageDrumGenre
-        val roll = GenerationCoordinator.prepare(selected, VintageDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepare(VintageDrumSynth.playableSelection(selected), VintageDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
         val resolvedGenre = roll.resolvedGenre
         val sameMachine = resolvedGenre.machineGroup != null &&

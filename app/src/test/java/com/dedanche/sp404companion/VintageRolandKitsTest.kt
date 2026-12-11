@@ -315,6 +315,19 @@ class VintageRolandKitsTest {
 
 
     @Test
+    fun oldSelectionAndWildcardUseOnlySynthesizers() {
+        val synthBanks = VintageDrumSynth.selectableBanks
+        assertEquals(7, synthBanks.map { it.machineGroup }.distinct().size)
+        assertTrue(synthBanks.all { it.machineGroup?.name?.endsWith("_SYNTH") == true })
+        val random = Random(505)
+        repeat(64) {
+            assertTrue(VintageDrumSynth.resolveGenre(VintageDrumGenre.ANY, random) in synthBanks)
+        }
+        assertEquals(VintageDrumGenre.TR505_SYNTH, VintageDrumSynth.playableSelection(VintageDrumGenre.TR505_SAMPLES))
+        assertEquals(VintageDrumGenre.DMX_SYNTH, VintageDrumSynth.playableSelection(VintageDrumGenre.TR707_SAMPLES))
+    }
+
+    @Test
     fun everyOldMachineExposesOnlyItsFactoryBanks() {
         val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
         assertEquals(17, machines.size)

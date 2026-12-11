@@ -411,7 +411,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 val resAfricanPerc = restored.resolvedAfricanPercGenre ?: (if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre)
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
                 val resMallet = restored.resolvedMalletGenre ?: (if (restored.selectedMalletGenre == MalletGenre.ANY) MalletGenre.CONCERT_MARIMBA else restored.selectedMalletGenre)
-                val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_SAMPLES else restored.selectedVintageDrumGenre)
+                val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_SYNTH else restored.selectedVintageDrumGenre)
 
                 withContext(Dispatchers.Main.immediate) {
                     pendingEngineTabs += EngineTab.entries.filter {
@@ -467,7 +467,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                         selectedMalletGenre = restored.selectedMalletGenre,
                         resolvedMalletGenre = resMallet,
                         malletSeedHex = restored.malletSeedHex,
-                        selectedVintageDrumGenre = restored.selectedVintageDrumGenre,
+                        selectedVintageDrumGenre = VintageDrumSynth.playableSelection(restored.selectedVintageDrumGenre),
                         resolvedVintageDrumGenre = resVintage,
                         vintageDrumSeedHex = restored.vintageDrumSeedHex,
                         selectedScale = restored.selectedScale,
@@ -921,6 +921,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
+        if (VintageDrumSynth.playableSelection(genre) != genre) return
         cancelRollForTab(VintageDrumSynth.TAB)
         val current = _state.value
         val prevMachine = current.selectedVintageDrumGenre.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup
