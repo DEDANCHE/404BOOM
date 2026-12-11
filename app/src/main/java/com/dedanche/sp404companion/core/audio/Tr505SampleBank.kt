@@ -66,6 +66,10 @@ internal object Tr505SampleBank {
 
     fun drumVoice(id: Int): DrumVoice? = voice(id)?.drumVoice
 
+    internal fun family(id: Int): Int = voice(id)?.family ?: -1
+
+    internal fun clock(id: Int): Int = PLAYBACK_HZ
+
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         voices.mapIndexed { index, voice ->
             checkCancelled()
@@ -100,9 +104,22 @@ internal object Tr505SampleBank {
             }
             FloatArray(wav.pcmData.size) { wav.pcmData[it] / 32768f }
         }
-        val audio = WavFileDecoder.resampleFloat(source, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
+        return reconstruct(source, v.id, v.family, v.drumVoice, patch, sampleRate, checkCancelled)
+    }
+
+    /** Shared TR-505 clock/DAC reconstruction for the sample and pure-synthesis banks. */
+    internal fun reconstruct(
+        dac: FloatArray,
+        voiceId: Int,
+        family: Int,
+        drumVoice: DrumVoice?,
+        patch: VintageDrumPatch,
+        sampleRate: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val audio = WavFileDecoder.resampleFloat(dac, 1, PLAYBACK_HZ, sampleRate, checkCancelled)
         if (audio.isEmpty()) return audio
-        val expDecayMs = when (v.id) {
+        val expDecayMs = when (voiceId) {
             317 -> 135f
             321 -> 200f
             324, 325, 326 -> 220f
@@ -110,7 +127,7 @@ internal object Tr505SampleBank {
             331 -> 520f
             else -> 0f
         }
-        val expHoldMs = when (v.id) {
+        val expHoldMs = when (voiceId) {
             317 -> 15f
             321 -> 18f
             324, 325, 326 -> 20f
@@ -118,7 +135,7 @@ internal object Tr505SampleBank {
             322 -> 10f
             else -> 8f
         }
-        val dacProfile = when (v.family) {
+        val dacProfile = when (family) {
             0 -> VintageDacDsp.DacProfile(
                 cutoffHz = 8_800f,
                 poles = 2,
@@ -130,7 +147,7 @@ internal object Tr505SampleBank {
                 eqQ = 0.9f
             )
             2 -> VintageDacDsp.DacProfile(
-                cutoffHz = when (v.id) {
+                cutoffHz = when (voiceId) {
                     324, 325, 326 -> 1_050f
                     321 -> 1_650f
                     317 -> 1_750f
@@ -163,10 +180,10 @@ internal object Tr505SampleBank {
             )
         }
         VintageDacDsp.processMachineDacInPlace(audio, sampleRate, dacProfile)
-        val voiceTrim = when (v.family) {
+        val voiceTrim = when (family) {
             2 -> 0.76f // Toms/Congas/Timbale sit hot in the raw TR-505 ROM
             0 -> 0.86f
-            3 -> if (v.drumVoice == DrumVoice.CYMBAL && v.id == 331) 0.74f else 0.94f
+            3 -> if (drumVoice == DrumVoice.CYMBAL && voiceId == 331) 0.74f else 0.94f
             else -> 0.90f
         }
         val peak = audio.maxOfOrNull { abs(it) } ?: 0f

@@ -5,6 +5,8 @@ import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.LinnDrumSampleBank
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
+import com.dedanche.sp404companion.core.audio.Tr626SynthBank
+import com.dedanche.sp404companion.core.audio.Tr505SynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.OberheimEprom
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
@@ -27,7 +29,7 @@ class Lm2SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.LM2_SYNTH)
         )
         assertEquals(
-            DrumulatorSynthBank.FIRST_ID + DrumulatorSynthBank.VOICE_COUNT,
+            Tr505SynthBank.FIRST_ID + Tr505SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(

@@ -715,7 +715,9 @@ object AsciiGrooveSequencer {
                 vintageDrumGenre.machineGroup == VintageMachineGroup.LM2 ||
                     vintageDrumGenre.machineGroup == VintageMachineGroup.LM2_SYNTH ||
                     vintageDrumGenre.machineGroup == VintageMachineGroup.TR505 ||
-                    vintageDrumGenre == VintageDrumGenre.TR626_LATIN_SAMPLES
+                    vintageDrumGenre.machineGroup == VintageMachineGroup.TR505_SYNTH ||
+                    vintageDrumGenre == VintageDrumGenre.TR626_LATIN_SAMPLES ||
+                    vintageDrumGenre == VintageDrumGenre.TR626_SYNTH_LATIN
                 )
         ) {
             return mapped.copy(steps = mapped.steps.map { step ->
