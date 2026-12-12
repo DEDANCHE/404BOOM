@@ -113,6 +113,9 @@ internal fun TrXsPadEditorSection(
     onOpenSwapDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pitchInt = pitchSemitones.roundToInt()
+    val pitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(activeSlot.audio?.size ?: 0, activeSlot.channels, pitchInt.toFloat())
+    val hasTrim = startTrim > 0f || endTrim < 1f
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -167,7 +170,7 @@ internal fun TrXsPadEditorSection(
                 label = if (isRenderingPreview) "[...]" else "[PLAY]",
                 fg = fg,
                 bg = bg,
-                enabled = true,
+                enabled = pitchFits,
                 modifier = Modifier.weight(1f)
             ) {
                 if (!activeSlot.isUserSample || activeSlot.audio == null) {
@@ -183,13 +186,13 @@ internal fun TrXsPadEditorSection(
                 val raw = activeSlot.audio ?: return@TrAsciiPillButton
                 val sr = activeSlot.sampleRate
                 val ch = activeSlot.channels
-                val gain = (activeSlot.level.coerceIn(0, 127) / 127f).coerceAtLeast(0.12f)
+                val gain = (activeSlot.level.coerceIn(0, 127) / 127f)
                 val sTrim = startTrim
                 val eTrim = endTrim
-                val pitch = pitchSemitones
+                val pitch = pitchInt.toFloat()
                 val fi = fadeInMs
                 val fo = fadeOutMs
-                val needsDsp = sTrim > 0.001f || eTrim < 0.999f || abs(pitch) >= 1f || fi > 0.5f || fo > 0.5f
+                val needsDsp = hasTrim || abs(pitch) >= 1f || fi > 0.5f || fo > 0.5f
                 if (!needsDsp) {
                     onCancelPreview()
                     audioPlayer.play(raw, sr, ch, gain = gain)
@@ -197,12 +200,12 @@ internal fun TrXsPadEditorSection(
                     onLaunchPreview { playScope ->
                         var preview = raw
                         playScope.ensureActive()
-                        if (sTrim > 0.001f || eTrim < 0.999f) {
+                        if (hasTrim) {
                             preview = TrDspProcessor.trim(preview, ch, sTrim, eTrim)
                         }
                         playScope.ensureActive()
                         if (abs(pitch) >= 1f) {
-                            preview = TrDspProcessor.pitchShift(preview, ch, pitch)
+                            preview = TrDspProcessor.pitchShift(preview, ch, pitch) { playScope.ensureActive() }
                         }
                         playScope.ensureActive()
                         if (fi > 0.5f || fo > 0.5f) {
@@ -240,6 +243,7 @@ internal fun TrXsPadEditorSection(
                 val padId = activeSlot.padId
                 TrAsciiPillButton(
                     label = "[TRIM]",
+                    enabled = hasTrim,
                     fg = palette.positive,
                     bg = bg,
                     modifier = Modifier.weight(1f)
@@ -281,9 +285,8 @@ internal fun TrXsPadEditorSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val pitchInt = pitchSemitones.roundToInt()
                     Text(
-                        text = "PITCH ${if (pitchInt > 0) "+$pitchInt" else "$pitchInt"}st",
+                        text = if (!pitchFits) ">4MB: TRIM" else "PITCH ${if (pitchInt > 0) "+$pitchInt" else "$pitchInt"}st",
                         color = fg,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
@@ -304,7 +307,7 @@ internal fun TrXsPadEditorSection(
                         label = "[APPLY]",
                         fg = accent,
                         bg = bg,
-                        enabled = abs(pitchInt) >= 1
+                        enabled = pitchFits && abs(pitchInt) >= 1
                     ) {
                         val semi = pitchInt.toFloat()
                         val undoEntry = TrKitUndoEntry(mapOf(padIdx to captureSlotSnapshot(activeSlot)), "PITCH $padId")
@@ -314,7 +317,7 @@ internal fun TrXsPadEditorSection(
                                 checkCancelled()
                                 val s = copy.slots.getOrNull(padIdx) ?: return@onRunDspAsync null
                                 val aud = s.audio ?: return@onRunDspAsync null
-                                s.audio = TrDspProcessor.pitchShift(aud, s.channels, semi)
+                                s.audio = TrDspProcessor.pitchShift(aud, s.channels, semi, checkCancelled)
                                 copy to "PITCH ${if (pitchInt > 0) "+$pitchInt" else "$pitchInt"}st -> $padId"
                             },
                             {
@@ -433,39 +436,34 @@ internal fun TrXsPadEditorSection(
                             { onPushUndo(undoEntry) }
                         )
                     }
-                    TrAsciiPillButton("[AUTO-FIT]", accent, bg, modifier = Modifier.weight(1.25f)) {
-                        // Snapshot ALL user pads so a single [<] Undo reverts the entire AUTO-FIT!
-                        val allSnaps = linkedMapOf<Int, TrPadUndoSnapshot>()
-                        for (i in 0 until kit.padCount) {
-                            val s = kit.slots.getOrNull(i) ?: continue
-                            if (s.isUserSample && s.audio != null) {
-                                allSnaps[i] = captureSlotSnapshot(s)
-                            }
+                    val slots = kit.slots.take(kit.padCount)
+                    TrAsciiPillButton(
+                        "[AUTO-FIT]", accent, bg, modifier = Modifier.weight(1.25f),
+                        enabled = kit.exceedsKitLimit || slots.any { it.allocatedBytes > KitData.MAX_SAMPLE_BYTES }
+                    ) {
+                        // Cap each sample, then reduce only the longest allocations until the kit fits.
+                        val limits = slots.map { minOf(it.allocatedBlocks, KitData.MAX_SAMPLE_BYTES / KitData.BLOCK_SIZE) }.toMutableList()
+                        var excess = limits.sum() - KitData.MAX_KIT_BLOCKS
+                        while (excess > 0) {
+                            val largest = limits.indices.maxByOrNull { limits[it] } ?: return@TrAsciiPillButton
+                            limits[largest]--
+                            excess--
                         }
+                        val allSnaps = slots.indices.filter { slots[it].allocatedBlocks > limits[it] }
+                            .associateWith { captureSlotSnapshot(slots[it]) }
                         val undoEntry = TrKitUndoEntry(allSnaps, "AUTO-FIT KIT")
                         onRunDspAsync(
                             "AUTO-FITTING KIT...",
                             { copy, checkCancelled ->
                                 val beforeBlk = copy.totalAllocatedBlocks
-                                var count = 0
-                                for (s in copy.slots.take(copy.padCount)) {
+                                for (index in allSnaps.keys) {
                                     checkCancelled()
-                                    if (s.isUserSample && s.audio != null) {
-                                        var buf = s.audio!!
-                                        if (s.channels > 1) {
-                                            buf = TrDspProcessor.convertToMono(buf, s.channels)
-                                            s.channels = 1
-                                        }
-                                        buf = TrDspProcessor.normalize(buf)
-                                        buf = TrDspProcessor.fitToOneBlock(buf, s.sampleRate, s.channels)
-                                        s.audio = buf
-                                        count++
-                                    }
+                                    val slot = copy.slots[index]
+                                    val audio = slot.audio ?: return@onRunDspAsync null
+                                    slot.audio = TrDspProcessor.fitToBlocks(audio, slot.sampleRate, slot.channels, limits[index])
                                 }
-                                if (count > 0) {
-                                    val saved = (beforeBlk - copy.totalAllocatedBlocks).coerceAtLeast(0)
-                                    copy to "AUTO-FIT: $count PADS (-$saved BLK)"
-                                } else null
+                                val saved = beforeBlk - copy.totalAllocatedBlocks
+                                copy to "AUTO-FIT: ${allSnaps.size} PADS (-$saved BLK)"
                             },
                             { if (allSnaps.isNotEmpty()) onPushUndo(undoEntry) }
                         )

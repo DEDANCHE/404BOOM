@@ -83,12 +83,13 @@ internal object ModalKitGenerator {
         checked()
         val targetGenre = ModalDrumSynth.resolveGenre(genre, random)
         if (targetGenre in setOf(ModalDrumGenre.BELE, ModalDrumGenre.GWO_KA, ModalDrumGenre.SHATTA)) {
-            return CaribbeanModalProfiles.patches(targetGenre, random, rootNote).mapIndexed { index, (name, raw) ->
+            val caribbean = CaribbeanModalProfiles.patches(targetGenre, random, rootNote).mapIndexed { index, (name, raw) ->
                 checked()
                 val patch = raw.validated()
                 val mg = if (patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT) ChokeGroups.HATS else 0
-                KitPad(index, name, if (index in activePadIndices) ModalDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), muteGroup = mg, modalPatch = patch)
+                KitPad(index, name, ShortArray(0), muteGroup = mg, modalPatch = patch)
             }
+            return renderBank(caribbean, activePadIndices, checked)
         }
         val pads = ArrayList<KitPad>(16)
 
@@ -745,13 +746,11 @@ internal object ModalKitGenerator {
             )
         }
 
-        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
-            checked()
-            if (pad.padIndex in activePadIndices) pad.copy(pcm = ModalDrumSynth.render(pad.modalPatch!!, checkCancelled = checked)) else pad
-        }
-        val activeCount = pads.count { it.padIndex in activePadIndices }
-        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
-        checked()
-        return result
+        return renderBank(pads, activePadIndices, checked)
     }
+
+    private fun renderBank(pads: List<KitPad>, active: Set<Int>, checked: () -> Unit): List<KitPad> =
+        renderPreparedBank(pads, active, checked) { pad ->
+            ModalDrumSynth.render(pad.modalPatch!!, checkCancelled = checked)
+        }
 }

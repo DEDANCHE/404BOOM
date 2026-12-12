@@ -60,8 +60,10 @@ internal class SessionPersistenceCoordinator(
             previousWriter?.join()
             while (requests.receiveCatching().isSuccess) {
                 withTimeoutOrNull(80L) { closing.await() }
-                startupRestore()?.join()
-                deferredRestore()?.join()
+                if (!awaitRestoration()) {
+                    saveFailedState.value = true
+                    continue
+                }
                 var retryDelay = 1_000L
                 while (true) {
                     val isClosing = closing.isCompleted
@@ -79,6 +81,16 @@ internal class SessionPersistenceCoordinator(
                 if (closingWriter === job) closingWriter = null
             }
         }
+    }
+
+    internal suspend fun awaitRestoration(): Boolean {
+        val startup = startupRestore()
+        startup?.join()
+        if (startup?.isCancelled == true) return false
+        // Startup creates the deferred job, so resolve it only after startup completes.
+        val deferred = deferredRestore()
+        deferred?.join()
+        return deferred?.isCancelled != true
     }
 
     fun requestPersist() {

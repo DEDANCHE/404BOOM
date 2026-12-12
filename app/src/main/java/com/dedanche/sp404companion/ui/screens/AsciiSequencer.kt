@@ -84,7 +84,6 @@ import com.dedanche.sp404companion.core.seq.SeqAddress
 import com.dedanche.sp404companion.core.seq.SeqChainRepeat
 import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
-import com.dedanche.sp404companion.core.seq.SeqMidi
 import com.dedanche.sp404companion.core.seq.SeqMix
 import com.dedanche.sp404companion.core.seq.SeqPattern
 import com.dedanche.sp404companion.core.seq.SeqProject
@@ -265,7 +264,6 @@ internal fun AsciiSequencer(
                             mappingBank = bank
                             page = 1
                         },
-                        onExport = { address, profile -> session.prepareMidi(address, profile, exportActions.launchMidi) },
                         onExportBin = { address -> session.prepareBin(address, exportActions.launchBin) },
                         onExportAudio = ::exportPatternAudio,
                         onBounceChain = ::bounceChain,

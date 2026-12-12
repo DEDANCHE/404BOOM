@@ -6,8 +6,6 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Base64
-import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
-import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
 import com.dedanche.sp404companion.core.audio.KitShaper
@@ -136,9 +134,7 @@ internal class Sp404LocalZipExporter(
         suggestedBpm: Int,
         pads: List<KitPad>,
         activeFormats: List<WavBitFormat>,
-        exportStereo: Boolean,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
+        exportStereo: Boolean
     ): String = buildString {
         appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
         appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
@@ -147,10 +143,6 @@ internal class Sp404LocalZipExporter(
             val choke = if (pad.pcm.isNotEmpty() && pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
             val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
             appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
-        }
-        if (groovePattern != null) {
-            appendLine()
-            append(AsciiGrooveSequencer.buildGrooveSummaryText(groovePattern, suggestedBpm, swingOverride))
         }
         appendLine()
         appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/. For Bank $bankChar, use the P01–P16 suffix to match each file to its pad.")
@@ -398,9 +390,7 @@ internal class Sp404LocalZipExporter(
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        exportStereo: Boolean = false,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
+        exportStereo: Boolean = false
     ) {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
@@ -435,13 +425,6 @@ internal class Sp404LocalZipExporter(
                         zip.closeEntry()
                     }
                 }
-
-                val bankGroove = entry.groovePattern ?: groovePattern
-                if (bankGroove != null) {
-                    zip.putNextEntry(ZipEntry("$baseFolder/GROOVE_PATTERN.mid"))
-                    zip.write(AsciiGrooveSequencer.exportPatternToMidi(bankGroove, entry.suggestedBpm, swingOverride.takeIf { entry.groovePattern == null }, entry.pads))
-                    zip.closeEntry()
-                }
             }
 
             masterManifest.appendLine()
@@ -461,9 +444,7 @@ internal class Sp404LocalZipExporter(
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
-        shapingConfig: KitShapingConfig? = null,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
+        shapingConfig: KitShapingConfig? = null
     ) {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
@@ -492,20 +473,11 @@ internal class Sp404LocalZipExporter(
                 suggestedBpm = suggestedBpm,
                 pads = pads,
                 activeFormats = activeFormats,
-                exportStereo = exportStereo,
-                groovePattern = groovePattern,
-                swingOverride = swingOverride
+                exportStereo = exportStereo
             )
             zip.putNextEntry(ZipEntry("README.txt"))
             zip.write(readme.toByteArray(Charsets.UTF_8))
             zip.closeEntry()
-
-            if (groovePattern != null) {
-                zip.putNextEntry(ZipEntry("GROOVE_PATTERN.mid"))
-                zip.write(AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride, pads))
-                zip.closeEntry()
-            }
         }
     }
-
 }

@@ -7,7 +7,6 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbManager
-import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
@@ -459,9 +458,7 @@ class Sp404UsbBankExporter(context: Context) {
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         exportStereo: Boolean = false,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
-    ) = localZipExporter.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, groovePattern, swingOverride)
+    ) = localZipExporter.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo)
 
     fun exportLocalZip(
         outputStream: OutputStream,
@@ -473,11 +470,9 @@ class Sp404UsbBankExporter(context: Context) {
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
         shapingConfig: KitShapingConfig? = null,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null
     ) = localZipExporter.exportLocalZip(
         outputStream, bankChar, genreTag, suggestedBpm, pads, formats,
-        engineTag, exportStereo, shapingConfig, groovePattern, swingOverride
+        engineTag, exportStereo, shapingConfig
     )
 
     suspend fun exportUnzippedToTreeUri(
@@ -491,13 +486,11 @@ class Sp404UsbBankExporter(context: Context) {
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
         shapingConfig: KitShapingConfig? = null,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null,
         batchToken: String? = null,
         beforePublish: ((String, Int, Map<String, Long>, Map<String, String>) -> Unit)? = null
     ): Int = safFolderExporter.exportUnzippedToTreeUri(
         treeUri, folderName, bankChar, genreTag, suggestedBpm, pads, formats,
-        engineTag, exportStereo, shapingConfig, groovePattern, swingOverride, batchToken, beforePublish
+        engineTag, exportStereo, shapingConfig, batchToken, beforePublish
     )
 
     suspend fun exportBatchUnzippedToTreeUri(
@@ -506,11 +499,9 @@ class Sp404UsbBankExporter(context: Context) {
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat>,
         exportStereo: Boolean = false,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null,
         batchExportId: String? = null
     ): Int = safFolderExporter.exportBatchUnzippedToTreeUri(
-        treeUri, projectNum1Based, entries, formats, exportStereo, groovePattern, swingOverride, batchExportId
+        treeUri, projectNum1Based, entries, formats, exportStereo, batchExportId
     )
 
     suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): PulledSmpBank =

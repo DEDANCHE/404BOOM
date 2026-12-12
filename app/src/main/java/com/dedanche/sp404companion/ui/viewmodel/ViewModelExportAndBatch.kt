@@ -59,6 +59,10 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
     val current = _state.value
     val tab = current.activeTab
     if (!isPadGridTab(tab) || current.activePads.size != 16) return
+    if (current.activePads.any { it.collectorRecovery != null && !it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "ERR: UNREADABLE PADS. RECOVER THE BANK FIRST") }
+        return
+    }
     if (current.activePads.any { it.collectorMemoryDeferred }) {
         _state.update { it.copy(statusMessage = "LOAD THE PADS ON DISK BEFORE QUEUING THIS BANK") }
         return
@@ -95,7 +99,7 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
     }
     val padsSnapshot = current.activePads
     val shaping = buildShapingConfig(current, tab)
-    val groove = resolveActiveGroovePattern(current)
+    mixtapeBuildJob?.cancel()
     batchQueueJobs.remove(bankChar)?.cancel()
     lateinit var job: kotlinx.coroutines.Job
     job = viewModelScope.launch {
@@ -110,8 +114,7 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
                     is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
                     pads = padsSnapshot.map { it.kitPad.deepCopyAudio() },
                     sourceCollectorBankIndex = if (tab == 20) current.activeCollectorBankIndex else null,
-                    shapingConfig = shaping,
-                    groovePattern = groove
+                    shapingConfig = shaping
                 )
             }
             coroutineContext.ensureActive()
@@ -134,6 +137,77 @@ internal fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char
     batchQueueJobs[bankChar] = job
 }
 
+private data class MixSlot(
+    val bank: Char,
+    val tag: String,
+    val genreLabel: String,
+    val is808: Boolean,
+    val render: (kotlin.random.Random, Int, MusicalScale, () -> Unit) -> List<KitPad>
+)
+
+private fun MixtapeTemplate.slots(): List<MixSlot> = when (this) {
+    MixtapeTemplate.TRAP_DRILL -> listOf(
+        MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+    )
+    MixtapeTemplate.BOOMBAP_LOFI -> listOf(
+        MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+    )
+    MixtapeTemplate.AFRO_AMAPIANO -> listOf(
+        MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
+    )
+    MixtapeTemplate.CLUB_RAVE -> listOf(
+        MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+    )
+    MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
+        MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+    )
+    MixtapeTemplate.CINEMA_WORLD -> listOf(
+        MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('B', "PRC", "Frame Mem", false) { r, rn, sc, cc -> MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('D', "AFR", "West African", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
+    )
+}
+
+internal val MixtapeTemplate.bankCount: Int get() = slots().size
+
+private suspend fun RandomPadGeneratorViewModel.commitBatchBuild(
+    original: GeneratorUiState,
+    entries: Map<Char, BatchBankEntry>,
+    message: String
+) = withContext(Dispatchers.Main.immediate) {
+    ensureActive()
+    var committed = false
+    _state.update { live ->
+        committed = false
+        when {
+            live.isExporting -> live
+            live.batchExportId != original.batchExportId || live.batchQueue !== original.batchQueue ->
+                live.copy(statusMessage = "BUILD CANCELLED: BATCH CHANGED")
+            else -> {
+                committed = true
+                live.copy(
+                    batchQueue = (live.batchQueue + entries).toSortedMap(),
+                    batchExportId = UUID.randomUUID().toString(),
+                    statusMessage = message
+                )
+            }
+        }
+    }
+    if (committed) persistAsync()
+}
+
 internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: MixtapeTemplate) {
     val current = _state.value
     if (mixtapeBuildJob?.isActive == true || current.isExporting) return
@@ -144,50 +218,9 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
     val tail = current.tailLimitMode
     val color = current.masterColorMode
 
-    data class MixSlot(
-        val bank: Char,
-        val tag: String,
-        val genreLabel: String,
-        val is808: Boolean,
-        val render: (kotlin.random.Random, Int, MusicalScale, () -> Unit) -> List<KitPad>
-    )
-
-    val slots: List<MixSlot> = when (template) {
-        MixtapeTemplate.TRAP_DRILL -> listOf(
-            MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        )
-        MixtapeTemplate.BOOMBAP_LOFI -> listOf(
-            MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        )
-        MixtapeTemplate.AFRO_AMAPIANO -> listOf(
-            MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
-        )
-        MixtapeTemplate.CLUB_RAVE -> listOf(
-            MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        )
-        MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
-            MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        )
-        MixtapeTemplate.CINEMA_WORLD -> listOf(
-            MixSlot('A', "ASI", "Taiko", false) { r, rn, sc, cc -> AsianPercSynth.generateRandomAsianPercKit(AsianPercGenre.TAIKO_MATSURI, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('B', "PRC", "Frame Mem", false) { r, rn, sc, cc -> MembraneDrumSynth.generateRandomMembraneKit(MembraneDrumGenre.TAIKO_CINEMA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-            MixSlot('D', "AFR", "West African", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.WEST_AFRICAN_MANDE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
-        )
-    }
-
+    val slots = template.slots()
     mixtapeBuildJob = launchRender {
+        ensureActive()
         _state.update {
             it.copy(
                 statusMessage = "MIXING ${slots.size} BANKS AT $bpm BPM..."
@@ -210,25 +243,18 @@ internal fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: Mix
                 suggestedBpm = bpm,
                 is808Kit = slot.is808,
                 pads = shaped,
-                shapingConfig = cfg,
-                groovePattern = resolveActiveGroovePattern(current)
+                shapingConfig = cfg
             )
+            ensureActive()
             _state.update {
                 it.copy(
                     statusMessage = "BUILT BANK ${slot.bank} (${idx + 1}/${slots.size}): ${slot.tag} ${slot.genreLabel.uppercase()}"
                 )
             }
         }
-        _state.update { st ->
-            if (st.isExporting) return@update st
-            val nextQueue = (st.batchQueue + builtEntries).toSortedMap()
-            st.copy(
-                batchQueue = nextQueue,
-                batchExportId = java.util.UUID.randomUUID().toString(),
-                statusMessage = "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
-            )
-        }
-        persistAsync()
+        commitBatchBuild(current, builtEntries,
+            "MIXTAPE READY: ${template.name} -> BANKS ${builtEntries.keys.joinToString("")} @ $bpm BPM"
+        )
     }
 }
 
@@ -253,28 +279,22 @@ internal fun RandomPadGeneratorViewModel.packFavoriteVaultKitsToBatchImpl() {
                 seedHex = kit.seedHex,
                 suggestedBpm = kit.suggestedBpm,
                 is808Kit = kit.engineTag.equals("808", ignoreCase = true) || kit.engineTag.equals("MLT", ignoreCase = true),
-                pads = pads.map { it.kitPad },
-                groovePattern = resolveActiveGroovePattern(current)
+                pads = pads.map { it.kitPad }
             )
         }
+        ensureActive()
         if (loaded.isEmpty()) {
             _state.update { it.copy(statusMessage = "ERR: COULD NOT LOAD STARRED VAULT KITS") }
             return@launch
         }
-        _state.update { st ->
-            if (st.isExporting) return@update st
-            val nextQueue = (st.batchQueue + loaded).toSortedMap()
-            st.copy(
-                batchQueue = nextQueue,
-                batchExportId = java.util.UUID.randomUUID().toString(),
-                statusMessage = "PACKED ${loaded.size} STARRED VAULT KITS INTO BATCH QUEUE"
-            )
-        }
-        persistAsync()
+        commitBatchBuild(current, loaded,
+            "PACKED ${loaded.size} STARRED VAULT KITS INTO BATCH QUEUE"
+        )
     }
 }
 
 internal fun RandomPadGeneratorViewModel.removeBankFromQueueImpl(bankChar: Char) {
+    mixtapeBuildJob?.cancel()
     batchQueueJobs.remove(bankChar)?.cancel()
     _state.update {
         if (it.isExporting) return@update it
@@ -290,7 +310,7 @@ internal fun RandomPadGeneratorViewModel.removeBankFromQueueImpl(bankChar: Char)
 
 internal fun RandomPadGeneratorViewModel.clearBatchQueueImpl() {
     mixtapeBuildJob?.cancel()
-    batchQueueJobs.values.forEach { it.cancel() }
+    batchQueueJobs.values.toList().forEach { it.cancel() }
     batchQueueJobs.clear()
     viewModelScope.launch {
         startupRestoreJob?.join()
@@ -365,6 +385,10 @@ internal fun RandomPadGeneratorViewModel.requestKitExportImpl(
     val current = state.copy(activeTab = tab)
     val collectorIndex = if (tab == 20) current.activeCollectorBankIndex else -1
     val pads = current.activePads
+    if (pads.any { it.collectorRecovery != null && !it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "ERR: UNREADABLE PADS. RECOVER THE BANK FIRST") }
+        return
+    }
     if (pads.any { it.collectorMemoryDeferred }) {
         _state.update { it.copy(statusMessage = "LOAD THE PADS ON DISK BEFORE EXPORTING THIS BANK") }
         return
@@ -569,14 +593,11 @@ internal fun RandomPadGeneratorViewModel.writeUnzippedKitToTreeUriImpl(treeUri: 
                     engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
                     exportStereo = current.exportStereo,
                     shapingConfig = buildShapingConfig(current, tab),
-                    groovePattern = resolveActiveGroovePattern(current),
-                    swingOverride = current.grooveSwingOverride
                 )
             }
             val fmtTags = formats.joinToString("+") { it.shortTag }
             _state.update {
                 it.copy(
-                    isExporting = false,
                     statusMessage = res.fold(
                         onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) -> BANK $bank" + request.usbNote },
                         onFailure = { err -> "ERR: ${err.message ?: "FOLDER WRITE FAIL"}" }
@@ -622,15 +643,12 @@ internal fun RandomPadGeneratorViewModel.writeBatchUnzippedToTreeUriImpl(treeUri
                     entries = entries,
                     formats = formats,
                     exportStereo = current.exportStereo,
-                    groovePattern = resolveActiveGroovePattern(current),
-                    swingOverride = current.grooveSwingOverride,
                     batchExportId = current.batchExportId
                 )
             }
             val fmtTags = formats.joinToString("+") { it.shortTag }
             _state.update {
                 it.copy(
-                    isExporting = false,
                     statusMessage = res.fold(
                         onSuccess = { count -> "OK: SAVED $count WAVs ($fmtTags) FOR ${entries.size} BANKS" },
                         onFailure = { err -> "ERR: ${err.message ?: "BATCH FOLDER FAIL"}" }
@@ -649,8 +667,7 @@ internal fun RandomPadGeneratorViewModel.discardUnusedZip(uri: Uri?) {
 }
 
 internal suspend fun RandomPadGeneratorViewModel.persistBatchForExport(request: GeneratorUiState) {
-    startupRestoreJob?.join()
-    deferredRestoreJob?.join()
+    check(sessionPersistence.awaitRestoration()) { "Session restore incomplete. Restart before exporting." }
     withContext(Dispatchers.IO) {
         persistenceLock.withLock {
             val live = _state.value
@@ -666,8 +683,7 @@ internal suspend fun RandomPadGeneratorViewModel.persistBatchForExport(request: 
 }
 
 internal suspend fun RandomPadGeneratorViewModel.persistKitForUsb(kit: PendingKitFileExport) {
-    startupRestoreJob?.join()
-    deferredRestoreJob?.join()
+    check(sessionPersistence.awaitRestoration()) { "Session restore incomplete. Restart before exporting." }
     withContext(Dispatchers.IO) {
         persistenceLock.withLock {
             val live = _state.value
@@ -776,14 +792,11 @@ internal fun RandomPadGeneratorViewModel.writeBatchZipToUriImpl(uri: Uri?) {
                         entries = entries,
                         formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
                         exportStereo = current.exportStereo,
-                        groovePattern = resolveActiveGroovePattern(current),
-                        swingOverride = current.grooveSwingOverride
-                    )
+                        )
                 }
             }
             _state.update {
                 it.copy(
-                    isExporting = false,
                     statusMessage = res.fold(
                         onSuccess = { "OK: SAVED ${entries.size}-BANK ZIP (${entries.joinToString("") { e -> e.bankChar.toString() }})" },
                         onFailure = { err -> "ERR: ${err.message ?: "BATCH ZIP FAIL"}" }
@@ -797,8 +810,12 @@ internal fun RandomPadGeneratorViewModel.writeBatchZipToUriImpl(uri: Uri?) {
     }
 }
 
-internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) {
-    val mode = _state.value.exportTarget
+internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(
+    authorizedDevice: UsbDevice? = null,
+    onNeedUsbPermission: (UsbDevice) -> Unit,
+    request: GeneratorUiState = _state.value
+) {
+    val mode = request.exportTarget
     if (mode == UsbExportTarget.LOCAL_SD_ZIP) return
     val device = authorizedDevice ?: exporter.findSp404Device()
     if (device == null) {
@@ -814,7 +831,12 @@ internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(authorizedD
     _state.update { st ->
         started = false
         currentSnap = null
-        if (st.isExporting || st.batchQueue.isEmpty()) st
+        if (st.isExporting) return@update st
+        if (st.batchQueue !== request.batchQueue || st.batchExportId != request.batchExportId ||
+            st.targetProject != request.targetProject || st.exportTarget != mode ||
+            st.busFxMode != request.busFxMode || st.exportStereo != request.exportStereo
+        ) return@update st.copy(statusMessage = "BATCH CHANGED: CONFIRM USB EXPORT AGAIN")
+        if (st.batchQueue.isEmpty()) st
         else {
             started = true
             currentSnap = st
@@ -845,7 +867,6 @@ internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(authorizedD
             }
             _state.update {
                 it.copy(
-                    isExporting = false,
                     statusMessage = result.fold(
                         onSuccess = { "OK: ${entries.size} BANKS (${entries.joinToString("") { e -> e.bankChar.toString() }}) EXPORTED" },
                         onFailure = { err -> "ERR: ${err.message ?: "BATCH USB FAIL"}" }
@@ -997,14 +1018,11 @@ internal fun RandomPadGeneratorViewModel.writeLocalZipToUriImpl(uri: Uri?) {
                         engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
                         exportStereo = current.exportStereo,
                         shapingConfig = buildShapingConfig(current, tab),
-                        groovePattern = resolveActiveGroovePattern(current),
-                        swingOverride = current.grooveSwingOverride
-                    )
+                        )
                 }
             }
             _state.update {
                 it.copy(
-                    isExporting = false,
                     statusMessage = res.fold(
                         onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote },
                         onFailure = { err -> "ERR: ${err.message ?: "ZIP FAIL"}" }
@@ -1080,7 +1098,6 @@ internal fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsb
 
             _state.update {
                 it.copy(
-                    isExporting = false,
                     statusMessage = result.fold(
                         onSuccess = { "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
                         onFailure = { err -> "ERR: ${err.message ?: "USB FAIL"}" }

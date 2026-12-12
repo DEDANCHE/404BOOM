@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
-import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
-import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
@@ -39,8 +37,6 @@ internal class Sp404SafFolderExporter(
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
         shapingConfig: KitShapingConfig? = null,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null,
         batchToken: String? = null,
         beforePublish: ((String, Int, Map<String, Long>, Map<String, String>) -> Unit)? = null
     ): Int {
@@ -134,13 +130,8 @@ internal class Sp404SafFolderExporter(
             }
             seq += activeFormats.size * activePadCount
 
-            val readme = zipExporter.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo,
-                groovePattern, swingOverride)
+            val readme = zipExporter.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo)
             writeFile(kitFolderUri, "text/plain", "README.txt", readme.toByteArray(Charsets.UTF_8))
-            if (groovePattern != null) {
-                writeFile(kitFolderUri, "audio/midi", "GROOVE_PATTERN.mid",
-                    AsciiGrooveSequencer.exportPatternToMidi(groovePattern, suggestedBpm, swingOverride, pads))
-            }
             if (batchToken != null) {
                 writeFile(kitFolderUri, "text/plain", localReceiptMarker(batchToken), byteArrayOf(1))
             }
@@ -185,8 +176,6 @@ internal class Sp404SafFolderExporter(
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat>,
         exportStereo: Boolean = false,
-        groovePattern: GroovePattern? = null,
-        swingOverride: Int? = null,
         batchExportId: String? = null
     ): Int {
         val resolver = appContext.contentResolver
@@ -206,8 +195,6 @@ internal class Sp404SafFolderExporter(
                 field(entry.seedHex)
                 field(entry.suggestedBpm)
                 field(entry.shapingConfig)
-                field(entry.groovePattern ?: groovePattern)
-                field(swingOverride.takeIf { entry.groovePattern == null })
                 for (pad in entry.pads) {
                     field(pad.name)
                     field(pad.muteGroup)
@@ -260,8 +247,6 @@ internal class Sp404SafFolderExporter(
                     engineTag = entry.engineTag,
                     exportStereo = exportStereo,
                     shapingConfig = entry.shapingConfig,
-                    groovePattern = entry.groovePattern ?: groovePattern,
-                    swingOverride = swingOverride.takeIf { entry.groovePattern == null },
                     batchToken = token,
                     beforePublish = { name, count, sizes, hashes ->
                         receipt = LocalBankReceipt(token, name, count, sizes, hashes)

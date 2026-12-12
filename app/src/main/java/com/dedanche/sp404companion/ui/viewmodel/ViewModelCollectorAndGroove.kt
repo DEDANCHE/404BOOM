@@ -55,33 +55,6 @@ internal fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: Gene
     return GroovePattern(name = name, swingPercent = swing, steps = steps)
 }
 
-internal fun RandomPadGeneratorViewModel.preparePatternMidiFilenameImpl(): String {
-    val st = _state.value
-    val pat = resolveActiveGroovePattern(st).name.replace(Regex("[^A-Za-z0-9]"), "")
-    return "SP404_GROOVE_${pat}_${st.activeBpm}BPM.mid"
-}
-
-internal fun RandomPadGeneratorViewModel.writePatternMidiToUriImpl(uri: Uri?) {
-    if (uri == null) return
-    val st = _state.value
-    viewModelScope.launch(Dispatchers.IO) {
-        val pat = resolveActiveGroovePattern(st)
-        val midiBytes = AsciiGrooveSequencer.exportPatternToMidi(pat, st.activeBpm, st.grooveSwingOverride, st.activePads.map { it.kitPad })
-        val res = runCatchingCancellable {
-            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(midiBytes) }
-                ?: throw IllegalStateException("Cannot open MIDI URI")
-        }
-        _state.update {
-            it.copy(
-                statusMessage = res.fold(
-                    onSuccess = { "OK: EXPORTED MIDI PATTERN (${st.activeBpm} BPM)" },
-                    onFailure = { err -> "ERR: ${err.message ?: "MIDI EXPORT FAIL"}" }
-                )
-            )
-        }
-    }
-}
-
 internal fun RandomPadGeneratorViewModel.togglePreviewAudioRoutingImpl() {
     val next = if (_state.value.previewAudioRouting == PreviewAudioRouting.PHONE_LOCAL) {
         PreviewAudioRouting.SYSTEM_USB
@@ -305,14 +278,13 @@ internal fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, au
                     onSuccess = { list ->
                         val populated = list.count { !it.isEmpty }
                         st.copy(
-                            isExporting = false,
                             hardwareInspectBank = bankChar,
                             hardwareInspectResults = list,
                             statusMessage = "404 BANK $bankChar: $populated/16 PADS POPULATED"
                         )
                     },
                     onFailure = { err ->
-                        st.copy(isExporting = false, statusMessage = "ERR SCAN: ${err.message ?: "USB FAIL"}")
+                        st.copy(statusMessage = "ERR SCAN: ${err.message ?: "USB FAIL"}")
                     }
                 )
             }
@@ -594,6 +566,14 @@ internal fun RandomPadGeneratorViewModel.clearCollectorBankImpl(bankIndex: Int =
  * Resets the specified exported/cleared [PADS] banks back to empty slots and removes
  * redundant trailing empty banks while keeping at least one 16-pad bank.
  */
+// Older collector records defaulted preserveRenderedAudio to true. Accept that difference
+// only if both pads use the same render path and all audio, recipe and patch data match.
+private fun KitPad.matchesExportedPad(exported: KitPad): Boolean {
+    if (preserveRenderedAudio == exported.preserveRenderedAudio) return this == exported
+    return preserveRenderedAudio && KitShaper.usesStoredAudio(this) == KitShaper.usesStoredAudio(exported) &&
+        copy(preserveRenderedAudio = false) == exported
+}
+
 internal fun RandomPadGeneratorViewModel.cleanCollectorBanks(
     bankIndices: Set<Int>,
     statusOverride: String? = null,
@@ -606,7 +586,13 @@ internal fun RandomPadGeneratorViewModel.cleanCollectorBanks(
         clearedBanks = emptySet()
         val eligible = if (exported == null) bankIndices else exported.mapNotNull { (index, pads) ->
             val bank = current.collectorBanks.getOrNull(index)
-            index.takeIf { bank != null && bank.none { it.collectorRecovery != null } && bank.map { it.kitPad } == pads }
+            index.takeIf {
+                bank != null && bank.size == pads.size && bank.indices.all { i ->
+                    val slot = bank[i]
+                    slot.collectorRecovery == null && !slot.collectorMemoryDeferred &&
+                        slot.kitPad.matchesExportedPad(pads[i])
+                }
+            }
         }.toSet()
         if (eligible.isEmpty()) {
             return@update if (statusOverride == null) current else current.copy(statusMessage = statusOverride)
@@ -655,10 +641,12 @@ internal fun RandomPadGeneratorViewModel.cleanExportedCollectorBanks(
 }
 
 internal fun RandomPadGeneratorViewModel.previewBlendedPadImpl(transientPad: KitPad, bodyPad: KitPad, config: PadBlendConfig) {
-    launchRender launch@{
-        val blended = PadBlender.blendPads(transientPad, bodyPad, config, padIndex = 0)
-        if (blended.pcm.isNotEmpty()) {
-            previewPlayer.playPad(blended, token = 999)
+    cancelBlendPreview()
+    blendPreviewJob = launchRender {
+        val blended = PadBlender.blendPads(transientPad, bodyPad, config, padIndex = 0) { ensureActive() }
+        withContext(Dispatchers.Main.immediate) {
+            ensureActive()
+            if (blended.pcm.isNotEmpty()) previewPlayer.playPad(blended, token = 999)
         }
     }
 }
@@ -675,6 +663,11 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
     if (snapshot.isExporting) return
     val bankIdx = snapshot.activeCollectorBankIndex
     val target = snapshot.collectorBanks.getOrNull(bankIdx)?.getOrNull(slotIdx) ?: return
+    if (target.collectorRecovery != null || target.collectorMemoryDeferred) {
+        _state.update { it.copy(statusMessage = "ERR: PROTECTED PAD. SELECT ANOTHER BLEND TARGET") }
+        return
+    }
+    cancelBlendPreview()
     blendJob?.cancel()
     blendJob = launchRender launch@{
         val blended = PadBlender.blendPads(
@@ -682,37 +675,41 @@ internal fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
             bodySource = bodyPad,
             config = config,
             padIndex = slotIdx,
-            name = customName.trim().ifEmpty { null }
+            name = customName.trim().ifEmpty { null },
+            checkCancelled = { ensureActive() }
         )
-        var committed = false
-        _state.update { current ->
-            committed = false
-            if (current.isExporting) return@update current
-            val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
-            if (banks.getOrNull(bankIdx)?.getOrNull(slotIdx) !== target) {
-                return@update current.copy(statusMessage = "ERR: BLEND TARGET CHANGED")
+        withContext(Dispatchers.Main.immediate) {
+            ensureActive()
+            var committed = false
+            _state.update { current ->
+                committed = false
+                if (current.isExporting) return@update current
+                val banks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.toMutableList()
+                if (banks.getOrNull(bankIdx)?.getOrNull(slotIdx) !== target) {
+                    return@update current.copy(statusMessage = "ERR: BLEND TARGET CHANGED")
+                }
+                collectorGrowthError()?.let { return@update current.copy(statusMessage = it) }
+                val growth = LocalKitStorage.collectorPadPcmBytes(blended) -
+                    LocalKitStorage.collectorPadPcmBytes(target.kitPad)
+                if (growth > collectorPcmAvailable(current)) {
+                    return@update current.copy(statusMessage = "ERR: [PADS] AUDIO LIMIT (48 MIB). EXPORT OR FREE A BANK.")
+                }
+                committed = true
+                val updatedBank = banks[bankIdx].mapIndexed { idx, s ->
+                    if (idx == slotIdx) PadSlotUi(idx, blended.copy(padIndex = idx), isLocked = false) else s
+                }
+                banks[bankIdx] = updatedBank
+                current.copy(
+                    collectorBanks = banks,
+                    selectedPadIndex = slotIdx,
+                    statusMessage = "BLENDED [${blended.name.uppercase()}] -> B${bankIdx + 1} PAD ${slotIdx + 1}"
+                )
             }
-            collectorGrowthError()?.let { return@update current.copy(statusMessage = it) }
-            val growth = LocalKitStorage.collectorPadPcmBytes(blended) -
-                LocalKitStorage.collectorPadPcmBytes(target.kitPad)
-            if (growth > collectorPcmAvailable(current)) {
-                return@update current.copy(statusMessage = "ERR: [PADS] AUDIO LIMIT (48 MIB). EXPORT OR FREE A BANK.")
+            if (committed) {
+                clearPadUndoForTab(20, bankIdx, slotIdx)
+                previewPlayer.playPad(blended, token = slotIdx)
+                persistAsync()
             }
-            committed = true
-            val updatedBank = banks[bankIdx].mapIndexed { idx, s ->
-                if (idx == slotIdx) PadSlotUi(idx, blended.copy(padIndex = idx), isLocked = false) else s
-            }
-            banks[bankIdx] = updatedBank
-            current.copy(
-                collectorBanks = banks,
-                selectedPadIndex = slotIdx,
-                statusMessage = "BLENDED [${blended.name.uppercase()}] -> B${bankIdx + 1} PAD ${slotIdx + 1}"
-            )
-        }
-        if (committed) {
-            clearPadUndoForTab(20, bankIdx, slotIdx)
-            previewPlayer.playPad(blended, token = slotIdx)
-            persistAsync()
         }
     }
 }

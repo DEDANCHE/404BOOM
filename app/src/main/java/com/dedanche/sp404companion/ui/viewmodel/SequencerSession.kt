@@ -6,7 +6,6 @@ import android.util.AtomicFile
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
 import com.dedanche.sp404companion.core.audio.SeqAudioRender
-import com.dedanche.sp404companion.core.audio.hatPriority
 import com.dedanche.sp404companion.core.seq.SEQ_BANKS
 import com.dedanche.sp404companion.core.seq.SEQ_CHAIN_LIMIT
 import com.dedanche.sp404companion.core.seq.SEQ_MAX_EVENTS
@@ -19,7 +18,6 @@ import com.dedanche.sp404companion.core.seq.SeqChainRepeat
 import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqGeneratedDraft
-import com.dedanche.sp404companion.core.seq.SeqMidi
 import com.dedanche.sp404companion.core.seq.SeqMidiInput
 import com.dedanche.sp404companion.core.seq.SeqMix
 import com.dedanche.sp404companion.core.seq.SeqPattern
@@ -66,7 +64,7 @@ internal class SequencerSession(
     private val player: PadPreviewPlayer,
     private val resolveCollectorSound: (SeqAddress) -> KitPad?
 ) {
-    enum class PatternFile(val extension: String) { MIDI("mid"), BIN("bin"), WAV("wav"), STEMS("zip") }
+    enum class PatternFile(val extension: String) { BIN("bin"), WAV("wav"), STEMS("zip") }
     enum class RecordMode { WAITING, RECORDING, REHEARSAL }
     enum class CountIn(val label: String, val bars: Int) {
         OFF("OFF", 0), ONE("1MEAS", 1), TWO("2MEAS", 2), WAIT("WAIT", 0)
@@ -1270,38 +1268,6 @@ internal class SequencerSession(
         finishRecording()
         setHeldSound(null)
         player.stopSequence()
-    }
-
-    fun prepareMidi(address: SeqAddress, profile: SeqMidi.Profile, openDocument: (String) -> Unit) {
-        if (exportBusy) {
-            _status.value = "EXPORT ALREADY IN PROGRESS"
-            return
-        }
-        val project = _project.value ?: return
-        val pattern = project.patterns[address] ?: return
-        val sp404 = profile == SeqMidi.Profile.SP404
-        if (sp404 && !SeqMidi.supportsSp404(pattern)) {
-            _status.value = "SP-404 MID: USE 1/2/4/8/16/32/64 BARS"
-            return
-        }
-        val tracks = if (sp404) buildMap<SeqAddress, SeqMidi.Track> {
-            for (index in 0 until SEQ_TRACKS) {
-                val sound = SeqAddress(index / SEQ_PADS, index % SEQ_PADS)
-                if (project.levelFor(sound) == 0) continue
-                val pad = resolveSound(sound) ?: continue
-                put(sound, SeqMidi.Track(pad.muteGroup, pad.hatPriority()))
-            }
-        } else null
-        val loopEnd = pattern.loopStartTick + pattern.loopLengthTicks
-        if (pattern.events.none {
-                it.velocity > 0 && (tracks == null || it.sound in tracks) &&
-                    pattern.startOf(it) in pattern.loopStartTick until loopEnd
-            }) {
-            _status.value = "NO PLAYABLE NOTES IN THE LOOP"
-            return
-        }
-        val name = if (sp404) "SP404_${address.label}.mid" else "PAT_${address.label}.mid"
-        prepareExport(PatternFile.MIDI, name, openDocument) { it.write(SeqMidi.encode(pattern, tracks, profile)) }
     }
 
     fun prepareBin(address: SeqAddress, openDocument: (String) -> Unit) {

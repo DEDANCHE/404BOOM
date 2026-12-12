@@ -159,8 +159,6 @@ Select the pattern slot in `PATTERN SELECT` with `VALUE` → pad, then use the A
 | --- | --- |
 | `IMPORT BIN` | Open a Roland `PTNxxxxx.BIN` containing pad notes. Confirm before replacing an occupied slot. The file carries pad addresses, notes, signature and loop range. Import uses the destination's BPM or 120 BPM for an empty slot. A successful import opens `REMAIN` in `LOOP` scope if the destination is still selected. Otherwise, `INSPECT` opens it when you return to `PATTERN SELECT`. |
 | `EXPORT BIN` | Save the full pattern, including notes outside the playback loop, as `PTNxxxxx.BIN`. Newly authored BIN patterns support 3/4 and 4/4. Imported patterns retain their meter code. The pad-note codec reports unsupported motion data, pitch encodings and gates longer than 65,536 ticks. |
-| `EXPORT MID` | Save the playable part of the selected loop as standard SMF format 0. Sound banks A–J map to MIDI channels 1–10 and pads 01–16 map to notes 36–51. |
-| `EXPORT 404 MID` | Save the loop with the same MIDI addressing and apply loaded sounds, Pad Mute and choke behavior. The playback loop must be 1, 2, 4, 8, 16, 32 or 64 bars. |
 | `BOUNCE` | Render one pass of the selected pattern's playback loop as a stereo 48 kHz, 16-bit WAV through the sequencer's mix bus. |
 | `MULTIPAD` | Save one stereo 48 kHz, 32-bit float WAV per used, audible pad in a ZIP. All stems start together and have the same loop length. The filenames include the pad address and sound name. |
 

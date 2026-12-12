@@ -14,11 +14,14 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** Pad-local editing, undo, reroll and mutate operations for the generator ViewModel. */
-internal fun RandomPadGeneratorViewModel.clearPadUndoForTab(tab: Int, collectorBankIdx: Int? = null, padIdx: Int? = null) {
+internal fun RandomPadGeneratorViewModel.clearPadUndoForTab(
+    tab: Int, collectorBankIdx: Int? = null, padIdx: Int? = null, replaced: Set<Int>? = null
+) {
     val matches: (PadUndoKey) -> Boolean = { k ->
         k.tab == tab &&
             (collectorBankIdx == null || k.collectorBankIndex == collectorBankIdx) &&
-            (padIdx == null || k.padIndex == padIdx)
+            (padIdx == null || k.padIndex == padIdx) &&
+            (replaced == null || k.padIndex in replaced)
     }
     val snapshot = synchronized(padUndoLock) {
         val removedOrig = padUndoOriginals.keys.removeAll(matches)

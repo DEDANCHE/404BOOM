@@ -341,9 +341,14 @@ data class GeneratorUiState(
     val tr8sKit: KitData = KitData(machine = MachineType.TR_8S, name = "TR8S KIT"),
     val trXsSelectedPadIndex: Int = 0,
     val trDropLinkBoth: Boolean = false,
-    val trXsKitRevision: Long = 0L,
+    val tr6sRevision: Long = 0L,
+    val tr8sRevision: Long = 0L,
+    // Independent of undo history so consecutive drops can accumulate on the same kit.
+    val tr6sGeneration: Long = 0L,
+    val tr8sGeneration: Long = 0L,
     val isChoppingSample: Boolean = false,
-    val sampleChopError: String? = null
+    val sampleChopError: String? = null,
+    val unlockDeferredBankKeys: Set<String> = emptySet()
 ) {
     private val activeUndoKey: PadUndoKey
         get() = PadUndoKey(

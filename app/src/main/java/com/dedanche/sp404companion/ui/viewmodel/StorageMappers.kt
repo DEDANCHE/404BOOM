@@ -25,6 +25,7 @@ internal fun List<PadSlotUi>.toStoredPadSlots(): List<StoredPadSlot> = map(PadSl
 internal fun List<StoredPadSlot>.toPadSlotsUi(): List<PadSlotUi> = map(StoredPadSlot::toPadSlotUi)
 
 internal fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
+    unlockDeferredBankKeys = unlockDeferredBankKeys,
     selectedGenreNames = linkedMapOf(
         "selectedDrumGenre" to selectedDrumGenre.name,
         "selected808Genre" to selected808Genre.name,

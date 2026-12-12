@@ -28,6 +28,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class CompanionUpgradesTest {
+    @Test fun blendCanBeCancelledDuringRendering() {
+        val source = com.dedanche.sp404companion.core.audio.KitPad(0, "source", ShortArray(8192) { 500 })
+        var checks = 0
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+            PadBlender.blendPads(source, source) {
+                if (++checks == 3) throw java.util.concurrent.CancellationException()
+            }
+        }
+    }
+
 
     @Test
     fun sp404PadBlockAndRfwvSmpRoundTripCleanly() {

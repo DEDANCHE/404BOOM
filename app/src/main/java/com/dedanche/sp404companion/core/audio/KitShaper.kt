@@ -281,7 +281,10 @@ object KitShaper {
         val positions = pads.indices.filter { pads[it].padIndex in activePadIndices }
         if (positions.isEmpty()) return pads
         val order = if (positions.size >= 4 && maxParallelism > 1) {
-            positions.sortedByDescending { estimatedDecayMs(pads[it]) }
+            val modalBank = positions.all { pads[it].modalPatch != null }
+            positions.sortedByDescending {
+                if (modalBank) pads[it].modalAdditiveCost() else estimatedDecayMs(pads[it])
+            }
         } else positions
         val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
             checkCancelled()

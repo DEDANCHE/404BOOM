@@ -1,6 +1,7 @@
 ﻿package com.dedanche.sp404companion.core.trxs
 
 import com.dedanche.sp404companion.core.audio.PcmResampler
+import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -54,18 +55,22 @@ object TrDspProcessor {
         return Pair(out, targetRate)
     }
 
-    fun fitToOneBlock(audio: ShortArray, sampleRate: Int, channels: Int): ShortArray {
+    fun fitToOneBlock(audio: ShortArray, sampleRate: Int, channels: Int): ShortArray =
+        fitToBlocks(audio, sampleRate, channels, 1)
+
+    fun fitToBlocks(audio: ShortArray, sampleRate: Int, channels: Int, blocks: Int): ShortArray {
+        require(blocks in 1..(KitData.MAX_SAMPLE_BYTES / KitData.BLOCK_SIZE))
         val ch = channels.coerceIn(1, 2)
-        val maxFramesPerBlock = 65536 / ch
+        val maxFrames = blocks * KitData.BLOCK_SIZE / (2 * ch)
         val currentFrames = audio.size / ch
-        if (currentFrames <= maxFramesPerBlock) return audio.clone()
+        if (currentFrames <= maxFrames) return audio.clone()
 
-        val fadeFrames = (sampleRate * 0.030f).toInt().coerceIn(1, maxFramesPerBlock)
-        val out = ShortArray(maxFramesPerBlock * ch)
+        val fadeFrames = (sampleRate * 0.030f).toInt().coerceIn(1, maxFrames)
+        val out = ShortArray(maxFrames * ch)
 
-        for (i in 0 until maxFramesPerBlock) {
-            val fadeFactor = if (i >= maxFramesPerBlock - fadeFrames) {
-                (maxFramesPerBlock - 1 - i).toFloat() / fadeFrames
+        for (i in 0 until maxFrames) {
+            val fadeFactor = if (i >= maxFrames - fadeFrames) {
+                (maxFrames - 1 - i).toFloat() / fadeFrames
             } else 1.0f
 
             for (c in 0 until ch) {
@@ -100,6 +105,7 @@ object TrDspProcessor {
 
         val sFrame = (totalFrames * startFraction.coerceIn(0f, 1f)).toInt().coerceIn(0, totalFrames - 1)
         val eFrame = (totalFrames * endFraction.coerceIn(0f, 1f)).toInt().coerceIn(sFrame + 1, totalFrames)
+        if (sFrame == 0 && eFrame == totalFrames) return audio.clone()
         val trimmedFrames = (eFrame - sFrame).coerceAtLeast(1)
 
         val out = ShortArray(trimmedFrames * ch)
@@ -111,38 +117,31 @@ object TrDspProcessor {
             for (i in 0 until fadeFrames) {
                 val factor = (0.5 * (1.0 - cos(Math.PI * i / fadeFrames))).toFloat()
                 for (c in 0 until ch) {
-                    out[i * ch + c] = (out[i * ch + c] * factor).toInt().toShort()
+                    if (sFrame > 0) out[i * ch + c] = (out[i * ch + c] * factor).toInt().toShort()
                     val endIdx = (trimmedFrames - 1 - i) * ch + c
-                    out[endIdx] = (out[endIdx] * factor).toInt().toShort()
+                    if (eFrame < totalFrames) out[endIdx] = (out[endIdx] * factor).toInt().toShort()
                 }
             }
         }
         return out
     }
 
-    fun pitchShift(audio: ShortArray, channels: Int, semitones: Float): ShortArray {
-        if (abs(semitones) < 0.01f || audio.isEmpty()) return audio.clone()
-        val ch = channels.coerceIn(1, 2)
-        val inFrames = audio.size / ch
-        if (inFrames <= 0) return audio.clone()
-        val ratio = 2.0.pow(semitones.toDouble() / 12.0)
-        val maxFrames = KitData.MAX_SAMPLE_BYTES / (ch * 2)
-        val outFrames = (inFrames / ratio).roundToInt().coerceIn(1, maxFrames)
-        val out = ShortArray(outFrames * ch)
+    private fun pitchFrames(frames: Int, ratio: Double) =
+        (frames / ratio).roundToInt().coerceAtLeast(1)
 
-        for (i in 0 until outFrames) {
-            val srcPos = i * ratio
-            val idx0 = srcPos.toInt().coerceIn(0, inFrames - 1)
-            val idx1 = (idx0 + 1).coerceIn(0, inFrames - 1)
-            val frac = (srcPos - idx0).toFloat()
-            for (c in 0 until ch) {
-                val s0 = audio[idx0 * ch + c].toFloat()
-                val s1 = audio[idx1 * ch + c].toFloat()
-                val interp = s0 + frac * (s1 - s0)
-                out[i * ch + c] = interp.roundToInt().coerceIn(-32768, 32767).toShort()
-            }
-        }
-        return out
+    fun pitchFits(samples: Int, channels: Int, semitones: Float): Boolean {
+        val ch = channels.coerceIn(1, 2)
+        return pitchFrames(samples / ch, 2.0.pow(semitones / 12.0)) <= KitData.MAX_SAMPLE_BYTES / (ch * 2)
+    }
+
+    fun pitchShift(audio: ShortArray, channels: Int, semitones: Float, checkCancelled: () -> Unit = {}): ShortArray {
+        val ch = channels.coerceIn(1, 2)
+        val frames = audio.size / ch
+        if (abs(semitones) < 0.01f || frames == 0) return audio.clone()
+        val ratio = 2.0.pow(semitones / 12.0)
+        val outputFrames = pitchFrames(frames, ratio)
+        require(outputFrames <= KitData.MAX_SAMPLE_BYTES / (ch * 2)) { "PITCH EXCEEDS 4 MB - TRIM FIRST" }
+        return PcmResampler.resampleFiltered(audio, ch, frames, outputFrames, ratio, checkCancelled)
     }
 
     fun reverseAudio(audio: ShortArray, channels: Int): ShortArray {
@@ -188,7 +187,16 @@ object TrDspProcessor {
         return out
     }
 
-    fun parseWavInfo(bytes: ByteArray): WavInfo? {
+    internal fun toTrPcm(input: FloatArray, channels: Int, rate: Int, target: Int, checkCancelled: () -> Unit): ShortArray {
+        val pcm = if (rate == target) input else WavFileDecoder.resampleFloat(input, channels, rate, target, checkCancelled)
+        return ShortArray(pcm.size) { i ->
+            if ((i and 4095) == 0) checkCancelled()
+            val value = pcm[i]
+            if (value.isFinite()) (value * 32768f).roundToInt().coerceIn(-32768, 32767).toShort() else 0
+        }
+    }
+
+    fun parseWavInfo(bytes: ByteArray, forHardware: Boolean = false, checkCancelled: () -> Unit = {}): WavInfo? {
         if (bytes.size < 44) return null
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -235,6 +243,10 @@ object TrDspProcessor {
                 foundFmt = true
             } else if (chunkName == "data") {
                 dataOffset = chunkStart
+                if (forHardware) {
+                    val declared = if (chunkSizeU == 0xFFFFFFFFL) ds64DataSize else chunkSizeU
+                    require(declared <= remaining) { "TRUNCATED WAV DATA" }
+                }
                 val effectiveSize = if (chunkSizeU == 0xFFFFFFFFL && ds64DataSize > 0L) {
                     minOf(ds64DataSize, remaining)
                 } else if (chunkSizeU == 0xFFFFFFFFL) {
@@ -258,50 +270,52 @@ object TrDspProcessor {
             (fmtTag == 3 && (bitsPerSample == 32 || bitsPerSample == 64))
         if (!supported) return null
         val bytesPerSample = (bitsPerSample / 8).coerceAtLeast(1)
+        if (forHardware) require(dataSize % (bytesPerSample * channels) == 0) { "INCOMPLETE WAV FRAME" }
         val totalFrames = dataSize / (bytesPerSample * channels)
         if (totalFrames <= 0) return null
 
         val outChannels = channels.coerceIn(1, 2)
         val outSampleCountLong = totalFrames.toLong() * outChannels.toLong()
         if (outSampleCountLong > 24_000_000L) return null
-        val out = ShortArray(outSampleCountLong.toInt())
+        val target = if (forHardware && sampleRate != 22050) 44100 else sampleRate
+        if (forHardware) {
+            val frames = (totalFrames.toLong() * target / sampleRate).coerceAtLeast(1)
+            require(frames * outChannels * 2 <= KitData.MAX_SAMPLE_BYTES) { "SAMPLE EXCEEDS 4 MB HARDWARE LIMIT" }
+        }
+        val high = if (bitsPerSample > 16) FloatArray(outSampleCountLong.toInt()) else null
+        val out = if (high == null) ShortArray(outSampleCountLong.toInt()) else null
         bb.position(dataOffset)
-
         for (f in 0 until totalFrames) {
-            for (c in 0 until channels) {
-                val sampleShort: Short = when {
-                    fmtTag == 1 && bitsPerSample == 8 -> {
-                        val u = bb.get().toInt() and 0xFF
-                        ((u - 128) shl 8).toShort()
+            if ((f and 4095) == 0) checkCancelled()
+            for (c in 0 until outChannels) {
+                val i = f * outChannels + c
+                if (high == null) {
+                    out!![i] = if (bitsPerSample == 16) bb.short else (((bb.get().toInt() and 255) - 128) shl 8).toShort()
+                } else {
+                    val value = when {
+                        fmtTag == 3 && bitsPerSample == 64 -> bb.double.toFloat()
+                        fmtTag == 3 -> bb.float
+                        bitsPerSample == 32 -> bb.int / 2147483648f
+                        else -> {
+                            val low = bb.short.toInt() and 65535
+                            ((bb.get().toInt() shl 16) or low) / 8388608f
+                        }
                     }
-                    fmtTag == 1 && bitsPerSample == 16 -> bb.short
-                    fmtTag == 1 && bitsPerSample == 24 -> {
-                        val b0 = bb.get().toInt() and 0xFF
-                        val b1 = bb.get().toInt() and 0xFF
-                        val b2 = bb.get().toInt()
-                        val s24 = (b2 shl 16) or (b1 shl 8) or b0
-                        (s24 shr 8).toShort()
-                    }
-                    fmtTag == 1 && bitsPerSample == 32 -> (bb.int shr 16).toShort()
-                    fmtTag == 3 && bitsPerSample == 32 -> {
-                        val rawF = bb.float
-                        val flt = if (rawF.isFinite()) rawF.coerceIn(-1.0f, 1.0f) else 0f
-                        (flt * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
-                    }
-                    fmtTag == 3 && bitsPerSample == 64 -> {
-                        val rawD = bb.double
-                        val dbl = if (rawD.isFinite()) rawD.coerceIn(-1.0, 1.0) else 0.0
-                        (dbl * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
-                    }
-                    else -> return null
-                }
-                if (c < outChannels) {
-                    out[f * outChannels + c] = sampleShort
+                    high[i] = if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
                 }
             }
+            if (channels > outChannels) bb.position(bb.position() + (channels - outChannels) * bytesPerSample)
         }
+        val pcm = when {
+            high == null -> requireNotNull(out)
+            !forHardware && fmtTag == 3 -> ShortArray(high.size) { i ->
+                if ((i and 4095) == 0) checkCancelled()
+                (high[i] * 32767f).roundToInt().toShort()
+            }
+            else -> toTrPcm(high, outChannels, sampleRate, target, checkCancelled)
+        }
+        return WavInfo(pcm, if (high == null) sampleRate else target, outChannels)
 
-        return WavInfo(out, sampleRate, outChannels)
     }
 
 

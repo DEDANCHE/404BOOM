@@ -30,6 +30,15 @@ internal suspend fun shapeBank(
     }
 }
 
+// Run on Main at publication time. A pad may have been edited since the roll started.
+private fun RandomPadGeneratorViewModel.mergeRollAndInvalidateUndo(
+    tab: Int, live: List<PadSlotUi>, rendered: List<KitPad>, unlocked: Set<Int>, initial: Boolean
+): List<PadSlotUi> {
+    val merged = mergeRolledPads(live, rendered, unlocked, initial)
+    clearPadUndoForTab(tab, replaced = merged.indices.filterTo(mutableSetOf()) { merged[it] !== live.getOrNull(it) })
+    return merged
+}
+
 /** Kit rolling (18 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
 internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
     tweakJob?.cancel()
@@ -42,7 +51,7 @@ internal fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         _state.update { it.copy(statusMessage = "ALL 16 PADS LOCKED — UNLOCK A PAD TO ROLL") }
         return
     }
-    clearPadUndoForTab(targetTab)
+    reshapeJobs.remove(targetTab)?.cancel()
     when (targetTab) {
         1 -> roll808Kit(initial = false)
         2 -> rollFmKit(initial = false)
@@ -88,7 +97,7 @@ internal fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = fals
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.drumPads
-            val mergedPads = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val mergedPads = mergeRollAndInvalidateUndo(0, livePads, shapedGenerated, unlocked, initial)
             val (canPrev, canNext) = drumHistory.push(seedHex, resolvedGenre, mergedPads, current.rootNote, current.selectedScale)
             _state.update { st ->
                 st.copy(
@@ -127,7 +136,7 @@ internal fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.sub808Pads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(1, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = sub808History.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -170,7 +179,7 @@ internal fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false)
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.fmPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(2, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = fmHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -210,7 +219,7 @@ internal fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = fal
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.modalPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(3, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = modalHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -250,7 +259,7 @@ internal fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = fals
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.chipPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(4, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = chipHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -290,7 +299,7 @@ internal fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = 
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.additivePads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(5, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = additiveHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -330,7 +339,7 @@ internal fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = fals
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.percPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(7, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = percHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -364,7 +373,7 @@ internal fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) 
         val raw = CuicaBank.generate(roll.random, emptySet()) { ensureActive() }
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
-            val merged = mergeRolledPads(_state.value.cuicaPads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(CuicaBank.TAB, _state.value.cuicaPads, shaped, unlocked, initial)
             val (prev, next) = cuicaHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
@@ -394,7 +403,7 @@ internal fun RandomPadGeneratorViewModel.rollClavesGuiroKit(initial: Boolean = f
         val raw = ClavesGuiroBank.generate(roll.random, emptySet()) { ensureActive() }
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
-            val merged = mergeRolledPads(_state.value.clavesGuiroPads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(ClavesGuiroBank.TAB, _state.value.clavesGuiroPads, shaped, unlocked, initial)
             val (prev, next) = clavesGuiroHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
@@ -427,7 +436,7 @@ internal fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = fals
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.bassDrumPads
-            val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(DrumHitBank.BASS_DRUM.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = bassDrumHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -462,7 +471,7 @@ internal fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = fal
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.snareDrumPads
-            val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(DrumHitBank.SNARE_DRUM.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = snareDrumHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -497,7 +506,7 @@ internal fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = 
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.cowbellAgogoPads
-            val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(DrumHitBank.COWBELL.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = cowbellAgogoHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -532,7 +541,7 @@ internal fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) 
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.hiHatPads
-            val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(DrumHitBank.HI_HAT.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = hiHatHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -567,7 +576,7 @@ internal fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = fals
         val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
         withContext(Dispatchers.Main.immediate) {
             val livePads = _state.value.handclapPads
-            val merged = mergeRolledPads(livePads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(DrumHitBank.HANDCLAP.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = handclapHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -606,7 +615,7 @@ internal fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = 
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.membranePads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(12, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = membraneHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -645,7 +654,7 @@ internal fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.africanPercPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(17, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = africanPercHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -684,7 +693,7 @@ internal fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean =
         withContext(Dispatchers.Main.immediate) {
 
             val livePads = _state.value.asianPercPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(18, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = asianPercHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -728,10 +737,8 @@ internal fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = fa
         val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-            tweakJob?.cancel()
-            clearPadUndoForTab(MalletBarSynth.TAB)
             val livePads = _state.value.malletPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(MalletBarSynth.TAB, livePads, shapedGenerated, unlocked, initial)
             val (canPrev, canNext) = malletHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
@@ -781,10 +788,8 @@ internal fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean
         val shapedGenerated = shapeBank(rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked)
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-            tweakJob?.cancel()
-            clearPadUndoForTab(VintageDrumSynth.TAB)
             val livePads = _state.value.vintageDrumPads
-            val merged = mergeRolledPads(livePads, shapedGenerated, unlocked, replaceKit)
+            val merged = mergeRollAndInvalidateUndo(VintageDrumSynth.TAB, livePads, shapedGenerated, unlocked, replaceKit)
             val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(

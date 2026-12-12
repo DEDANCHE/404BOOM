@@ -108,6 +108,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         pendingBatchFileExport = null
         pendingKitPack = null
         pendingTrXsExportKit = null
+        pendingTrXsSdZip = null
         _state.update { it.copy(statusMessage = reason) }
     }
 
@@ -246,15 +247,17 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     internal var tr8sWriterJob: Job? = null
     internal val tr6sUserTouched = java.util.concurrent.atomic.AtomicBoolean(false)
     internal val tr8sUserTouched = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal var trXsRestoreJob: Job? = null
     internal var trXsDspJob: Job? = null
     internal var trXsOpenJob: Job? = null
     internal var trXsSampleLoadJob: Job? = null
     internal var trXsFolderLoadJob: Job? = null
     internal var trXsShareJob: Job? = null
     internal var pendingTrXsExportKit: KitData? = null
+    internal var pendingTrXsSdZip: KitData? = null
 
     internal fun cancelRollForTab(tab: Int) {
-        reshapeJob?.cancel()
+        reshapeJobs.remove(tab)?.cancel()
         when (tab) {
             1 -> sub808RollJob?.cancel()
             2 -> fmRollJob?.cancel()
@@ -285,7 +288,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             tab != VintageDrumSynth.TAB
 
     internal var tabRestoreWaitJob: Job? = null
-    internal var reshapeJob: Job? = null
+    internal val reshapeJobs = mutableMapOf<Int, Job>()
     private val _liveGrooveStep = MutableStateFlow(-1)
     val liveGrooveStep: StateFlow<Int> = _liveGrooveStep.asStateFlow()
     private val livePadActivity = List(16) { MutableStateFlow(false) }
@@ -327,10 +330,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val device: UsbDevice,
         val token: String,
         val exportBank: Char?,
-        val isBatch: Boolean,
+        val batchRequest: GeneratorUiState?,
         val scanBank: Char?,
         val requestedAtMs: Long = System.currentTimeMillis()
     )
+    internal var blendPreviewJob: Job? = null
     internal var blendJob: Job? = null
 
     internal var pendingUsbPermission: UsbPermissionRequest? = null
@@ -789,7 +793,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectDrumGenre(genre: KitFlavor) {
         cancelRollForTab(0)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(0)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.drumPads else current.drumPads.map { it.copy(isLocked = false) }
@@ -801,7 +804,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun select808Genre(genre: Sub808Genre) {
         cancelRollForTab(1)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(1)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.sub808Pads else current.sub808Pads.map { it.copy(isLocked = false) }
@@ -813,7 +815,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectFmGenre(genre: FmDrumGenre) {
         cancelRollForTab(2)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(2)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.fmPads else current.fmPads.map { it.copy(isLocked = false) }
@@ -825,7 +826,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectModalGenre(genre: ModalDrumGenre) {
         cancelRollForTab(3)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(3)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.modalPads else current.modalPads.map { it.copy(isLocked = false) }
@@ -837,7 +837,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectChipGenre(genre: ChipDrumGenre) {
         cancelRollForTab(4)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(4)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.chipPads else current.chipPads.map { it.copy(isLocked = false) }
@@ -849,7 +848,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectAdditiveGenre(genre: AdditiveDrumGenre) {
         cancelRollForTab(5)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(5)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.additivePads else current.additivePads.map { it.copy(isLocked = false) }
@@ -861,7 +859,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectPercGenre(genre: HandPercGenre) {
         cancelRollForTab(7)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(7)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.percPads else current.percPads.map { it.copy(isLocked = false) }
@@ -875,7 +872,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectMembraneGenre(genre: MembraneDrumGenre) {
         cancelRollForTab(12)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(12)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.membranePads else current.membranePads.map { it.copy(isLocked = false) }
@@ -887,7 +883,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectAfricanPercGenre(genre: AfricanPercGenre) {
         cancelRollForTab(17)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(17)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.africanPercPads else current.africanPercPads.map { it.copy(isLocked = false) }
@@ -899,7 +894,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectAsianPercGenre(genre: AsianPercGenre) {
         cancelRollForTab(18)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(18)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.asianPercPads else current.asianPercPads.map { it.copy(isLocked = false) }
@@ -911,7 +905,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectMalletGenre(genre: MalletGenre) {
         cancelRollForTab(MalletBarSynth.TAB)
         tweakJob?.cancel()
-        reshapeJob?.cancel()
         clearPadUndoForTab(MalletBarSynth.TAB)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.malletPads else current.malletPads.map { it.copy(isLocked = false) }
@@ -1086,14 +1079,15 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             startupRestoreJob?.join()
             deferredRestoreJob?.join()
-            engineRestoreLock.withLock {
+            val deferredKeys = engineRestoreLock.withLock {
                 pendingUnlockAllTabs.addAll(pendingEngineTabs)
+                pendingEngineTabs.map { it.storageKey }.toSet()
             }
-            unlockLoadedPads()
+            unlockLoadedPads(deferredKeys)
         }
     }
 
-    private fun unlockLoadedPads() {
+    private fun unlockLoadedPads(deferredKeys: Set<String>) {
         _state.update { current ->
             val u0 = current.drumPads.map { it.copy(isLocked = false) }
             val u1 = current.sub808Pads.map { it.copy(isLocked = false) }
@@ -1114,7 +1108,12 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
             val uMallet = current.malletPads.map { it.copy(isLocked = false) }
             val uVintage = current.vintageDrumPads.map { it.copy(isLocked = false) }
-            val uCollector = current.collectorBanks.map { bank -> bank.map { it.copy(isLocked = false) } }
+            val uCollector = current.collectorBanks.map { bank ->
+                bank.map { slot ->
+                    val recovery = slot.collectorRecovery?.let { JSONObject(it).put("isLocked", false).toString() }
+                    slot.copy(isLocked = false, collectorRecovery = recovery)
+                }
+            }
             drumHistory.updateCurrentPads(u0)
             sub808History.updateCurrentPads(u1)
             fmHistory.updateCurrentPads(u2)
@@ -1135,6 +1134,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             malletHistory.updateCurrentPads(uMallet)
             vintageDrumHistory.updateCurrentPads(uVintage)
             current.copy(
+                unlockDeferredBankKeys = deferredKeys,
                 drumPads = u0,
                 sub808Pads = u1,
                 fmPads = u2,
@@ -1406,12 +1406,14 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun prepareBatchFolderExport() = prepareBatchFolderExportImpl()
     fun prepareBatchZipFilename(): String = prepareBatchZipFilenameImpl()
     fun writeBatchZipToUri(uri: Uri?) = writeBatchZipToUriImpl(uri)
+    internal fun resumeBatchUsbExport(device: UsbDevice, request: GeneratorUiState) {
+        exportBatchQueueToSp404Impl(device, { notifyUsbPermissionDenied() }, request)
+    }
+
     fun exportBatchQueueToSp404(authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) = exportBatchQueueToSp404Impl(authorizedDevice, onNeedUsbPermission)
     fun preparedLocalZipFilename(): String? = preparedLocalZipFilenameImpl()
     fun writeLocalZipToUri(uri: Uri?) = writeLocalZipToUriImpl(uri)
     fun resolveActiveGroovePattern(st: GeneratorUiState = _state.value): GroovePattern = resolveActiveGroovePatternImpl(st)
-    fun preparePatternMidiFilename(): String = preparePatternMidiFilenameImpl()
-    fun writePatternMidiToUri(uri: Uri?) = writePatternMidiToUriImpl(uri)
     fun togglePreviewAudioRouting() = togglePreviewAudioRoutingImpl()
     fun toggleGroovePlay() = toggleGroovePlayImpl()
     fun stopGroove() = stopGrooveImpl()
@@ -1451,7 +1453,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         transform: (KitData, () -> Unit) -> Pair<KitData, String>?,
         onCommitted: () -> Unit = {}
     ) = runTrXsDspAsyncImpl(busyStatus, transform, onCommitted)
-    fun convertActiveTrXsKit() = convertActiveTrXsKitImpl()
+    fun convertActiveTrXsKit(source: KitData, target: KitData) = convertActiveTrXsKitImpl(source, target)
     fun clearActiveTrXsKit() = clearActiveTrXsKitImpl()
     fun prepareTrXsKitSave(): String? = prepareTrXsKitSaveImpl()
     fun prepareTrXsSdZipExport(): String? = prepareTrXsSdZipExportImpl()
@@ -1496,6 +1498,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun cycleCollectorBank() = cycleCollectorBankImpl()
     fun clearCollectorBank(bankIndex: Int = _state.value.activeCollectorBankIndex) = clearCollectorBankImpl(bankIndex)
+    internal fun cancelBlendPreview() {
+        blendPreviewJob?.cancel()
+        blendPreviewJob = null
+    }
+
     fun previewBlendedPad(transientPad: KitPad, bodyPad: KitPad, config: PadBlendConfig) = previewBlendedPadImpl(transientPad, bodyPad, config)
     fun commitBlendedPad(
         transientPad: KitPad,
@@ -1597,8 +1604,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
         cancelRollForTab(tab)
         tweakJob?.cancel()
-        clearPadUndoForTab(tab)
-        reshapeJob?.cancel()
+        persistAsync()
         val seedHex = when (tab) {
             0 -> current.drumSeedHex; 1 -> current.sub808SeedHex; 2 -> current.fmSeedHex
             3 -> current.modalSeedHex; 4 -> current.chipSeedHex; 5 -> current.additiveSeedHex
@@ -1617,54 +1623,63 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         val tail = current.tailLimitMode
         val color = current.masterColorMode
         _state.update { it.copy(statusMessage = "RESHAPING ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} (${color.label})...") }
-        reshapeJob = launchRender launch@{
-            val sourcePads = existing.map { slot ->
-                val kp = slot.kitPad
-                if (KitShaper.hasPatch(kp)) kp.copy(preserveRenderedAudio = false) else kp
-            }
-            val shaped = shapeBank(sourcePads, dyn, tail, seedInt, color)
-            withContext(Dispatchers.Main.immediate) {
-                var mergedSlots: List<PadSlotUi> = emptyList()
-                var applied = false
-                _state.update { st ->
-                    applied = false
-                    val liveEffectiveTab = st.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-                    val live = st.padsForTab(tab)
-                    if (liveEffectiveTab != tab || live !== existing) return@update st
-                    val updatedSlots = existing.mapIndexed { idx, slot ->
-                        val locked = live.getOrNull(idx)?.isLocked ?: slot.isLocked
-                        slot.copy(kitPad = shaped[idx], isLocked = locked)
-                    }
-                    mergedSlots = updatedSlots
-                    applied = true
-                    val next = when (tab) {
-                        0 -> st.copy(drumPads = updatedSlots)
-                        1 -> st.copy(sub808Pads = updatedSlots)
-                        2 -> st.copy(fmPads = updatedSlots)
-                        3 -> st.copy(modalPads = updatedSlots)
-                        4 -> st.copy(chipPads = updatedSlots)
-                        5 -> st.copy(additivePads = updatedSlots)
-                        7 -> st.copy(percPads = updatedSlots)
-                        12 -> st.copy(membranePads = updatedSlots)
-                        17 -> st.copy(africanPercPads = updatedSlots)
-                        18 -> st.copy(asianPercPads = updatedSlots)
-                        CuicaBank.TAB -> st.copy(cuicaPads = updatedSlots)
-                        ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedSlots)
-                        DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedSlots)
-                        DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedSlots)
-                        DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedSlots)
-                        DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
-                        DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedSlots)
-                        MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
-                        VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedSlots)
-                        else -> st
-                    }
-                    next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
+        reshapeJobs[tab] = launchRender launch@{
+            var input = existing
+            while (true) {
+                ensureActive()
+                val sourcePads = input.map { slot ->
+                    val kp = slot.kitPad
+                    if (KitShaper.hasPatch(kp)) kp.copy(preserveRenderedAudio = false) else kp
                 }
-                if (applied && mergedSlots.size == 16) {
-                    updateHistoryForTab(tab, mergedSlots)
-                    persistAsync()
+                val shaped = shapeBank(sourcePads, dyn, tail, seedInt, color)
+                val retry = withContext(Dispatchers.Main.immediate) {
+                    ensureActive()
+                    var mergedSlots: List<PadSlotUi> = emptyList()
+                    var applied = false
+                    _state.update { st ->
+                        applied = false
+                        val live = st.padsForTab(tab)
+                        // Keep lock changes, but render again if the source audio changed.
+                        if (live.size != input.size || live.indices.any { live[it].kitPad !== input[it].kitPad }) {
+                            return@update st
+                        }
+                        val updatedSlots = live.mapIndexed { idx, slot -> slot.copy(kitPad = shaped[idx]) }
+                        mergedSlots = updatedSlots
+                        applied = true
+                        val next = when (tab) {
+                            0 -> st.copy(drumPads = updatedSlots)
+                            1 -> st.copy(sub808Pads = updatedSlots)
+                            2 -> st.copy(fmPads = updatedSlots)
+                            3 -> st.copy(modalPads = updatedSlots)
+                            4 -> st.copy(chipPads = updatedSlots)
+                            5 -> st.copy(additivePads = updatedSlots)
+                            7 -> st.copy(percPads = updatedSlots)
+                            12 -> st.copy(membranePads = updatedSlots)
+                            17 -> st.copy(africanPercPads = updatedSlots)
+                            18 -> st.copy(asianPercPads = updatedSlots)
+                            CuicaBank.TAB -> st.copy(cuicaPads = updatedSlots)
+                            ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedSlots)
+                            DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedSlots)
+                            DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedSlots)
+                            DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedSlots)
+                            DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
+                            DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedSlots)
+                            MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
+                            VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedSlots)
+                            else -> st
+                        }
+                        if (st.activeTab != tab) next else next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
+                    }
+                    if (applied) {
+                        clearPadUndoForTab(tab)
+                        updateHistoryForTab(tab, mergedSlots)
+                        persistAsync()
+                        null
+                    } else {
+                        _state.value.padsForTab(tab).takeIf { it.size == 16 }
+                    }
                 }
+                input = retry ?: break
             }
         }
     }
@@ -1679,10 +1694,9 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         trXsSampleLoadJob?.cancel()
         trXsFolderLoadJob?.cancel()
         trXsShareJob?.cancel()
-        startupRestoreJob?.cancel()
-        deferredRestoreJob?.cancel()
+        // Both restores run on sessionIoScope. The final save must wait for them to finish.
         tabRestoreWaitJob?.cancel()
-        reshapeJob?.cancel()
+        reshapeJobs.values.forEach { it.cancel() }
         grooveJob?.cancel()
         drumRollJob?.cancel()
         sub808RollJob?.cancel()
@@ -1711,6 +1725,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         mixtapeBuildJob?.cancel()
         sampleImportJob?.cancel()
         sampleChopJob?.cancel()
+        cancelBlendPreview()
         blendJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
         padFlashJobs.clear()
