@@ -78,6 +78,8 @@ internal object AudioRenderWorkers {
         val rate = OfflineRenderRate.current
         val profile = SynthesisRenderProfile.current
         val stripes = minOf(workerCount, maxParallelism, items.size / 2)
+        // Give each worker its first pad, then let idle workers pick up the next one.
+        val nextIndex = AtomicInteger(stripes)
         val result = arrayOfNulls<Any>(items.size)
         val firstFailure = AtomicReference<Throwable>()
         val completed = ArrayBlockingQueue<RenderTask>(stripes - 1)
@@ -86,10 +88,12 @@ internal object AudioRenderWorkers {
         fun renderStripe(stripe: Int) {
             inWorker.set(true)
             try {
-                for (i in stripe until items.size step stripes) {
+                var i = stripe
+                while (i < items.size) {
                     if (firstFailure.get() != null) return
                     if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
                     result[i] = transform(i, items[i])
+                    i = nextIndex.getAndIncrement()
                 }
             } catch (t: Throwable) {
                 firstFailure.compareAndSet(null, t)

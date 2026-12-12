@@ -21,6 +21,20 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class SynthesisPipelineTest {
+    @Test fun directPreviewMatchesFloatDecimationAndTruncation() {
+        for (profile in SynthesisRenderProfile.entries) SynthesisRenderProfile.at(profile) {
+            for (channels in 1..2) for (frames in listOf(0, 1, 16, 511, 1024)) {
+                val input = FloatArray(frames * channels) { i -> (1.3 * sin(i * 0.19)).toFloat() }
+                if (frames == 511) input[8] = Float.NaN
+                val reference = ExportRateConverter.halfRate(input, channels)
+                val expected = ShortArray(reference.size) { i ->
+                    (reference[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                }
+                assertArrayEquals(expected, ExportRateConverter.halfRatePreview(input, channels) {})
+            }
+        }
+    }
+
     private fun toneRms(
         profile: SynthesisRenderProfile, frequency: Double, oversample: Int, rate: Int = 96000,
         filter: AntiAliasFilter = AntiAliasFilter.BUTTERWORTH_IIR

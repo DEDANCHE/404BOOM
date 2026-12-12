@@ -369,6 +369,7 @@ internal object FmVoiceRenderer {
         val isTom = patch.voice == DrumVoice.TOM
         val isCymbal = patch.voice == DrumVoice.CYMBAL
         val isRide = isCymbal && patch.articulation == VoiceArticulation.RIDE
+        val crashAttack = if (isCymbal && !isRide) FmCrashAttack.at(renderRate) else null
         val shakerPeakSec = (noiseDecaySec * 0.30).coerceAtLeast(0.010)
         val hatFmHpf = if (isHat || isCymbal || isShaker) {
             val hpfHz = when {
@@ -393,13 +394,25 @@ internal object FmVoiceRenderer {
         val hatAirHpf = if (isHat || isCymbal || isShaker) ResonantSvf(8800.0, 0.80, renderRate) else null
         // 6-oscillator Chladni bronze cross-FM network for authentic FM hats & B20 cymbals
         val hatClusterPhases = if (isHat || isCymbal) DoubleArray(6) { random.nextUnitDouble() * TWO_PI } else null
-        val metalRatios = if (refined && hatClusterPhases != null) {
-            val metalRandom = FastAudioRng((if (patch.metalSeed != 0) patch.metalSeed else patch.seed).toLong() xor 0x6A09E667L)
+        val metalRatios = hatClusterPhases?.let {
             val ratios = if (isCymbal) doubleArrayOf(1.0, 1.291, 1.637, 2.089, 2.713, 3.482)
             else doubleArrayOf(1.0, 1.342, 1.665, 2.138, 2.664, 3.241)
-            for (i in 1 until ratios.size) ratios[i] *= 1.0 + .025 * metalRandom.nextSignedDouble()
+            if (refined) {
+                val metalSeed = if (patch.metalSeed != 0) patch.metalSeed else patch.seed
+                val metalRandom = FastAudioRng(metalSeed.toLong() xor 0x6A09E667L)
+                for (i in 1 until ratios.size) ratios[i] *= 1.0 + .025 * metalRandom.nextSignedDouble()
+            } else {
+                val rShift1 = ((mod1Ratio - 3.0) * 0.035).coerceIn(-0.07, 0.10)
+                val rShift2 = ((mod2Ratio - 6.5) * 0.025).coerceIn(-0.08, 0.11)
+                ratios[1] += rShift1 * 0.5
+                ratios[2] += rShift1
+                ratios[3] += rShift2 * 0.6
+                ratios[4] += rShift2
+            }
             ratios
-        } else null
+        }
+        val noiseOversampleGain = sqrt(oversample / 2.0)
+        val usesShakerSwell = isShaker && patch.articulation == VoiceArticulation.STANDARD
         val cymbalHighStep = exp(-dt / (decaySec * if (isRide) .30 else .52))
         var cymbalHighEnv = 1.0
         val shellGain = if (refined) patch.snareShellGain?.toDouble() ?: 0.66 else 0.66
@@ -523,17 +536,51 @@ internal object FmVoiceRenderer {
         private fun wrapPhase(p: Double): Double =
             if (p < TWO_PI) p else if (p < 2.0 * TWO_PI) p - TWO_PI else p % TWO_PI
 
+        private fun settleEnvelopes() {
+            // Exponential tails below this floor cannot contribute to Float PCM, but can enter slow subnormal arithmetic.
+            val floor = 1e-100
+            if (openHatFastEnv < floor) openHatFastEnv = 0.0
+            if (cowbellFastEnv < floor) cowbellFastEnv = 0.0
+            if (snareShellEnv < floor) snareShellEnv = 0.0
+            if (snareImpactEnv < floor) snareImpactEnv = 0.0
+            if (carrierEnv < floor) carrierEnv = 0.0
+            if (mod1Env < floor) mod1Env = 0.0
+            if (mod2Env < floor) mod2Env = 0.0
+            if (op4Env < floor) op4Env = 0.0
+            if (fbEnv < floor) fbEnv = 0.0
+            if (fastModEnv < floor) fastModEnv = 0.0
+            if (fastModSlopeEnv < floor) fastModSlopeEnv = 0.0
+            if (pitchEnv < floor) pitchEnv = 0.0
+            if (fastPitchEnv < floor) fastPitchEnv = 0.0
+            if (filterEnv < floor) filterEnv = 0.0
+            if (noiseEnv < floor) noiseEnv = 0.0
+            if (cymbalHighEnv < floor) cymbalHighEnv = 0.0
+            if (modAtkEnv <= 2.7755575615628914e-17) modAtkEnv = 0.0
+            env1.settleAttack()
+            env2.settleAttack()
+            env3.settleAttack()
+            env4.settleAttack()
+        }
+
         fun execute(): ShortArray {
             for (i in 0 until length * oversample) {
                 RenderCancellation.checkpoint(i)
-                if ((i and 1023) == 0) checked()
+                if ((i and 1023) == 0) {
+                    checked()
+                    settleEnvelopes()
+                }
                 val t = i * dt
 
                 if ((i and oversampleMask) == 0) updateControlStep()
                 if (isSnare || isTom) snareShellPhase = wrapPhase(snareShellPhase + dPhase1Base * 1.593)
                 if (isCowbell) cowbellMode2Phase = wrapPhase(cowbellMode2Phase + dPhase1Base * 1.4815 * op2DetuneMult)
-                val fmSignal = stepFmAndShaping(t)
-                val rawMixed = stepNoiseAndClicks(t, fmSignal)
+                val shakerSwell = if (usesShakerSwell) {
+                    val x = t / shakerPeakSec
+                    val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
+                    swell.coerceIn(0.0, 1.0)
+                } else 0.0
+                val fmSignal = stepFmAndShaping(i, shakerSwell)
+                val rawMixed = stepNoiseAndClicks(i, t, fmSignal, shakerSwell)
 
                 val stage1 = resonantSvf1.process(rawMixed)
                 val filterOutput = if (resonantSvf2 != null) {
@@ -710,7 +757,7 @@ internal object FmVoiceRenderer {
             }
         }
 
-        private fun stepFmAndShaping(t: Double): Double {
+        private fun stepFmAndShaping(tick: Int, shakerSwell: Double): Double {
             val modBloom = 1.0 - modAtkEnv
             val transientScale = 1.0 + effTransientBoost * TRANSIENT_INDEX_GAIN * fastModEnv
             val fbTransientScale = 1.0 + effTransientBoost * TRANSIENT_FB_GAIN * fastModEnv
@@ -718,16 +765,14 @@ internal object FmVoiceRenderer {
             val voiceDecay = when (patch.voice) {
                 DrumVoice.OPEN_HAT -> openHatFastEnv * 0.30 + carrierEnv * 0.70
                 DrumVoice.COWBELL -> cowbellFastEnv * 0.42 + carrierEnv * 0.58
-                DrumVoice.SHAKER -> if (patch.articulation == VoiceArticulation.STANDARD) {
-                    val x = t / shakerPeakSec
-                    val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
-                    swell.coerceIn(0.0, 1.0)
-                } else carrierEnv
+                DrumVoice.SHAKER -> if (usesShakerSwell) shakerSwell else carrierEnv
                 else -> carrierEnv
             }
             val voiceFmEnv = env1.carrier(voiceDecay)
             val mod2Level = env3.modulation(mod2Env)
             val op4Level = env4.modulation(op4Env)
+            val mod1Decay = fmModEnvelope(useDualSlopeMod, fastModSlopeEnv, mod1Env)
+            val effMod1Env = env2.modulation(mod1Decay)
             for (v in 0 until chordCount) {
                 val nyquistMod1 = effMod1Idx * guards1[v] * transientScale
                 val nyquistMod2 = effMod2Idx * guards2[v] * fbModBoosts[v]
@@ -763,7 +808,6 @@ internal object FmVoiceRenderer {
                 feedbackHistory.push(v, op3Out)
                 fbPrev1[v] = op3Out
 
-                val effMod1Env = env2.modulation(fmModEnvelope(useDualSlopeMod, fastModSlopeEnv, mod1Env))
                 fmSignal += (when (patch.algorithm) {
                     FmAlgorithm.SERIAL_3_2_1 -> {
                         val op2Out = wave(p2 + nyquistMod2 * mod2Level * modBloom * op3Out, wave2, fn2) * operator2Guards[v]
@@ -778,7 +822,7 @@ internal object FmVoiceRenderer {
                         val body = wave(p1, wave1, fn1) * voiceFmEnv * 0.78 * bodyGuard
                         val topIndex = nyquistMod1 * modBloom / 3.5
                         val topGain = 1.35 * topIndex / (0.72 + topIndex) * op2CarrierGuards[v]
-                        val topEnv = env2.carrier(fmModEnvelope(useDualSlopeMod, fastModSlopeEnv, mod1Env)) * (if (patch.voice == DrumVoice.KICK) 0.34 else 0.45)
+                        val topEnv = env2.carrier(mod1Decay) * (if (patch.voice == DrumVoice.KICK) 0.34 else 0.45)
                         val topOp2 = wave(p2 + (nyquistMod2 * mod2Level * op3Out) * modBloom, wave2, fn2) *
                             topEnv * topGain
                         body + topOp2
@@ -804,16 +848,14 @@ internal object FmVoiceRenderer {
             fmSignal *= chordNorm
 
             // 6-Oscillator Chladni Bronze Cross-FM Network for CLOSED_HAT / OPEN_HAT / CYMBAL
-            if (hatClusterPhases != null) {
+            if (hatClusterPhases != null && metalRatios != null) {
                 val baseInc = hatBaseInc
-                val rShift1 = ((mod1Ratio - 3.0) * 0.035).coerceIn(-0.07, 0.10)
-                val rShift2 = ((mod2Ratio - 6.5) * 0.025).coerceIn(-0.08, 0.11)
-                val c0 = wrapPhase(hatClusterPhases[0] + baseInc * 1.000)
-                val c1 = wrapPhase(hatClusterPhases[1] + baseInc * (metalRatios?.get(1) ?: ((if (isCymbal) 1.291 else 1.342) + rShift1 * 0.5)))
-                val c2 = wrapPhase(hatClusterPhases[2] + baseInc * (metalRatios?.get(2) ?: ((if (isCymbal) 1.637 else 1.665) + rShift1)))
-                val c3 = wrapPhase(hatClusterPhases[3] + baseInc * (metalRatios?.get(3) ?: ((if (isCymbal) 2.089 else 2.138) + rShift2 * 0.6)))
-                val c4 = wrapPhase(hatClusterPhases[4] + baseInc * (metalRatios?.get(4) ?: ((if (isCymbal) 2.713 else 2.664) + rShift2)))
-                val c5 = wrapPhase(hatClusterPhases[5] + baseInc * (metalRatios?.get(5) ?: if (isCymbal) 3.482 else 3.241))
+                val c0 = wrapPhase(hatClusterPhases[0] + baseInc)
+                val c1 = wrapPhase(hatClusterPhases[1] + baseInc * metalRatios[1])
+                val c2 = wrapPhase(hatClusterPhases[2] + baseInc * metalRatios[2])
+                val c3 = wrapPhase(hatClusterPhases[3] + baseInc * metalRatios[3])
+                val c4 = wrapPhase(hatClusterPhases[4] + baseInc * metalRatios[4])
+                val c5 = wrapPhase(hatClusterPhases[5] + baseInc * metalRatios[5])
                 hatClusterPhases[0] = c0; hatClusterPhases[1] = c1; hatClusterPhases[2] = c2
                 hatClusterPhases[3] = c3; hatClusterPhases[4] = c4; hatClusterPhases[5] = c5
                 // Micro-phase diffusion dissolves static metallic ringing into silky B20 bronze shimmer
@@ -828,7 +870,7 @@ internal object FmVoiceRenderer {
                 val metal4 = SynthAudioCommon.fastSinRad(c4 + s0 * 0.82 - s1 * 0.68)
                 val metal5 = SynthAudioCommon.fastSinRad(c5 - s0 * 0.88 + pm * 0.38 - diffJitter)
                 val cluster = (clusterLow + metal4 * upperMetal + metal5 * upperMetal) * (1.0 / 5.75) * voiceFmEnv
-                val plateBloom = if (isCymbal && !isRide) (0.45 + 0.55 * (1.0 - exp(-t / 0.010))) else 1.0
+                val plateBloom = crashAttack?.plateAt(tick) ?: 1.0
                 val clusterMix = (if (isCymbal) 0.58 else 0.62) * hatClusterGuard
                 fmSignal = (fmSignal * (1.0 - (if (isCymbal) 0.46 else 0.50) * hatClusterGuard) + cluster * clusterMix * plateBloom)
             }
@@ -888,7 +930,7 @@ internal object FmVoiceRenderer {
             return fmSignal
         }
 
-        private fun stepNoiseAndClicks(t: Double, fmSignal: Double): Double {
+        private fun stepNoiseAndClicks(tick: Int, t: Double, fmSignal: Double, shakerSwell: Double): Double {
             clapBurstGate = 1.0
             val nEnv = if (isClap) {
                 var bursts = 0.0
@@ -906,13 +948,8 @@ internal object FmVoiceRenderer {
                 val tailFollow = if (t >= clapBurstStart[3]) 0.55 * noiseEnv else 0.0
                 clapBurstGate = (bursts + tailFollow).coerceIn(0.0, 1.0)
                 minOf(bursts + if (t >= clapBurstStart[3]) 0.50 * noiseEnv else 0.0, 1.15)
-            } else if (isShaker && patch.articulation == VoiceArticulation.STANDARD) {
-                val x = t / shakerPeakSec
-                val swell = if (x > 0.0) x * (0.35 + 0.65 * sqrt(x)) * exp(1.35 * (1.0 - x)) else 0.0
-                swell.coerceIn(0.0, 1.0)
-            } else noiseEnv
+            } else if (usesShakerSwell) shakerSwell else noiseEnv
 
-            val noiseOversampleGain = sqrt(oversample / 2.0)
             val noiseSig = if (noiseMix > 0.0) {
                 val white = if (nEnv > 1e-5) random.nextSignedDouble() * nEnv * noiseOversampleGain else 0.0
                 lowNoise += hpAlpha * (white - lowNoise)
@@ -924,7 +961,7 @@ internal object FmVoiceRenderer {
                 } else if (cymWashBpf != null) {
                     val washBody = cymWashBpf.processBandPass(hpNoise) * 0.46
                     val washAir = hatAirHpf!!.processHighPass(hpNoise) * 0.52
-                    val crashSwell = if (!isRide) (0.52 + 0.48 * (1.0 - exp(-t / 0.008))) else 1.0
+                    val crashSwell = crashAttack?.washAt(tick) ?: 1.0
                     (hpNoise * 0.54 + washBody + washAir * (if (refined) .30 + .70 * cymbalHighEnv else 1.0)) * crashSwell
                 } else if (hatAirHpf != null) {
                     hpNoise * 0.68 + hatAirHpf.processHighPass(hpNoise) * 0.48
