@@ -35,6 +35,32 @@ internal object FmSpectralGuard {
 internal fun fmModEnvelope(dual: Boolean, fast: Double, slow: Double): Double =
     if (dual) 0.55 * fast + 0.45 * slow else slow
 
+/** Shared crash attack curves. Beyond 380 ms both expressions round to unity. */
+internal class FmCrashAttack private constructor(rate: Int) {
+    private val plate = DoubleArray(rate * 38 / 100) { i ->
+        0.45 + 0.55 * (1.0 - exp(-(i * (1.0 / rate)) / 0.010))
+    }
+    private val wash = DoubleArray(rate * 30 / 100) { i ->
+        0.52 + 0.48 * (1.0 - exp(-(i * (1.0 / rate)) / 0.008))
+    }
+
+    fun plateAt(tick: Int): Double = if (tick < plate.size) plate[tick] else 1.0
+    fun washAt(tick: Int): Double = if (tick < wash.size) wash[tick] else 1.0
+
+    companion object {
+        private val rate96 by lazy { FmCrashAttack(96_000) }
+        private val rate192 by lazy { FmCrashAttack(192_000) }
+        private val rate384 by lazy { FmCrashAttack(384_000) }
+
+        fun at(rate: Int): FmCrashAttack = when (rate) {
+            96_000 -> rate96
+            192_000 -> rate192
+            384_000 -> rate384
+            else -> error("Unsupported FM crash render rate: $rate")
+        }
+    }
+}
+
 /** Physical two-sample feedback history, scaled to the active oversampled clock. */
 internal class FmFeedbackHistory(voices: Int, delaySamples: Int) {
     private val stride = delaySamples.coerceAtLeast(1)
@@ -50,7 +76,7 @@ internal class FmFeedbackHistory(voices: Int, delaySamples: Int) {
     fun push(voice: Int, value: Double) {
         val c = cursor[voice]
         samples[voice][c] = value
-        cursor[voice] = (c + 1) % size
+        cursor[voice] = if (c + 1 == size) 0 else c + 1
     }
 }
 
@@ -61,6 +87,11 @@ internal class FmOperatorEnvelope(shape: FmOperatorShape?, dt: Double) {
     private var attack = if (attackSec > 0.0) 1.0 else 0.0
 
     fun advance() { attack *= attackStep }
+
+    fun settleAttack() {
+        // Below half an ulp on the low side of 1, 1 - attack is exactly 1.
+        if (attack <= 2.7755575615628914e-17) attack = 0.0
+    }
 
     fun modulation(decay: Double): Double = if (endLevel == 0.0 && attack == 0.0) decay
         else (1.0 - attack) * (endLevel + (1.0 - endLevel) * decay)

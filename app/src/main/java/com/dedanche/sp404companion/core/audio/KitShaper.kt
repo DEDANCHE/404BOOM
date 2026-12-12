@@ -257,6 +257,13 @@ data class KitTuning(val rootNote: Int, val scale: MusicalScale)
 object KitShaper {
     private val previewCache = KitPreviewCache()
 
+    // Start longer voices early so a late cymbal or bass tail doesn't hold up the whole kit.
+    private fun estimatedDecayMs(pad: KitPad): Float =
+        pad.drumPatch?.decayMs ?: pad.fmPatch?.decayMs ?: pad.modalPatch?.decayMs ?:
+        pad.additivePatch?.decayMs ?: pad.chipPatch?.decayMs ?: pad.sub808Patch?.decayMs ?:
+        pad.percPatch?.decayMs ?: pad.membranePatch?.decayMs ?: pad.africanPercPatch?.decayMs ?:
+        pad.asianPercPatch?.decayMs ?: pad.malletPatch?.decayMs ?: 0f
+
     fun shapeKit(
         pads: List<KitPad>,
         dynamics: KitDynamicsMode,
@@ -273,12 +280,14 @@ object KitShaper {
         val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng, isMelodic = it.malletPatch != null) }
         val positions = pads.indices.filter { pads[it].padIndex in activePadIndices }
         if (positions.isEmpty()) return pads
-        val shaped = AudioRenderWorkers.mapIndexed(positions, maxParallelism) { _, index ->
+        val order = if (positions.size >= 4 && maxParallelism > 1) {
+            positions.sortedByDescending { estimatedDecayMs(pads[it]) }
+        } else positions
+        val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
             checkCancelled()
             shapePreviewPad(pads[index], PadRenderRecipe(velocities[index], tailLimit, masterColor, profile), checkCancelled)
         }
-        if (positions.size == pads.size) return shaped
-        return pads.toMutableList().apply { positions.forEachIndexed { index, position -> this[position] = shaped[index] } }
+        return pads.toMutableList().apply { order.forEachIndexed { index, position -> this[position] = shaped[index] } }
     }
 
     internal fun recreatePad(pad: KitPad, checkCancelled: () -> Unit): KitPad {
@@ -297,8 +306,8 @@ object KitShaper {
             return OfflineFloatAdmission.run {
                 checkCancelled()
                 pad.copy(
-                    pcm = OfflineFloatAdmission.shorts(cached.mono.size) { cached.mono[it] },
-                    stereoPcm = cached.stereo?.let { pcm -> OfflineFloatAdmission.shorts(pcm.size) { pcm[it] } },
+                    pcm = cached.mono.copyInto(OfflineFloatAdmission.shorts(cached.mono.size)),
+                    stereoPcm = cached.stereo?.let { it.copyInto(OfflineFloatAdmission.shorts(it.size)) },
                     renderRecipe = recipe
                 )
             }
@@ -330,24 +339,41 @@ object KitShaper {
         // Stored/imported audio keeps the historical PCM path.
         if (procedural && !pad.preserveRenderedAudio) {
             val source = pad.copy(renderRecipe = recipe)
-            val (previewRaw, channels) = if (pad.malletPatch != null && recipe.profile == SynthesisRenderProfile.ORIGINAL) {
+            val directRate = pad.malletPatch != null && recipe.profile == SynthesisRenderProfile.ORIGINAL
+            val (raw, channels) = if (directRate) {
                 // Preserve the saved 48 kHz mallet voicing and exact-share PCM checksums.
                 MalletBarSynth.withDirectRate {
                     resolvePadFloatForExport(source, listOf(source), null,
                         pad.stereoPcm != null, checkCancelled, OfflineRenderRate.STANDARD)
                 }
             } else {
-                val (high, ch) = resolvePadFloatForExport(source, listOf(source), null,
+                resolvePadFloatForExport(source, listOf(source), null,
                     pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
-                ExportRateConverter.halfRate(high, ch, checkCancelled) to ch
             }
             checkCancelled()
-            val preview = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(previewRaw) else previewRaw
-            val pcm = OfflineFloatAdmission.shorts(preview.size) { i ->
-                (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-            }.also { PreviewEdgeFade.apply(it, channels, OfflineRenderRate.STANDARD) }
-            val mono = if (channels == 2) OfflineFloatAdmission.shorts(pcm.size / 2) {
-                ((pcm[it * 2].toInt() + pcm[it * 2 + 1].toInt()) / 2).toShort()
+            val worldPercussion = pad.isWorldPercussion()
+            val pcm = if (!directRate && !worldPercussion) {
+                ExportRateConverter.halfRatePreview(raw, channels, checkCancelled)
+            } else {
+                // Percussion needs its peak measured after decimation, before quantization.
+                val samples = if (directRate) raw else ExportRateConverter.halfRate(raw, channels, checkCancelled)
+                val preview = if (worldPercussion) reservePercussionHeadroomFloat(samples) else samples
+                val output = OfflineFloatAdmission.shorts(preview.size)
+                for (i in preview.indices) {
+                    RenderCancellation.checkpoint(i)
+                    output[i] = (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                }
+                output
+            }
+            checkCancelled()
+            PreviewEdgeFade.apply(pcm, channels, OfflineRenderRate.STANDARD)
+            val mono = if (channels == 2) {
+                val output = OfflineFloatAdmission.shorts(pcm.size / 2)
+                for (i in output.indices) {
+                    RenderCancellation.checkpoint(i)
+                    output[i] = ((pcm[i * 2].toInt() + pcm[i * 2 + 1].toInt()) / 2).toShort()
+                }
+                output
             } else pcm
             return pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
         }

@@ -62,17 +62,35 @@ internal object ExportRateConverter {
         require(channels in 1..2 && input.size % channels == 0)
         val frames = input.size / channels
         val output = OfflineFloatAdmission.floats((frames / 2 + frames % 2) * channels)
+        decimateFloat(input, channels, checkCancelled) { index, sample -> output[index] = sample }
+        return output
+    }
+
+    /** Preserve the Float32 rounding and PCM truncation of the 48 kHz preview. */
+    fun halfRatePreview(input: FloatArray, channels: Int, checkCancelled: () -> Unit): ShortArray {
+        require(channels in 1..2 && input.size % channels == 0)
+        val frames = input.size / channels
+        val output = OfflineFloatAdmission.shorts((frames / 2 + frames % 2) * channels)
+        decimateFloat(input, channels, checkCancelled) { index, sample ->
+            output[index] = (sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        }
+        return output
+    }
+
+    private inline fun decimateFloat(
+        input: FloatArray, channels: Int, noinline checkCancelled: () -> Unit, write: (Int, Float) -> Unit
+    ) {
+        val frames = input.size / channels
         // Most masters are finite. Validate once and keep the tap loop free of sample checks.
         if (allFinite(input, checkCancelled)) {
             decimate(frames, channels, checkCancelled, { input[it].toDouble() }) { index, sample ->
-                output[index] = finiteFloat(sample)
+                write(index, finiteFloat(sample))
             }
         } else {
             decimate(frames, channels, checkCancelled, { safe(input[it]) }) { index, sample ->
-                output[index] = finiteFloat(sample)
+                write(index, finiteFloat(sample))
             }
         }
-        return output
     }
 
     private fun allFinite(input: FloatArray, checkCancelled: () -> Unit): Boolean {
