@@ -663,7 +663,7 @@ internal fun AsciiBatchQueueModal(
                         .padding(horizontal = 6.dp, vertical = 5.dp)
                 )
                 Text(
-                    text = "[+4B MIXTAPE]",
+                    text = "[+${selectedTemplate.bankCount}B MIXTAPE]",
                     color = bg,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,

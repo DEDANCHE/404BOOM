@@ -84,7 +84,6 @@ import com.dedanche.sp404companion.core.seq.SeqAddress
 import com.dedanche.sp404companion.core.seq.SeqChainRepeat
 import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
-import com.dedanche.sp404companion.core.seq.SeqMidi
 import com.dedanche.sp404companion.core.seq.SeqMix
 import com.dedanche.sp404companion.core.seq.SeqPattern
 import com.dedanche.sp404companion.core.seq.SeqProject
@@ -163,7 +162,6 @@ internal fun SeqPatternEditor(
     onCollectorBank: (Int, (() -> Unit)?) -> Unit,
     onLoadPatternSounds: (Map<Int, Set<Int>>) -> Unit,
     onOpenBankMap: (SeqAddress, Int, Boolean) -> Unit,
-    onExport: (SeqAddress, SeqMidi.Profile) -> Unit,
     onExportBin: (SeqAddress) -> Unit,
     onExportAudio: (SeqAddress, Boolean) -> Unit,
     onBounceChain: (Int, SeqPatternChain) -> Unit,
@@ -1142,8 +1140,6 @@ internal fun SeqPatternEditor(
                 }
             }
             if (pattern?.events?.isNotEmpty() == true) {
-                SeqKey("EXPORT 404 MID", colors) { onExport(target, SeqMidi.Profile.SP404) }
-                SeqKey("EXPORT MID", colors) { onExport(target, SeqMidi.Profile.STANDARD) }
                 SeqKey("BOUNCE", colors) { onExportAudio(target, false) }
                 SeqKey("MULTIPAD", colors) { onExportAudio(target, true) }
             }

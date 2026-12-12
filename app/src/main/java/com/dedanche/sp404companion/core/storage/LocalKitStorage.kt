@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.storage
 
 import android.content.Context
+import com.dedanche.sp404companion.core.audio.PadFloatAudio
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.AfricanPercGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
@@ -39,10 +40,13 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
     companion object {
         internal const val COLLECTOR_PCM_LIMIT_BYTES = 48 * 1024 * 1024L
 
-        internal fun collectorPadPcmBytes(pad: KitPad): Long =
-            (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES +
-                ((pad.storedMonoFloat()?.size?.toLong() ?: 0L) +
-                    (pad.storedStereoFloat()?.size?.toLong() ?: 0L)) * Float.SIZE_BYTES
+        internal fun collectorPadPcmBytes(pad: KitPad): Long {
+            val mono = pad.pcm.size.toLong()
+            val stereo = pad.stereoPcm?.size?.toLong() ?: 0L
+            val floatMono = if (pad.monoFloatBinding() != null) mono else 0L
+            val floatStereo = if (pad.stereoFloatBinding() != null) stereo else 0L
+            return (mono + stereo) * Short.SIZE_BYTES + (floatMono + floatStereo) * Float.SIZE_BYTES
+        }
     }
     constructor(context: Context) : this(context.applicationContext.filesDir)
 
@@ -65,8 +69,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         val file: File,
         val mono: ShortArray,
         val stereo: ShortArray?,
-        val monoFloat: FloatArray? = null,
-        val stereoFloat: FloatArray? = null,
+        val monoFloat: PadFloatAudio? = null,
+        val stereoFloat: PadFloatAudio? = null,
         val patch: SavedPatch? = null
     )
     private class SavedPatch(val source: KitPad, val json: String?)
@@ -108,7 +112,9 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                         ?: if (key == "drumPads") previous.optJSONArray("pads") else null
                     if (pads.isEmpty() && existing != null) {
                         for (index in 0 until existing.length()) {
-                            retainAudio(existing.optJSONObject(index))
+                            val record = existing.optJSONObject(index)
+                            if (key in state.unlockDeferredBankKeys) record?.put("isLocked", false)
+                            retainAudio(record)
                         }
                         return existing
                     }
@@ -284,8 +290,8 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             if (!empty) {
                 val key = "${prefix}_${slot.index}"
                 val cached = savedPads[key]
-                val monoFloat = pad.storedMonoFloat()
-                val stereoFloat = pad.storedStereoFloat()
+                val monoFloat = pad.monoFloatBinding()
+                val stereoFloat = pad.stereoFloatBinding()
                 val saved = if (cached != null &&
                     cached.mono === pad.pcm &&
                     cached.stereo === pad.stereoPcm &&
@@ -299,16 +305,16 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     require(stereo == null || stereo.size.toLong() == pad.pcm.size * 2L)
                     PcmStorageIo.writeNewSessionPcm(mono, pad.pcm)
                     newFiles.add(mono)
-                    if (monoFloat != null && monoFloat.size == pad.pcm.size) {
-                        PcmStorageIo.writeNewSessionFloat(mono, monoFloat)
+                    monoFloat?.resolve(pad.pcm)?.let { samples ->
+                        PcmStorageIo.writeNewSessionFloat(mono, samples)
                         newFiles.add(PcmStorageIo.floatFile(mono))
                     }
                     if (stereo != null) {
                         val stereoFile = PcmStorageIo.stereoFile(mono)
                         PcmStorageIo.writeNewSessionPcm(stereoFile, stereo)
                         newFiles.add(stereoFile)
-                        if (stereoFloat != null && stereoFloat.size == stereo.size) {
-                            PcmStorageIo.writeNewSessionFloat(stereoFile, stereoFloat)
+                        stereoFloat?.resolve(stereo)?.let { samples ->
+                            PcmStorageIo.writeNewSessionFloat(stereoFile, samples)
                             newFiles.add(PcmStorageIo.floatFile(stereoFile))
                         }
                     }
@@ -318,7 +324,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                 nextPads[key] = if (saved.patch === patch) saved else saved.copy(patch = patch)
                 metadata.put("audioFile", saved.file.name)
                 metadata.put("stereo", saved.stereo != null)
-                if (!collector) metadata.put("preserveRenderedAudio", pad.preserveRenderedAudio)
+                metadata.put("preserveRenderedAudio", pad.preserveRenderedAudio)
                 patch.json?.let { metadata.put("patch", it) }
             }
             put(metadata)
@@ -580,6 +586,11 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
         return slots.mapIndexed { index, slot ->
             val record = recordFor(slot) ?: return@mapIndexed slot
             if (record.optBoolean("empty", false)) return@mapIndexed slot
+            fun deferredSlot() = slot.copy(
+                kitPad = slot.kitPad.copy(name = "ON DISK"),
+                collectorRecovery = record.toString(),
+                collectorMemoryDeferred = true
+            )
             val restored = runCatching {
                 val storedIndex = record.optInt("index", index)
                 require(storedIndex in 0..15)
@@ -595,12 +606,13 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     check(!record.optBoolean("stereo", false))
                     0L
                 }
-                if (pcmBytes > remaining || stereoBytes > remaining - pcmBytes) {
-                    return@runCatching slot.copy(
-                        kitPad = slot.kitPad.copy(name = "ON DISK"),
-                        collectorRecovery = record.toString(),
-                        collectorMemoryDeferred = true
-                    )
+                // Each Float32 sidecar has one sample for each 16-bit PCM value.
+                val monoExtra = if (PcmStorageIo.floatFile(pcmFile).isFile) pcmBytes * 2L else 0L
+                val stereoExtra = if (stereoBytes > 0 && PcmStorageIo.floatFile(stereoFile).isFile) stereoBytes * 2L else 0L
+                if (pcmBytes > remaining || stereoBytes > remaining - pcmBytes ||
+                    monoExtra + stereoExtra > remaining - pcmBytes - stereoBytes
+                ) {
+                    return@runCatching deferredSlot()
                 }
                 val pcm = checkNotNull(PcmStorageIo.readShortArrayLE(pcmFile))
                 check(pcm.isNotEmpty())
@@ -612,16 +624,20 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
                     padIndex = index,
                     name = record.optString("name", "PAD %02d".format(Locale.ROOT, index + 1)),
                     pcm = pcm,
-                    preserveRenderedAudio = true,
+                    preserveRenderedAudio = record.optBoolean("preserveRenderedAudio", true),
                     stereoPcm = stereo,
                     muteGroup = record.optInt("muteGroup", 0)
                 )
                 if (monoFloat != null && monoFloat.size == pcm.size) pad = pad.withFloatAudio(monoFloat)
                 if (stereo != null && stereoFloat != null && stereoFloat.size == stereo.size) pad = pad.withStereoFloatAudio(stereoFloat)
-                if (cache && versionedPcm.matches(pcmFile.name)) {
-                    savedPads["collector_${bankIndex}_$index"] = SavedPad(pcmFile, pcm, stereo, pad.storedMonoFloat(), pad.storedStereoFloat())
+                val required = collectorPadPcmBytes(pad)
+                if (required > remaining) {
+                    return@runCatching deferredSlot()
                 }
-                remaining -= collectorPadPcmBytes(pad)
+                if (cache && versionedPcm.matches(pcmFile.name)) {
+                    savedPads["collector_${bankIndex}_$index"] = SavedPad(pcmFile, pcm, stereo, pad.monoFloatBinding(), pad.stereoFloatBinding())
+                }
+                remaining -= required
                 StoredPadSlot(index, PadPatchStorage.restore(pad, record.optString("patch")), record.optBoolean("isLocked", false))
             }
             restored.getOrElse {
@@ -666,7 +682,7 @@ class LocalKitStorage internal constructor(private val filesDir: File) {
             if (monoFloat != null && monoFloat.size == pcm.size) pad = pad.withFloatAudio(monoFloat)
             if (stereo != null && stereoFloat != null && stereoFloat.size == stereo.size) pad = pad.withStereoFloatAudio(stereoFloat)
             if (versionedPcm.matches(pcmFile.name)) {
-                pendingSaved.add("${prefix}_${idx}" to SavedPad(pcmFile, pcm, stereo, pad.storedMonoFloat(), pad.storedStereoFloat()))
+                pendingSaved.add("${prefix}_${idx}" to SavedPad(pcmFile, pcm, stereo, pad.monoFloatBinding(), pad.stereoFloatBinding()))
             }
             list.add(StoredPadSlot(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }

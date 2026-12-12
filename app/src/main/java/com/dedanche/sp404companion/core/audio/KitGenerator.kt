@@ -28,6 +28,10 @@ data class KitPad(
     fun withFloatAudio(samples: FloatArray): KitPad =
         copy(floatAudio = PadFloatAudio.bind(pcm, samples))
 
+    internal fun monoFloatBinding(): PadFloatAudio? = floatAudio?.boundTo(pcm)
+
+    internal fun stereoFloatBinding(): PadFloatAudio? = stereoPcm?.let { stereoFloatAudio?.boundTo(it) }
+
     fun storedMonoFloat(): FloatArray? = floatAudio?.resolve(pcm)
 
     fun storedStereoFloat(): FloatArray? = stereoPcm?.let { stereoFloatAudio?.resolve(it) }

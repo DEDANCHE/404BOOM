@@ -44,7 +44,11 @@ class TrXsAudioPlayer(
         if (audio.isEmpty() || released) return
         val safeSr = sampleRate.coerceIn(8000, 96000)
         val safeCh = channels.coerceIn(1, 2)
-        val safeGain = gain.coerceIn(0.05f, 1.5f)
+        if (!gain.isFinite() || gain <= 0f) {
+            stop()
+            return
+        }
+        val safeGain = gain.coerceAtMost(1.5f)
         val oboe = previewPlayer
         if (oboe != null) {
             oboe.playPcm(
@@ -64,7 +68,7 @@ class TrXsAudioPlayer(
             val snapshot = audio.clone()
             currentFuture = runCatching {
                 executor.submit {
-                    playInternal(snapshot, safeSr, safeCh, generation)
+                    playInternal(snapshot, safeSr, safeCh, generation, safeGain)
                 }
             }.getOrNull()
         }
@@ -83,7 +87,7 @@ class TrXsAudioPlayer(
         val pcm = synchronized(romCacheLock) {
             romCache[key] ?: synthesize909Preview(id, tuneQ, decayQ).also { romCache[key] = it }
         }
-        val gain = (level.coerceIn(0, 127) / 127f).coerceAtLeast(0.12f)
+        val gain = (level.coerceIn(0, 127) / 127f)
         play(pcm, sampleRate = ROM_SAMPLE_RATE, channels = 1, gain = gain)
     }
 
@@ -191,7 +195,7 @@ class TrXsAudioPlayer(
         return out
     }
 
-    private fun playInternal(audio: ShortArray, sampleRate: Int, channels: Int, generation: Int) {
+    private fun playInternal(audio: ShortArray, sampleRate: Int, channels: Int, generation: Int, gain: Float) {
         if (released || generation != playGeneration.get()) return
         var track: AudioTrack? = null
         var ownsStreamRelease = false
@@ -236,6 +240,7 @@ class TrXsAudioPlayer(
                 return
             }
 
+            built.setVolume(gain.coerceAtMost(1f))
             val totalShorts = rawByteCount / 2
             if (!useStream) {
                 val writeBuffer = if (bufBytes > rawByteCount) {

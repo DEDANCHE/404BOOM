@@ -423,6 +423,7 @@ internal fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit)
                 placeSlotsIntoCollectorBank(loadedPads, "LOADED ${kit.engineTag.uppercase()}: ${kit.name.uppercase()} -> [PADS]")
                 return@withContext
             }
+            reshapeJobs.remove(targetTab)?.cancel()
             lastKitTab = targetTab
             when (targetTab) {
                 1 -> {

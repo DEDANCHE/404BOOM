@@ -506,6 +506,8 @@ internal object AdditiveVoiceRenderer {
         var combPhase = 0.0
         val combPhaseInc = combRate * invRenderRate
         val combActive = combDepth > 0.0
+        private val movingComb = combActive && combRate > 0.0
+        private val movingSpectrum = movingComb || sweepFormantActive
         val combDepthEff = if (patch.spectralMode == AdditiveSpectralMode.COMB_PHASER) combDepth else combDepth * 0.72
         private val combLogFreqScale = 2.55 / TWO_PI
         private fun evalCombGain(logFreq: Double, ph: Double): Double {
@@ -576,7 +578,7 @@ internal object AdditiveVoiceRenderer {
                 organPercEnv *= organPercDecay
                 gongGlideEnv *= gongGlideDecay
                 if (kickPunchEnv > 1e-5) kickPunchEnv *= kickPunchStep
-                if (combActive && combRate > 0.0) {
+                if (movingComb) {
                     combPhase += combPhaseInc
                     if (combPhase >= 1.0) combPhase -= 1.0
                 }
@@ -627,12 +629,14 @@ internal object AdditiveVoiceRenderer {
                 val kickHarm2Boost = if (patch.voice == DrumVoice.KICK && p == 1 && kickPunchEnv > 1e-4) {
                     1.0 + 0.42 * kickPunchEnv * dynamic
                 } else 1.0
-                partialCachedGain[p] = partialAmp[p] * nyquistSoft * strikeBloom * organPing * kickHarm2Boost
+                val gain = partialAmp[p] * nyquistSoft * strikeBloom * organPing * kickHarm2Boost
+                // Keep the original multiplication order, but fold static filters at pitch control rate.
+                partialCachedGain[p] = if (movingSpectrum) gain else gain * partialCombGain[p] * partialFormantGain[p]
             }
         }
 
         private fun updateSpectralControl() {
-            if (combActive) {
+            if (movingComb) {
                 for (p in 0 until livePartials) {
                     if (partialEnv[p] <= 1e-5 || partialProtected[p]) continue
                     val target = evalCombGain(partialLogFreq[p], combPhase)
@@ -672,7 +676,7 @@ internal object AdditiveVoiceRenderer {
                 val env = partialEnv[p]
                 if (env > 1e-5) {
                     if (partialCanReturn[p] ||
-                        (combActive && combRate > 0.0 && partialCombGain[p] < 0.02) ||
+                        (movingComb && partialCombGain[p] < 0.02) ||
                         (partialBloomDepth[p] > 0.0 && partialBloomState[p] > 0.15)
                     ) {
                         modulationCanReturn = true
@@ -682,12 +686,17 @@ internal object AdditiveVoiceRenderer {
                         partialBloomState[p] *= partialBloomStep[p]
                         b
                     } else 1.0
-                    val amp = partialCachedGain[p] * partialCombGain[p] * partialFormantGain[p] * env * bloomMult
+                    val gain = if (movingSpectrum) {
+                        partialCachedGain[p] * partialCombGain[p] * partialFormantGain[p]
+                    } else partialCachedGain[p]
+                    val amp = gain * env * bloomMult
                     val phase = partialPhase[p]
                     val phaseMod = if (effPhaseCoupling > 0.0 && p >= 2) {
                         partialCouplingGuard[p] * lowModeOut[partialModSrc[p]]
                     } else 0.0
-                    val s = SynthAudioCommon.fastSinNorm(phase + phaseMod)
+                    val angle = phase + phaseMod
+                    val s = if (angle >= 0.0 && angle < 1.0) SynthAudioCommon.fastSinUnitPhase(angle)
+                        else SynthAudioCommon.fastSinNorm(angle)
                     if (p < 3) lowModeOut[p] = s * env * partialNyquist[p]
                     additiveSum += s * amp
                     var nextPhase = phase + partialCachedInc[p]
@@ -695,8 +704,8 @@ internal object AdditiveVoiceRenderer {
                     else if (nextPhase < 0.0) nextPhase -= floor(nextPhase)
                     partialPhase[p] = nextPhase
                     partialEnv[p] = env * partialDecayStep[p]
-                    partialCombGain[p] += partialCombStep[p]
-                    partialFormantGain[p] += partialFormantStep[p]
+                    if (movingComb) partialCombGain[p] += partialCombStep[p]
+                    if (sweepFormantActive) partialFormantGain[p] += partialFormantStep[p]
                 } else {
                     partialEnv[p] = 0.0
                     if (p < 3) lowModeOut[p] = 0.0

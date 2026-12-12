@@ -47,6 +47,11 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private class TrKitHistory {
+    val undo = mutableStateListOf<TrKitUndoEntry>()
+    val redo = mutableStateListOf<TrKitUndoEntry>()
+}
+
 private class TrKitNameDraft(
     val machine: MachineType,
     val originalName: String,
@@ -56,7 +61,9 @@ private class TrKitNameDraft(
 @Composable
 internal fun TrXsManagerScreen(
     kit: KitData,
-    kitRevision: Long,
+    conversionTarget: KitData,
+    tr6sRevision: Long,
+    tr8sRevision: Long,
     selectedPadIndex: Int,
     isLandscape: Boolean,
     fg: Color,
@@ -74,7 +81,7 @@ internal fun TrXsManagerScreen(
     onCopyPad: (Int, Int) -> Unit,
     onKitUpdated: (KitData, String?, Boolean) -> Unit,
     onRunDspAsync: (String, (KitData, () -> Unit) -> Pair<KitData, String>?, () -> Unit) -> Unit,
-    onConvertMachine: () -> Unit,
+    onConvertMachine: (KitData, KitData) -> Unit,
     onPickAudioSample: () -> Unit,
     onPickSampleFolder: () -> Unit,
     onOpenKitFile: () -> Unit,
@@ -90,20 +97,27 @@ internal fun TrXsManagerScreen(
     val palette = remember(fg, accent, prismColors, isMonoTheme) {
         buildTrXsPalette(fg = fg, accent = accent, prismColors = prismColors, isMonoTheme = isMonoTheme)
     }
+    val kitRevision = if (kit.machine == MachineType.TR_6S) tr6sRevision else tr8sRevision
     val kitNameDraft = remember(kit.machine, kitRevision, kit.name) {
         TrKitNameDraft(kit.machine, kit.name, kit.name)
     }
     var kitName by remember(kit.machine, kitRevision, kit.name) { mutableStateOf(kit.name) }
     var showUsbDialog by rememberSaveable { mutableStateOf(false) }
     var showSwapDialog by remember { mutableStateOf(false) }
-    var clearArmed by remember(kit.machine) { mutableStateOf(false) }
+    var clearArmed by remember(kit, kitRevision) { mutableStateOf(false) }
+    var confirmConversion by remember(kit.machine, kitRevision) { mutableStateOf(false) }
     var previewPlayJob by remember { mutableStateOf<Job?>(null) }
     var isRenderingPreview by remember { mutableStateOf(false) }
 
-    val undoStack = remember(kit.machine, kitRevision) { mutableStateListOf<TrKitUndoEntry>() }
-    val redoStack = remember(kit.machine, kitRevision) { mutableStateListOf<TrKitUndoEntry>() }
+    val history6 = remember(tr6sRevision) { TrKitHistory() }
+    val history8 = remember(tr8sRevision) { TrKitHistory() }
+    val history = if (kit.machine == MachineType.TR_6S) history6 else history8
+    val undoStack = history.undo
+    val redoStack = history.redo
 
     val latestKit by rememberUpdatedState(kit)
+    val latest6Revision by rememberUpdatedState(tr6sRevision)
+    val latest8Revision by rememberUpdatedState(tr8sRevision)
     val latestOnKitNameCommit by rememberUpdatedState(onKitNameCommit)
 
     fun commitDraft(holder: TrKitNameDraft, clearFocus: Boolean = false) {
@@ -125,7 +139,11 @@ internal fun TrXsManagerScreen(
             previewPlayJob = null
             isRenderingPreview = false
             audioPlayer.stop()
-            commitDraft(kitNameDraft, clearFocus = false)
+            // Never apply an outgoing draft to a replacement kit on the same machine.
+            val latestRevision = if (kitNameDraft.machine == MachineType.TR_6S) latest6Revision else latest8Revision
+            if (latestRevision == kitRevision) {
+                commitDraft(kitNameDraft, clearFocus = false)
+            }
         }
     }
 
@@ -349,7 +367,7 @@ internal fun TrXsManagerScreen(
                         },
                         onConvertMachine = {
                             commitKitNameIfDirty(clearFocus = true)
-                            onConvertMachine()
+                            confirmConversion = true
                         },
                         clearArmed = clearArmed,
                         onClearClick = {
@@ -497,7 +515,7 @@ internal fun TrXsManagerScreen(
                         },
                         onConvertMachine = {
                             commitKitNameIfDirty(clearFocus = true)
-                            onConvertMachine()
+                            confirmConversion = true
                         },
                         clearArmed = clearArmed,
                         onClearClick = {
@@ -583,6 +601,33 @@ internal fun TrXsManagerScreen(
                 }
             }
         }
+    }
+
+    if (confirmConversion) {
+        val omitted = (kit.userSampleCount - conversionTarget.padCount).coerceAtLeast(0)
+        val warning = buildString {
+            append("Replace '${conversionTarget.name}' on ${conversionTarget.machine.displayName} ")
+            append("(${conversionTarget.userSampleCount} user samples)?")
+            if (omitted > 0) {
+                append("\n\n$omitted of ${kit.userSampleCount} samples will not fit. Matching pads take priority.")
+            }
+            append("\n\nThe source kit stays unchanged.")
+        }
+        AlertDialog(
+            onDismissRequest = { confirmConversion = false },
+            containerColor = bg,
+            title = { Text("CONVERT -> ${conversionTarget.machine.displayName}", color = accent) },
+            text = { Text(warning, color = fg) },
+            confirmButton = {
+                TrAsciiPillButton("[REPLACE]", palette.danger, bg) {
+                    confirmConversion = false
+                    onConvertMachine(kit, conversionTarget)
+                }
+            },
+            dismissButton = {
+                TrAsciiPillButton("[CANCEL]", fg, bg) { confirmConversion = false }
+            }
+        )
     }
 
     if (showUsbDialog) {
@@ -738,7 +783,7 @@ private fun TrXsKitPadsSection(
                 onCancelPreview()
                 val slot = kit.slots.getOrNull(idx) ?: return@TrXsDrumPadGrid
                 if (slot.isUserSample && slot.audio != null) {
-                    val gain = (slot.level.coerceIn(0, 127) / 127f).coerceAtLeast(0.12f)
+                    val gain = (slot.level.coerceIn(0, 127) / 127f)
                     audioPlayer.play(slot.audio!!, slot.sampleRate, slot.channels, gain = gain)
                 } else {
                     audioPlayer.playRomPreview(slot.padId, tune = slot.tune, decay = slot.decay, level = slot.level)

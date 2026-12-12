@@ -94,12 +94,6 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    private val createMidiLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("audio/midi")
-    ) { uri ->
-        viewModel.writePatternMidiToUri(uri)
-    }
-
     private val backupVaultLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -316,9 +310,6 @@ class MainActivity : ComponentActivity() {
                     viewModel.prepareBatchFolderExport()
                     launchSaf { openBatchUnzippedDirLauncher.launch(removableExportStart(this@MainActivity)) }
                 },
-                onLaunchMidiExport = {
-                    launchSaf { createMidiLauncher.launch(viewModel.preparePatternMidiFilename()) }
-                },
                 onLaunchActiveKitPack = {
                     viewModel.prepareActiveKitPack()?.let { pack -> launchSaf { activeKitPackLauncher.launch(pack) } }
                 },
@@ -408,7 +399,7 @@ class MainActivity : ComponentActivity() {
             pending.exportBank != null -> viewModel.finishKitUsbPermission(pending.exportBank, device)
             device == null -> viewModel.notifyUsbPermissionDenied()
             pending.scanBank != null -> viewModel.scanHardwareBank(pending.scanBank, device) { viewModel.notifyUsbPermissionDenied() }
-            pending.isBatch -> viewModel.exportBatchQueueToSp404(device) { viewModel.notifyUsbPermissionDenied() }
+            pending.batchRequest != null -> viewModel.resumeBatchUsbExport(device, pending.batchRequest)
         }
     }
 
@@ -425,7 +416,7 @@ class MainActivity : ComponentActivity() {
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
             val pendingIntent = PendingIntent.getBroadcast(this, token.hashCode(), intent, flags)
             viewModel.pendingUsbPermission = RandomPadGeneratorViewModel.UsbPermissionRequest(
-                device, token, bankToRetry, isBatch, scanBank
+                device, token, bankToRetry, if (isBatch) viewModel.state.value else null, scanBank
             )
             try {
                 mgr.requestPermission(device, pendingIntent)

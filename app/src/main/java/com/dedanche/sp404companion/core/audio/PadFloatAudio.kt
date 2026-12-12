@@ -21,6 +21,9 @@ class PadFloatAudio private constructor(
         return if (pcm === original) data.second else null
     }
 
+    // A validated binding is a stable cache key. Its samples never escape without a copy.
+    internal fun boundTo(pcm: ShortArray): PadFloatAudio? = if (valid(pcm) != null) this else null
+
     fun resolve(pcm: ShortArray): FloatArray? = valid(pcm)?.copyOf()
 
     internal fun contentHash(pcm: ShortArray): Int = valid(pcm)?.contentHashCode() ?: 0

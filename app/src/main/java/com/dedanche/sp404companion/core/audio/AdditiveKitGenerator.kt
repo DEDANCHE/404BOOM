@@ -50,11 +50,12 @@ internal object AdditiveKitGenerator {
         checked()
         val targetGenre = AdditiveDrumSynth.resolveGenre(genre, random)
         if (targetGenre == AdditiveDrumGenre.BELE || targetGenre == AdditiveDrumGenre.GWO_KA) {
-            return CaribbeanVoicing.specs(targetGenre == AdditiveDrumGenre.BELE).mapIndexed { index, spec ->
+            val caribbean = CaribbeanVoicing.specs(targetGenre == AdditiveDrumGenre.BELE).mapIndexed { index, spec ->
                 checked()
                 val patch = AdditiveCaribbean.patch(spec, random, rootNote)
-                KitPad(index, spec.name, if (index in activePadIndices) AdditiveDrumSynth.render(patch, checkCancelled = checked) else ShortArray(0), additivePatch = patch)
+                KitPad(index, spec.name, ShortArray(0), additivePatch = patch)
             }
+            return renderBank(caribbean, activePadIndices, checked)
         }
         val pads = ArrayList<KitPad>(16)
 
@@ -830,13 +831,11 @@ internal object AdditiveKitGenerator {
                 ).validated()
             ) else pad.copy(additivePatch = patch.validated())
         }
-        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
-            checked()
-            if (pad.padIndex in activePadIndices) pad.copy(pcm = AdditiveDrumSynth.render(pad.additivePatch!!, checkCancelled = checked)) else pad
-        }
-        val activeCount = prepared.count { it.padIndex in activePadIndices }
-        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(prepared, renderPad) else prepared.mapIndexed(renderPad)
-        checked()
-        return result
+        return renderBank(prepared, activePadIndices, checked)
     }
+
+    private fun renderBank(pads: List<KitPad>, active: Set<Int>, checked: () -> Unit): List<KitPad> =
+        renderPreparedBank(pads, active, checked) { pad ->
+            AdditiveDrumSynth.render(pad.additivePatch!!, checkCancelled = checked)
+        }
 }

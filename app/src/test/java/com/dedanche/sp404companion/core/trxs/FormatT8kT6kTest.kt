@@ -6,6 +6,53 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class FormatT8kT6kTest {
+    @Test fun romOnlyAutosavesRetainEditsAndStillRejectHardwareExport() {
+        for (machine in MachineType.entries) {
+            val kit = KitData(machine = machine, name = "ROM EDIT")
+            kit.slots[0].apply {
+                level = 43
+                pan = 17
+                decay = 89
+                tune = -32
+                color = 4
+            }
+            val saved = FormatT8kT6k.serializeAutosave(kit)
+            val restored = FormatT8kT6k.readKitBytes(saved, "active${kit.extension}")
+            assertEquals(machine, restored.machine)
+            assertEquals(kit.name, restored.name)
+            assertEquals(0, restored.userSampleCount)
+            assertEquals(kit.slots[0], restored.slots[0])
+            assertThrows(IllegalArgumentException::class.java) { FormatT8kT6k.serializeKit(kit) }
+        }
+    }
+
+    @Test fun generatedNamesRouteToTheIntendedPads() {
+        val kit = KitData(machine = MachineType.TR_8S)
+        val targets = mapOf(
+            "CYM_FM_ride_P12" to "RC", "TOM_VA_high_tom_P11" to "HT",
+            "TOM_OLD_mid_tom_P10" to "MT", "SHK_OLD_cabasa_P14" to "RS",
+            "PRC_MDL_timbale_P10" to "RS", "BD_MDL_kick_P01" to "BD"
+        )
+        for ((name, expected) in targets) {
+            val (index, category) = TrSampleClassifier.findDropTargetSlot(kit, name)
+            assertEquals(name, expected, kit.slots[index].padId)
+            if (expected == "RS") assertEquals(8, category)
+        }
+    }
+
+    @Test fun folderSkipsFailedDecodesAndReservesExactMatches() {
+        val files = listOf("bad", "kick_bad", "kick_ok", "ride1", "ride2", "crash", "good")
+        val attempts = mutableSetOf<String>()
+        val result = TrSampleClassifier.mapFolder(listOf("BD", "RC", "CC", "SD", "LT"), files, { it }) {
+            assertTrue(attempts.add(it))
+            it.takeUnless { name -> name.endsWith("bad") }
+        }
+        assertEquals("kick_ok", result[0])
+        assertEquals("ride1", result[1])
+        assertEquals("crash", result[2])
+        assertEquals(5, result.size)
+        assertEquals(files.toSet(), attempts)
+    }
 
     @Test
     fun hardwareKitBodyRejectsMissingUserSamplePayload() {

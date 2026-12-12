@@ -94,7 +94,6 @@ fun AsciiGeneratorScreen(
     onRequestBatchUsbPermission: (UsbDevice) -> Unit = {},
     onLaunchBatchZipExport: () -> Unit = {},
     onLaunchBatchUnzippedExport: () -> Unit = {},
-    onLaunchMidiExport: () -> Unit = {},
     onLaunchVaultBackup: () -> Unit = {},
     onLaunchActiveKitPack: () -> Unit = {},
     onLaunchVaultRestore: () -> Unit = {},
@@ -493,7 +492,9 @@ fun AsciiGeneratorScreen(
                 val isMonoTheme = theme == AsciiTheme.BW || theme.fgHex == theme.accentHex
                 TrXsManagerScreen(
                     kit = state.activeTrXsKit,
-                    kitRevision = state.trXsKitRevision,
+                    conversionTarget = if (state.trXsActiveMachine == MachineType.TR_8S) state.tr6sKit else state.tr8sKit,
+                    tr6sRevision = state.tr6sRevision,
+                    tr8sRevision = state.tr8sRevision,
                     selectedPadIndex = state.trXsSelectedPadIndex,
                     isLandscape = isLandscape,
                     fg = fg,

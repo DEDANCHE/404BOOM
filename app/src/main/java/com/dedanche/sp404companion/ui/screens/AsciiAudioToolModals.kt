@@ -67,11 +67,16 @@ internal fun AsciiPadBlenderModal(
     onDismiss: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    DisposableEffect(viewModel, state.activeCollectorBankIndex) {
+        onDispose { viewModel.cancelBlendPreview() }
+    }
     val pads = state.currentCollectorBank
     val firstFilled = pads.indexOfFirst { !it.isEmptyCollectorSlot() }.coerceAtLeast(0)
     val secondFilled = pads.indexOfFirst { it.index != firstFilled && !it.isEmptyCollectorSlot() }
         .let { if (it >= 0) it else firstFilled }
-    val firstEmpty = pads.indexOfFirst { it.isEmptyCollectorSlot() }.let { if (it >= 0) it else state.selectedPadIndex.coerceIn(0, 15) }
+    val filledIndices = remember(pads) { pads.mapIndexedNotNull { idx, slot -> idx.takeIf { !slot.isEmptyCollectorSlot() } } }
+    val firstEmpty = pads.indexOfFirst { it.isFreeCollectorSlot() }.takeIf { it >= 0 }
+        ?: state.selectedPadIndex.takeIf { it in filledIndices } ?: firstFilled
     var slotA by remember(state.activeCollectorBankIndex) { mutableIntStateOf(firstFilled) }
     var slotB by remember(state.activeCollectorBankIndex) { mutableIntStateOf(secondFilled) }
     var targetSlot by remember(state.activeCollectorBankIndex) { mutableIntStateOf(firstEmpty) }
@@ -82,11 +87,13 @@ internal fun AsciiPadBlenderModal(
     var blendColor by remember { mutableStateOf(MasterColorMode.CLEAN) }
     var blendName by remember { mutableStateOf("") }
 
-    val filledIndices = remember(pads) { pads.mapIndexedNotNull { idx, slot -> idx.takeIf { !slot.isEmptyCollectorSlot() } } }
-    val targetOccupied = pads.getOrNull(targetSlot)?.isEmptyCollectorSlot() == false
+    val target = pads.getOrNull(targetSlot)
+    val targetProtected = target == null || target.collectorRecovery != null || target.collectorMemoryDeferred
+    val targetOccupied = target?.isEmptyCollectorSlot() == false
     val padA = pads.getOrNull(slotA)?.kitPad
     val padB = pads.getOrNull(slotB)?.kitPad
     val canBlend = padA != null && padB != null && padA.pcm.isNotEmpty() && padB.pcm.isNotEmpty() && !state.isExporting
+    val canCommit = canBlend && !targetProtected
     val blendConfig = PadBlendConfig(
         transientGain = gainA,
         bodyGain = gainB,
@@ -177,12 +184,13 @@ internal fun AsciiPadBlenderModal(
             }
             OptionRow(
                 label = "TARGET OUTPUT PAD",
-                value = "[P%02d • %s]".format(Locale.ROOT, targetSlot + 1, if (targetOccupied) "OVERWRITE" else "EMPTY"),
+                value = "[P%02d • %s]".format(Locale.ROOT, targetSlot + 1, if (targetProtected) "PROTECTED" else if (targetOccupied) "OVERWRITE" else "EMPTY"),
                 fg = fg,
                 valueColor = if (targetOccupied) accent else fg,
                 dim = dim
             ) {
-                targetSlot = (targetSlot + 1) % 16
+                targetSlot = (1..pads.size).map { (targetSlot + it) % pads.size }
+                    .firstOrNull { pads[it].isFreeCollectorSlot() || it in filledIndices } ?: targetSlot
             }
             OptionRow(
                 label = "LR4 CROSSOVER",
@@ -270,7 +278,7 @@ internal fun AsciiPadBlenderModal(
                 )
                 Text(
                     text = "[ COMMIT -> P%02d%s ]".format(Locale.ROOT, targetSlot + 1, if (targetOccupied) "*" else ""),
-                    color = if (canBlend) contrastOnFill(accent, bg) else dim,
+                    color = if (canCommit) contrastOnFill(accent, bg) else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -278,9 +286,9 @@ internal fun AsciiPadBlenderModal(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (canBlend) accent else bg)
-                        .border(1.dp, if (canBlend) accent else dim)
-                        .clickable(enabled = canBlend) {
+                        .background(if (canCommit) accent else bg)
+                        .border(1.dp, if (canCommit) accent else dim)
+                        .clickable(enabled = canCommit) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (padA != null && padB != null) {
                                 viewModel.commitBlendedPad(padA, padB, targetSlot, blendConfig, blendName)

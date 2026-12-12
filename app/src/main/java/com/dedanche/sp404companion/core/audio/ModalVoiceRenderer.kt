@@ -190,7 +190,8 @@ internal object ModalVoiceRenderer {
             (1.0 + (1.0 - dynamic) * 1.4)
         val level = patch.level.bounded(0.85f, 0f, 1f)
 
-        val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
+        val oversampleShift = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 2 else 1
+        val oversample = 1 shl oversampleShift
         val outputRate = SAMPLE_RATE
         val renderRate = outputRate * oversample
         val wgDamp = ModalRefinement.poleAtRate(referenceWgDamp, renderRate)
@@ -337,6 +338,34 @@ internal object ModalVoiceRenderer {
         val modeStopTicks = IntArray(modeCount) { m ->
             ((sourceSeconds + modeMaxTaus[m] * 18.0) * renderRate).toInt().coerceAtMost(length * oversample)
         }
+        // Compact only at an existing stop tick, preserving summation order and mode IDs.
+        private val liveModes = IntArray(modeCount)
+        private var liveCount = 0
+        private var nextModeStop = Int.MAX_VALUE
+        private var gainsMoving = false
+
+        init {
+            for (m in 0 until modeCount) {
+                if (modeActive[m]) {
+                    liveModes[liveCount++] = m
+                    nextModeStop = minOf(nextModeStop, modeStopTicks[m])
+                }
+            }
+        }
+
+        private fun retireModes(tick: Int) {
+            var count = 0
+            nextModeStop = Int.MAX_VALUE
+            for (index in 0 until liveCount) {
+                val m = liveModes[index]
+                if (modeStopTicks[m] > tick) {
+                    liveModes[count++] = m
+                    nextModeStop = minOf(nextModeStop, modeStopTicks[m])
+                }
+            }
+            liveCount = count
+        }
+
         val resonators = Array(modeCount) { m ->
             val frequency = (initialHz * modeStretch[m]).coerceIn(24.0, renderRate * 0.45)
             val qM = (PI * frequency * modeTaus[m] * qScaleFactor * geometryBoosts[m]).coerceIn(1.5, 4000.0)
@@ -577,14 +606,24 @@ internal object ModalVoiceRenderer {
         val chachaGourd = if (chacha != null) ResonantSvf(1280.0, 1.8, renderRate) else null
 
         fun execute(): ShortArray {
+            var nextBend = if (bendSemi != 0.0) 0 else Int.MAX_VALUE
+            var nextNoise = 0
             for (i in 0 until length * oversample) {
                 RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
                 val t = i * dt
 
-                if (i % pitchControlStride == 0 && bendSemi != 0.0) updateBend(i)
+                if (i == nextModeStop) retireModes(i)
+                if (i == nextBend) {
+                    updateBend()
+                    nextBend += pitchControlStride
+                }
 
-                if (i % noiseStride == 0) heldWhite = if (t < sourceSeconds) random.nextSignedDouble() else 0.0
+                val refreshNoise = i == nextNoise
+                if (refreshNoise) {
+                    nextNoise += noiseStride
+                    heldWhite = if (t < sourceSeconds) random.nextSignedDouble() else 0.0
+                }
                 val white = if (t < sourceSeconds) heldWhite else 0.0
                 val exciterSig = if (chacha != null) {
                     val duration = decaySec.coerceAtLeast(0.001)
@@ -593,16 +632,16 @@ internal object ModalVoiceRenderer {
                     val grain = chacha.value * exp(-t / duration)
                     grain * 0.35 + (chachaGourd?.processBandPass(grain) ?: 0.0) * 0.5
                 } else stepExciter(t, white)
-                val modalOut = stepModalBank(i, white, exciterSig)
+                val modalOut = stepModalBank(white, exciterSig)
                 lastModalOut = modalOut
                 val totalResonator = stepWaveguide(exciterSig, modalOut)
-                val withWires = stepWires(i, totalResonator)
+                val withWires = stepWires(refreshNoise, totalResonator)
                 val shellOut = stepShellAndRad(i, withWires)
 
                 radEnv *= radDecayStep
                 val receiverOutput = radiationSvf.process(shellOut)
 
-                val frame = i / oversample
+                val frame = i ushr oversampleShift
                 val attack = if (t < attackSeconds) 0.5 * (1.0 - cos(PI * (t / attackSeconds))) else 1.0
                 val release = tail.fade(frame)
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, 0f)
@@ -625,18 +664,20 @@ internal object ModalVoiceRenderer {
             return result
         }
 
-        private fun updateBend(i: Int) {
+        private fun updateBend() {
             val shape = if (patch.pitchBendUp) (1.0 - bendEnv) * bendEnv * 4.0 else bendEnv
             bendEnv *= bendControlStep
             instHz = (baseHz * ModalPitchRatio.at(bendSemi * shape)).coerceIn(24.0, 14000.0)
             val stepThreshold = (instHz * 0.0004).coerceIn(0.015, 0.12)
+            gainsMoving = false
             if (abs(instHz - lastUpdatedHz) > stepThreshold) {
-                for (m in 0 until modeCount) {
-                    if (!modeActive[m] || i >= modeStopTicks[m]) continue
+                for (index in 0 until liveCount) {
+                    val m = liveModes[index]
                     val rawFrequency = instHz * modeStretch[m]
                     val frequency = rawFrequency.coerceIn(24.0, renderRate * 0.45)
                     val targetGain = modeBaseGains[m] * ModalRefinement.modeGuard(rawFrequency, outputRate)
                     modeGainSteps[m] = (targetGain - modeGains[m]) / pitchControlStride
+                    if (modeGainSteps[m] != 0.0) gainsMoving = true
                     val qM = (PI * frequency * modeTaus[m] * qScaleFactor * geometryBoosts[m]).coerceIn(1.5, 4000.0)
                     resonators[m].setFrequencyAndQ(frequency, qM, pitchControlStride)
                     if (ombakResonators != null && m < 4) {
@@ -645,12 +686,10 @@ internal object ModalVoiceRenderer {
                         ombakResonators[m].setFrequencyAndQ(obFreq, obQ, pitchControlStride)
                         val obGuard = ModalRefinement.modeGuard(rawFrequency + ombakOffsetsHz[m], outputRate)
                         ombakGainSteps[m] = (obGuard - ombakGains[m]) / pitchControlStride
+                        if (ombakGainSteps[m] != 0.0) gainsMoving = true
                     }
                 }
                 lastUpdatedHz = instHz
-            } else {
-                modeGainSteps.fill(0.0)
-                ombakGainSteps.fill(0.0)
             }
         }
 
@@ -726,30 +765,30 @@ internal object ModalVoiceRenderer {
             }
         }
 
-        private fun stepModalBank(i: Int, white: Double, exciterSig: Double): Double {
+        private fun stepModalBank(white: Double, exciterSig: Double): Double {
             val shimmerDrive = if (nonlinearShimmerAmt > 0.0) {
                 val u = (lastModalOut * 1.6).coerceIn(-1.5, 1.5)
                 (FastDspMath.fastTanh(u) - u) * nonlinearShimmerAmt
             } else 0.0
             var modalSum = 0.0
             modalCanReturn = false
-            for (m in 0 until modeCount) {
-                if (modeActive[m] && i < modeStopTicks[m]) {
-                    val gain = modeGains[m]
-                    val modeInput = if (m >= 3 && shimmerDrive != 0.0) exciterSig + shimmerDrive else exciterSig
-                    var mOut = resonators[m].process(modeInput)
-                    if (ombakResonators != null && m < 4) {
-                        val obOut = ombakResonators[m].process(modeInput)
-                        // The parent guard already applies to the mixed output; use a relative guard for the detuned branch.
-                        val relativeGuard = ModalRefinement.relativeGuard(gain, modeBaseGains[m], ombakGains[m])
-                        mOut = mOut * 0.64 + obOut * 0.42 * relativeGuard
-                        ombakGains[m] = (ombakGains[m] + ombakGainSteps[m]).coerceIn(0.0, 1.0)
-                    }
-                    if (m == 0) lastFundOut = mOut
-                    modalSum += mOut * gain
-                    modeGains[m] = (gain + modeGainSteps[m]).coerceIn(0.0, modeBaseGains[m])
-                    if (gain < modeBaseGains[m] * 0.25 && bendEnv > 1e-4 && bendSemi != 0.0) modalCanReturn = true
+            val bendCanReturn = bendEnv > 1e-4 && bendSemi != 0.0
+            for (index in 0 until liveCount) {
+                val m = liveModes[index]
+                val gain = modeGains[m]
+                val modeInput = if (m >= 3 && shimmerDrive != 0.0) exciterSig + shimmerDrive else exciterSig
+                var mOut = resonators[m].process(modeInput)
+                if (ombakResonators != null && m < 4) {
+                    val obOut = ombakResonators[m].process(modeInput)
+                    // The parent guard already applies to the mixed output; use a relative guard for the detuned branch.
+                    val relativeGuard = ModalRefinement.relativeGuard(gain, modeBaseGains[m], ombakGains[m])
+                    mOut = mOut * 0.64 + obOut * 0.42 * relativeGuard
+                    if (gainsMoving) ombakGains[m] = (ombakGains[m] + ombakGainSteps[m]).coerceIn(0.0, 1.0)
                 }
+                if (m == 0) lastFundOut = mOut
+                modalSum += mOut * gain
+                if (gainsMoving) modeGains[m] = (gain + modeGainSteps[m]).coerceIn(0.0, modeBaseGains[m])
+                if (bendCanReturn && gain < modeBaseGains[m] * 0.25) modalCanReturn = true
             }
             val directClick = if (directClickFilter != null && (rawPulse > 1e-5 || stickNoiseEnv > 1e-4)) {
                 val clickInput = if (patch.voice == DrumVoice.KICK) {
@@ -824,7 +863,7 @@ internal object ModalVoiceRenderer {
             return modalOut * (1.0 - wgMix * 0.55) + dispersed * wgMix * 1.15
         }
 
-        private fun stepWires(i: Int, totalResonator: Double): Double {
+        private fun stepWires(refreshNoise: Boolean, totalResonator: Double): Double {
             val shapedResonator = when {
                 modalHatHpf != null -> {
                     val hp = modalHatHpf.processHighPass(totalResonator)
@@ -840,7 +879,7 @@ internal object ModalVoiceRenderer {
             } else {
                 if (wireEnv > 1e-5) wireEnv else 0.0
             }
-            if (i % noiseStride == 0) heldWire = if (activeWireEnv > 0.0) wireRandom.nextSignedDouble() else 0.0
+            if (refreshNoise) heldWire = if (activeWireEnv > 0.0) wireRandom.nextSignedDouble() else 0.0
             val wireWhite = heldWire * activeWireEnv
             wireLowNoise += wireHpAlpha * (wireWhite - wireLowNoise)
             val hpWire = wireWhite - wireLowNoise

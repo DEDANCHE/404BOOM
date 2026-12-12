@@ -7,7 +7,6 @@ import android.net.Uri
 import com.dedanche.sp404companion.ui.viewmodel.SequencerSession
 
 internal data class SequencerExportActions(
-    val launchMidi: (String) -> Unit,
     val launchBin: (String) -> Unit,
     val launchBounce: (String) -> Unit,
     val launchStems: (String) -> Unit,
@@ -19,10 +18,6 @@ internal fun rememberSequencerExportActions(
     session: SequencerSession,
     onBinImport: (Uri?) -> Unit
 ): SequencerExportActions {
-    val midiLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("audio/midi"),
-        onResult = { session.writePatternExport(it, SequencerSession.PatternFile.MIDI) }
-    )
     val binExport = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
         onResult = { session.writePatternExport(it, SequencerSession.PatternFile.BIN) }
@@ -37,7 +32,6 @@ internal fun rememberSequencerExportActions(
     )
     val binImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), onResult = onBinImport)
     return SequencerExportActions(
-        launchMidi = { midiLauncher.launch(it) },
         launchBin = { binExport.launch(it) },
         launchBounce = { bounceExport.launch(it) },
         launchStems = { multipadExport.launch(it) },

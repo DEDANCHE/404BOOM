@@ -64,9 +64,9 @@ object PadBlender {
                 bL[f] = bRaw[f * 2]
                 bR[f] = bRaw[f * 2 + 1]
             }
-            val outL = blendMonoFloat(tL, bL, config)
-            val outR = blendMonoFloat(tR, bR, config)
-            val (rawColoredL, rawColoredR) = MasterColorProcessor.processStereoFloat(outL, outR, config.colorMode, DrumSynth.SAMPLE_RATE)
+            val outL = blendMonoFloat(tL, bL, config, checkCancelled = checkCancelled)
+            val outR = blendMonoFloat(tR, bR, config, checkCancelled = checkCancelled)
+            val (rawColoredL, rawColoredR) = MasterColorProcessor.processStereoFloat(outL, outR, config.colorMode, DrumSynth.SAMPLE_RATE, checkCancelled)
             val (coloredL, coloredR) = limitStereoChannels(rawColoredL, rawColoredR)
             val stereo = ShortArray(outFrames * 2)
             stereoFloat = FloatArray(outFrames * 2)
@@ -84,7 +84,7 @@ object PadBlender {
         } else {
             val tF = tRaw
             val bF = bRaw
-            val blended = blendMonoFloat(tF, bF, config)
+            val blended = blendMonoFloat(tF, bF, config, checkCancelled = checkCancelled)
             monoFloat = colorAndLimitChannel(blended, config.colorMode)
             stereoShorts = null
             stereoFloat = null
@@ -98,6 +98,7 @@ object PadBlender {
             ?: "${transientSource.name.take(8)}+${bodySource.name.take(8)}".take(18)
 
         for (i in monoFloat.indices) {
+            if ((i and 1023) == 0) checkCancelled()
             val v = monoFloat[i]
             monoFloat[i] = if (v.isFinite()) v.coerceIn(-1f, 1f) else 0f
         }
@@ -115,7 +116,8 @@ object PadBlender {
         transientCh: FloatArray,
         bodyCh: FloatArray,
         config: PadBlendConfig,
-        sampleRate: Int = DrumSynth.SAMPLE_RATE
+        sampleRate: Int = DrumSynth.SAMPLE_RATE,
+        checkCancelled: () -> Unit = {}
     ): FloatArray {
         val len = maxOf(transientCh.size, bodyCh.size)
         if (len == 0) return FloatArray(0)
@@ -132,6 +134,7 @@ object PadBlender {
 
         val out = FloatArray(len)
         for (i in 0 until len) {
+            if ((i and 1023) == 0) checkCancelled()
             val tSample = if (i < transientCh.size && transientCh[i].isFinite()) transientCh[i].toDouble() else 0.0
             val bSample = if (i < bodyCh.size && bodyCh[i].isFinite()) bodyCh[i].toDouble() else 0.0
 

@@ -6,7 +6,7 @@ Le modèle pur JVM, le codec MIDI et le codec BIN résident dans le module Gradl
 
 | Passe | Livraison | Critère de fin |
 | --- | --- | --- |
-| 1 · Édition et sauvegarde | Onglets `[PAT]` et `[MIX]`, banques A–J, matrice 4 × 4, TR‑REC, BPM, swing, signature, longueur, copie, effacement, audition de sons et export MIDI | Programmer plusieurs mesures avec des sons de deux banques, enregistrer une variation, fermer et rouvrir l’app, puis retrouver les deux patterns |
+| 1 · Édition et sauvegarde | Onglets `[PAT]` et `[MIX]`, banques A–J, matrice 4 × 4, TR‑REC, BPM, swing, signature, longueur, copie, effacement et audition de sons | Programmer plusieurs mesures avec des sons de deux banques, enregistrer une variation, fermer et rouvrir l’app, puis retrouver les deux patterns |
 | 2 · Lecture et mix | Moteur natif multi-mesures, changement de pattern en fin de boucle ou immédiat avec `SUB PAD`, volume, pan et Pad Mute | Enchaîner deux patterns et revenir de `[MIX]` à la même mesure d’édition |
 | 3 · Enregistrement | `REC` en boucle, overdub, métronome, quantification, undo, sous-pas et Microscope pour le placement, la vélocité et la hauteur | Enregistrer une prise, corriger une frappe et réécouter la boucle à tempo constant |
 | 4 · Génération `[GEN]` (câblée) | Choix du genre et de la banque de sons (`BANK MAP`), génération, audition et variations, puis sauvegarde dans un emplacement de `[PAT]` | Générer deux variations d’un style avec les sons chargés, sauvegarder l’une et modifier ses notes dans `[PAT]` |

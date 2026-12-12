@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
 import android.app.Application
+import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -123,22 +124,14 @@ internal fun RandomPadGeneratorViewModel.startTrXsAutosaveWritersImpl() {
                 withTimeoutOrNull(250L) { sessionClosing.await() }
                 channel.tryReceive()
                 trXsGlobalPersistLock.withLock {
-                    runCatching {
+                    runCatchingCancellable {
                         val cur = _state.value
                         val kit = (if (machine == MachineType.TR_6S) cur.tr6sKit else cur.tr8sKit).deepCopy()
                         val file = trXsAutosaveFile(getApplication(), machine)
-                        if (kit.userSampleCount == 0) {
-                            if (file.exists()) file.delete()
-                            return@runCatching
-                        }
-                        if (kit.totalAllocatedBytes > KitData.MAX_KIT_BYTES) return@runCatching
-                        val bytes = FormatT8kT6k.serializeKit(kit)
-                        val tmp = File(file.parentFile, "${file.name}.tmp")
-                        tmp.writeBytes(bytes)
-                        if (!tmp.renameTo(file)) {
-                            file.writeBytes(bytes)
-                            tmp.delete()
-                        }
+                        check(!kit.exceedsKitLimit) { "KIT EXCEEDS 12 MB" }
+                        PcmStorageIo.writeAtomicBytes(file, FormatT8kT6k.serializeAutosave(kit))
+                    }.onFailure { error ->
+                        _state.update { it.copy(statusMessage = "ERR AUTOSAVE ${machine.displayName}: ${error.message ?: "WRITE FAILED"}") }
                     }
                 }
             }
@@ -171,7 +164,7 @@ internal fun RandomPadGeneratorViewModel.scheduleTrXsAutosave(machine: MachineTy
 }
 
 internal fun RandomPadGeneratorViewModel.loadTrXsAutosavesImpl() {
-    viewModelScope.launch(Dispatchers.IO) {
+    trXsRestoreJob = viewModelScope.launch(Dispatchers.IO) {
         closingTr6sWriter?.join()
         closingTr8sWriter?.join()
         val app = getApplication<Application>()
@@ -200,7 +193,11 @@ internal fun RandomPadGeneratorViewModel.loadTrXsAutosavesImpl() {
                     if (!apply6 && !apply8) cur
                     else cur.copy(
                         tr6sKit = if (apply6) loaded6!! else cur.tr6sKit,
-                        tr8sKit = if (apply8) loaded8!! else cur.tr8sKit
+                        tr8sKit = if (apply8) loaded8!! else cur.tr8sKit,
+                        tr6sRevision = cur.tr6sRevision + if (apply6) 1L else 0L,
+                        tr8sRevision = cur.tr8sRevision + if (apply8) 1L else 0L,
+                        tr6sGeneration = cur.tr6sGeneration + if (apply6) 1L else 0L,
+                        tr8sGeneration = cur.tr8sGeneration + if (apply8) 1L else 0L
                     )
                 }
             }
@@ -302,7 +299,7 @@ internal fun RandomPadGeneratorViewModel.copyTrXsPadImpl(sourceIdx: Int, targetI
     val projectedBytes = active.totalAllocatedBytes - dst.allocatedBytes + src.allocatedBytes
     if (projectedBytes > KitData.MAX_KIT_BYTES) {
         _state.update {
-            it.copy(statusMessage = "ERR: COPY EXCEEDS 12 MB (96 BLK) KIT LIMIT. USE [AUTO-FIT].")
+            it.copy(statusMessage = "ERR: COPY EXCEEDS 12 MB (96 BLK). USE [1BLK] OR CLEAR A PAD.")
         }
         return
     }
@@ -336,7 +333,10 @@ internal fun RandomPadGeneratorViewModel.updateTrXsKitImpl(
             tr6sKit = next6,
             tr8sKit = next8,
             trXsSelectedPadIndex = nextPadIdx,
-            trXsKitRevision = if (resetUndo) cur.trXsKitRevision + 1L else cur.trXsKitRevision,
+            tr6sGeneration = cur.tr6sGeneration + if (resetUndo && machine == MachineType.TR_6S) 1L else 0L,
+            tr8sGeneration = cur.tr8sGeneration + if (resetUndo && machine == MachineType.TR_8S) 1L else 0L,
+            tr6sRevision = cur.tr6sRevision + if (resetUndo && machine == MachineType.TR_6S) 1L else 0L,
+            tr8sRevision = cur.tr8sRevision + if (resetUndo && machine == MachineType.TR_8S) 1L else 0L,
             statusMessage = statusOverride ?: cur.statusMessage
         )
     }
@@ -391,11 +391,16 @@ private fun RandomPadGeneratorViewModel.cancelTrXsBackgroundJobs() {
     trXsFolderLoadJob?.cancel()
 }
 
-internal fun RandomPadGeneratorViewModel.convertActiveTrXsKitImpl() {
+internal fun RandomPadGeneratorViewModel.convertActiveTrXsKitImpl(src: KitData, target: KitData) {
+    val current = _state.value
+    val destination = if (src.machine == MachineType.TR_8S) current.tr6sKit else current.tr8sKit
+    if (current.activeTrXsKit !== src || destination !== target) {
+        _state.update { it.copy(statusMessage = "CONVERSION CANCELLED: KIT CHANGED") }
+        return
+    }
     trXsAudioPlayer.stop()
     cancelTrXsBackgroundJobs()
-    val src = _state.value.activeTrXsKit
-    val targetMachine = if (src.machine == MachineType.TR_8S) MachineType.TR_6S else MachineType.TR_8S
+    val targetMachine = target.machine
     val converted = FormatT8kT6k.convertKitMachine(src, targetMachine)
     updateTrXsKitImpl(
         converted,
@@ -441,6 +446,7 @@ internal fun RandomPadGeneratorViewModel.dropPadToTrXsImpl(
     val rawName = srcPad.name.trim().ifEmpty { "PAD_%02d".format(Locale.ROOT, sourcePadIndex + 1) }
 
     viewModelScope.launch(Dispatchers.Default) {
+        trXsRestoreJob?.join()
         val resampleContext = coroutineContext
         val res = runCatchingCancellable {
             val (interleaved, channels) = srcPad.stereoPcm?.takeIf { it.size >= 2 }?.let { it to 2 }
@@ -473,7 +479,6 @@ internal fun RandomPadGeneratorViewModel.dropPadToTrXsImpl(
             var committedTab: Int? = null
             var committedUnlockedPads: List<PadSlotUi>? = null
             val touchedMachines = mutableListOf<MachineType>()
-            targets.forEach { markTrXsUserTouched(it) }
 
             _state.update { current ->
                 committedTab = null
@@ -487,6 +492,16 @@ internal fun RandomPadGeneratorViewModel.dropPadToTrXsImpl(
                 val rejectedNotes = mutableListOf<String>()
 
                 for (machine in targets) {
+                    val tag = machine.displayName
+                    val replaced = if (machine == MachineType.TR_6S) {
+                        initial.tr6sGeneration != current.tr6sGeneration
+                    } else {
+                        initial.tr8sGeneration != current.tr8sGeneration
+                    }
+                    if (replaced) {
+                        rejectedNotes.add("$tag KIT CHANGED")
+                        continue
+                    }
                     val baseKit = if (machine == MachineType.TR_6S) next6 else next8
                     val (slotIdx, cat) = TrSampleClassifier.findDropTargetSlot(
                         kit = baseKit,
@@ -495,7 +510,6 @@ internal fun RandomPadGeneratorViewModel.dropPadToTrXsImpl(
                     )
                     val existingBytes = baseKit.slots[slotIdx].allocatedBytes
                     val projectedTotal = baseKit.totalAllocatedBytes - existingBytes + allocBytes
-                    val tag = if (machine == MachineType.TR_6S) "TR-6S" else "TR-8S"
                     if (projectedTotal > KitData.MAX_KIT_BYTES) {
                         rejectedNotes.add("$tag FULL (12MB)")
                         continue
@@ -537,6 +551,8 @@ internal fun RandomPadGeneratorViewModel.dropPadToTrXsImpl(
                 baseState.copy(
                     tr6sKit = next6,
                     tr8sKit = next8,
+                    tr6sRevision = baseState.tr6sRevision + if (MachineType.TR_6S in touchedMachines) 1L else 0L,
+                    tr8sRevision = baseState.tr8sRevision + if (MachineType.TR_8S in touchedMachines) 1L else 0L,
                     statusMessage = "ADD ${cleanName.take(10)} -> ${placedNotes.joinToString(" + ")}$suffix"
                 )
             }
@@ -561,7 +577,7 @@ internal fun RandomPadGeneratorViewModel.prepareTrXsKitSaveImpl(): String? {
 internal fun RandomPadGeneratorViewModel.prepareTrXsSdZipExportImpl(): String? {
     val kit = _state.value.activeTrXsKit
     if (kit.userSampleCount == 0 || kit.exceedsKitLimit) return null
-    pendingTrXsExportKit = kit.deepCopy()
+    pendingTrXsSdZip = kit.deepCopy()
     val safe = kit.name.trim().replace(Regex("[^A-Za-z0-9_\\-]+"), "_").trim('_').ifEmpty { "USER_KIT" }
     val tag = if (kit.machine == MachineType.TR_6S) "TR6S" else "TR8S"
     return "${safe}_${tag}_SD.zip"
@@ -573,6 +589,7 @@ internal fun RandomPadGeneratorViewModel.openTrXsKitUriImpl(
 ) {
     if (uri == null) return
     cancelTrXsBackgroundJobs()
+    val before = _state.value
     _state.update { it.copy(statusMessage = "OPENING TR-Xs KIT...") }
     trXsOpenJob = viewModelScope.launch(Dispatchers.IO) {
         val app = getApplication<Application>()
@@ -589,6 +606,16 @@ internal fun RandomPadGeneratorViewModel.openTrXsKitUriImpl(
             ensureActive()
             res.fold(
                 onSuccess = { loaded ->
+                    val current = _state.value
+                    val changed = if (loaded.machine == MachineType.TR_6S) {
+                        current.tr6sKit !== before.tr6sKit
+                    } else {
+                        current.tr8sKit !== before.tr8sKit
+                    }
+                    if (changed) {
+                        _state.update { it.copy(statusMessage = "OPEN CANCELLED: KIT CHANGED DURING LOAD") }
+                        return@fold
+                    }
                     updateTrXsKitImpl(
                         loaded,
                         statusOverride = "OPENED ${loaded.machine.displayName} '${loaded.name}' (${loaded.userSampleCount}/${loaded.padCount})",
@@ -610,7 +637,7 @@ internal fun RandomPadGeneratorViewModel.saveTrXsKitUriImpl(uri: Uri?) {
     val snapshot = pendingTrXsExportKit
     pendingTrXsExportKit = null
     if (uri == null) return
-    val kit = snapshot ?: _state.value.activeTrXsKit.deepCopy()
+    val kit = snapshot ?: return showExpiredFileExport()
     if (kit.userSampleCount == 0) {
         _state.update { it.copy(statusMessage = "ERR: LOAD AT LEAST 1 SAMPLE BEFORE SAVING ${kit.extension.uppercase(Locale.ROOT)}") }
         return
@@ -638,10 +665,10 @@ internal fun RandomPadGeneratorViewModel.saveTrXsKitUriImpl(uri: Uri?) {
 }
 
 internal fun RandomPadGeneratorViewModel.exportTrXsSdZipUriImpl(uri: Uri?) {
-    val snapshot = pendingTrXsExportKit
-    pendingTrXsExportKit = null
+    val snapshot = pendingTrXsSdZip
+    pendingTrXsSdZip = null
     if (uri == null) return
-    val kit = snapshot ?: _state.value.activeTrXsKit.deepCopy()
+    val kit = snapshot ?: return showExpiredFileExport()
     if (kit.userSampleCount == 0) {
         _state.update { it.copy(statusMessage = "ERR: LOAD AT LEAST 1 SAMPLE BEFORE SD ZIP EXPORT") }
         return
@@ -683,20 +710,27 @@ internal fun RandomPadGeneratorViewModel.buildTrXsShareZipImpl(onReady: (File, K
     trXsShareJob = viewModelScope.launch(Dispatchers.IO) {
         val res = runCatchingCancellable {
             val app = getApplication<Application>()
-            app.cacheDir.listFiles { f -> f.isFile && f.name.endsWith("_SD_Ready.zip") }?.forEach { stale ->
-                runCatching { stale.delete() }
-            }
             val shareDir = File(app.cacheDir, SHARED_ZIP_DIR).apply { mkdirs() }
-            shareDir.listFiles { f -> f.isFile && f.name.endsWith("_SD_Ready.zip") }?.forEach { stale ->
-                runCatching { stale.delete() }
+            // Receivers may open a FileProvider URI long after the chooser returns.
+            val cutoff = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(1)
+            shareDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith("_SD_Ready.zip") && file.lastModified() in 1L..cutoff) {
+                    file.delete()
+                }
             }
             val safeName = kit.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { "USER_KIT" }
             val tag = if (kit.machine == MachineType.TR_6S) "TR6S" else "TR8S"
-            val cacheFile = File(shareDir, "${safeName}_${tag}_SD_Ready.zip")
-            FileOutputStream(cacheFile).use { fos ->
-                FormatT8kT6k.exportSdCardZip(kit, fos, includeWavs = true)
+            val cacheFile = File.createTempFile("${safeName}_${tag}_", "_SD_Ready.zip", shareDir)
+            try {
+                FileOutputStream(cacheFile).use { fos ->
+                    FormatT8kT6k.exportSdCardZip(kit, fos, includeWavs = true)
+                }
+                coroutineContext.ensureActive()
+                cacheFile
+            } catch (failure: Throwable) {
+                cacheFile.delete()
+                throw failure
             }
-            cacheFile
         }
         withContext(Dispatchers.Main.immediate) {
             ensureActive()
@@ -718,9 +752,10 @@ private suspend fun decodeUriForTrXs(
     checkCancelled()
     val magic = readHeader4(app, uri)?.let { String(it, Charsets.US_ASCII) }
     val wav = if (magic == "RIFF" || magic == "RF64") {
-        TrDspProcessor.parseWavInfo(readBytesBounded(app, uri, MAX_AUDIO_FILE_READ_BYTES))
+        TrDspProcessor.parseWavInfo(readBytesBounded(app, uri, MAX_AUDIO_FILE_READ_BYTES), forHardware = true, checkCancelled = checkCancelled)
     } else null
 
+    var highResolution: FloatArray? = null
     val (rawAudio, srcRate, channels) = if (wav != null) {
         Triple(wav.audio, wav.sampleRate, wav.channels.coerceIn(1, 2))
     } else {
@@ -729,17 +764,20 @@ private suspend fun decodeUriForTrXs(
             "FILE TOO LARGE (${(reportedSize ?: 0L) / (1024 * 1024)} MB > 24 MB)"
         }
         val decoded = AudioDecoder.decode(app, uri).getOrThrow()
+        highResolution = decoded.pcmFloat?.takeIf { it.size == decoded.pcmData.size }
         Triple(decoded.pcmData, decoded.sampleRate, decoded.channels.coerceIn(1, 2))
     }
     checkCancelled()
     val targetSr = if (srcRate == 22050) 22050 else 44100
     val srcFrames = rawAudio.size.toLong() / channels
-    val estDstShorts = ((srcFrames * targetSr + srcRate - 1L) / srcRate) * channels
+    val estDstShorts = (srcFrames * targetSr / srcRate).coerceAtLeast(1L) * channels
     val estAllocBytes = ((estDstShorts * 2L + FormatT8kT6k.BLOCK_SIZE - 1L) / FormatT8kT6k.BLOCK_SIZE) * FormatT8kT6k.BLOCK_SIZE
     require(estAllocBytes <= KitData.MAX_SAMPLE_BYTES.toLong()) {
         "SAMPLE EXCEEDS 4 MB HARDWARE LIMIT (${estAllocBytes / 1024L} KB)"
     }
-    val resampled = if (srcRate != targetSr) {
+    val resampled = highResolution?.let {
+        TrDspProcessor.toTrPcm(it, channels, srcRate, targetSr, checkCancelled)
+    } ?: if (srcRate != targetSr) {
         TrDspProcessor.resample(rawAudio, srcRate, targetSr, channels, checkCancelled)
     } else rawAudio
     require(resampled.isNotEmpty()) { "EMPTY AUDIO FILE" }
@@ -774,11 +812,15 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleUriImpl(uri: Uri?) {
                     val current = _state.value
                     val baseKit = if (targetMachine == MachineType.TR_6S) current.tr6sKit else current.tr8sKit
                     val idx = targetPadIdx.coerceIn(0, (baseKit.padCount - 1).coerceAtLeast(0))
+                    if (baseKit !== snap.activeTrXsKit) {
+                        _state.update { it.copy(statusMessage = "IMPORT CANCELLED: KIT CHANGED DURING LOAD") }
+                        return@fold
+                    }
                     val newAlloc = estimateAllocatedBytes(audio.size)
                     val projected = baseKit.totalAllocatedBytes - baseKit.slots[idx].allocatedBytes + newAlloc
                     if (projected > KitData.MAX_KIT_BYTES) {
                         _state.update {
-                            it.copy(statusMessage = "ERR: KIT WOULD EXCEED 12 MB (96 BLK). USE [AUTO-FIT] OR CLEAR A PAD.")
+                            it.copy(statusMessage = "ERR: KIT WOULD EXCEED 12 MB (96 BLK). USE [1BLK] OR CLEAR A PAD.")
                         }
                         return@fold
                     }
@@ -794,11 +836,11 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleUriImpl(uri: Uri?) {
                     updateTrXsKitImpl(
                         updated,
                         statusOverride = "LOADED '${updated.slots[idx].name}' -> ${targetMachine.displayName} [${updated.slots[idx].padId}]",
-                        resetUndo = false,
+                        resetUndo = true,
                         switchActiveMachine = false
                     )
                     if (_state.value.trXsActiveMachine == targetMachine) {
-                        trXsAudioPlayer.play(audio, sr, ch)
+                        trXsAudioPlayer.play(audio, sr, ch, updated.slots[idx].level.coerceIn(0, 127) / 127f)
                     }
                 },
                 onFailure = { err ->
@@ -812,7 +854,8 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleUriImpl(uri: Uri?) {
 internal fun RandomPadGeneratorViewModel.loadTrXsSampleFolderTreeUriImpl(treeUri: Uri?) {
     if (treeUri == null) return
     cancelTrXsBackgroundJobs()
-    val targetMachine = _state.value.trXsActiveMachine
+    val originalKit = _state.value.activeTrXsKit
+    val targetMachine = originalKit.machine
     _state.update { it.copy(statusMessage = "SCANNING SAMPLE FOLDER...") }
     trXsFolderLoadJob = viewModelScope.launch(Dispatchers.IO) {
         val scanContext = coroutineContext
@@ -828,8 +871,9 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleFolderTreeUriImpl(treeUri
             }.getOrNull()?.takeIf { it.isNotBlank() } ?: "FOLDER"
 
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
-            data class Candidate(val uri: Uri, val cleanName: String, val size: Long)
+            data class Candidate(val uri: Uri, val cleanName: String)
             val candidates = mutableListOf<Candidate>()
+            var rejected = 0
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -837,72 +881,53 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleFolderTreeUriImpl(treeUri
                 DocumentsContract.Document.COLUMN_SIZE
             )
             resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                 while (cursor.moveToNext()) {
                     ensureActive()
-                    val docId = if (idCol >= 0) cursor.getString(idCol) else continue
-                    val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else continue
+                    val docId = cursor.getString(idCol)
+                    val name = cursor.getString(nameCol).orEmpty()
                     val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
                     val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    require(name.isNotBlank()) { "UNREADABLE FILE NAME - KIT UNCHANGED" }
                     val lower = name.lowercase(Locale.ROOT)
                     if (SUPPORTED_AUDIO_EXTS.none { lower.endsWith(it) }) continue
-                    if (size > MAX_AUDIO_FILE_READ_BYTES) continue
+                    if (docId.isNullOrBlank() || size > MAX_AUDIO_FILE_READ_BYTES) {
+                        rejected++
+                        continue
+                    }
                     candidates.add(
                         Candidate(
                             uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
-                            cleanName = name.substringBeforeLast('.'),
-                            size = size
+                            cleanName = name.substringBeforeLast('.')
                         )
                     )
                 }
             }
 
-            // Pre-classify filenames BEFORE decoding audio to avoid OOM on large folders!
             val padIds = if (targetMachine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS
-            val selectedByPad = linkedMapOf<Int, Candidate>()
-            val leftover = mutableListOf<Candidate>()
-            for (cand in candidates) {
-                val (_, _, prefPads) = TrSampleClassifier.classifyFileName(cand.cleanName)
-                var matched = false
-                for (pid in prefPads) {
-                    val idx = padIds.indexOf(pid)
-                    if (idx != -1 && !selectedByPad.containsKey(idx)) {
-                        selectedByPad[idx] = cand
-                        matched = true
-                        break
-                    }
-                }
-                if (!matched) leftover.add(cand)
-            }
-            for (cand in leftover) {
-                if (selectedByPad.size >= padIds.size) break
-                val nextFree = padIds.indices.firstOrNull { !selectedByPad.containsKey(it) } ?: break
-                selectedByPad[nextFree] = cand
-            }
-
-            // Decode only the selected <=6 or <=11 samples while respecting 12 MB kit budget
-            val decodedByPad = linkedMapOf<Int, TrSampleClassifier.DiscoveredSample>()
             var totalBytes = 0
-            for ((padIdx, cand) in selectedByPad) {
-                ensureActive()
+            val decodedByPad = TrSampleClassifier.mapFolder(padIds, candidates, Candidate::cleanName) { cand ->
+                scanContext.ensureActive()
                 val decoded = runCatchingCancellable {
                     decodeUriForTrXs(app, cand.uri, scanContext::ensureActive)
-                }.getOrNull() ?: continue
+                }.getOrElse {
+                    rejected++
+                    return@mapFolder null
+                }
                 val (audio, sr, ch) = decoded
                 val alloc = estimateAllocatedBytes(audio.size)
-                if (totalBytes + alloc > KitData.MAX_KIT_BYTES) continue
+                if (totalBytes + alloc > KitData.MAX_KIT_BYTES) {
+                    rejected++
+                    return@mapFolder null
+                }
                 totalBytes += alloc
-                decodedByPad[padIdx] = TrSampleClassifier.DiscoveredSample(
-                    name = cand.cleanName,
-                    audioData = audio,
-                    sampleRate = sr,
-                    channels = ch
-                )
+                TrSampleClassifier.DiscoveredSample(cand.cleanName, audio, sr, ch)
             }
+            require(rejected == 0) { "$rejected AUDIO FILE(S) REJECTED - KIT UNCHANGED" }
             folderName to decodedByPad
         }
 
@@ -912,6 +937,12 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleFolderTreeUriImpl(treeUri
                 onSuccess = { (folderName, mapping) ->
                     if (mapping.isEmpty()) {
                         _state.update { it.copy(statusMessage = "NO COMPATIBLE AUDIO FOUND IN '$folderName'") }
+                        return@fold
+                    }
+                    val live = _state.value
+                    val target = if (targetMachine == MachineType.TR_6S) live.tr6sKit else live.tr8sKit
+                    if (target !== originalKit) {
+                        _state.update { it.copy(statusMessage = "IMPORT CANCELLED: KIT CHANGED DURING SCAN") }
                         return@fold
                     }
                     val freshKit = KitData(

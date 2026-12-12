@@ -283,7 +283,12 @@ object FormatT8kT6k {
         return EncodedSampleRecord(toneEntry, pcmtEntry, paddedAudio)
     }
 
-    fun serializeKit(kit: KitData): ByteArray {
+    fun serializeKit(kit: KitData): ByteArray = encodeKit(kit, forHardware = true)
+
+    // The local reader supports zero samples, while hardware import requires at least one.
+    internal fun serializeAutosave(kit: KitData): ByteArray = encodeKit(kit, forHardware = false)
+
+    private fun encodeKit(kit: KitData, forHardware: Boolean): ByteArray {
         val padCount = kit.padCount
         val padIds = if (kit.machine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS
 
@@ -331,7 +336,7 @@ object FormatT8kT6k {
             }
         }
 
-        require(numUser > 0) {
+        require(!forHardware || numUser > 0) {
             "A ${kit.extension} kit file requires at least 1 user sample; the ${kit.machine.displayName} fails with a Read Error when importing kits without audio."
         }
 
