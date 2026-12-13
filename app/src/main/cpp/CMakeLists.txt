@@ -3,7 +3,8 @@ project(boom_audio LANGUAGES CXX)
 if(ANDROID)
     find_package(oboe REQUIRED CONFIG)
     add_library(boom_audio SHARED
-        AudioEngine.cpp
+        JniBridge.cpp
+        OboeAudioBackend.cpp
     )
     target_compile_features(boom_audio PRIVATE cxx_std_17)
     target_compile_options(boom_audio PRIVATE $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-O2> -Wall -Wextra -Werror=return-type)

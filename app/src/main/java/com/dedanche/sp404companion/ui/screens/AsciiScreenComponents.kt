@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.os.SystemClock
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -125,7 +124,7 @@ internal fun AsciiTabButton(
         }.semantics {
             role = Role.Button
             this.onClick {
-                if (latestRelease == null) latestPress?.invoke(SystemClock.uptimeMillis())
+                if (latestRelease == null) latestPress?.invoke(PlatformClock.uptimeMillis())
                 else latestClick()
                 true
             }

@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -589,7 +589,7 @@ internal fun AsciiBatchQueueModal(
     prismColors: List<Color>,
     headerBorderBrush: Brush,
     viewModel: RandomPadGeneratorViewModel,
-    onRequestBatchUsbPermission: (UsbDevice) -> Unit,
+    onRequestBatchUsbPermission: (UsbSamplerDevice) -> Unit,
     onLaunchBatchZipExport: () -> Unit,
     onLaunchBatchUnzippedExport: () -> Unit,
     onDismiss: () -> Unit

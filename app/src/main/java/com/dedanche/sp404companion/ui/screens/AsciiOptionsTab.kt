@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,7 +66,7 @@ internal fun AsciiOptionsTab(
     prismColors: List<Color>,
     viewModel: RandomPadGeneratorViewModel,
     onLaunchSmpBankPull: () -> Unit = {},
-    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> }
+    onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit = { _, _ -> }
 ) {
     Column(
         modifier = Modifier

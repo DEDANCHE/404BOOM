@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -39,8 +39,8 @@ internal fun AsciiGeneratorModals(
     accent: Color,
     prismColors: List<Color>,
     headerBorderBrush: Brush,
-    onRequestUsbPermission: (UsbDevice, Char) -> Unit,
-    onRequestBatchUsbPermission: (UsbDevice) -> Unit,
+    onRequestUsbPermission: (UsbSamplerDevice, Char) -> Unit,
+    onRequestBatchUsbPermission: (UsbSamplerDevice) -> Unit,
     onLaunchBatchZipExport: () -> Unit,
     onLaunchBatchUnzippedExport: () -> Unit,
     onLaunchVaultBackup: () -> Unit,

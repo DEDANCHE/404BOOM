@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.ui.screens.trxs
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -30,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import com.dedanche.sp404companion.ui.screens.PlatformBackHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -200,7 +200,7 @@ internal fun TrXsDrumPadGrid(
     var quickActionPadIndex by remember(kit.machine) { mutableStateOf<Int?>(null) }
     val inPendingMode = pendingSwapSource != null || pendingCopySource != null
 
-    BackHandler(enabled = inPendingMode) {
+    PlatformBackHandler(enabled = inPendingMode) {
         pendingSwapSource = null
         pendingCopySource = null
     }

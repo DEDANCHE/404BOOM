@@ -9,6 +9,7 @@ import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -247,14 +248,14 @@ internal fun RandomPadGeneratorViewModel.selectHardwareInspectBankImpl(bankChar:
     }
 }
 
-internal fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) {
+internal fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbSamplerDevice) -> Unit) {
     val device = authorizedDevice ?: exporter.findSp404Device()
     if (device == null) {
         _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
         return
     }
     if (!exporter.hasPermission(device)) {
-        onNeedUsbPermission(device)
+        onNeedUsbPermission(UsbSamplerDevice(device.deviceName, device.deviceId, device.vendorId, device.productId))
         return
     }
     var started = false

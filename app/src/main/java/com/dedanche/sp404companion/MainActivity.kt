@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.hardware.usb.UsbDevice
 import android.media.AudioManager
 import android.hardware.usb.UsbManager
@@ -30,8 +31,10 @@ import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -403,8 +406,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestUsbPermission(device: UsbDevice, bankToRetry: Char?, isBatch: Boolean = false, scanBank: Char? = null) {
+    private val ScreenOrientationMode.activityOrientation: Int
+        get() = when (this) {
+            ScreenOrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+
+    private fun resolveAttachedUsbDevice(ref: UsbSamplerDevice): UsbDevice? =
+        usbManager?.deviceList?.get(ref.deviceName)?.takeIf {
+            it.deviceId == ref.deviceId && it.vendorId == ref.vendorId && it.productId == ref.productId
+        }
+
+    private fun requestUsbPermission(deviceRef: UsbSamplerDevice, bankToRetry: Char?, isBatch: Boolean = false, scanBank: Char? = null) {
         try {
+            val device = checkNotNull(resolveAttachedUsbDevice(deviceRef)) { "USB DEVICE DISCONNECTED" }
             check(device.vendorId == Sp404UsbProtocol.VENDOR_ID && device.productId == Sp404UsbProtocol.PRODUCT_ID)
             val mgr = checkNotNull(usbManager) { "USB SERVICE UNAVAILABLE" }
             check(!viewModel.state.value.isExporting) { "AN EXPORT IS ALREADY RUNNING" }

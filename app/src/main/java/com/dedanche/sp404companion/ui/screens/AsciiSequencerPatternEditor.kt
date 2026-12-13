@@ -1,11 +1,5 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.os.SystemClock
-import android.text.format.Formatter
-import android.view.ViewConfiguration
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -295,6 +289,7 @@ internal fun SeqPatternEditor(
 
     var tempoTaps by remember(mode, target) { mutableStateOf(emptyList<Long>()) }
     var tappedBpm by rememberSaveable(mode, target.index) { mutableStateOf<Int?>(null) }
+    val longPressTimeoutMs = LocalViewConfiguration.current.longPressTimeoutMillis
 
     fun pressShift(time: Long) {
         shiftDownAt = time
@@ -304,7 +299,7 @@ internal fun SeqPatternEditor(
     fun releaseShift(released: Boolean) {
         val downAt = shiftDownAt ?: return
         shiftDownAt = null
-        if (released && !shiftUsed && SystemClock.uptimeMillis() - downAt < ViewConfiguration.getLongPressTimeout()) {
+        if (released && !shiftUsed && PlatformClock.uptimeMillis() - downAt < longPressTimeoutMs) {
             shiftLatched = !shiftLatched
         }
     }
@@ -325,7 +320,7 @@ internal fun SeqPatternEditor(
         trHeldKey = null
         if (key == TrKey.SUB_PAD && trValueDownAt != null) trValueUsed = true
         if (released && mode == PatternMode.STEPS && !trKeyUsed &&
-            SystemClock.uptimeMillis() - trKeyDownAt < ViewConfiguration.getLongPressTimeout()) {
+            PlatformClock.uptimeMillis() - trKeyDownAt < longPressTimeoutMs) {
             when (key) {
                 TrKey.SUB_PAD -> mode = PatternMode.SOUND
                 TrKey.PATTERN_EDIT -> microscopeReady = !microscopeReady
@@ -396,7 +391,7 @@ internal fun SeqPatternEditor(
 
     fun finishSelectKey(downAt: Long?, released: Boolean, onTap: () -> Unit) {
         if (downAt != null && released && mode == PatternMode.SELECT && !selectChordUsed &&
-            SystemClock.uptimeMillis() - downAt < ViewConfiguration.getLongPressTimeout()) {
+            PlatformClock.uptimeMillis() - downAt < longPressTimeoutMs) {
             onTap()
         }
     }
@@ -550,7 +545,7 @@ internal fun SeqPatternEditor(
         val start = measureDeleteDownAt ?: return
         measureDeleteDownAt = null
         if (released && mode == PatternMode.EDIT && !measureDeleteChordUsed &&
-            SystemClock.uptimeMillis() - start < ViewConfiguration.getLongPressTimeout()) {
+            PlatformClock.uptimeMillis() - start < longPressTimeoutMs) {
             mode = PatternMode.EDIT_DELETE
         } else {
             removedBars = intArrayOf()
@@ -593,7 +588,7 @@ internal fun SeqPatternEditor(
         }
     }
 
-    BackHandler(editMenu || choosingChain || mode != PatternMode.SELECT || transport.running) { exit() }
+    PlatformBackHandler(editMenu || choosingChain || mode != PatternMode.SELECT || transport.running) { exit() }
     confirm?.let { SeqConfirmDialog(it, colors) { confirm = null } }
     cropPreview?.let { preview ->
         SeqCropDialog(preview, colors, onConfirm = {
@@ -647,7 +642,7 @@ internal fun SeqPatternEditor(
             val tenths = (plan.durationMillis + 50) / 100
             val seconds = (tenths / 10 % 60).toString().padStart(2, '0')
             val duration = "${tenths / 600}:$seconds.${tenths % 10}"
-            val size = Formatter.formatShortFileSize(LocalContext.current, plan.bytes)
+            val size = formatShortFileSize(plan.bytes)
             SeqText("BOUNCE WAV · $duration · $size", colors.fg)
         }
         fun entryLabel(index: Int): String? =
@@ -960,7 +955,7 @@ internal fun SeqPatternEditor(
                     val downAt = trValueDownAt
                     trValueDownAt = null
                     if (released && downAt != null && !trValueUsed &&
-                        SystemClock.uptimeMillis() - downAt < ViewConfiguration.getLongPressTimeout() &&
+                        PlatformClock.uptimeMillis() - downAt < longPressTimeoutMs &&
                         (mode == PatternMode.STEPS || mode == PatternMode.SOUND)) {
                         activateTrValue()
                     }
@@ -1038,7 +1033,7 @@ internal fun SeqPatternEditor(
             } else null,
             onRelease = if (mode == PatternMode.SELECT) { released ->
                 if (chainHold && released && mode == PatternMode.SELECT &&
-                    SystemClock.uptimeMillis() - chainHoldAt < ViewConfiguration.getLongPressTimeout()) {
+                    PlatformClock.uptimeMillis() - chainHoldAt < longPressTimeoutMs) {
                     chainPicker = !chainPicker
                 }
                 chainHold = false

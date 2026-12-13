@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +48,7 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
     onShowBlendModal: () -> Unit,
     onLaunchAudioImport: () -> Unit,
     onLaunchSmpBankPull: () -> Unit,
-    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit
+    onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit
 ) {
     val isPrism = prismColors.isNotEmpty()
     val showPadTweakBar = state.isEngineTab || state.isPadsTab

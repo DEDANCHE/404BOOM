@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.ui.screens.formatShortFileSize
 import kotlin.math.PI
 import kotlin.math.sin
 import org.junit.Assert.assertArrayEquals
@@ -99,5 +100,14 @@ class RenderOptimizationRegressionTest {
         assertArrayEquals(viaStatic, viaWriter, 0f)
         assertEquals(0f, viaWriter[0], 0f)
         assertEquals(0f, viaWriter[1], 0f)
+    }
+
+    @Test
+    fun formatShortFileSizeFormatsUnitsAndClampsNegative() {
+        assertEquals("0 B", formatShortFileSize(-5L))
+        assertEquals("512 B", formatShortFileSize(512L))
+        assertEquals("1.5 KB", formatShortFileSize(1536L))
+        assertEquals("2.0 MB", formatShortFileSize(2L * 1024L * 1024L))
+        assertEquals("1.0 GB", formatShortFileSize(1024L * 1024L * 1024L))
     }
 }

@@ -20,6 +20,7 @@ import com.dedanche.sp404companion.core.usb.Sp404UsbBankExporter
 import com.dedanche.sp404companion.core.usb.Sp404UsbMidiTrigger
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.UsbPowerMonitor
 import com.dedanche.sp404companion.core.usb.WavBitFormat
@@ -1398,7 +1399,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         bank: Char,
         exportUsb: Boolean,
         exportFile: Boolean,
-        onNeedUsbPermission: (UsbDevice) -> Unit
+        onNeedUsbPermission: (UsbSamplerDevice) -> Unit
     ) = requestKitExportImpl(bank, exportUsb, exportFile, onNeedUsbPermission)
     fun finishKitUsbPermission(bank: Char, device: UsbDevice?) = finishKitUsbPermissionImpl(bank, device)
     fun writeUnzippedKitToTreeUri(treeUri: Uri?) = writeUnzippedKitToTreeUriImpl(treeUri)
@@ -1410,7 +1411,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         exportBatchQueueToSp404Impl(device, { notifyUsbPermissionDenied() }, request)
     }
 
-    fun exportBatchQueueToSp404(authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) = exportBatchQueueToSp404Impl(authorizedDevice, onNeedUsbPermission)
+    fun exportBatchQueueToSp404(authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbSamplerDevice) -> Unit) = exportBatchQueueToSp404Impl(authorizedDevice, onNeedUsbPermission)
     fun preparedLocalZipFilename(): String? = preparedLocalZipFilenameImpl()
     fun writeLocalZipToUri(uri: Uri?) = writeLocalZipToUriImpl(uri)
     fun resolveActiveGroovePattern(st: GeneratorUiState = _state.value): GroovePattern = resolveActiveGroovePatternImpl(st)
@@ -1425,7 +1426,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun setHardwareBankVolume(bankIdx: Int, level: Int) = setHardwareBankVolumeImpl(bankIdx, level)
     fun triggerChromaticNote(note: Int, velocity: Int = 120) = triggerChromaticNoteImpl(note, velocity)
     fun selectHardwareInspectBank(bankChar: Char) = selectHardwareInspectBankImpl(bankChar)
-    fun scanHardwareBank(bankChar: Char, authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbDevice) -> Unit) = scanHardwareBankImpl(bankChar, authorizedDevice, onNeedUsbPermission)
+    fun scanHardwareBank(bankChar: Char, authorizedDevice: UsbDevice? = null, onNeedUsbPermission: (UsbSamplerDevice) -> Unit) = scanHardwareBankImpl(bankChar, authorizedDevice, onNeedUsbPermission)
     fun pullSp404SmpBankFromTreeUri(treeUri: Uri?, bankChar: Char = _state.value.hardwareInspectBank) = pullSp404SmpBankFromTreeUriImpl(treeUri, bankChar)
     fun notifyUsbPermissionDenied(reason: String = "PERMISSION DENIED") = notifyUsbPermissionDeniedImpl(reason)
     fun dismissPowerWarning() = dismissPowerWarningImpl()

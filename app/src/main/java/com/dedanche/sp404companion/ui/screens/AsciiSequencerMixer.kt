@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -54,7 +53,7 @@ internal fun SeqMixer(
     var shift by rememberSaveable { mutableStateOf(false) }
     var reverse by rememberSaveable { mutableStateOf(false) }
     var padMuteMode by rememberSaveable { mutableStateOf(false) }
-    BackHandler(mappingBank >= 0, onBack = onCloseBankMap)
+    PlatformBackHandler(mappingBank >= 0, onBack = onCloseBankMap)
     if (mappingBank >= 0) {
         val pattern = mappingPattern?.let { project.patterns[it] }
         val requiredPads = remember(pattern, mappingBank, mappingLoopOnly, mappingExportSounds) {

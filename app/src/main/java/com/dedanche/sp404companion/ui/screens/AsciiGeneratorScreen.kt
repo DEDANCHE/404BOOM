@@ -1,7 +1,5 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,6 +66,7 @@ import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.ui.screens.trxs.TrXsManagerScreen
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
@@ -90,8 +89,8 @@ import java.util.Locale
 @Composable
 fun AsciiGeneratorScreen(
     viewModel: RandomPadGeneratorViewModel,
-    onRequestUsbPermission: (UsbDevice, Char) -> Unit,
-    onRequestBatchUsbPermission: (UsbDevice) -> Unit = {},
+    onRequestUsbPermission: (UsbSamplerDevice, Char) -> Unit,
+    onRequestBatchUsbPermission: (UsbSamplerDevice) -> Unit = {},
     onLaunchBatchZipExport: () -> Unit = {},
     onLaunchBatchUnzippedExport: () -> Unit = {},
     onLaunchVaultBackup: () -> Unit = {},
@@ -99,7 +98,7 @@ fun AsciiGeneratorScreen(
     onLaunchVaultRestore: () -> Unit = {},
     onLaunchAudioImport: () -> Unit = {},
     onLaunchSmpBankPull: () -> Unit = {},
-    onRequestHardwareScanUsbPermission: (UsbDevice, Char) -> Unit = { _, _ -> },
+    onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit = { _, _ -> },
     onLaunchTrXsOpenKit: () -> Unit = {},
     onLaunchTrXsSaveKit: () -> Unit = {},
     onLaunchTrXsExportSdZip: () -> Unit = {},
@@ -163,7 +162,7 @@ fun AsciiGeneratorScreen(
     }
     val hoveredDropTarget = drag.hoveredDropTarget
 
-    BackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
+    PlatformBackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
         showGenrePicker = false
         showScalePicker = false
         showBankPicker = false

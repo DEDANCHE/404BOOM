@@ -1,11 +1,5 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.os.SystemClock
-import android.text.format.Formatter
-import android.view.ViewConfiguration
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -577,7 +570,7 @@ internal fun SeqPad(
 }
 
 internal fun inputTimeNs(uptimeMillis: Long): Long =
-    System.nanoTime() - (SystemClock.uptimeMillis() - uptimeMillis).coerceAtLeast(0L) * 1_000_000L
+    System.nanoTime() - (PlatformClock.uptimeMillis() - uptimeMillis).coerceAtLeast(0L) * 1_000_000L
 
 @Composable
 internal fun SeqText(

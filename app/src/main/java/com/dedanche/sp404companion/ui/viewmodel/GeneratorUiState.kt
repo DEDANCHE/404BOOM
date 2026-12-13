@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import android.content.pm.ActivityInfo
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.SavedUserKit
@@ -119,10 +118,10 @@ enum class AsciiTheme(
 
 data class PadUndoKey(val tab: Int, val collectorBankIndex: Int, val padIndex: Int)
 
-enum class ScreenOrientationMode(val label: String, val activityOrientation: Int) {
-    AUTO("AUTO ROTATE", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
-    PORTRAIT("PORTRAIT", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
-    LANDSCAPE("LANDSCAPE", ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+enum class ScreenOrientationMode(val label: String) {
+    AUTO("AUTO ROTATE"),
+    PORTRAIT("PORTRAIT"),
+    LANDSCAPE("LANDSCAPE")
 }
 
 data class PadSlotUi(

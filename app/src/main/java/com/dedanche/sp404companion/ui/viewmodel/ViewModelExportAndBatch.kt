@@ -5,6 +5,7 @@ import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -377,7 +378,7 @@ internal fun RandomPadGeneratorViewModel.requestKitExportImpl(
     bank: Char,
     exportUsb: Boolean,
     exportFile: Boolean,
-    onNeedUsbPermission: (UsbDevice) -> Unit
+    onNeedUsbPermission: (UsbSamplerDevice) -> Unit
 ) {
     if (_state.value.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null) return
     val state = _state.value
@@ -410,7 +411,7 @@ internal fun RandomPadGeneratorViewModel.requestKitExportImpl(
         else -> {
             pendingKitUsbExport = request
             try {
-                onNeedUsbPermission(device)
+                onNeedUsbPermission(UsbSamplerDevice(device.deviceName, device.deviceId, device.vendorId, device.productId))
             } catch (failure: RuntimeException) {
                 pendingKitUsbExport = null
                 finishKitUsbExport(request, failure.message ?: "PERMISSION REQUEST FAILED")
@@ -812,7 +813,7 @@ internal fun RandomPadGeneratorViewModel.writeBatchZipToUriImpl(uri: Uri?) {
 
 internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(
     authorizedDevice: UsbDevice? = null,
-    onNeedUsbPermission: (UsbDevice) -> Unit,
+    onNeedUsbPermission: (UsbSamplerDevice) -> Unit,
     request: GeneratorUiState = _state.value
 ) {
     val mode = request.exportTarget
@@ -823,7 +824,7 @@ internal fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(
         return
     }
     if (!exporter.hasPermission(device)) {
-        onNeedUsbPermission(device)
+        onNeedUsbPermission(UsbSamplerDevice(device.deviceName, device.deviceId, device.vendorId, device.productId))
         return
     }
     var started = false

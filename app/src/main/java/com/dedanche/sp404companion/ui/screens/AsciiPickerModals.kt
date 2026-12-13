@@ -1,7 +1,5 @@
 package com.dedanche.sp404companion.ui.screens
 
-import android.hardware.usb.UsbDevice
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -184,7 +182,7 @@ internal fun AsciiGenrePickerModal(
     val vaPresets = remember(viewModel.availableDrumGenres) {
         viewModel.availableDrumGenres.groupBy { it.rhythmModel }
     }
-    BackHandler(enabled = inSubmenu, onBack = returnToCategories)
+    PlatformBackHandler(enabled = inSubmenu, onBack = returnToCategories)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -544,7 +542,7 @@ internal fun AsciiExportBankModal(
     prismColors: List<Color>,
     headerBorderBrush: Brush,
     viewModel: RandomPadGeneratorViewModel,
-    onRequestUsbPermission: (UsbDevice, Char) -> Unit,
+    onRequestUsbPermission: (UsbSamplerDevice, Char) -> Unit,
     onOpenBatchModal: () -> Unit,
     onDismiss: () -> Unit
 ) {
