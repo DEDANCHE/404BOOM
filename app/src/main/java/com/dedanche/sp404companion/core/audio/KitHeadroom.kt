@@ -56,11 +56,17 @@ internal object KitHeadroom {
      */
     fun matchHeadroomFloat(
         pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0,
-        checkCancelled: () -> Unit = {}
+        checkCancelled: () -> Unit = {},
+        inPlace: Boolean = false
     ): FloatArray {
         if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
         val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
-        if (safePostGain <= 0.0) return OfflineFloatAdmission.floats(pcm.size)
+        if (safePostGain <= 0.0) {
+            return if (inPlace) {
+                pcm.fill(0f)
+                pcm
+            } else OfflineFloatAdmission.floats(pcm.size)
+        }
         var peakAbs = 0.0
         var hasNonFinite = false
         for (i in pcm.indices) {
@@ -74,15 +80,24 @@ internal object KitHeadroom {
             val a = kotlin.math.abs(s.toDouble())
             if (a > peakAbs) peakAbs = a
         }
-        if (peakAbs <= 1e-5) {
-            return if (safePostGain < 0.99999) {
-                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
-            } else if (!hasNonFinite) {
-                pcm
-            } else {
-                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+        fun finishUnscaled(): FloatArray {
+            if (safePostGain < 0.99999) {
+                val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
+                for (i in pcm.indices) {
+                    RenderCancellation.checkpoint(i)
+                    out[i] = if (pcm[i].isFinite()) (pcm[i] * safePostGain).toFloat() else 0f
+                }
+                return out
             }
+            if (!hasNonFinite) return pcm
+            val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
+            for (i in pcm.indices) {
+                RenderCancellation.checkpoint(i)
+                out[i] = if (pcm[i].isFinite()) pcm[i] else 0f
+            }
+            return out
         }
+        if (peakAbs <= 1e-5) return finishUnscaled()
 
         val activeThreshold = maxOf(peakAbs * 0.01, 2.0 / 32767.0)
         var sumSq = 0.0
@@ -98,24 +113,16 @@ internal object KitHeadroom {
                 activeCount++
             }
         }
-        if (activeCount == 0) {
-            return if (safePostGain < 0.99999) {
-                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
-            } else if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
-        }
+        if (activeCount == 0) return finishUnscaled()
         val currentRms = kotlin.math.sqrt(sumSq / activeCount)
-        if (currentRms <= 1e-5) {
-            return if (safePostGain < 0.99999) {
-                OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) (pcm[it] * safePostGain).toFloat() else 0f }
-            } else if (!hasNonFinite) pcm else OfflineFloatAdmission.floats(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
-        }
+        if (currentRms <= 1e-5) return finishUnscaled()
 
         val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
         val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)
         val maxLinearBeforeSoftLimit = 1.15 / peakAbs
         val gain = minOf(Math.pow(10.0, gainDb / 20.0), maxLinearBeforeSoftLimit)
 
-        val out = OfflineFloatAdmission.floats(pcm.size)
+        val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
             if ((i and 1023) == 0) checkCancelled()

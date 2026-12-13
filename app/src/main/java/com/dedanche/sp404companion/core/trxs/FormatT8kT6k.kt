@@ -173,10 +173,10 @@ object FormatT8kT6k {
     fun buildKitBody(kit: KitData, toneIds: List<Int>): ByteArray {
         val padCount = kit.padCount
         val defaultTemplate = if (kit.machine == MachineType.TR_6S) TR6S_DEFAULT_KIT_BODY else TR8S_DEFAULT_KIT_BODY
-        val hasExistingBody = kit.kitBody != null && kit.kitBody!!.size == KIT_CHUNK_SIZE
-
-        val buf = if (hasExistingBody) {
-            kit.kitBody!!.clone()
+        val existingBody = kit.kitBody
+        val hasExistingBody = existingBody != null && existingBody.size == KIT_CHUNK_SIZE
+        val buf = if (hasExistingBody && existingBody != null) {
+            existingBody.clone()
         } else {
             val copy = defaultTemplate.clone()
             if (padCount == 11) {
@@ -302,10 +302,11 @@ object FormatT8kT6k {
         for (i in 0 until padCount) {
             val pid = padIds[i]
             val slot = kit.slots.getOrNull(i) ?: PadSlot(i, pid)
-            if (slot.isUserSample && slot.audio != null) {
+            val slotAudio = slot.audio
+            if (slot.isUserSample && slotAudio != null) {
                 val rec = encodeSampleRecord(
                     name = slot.name.ifEmpty { pid },
-                    audio = slot.audio!!,
+                    audio = slotAudio,
                     channels = slot.channels,
                     sampleRate = slot.sampleRate,
                     addr = addr,
@@ -456,11 +457,11 @@ object FormatT8kT6k {
             require(chunks.containsKey(req)) { "Missing required chunk '$req' in kit file." }
         }
 
-        val kitName = String(chunks["NAME"]!!.second, StandardCharsets.US_ASCII).trimEnd(' ', '\u0000')
-        val kitBody = chunks["KIT "]!!.second
-        val (ntone, toneBody) = chunks["TONE"]!!
-        val pcmtBody = chunks["PCMT"]!!.second
-        val waveBody = chunks["WAVE"]!!.second
+        val kitName = String(requireNotNull(chunks["NAME"]).second, StandardCharsets.US_ASCII).trimEnd(' ', '\u0000')
+        val kitBody = requireNotNull(chunks["KIT "]).second
+        val (ntone, toneBody) = requireNotNull(chunks["TONE"])
+        val pcmtBody = requireNotNull(chunks["PCMT"]).second
+        val waveBody = requireNotNull(chunks["WAVE"]).second
 
         require(kitBody.size >= KIT_CHUNK_SIZE) { "KIT chunk body too short." }
         require(ntone in 0..64) { "Invalid TONE sample count ($ntone)." }
@@ -810,10 +811,11 @@ object FormatT8kT6k {
         if (includeWavs) {
             for (i in 0 until kit.padCount) {
                 val slot = kit.slots.getOrNull(i) ?: continue
-                if (slot.isUserSample && slot.audio != null) {
+                val slotAudio = slot.audio
+                if (slot.isUserSample && slotAudio != null) {
                     val safeSampleName = slot.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { slot.padId }
                     val filename = String.format(java.util.Locale.ROOT, "%02d_%s_%s.wav", i + 1, slot.padId, safeSampleName)
-                    val wavBytes = encodeWavBytes(slot.audio!!, slot.sampleRate, slot.channels)
+                    val wavBytes = encodeWavBytes(slotAudio, slot.sampleRate, slot.channels)
                     zip.putNextEntry(ZipEntry("$samplePrefix/$filename"))
                     zip.write(wavBytes)
                     zip.closeEntry()

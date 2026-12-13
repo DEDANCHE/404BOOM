@@ -529,7 +529,7 @@ class RolandUsbMidi(private val context: Context) {
                     } finally {
                         // Unlock panel
                         val unlockMsg = buildSysExMessage(modelId, CMD_DT1, lockAddr, byteArrayOf(0))
-                        try { inputPort.send(unlockMsg, 0, unlockMsg.size) } catch (_: Exception) {}
+                        runCatching { inputPort.send(unlockMsg, 0, unlockMsg.size) }
                     }
 
                     handler.post { progressCallback(1.0f, "Upload complete!") }
@@ -542,10 +542,10 @@ class RolandUsbMidi(private val context: Context) {
                 } catch (e: Exception) {
                     handler.post { completionCallback(false, "Transfer error: ${e.message}") }
                 } finally {
-                    try { receiver?.let { outputPort?.disconnect(it) } } catch (_: Exception) {}
-                    try { inputPort?.close() } catch (_: Exception) {}
-                    try { outputPort?.close() } catch (_: Exception) {}
-                    try { midiDevice.close() } catch (_: Exception) {}
+                    runCatching { receiver?.let { outputPort?.disconnect(it) } }
+                    runCatching { inputPort?.close() }
+                    runCatching { outputPort?.close() }
+                    runCatching { midiDevice.close() }
                     transferInProgress.set(false)
                 }
             }.start()
@@ -645,10 +645,10 @@ class RolandUsbMidi(private val context: Context) {
                 } catch (e: Exception) {
                     mainHandler.post { completionCallback(false, null, "USB error: ${e.message}") }
                 } finally {
-                    try { receiver?.let { outputPort?.disconnect(it) } } catch (_: Exception) {}
-                    try { inputPort?.close() } catch (_: Exception) {}
-                    try { outputPort?.close() } catch (_: Exception) {}
-                    try { midiDevice.close() } catch (_: Exception) {}
+                    runCatching { receiver?.let { outputPort?.disconnect(it) } }
+                    runCatching { inputPort?.close() }
+                    runCatching { outputPort?.close() }
+                    runCatching { midiDevice.close() }
                     transferInProgress.set(false)
                 }
             }.start()

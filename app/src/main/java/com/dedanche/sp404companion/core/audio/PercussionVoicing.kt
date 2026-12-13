@@ -47,7 +47,11 @@ internal fun reservePercussionHeadroom(pcm: ShortArray, ceilingDb: Double = -1.5
     return ShortArray(pcm.size) { (pcm[it] * gain).roundToInt().toShort() }
 }
 
-internal fun reservePercussionHeadroomFloat(pcm: FloatArray, ceilingDb: Double = -1.5): FloatArray {
+internal fun reservePercussionHeadroomFloat(
+    pcm: FloatArray,
+    ceilingDb: Double = -1.5,
+    inPlace: Boolean = false
+): FloatArray {
     require(ceilingDb.isFinite() && ceilingDb <= 0.0)
     val ceiling = 10.0.pow(ceilingDb / 20.0)
     var peak = 0.0
@@ -61,11 +65,16 @@ internal fun reservePercussionHeadroomFloat(pcm: FloatArray, ceilingDb: Double =
         if (a > peak) peak = a
     }
     if (peak <= ceiling) {
-        return if (!hasNonFinite) pcm else FloatArray(pcm.size) { if (pcm[it].isFinite()) pcm[it] else 0f }
+        if (!hasNonFinite) return pcm
+        val out = if (inPlace) pcm else FloatArray(pcm.size)
+        for (i in pcm.indices) out[i] = if (pcm[i].isFinite()) pcm[i] else 0f
+        return out
     }
     val gain = ceiling / peak
-    return FloatArray(pcm.size) {
-        val s = pcm[it]
-        if (s.isFinite()) (s * gain).toFloat() else 0f
+    val out = if (inPlace) pcm else FloatArray(pcm.size)
+    for (i in pcm.indices) {
+        val s = pcm[i]
+        out[i] = if (s.isFinite()) (s * gain).toFloat() else 0f
     }
+    return out
 }

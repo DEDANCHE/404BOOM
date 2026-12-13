@@ -28,3 +28,38 @@ internal class KitPreviewCache {
         }
     }
 }
+
+internal data class RawSynthKey(
+    val pad: KitPad,
+    val velocity: Int,
+    val sampleRate: Int,
+    val profile: SynthesisRenderProfile
+)
+
+/**
+ * Bounded LRU cache of pre-shaping Float32 buffers from [renderPatchFloat], so
+ * [reshapeActiveKitInPlace] (MasterColor / TailLimit / Level changes) skips full resynthesis.
+ */
+internal class RawSynthCache {
+    private val maxBytes = minOf(24L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16)
+    private val entries = LinkedHashMap<RawSynthKey, FloatArray>(16, 0.75f, true)
+    private var bytes = 0L
+
+    @Synchronized
+    fun get(key: RawSynthKey): FloatArray? = entries[key]
+
+    fun put(key: RawSynthKey, samples: FloatArray) {
+        val size = samples.size.toLong() * Float.SIZE_BYTES
+        if (size == 0L || size > maxBytes) return
+        val copy = samples.copyOf()
+        synchronized(this) {
+            val prev = entries.put(key, copy)
+            bytes += size - ((prev?.size?.toLong() ?: 0L) * Float.SIZE_BYTES)
+            val oldest = entries.values.iterator()
+            while (bytes > maxBytes || entries.size > 32) {
+                bytes -= oldest.next().size.toLong() * Float.SIZE_BYTES
+                oldest.remove()
+            }
+        }
+    }
+}

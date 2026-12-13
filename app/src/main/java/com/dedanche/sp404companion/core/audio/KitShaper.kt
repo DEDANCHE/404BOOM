@@ -256,13 +256,26 @@ data class KitTuning(val rootNote: Int, val scale: MusicalScale)
 
 object KitShaper {
     private val previewCache = KitPreviewCache()
+    private val rawSynthCache = RawSynthCache()
 
-    // Start longer voices early so a late cymbal or bass tail doesn't hold up the whole kit.
-    private fun estimatedDecayMs(pad: KitPad): Float =
-        pad.drumPatch?.decayMs ?: pad.fmPatch?.decayMs ?: pad.modalPatch?.decayMs ?:
-        pad.additivePatch?.decayMs ?: pad.chipPatch?.decayMs ?: pad.sub808Patch?.decayMs ?:
-        pad.percPatch?.decayMs ?: pad.membranePatch?.decayMs ?: pad.africanPercPatch?.decayMs ?:
-        pad.asianPercPatch?.decayMs ?: pad.malletPatch?.decayMs ?: 0f
+    // Start longer/heavier voices early so a late tail doesn't hold up the whole parallel batch.
+    private fun estimatedRenderCost(pad: KitPad): Float {
+        if (pad.modalPatch != null || pad.additivePatch != null) return pad.modalAdditiveCost()
+        pad.sub808Patch?.let { sub ->
+            val heavy = sub.drive > 0.35f || sub.driveCharacter == DriveCharacter.WAVEFOLD
+            return sub.decayMs * (if (heavy) 4f else 2f)
+        }
+        pad.malletPatch?.let { return it.decayMs * 2.2f }
+        pad.fmPatch?.let { return it.decayMs * 1.5f }
+        pad.africanPercPatch?.let { return it.decayMs * 1.4f }
+        pad.asianPercPatch?.let { return it.decayMs * 1.4f }
+        pad.membranePatch?.let { return it.decayMs * 1.4f }
+        pad.percPatch?.let { return it.decayMs * 1.4f }
+        pad.drumPatch?.let { return it.decayMs * 1.2f }
+        pad.chipPatch?.let { return it.decayMs * 0.8f }
+        pad.vintageDrumPatch?.let { return 350f }
+        return 0f
+    }
 
     fun shapeKit(
         pads: List<KitPad>,
@@ -281,10 +294,7 @@ object KitShaper {
         val positions = pads.indices.filter { pads[it].padIndex in activePadIndices }
         if (positions.isEmpty()) return pads
         val order = if (positions.size >= 4 && maxParallelism > 1) {
-            val modalBank = positions.all { pads[it].modalPatch != null }
-            positions.sortedByDescending {
-                if (modalBank) pads[it].modalAdditiveCost() else estimatedDecayMs(pads[it])
-            }
+            positions.sortedByDescending { estimatedRenderCost(pads[it]) }
         } else positions
         val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
             checkCancelled()
@@ -494,10 +504,14 @@ object KitShaper {
     }
 
     internal fun applyVoiceSpectralPolishFloat(
-        pcm: FloatArray, pad: KitPad, sampleRate: Int, checkCancelled: () -> Unit = {}
+        pcm: FloatArray,
+        pad: KitPad,
+        sampleRate: Int,
+        checkCancelled: () -> Unit = {},
+        inPlace: Boolean = false
     ): FloatArray {
         val (hpHz, airGain) = voicePolishSettings(pad, pcm.size) ?: return pcm
-        val out = OfflineFloatAdmission.floats(pcm.size)
+        val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
         polishSamples(pcm.size, sampleRate, hpHz, airGain, checkCancelled, { pcm[it].toDouble() }) { index, value ->
             out[index] = value.coerceIn(-1.0, 1.0).toFloat()
         }
@@ -731,21 +745,31 @@ object KitShaper {
         }
 
         checkCancelled()
-        val rawFloat = renderPatchFloat(pad, vel, checkCancelled)
+        val rawKey = RawSynthKey(
+            pad = pad.rawSynthCacheKey(),
+            velocity = vel,
+            sampleRate = sampleRate,
+            profile = SynthesisRenderProfile.current
+        )
+        val rawFloat = rawSynthCache.get(rawKey)?.let { cached ->
+            cached.copyInto(OfflineFloatAdmission.floats(cached.size))
+        } ?: renderPatchFloat(pad, vel, checkCancelled).also { rendered ->
+            if (rendered.isNotEmpty()) rawSynthCache.put(rawKey, rendered)
+        }
         check(rawFloat.isNotEmpty()) { "Procedural render produced no samples" }
 
         val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, sampleRate)
-        val polished = applyVoiceSpectralPolishFloat(trimmed, pad, sampleRate, checkCancelled)
+        val polished = applyVoiceSpectralPolishFloat(trimmed, pad, sampleRate, checkCancelled, inPlace = true)
         val voiceBaseDbfs = voiceHeadroomDbfs(pad)
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
         val colored = MasterColorProcessor.processFloat(
-            polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled
+            polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled, inPlace = true
         )
         val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,
-            postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
+            postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled, inPlace = true)
         pad.fmPatch?.takeIf { it.refined }?.let { fm ->
             val ceiling = fm.previewHeadroom.peak
             var peak = ceiling
@@ -761,7 +785,7 @@ object KitShaper {
                 }
             }
         }
-        val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled) else scaled
+        val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled, inPlace = true) else scaled
         val result = if (!exportStereo || monoFloat.isEmpty()) monoFloat to 1 else {
             val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat, sampleRate, checkCancelled)
             if (stereoFloat.size >= 2) stereoFloat to 2 else monoFloat to 1

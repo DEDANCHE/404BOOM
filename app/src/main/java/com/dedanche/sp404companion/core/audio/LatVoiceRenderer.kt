@@ -440,11 +440,11 @@ internal object LatVoiceRenderer {
                 val f2Target = if (measuredCuica) (pitchedHz * (3.20 + 1.15 * whoop)).coerceIn(800.0, 3200.0)
                     else (pitchedHz * (4.60 + 2.80 * whoop)).coerceIn(1300.0, 3200.0)
                 if (abs(f1Target - lastCuicaF1) > maxOf(2.0, lastCuicaF1 * 0.005)) {
-                    cuicaF1!!.setCutoff(f1Target)
+                    requireNotNull(cuicaF1).setCutoff(f1Target)
                     lastCuicaF1 = f1Target
                 }
                 if (abs(f2Target - lastCuicaF2) > maxOf(3.0, lastCuicaF2 * 0.005)) {
-                    cuicaF2!!.setCutoff(f2Target)
+                    requireNotNull(cuicaF2).setCutoff(f2Target)
                     lastCuicaF2 = f2Target
                 }
             }
@@ -563,8 +563,8 @@ internal object LatVoiceRenderer {
                 val rawStick = if (bowEnv > 1e-5) latCuicaStickSlip(cuicaStickPhase, stickInc, grip) * bowEnv else 0.0
                 val clothWhisper = hpNoise * bowEnv * cuicaClothGain
                 val excited = rawStick + clothWhisper
-                val f1 = cuicaF1!!.processBandPass(excited)
-                val f2 = cuicaF2!!.processBandPass(excited)
+                val f1 = requireNotNull(cuicaF1).processBandPass(excited)
+                val f2 = requireNotNull(cuicaF2).processBandPass(excited)
                 rawStick * cuicaDryMix + f1 * 0.68 + f2 * cuicaUpperMix
             } else 0.0
 
@@ -661,15 +661,15 @@ internal object LatVoiceRenderer {
             grainLp += grainLpAlpha * (rawGrain - grainLp)
             beadGrains.advance()
             ridgeImpulseEnv *= ridgeImpulseStep
-            val bodyBand = shakerBandSvf!!.processBandPass(grainLp + toothClick)
+            val bodyBand = requireNotNull(shakerBandSvf).processBandPass(grainLp + toothClick)
             val gourdBand = if (guiroGourdBpf != null) guiroGourdBpf.processBandPass(grainLp + toothClick) * guiroGourdMix else 0.0
-            val airBand = shakerAirHpf!!.processHighPass(grainLp)
+            val airBand = requireNotNull(shakerAirHpf).processHighPass(grainLp)
             return (bodyBand * 0.85 + gourdBand + airBand * shakerAirMix) * (0.95 + p.slapSnap * 0.72)
         }
 
         private fun stepStrikeTransients(t: Double, white: Double, hpNoise: Double): Double {
             val heelBurst = if (heelEnv > 1e-4) hpNoise * heelEnv * 0.16 else 0.0
-            val toeBurst = if (toeEnv > 1e-4) shakerBandSvf!!.processBandPass(hpNoise * toeEnv) * (0.68 + p.slapSnap * 0.48) else 0.0
+            val toeBurst = if (toeEnv > 1e-4) requireNotNull(shakerBandSvf).processBandPass(hpNoise * toeEnv) * (0.68 + p.slapSnap * 0.48) else 0.0
             val slapScale = if (isMuffled && !isCascara) 0.32 else 1.0
             val palmThud = if (isOpenHandDrum && t < 0.005) {
                 latHertzianPulse(t, 0.005) * SynthAudioCommon.fastSinRad(TWO_PI * palmThudHz * t) * 0.22 * dynamic
@@ -695,8 +695,8 @@ internal object LatVoiceRenderer {
             // Sympathetic Cajon bordonera snare wires buzzing over 55-95 ms, AM-coupled to faceplate
             val cajonWires = if (isCajon && isSlap && bordoneraEnv > 1e-4) {
                 val wireRaw = white * bordoneraEnv * (1.0 + 0.22 * SynthAudioCommon.fastSinNorm(modePhase[0]))
-                val wireHi = cajonSnareHpf!!.processHighPass(wireRaw)
-                val wireMid = cajonSnareBpf!!.processBandPass(wireRaw)
+                val wireHi = requireNotNull(cajonSnareHpf).processHighPass(wireRaw)
+                val wireMid = requireNotNull(cajonSnareBpf).processBandPass(wireRaw)
                 (wireHi * 0.48 + wireMid * 0.42) * (0.55 + 0.45 * p.slapSnap)
             } else 0.0
 

@@ -630,6 +630,7 @@ class PostChainProcessor(
     private val firStage1 = if (useFir && (!steepFilters || oversample == 4)) HalfBandFir() else null
     private val firStage2 = if (useFir && !steepFilters && oversample == 4) HalfBandFir() else null
     private val steepFir = if (useFir && steepFilters) SynthesisDecimationFir() else null
+    private val captureWriter = FloatRenderCapture.currentWriter()
 
     var outputSample: Double = 0.0
         private set
@@ -667,7 +668,7 @@ class PostChainProcessor(
                 val emphasized = quantTarget + (quantTarget - sp12PreEmphLp) * 0.28
                 val preWarm = FastDspMath.fastTanh(emphasized * 1.22) * 0.86
                 // 2. Band-limit before the hardware clock to reduce aliasing into the audible band.
-                val adcIn = sp12Adc!!.process(preWarm)
+                val adcIn = requireNotNull(sp12Adc).process(preWarm)
                 sp12Phase += sp12ClockStep
                 if (sp12Phase >= 1.0) {
                     sp12Phase -= floor(sp12Phase)
@@ -678,9 +679,9 @@ class PostChainProcessor(
                 }
                 sp12ErrorLp += sp12ErrorAlpha * (sp12HeldError - sp12ErrorLp)
                 // 3. 4-pole 24 dB/oct SSM2044 reconstruction LPF with inter-stage OTA warmth
-                val st1 = sp12ReconStage1!!.process(sp12Hold + sp12ErrorLp)
+                val st1 = requireNotNull(sp12ReconStage1).process(sp12Hold + sp12ErrorLp)
                 val otaWarm = FastDspMath.fastTanh(st1 * 1.12) * 0.90
-                val recon = sp12ReconStage2!!.process(otaWarm)
+                val recon = requireNotNull(sp12ReconStage2).process(otaWarm)
                 // 4. Output transformer low-mid punch (~165 Hz shelf) smoothly envelope-gated for dead-silent tails
                 sp12LowShelfLp += sp12LowShelfAlpha * (recon - sp12LowShelfLp)
                 val sp12Out = recon + sp12LowShelfLp * 0.14
@@ -729,10 +730,10 @@ class PostChainProcessor(
             firStage1.push(gainStaged)
             if (oversample == 4) {
                 if ((tick and 1) == 1) {
-                    firStage2!!.push(firStage1.decimate())
+                    requireNotNull(firStage2).push(firStage1.decimate())
                 }
                 if ((tick and 3) == 3) {
-                    outputSample = firStage2!!.decimate()
+                    outputSample = requireNotNull(firStage2).decimate()
                     true
                 } else {
                     false
@@ -748,8 +749,8 @@ class PostChainProcessor(
         } else {
             val prefiltered = aaIirFirst?.process(gainStaged) ?: gainStaged
             if (aaIirFirst != null && (tick and 1) == 0) false else {
-                val filtered = aaIir!!.process(prefiltered)
-                if (tick % oversample == oversample - 1) {
+                val filtered = requireNotNull(aaIir).process(prefiltered)
+                if ((tick and (oversample - 1)) == oversample - 1) {
                     outputSample = filtered
                     true
                 } else false
@@ -758,7 +759,7 @@ class PostChainProcessor(
         if (emitted) {
             outputSample *= outputHeadroom
             if (limitOutputPeak) outputSample = SynthAudioCommon.softLimit(outputSample, ceiling = 0.999, knee = 0.97)
-            FloatRenderCapture.record(outputSample)
+            captureWriter?.record(outputSample)
         }
         return emitted
     }

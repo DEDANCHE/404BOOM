@@ -1058,6 +1058,7 @@ object Sub808Synth {
 
         fun render(): ShortArray {
             val pcm = FloatRenderCapture.shadow(length)
+            val captureWriter = FloatRenderCapture.currentWriter()
             var renderedFrames = length
             val totalOversampled = length * oversample
             for (i in 0 until totalOversampled) {
@@ -1087,7 +1088,7 @@ object Sub808Synth {
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
                 if (postChain.step(i, textured, level * punch)) {
                     val fade = tail.fade(frame)
-                    FloatRenderCapture.scaleLast(fade)
+                    captureWriter?.scaleLast(fade)
                     val limited = postChain.outputSample * fade
                     val sample = if (pcm.isEmpty()) 0.toShort() else (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                     if (pcm.isNotEmpty()) pcm[frame] = sample

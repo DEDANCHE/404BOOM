@@ -16,7 +16,7 @@ internal object OfflineFloatAdmission {
     private val MAX_BYTES = minOf(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 2)
     private var chargedBytes = 0L
     private val budgetLock = Any()
-    private val maxConcurrent = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    private val maxConcurrent = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
     private val permits = Semaphore(maxConcurrent, true)
     private class Scope(var bytes: Long = 0, var depth: Int = 0)
     private val queue = ReferenceQueue<Any>()
@@ -86,7 +86,11 @@ internal object OfflineFloatAdmission {
     fun bytes(size: Int) = allocate(size, 1) { ByteArray(size) }
     fun shorts(size: Int) = allocate(size, 2) { ShortArray(size) }
     fun copy(input: FloatArray, size: Int) = allocate(size, 4) {
-        FloatArray(size) { RenderCancellation.checkpoint(it); if (it < input.size) input[it] else 0f }
+        FloatArray(size).also { out ->
+            if (size > 0 && input.isNotEmpty()) {
+                input.copyInto(out, 0, 0, minOf(input.size, size))
+            }
+        }
     }
     fun shorts(size: Int, init: (Int) -> Short) = allocate(size, 2) { ShortArray(size) { RenderCancellation.checkpoint(it); init(it) } }
     fun doubles(size: Int, init: (Int) -> Double) = allocate(size, 8) { DoubleArray(size) { RenderCancellation.checkpoint(it); init(it) } }

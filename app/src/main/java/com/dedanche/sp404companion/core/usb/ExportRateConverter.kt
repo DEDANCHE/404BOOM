@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.usb
 
 import com.dedanche.sp404companion.core.audio.DecimationKernel
+import com.dedanche.sp404companion.core.audio.NativeDsp
 import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
 import com.dedanche.sp404companion.core.audio.RenderCancellation
 import com.dedanche.sp404companion.core.audio.SynthesisRenderProfile
@@ -62,6 +63,12 @@ internal object ExportRateConverter {
         require(channels in 1..2 && input.size % channels == 0)
         val frames = input.size / channels
         val output = OfflineFloatAdmission.floats((frames / 2 + frames % 2) * channels)
+        if (SynthesisRenderProfile.current.usesSteepFilters && NativeDsp.available && frames > 0 && allFinite(input, checkCancelled)) {
+            val kernel = DecimationKernel.steep
+            if (NativeDsp.decimateSteepToFloats(input, frames, channels, kernel.taps, kernel.radius, output)) {
+                return output
+            }
+        }
         decimateFloat(input, channels, checkCancelled) { index, sample -> output[index] = sample }
         return output
     }
@@ -71,6 +78,12 @@ internal object ExportRateConverter {
         require(channels in 1..2 && input.size % channels == 0)
         val frames = input.size / channels
         val output = OfflineFloatAdmission.shorts((frames / 2 + frames % 2) * channels)
+        if (SynthesisRenderProfile.current.usesSteepFilters && NativeDsp.available && frames > 0 && allFinite(input, checkCancelled)) {
+            val kernel = DecimationKernel.steep
+            if (NativeDsp.decimateSteepToShorts(input, frames, channels, kernel.taps, kernel.radius, output)) {
+                return output
+            }
+        }
         decimateFloat(input, channels, checkCancelled) { index, sample ->
             output[index] = (sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
         }

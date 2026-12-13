@@ -1,0 +1,103 @@
+package com.dedanche.sp404companion
+
+import com.dedanche.sp404companion.core.audio.*
+import kotlin.math.PI
+import kotlin.math.sin
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RenderOptimizationRegressionTest {
+
+    private fun testSignal(frames: Int = 2048): FloatArray = FloatArray(frames) { i ->
+        (0.65 * sin(2.0 * PI * 180.0 * i / 48000.0) + 0.25 * sin(2.0 * PI * 3200.0 * i / 48000.0)).toFloat()
+    }
+
+    @Test
+    fun masterColorInPlaceIsBitExactAcrossAllModes() {
+        val src = testSignal()
+        for (mode in MasterColorMode.entries) {
+            val outOfPlace = MasterColorProcessor.processFloat(src, mode, 48000, inPlace = false)
+            val inPlaceBuf = src.copyOf()
+            val inPlace = MasterColorProcessor.processFloat(inPlaceBuf, mode, 48000, inPlace = true)
+            assertArrayEquals("Mismatch for $mode", outOfPlace, inPlace, 0f)
+        }
+    }
+
+    @Test
+    fun kitHeadroomInPlaceIsBitExact() {
+        val cases = listOf(
+            testSignal() to 1.0,
+            testSignal() to 0.65,
+            testSignal() to 0.0,
+            FloatArray(256) { 0f } to 0.5,
+            FloatArray(128) { if (it == 10) Float.NaN else 0.25f } to 1.0
+        )
+        for ((src, gain) in cases) {
+            val outOfPlace = KitHeadroom.matchHeadroomFloat(src, targetRmsDbfs = -14.5f, postGain = gain, inPlace = false)
+            val inPlaceBuf = src.copyOf()
+            val inPlace = KitHeadroom.matchHeadroomFloat(inPlaceBuf, targetRmsDbfs = -14.5f, postGain = gain, inPlace = true)
+            assertArrayEquals(outOfPlace, inPlace, 0f)
+        }
+    }
+
+    @Test
+    fun spectralPolishInPlaceIsBitExact() {
+        val snarePad = KitPad(1, "Snare", ShortArray(0), drumPatch = DrumPatch.default(DrumVoice.SNARE))
+        val src = testSignal()
+        val outOfPlace = KitShaper.applyVoiceSpectralPolishFloat(src, snarePad, 48000, inPlace = false)
+        val inPlaceBuf = src.copyOf()
+        val inPlace = KitShaper.applyVoiceSpectralPolishFloat(inPlaceBuf, snarePad, 48000, inPlace = true)
+        assertArrayEquals(outOfPlace, inPlace, 0f)
+    }
+
+    @Test
+    fun rawSynthCachePreservesExactReshapeAcrossColorAndTailChanges() {
+        val basePads = listOf(
+            KitPad(0, "Kick", ShortArray(0), drumPatch = DrumPatch.default(DrumVoice.KICK)),
+            KitPad(1, "Snare", ShortArray(0), fmPatch = FmDrumPatch(voice = DrumVoice.SNARE, carrierHz = 190f, decayMs = 220f)),
+            KitPad(2, "Sub", ShortArray(0), sub808Patch = Sub808Patch())
+        )
+        val first = KitShaper.shapeKit(
+            basePads, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 404, MasterColorMode.CLEAN
+        )
+        val reshaped = KitShaper.shapeKit(
+            first.map { it.copy(preserveRenderedAudio = false) },
+            KitDynamicsMode.HARD_127, TailLimitMode.TIGHT_035S, 404, MasterColorMode.SP303_VINYL
+        )
+        for (pad in reshaped) {
+            val recreated = KitShaper.recreatePad(pad) {}
+            assertArrayEquals("Reshaped pad ${pad.name} drifted from cold recreate", recreated.pcm, pad.pcm)
+        }
+    }
+
+    @Test
+    fun offlineFloatAdmissionCopyHandlesAllTargetSizes() {
+        val src = floatArrayOf(1f, 2f, 3f, 4f)
+        assertArrayEquals(floatArrayOf(1f, 2f), OfflineFloatAdmission.copy(src, 2), 0f)
+        assertArrayEquals(floatArrayOf(1f, 2f, 3f, 4f), OfflineFloatAdmission.copy(src, 4), 0f)
+        assertArrayEquals(floatArrayOf(1f, 2f, 3f, 4f, 0f, 0f), OfflineFloatAdmission.copy(src, 6), 0f)
+    }
+
+    @Test
+    fun floatRenderCaptureWriterMatchesStaticApi() {
+        assertNull(FloatRenderCapture.currentWriter())
+        val viaStatic = FloatRenderCapture.captureNative {
+            FloatRenderCapture.record(0.25)
+            FloatRenderCapture.record(-0.5)
+            FloatRenderCapture.scaleLast(0.5)
+            FloatRenderCapture.finishNative(2, exactLength = true, fadeEnd = false)
+        }
+        val viaWriter = FloatRenderCapture.captureNative {
+            val writer = requireNotNull(FloatRenderCapture.currentWriter())
+            writer.record(0.25)
+            writer.record(-0.5)
+            writer.scaleLast(0.5)
+            FloatRenderCapture.finishNative(2, exactLength = true, fadeEnd = false)
+        }
+        assertArrayEquals(viaStatic, viaWriter, 0f)
+        assertEquals(0f, viaWriter[0], 0f)
+        assertEquals(0f, viaWriter[1], 0f)
+    }
+}

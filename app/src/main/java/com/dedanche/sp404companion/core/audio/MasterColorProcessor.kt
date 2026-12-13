@@ -353,10 +353,16 @@ object MasterColorProcessor {
         return outL to outR
     }
 
-    fun processFloat(pcm: FloatArray, mode: MasterColorMode, sampleRate: Int = 48000, checkCancelled: () -> Unit = {}): FloatArray {
+    fun processFloat(
+        pcm: FloatArray,
+        mode: MasterColorMode,
+        sampleRate: Int = 48000,
+        checkCancelled: () -> Unit = {},
+        inPlace: Boolean = false
+    ): FloatArray {
         checkCancelled()
         if (mode == MasterColorMode.CLEAN || pcm.isEmpty()) return pcm
-        val out = OfflineFloatAdmission.floats(pcm.size)
+        val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
         processCore(
             size = pcm.size,
             mode = mode,

@@ -80,6 +80,33 @@ data class KitPad(
         )
     }
 
+    internal fun rawSynthCacheKey(): KitPad {
+        val emptyPcm = ShortArray(0)
+        return copy(
+            padIndex = 0,
+            name = "",
+            muteGroup = 0,
+            pcm = emptyPcm,
+            stereoPcm = null,
+            drumPatch = drumPatch?.copy(level = 1f),
+            sub808Patch = sub808Patch?.copy(level = 1f),
+            fmPatch = fmPatch?.let { it.copy(level = 1f, chordSemitones = it.chordSemitones.toList()) },
+            modalPatch = modalPatch?.copy(level = 1f),
+            chipPatch = chipPatch?.let { it.copy(level = 1f, arpSemitones = it.arpSemitones.copyOf()) },
+            additivePatch = additivePatch?.copy(level = 1f),
+            percPatch = percPatch?.copy(level = 1f),
+            membranePatch = membranePatch?.copy(level = 1f),
+            africanPercPatch = africanPercPatch?.copy(level = 1f),
+            asianPercPatch = asianPercPatch?.copy(level = 1f),
+            malletPatch = malletPatch?.copy(level = 1f),
+            vintageDrumPatch = vintageDrumPatch?.copy(level = 1f),
+            preserveRenderedAudio = false,
+            renderRecipe = null,
+            floatAudio = null,
+            stereoFloatAudio = null
+        )
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is KitPad) return false

@@ -39,7 +39,7 @@ internal object FloatRenderCapture {
     private fun checkCancelled() {
         if (Thread.currentThread().isInterrupted) throw CancellationException("Float render interrupted")
     }
-    private class FloatBuffer(initialCapacity: Int = 16384) {
+    internal class FloatBuffer(initialCapacity: Int = 16384) {
         private var ownedBytes = 0L
         fun allocate(frames: Int): FloatArray {
             checkCancelled()
@@ -113,6 +113,19 @@ internal object FloatRenderCapture {
             abs(buf.data[frame].toDouble()) * 32767.0
         else abs(fallback.toInt()).toDouble()
     }
+
+    class SampleWriter internal constructor(private val buf: FloatBuffer) {
+        fun record(sample: Double) {
+            buf.append(sample.toFloat().let { if (it.isFinite()) it else 0f })
+        }
+
+        fun scaleLast(factor: Double) {
+            buf.scaleLast(factor)
+        }
+    }
+
+    fun currentWriter(): SampleWriter? =
+        if (activeCount.get() == 0) null else threadBuffer.get()?.let(::SampleWriter)
 
     fun isActive(): Boolean = activeCount.get() > 0 && threadBuffer.get() != null
 

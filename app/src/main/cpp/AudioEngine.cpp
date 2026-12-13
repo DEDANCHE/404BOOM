@@ -400,7 +400,10 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
         if(!sample || sample->retired)return false;
     }
     try {
-        auto bank=std::make_unique<GrooveBank>();bank->bpm=bpm;bank->swing=swing;bank->subdivisions=subdivisions;
+        auto bank=std::make_unique<GrooveBank>();
+        bank->bpm=std::clamp(static_cast<double>(bpm),40.0,200.0);
+        bank->swing=std::clamp(static_cast<double>(swing),50.0,68.0);
+        bank->subdivisions=subdivisions;
         bank->requestId=static_cast<uint64_t>(requestId);
         for(int i=0;i<subdivisions*16;i++){bank->gains[i]=vs[i]/127.f;bank->delays[i]=ds[i];}
         for(int i=0;i<16;i++) {
@@ -623,4 +626,106 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_dedanche_sp404companion_core_au
     auto* ep=ptr(h);if(!ep)return env->NewLongArray(6);auto& e=*ep;std::lock_guard<std::mutex> lock(e.control);
     jlong values[6]={e.bufferFrames(),e.xruns(),static_cast<jlong>(e.mixer.overflow.load(std::memory_order_relaxed)),e.worstNs(),e.callbacks(),e.p99Micros()};
     jlongArray out=env->NewLongArray(6);if(out)env->SetLongArrayRegion(out,0,6,values);return out;
+}
+
+namespace {
+template <typename WriteFn>
+bool runDecimateSteep(JNIEnv* env, jfloatArray input, jint frames, jint channels,
+                      jdoubleArray halfTaps, jint radius, WriteFn&& writeOut) {
+    if (!input || !halfTaps || frames <= 0 || (channels != 1 && channels != 2) || radius <= 0) return false;
+    const jsize tapLen = env->GetArrayLength(halfTaps);
+    if (tapLen != radius * 2 + 1) return false;
+    const jsize inputLen = env->GetArrayLength(input);
+    if (static_cast<int64_t>(inputLen) < static_cast<int64_t>(frames) * channels) return false;
+
+    std::vector<double> taps(static_cast<size_t>(tapLen));
+    env->GetDoubleArrayRegion(halfTaps, 0, tapLen, taps.data());
+    if (env->ExceptionCheck()) return false;
+
+    jfloat* src = env->GetFloatArrayElements(input, nullptr);
+    if (!src) return false;
+
+    const jint outFrames = frames / 2 + (frames & 1);
+    const double centerTap = taps[static_cast<size_t>(radius)];
+    constexpr double kMaxFloat = static_cast<double>(std::numeric_limits<float>::max());
+    auto clampFiniteFloat = [kMaxFloat](double v) -> float {
+        return static_cast<float>(std::clamp(v, -kMaxFloat, kMaxFloat));
+    };
+
+    for (jint frame = 0; frame < outFrames; ++frame) {
+        const jint center = frame * 2;
+        const jint firstSource = center - radius;
+        const bool interior = firstSource >= 0 && firstSource <= frames - tapLen;
+        if (interior) {
+            const jint centerIndex = center * channels;
+            jint left = firstSource * channels;
+            jint right = (center + radius) * channels;
+            if (channels == 1) {
+                double sum = static_cast<double>(src[centerIndex]) * centerTap;
+                for (jint i = 0; i < radius; ++i) {
+                    sum += (static_cast<double>(src[left++]) + static_cast<double>(src[right--])) * taps[static_cast<size_t>(i)];
+                }
+                writeOut(frame, clampFiniteFloat(sum));
+            } else {
+                double sumLeft = static_cast<double>(src[centerIndex]) * centerTap;
+                double sumRight = static_cast<double>(src[centerIndex + 1]) * centerTap;
+                for (jint i = 0; i < radius; ++i) {
+                    const double tap = taps[static_cast<size_t>(i)];
+                    sumLeft += (static_cast<double>(src[left]) + static_cast<double>(src[right])) * tap;
+                    sumRight += (static_cast<double>(src[left + 1]) + static_cast<double>(src[right + 1])) * tap;
+                    left += 2;
+                    right -= 2;
+                }
+                writeOut(frame * 2, clampFiniteFloat(sumLeft));
+                writeOut(frame * 2 + 1, clampFiniteFloat(sumRight));
+            }
+            continue;
+        }
+        for (jint ch = 0; ch < channels; ++ch) {
+            double sum = static_cast<double>(src[center * channels + ch]) * centerTap;
+            for (jint i = 0; i < radius; ++i) {
+                const jint distance = radius - i;
+                const jint left = std::max<jint>(0, center - distance);
+                const jint right = center + std::min<jint>(distance, frames - 1 - center);
+                sum += (static_cast<double>(src[left * channels + ch]) +
+                        static_cast<double>(src[right * channels + ch])) * taps[static_cast<size_t>(i)];
+            }
+            writeOut(frame * channels + ch, clampFiniteFloat(sum));
+        }
+    }
+
+    env->ReleaseFloatArrayElements(input, src, JNI_ABORT);
+    return true;
+}
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeDsp_decimateSteepToFloats(
+    JNIEnv* env, jobject, jfloatArray input, jint frames, jint channels,
+    jdoubleArray halfTaps, jint radius, jfloatArray output) {
+    if (!output || frames <= 0 || (channels != 1 && channels != 2)) return JNI_FALSE;
+    const jint outFrames = frames / 2 + (frames & 1);
+    if (static_cast<int64_t>(env->GetArrayLength(output)) < static_cast<int64_t>(outFrames) * channels) return JNI_FALSE;
+    jfloat* dst = env->GetFloatArrayElements(output, nullptr);
+    if (!dst) return JNI_FALSE;
+    const bool ok = runDecimateSteep(env, input, frames, channels, halfTaps, radius,
+                                     [dst](jint idx, float val) { dst[idx] = val; });
+    env->ReleaseFloatArrayElements(output, dst, ok ? 0 : JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audio_NativeDsp_decimateSteepToShorts(
+    JNIEnv* env, jobject, jfloatArray input, jint frames, jint channels,
+    jdoubleArray halfTaps, jint radius, jshortArray output) {
+    if (!output || frames <= 0 || (channels != 1 && channels != 2)) return JNI_FALSE;
+    const jint outFrames = frames / 2 + (frames & 1);
+    if (static_cast<int64_t>(env->GetArrayLength(output)) < static_cast<int64_t>(outFrames) * channels) return JNI_FALSE;
+    jshort* dst = env->GetShortArrayElements(output, nullptr);
+    if (!dst) return JNI_FALSE;
+    const bool ok = runDecimateSteep(env, input, frames, channels, halfTaps, radius,
+                                     [dst](jint idx, float val) {
+                                         const float clamped = std::clamp(val, -1.0f, 1.0f);
+                                         dst[idx] = static_cast<jshort>(static_cast<int32_t>(clamped * 32767.0f));
+                                     });
+    env->ReleaseShortArrayElements(output, dst, ok ? 0 : JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
