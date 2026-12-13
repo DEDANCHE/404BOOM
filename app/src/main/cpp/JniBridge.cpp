@@ -7,7 +7,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
-#include <time.h>
+#include <chrono>
 
 namespace boom {
 static Engine* ptr(jlong h) { return reinterpret_cast<Engine*>(h); }
@@ -313,9 +313,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
         if (presentation > 0) {
             heard = static_cast<double>(rendered) + (inputNs - presentation) * (rate / 1e9);
         } else {
-            timespec now{};
-            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
-            const int64_t nowNs = static_cast<int64_t>(now.tv_sec) * 1000000000LL + now.tv_nsec;
+            const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()
+            ).count();
             heard = static_cast<double>(rendered) - engine->bufferFrames() + (inputNs - nowNs) * (rate / 1e9);
         }
         uint64_t ordinal = 0;

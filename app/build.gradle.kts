@@ -79,8 +79,11 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared-ui"))
     implementation(project(":core:audio-dsp"))
+    implementation(project(":core:storage"))
     implementation(project(":core:sequencer"))
+    implementation(project(":core:trxs"))
     implementation("com.google.code.gson:gson:2.13.1")
     implementation("com.google.oboe:oboe:1.11.0")
     implementation(libs.androidx.core.ktx)

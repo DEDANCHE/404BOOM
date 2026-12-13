@@ -48,14 +48,6 @@ enum class LiveMacroFilterPreset(
     HPF_RADIO("HPF 900HZ LOFI", 2, 900f, 1.55f)
 }
 
-// 64 master-rate frames cover the rate converter's FIR radius plus the color processor's edge fade.
-internal const val PREVIEW_ATTACK_LOOKAHEAD = 64
-
-internal sealed interface PreparedPadPreview {
-    val attacks: ShortArray
-    val bytes: Long get() = attacks.size * 2L
-}
-
 /** A serialized control worker feeds a bounded native queue. The callback performs no JVM work. */
 class PadPreviewPlayer(private val scope: CoroutineScope, context: Context? = null) {
     private companion object {

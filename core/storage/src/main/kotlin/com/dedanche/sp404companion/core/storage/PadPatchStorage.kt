@@ -1,0 +1,154 @@
+package com.dedanche.sp404companion.core.storage
+
+import com.dedanche.sp404companion.core.audio.*
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonParser
+import org.json.JSONObject
+
+object PadPatchStorage {
+    private val gson = GsonBuilder().serializeNulls().create()
+
+    fun encode(pad: KitPad): String? {
+        val data = JSONObject()
+        pad.drumPatch?.let { data.put("drumPatch", JSONObject(gson.toJson(it))) }
+        pad.sub808Patch?.let { data.put("sub808Patch", JSONObject(gson.toJson(it))) }
+        pad.fmPatch?.let { data.put("fmPatch", JSONObject(gson.toJson(it))) }
+        pad.modalPatch?.let { data.put("modalPatch", JSONObject(gson.toJson(it))) }
+        pad.chipPatch?.let { data.put("chipPatch", JSONObject(gson.toJson(it))) }
+        pad.additivePatch?.let { data.put("additivePatch", JSONObject(gson.toJson(it))) }
+        pad.percPatch?.let { data.put("percPatch", JSONObject(gson.toJson(it))) }
+        pad.membranePatch?.let { data.put("membranePatch", JSONObject(gson.toJson(it))) }
+        pad.africanPercPatch?.let { data.put("africanPercPatch", JSONObject(gson.toJson(it))) }
+        pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
+        pad.malletPatch?.let { data.put("malletPatch", JSONObject(gson.toJson(it))) }
+        pad.vintageDrumPatch?.let { data.put("vintageDrumPatch", JSONObject(gson.toJson(it))) }
+        if (data.length() == 0) return null
+        val wrapper = JSONObject().put("version", 1).put("data", data)
+        pad.renderRecipe?.let {
+            val render = JSONObject().put("velocity", it.velocity)
+                .put("tail", it.tailLimit.name).put("color", it.masterColor.name)
+            if (it.profile != SynthesisRenderProfile.ORIGINAL) render.put("profile", it.profile.name)
+            wrapper.put("render", render)
+        }
+        return wrapper.toString()
+    }
+
+    fun restore(pad: KitPad, encoded: String?): KitPad {
+        if (encoded.isNullOrBlank()) return pad
+        return runCatching {
+            val wrapper = JSONObject(encoded)
+            if (wrapper.optInt("version") != 1) return pad
+            val data = wrapper.getJSONObject("data")
+            val savedVintage = data.optJSONObject("vintageDrumPatch")
+            val legacyVintage = savedVintage != null &&
+                (!savedVintage.has("toneScale") || retiredVintageFields.any { savedVintage.has(it) })
+            val vintage = decode(data, "vintageDrumPatch", VintageDrumPatch::class.java)
+                ?.takeIf { VintageDrumSynth.hasActivePreset(it.presetId) }
+                ?.validated()
+            val preserveLegacyAudio = pad.pcm.isNotEmpty() && savedVintage != null &&
+                (legacyVintage || vintage == null)
+            val recipe = wrapper.optJSONObject("render")?.let(::decodeRecipe)
+            val unreadableRecipe = pad.pcm.isNotEmpty() && wrapper.has("render") && recipe == null
+            pad.copy(
+                drumPatch = decode(data, "drumPatch", DrumPatch::class.java)?.validated(),
+                sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java)?.validated(),
+                fmPatch = decode(data, "fmPatch", FmDrumPatch::class.java)?.validated(),
+                modalPatch = decode(data, "modalPatch", ModalDrumPatch::class.java)?.validated(),
+                chipPatch = decode(data, "chipPatch", ChipDrumPatch::class.java)?.validated(),
+                additivePatch = decode(data, "additivePatch", AdditiveDrumPatch::class.java)?.validated(),
+                percPatch = decode(data, "percPatch", HandPercPatch::class.java)?.validated(),
+                membranePatch = decode(data, "membranePatch", MembraneDrumPatch::class.java)?.validated(),
+                africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
+                asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
+                malletPatch = decode(data, "malletPatch", MalletBarPatch::class.java)?.validated(),
+                vintageDrumPatch = vintage,
+                preserveRenderedAudio = pad.preserveRenderedAudio || preserveLegacyAudio || unreadableRecipe,
+                renderRecipe = recipe.takeUnless { preserveLegacyAudio },
+            )
+        }.getOrDefault(pad)
+    }
+
+    fun restoreSnapshot(pad: KitPad, encoded: String): KitPad? = runCatching {
+        val format = JSONObject(encoded)
+        if (format.optInt("version") != 1 || format.getJSONObject("data").length() != 1) return null
+        val restored = restore(pad, encoded)
+        restored.takeIf { it !== pad && it.renderRecipe != null && KitShaper.hasPatch(it) }
+    }.getOrNull()
+
+    private fun decodeRecipe(data: JSONObject): PadRenderRecipe? = runCatching {
+        val velocity = data.getInt("velocity")
+        if (velocity !in 1..127) return null
+        PadRenderRecipe(velocity, TailLimitMode.valueOf(data.getString("tail")),
+            MasterColorMode.valueOf(data.getString("color")),
+            if (data.has("profile")) SynthesisRenderProfile.valueOf(data.getString("profile")) else SynthesisRenderProfile.ORIGINAL)
+    }.getOrNull()
+
+    private fun <T : Any> decode(data: JSONObject, key: String, type: Class<T>): T? {
+        val json = data.optJSONObject(key) ?: return null
+        val tree = JsonParser.parseString(json.toString())
+        if (!tree.isJsonObject) return null
+        if (type == VintageDrumPatch::class.java) {
+            val vintage = tree.asJsonObject
+            vintage.get("saturation")?.takeIf { !vintage.has("drive") }?.let { vintage.add("drive", it) }
+            vintage.get("transientShaper")?.takeIf { !vintage.has("transientPunch") }
+                ?.let { vintage.add("transientPunch", it) }
+            retiredVintageFields.forEach { vintage.remove(it) }
+        }
+        if (type == ChipDrumPatch::class.java) {
+            val chipPatch = tree.asJsonObject
+            if (!chipPatch.has("nesExpansionProfile")) {
+                chipPatch.addProperty("nesExpansionProfile", NesExpansionProfile.NONE.name)
+            }
+            if (!chipPatch.has("ay38910")) chipPatch.addProperty("ay38910", false)
+            if (!chipPatch.has("ay38910ProgramVersion")) chipPatch.addProperty("ay38910ProgramVersion", 0)
+            if (!chipPatch.has("huc6280")) chipPatch.addProperty("huc6280", false)
+            if (!chipPatch.has("huc6280ProgramVersion")) chipPatch.addProperty("huc6280ProgramVersion", 0)
+        }
+        val restored = gson.fromJson(tree, type) ?: return null
+        if (!hasValidNonNullProperties(restored)) return null
+        val reEncoded = JsonParser.parseString(gson.toJson(restored))
+        if (!reEncoded.isJsonObject) return null
+        val originalObj = tree.asJsonObject
+        val reEncodedObj = reEncoded.asJsonObject
+        for ((fieldName, originalVal) in originalObj.entrySet()) {
+            val reEncodedVal = reEncodedObj.get(fieldName) ?: return null
+            if (reEncodedVal != originalVal) return null
+        }
+        return restored
+    }
+
+    private val retiredVintageFields = setOf(
+        "modernMode", "modernStyle", "damping", "saturation", "transientShaper",
+        "bitDepth", "clockHz", "noiseLevel", "modalBalance", "harmonicBalance", "fmAmount",
+        "softClip", "hardClip", "reverse", "sustainLevel", "attackMs", "releaseMs",
+        "pitchEnvSemitones", "stereoWidth"
+    )
+    private val sub808NullableFields = setOf("glideFromNote", "genre")
+    private val fmNullableFields = setOf("operator1", "operator2", "operator3", "operator4", "snareShellGain", "snareWireGain")
+    private val malletNullableFields = setOf("musicBoxProfile", "vibMotorHz", "vibMotorDepth")
+
+    private fun hasValidNonNullProperties(obj: Any): Boolean {
+        for (field in obj.javaClass.declaredFields) {
+            if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.isSynthetic) continue
+            field.isAccessible = true
+            val value = runCatching { field.get(obj) }.getOrNull()
+            if (value == null) {
+                val allowedNull = (obj is DrumPatch && field.name == "rhythmModel") ||
+                    (obj is MembraneDrumPatch && field.name == "reference") ||
+                    (obj is Sub808Patch && field.name in sub808NullableFields) ||
+                    (obj is MalletBarPatch && field.name in malletNullableFields) ||
+                    (obj is FmDrumPatch && field.name in fmNullableFields) ||
+                    (obj is com.dedanche.sp404companion.core.audio.HandPercPatch && field.name == "latReferenceVoice") ||
+                    (obj is com.dedanche.sp404companion.core.audio.AsianPercPatch && field.name == "referenceVoice")
+                if (!allowedNull) return false
+            } else if (value is Float && !value.isFinite()) {
+                return false
+            } else if (value is Double && !value.isFinite()) {
+                return false
+            } else if (value is Collection<*> && value.any { it == null }) {
+                return false
+            }
+        }
+        return true
+    }
+}

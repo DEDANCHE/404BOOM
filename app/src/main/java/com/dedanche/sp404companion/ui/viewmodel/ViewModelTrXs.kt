@@ -1,11 +1,13 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
 import android.app.Application
+
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import androidx.lifecycle.viewModelScope
 import com.dedanche.sp404companion.core.audio.AudioDecoder
 import com.dedanche.sp404companion.core.audio.DrumSynth
 import com.dedanche.sp404companion.core.trxs.FormatT8kT6k
@@ -127,7 +129,7 @@ internal fun RandomPadGeneratorViewModel.startTrXsAutosaveWritersImpl() {
                     runCatchingCancellable {
                         val cur = _state.value
                         val kit = (if (machine == MachineType.TR_6S) cur.tr6sKit else cur.tr8sKit).deepCopy()
-                        val file = trXsAutosaveFile(getApplication(), machine)
+                        val file = trXsAutosaveFile(appContext, machine)
                         check(!kit.exceedsKitLimit) { "KIT EXCEEDS 12 MB" }
                         PcmStorageIo.writeAtomicBytes(file, FormatT8kT6k.serializeAutosave(kit))
                     }.onFailure { error ->
@@ -167,7 +169,7 @@ internal fun RandomPadGeneratorViewModel.loadTrXsAutosavesImpl() {
     trXsRestoreJob = viewModelScope.launch(Dispatchers.IO) {
         closingTr6sWriter?.join()
         closingTr8sWriter?.join()
-        val app = getApplication<Application>()
+        val app = appContext
         val (loaded6, loaded8) = trXsGlobalPersistLock.withLock {
             val k6 = if (!tr6sUserTouched.get()) runCatching {
                 val f = trXsAutosaveFile(app, MachineType.TR_6S)
@@ -583,23 +585,58 @@ internal fun RandomPadGeneratorViewModel.prepareTrXsSdZipExportImpl(): String? {
     return "${safe}_${tag}_SD.zip"
 }
 
-internal fun RandomPadGeneratorViewModel.openTrXsKitUriImpl(
-    uri: Uri?,
+private fun readHeader4(source: PlatformDocumentSource): ByteArray? = runCatching {
+    source.openInputStream()?.use { stream ->
+        val buf = ByteArray(4)
+        var read = 0
+        while (read < 4) {
+            val n = stream.read(buf, read, 4 - read)
+            if (n <= 0) break
+            read += n
+        }
+        if (read == 4) buf else null
+    }
+}.getOrNull()
+
+private fun readBytesBounded(source: PlatformDocumentSource, maxBytes: Long): ByteArray {
+    val reportedSize = source.sizeBytes
+    require(reportedSize == null || reportedSize <= maxBytes) {
+        "FILE TOO LARGE (${(reportedSize ?: 0L) / (1024 * 1024)} MB > ${maxBytes / (1024 * 1024)} MB)"
+    }
+    val stream = source.openInputStream() ?: error("CANNOT OPEN FILE")
+    stream.use { input ->
+        val out = ByteArrayOutputStream(minOf((reportedSize ?: 65536L).coerceAtLeast(1024L), 1024L * 1024L).toInt())
+        val buf = ByteArray(16384)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            require(total <= maxBytes) {
+                "FILE TOO LARGE (> ${maxBytes / (1024 * 1024)} MB)"
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+}
+
+internal fun RandomPadGeneratorViewModel.openTrXsKitImpl(
+    source: PlatformDocumentSource?,
     switchToTrXsTab: Boolean = false
 ) {
-    if (uri == null) return
+    if (source == null) return
     cancelTrXsBackgroundJobs()
     val before = _state.value
     _state.update { it.copy(statusMessage = "OPENING TR-Xs KIT...") }
     trXsOpenJob = viewModelScope.launch(Dispatchers.IO) {
-        val app = getApplication<Application>()
         val res = runCatchingCancellable {
-            val displayName = queryDisplayNameIo(app, uri)
-            val magic = readHeader4(app, uri)
+            val displayName = source.displayName
+            val magic = readHeader4(source)
             require(magic != null && String(magic, Charsets.US_ASCII) == "T8K ") {
                 "NOT A VALID .T8K / .T6K KIT FILE"
             }
-            val bytes = readBytesBounded(app, uri, MAX_KIT_FILE_READ_BYTES)
+            val bytes = readBytesBounded(source, MAX_KIT_FILE_READ_BYTES)
             FormatT8kT6k.readKitBytes(bytes, pathHint = displayName)
         }
         withContext(Dispatchers.Main.immediate) {
@@ -633,10 +670,10 @@ internal fun RandomPadGeneratorViewModel.openTrXsKitUriImpl(
     }
 }
 
-internal fun RandomPadGeneratorViewModel.saveTrXsKitUriImpl(uri: Uri?) {
+internal fun RandomPadGeneratorViewModel.saveTrXsKitImpl(sink: PlatformDocumentSink?) {
     val snapshot = pendingTrXsExportKit
     pendingTrXsExportKit = null
-    if (uri == null) return
+    if (sink == null) return
     val kit = snapshot ?: return showExpiredFileExport()
     if (kit.userSampleCount == 0) {
         _state.update { it.copy(statusMessage = "ERR: LOAD AT LEAST 1 SAMPLE BEFORE SAVING ${kit.extension.uppercase(Locale.ROOT)}") }
@@ -649,7 +686,8 @@ internal fun RandomPadGeneratorViewModel.saveTrXsKitUriImpl(uri: Uri?) {
     viewModelScope.launch(Dispatchers.IO) {
         val res = runCatchingCancellable {
             val bytes = FormatT8kT6k.serializeKit(kit)
-            openOutputStreamTruncating(getApplication(), uri).use { it.write(bytes) }
+            val out = checkNotNull(sink.openOutputStream()) { "CANNOT OPEN OUTPUT" }
+            out.use { it.write(bytes) }
         }
         withContext(Dispatchers.Main.immediate) {
             _state.update {
@@ -664,10 +702,10 @@ internal fun RandomPadGeneratorViewModel.saveTrXsKitUriImpl(uri: Uri?) {
     }
 }
 
-internal fun RandomPadGeneratorViewModel.exportTrXsSdZipUriImpl(uri: Uri?) {
+internal fun RandomPadGeneratorViewModel.exportTrXsSdZipImpl(sink: PlatformDocumentSink?) {
     val snapshot = pendingTrXsSdZip
     pendingTrXsSdZip = null
-    if (uri == null) return
+    if (sink == null) return
     val kit = snapshot ?: return showExpiredFileExport()
     if (kit.userSampleCount == 0) {
         _state.update { it.copy(statusMessage = "ERR: LOAD AT LEAST 1 SAMPLE BEFORE SD ZIP EXPORT") }
@@ -679,8 +717,9 @@ internal fun RandomPadGeneratorViewModel.exportTrXsSdZipUriImpl(uri: Uri?) {
     }
     viewModelScope.launch(Dispatchers.IO) {
         val res = runCatchingCancellable {
-            openOutputStreamTruncating(getApplication(), uri).use { out ->
-                FormatT8kT6k.exportSdCardZip(kit, out, includeWavs = true)
+            val out = checkNotNull(sink.openOutputStream()) { "CANNOT OPEN OUTPUT" }
+            out.use {
+                FormatT8kT6k.exportSdCardZip(kit, it, includeWavs = true)
             }
         }
         withContext(Dispatchers.Main.immediate) {
@@ -709,7 +748,7 @@ internal fun RandomPadGeneratorViewModel.buildTrXsShareZipImpl(onReady: (File, K
     trXsShareJob?.cancel()
     trXsShareJob = viewModelScope.launch(Dispatchers.IO) {
         val res = runCatchingCancellable {
-            val app = getApplication<Application>()
+            val app = appContext
             val shareDir = File(app.cacheDir, SHARED_ZIP_DIR).apply { mkdirs() }
             // Receivers may open a FileProvider URI long after the chooser returns.
             val cutoff = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(1)
@@ -798,7 +837,7 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleUriImpl(uri: Uri?) {
     _state.update { it.copy(statusMessage = "LOADING TR-Xs SAMPLE...") }
     trXsSampleLoadJob = viewModelScope.launch(Dispatchers.IO) {
         val loadContext = coroutineContext
-        val app = getApplication<Application>()
+        val app = appContext
         val parsed = runCatchingCancellable {
             val rawName = queryDisplayNameIo(app, uri).substringBeforeLast('.').ifBlank { "SAMPLE" }
             val decoded = decodeUriForTrXs(app, uri, loadContext::ensureActive)
@@ -859,7 +898,7 @@ internal fun RandomPadGeneratorViewModel.loadTrXsSampleFolderTreeUriImpl(treeUri
     _state.update { it.copy(statusMessage = "SCANNING SAMPLE FOLDER...") }
     trXsFolderLoadJob = viewModelScope.launch(Dispatchers.IO) {
         val scanContext = coroutineContext
-        val app = getApplication<Application>()
+        val app = appContext
         val resolver = app.contentResolver
         val result = runCatchingCancellable {
             val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)

@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import android.app.Application
 import android.hardware.usb.UsbDevice
 import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
@@ -10,7 +9,6 @@ import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -725,7 +723,7 @@ internal fun RandomPadGeneratorViewModel.importAudioSampleUriImpl(uri: Uri?, dis
     sampleImportJob?.cancel()
     sampleImportJob = viewModelScope.launch(Dispatchers.IO) {
         _state.update { it.copy(statusMessage = "DECODING $displayName...") }
-        val result = AudioDecoder.decode(getApplication(), uri)
+        val result = AudioDecoder.decode(appContext, uri)
         val decoded = result.getOrNull()
         val importContext = coroutineContext
         val bpmEst = decoded?.let {

@@ -3,16 +3,20 @@ package com.dedanche.sp404companion.ui.viewmodel
 import android.app.Application
 import android.hardware.usb.UsbDevice
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
+import com.dedanche.sp404companion.core.storage.PlatformPaths
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
+import com.dedanche.sp404companion.core.storage.UsbPowerBackend
 import com.dedanche.sp404companion.core.storage.VaultCoordinator
 import com.dedanche.sp404companion.core.trxs.KitData
 import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.RolandUsbMidi
+import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import com.dedanche.sp404companion.core.trxs.TrXsAudioPlayer
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
@@ -66,20 +70,32 @@ internal data class PendingKitFileExport(
 
 internal data class PendingKitUsbExport(val kit: PendingKitFileExport, val exportFile: Boolean)
 
-class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
+class RandomPadGeneratorViewModel(
+    internal val appContext: Application,
+    internal val viewModelScope: CoroutineScope
+) {
     companion object {
         private const val MAX_HISTORY = 3
         internal val VALID_ENGINE_TABS = EngineTab.VALID_IDS
     }
 
-    internal val exporter = Sp404UsbBankExporter(app)
-    internal val storage = LocalKitStorage(app)
-    internal val vaultStorage = PresetVaultStorage(app)
+    internal val paths = PlatformPaths(appContext.filesDir, appContext.cacheDir)
+    internal val audioDecoder: AudioDecoderBackend = AndroidAudioDecoder(appContext)
+    internal val exporter = Sp404UsbBankExporter(appContext)
+    internal val storage = LocalKitStorage(appContext)
+    internal val vaultStorage = PresetVaultStorage(appContext)
     internal val vaultMutationMutex = kotlinx.coroutines.sync.Mutex()
     internal val vaultCoordinator = VaultCoordinator(vaultStorage, vaultMutationMutex)
-    internal val previewPlayer = PadPreviewPlayer(viewModelScope, app)
+    internal val previewPlayer = PadPreviewPlayer(viewModelScope, appContext)
     private val sequencerDelegate = lazy {
-        SequencerSession(getApplication<Application>(), viewModelScope, previewPlayer) { address ->
+        SequencerSession(
+            paths = paths,
+            storage = com.dedanche.sp404companion.core.seq.SeqProjectStorage(appContext),
+            scope = viewModelScope,
+            player = previewPlayer,
+            midiInputFactory = { onNote -> com.dedanche.sp404companion.core.seq.SeqMidiInput(appContext, onNote) },
+            seqAudioWriter = SeqAudioRender::write,
+        ) { address ->
             _state.value.collectorBanks.getOrNull(address.bank)?.getOrNull(address.pad)?.kitPad
                 ?.takeIf { it.pcm.isNotEmpty() }
         }
@@ -197,10 +213,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal val midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope) { reason ->
+    internal val midiTrigger = Sp404UsbMidiTrigger(appContext, viewModelScope) { reason ->
         viewModelScope.launch { _state.update { it.copy(statusMessage = "ERR: MIDI CC $reason") } }
     }
-    internal val powerMonitor = UsbPowerMonitor(app)
+    internal val powerMonitor: UsbPowerBackend = UsbPowerMonitor(appContext)
 
     internal var drumRollJob: Job? = null
     internal var sub808RollJob: Job? = null
@@ -240,8 +256,8 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     private var savedEngineTuning = KitTuning(36, MusicalScale.NATURAL_MINOR)
     internal var lastKitTab: Int = 0
     internal val padFlashJobs = mutableMapOf<Int, Job>()
-    val trXsAudioPlayer = TrXsAudioPlayer(previewPlayer)
-    val rolandUsbMidi = RolandUsbMidi(app.applicationContext)
+    val trXsAudioPlayer: TrXsAudioBackend = TrXsAudioPlayer(previewPlayer)
+    val rolandUsbMidi = RolandUsbMidi(appContext.applicationContext)
     internal val tr6sPersistRequests = Channel<Unit>(Channel.CONFLATED)
     internal val tr8sPersistRequests = Channel<Unit>(Channel.CONFLATED)
     internal var tr6sWriterJob: Job? = null
@@ -1372,11 +1388,11 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun stepNextKit() = stepNextKitImpl()
     fun morphWithVaultKit(kit: SavedUserKit) = morphWithVaultKitImpl(kit)
     fun morphWithPrevHistory() = morphWithPrevHistoryImpl()
-    fun writeVaultBackupToUri(uri: Uri?) = writeVaultBackupToUriImpl(uri)
-    fun restoreVaultFromUri(uri: Uri?) = restoreVaultFromUriImpl(uri)
+    fun writeVaultBackup(sink: PlatformDocumentSink?) = writeVaultBackupImpl(sink)
+    fun restoreVault(source: PlatformDocumentSource?) = restoreVaultImpl(source)
     internal fun buildActiveKitShareCode(current: GeneratorUiState): String = buildActiveKitShareCodeImpl(current)
     fun prepareActiveKitPack(): String? = prepareActiveKitPackImpl()
-    fun writeActiveKitPackToUri(uri: Uri?) = writeActiveKitPackToUriImpl(uri)
+    fun writeActiveKitPack(sink: PlatformDocumentSink?) = writeActiveKitPackImpl(sink)
     fun saveActiveKitToVault(customName: String = "", rawTags: String = "") = saveActiveKitToVaultImpl(customName, rawTags)
     fun setVaultFilter(
         query: String = _state.value.vaultSearchQuery,
@@ -1458,10 +1474,10 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     fun clearActiveTrXsKit() = clearActiveTrXsKitImpl()
     fun prepareTrXsKitSave(): String? = prepareTrXsKitSaveImpl()
     fun prepareTrXsSdZipExport(): String? = prepareTrXsSdZipExportImpl()
-    fun openTrXsKitUri(uri: Uri?, switchToTrXsTab: Boolean = false) =
-        openTrXsKitUriImpl(uri, switchToTrXsTab)
-    fun saveTrXsKitUri(uri: Uri?) = saveTrXsKitUriImpl(uri)
-    fun exportTrXsSdZipUri(uri: Uri?) = exportTrXsSdZipUriImpl(uri)
+    fun openTrXsKit(source: PlatformDocumentSource?, switchToTrXsTab: Boolean = false) =
+        openTrXsKitImpl(source, switchToTrXsTab)
+    fun saveTrXsKit(sink: PlatformDocumentSink?) = saveTrXsKitImpl(sink)
+    fun exportTrXsSdZip(sink: PlatformDocumentSink?) = exportTrXsSdZipImpl(sink)
     fun buildTrXsShareZip(onReady: (java.io.File, KitData) -> Unit) = buildTrXsShareZipImpl(onReady)
     fun loadTrXsSampleUri(uri: Uri?) = loadTrXsSampleUriImpl(uri)
     fun loadTrXsSampleFolderTreeUri(treeUri: Uri?) = loadTrXsSampleFolderTreeUriImpl(treeUri)
@@ -1685,7 +1701,7 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() {
+    fun release() {
         sessionPersistence.close()
         markClosingTrXsWritersImpl()
         tr6sPersistRequests.close()
@@ -1736,7 +1752,6 @@ class RandomPadGeneratorViewModel(app: Application) : AndroidViewModel(app) {
         trXsAudioPlayer.release()
         midiTrigger.close()
         powerMonitor.cleanup()
-        super.onCleared()
     }
 
     internal inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =

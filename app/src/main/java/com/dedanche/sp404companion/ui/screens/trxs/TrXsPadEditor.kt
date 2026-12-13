@@ -36,7 +36,7 @@ import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.PadSlot
 import com.dedanche.sp404companion.core.trxs.RolandUsbMidi
 import com.dedanche.sp404companion.core.trxs.TrDspProcessor
-import com.dedanche.sp404companion.core.trxs.TrXsAudioPlayer
+import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -101,7 +101,7 @@ internal fun TrXsPadEditorSection(
     accent: Color,
     palette: TrXsPalette,
     hapticsEnabled: Boolean,
-    audioPlayer: TrXsAudioPlayer,
+    audioPlayer: TrXsAudioBackend,
     isRenderingPreview: Boolean,
     onCancelPreview: () -> Unit,
     onLaunchPreview: (suspend (kotlinx.coroutines.CoroutineScope) -> Unit) -> Unit,

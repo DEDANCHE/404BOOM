@@ -18,7 +18,7 @@ import kotlin.math.tanh
 
 class TrXsAudioPlayer(
     private val previewPlayer: PadPreviewPlayer? = null
-) {
+) : TrXsAudioBackend {
     companion object {
         private const val MAX_STATIC_BYTES = 512 * 1024 // 512 KB cap for MODE_STATIC; larger clips use MODE_STREAM
         private const val TR_XS_MUTE_GROUP = 31
@@ -40,7 +40,7 @@ class TrXsAudioPlayer(
             size > ROM_CACHE_MAX
     }
 
-    fun play(audio: ShortArray, sampleRate: Int = 44100, channels: Int = 1, gain: Float = 1f) {
+    override fun play(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
         if (audio.isEmpty() || released) return
         val safeSr = sampleRate.coerceIn(8000, 96000)
         val safeCh = channels.coerceIn(1, 2)
@@ -78,7 +78,7 @@ class TrXsAudioPlayer(
      * Synthesizes and auditions a lightweight built-in 909-style preview hit for default ROM pads
      * so every TR-6S / TR-8S pad responds with instant audio even before loading user samples.
      */
-    fun playRomPreview(padId: String, tune: Int = 0, decay: Int = 64, level: Int = 100) {
+    override fun playRomPreview(padId: String, tune: Int, decay: Int, level: Int) {
         if (released) return
         val id = padId.uppercase()
         val tuneQ = (tune.coerceIn(-100, 100) / 4) * 4
@@ -339,7 +339,7 @@ class TrXsAudioPlayer(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         playGeneration.incrementAndGet()
         previewPlayer?.releaseAll()
         synchronized(this) {
@@ -349,7 +349,7 @@ class TrXsAudioPlayer(
         }
     }
 
-    fun release() {
+    override fun release() {
         released = true
         stop()
         runCatching { executor.shutdownNow() }

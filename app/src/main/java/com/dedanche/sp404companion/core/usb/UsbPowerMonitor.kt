@@ -8,11 +8,12 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbManager
 import android.os.BatteryManager
 import android.os.Build
+import com.dedanche.sp404companion.core.storage.UsbPowerBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class UsbPowerMonitor(context: Context) {
+class UsbPowerMonitor(context: Context) : UsbPowerBackend {
 
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -21,7 +22,7 @@ class UsbPowerMonitor(context: Context) {
     val isSp404Connected: StateFlow<Boolean> = _isSp404Connected.asStateFlow()
 
     private val _isPowerDrainWarningActive = MutableStateFlow(false)
-    val isPowerDrainWarningActive: StateFlow<Boolean> = _isPowerDrainWarningActive.asStateFlow()
+    override val isPowerDrainWarningActive: StateFlow<Boolean> = _isPowerDrainWarningActive.asStateFlow()
 
     @Volatile
     private var warningDismissedForConnection = false
@@ -50,7 +51,7 @@ class UsbPowerMonitor(context: Context) {
         checkConnectedDevices()
     }
 
-    fun checkConnectedDevices() {
+    override fun checkConnectedDevices() {
         val devices = usbManager?.deviceList ?: emptyMap()
         val foundSp404 = devices.values.any { device ->
             if (device.vendorId != Sp404UsbProtocol.VENDOR_ID) return@any false
@@ -84,12 +85,12 @@ class UsbPowerMonitor(context: Context) {
         _isPowerDrainWarningActive.value = isDischarging && !warningDismissedForConnection
     }
 
-    fun dismissWarning() {
+    override fun dismissWarning() {
         warningDismissedForConnection = true
         _isPowerDrainWarningActive.value = false
     }
 
-    fun cleanup() {
+    override fun cleanup() {
         runCatching { appContext.unregisterReceiver(receiver) }
     }
 }

@@ -21,5 +21,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "SP404MK2-ASCII-RANDOM-GEN"
 include(":app")
+include(":desktopApp")
+include(":shared-ui")
 include(":core:audio-dsp")
+include(":core:storage")
 include(":core:sequencer")
+include(":core:trxs")

@@ -21,9 +21,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 
-internal fun KitPad.sequenceStereoPcm(): ShortArray? = stereoPcm?.takeIf { it.isNotEmpty() && it.size % 2 == 0 }
+fun KitPad.sequenceStereoPcm(): ShortArray? = stereoPcm?.takeIf { it.isNotEmpty() && it.size % 2 == 0 }
 
-internal fun List<SeqTimedEvent>.nativeSequenceWords(): IntArray {
+fun List<SeqTimedEvent>.nativeSequenceWords(): IntArray {
     val words = IntArray(size * 5)
     forEachIndexed { index, (event, start, end) ->
         val at = index * 5
@@ -37,7 +37,7 @@ internal fun List<SeqTimedEvent>.nativeSequenceWords(): IntArray {
 }
 
 /** Renders through an isolated instance of the native sequencer, without an output stream. */
-internal object SeqAudioRender {
+object SeqAudioRender {
     private const val CHANNELS = 2
     private const val CHUNK_FRAMES = 1024
 

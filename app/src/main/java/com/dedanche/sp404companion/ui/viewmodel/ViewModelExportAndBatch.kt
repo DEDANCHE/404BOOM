@@ -7,7 +7,6 @@ import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.core.usb.WavBitFormat
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive

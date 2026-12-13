@@ -51,23 +51,26 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
     onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit
 ) {
     val isPrism = prismColors.isNotEmpty()
+    val isWideScreen = screenWidth >= 900.dp
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
-    ScreenSection {
-        if (showPadTweakBar) {
-            AsciiGeneratorTweakPanel(
-                state = state,
-                viewModel = viewModel,
-                haptics = haptics,
-                previewControls = previewControls,
-                isLandscape = isLandscape,
-                panelWidth = screenWidth,
-                fg = fg,
-                bg = bg,
-                dim = dim,
-                accent = accent
-            )
+    if (!isWideScreen) {
+        ScreenSection {
+            if (showPadTweakBar) {
+                AsciiGeneratorTweakPanel(
+                    state = state,
+                    viewModel = viewModel,
+                    haptics = haptics,
+                    previewControls = previewControls,
+                    isLandscape = isLandscape,
+                    panelWidth = screenWidth,
+                    fg = fg,
+                    bg = bg,
+                    dim = dim,
+                    accent = accent
+                )
+            }
+            Spacer(modifier = Modifier.height(5.dp))
         }
-        Spacer(modifier = Modifier.height(5.dp))
     }
 
     ScreenSection {
@@ -155,12 +158,14 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
             }.ifEmpty { "USB BANK" }
 
             if (isLandscape) {
+                val matrixWeight = if (isWideScreen) 0.62f else 0.75f
+                val sidePanelWeight = if (isWideScreen) 0.38f else 0.25f
                 Row(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(
-                        modifier = Modifier.weight(0.75f).fillMaxHeight(),
+                        modifier = Modifier.weight(matrixWeight).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AsciiPadMatrix(
@@ -191,9 +196,23 @@ internal fun ColumnScope.AsciiGeneratorWorkspace(
                     }
 
                     Column(
-                        modifier = Modifier.weight(0.25f).fillMaxHeight(),
+                        modifier = Modifier.weight(sidePanelWeight).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (isWideScreen && showPadTweakBar) {
+                            AsciiGeneratorTweakPanel(
+                                state = state,
+                                viewModel = viewModel,
+                                haptics = haptics,
+                                previewControls = previewControls,
+                                isLandscape = true,
+                                panelWidth = screenWidth * sidePanelWeight,
+                                fg = fg,
+                                bg = bg,
+                                dim = dim,
+                                accent = accent
+                            )
+                        }
                         WorkspaceScaleOrCollector(
                             state = state,
                             viewModel = viewModel,

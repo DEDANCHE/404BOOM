@@ -16,7 +16,20 @@ fun MusicalScale.shortAsciiLabel(): String = when (this) {
     MusicalScale.CHROMATIC -> "CHROMATIC"
 }
 
-fun KitPad.telemetrySummary(): String = when {
+fun KitPad.telemetrySummary(): String {
+    val drumPatch = drumPatch
+    val sub808Patch = sub808Patch
+    val fmPatch = fmPatch
+    val modalPatch = modalPatch
+    val chipPatch = chipPatch
+    val additivePatch = additivePatch
+    val percPatch = percPatch
+    val membranePatch = membranePatch
+    val africanPercPatch = africanPercPatch
+    val asianPercPatch = asianPercPatch
+    val malletPatch = malletPatch
+    val vintageDrumPatch = vintageDrumPatch
+    return when {
     drumPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
         Locale.ROOT,
         drumPatch.pitchHz.roundToInt(),
@@ -210,6 +223,7 @@ fun KitPad.telemetrySummary(): String = when {
         }
     }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
+    }
 }
 
 data class TweakDisplayValues(
@@ -230,7 +244,20 @@ private fun formatCompactHz(hz: Float, fine: Boolean = false): String = when {
 private fun formatCompactMs(ms: Float): String =
     if (ms >= 1000f) "%.1fs".format(Locale.ROOT, ms / 1000f) else "%d".format(Locale.ROOT, ms.roundToInt())
 
-fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
+fun KitPad.tweakDisplayValues(): TweakDisplayValues {
+    val drumPatch = drumPatch
+    val sub808Patch = sub808Patch
+    val fmPatch = fmPatch
+    val modalPatch = modalPatch
+    val chipPatch = chipPatch
+    val additivePatch = additivePatch
+    val percPatch = percPatch
+    val membranePatch = membranePatch
+    val africanPercPatch = africanPercPatch
+    val asianPercPatch = asianPercPatch
+    val malletPatch = malletPatch
+    val vintageDrumPatch = vintageDrumPatch
+    return when {
     drumPatch != null -> TweakDisplayValues(
         pit = formatCompactHz(drumPatch.pitchHz),
         dec = formatCompactMs(drumPatch.decayMs),
@@ -343,6 +370,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues = when {
         pnc = "---",
         res = "---"
     )
+    }
 }
 
 private fun chipNoiseClockHz(patch: ChipDrumPatch): Float = when {

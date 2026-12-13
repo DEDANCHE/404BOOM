@@ -1,12 +1,22 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.seq.SeqAddress
+import com.dedanche.sp404companion.core.seq.SeqMix
+import com.dedanche.sp404companion.core.seq.SeqPattern
+import com.dedanche.sp404companion.core.seq.SeqProjectStorage
+import com.dedanche.sp404companion.core.storage.JvmAtomicFile
+import com.dedanche.sp404companion.core.storage.KeyValueStore
 import com.dedanche.sp404companion.ui.screens.formatShortFileSize
+import java.io.File
+import java.nio.file.Files
 import kotlin.math.PI
 import kotlin.math.sin
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RenderOptimizationRegressionTest {
@@ -109,5 +119,58 @@ class RenderOptimizationRegressionTest {
         assertEquals("1.5 KB", formatShortFileSize(1536L))
         assertEquals("2.0 MB", formatShortFileSize(2L * 1024L * 1024L))
         assertEquals("1.0 GB", formatShortFileSize(1024L * 1024L * 1024L))
+    }
+
+    @Test
+    fun jvmAtomicFilePreservesCommittedDataOnFailWriteAndRecoversBackup() {
+        val dir = Files.createTempDirectory("jvm_atomic_test").toFile()
+        try {
+            val target = File(dir, "state.bin")
+            val atomic = JvmAtomicFile(target)
+            val s1 = atomic.startWrite()
+            s1.write("first".toByteArray())
+            atomic.finishWrite(s1)
+            assertTrue(atomic.exists())
+            assertEquals("first", atomic.openRead().use { it.readBytes().decodeToString() })
+
+            val s2 = atomic.startWrite()
+            s2.write("corrupt".toByteArray())
+            atomic.failWrite(s2)
+            assertEquals("first", atomic.openRead().use { it.readBytes().decodeToString() })
+
+            val s3 = atomic.startWrite()
+            s3.write("second".toByteArray())
+            atomic.finishWrite(s3)
+            assertEquals("second", atomic.openRead().use { it.readBytes().decodeToString() })
+
+            atomic.delete()
+            assertFalse(atomic.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun seqProjectStorageWorksWithPureJvmKeyValueStore() {
+        val backing = mutableMapOf<String, Any?>()
+        val store = object : KeyValueStore {
+            override fun all(): Map<String, Any?> = backing.toMap()
+            override fun commit(mutations: Map<String, Any?>): Boolean {
+                for ((k, v) in mutations) {
+                    if (v == null) backing.remove(k) else backing[k] = v
+                }
+                return true
+            }
+        }
+        val storage = SeqProjectStorage(store)
+        val addr = SeqAddress(0, 3)
+        val pattern = SeqPattern(bpm = 128)
+        val mix = SeqMix(96, true, -12)
+        storage.savePattern(addr, pattern)
+        storage.saveMix(addr, mix)
+
+        val loaded = SeqProjectStorage(store).load()
+        assertEquals(pattern, loaded.patterns[addr])
+        assertEquals(mix, loaded.mix[addr])
     }
 }

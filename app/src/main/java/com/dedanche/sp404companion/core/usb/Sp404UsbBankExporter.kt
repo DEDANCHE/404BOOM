@@ -30,12 +30,6 @@ import java.util.Locale
 
 private typealias UsbSession = Sp404UsbTransport.UsbSession
 
-enum class UsbExportTarget(val label: String) {
-    DIRECT_BANK("DIRECT BANK SMP"),
-    SD_IMPORT_DIR("USB SD /IMPORT"),
-    LOCAL_SD_ZIP("LOCAL SD / FILES")
-}
-
 class Sp404UsbBankExporter(context: Context) {
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager

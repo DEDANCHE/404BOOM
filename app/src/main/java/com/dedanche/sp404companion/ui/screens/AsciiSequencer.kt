@@ -175,11 +175,11 @@ internal fun AsciiSequencer(
 
     var binImportSlot by rememberSaveable { mutableIntStateOf(-1) }
     var binReplace by rememberSaveable { mutableStateOf(false) }
-    val exportActions = rememberSequencerExportActions(session) { uri ->
+    val exportActions = rememberSequencerExportActions(session) { source ->
         val slot = binImportSlot
         binImportSlot = -1
-        if (uri != null && slot in 0 until SEQ_BANKS * SEQ_PADS) {
-            session.importBin(uri, SeqAddress(slot / SEQ_PADS, slot % SEQ_PADS), binReplace)
+        if (source != null && slot in 0 until SEQ_BANKS * SEQ_PADS) {
+            session.importBin(source, SeqAddress(slot / SEQ_PADS, slot % SEQ_PADS), binReplace)
         }
     }
     val tabState = rememberSaveableStateHolder()

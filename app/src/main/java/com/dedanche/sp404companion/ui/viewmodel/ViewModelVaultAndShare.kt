@@ -1,15 +1,14 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import android.app.Application
-import android.net.Uri
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.KitShareCodec
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
 import com.dedanche.sp404companion.core.storage.VaultKitSaveRequest
 import com.dedanche.sp404companion.core.storage.saveKit
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
@@ -140,11 +139,12 @@ internal fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<
     persistAsync()
 }
 
-internal fun RandomPadGeneratorViewModel.writeVaultBackupToUriImpl(uri: Uri?) {
-    if (uri == null) return
+internal fun RandomPadGeneratorViewModel.writeVaultBackupImpl(sink: PlatformDocumentSink?) {
+    if (sink == null) return
     viewModelScope.launch(Dispatchers.IO) {
         val res = runCatchingCancellable {
-            publishLocalZip(uri) { stream -> vaultStorage.exportVaultToZip(stream) }
+            val stream = checkNotNull(sink.openOutputStream()) { "CANNOT OPEN OUTPUT" }
+            stream.use { vaultStorage.exportVaultToZip(it) }
         }
         _state.update {
             it.copy(
@@ -157,11 +157,11 @@ internal fun RandomPadGeneratorViewModel.writeVaultBackupToUriImpl(uri: Uri?) {
     }
 }
 
-internal fun RandomPadGeneratorViewModel.restoreVaultFromUriImpl(uri: Uri?) {
-    if (uri == null) return
+internal fun RandomPadGeneratorViewModel.restoreVaultImpl(source: PlatformDocumentSource?) {
+    if (source == null) return
     viewModelScope.launch(Dispatchers.IO) {
         vaultCoordinator.importVault(
-            openInput = { getApplication<Application>().contentResolver.openInputStream(uri) }
+            openInput = { source.openInputStream() }
         ) { updatedList, res ->
             _state.update {
                 it.copy(
@@ -225,20 +225,21 @@ internal fun RandomPadGeneratorViewModel.prepareActiveKitPackImpl(): String? {
     return "404BOOM_KIT_PACK.zip"
 }
 
-internal fun RandomPadGeneratorViewModel.writeActiveKitPackToUriImpl(uri: Uri?) {
+internal fun RandomPadGeneratorViewModel.writeActiveKitPackImpl(sink: PlatformDocumentSink?) {
     val current = pendingKitPack
     pendingKitPack = null
-    if (uri == null) return
+    if (sink == null) return
     viewModelScope.launch(Dispatchers.IO) {
         val result = runCatchingCancellable {
-            publishLocalZip(uri) { stream ->
+            val stream = checkNotNull(sink.openOutputStream()) { "CANNOT OPEN OUTPUT" }
+            stream.use { out ->
                 checkNotNull(current) { "Kit selection expired. Choose the kit again." }
-                val app = getApplication<Application>()
+                val app = appContext
                 val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "kit_pack_").toFile()
                 try {
                     val pack = PresetVaultStorage(directory)
                     checkNotNull(saveKitSnapshot(pack, current)) { "Cannot prepare kit pack" }
-                    pack.exportVaultToZip(stream)
+                    pack.exportVaultToZip(out)
                 } finally {
                     directory.deleteRecursively()
                 }
@@ -362,10 +363,11 @@ internal fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) 
         vaultCoordinator.toggleFavorite(kitId) { result ->
             _state.update {
                 val updated = result.updatedKit
+                val err = result.error
                 it.copy(
                     savedKits = result.kits,
                     statusMessage = when {
-                        result.error != null -> "ERR: ${result.error.message}"
+                        err != null -> "ERR: ${err.message}"
                         updated == null -> "ERR: COULD NOT UPDATE VAULT FAVORITE"
                         updated.isFavorite -> "STARRED: ${updated.name.uppercase()}"
                         else -> "UNSTARRED: ${updated.name.uppercase()}"

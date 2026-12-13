@@ -60,7 +60,7 @@ class VaultRoundTripTest {
         assertTrue(results.all { it.error == null && it.kits.size == 1 })
         assertEquals(listOf(true, false), publishedFavorites)
         assertFalse(storage.listKits().single().isFavorite)
-        assertTrue(results.all { it.updatedKit != null && it.updatedKit.isFavorite == it.kits.single().isFavorite })
+        assertTrue(results.all { val uk = it.updatedKit; uk != null && uk.isFavorite == it.kits.single().isFavorite })
     }
 
     @Test fun vaultCoordinatorSavesAndRefreshesUnderPublicationLock() = runBlocking {

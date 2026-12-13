@@ -28,28 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
-enum class UsbMidiLiveTarget(val label: String, val bankIndex: Int?) {
-    OFF("OFF", null),
-    BANK_A("BANK A (CH 1)", 0),
-    BANK_B("BANK B (CH 2)", 1),
-    BANK_C("BANK C (CH 3)", 2),
-    BANK_D("BANK D (CH 4)", 3),
-    BANK_E("BANK E (CH 5)", 4),
-    BANK_F("BANK F (CH 6)", 5),
-    BANK_G("BANK G (CH 7)", 6),
-    BANK_H("BANK H (CH 8)", 7),
-    BANK_I("BANK I (CH 9)", 8),
-    BANK_J("BANK J (CH 10)", 9)
-}
-
-enum class Sp404FxBus(val label: String, val shortLabel: String, val midiChannel0: Int) {
-    BUS_1("BUS 1 (CH 1)", "BUS1", 0),
-    BUS_2("BUS 2 (CH 2)", "BUS2", 1),
-    BUS_3("BUS 3 (CH 3)", "BUS3", 2),
-    BUS_4("BUS 4 (CH 4)", "BUS4", 3),
-    INPUT_FX("INPUT FX (CH 5)", "INFX", 4)
-}
-
 class Sp404UsbMidiTrigger(
     private val context: Context,
     private val scope: CoroutineScope,

@@ -36,7 +36,7 @@ import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.PadSlot
 import com.dedanche.sp404companion.core.trxs.RolandUsbMidi
 import com.dedanche.sp404companion.core.trxs.TrDspProcessor
-import com.dedanche.sp404companion.core.trxs.TrXsAudioPlayer
+import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -73,7 +73,7 @@ internal fun TrXsManagerScreen(
     prismColors: List<Color> = emptyList(),
     isMonoTheme: Boolean,
     hapticsEnabled: Boolean,
-    audioPlayer: TrXsAudioPlayer,
+    audioPlayer: TrXsAudioBackend,
     usbMidi: RolandUsbMidi,
     onSelectPad: (Int) -> Unit,
     onKitNameCommit: (MachineType, String) -> Unit,
@@ -682,7 +682,7 @@ private fun TrXsKitPadsSection(
     accent: Color,
     palette: TrXsPalette,
     hapticsEnabled: Boolean,
-    audioPlayer: TrXsAudioPlayer,
+    audioPlayer: TrXsAudioBackend,
     onCancelPreview: () -> Unit,
     onSelectPad: (Int) -> Unit,
     onSwapPads: (Int, Int) -> Unit,

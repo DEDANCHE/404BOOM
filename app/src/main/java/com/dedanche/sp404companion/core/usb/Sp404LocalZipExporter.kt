@@ -5,13 +5,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.util.Base64
 import com.dedanche.sp404companion.core.audio.KitPad
-import com.dedanche.sp404companion.core.audio.OfflineFloatAdmission
-import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
-import com.dedanche.sp404companion.core.audio.RenderCancellation
-import com.dedanche.sp404companion.core.audio.SynthesisRenderProfile
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -27,12 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.OutputStream
-import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.util.Locale
-import java.util.zip.Deflater
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 /**
  * Offline WAV/ZIP kit packer and crash-recoverable SAF ZIP publication journal
@@ -51,23 +41,8 @@ internal class Sp404LocalZipExporter(
         private val activeZipDestinations = mutableSetOf<String>()
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         private val zipRecoveryDispatcher = Dispatchers.IO.limitedParallelism(4)
-        private val SAFE_GENRE_REGEX = Regex("[^A-Za-z0-9_-]")
         private const val EMPTY_SHA256 = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
 
-        internal fun padDitherSeed(
-            name: String, padIndex: Int, format: WavBitFormat, bankKey: String, kitSeed: Int?
-        ): Int {
-            // The file sequence number and set of selected formats do not identify the pad.
-            val bankBytes = bankKey.toByteArray(Charsets.UTF_8)
-            val fields = ByteBuffer.allocate(16)
-                .putInt(padIndex).putInt(format.bitsPerSample).putInt(kitSeed ?: 0).putInt(bankBytes.size)
-            val digest = MessageDigest.getInstance("SHA-256")
-            digest.update(fields.array())
-            digest.update(bankBytes)
-            return ByteBuffer.wrap(digest.digest(name.toByteArray(Charsets.UTF_8))).int
-        }
-
-        /** A procedural pad shares one 96 kHz float render across the PCM formats. */
         internal fun encodePadWavs(
             pad: KitPad,
             padsInKit: List<KitPad>,
@@ -76,56 +51,9 @@ internal class Sp404LocalZipExporter(
             shapingConfig: KitShapingConfig?,
             bankKey: String = "",
             padIndex: Int = pad.padIndex
-        ): Map<WavBitFormat, ByteArray> = OfflineFloatAdmission.run {
-            for (fmt in activeFormats) require(fmt in WavBitFormat.exportFormats) { "Unsupported export format" }
-            if (activeFormats.isEmpty()) return@run emptyMap()
-            val stored = KitShaper.usesStoredAudio(pad)
-            val storedFloat = if (stored) {
-                KitShaper.resolveStoredPadFloat(pad, exportStereo, allowPcmFallback = false)
-            } else null
-            val rendered96 = if (!stored) {
-                KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
-            } else if (WavBitFormat.PCM_24BIT in activeFormats) {
-                if (storedFloat == null) {
-                    KitShaper.resolvePadFloatForExport(pad, padsInKit, shapingConfig, exportStereo)
-                } else {
-                    val (pcm, channels) = storedFloat
-                    ExportRateConverter.doubleRate(pcm, channels) to channels
-                }
-            } else null
-            buildMap(activeFormats.size) {
-                for (fmt in activeFormats) {
-                    fun encodeFloat(frames: FloatArray, channels: Int): ByteArray =
-                        Sp404UsbProtocol.floatPcmToWav(
-                            frames, fmt, fmt.exportSampleRate, channels,
-                            ditherSeed = padDitherSeed(pad.name, padIndex, fmt, bankKey, shapingConfig?.seed)
-                        )
-
-                    val wav = when {
-                        fmt == WavBitFormat.PCM_24BIT -> {
-                            val (frames, channels) = checkNotNull(rendered96)
-                            encodeFloat(frames, channels)
-                        }
-                        !stored -> {
-                            val (frames, channels) = checkNotNull(rendered96)
-                            val reduced = SynthesisRenderProfile.at(pad.renderRecipe?.profile ?: SynthesisRenderProfile.default) {
-                                ExportRateConverter.halfRate(frames, channels)
-                            }
-                            encodeFloat(reduced, channels)
-                        }
-                        storedFloat != null -> {
-                            val (frames, channels) = storedFloat
-                            encodeFloat(frames, channels)
-                        }
-                        else -> {
-                            val (frames, channels) = pad.resolvedPcm(exportStereo)
-                            Sp404UsbProtocol.pcmToWav(frames, fmt, fmt.exportSampleRate, channels)
-                        }
-                    }
-                    put(fmt, wav)
-                }
-            }
-        }
+        ): Map<WavBitFormat, ByteArray> = Sp404LocalZipBuilder.encodePadWavs(
+            pad, padsInKit, activeFormats, exportStereo, shapingConfig, bankKey, padIndex
+        )
     }
 
     fun buildKitReadme(
@@ -135,18 +63,9 @@ internal class Sp404LocalZipExporter(
         pads: List<KitPad>,
         activeFormats: List<WavBitFormat>,
         exportStereo: Boolean
-    ): String = buildString {
-        appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
-        appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
-        appendLine("=================================================================")
-        pads.forEachIndexed { idx, pad ->
-            val choke = if (pad.pcm.isNotEmpty() && pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
-            val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
-            appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
-        }
-        appendLine()
-        appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/. For Bank $bankChar, use the P01–P16 suffix to match each file to its pad.")
-    }
+    ): String = Sp404LocalZipBuilder.buildKitReadme(
+        bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo
+    )
 
     private val _unverifiedZipCount = MutableStateFlow(0)
     val unverifiedZipCount = _unverifiedZipCount.asStateFlow()
@@ -368,22 +287,7 @@ internal class Sp404LocalZipExporter(
         empty == false || (empty == true && DocumentsContract.deleteDocument(resolver, destination))
     }.getOrDefault(false)
 
-    fun sha256Stream(input: java.io.InputStream): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (count == 0) {
-                val byte = input.read()
-                if (byte < 0) break
-                digest.update(byte.toByte())
-            } else {
-                digest.update(buffer, 0, count)
-            }
-        }
-        return Base64.encodeToString(digest.digest(), Base64.NO_WRAP)
-    }
+    fun sha256Stream(input: java.io.InputStream): String = Sp404LocalZipBuilder.sha256Stream(input)
 
     fun exportBatchLocalZip(
         outputStream: OutputStream,
@@ -391,49 +295,9 @@ internal class Sp404LocalZipExporter(
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         exportStereo: Boolean = false
-    ) {
-        val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
-        val multiFmt = activeFormats.size > 1
-        val totalFiles = entries.sumOf { entry -> entry.pads.count { it.pcm.isNotEmpty() } } * activeFormats.size
-        var seq = reserveExportSequenceStart(totalFiles)
-        ZipOutputStream(outputStream).use { zip ->
-            zip.setLevel(Deflater.BEST_SPEED)
-            val masterManifest = StringBuilder()
-            masterManifest.appendLine("SP-404MKII COMPANION — MULTI-BANK BATCH SESSION (PROJECT %02d)".format(Locale.ROOT, projectNum1Based))
-            masterManifest.appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
-            masterManifest.appendLine("========================================================================")
-
-            entries.forEach { entry ->
-                val cleanGenre = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.genreLabel)
-                    .replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "KIT" }
-                val cleanEngine = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.engineTag)
-                    .replace(SAFE_GENRE_REGEX, "").take(8).ifEmpty { "KIT" }
-                val cleanSeed = entry.seedHex.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "0000" }
-                val baseFolder = "BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
-                val bankKey = "${entry.bankChar}/${entry.engineTag}_${entry.genreLabel}"
-                masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
-
-                entry.pads.forEachIndexed { idx, pad ->
-                    RenderCancellation.checkpoint(0)
-                    if (pad.pcm.isEmpty()) return@forEachIndexed
-                    val wavsByFmt = encodePadWavs(pad, entry.pads, activeFormats, exportStereo, entry.shapingConfig, bankKey, idx)
-                    for (fmt in activeFormats) {
-                        val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
-                        val fileName = Sp404UsbBankExporter.formatExportWavName(entry.engineTag, pad, idx, seq++)
-                        zip.putNextEntry(ZipEntry("$folder/$fileName"))
-                        zip.write(checkNotNull(wavsByFmt[fmt]))
-                        zip.closeEntry()
-                    }
-                }
-            }
-
-            masterManifest.appendLine()
-            masterManifest.appendLine("Copy 16-bit 48kHz BANK_X_* folders to SD card /IMPORT/ and batch-import per bank (SHIFT + PAD 14).")
-            zip.putNextEntry(ZipEntry("BATCH_MANIFEST.txt"))
-            zip.write(masterManifest.toString().toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
-    }
+    ) = Sp404LocalZipBuilder.exportBatchLocalZip(
+        outputStream, projectNum1Based, entries, formats, exportStereo, reserveExportSequenceStart
+    )
 
     fun exportLocalZip(
         outputStream: OutputStream,
@@ -445,39 +309,7 @@ internal class Sp404LocalZipExporter(
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
         shapingConfig: KitShapingConfig? = null
-    ) {
-        val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
-        val multiFmt = activeFormats.size > 1
-        val totalFiles = pads.count { it.pcm.isNotEmpty() } * activeFormats.size
-        val bankKey = "$bankChar/$genreTag"
-        var seq = reserveExportSequenceStart(totalFiles)
-
-        ZipOutputStream(outputStream).use { zip ->
-            zip.setLevel(Deflater.BEST_SPEED)
-            pads.forEachIndexed { idx, pad ->
-                RenderCancellation.checkpoint(0)
-                if (pad.pcm.isEmpty()) return@forEachIndexed
-                val wavsByFmt = encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig, bankKey, idx)
-                for (fmt in activeFormats) {
-                    val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
-                    val fileName = Sp404UsbBankExporter.formatExportWavName(engineTag, pad, idx, seq++)
-                    zip.putNextEntry(ZipEntry("$prefixDir$fileName"))
-                    zip.write(checkNotNull(wavsByFmt[fmt]))
-                    zip.closeEntry()
-                }
-            }
-
-            val readme = buildKitReadme(
-                bankChar = bankChar,
-                genreTag = genreTag,
-                suggestedBpm = suggestedBpm,
-                pads = pads,
-                activeFormats = activeFormats,
-                exportStereo = exportStereo
-            )
-            zip.putNextEntry(ZipEntry("README.txt"))
-            zip.write(readme.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
-    }
+    ) = Sp404LocalZipBuilder.exportLocalZip(
+        outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, reserveExportSequenceStart
+    )
 }

@@ -75,9 +75,11 @@ class SynthesisReviewFixesTest {
             HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, random = Random(404), activePadIndices = active)[0],
         )
         for (pad in pads) {
+            val add = pad.additivePatch
+            val perc = pad.percPatch
             val reference = when {
-                pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch)
-                pad.percPatch != null -> HandPercSynth.render(pad.percPatch)
+                add != null -> AdditiveDrumSynth.render(add)
+                perc != null -> HandPercSynth.render(perc)
                 else -> error("Unexpected patch type")
             }
             assertArrayEquals("Premature normalization: ${pad.name}", reference, pad.pcm)

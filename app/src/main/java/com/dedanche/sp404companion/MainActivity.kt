@@ -30,9 +30,12 @@ import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.dedanche.sp404companion.core.storage.asDocumentSink
+import com.dedanche.sp404companion.core.storage.asDocumentSource
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
+import com.dedanche.sp404companion.ui.viewmodel.AndroidGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import kotlinx.coroutines.flow.collect
@@ -57,7 +60,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val viewModel: RandomPadGeneratorViewModel by viewModels()
+    private val androidViewModel: AndroidGeneratorViewModel by viewModels()
+    private val viewModel: RandomPadGeneratorViewModel get() = androidViewModel.core
     private var usbManager: UsbManager? = null
     private val createZipLauncher = registerForActivityResult(
         ExportZipContract()
@@ -100,19 +104,19 @@ class MainActivity : ComponentActivity() {
     private val backupVaultLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        viewModel.writeVaultBackupToUri(uri)
+        viewModel.writeVaultBackup(uri?.asDocumentSink(this))
     }
 
     private val activeKitPackLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        viewModel.writeActiveKitPackToUri(uri)
+        viewModel.writeActiveKitPack(uri?.asDocumentSink(this))
     }
 
     private val restoreVaultLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        viewModel.restoreVaultFromUri(uri)
+        viewModel.restoreVault(uri?.asDocumentSource(this))
     }
 
     private val importAudioLauncher = registerForActivityResult(
@@ -135,20 +139,20 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.openTrXsKitUri(uri, switchToTrXsTab = true)
+            viewModel.openTrXsKit(uri.asDocumentSource(this, "KIT.T8K"), switchToTrXsTab = true)
         }
     }
 
     private val trXsSaveKitLauncher = registerForActivityResult(
         ExportTrKitContract()
     ) { uri ->
-        viewModel.saveTrXsKitUri(uri)
+        viewModel.saveTrXsKit(uri?.asDocumentSink(this))
     }
 
     private val trXsExportSdZipLauncher = registerForActivityResult(
         ExportZipContract()
     ) { uri ->
-        viewModel.exportTrXsSdZipUri(uri)
+        viewModel.exportTrXsSdZip(uri?.asDocumentSink(this))
     }
 
     private val trXsPickAudioLauncher = registerForActivityResult(
@@ -192,7 +196,7 @@ class MainActivity : ComponentActivity() {
     private fun handleTrXsViewIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             intent.data?.let { uri ->
-                viewModel.openTrXsKitUri(uri, switchToTrXsTab = true)
+                viewModel.openTrXsKit(uri.asDocumentSource(this, "KIT.T8K"), switchToTrXsTab = true)
             }
         }
     }

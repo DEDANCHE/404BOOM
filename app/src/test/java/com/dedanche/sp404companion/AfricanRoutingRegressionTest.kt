@@ -94,7 +94,8 @@ class AfricanRoutingRegressionTest {
             val raw=AfricanPercSynth.generateRandomAfricanPercKit(g,random=Random(404))
             val kit=KitShaper.shapeKit(raw,KitDynamicsMode.HARD_127,TailLimitMode.FULL,404)
             for(p in kit) {
-                val target=(if(p.africanPercPatch!!.voiceType==AfricanPercVoice.SHEKERE_RATTLE)-18.0 else -14.5)+20*log10(p.africanPercPatch.level.toDouble())
+                val patch = p.africanPercPatch!!
+                val target=(if(patch.voiceType==AfricanPercVoice.SHEKERE_RATTLE)-18.0 else -14.5)+20*log10(patch.level.toDouble())
                 val db=activeDb(p.pcm)
                 assertTrue(g.toString()+" "+p.name+" unbalanced "+db+" target "+target,abs(db-target)<3)
                 assertTrue(abs(p.pcm.first().toInt())<=2);assertTrue(abs(p.pcm.last().toInt())<=2)

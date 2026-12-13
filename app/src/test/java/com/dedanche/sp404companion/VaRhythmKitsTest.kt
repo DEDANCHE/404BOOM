@@ -207,7 +207,7 @@ class VaRhythmKitsTest {
         )
         assertEquals(16, source.size)
         assertEquals(source, anotherRoll)
-        assertTrue(source.all { it.drumPatch?.calibratedTr909 == true && !it.drumPatch.calibratedTr808 })
+        assertTrue(source.all { val dp = it.drumPatch; dp?.calibratedTr909 == true && !dp.calibratedTr808 })
         assertEquals(ChokeGroups.HATS, source[4].muteGroup)
         assertEquals(ChokeGroups.HATS, source[6].muteGroup)
         assertEquals(VoiceArticulation.RIDE, source[11].drumPatch?.articulation)

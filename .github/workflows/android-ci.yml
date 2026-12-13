@@ -29,7 +29,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" || true
 
       - name: Run JVM unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        run: ./gradlew :core:audio-dsp:test :core:storage:test :core:sequencer:test :core:trxs:test testDebugUnitTest assembleDebug --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

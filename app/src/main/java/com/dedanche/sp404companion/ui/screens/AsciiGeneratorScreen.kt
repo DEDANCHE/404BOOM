@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +25,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -172,19 +181,43 @@ fun AsciiGeneratorScreen(
         if (state.showSampleChopModal) viewModel.dismissSampleChopModal()
     }
 
+    val pressedPadKeys = remember { mutableSetOf<Key>() }
+    val hasOpenModal = showGenrePicker || showScalePicker || showBankPicker ||
+        showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
             .systemBarsPadding()
             .padding(8.dp)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                val padIdx = padIndexForKey(event.key) ?: return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyUp) {
+                    pressedPadKeys.remove(event.key)
+                    return@onPreviewKeyEvent false
+                }
+                if (event.type != KeyEventType.KeyDown ||
+                    hasOpenModal ||
+                    !(state.isEngineTab || state.isPadsTab) ||
+                    event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
+                ) {
+                    return@onPreviewKeyEvent false
+                }
+                if (pressedPadKeys.add(event.key)) {
+                    viewModel.previewActivePad(padIdx, velocity = 127)
+                }
+                true
+            }
             .onGloballyPositioned {
                 containerPosInRoot = it.positionInRoot()
                 containerWidthPx = it.size.width
             }
     ) {
         val screenWidth = maxWidth
-        val isLandscape = screenWidth > maxHeight
+        val isWideScreen = screenWidth >= 900.dp
+        val isLandscape = screenWidth > maxHeight || isWideScreen
         LaunchedEffect(
             state.activeTab,
             isLandscape,
@@ -617,5 +650,25 @@ fun AsciiGeneratorScreen(
             }
         }
     }
+}
+
+private fun padIndexForKey(key: Key): Int? = when (key) {
+    Key.One -> 0
+    Key.Two -> 1
+    Key.Three -> 2
+    Key.Four -> 3
+    Key.Q -> 4
+    Key.W -> 5
+    Key.E -> 6
+    Key.R -> 7
+    Key.A -> 8
+    Key.S -> 9
+    Key.D -> 10
+    Key.F -> 11
+    Key.Z -> 12
+    Key.X -> 13
+    Key.C -> 14
+    Key.V -> 15
+    else -> null
 }
 

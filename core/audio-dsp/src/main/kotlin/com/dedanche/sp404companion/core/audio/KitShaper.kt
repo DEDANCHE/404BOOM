@@ -1,0 +1,797 @@
+package com.dedanche.sp404companion.core.audio
+
+import com.dedanche.sp404companion.core.usb.ExportRateConverter
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.random.Random
+
+enum class TailLimitMode(val label: String, val maxSeconds: Float?) {
+    FULL("FULL", null),
+    MED_08S("MED 0.8S", 0.80f),
+    TIGHT_035S("TIGHT 0.35S", 0.35f)
+}
+
+enum class KitDynamicsMode(val label: String) {
+    HARD_127("HARD 127"),
+    DYNAMIC("DYNAMIC 85-127"),
+    WARM("WARM 70-100")
+}
+
+fun KitFlavor.suggestedBpm(): Int = when (this) {
+    KitFlavor.SHATTA -> 99
+    KitFlavor.BELE -> 100
+    KitFlavor.GWO_KA -> 110
+    KitFlavor.TRAP_DRILL -> 142
+    KitFlavor.BOOM_BAP -> 92
+    KitFlavor.LOFI_CHILL -> 78
+    KitFlavor.ELECTRO_808 -> 124
+    KitFlavor.PHONK_DRIFT -> 130
+    KitFlavor.HOUSE_909 -> 126
+    KitFlavor.DNB_JUNGLE -> 174
+    KitFlavor.UK_GARAGE -> 134
+    KitFlavor.JERSEY_CLUB -> 140
+    KitFlavor.TECHNO_CLUB -> 135
+    KitFlavor.DUB_REGGAE -> 74
+    KitFlavor.DANCEHALL_90S -> 96
+    KitFlavor.BAILE_FUNK -> 130
+    KitFlavor.NEO_SOUL -> 84
+    KitFlavor.REGGAETON -> 94
+    KitFlavor.ACID_RAVE -> 136
+    KitFlavor.AFROBEATS -> 104
+    KitFlavor.AMAPIANO_LOG -> 113
+    KitFlavor.MIAMI_BASS -> 128
+    KitFlavor.SYNTHWAVE_80S -> 108
+    KitFlavor.WEST_COAST -> 95
+    KitFlavor.DISCO_BOOGIE -> 118
+    KitFlavor.DRILL_UK_SLIDE -> 142
+    KitFlavor.INDUSTRIAL_EBM -> 132
+    KitFlavor.TECH_HOUSE_GROOVE -> 126
+    KitFlavor.RANDOM -> 115
+    KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT -> 124
+    KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY -> 126
+    else -> checkNotNull(baseStyle).suggestedBpm()
+}
+
+fun Sub808Genre.suggestedBpm(): Int = when (this) {
+    Sub808Genre.ACID_303 -> 134
+    Sub808Genre.AFROBEATS -> 104
+    Sub808Genre.DONK_BOUNCE -> 148
+    Sub808Genre.MIAMI_BASS -> 128
+    Sub808Genre.TRAP_DRILL -> 142
+    Sub808Genre.BOOM_BAP -> 92
+    Sub808Genre.ELECTRO_808 -> 124
+    Sub808Genre.DETROIT_REESE -> 128
+    Sub808Genre.PHONK_DRIFT -> 130
+    Sub808Genre.DNB_ROLLER -> 174
+    Sub808Genre.WEST_COAST -> 95
+    Sub808Genre.AMAPIANO_LOG -> 113
+    Sub808Genre.UK_GARAGE -> 134
+    Sub808Genre.JERSEY_CLUB -> 140
+    Sub808Genre.TECHNO_RUMBLE -> 135
+    Sub808Genre.DUB_REGGAE -> 74
+    Sub808Genre.SHATTA -> 99
+    Sub808Genre.BELE -> 100
+    Sub808Genre.GWO_KA -> 110
+    Sub808Genre.DANCEHALL_90S -> 96
+    Sub808Genre.BAILE_FUNK -> 130
+    Sub808Genre.NEO_SOUL -> 84
+    Sub808Genre.ANY -> 125
+}
+
+
+fun FmDrumGenre.suggestedBpm(): Int = when (this) {
+    FmDrumGenre.DIGITONE_CLUB -> 128
+    FmDrumGenre.VOLCA_METALLIC -> 132
+    FmDrumGenre.DX_80S_ELECTRO -> 122
+    FmDrumGenre.INDUSTRIAL_CLANG -> 138
+    FmDrumGenre.GLITCH_IDM -> 145
+    FmDrumGenre.DUB_TECHNO_STAB -> 120
+    FmDrumGenre.HYPER_ZAP -> 152
+    FmDrumGenre.AMBIENT_BELL -> 90
+    FmDrumGenre.LIQUID_DNB -> 174
+    FmDrumGenre.PC98_ARCADE_FM -> 132
+    FmDrumGenre.DANCEHALL_90S -> 96
+    FmDrumGenre.AFRO_LOG_FM -> 113
+    FmDrumGenre.SY77_GARAGE -> 134
+    FmDrumGenre.GABBER_DIST_FM -> 168
+    FmDrumGenre.LOFI_TX81Z -> 86
+    FmDrumGenre.TRANCE_PSY_FM -> 142
+    FmDrumGenre.SHATTA -> 99
+    FmDrumGenre.BELE -> 100
+    FmDrumGenre.GWO_KA -> 110
+    FmDrumGenre.ANY -> 126
+}
+
+
+fun ModalDrumGenre.suggestedBpm(): Int = when (this) {
+    ModalDrumGenre.AMAPIANO_LOG -> 113
+    ModalDrumGenre.TABLA_INDIAN -> 100
+    ModalDrumGenre.DUB_ROOTS -> 76
+    ModalDrumGenre.BAILE_ATABAQUE -> 130
+    ModalDrumGenre.CARIBBEAN_STEEL -> 118
+    ModalDrumGenre.DANCEHALL_90S -> 96
+    ModalDrumGenre.NEO_SOUL_WOOD -> 85
+    ModalDrumGenre.INDUSTRIAL_PIPE -> 136
+    ModalDrumGenre.ACOUSTIC_JAZZ_KIT -> 112
+    ModalDrumGenre.CELTIC_BODHRAN -> 106
+    ModalDrumGenre.BOOM_BAP -> 90
+    ModalDrumGenre.TRAP -> 140
+    ModalDrumGenre.SHATTA -> 99
+    ModalDrumGenre.BELE -> 100
+    ModalDrumGenre.GWO_KA -> 110
+    ModalDrumGenre.ANY -> 112
+}
+
+
+fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
+    ChipDrumGenre.GAMEBOY_DMG -> 125
+    ChipDrumGenre.NES_NTSC -> 130
+    ChipDrumGenre.NES_VRC6 -> 132
+    ChipDrumGenre.NES_VRC7 -> 128
+    ChipDrumGenre.NES_MMC5 -> 130
+    ChipDrumGenre.NES_N163 -> 136
+    ChipDrumGenre.NES_SUNSOFT_5B -> 126
+    ChipDrumGenre.AY_3_8910 -> 128
+    ChipDrumGenre.HUC6280 -> 134
+    ChipDrumGenre.SID_6581_PAL -> 118
+    ChipDrumGenre.MEGA_DRIVE_PSG -> 128
+    ChipDrumGenre.ATARI_POKEY_NTSC -> 124
+    ChipDrumGenre.ANY -> 128
+    else -> checkNotNull(registerStyle?.bpm)
+}
+
+fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
+    AdditiveDrumGenre.CRYSTAL_GLASS -> 124
+    AdditiveDrumGenre.METALLIC_GONG -> 110
+    AdditiveDrumGenre.LASER_SPECTRAL -> 148
+    AdditiveDrumGenre.DUB_CHORD_PARTIAL -> 118
+    AdditiveDrumGenre.AMBIENT_SHIMMER -> 88
+    AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 122
+    AdditiveDrumGenre.DANCEHALL_90S -> 96
+    AdditiveDrumGenre.KOTO_PLUCK_SPEC -> 108
+    AdditiveDrumGenre.SUB_PHONK_COWBELL -> 132
+    AdditiveDrumGenre.CHURCH_CARILLON -> 114
+    AdditiveDrumGenre.BOOM_BAP -> 90
+    AdditiveDrumGenre.TRAP -> 140
+    AdditiveDrumGenre.SHATTA -> 99
+    AdditiveDrumGenre.BELE -> 100
+    AdditiveDrumGenre.GWO_KA -> 110
+    AdditiveDrumGenre.ANY -> 128
+}
+
+fun HandPercGenre.suggestedBpm(): Int = when (this) {
+    HandPercGenre.SALSA_CUBANA -> 118
+    HandPercGenre.SAMBA_BATUCADA -> 132
+    HandPercGenre.CUMBIA_COLOMBIA -> 98
+    HandPercGenre.BOSSA_NOVA -> 124
+    HandPercGenre.AFRO_PERUVIAN -> 108
+    HandPercGenre.MERENGUE_BACHATA -> 136
+    HandPercGenre.REGGAETON_PERREO -> 94
+    HandPercGenre.BAILE_FUNK_RIO -> 130
+    HandPercGenre.TIMBA_TIMBALES -> 116
+    HandPercGenre.MARACATU_NORDESTE -> 104
+    HandPercGenre.BOMBA_PLENA_PR -> 112
+    HandPercGenre.FLAMENCO_CAJON -> 120
+    HandPercGenre.LATIN_JAZZ_70S -> 114
+    HandPercGenre.SON_JAROCHO_MEX -> 122
+    HandPercGenre.SHATTA -> 99
+    HandPercGenre.BELE -> 100
+    HandPercGenre.GWO_KA -> 110
+    HandPercGenre.ANY -> 116
+}
+
+fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
+    MembraneDrumGenre.TAIKO_CINEMA -> 108
+    MembraneDrumGenre.FRAME_BODHRAN -> 116
+    MembraneDrumGenre.ORCHESTRAL_TOM -> 100
+    MembraneDrumGenre.TABLA_DOHOL -> 104
+    MembraneDrumGenre.INDUSTRIAL_MEM -> 136
+    MembraneDrumGenre.MARCHING_CORPS -> 124
+    MembraneDrumGenre.BRAZIL_BATUCADA -> 130
+    MembraneDrumGenre.TRIBAL_RITUAL -> 98
+    MembraneDrumGenre.AFRO_DJEMBE_MEM -> 118
+    MembraneDrumGenre.DUB_NYABINGHI_MEM -> 84
+    MembraneDrumGenre.JAZZ_BRUSH_MEM -> 108
+    MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> 116
+    MembraneDrumGenre.SHATTA -> 99
+    MembraneDrumGenre.BELE -> 100
+    MembraneDrumGenre.GWO_KA -> 110
+    MembraneDrumGenre.ANY -> 112
+}
+
+fun AfricanPercGenre.suggestedBpm(): Int = when (this) {
+    AfricanPercGenre.WEST_AFRICAN_MANDE -> 118
+    AfricanPercGenre.AFROBEAT_LAGOS -> 114
+    AfricanPercGenre.AMAPIANO_LOG -> 113
+    AfricanPercGenre.ETHIO_GROOVE -> 108
+    AfricanPercGenre.CONGOLESE_SOUKOUS -> 132
+    AfricanPercGenre.NYABINGHI_ROOTS -> 86
+    AfricanPercGenre.GNAGA_MOROCCAN -> 104
+    AfricanPercGenre.AFRO_HOUSE_TRIBAL -> 123
+    AfricanPercGenre.SHONA_MBIRA_ZIM -> 116
+    AfricanPercGenre.SENEGAL_SABAR -> 134
+    AfricanPercGenre.GHANA_KPATSA_EWE -> 120
+    AfricanPercGenre.NIGERIA_FUJI_BATA -> 126
+    AfricanPercGenre.SOUTH_AFRICA_GQOM -> 125
+    AfricanPercGenre.DESERT_TUAREG_TINDE -> 102
+    AfricanPercGenre.SHATTA -> 99
+    AfricanPercGenre.BELE -> 100
+    AfricanPercGenre.GWO_KA -> 110
+    AfricanPercGenre.ANY -> 116
+}
+
+fun AsianPercGenre.suggestedBpm(): Int = when (this) {
+    AsianPercGenre.TAIKO_MATSURI -> 126
+    AsianPercGenre.JAVANESE_GAMELAN -> 88
+    AsianPercGenre.BALINESE_KECAK -> 136
+    AsianPercGenre.CHINESE_OPERA_PERC -> 122
+    AsianPercGenre.KOREAN_SAMULNORI -> 132
+    AsianPercGenre.ZEN_TEMPLE -> 74
+    AsianPercGenre.OKINAWA_EISA -> 118
+    AsianPercGenre.TIBETAN_SINGING -> 68
+    AsianPercGenre.INDIAN_MRIDANGAM -> 106
+    AsianPercGenre.VIETNAMESE_DAN_DA -> 94
+    AsianPercGenre.KABUKI_HAYASHI -> 116
+    AsianPercGenre.BHANGRA_DHOL_PUNJAB -> 134
+    AsianPercGenre.THAI_PIPHAT -> 104
+    AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> 80
+    AsianPercGenre.ANY -> 118
+}
+
+data class KitShapingConfig(
+    val dynamics: KitDynamicsMode = KitDynamicsMode.HARD_127,
+    val tailLimit: TailLimitMode = TailLimitMode.FULL,
+    val seed: Int = 404,
+    val masterColor: MasterColorMode = MasterColorMode.CLEAN
+)
+
+data class PadRenderRecipe(
+    val velocity: Int,
+    val tailLimit: TailLimitMode,
+    val masterColor: MasterColorMode,
+    val profile: SynthesisRenderProfile = SynthesisRenderProfile.ORIGINAL
+)
+
+data class KitTuning(val rootNote: Int, val scale: MusicalScale)
+
+object KitShaper {
+    private val previewCache = KitPreviewCache()
+    private val rawSynthCache = RawSynthCache()
+
+    // Start longer/heavier voices early so a late tail doesn't hold up the whole parallel batch.
+    private fun estimatedRenderCost(pad: KitPad): Float {
+        if (pad.modalPatch != null || pad.additivePatch != null) return pad.modalAdditiveCost()
+        pad.sub808Patch?.let { sub ->
+            val heavy = sub.drive > 0.35f || sub.driveCharacter == DriveCharacter.WAVEFOLD
+            return sub.decayMs * (if (heavy) 4f else 2f)
+        }
+        pad.malletPatch?.let { return it.decayMs * 2.2f }
+        pad.fmPatch?.let { return it.decayMs * 1.5f }
+        pad.africanPercPatch?.let { return it.decayMs * 1.4f }
+        pad.asianPercPatch?.let { return it.decayMs * 1.4f }
+        pad.membranePatch?.let { return it.decayMs * 1.4f }
+        pad.percPatch?.let { return it.decayMs * 1.4f }
+        pad.drumPatch?.let { return it.decayMs * 1.2f }
+        pad.chipPatch?.let { return it.decayMs * 0.8f }
+        pad.vintageDrumPatch?.let { return 350f }
+        return 0f
+    }
+
+    fun shapeKit(
+        pads: List<KitPad>,
+        dynamics: KitDynamicsMode,
+        tailLimit: TailLimitMode,
+        seed: Int,
+        masterColor: MasterColorMode = MasterColorMode.CLEAN,
+        activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
+        maxParallelism: Int = Int.MAX_VALUE,
+        profile: SynthesisRenderProfile = SynthesisRenderProfile.default,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        checkCancelled()
+        val rng = Random(seed xor 0x5A17)
+        val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng, isMelodic = it.malletPatch != null) }
+        val positions = pads.indices.filter { pads[it].padIndex in activePadIndices }
+        if (positions.isEmpty()) return pads
+        val order = if (positions.size >= 4 && maxParallelism > 1) {
+            positions.sortedByDescending { estimatedRenderCost(pads[it]) }
+        } else positions
+        val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
+            checkCancelled()
+            shapePreviewPad(pads[index], PadRenderRecipe(velocities[index], tailLimit, masterColor, profile), checkCancelled)
+        }
+        return pads.toMutableList().apply { order.forEachIndexed { index, position -> this[position] = shaped[index] } }
+    }
+
+    fun recreatePad(pad: KitPad, checkCancelled: () -> Unit): KitPad {
+        val recipe = checkNotNull(pad.renderRecipe)
+        check(hasPatch(pad))
+        checkCancelled()
+        return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled)
+    }
+
+    private fun shapePreviewPad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
+        if (pad.preserveRenderedAudio || pad.vintageDrumPatch != null || !hasPatch(pad)) {
+            return shapePad(pad, recipe, checkCancelled)
+        }
+        val key = pad.previewRenderKey(recipe)
+        previewCache.get(key)?.let { cached ->
+            return OfflineFloatAdmission.run {
+                checkCancelled()
+                pad.copy(
+                    pcm = cached.mono.copyInto(OfflineFloatAdmission.shorts(cached.mono.size)),
+                    stereoPcm = cached.stereo?.let { it.copyInto(OfflineFloatAdmission.shorts(it.size)) },
+                    renderRecipe = recipe
+                )
+            }
+        }
+        val shaped = shapePad(pad, recipe, checkCancelled)
+        checkCancelled()
+        previewCache.put(key, shaped)
+        return shaped
+    }
+
+    private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run {
+        SynthesisRenderProfile.at(recipe.profile) { shapePadAdmitted(pad, recipe, checkCancelled) }
+    }
+
+    private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
+            val pcm = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
+                VintageDrumSynth.render(it, checkCancelled = checkCancelled)
+            }
+            return pad.copy(
+                pcm = pcm,
+                stereoPcm = null,
+                renderRecipe = PadRenderRecipe(127, TailLimitMode.FULL, MasterColorMode.CLEAN)
+            )
+        }
+        val (vel, tailLimit, masterColor) = recipe
+        val procedural = hasPatch(pad)
+        // Procedural kits use the same native float shaping chain as HD export.
+        // Stored/imported audio keeps the historical PCM path.
+        if (procedural && !pad.preserveRenderedAudio) {
+            val source = pad.copy(renderRecipe = recipe)
+            val directRate = pad.malletPatch != null && recipe.profile == SynthesisRenderProfile.ORIGINAL
+            val (raw, channels) = if (directRate) {
+                // Preserve the saved 48 kHz mallet voicing and exact-share PCM checksums.
+                MalletBarSynth.withDirectRate {
+                    resolvePadFloatForExport(source, listOf(source), null,
+                        pad.stereoPcm != null, checkCancelled, OfflineRenderRate.STANDARD)
+                }
+            } else {
+                resolvePadFloatForExport(source, listOf(source), null,
+                    pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
+            }
+            checkCancelled()
+            val worldPercussion = pad.isWorldPercussion()
+            val pcm = if (!directRate && !worldPercussion) {
+                ExportRateConverter.halfRatePreview(raw, channels, checkCancelled)
+            } else {
+                // Percussion needs its peak measured after decimation, before quantization.
+                val samples = if (directRate) raw else ExportRateConverter.halfRate(raw, channels, checkCancelled)
+                val preview = if (worldPercussion) reservePercussionHeadroomFloat(samples) else samples
+                val output = OfflineFloatAdmission.shorts(preview.size)
+                for (i in preview.indices) {
+                    RenderCancellation.checkpoint(i)
+                    output[i] = (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                }
+                output
+            }
+            checkCancelled()
+            PreviewEdgeFade.apply(pcm, channels, OfflineRenderRate.STANDARD)
+            val mono = if (channels == 2) {
+                val output = OfflineFloatAdmission.shorts(pcm.size / 2)
+                for (i in output.indices) {
+                    RenderCancellation.checkpoint(i)
+                    output[i] = ((pcm[i * 2].toInt() + pcm[i * 2 + 1].toInt()) / 2).toShort()
+                }
+                output
+            } else pcm
+            return pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
+        }
+        val stereo = pad.stereoPcm
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
+            val rate = DrumSynth.SAMPLE_RATE
+            val frames = stereo.size / 2
+            val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
+            val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
+            val interleaved = OfflineFloatAdmission.shorts(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
+            val colored = MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate, checkCancelled)
+            val velocity = vel.coerceIn(1, 127) / 127.0
+            val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
+            val rawShaped = KitHeadroom.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
+            val shaped = if (pad.isWorldPercussion()) reservePercussionHeadroom(rawShaped) else rawShaped
+            val mono = OfflineFloatAdmission.shorts(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
+            return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = recipe.takeIf { procedural })
+        }
+        val useCachedPcm = vel == 127 && pad.pcm.isNotEmpty() &&
+            (masterColor == MasterColorMode.CLEAN || padGain >= 0.999f || !procedural)
+        val basePcm = if (useCachedPcm) {
+            pad.pcm
+        } else {
+            when {
+                pad.drumPatch != null -> DrumSynth.render(pad.drumPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.malletPatch != null -> MalletBarSynth.render(pad.malletPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.vintageDrumPatch != null -> VintageDrumSynth.render(pad.vintageDrumPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.sub808Patch != null -> Sub808Synth.render(
+                    patch = pad.sub808Patch.copy(level = 1f),
+                    overrideNote = pad.sub808Patch.rootNote,
+                    velocity = vel,
+                    fromNote = pad.sub808Patch.glideFromNote,
+                    checkCancelled = checkCancelled
+                )
+                else -> scalePcmLinear(pad.pcm, vel / 127.0)
+            }
+        }
+        val trimmed = applyTailLimit(basePcm, tailLimit.maxSeconds, DrumSynth.SAMPLE_RATE)
+        val polished = applyVoiceSpectralPolish(trimmed, pad, DrumSynth.SAMPLE_RATE)
+        val voiceBaseDbfs = voiceHeadroomDbfs(pad)
+        val dynamic = vel.coerceIn(1, 127) / 127.0
+        val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
+        val targetDbfs = voiceBaseDbfs + velOffsetDb
+        val colored = MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE, checkCancelled)
+        val scaled = KitHeadroom.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
+        return pad.copy(
+            pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled,
+            stereoPcm = null,
+            renderRecipe = recipe.takeIf { procedural }
+        )
+    }
+
+    private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
+        if (size < 64 || pad.sub808Patch != null || pad.vintageDrumPatch != null || pad.drumPatch?.rhythmModel != null ||
+            pad.chipPatch?.let {
+                it.dmgApu || it.megaDrivePsg || it.sid6581 || it.pokeyProgramVersion != 0 ||
+                    it.ay38910 || it.huc6280 || it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
+            } == true
+        ) return null
+        val voice = pad.drumPatch?.voice
+            ?: pad.fmPatch?.voice
+            ?: pad.modalPatch?.voice
+            ?: pad.chipPatch?.voice
+            ?: pad.additivePatch?.voice
+            ?: return null
+        return when (voice) {
+            DrumVoice.SNARE, DrumVoice.CLAP, DrumVoice.RIMSHOT -> 95.0 to 0.09
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL -> 260.0 to 0.14
+            else -> null
+        }
+    }
+
+    private inline fun polishSamples(
+        size: Int,
+        sampleRate: Int,
+        hpHz: Double,
+        airGain: Double,
+        checkCancelled: () -> Unit,
+        sampleAt: (Int) -> Double,
+        writeSample: (Int, Double) -> Unit
+    ) {
+        val hpAlpha = 1.0 - kotlin.math.exp(-2.0 * kotlin.math.PI * hpHz / sampleRate)
+        val airAlpha = 1.0 - kotlin.math.exp(-2.0 * kotlin.math.PI * 10000.0 / sampleRate)
+        var hpLp = 0.0
+        var airLp = 0.0
+        for (i in 0 until size) {
+            RenderCancellation.checkpoint(i)
+            if ((i and 1023) == 0) checkCancelled()
+            val x = sampleAt(i)
+            hpLp += hpAlpha * (x - hpLp)
+            val cleaned = x - hpLp
+            airLp += airAlpha * (cleaned - airLp)
+            writeSample(i, cleaned + (cleaned - airLp) * airGain)
+        }
+        writeSample(0, 0.0)
+        writeSample(size - 1, 0.0)
+    }
+
+    private fun applyVoiceSpectralPolish(pcm: ShortArray, pad: KitPad, sampleRate: Int): ShortArray {
+        val (hpHz, airGain) = voicePolishSettings(pad, pcm.size) ?: return pcm
+        val out = OfflineFloatAdmission.shorts(pcm.size)
+        polishSamples(pcm.size, sampleRate, hpHz, airGain, {}, { pcm[it].toDouble() / 32767.0 }) { index, value ->
+            out[index] = (value * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    fun applyVoiceSpectralPolishFloat(
+        pcm: FloatArray,
+        pad: KitPad,
+        sampleRate: Int,
+        checkCancelled: () -> Unit = {},
+        inPlace: Boolean = false
+    ): FloatArray {
+        val (hpHz, airGain) = voicePolishSettings(pad, pcm.size) ?: return pcm
+        val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
+        polishSamples(pcm.size, sampleRate, hpHz, airGain, checkCancelled, { pcm[it].toDouble() }) { index, value ->
+            out[index] = value.coerceIn(-1.0, 1.0).toFloat()
+        }
+        return out
+    }
+
+    private fun voiceHeadroomDbfs(pad: KitPad): Float {
+        if (pad.sub808Patch != null) return -13.5f
+        if (pad.africanPercPatch != null) {
+            return if (pad.africanPercPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) -18.0f else -14.5f
+        }
+        if (pad.asianPercPatch != null) {
+            return when (pad.asianPercPatch.voiceType) {
+                AsianPercVoice.CHAPPA_CYMBAL, AsianPercVoice.TAIKO_RIM, AsianPercVoice.HYOSHIGI_CLACK -> -17.5f
+                else -> -14.5f
+            }
+        }
+        if (pad.membranePatch != null) {
+            return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
+        }
+        pad.vintageDrumPatch?.let { vp ->
+            val fam = VintageDrumSynth.presetInfo(vp.presetId).familyId
+            return when (fam) {
+                0 -> -13.5f // Kick
+                1, 4 -> -14.5f // Snare / Clap
+                3, 6 -> -18.0f // Hi-Hat / Cymbal / Shaker
+                else -> -15.5f
+            }
+        }
+        pad.malletPatch?.let {
+            return if (!it.refined) -15.0f else if (it.instrument == MalletInstrument.VIBRAPHONE) -20.0f else -18.0f
+        }
+        if (pad.percPatch != null) {
+            return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
+        }
+        pad.fmPatch?.takeIf { it.refined }?.let { return it.previewHeadroom.targetDbfs }
+        val voice = pad.drumPatch?.voice
+            ?: pad.fmPatch?.voice
+            ?: pad.modalPatch?.voice
+            ?: pad.chipPatch?.voice
+            ?: pad.additivePatch?.voice
+        return when (voice) {
+            DrumVoice.KICK -> -13.5f
+            DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL -> -18.5f
+            else -> -15.5f
+        }
+    }
+
+    private fun pickVelocityForPad(padIndex: Int, mode: KitDynamicsMode, rng: Random, isMelodic: Boolean = false): Int = when (mode) {
+        KitDynamicsMode.HARD_127 -> 127
+        KitDynamicsMode.DYNAMIC -> when {
+            isMelodic -> rng.nextInt(96, 125)
+            padIndex == 0 || padIndex == 2 || padIndex == 3 -> rng.nextInt(118, 128)
+            else -> rng.nextInt(85, 115)
+        }
+        KitDynamicsMode.WARM -> if (isMelodic) rng.nextInt(76, 105) else rng.nextInt(70, 101)
+    }
+
+    private fun scalePcmLinear(pcm: ShortArray, gain: Double): ShortArray {
+        if (kotlin.math.abs(gain - 1.0) < 1e-5) return pcm
+        val out = OfflineFloatAdmission.shorts(pcm.size)
+        for (i in pcm.indices) {
+            out[i] = (pcm[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun applyTailLimit(pcm: ShortArray, maxSeconds: Float?, sampleRate: Int): ShortArray {
+        if (maxSeconds == null || pcm.isEmpty()) return pcm
+        val maxSamples = (maxSeconds * sampleRate).toInt().coerceAtLeast(sampleRate / 20)
+        if (pcm.size <= maxSamples) return pcm
+
+        val out = pcm.copyOf(maxSamples)
+        val fadeSamples = maxOf((maxSamples * 0.25).toInt(), (sampleRate * 0.015).toInt()).coerceAtMost(maxSamples)
+        val fadeStart = maxSamples - fadeSamples
+        for (i in 0 until fadeSamples) {
+            val phase = PI * i.toDouble() / fadeSamples.toDouble()
+            val env = 0.5 * (1.0 + cos(phase))
+            out[fadeStart + i] = (out[fadeStart + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        out[out.lastIndex] = 0
+        return out
+    }
+
+    private fun applyTailLimitFloat(pcm: FloatArray, maxSeconds: Float?, sampleRate: Int): FloatArray {
+        if (maxSeconds == null || pcm.isEmpty()) return pcm
+        val maxSamples = (maxSeconds * sampleRate).toInt().coerceAtLeast(sampleRate / 20)
+        if (pcm.size <= maxSamples) return pcm
+
+        val out = OfflineFloatAdmission.copy(pcm, maxSamples)
+        val fadeSamples = maxOf((maxSamples * 0.25).toInt(), (sampleRate * 0.015).toInt()).coerceAtMost(maxSamples)
+        val fadeStart = maxSamples - fadeSamples
+        for (i in 0 until fadeSamples) {
+            val phase = PI * i.toDouble() / fadeSamples.toDouble()
+            val env = 0.5 * (1.0 + cos(phase))
+            out[fadeStart + i] = (out[fadeStart + i] * env).toFloat()
+        }
+        out[out.lastIndex] = 0f
+        return out
+    }
+
+    fun hasPatch(pad: KitPad): Boolean =
+        pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null ||
+            pad.chipPatch != null || pad.additivePatch != null ||
+            pad.percPatch != null ||
+            pad.membranePatch != null ||
+            pad.africanPercPatch != null || pad.asianPercPatch != null ||
+            pad.malletPatch != null ||
+            pad.vintageDrumPatch != null ||
+            pad.sub808Patch != null
+
+    fun usesStoredAudio(pad: KitPad): Boolean =
+        !hasPatch(pad) || (pad.preserveRenderedAudio && pad.renderRecipe == null)
+
+    private fun renderPatchFloat(pad: KitPad, velocity: Int, checkCancelled: () -> Unit): FloatArray {
+        // Native float paths bypass the legacy PCM16 shadow buffers.
+        pad.drumPatch?.let { return VaVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.fmPatch?.let { return FmVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.modalPatch?.let { return ModalVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.additivePatch?.let { return AdditiveVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.vintageDrumPatch?.let { return VintageDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        val render: () -> ShortArray = {
+            when {
+                pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.membranePatch != null -> MembraneDrumSynth.renderPad(pad.membranePatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.malletPatch != null -> MalletBarSynth.render(pad.malletPatch.copy(level = 1f), velocity = velocity, checkCancelled = checkCancelled)
+                pad.sub808Patch != null -> Sub808Synth.render(
+                    patch = pad.sub808Patch.copy(level = 1f),
+                    overrideNote = pad.sub808Patch.rootNote,
+                    velocity = velocity,
+                    fromNote = pad.sub808Patch.glideFromNote,
+                    checkCancelled = checkCancelled
+                )
+                else -> error("No procedural patch for pad ${pad.padIndex}")
+            }
+        }
+        return FloatRenderCapture.direct(render)
+    }
+
+    /**
+     * Convenience single-pad overload returning the mono/interleaved Float32 export array directly.
+     */
+    fun resolvePadFloatForExport(
+        pad: KitPad,
+        dynamics: KitDynamicsMode = KitDynamicsMode.HARD_127,
+        tailLimit: TailLimitMode = TailLimitMode.FULL,
+        seed: Int = 404,
+        masterColor: MasterColorMode = MasterColorMode.CLEAN,
+        exportStereo: Boolean = false,
+        checkCancelled: () -> Unit = {}
+    ): FloatArray = resolvePadFloatForExport(
+        pad = pad,
+        padsInKit = listOf(pad),
+        config = KitShapingConfig(dynamics = dynamics, tailLimit = tailLimit, seed = seed, masterColor = masterColor),
+        exportStereo = exportStereo,
+        checkCancelled = checkCancelled
+    ).first
+
+    /** Select the real stored channel layout before making any sample-rate conversion. */
+    fun resolveStoredPadFloat(
+        pad: KitPad,
+        exportStereo: Boolean,
+        allowPcmFallback: Boolean,
+        checkCancelled: () -> Unit = {}
+    ): Pair<FloatArray, Int>? {
+        checkCancelled()
+        val stereo = pad.stereoPcm?.takeIf { exportStereo && pad.pcm.isNotEmpty() && it.isNotEmpty() }
+        if (stereo != null) {
+            require(stereo.size % 2 == 0) { "Invalid stored stereo PCM layout" }
+            val samples = pad.storedStereoFloat() ?: if (allowPcmFallback) {
+                OfflineFloatAdmission.floats(stereo.size) { stereo[it] / 32768f }
+            } else return null
+            return samples to 2
+        }
+        val mono = pad.storedMonoFloat() ?: if (allowPcmFallback) {
+            OfflineFloatAdmission.floats(pad.pcm.size) { pad.pcm[it] / 32768f }
+        } else return null
+        return if (exportStereo && mono.isNotEmpty()) {
+            SynthAudioCommon.renderStereoFromMonoFloat(pad, mono, OfflineRenderRate.STANDARD, checkCancelled) to 2
+        } else mono to 1
+    }
+
+    /** Render the patch directly in Float32, or convert the authoritative stored audio. */
+    fun resolvePadFloatForExport(
+        pad: KitPad,
+        padsInKit: List<KitPad>,
+        config: KitShapingConfig?,
+        exportStereo: Boolean,
+        checkCancelled: () -> Unit = {},
+        sampleRate: Int = OfflineRenderRate.HIGH
+    ): Pair<FloatArray, Int> = OfflineFloatAdmission.run {
+        val profile = pad.renderRecipe?.profile
+            ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
+        SynthesisRenderProfile.at(profile) { renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate) }
+    }
+
+    private fun renderPadFloat(
+        pad: KitPad,
+        padsInKit: List<KitPad>,
+        config: KitShapingConfig?,
+        exportStereo: Boolean,
+        checkCancelled: () -> Unit,
+        sampleRate: Int
+    ): Pair<FloatArray, Int> = OfflineRenderRate.at(sampleRate) {
+        if (usesStoredAudio(pad)) {
+            val (pcm, channels) = checkNotNull(resolveStoredPadFloat(pad, exportStereo, true, checkCancelled))
+            return@at if (sampleRate == OfflineRenderRate.HIGH) {
+                ExportRateConverter.doubleRate(pcm, channels, checkCancelled) to channels
+            } else pcm to channels
+        }
+        pad.vintageDrumPatch?.takeIf { it.usesSampleBank }?.let {
+            val mono = VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
+            return@at if (exportStereo) OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
+        }
+        val recipe = pad.renderRecipe
+        val cfg = config ?: KitShapingConfig()
+        val rng = Random(cfg.seed xor 0x5A17)
+        var vel = recipe?.velocity ?: 127
+        if (recipe == null) {
+            for (p in padsInKit) {
+                val drawn = pickVelocityForPad(p.padIndex, cfg.dynamics, rng, isMelodic = p.malletPatch != null)
+                if (p.padIndex == pad.padIndex) {
+                    vel = drawn
+                    break
+                }
+            }
+        }
+
+        checkCancelled()
+        val rawKey = RawSynthKey(
+            pad = pad.rawSynthCacheKey(),
+            velocity = vel,
+            sampleRate = sampleRate,
+            profile = SynthesisRenderProfile.current
+        )
+        val rawFloat = rawSynthCache.get(rawKey)?.let { cached ->
+            cached.copyInto(OfflineFloatAdmission.floats(cached.size))
+        } ?: renderPatchFloat(pad, vel, checkCancelled).also { rendered ->
+            if (rendered.isNotEmpty()) rawSynthCache.put(rawKey, rendered)
+        }
+        check(rawFloat.isNotEmpty()) { "Procedural render produced no samples" }
+
+        val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, sampleRate)
+        val polished = applyVoiceSpectralPolishFloat(trimmed, pad, sampleRate, checkCancelled, inPlace = true)
+        val voiceBaseDbfs = voiceHeadroomDbfs(pad)
+        val dynamic = vel.coerceIn(1, 127) / 127.0
+        val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
+        val targetDbfs = voiceBaseDbfs + velOffsetDb
+        val colored = MasterColorProcessor.processFloat(
+            polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled, inPlace = true
+        )
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,
+            postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled, inPlace = true)
+        pad.fmPatch?.takeIf { it.refined }?.let { fm ->
+            val ceiling = fm.previewHeadroom.peak
+            var peak = ceiling
+            for (i in scaled.indices) {
+                if ((i and 1023) == 0) checkCancelled()
+                peak = maxOf(peak, kotlin.math.abs(scaled[i]))
+            }
+            if (peak > ceiling) {
+                val gain = ceiling / peak
+                for (i in scaled.indices) {
+                    if ((i and 1023) == 0) checkCancelled()
+                    scaled[i] *= gain
+                }
+            }
+        }
+        val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled, inPlace = true) else scaled
+        val result = if (!exportStereo || monoFloat.isEmpty()) monoFloat to 1 else {
+            val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat, sampleRate, checkCancelled)
+            if (stereoFloat.size >= 2) stereoFloat to 2 else monoFloat to 1
+        }
+        checkCancelled()
+        return@at result
+    }
+
+}

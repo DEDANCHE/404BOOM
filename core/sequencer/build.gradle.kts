@@ -16,3 +16,9 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+dependencies {
+    implementation(project(":core:audio-dsp"))
+    implementation(project(":core:storage"))
+    implementation(libs.kotlinx.coroutines.core)
+}

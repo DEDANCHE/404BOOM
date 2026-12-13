@@ -1,8 +1,9 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import android.content.Context
-import android.net.Uri
-import android.util.AtomicFile
+import com.dedanche.sp404companion.core.storage.JvmAtomicFile
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
+import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
+import com.dedanche.sp404companion.core.storage.PlatformPaths
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
 import com.dedanche.sp404companion.core.audio.SeqAudioRender
@@ -18,7 +19,7 @@ import com.dedanche.sp404companion.core.seq.SeqChainRepeat
 import com.dedanche.sp404companion.core.seq.SeqPatternChain
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqGeneratedDraft
-import com.dedanche.sp404companion.core.seq.SeqMidiInput
+import com.dedanche.sp404companion.core.seq.SeqMidiInputBackend
 import com.dedanche.sp404companion.core.seq.SeqMix
 import com.dedanche.sp404companion.core.seq.SeqPattern
 import com.dedanche.sp404companion.core.seq.SeqPatternBin
@@ -59,9 +60,20 @@ import kotlin.math.roundToInt
 
 /** Editor state and persistence for the local sequencer project. Called on the UI thread. */
 internal class SequencerSession(
-    private val context: Context,
+    private val paths: PlatformPaths,
+    private val storage: SeqProjectStorage,
     private val scope: CoroutineScope,
     private val player: PadPreviewPlayer,
+    midiInputFactory: ((SeqAddress, Int, Long) -> Unit) -> SeqMidiInputBackend,
+    private val seqAudioWriter: suspend (
+        java.io.OutputStream,
+        File,
+        SeqPattern,
+        Map<SeqAddress, KitPad>,
+        FloatArray,
+        Boolean,
+        (SeqAudioRender.Phase, Int) -> Unit
+    ) -> Unit,
     private val resolveCollectorSound: (SeqAddress) -> KitPad?
 ) {
     enum class PatternFile(val extension: String) { BIN("bin"), WAV("wav"), STEMS("zip") }
@@ -122,7 +134,6 @@ internal class SequencerSession(
             return ticks % clock.loopLengthTicks
         }
     }
-    private val storage = SeqProjectStorage(context)
     val projectSaveFailed = storage.projectSaveFailed
     private val _project = MutableStateFlow<SeqProject?>(null)
     val project = _project.asStateFlow()
@@ -161,8 +172,8 @@ internal class SequencerSession(
     private var midiInputActive: Boolean = false
     private val _usbOccupiedSlot = MutableStateFlow<SeqAddress?>(null)
     val usbOccupiedSlot: StateFlow<SeqAddress?> = _usbOccupiedSlot.asStateFlow()
-    private val midiInput = SeqMidiInput(context) { address, velocity, timestampNs ->
-        if (!midiInputActive) return@SeqMidiInput
+    private val midiInput: SeqMidiInputBackend = midiInputFactory { address, velocity, timestampNs ->
+        if (!midiInputActive) return@midiInputFactory
         scope.launch { handleExternalMidiNote(address, velocity, timestampNs) }
     }
     val midiInputDevices: StateFlow<List<String>> = midiInput.connectedDevices
@@ -176,9 +187,9 @@ internal class SequencerSession(
     private var reload: Job? = null
     private val deferredReloads = mutableSetOf<SeqAddress>()
     private val pendingExports = PatternFile.entries.associateWith {
-        AtomicFile(File(context.filesDir, "seq-pending.${it.extension}"))
+        JvmAtomicFile(File(paths.filesDir, "seq-pending.${it.extension}"))
     }
-    private val pendingAudioMetadata = AtomicFile(File(context.filesDir, "seq-pending-audio.meta"))
+    private val pendingAudioMetadata = JvmAtomicFile(File(paths.filesDir, "seq-pending-audio.meta"))
     private var exportBusy = false
     private var audioRenderJob: Job? = null
     enum class AudioExportPhase { RENDER, ZIP, SAVE }
@@ -1290,7 +1301,7 @@ internal class SequencerSession(
         _status.value = "RENDERING $action ${address.label}…"
         prepareExport(format, "${action}_${address.label}.${format.extension}", openDocument,
             audioLabel = "$action ${address.label}") { output ->
-            SeqAudioRender.write(output, context.cacheDir, pattern, sounds, gains, multipad, ::reportRenderProgress)
+            seqAudioWriter(output, paths.cacheDir, pattern, sounds, gains, multipad, ::reportRenderProgress)
         }
     }
 
@@ -1438,7 +1449,7 @@ internal class SequencerSession(
         }
     }
 
-    fun importBin(uri: Uri, address: SeqAddress, replace: Boolean) {
+    fun importBin(source: PlatformDocumentSource, address: SeqAddress, replace: Boolean) {
         scope.launch {
             loadProject.join()
             val project = _project.value ?: return@launch
@@ -1450,7 +1461,7 @@ internal class SequencerSession(
             }
             try {
                 val pattern = withContext(Dispatchers.IO) {
-                    val input = checkNotNull(context.contentResolver.openInputStream(uri))
+                    val input = checkNotNull(source.openInputStream())
                     input.use { SeqPatternBin.read(it, previous?.bpm ?: 120) }
                 }
                 if (!canImportBin(address)) return@launch
@@ -1522,7 +1533,7 @@ internal class SequencerSession(
                 val audio = withContext(Dispatchers.IO) {
                     pendingExport.delete()
                     if (requiredBytes > 0) {
-                        require(context.filesDir.usableSpace >= requiredBytes) { "NOT ENOUGH STORAGE FOR CHAIN WAV" }
+                        require(paths.filesDir.usableSpace >= requiredBytes) { "NOT ENOUGH STORAGE FOR CHAIN WAV" }
                     }
                     val stage = pendingExport.startWrite()
                     try {
@@ -1632,9 +1643,9 @@ internal class SequencerSession(
         saveStagedExport(null, request.format, discard = true)
     }
 
-    fun writePatternExport(uri: Uri?, format: PatternFile) = saveStagedExport(uri, format)
+    fun writePatternExport(sink: PlatformDocumentSink?, format: PatternFile) = saveStagedExport(sink, format)
 
-    private fun saveStagedExport(uri: Uri?, format: PatternFile, discard: Boolean = false) {
+    private fun saveStagedExport(sink: PlatformDocumentSink?, format: PatternFile, discard: Boolean = false) {
         val pendingExport = pendingExports.getValue(format)
         exportBusy = true
         scope.launch {
@@ -1644,22 +1655,22 @@ internal class SequencerSession(
                 val request = stagedAudioSave?.takeIf { it.format == format }
                 audio = request
                 if (request != null) {
-                    if (uri == null && !discard) {
+                    if (sink == null && !discard) {
                         _audioSaveRetry.value = request
                         _status.value = "SAVE CANCELLED · AUDIO READY TO RETRY"
                         return@launch
                     }
                     _audioSaveRetry.value = null
-                    if (uri != null) {
+                    if (sink != null) {
                         _status.value = "SAVING ${request.name}"
                         _audioExportProgress.value = AudioExportProgress(request.name, AudioExportPhase.SAVE)
                     }
                 }
                 withContext(Dispatchers.IO) {
-                    if (uri != null) {
+                    if (sink != null) {
                         pendingExport.openRead().use { input ->
                             if (request != null) check(input.channel.size() == request.bytes) { "STAGED AUDIO CHANGED" }
-                            val output = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+                            val output = checkNotNull(sink.openOutputStream())
                             output.use {
                                 if (request == null) input.copyTo(it)
                                 else copyAudioToDestination(input, it, request.bytes)
@@ -1672,7 +1683,7 @@ internal class SequencerSession(
                 if (request != null) stagedAudioSave = null
                 _status.value = when {
                     discard -> "STAGED AUDIO DISCARDED"
-                    uri != null -> "$format EXPORTED"
+                    sink != null -> "$format EXPORTED"
                     else -> null
                 }
             } catch (cancelled: CancellationException) {
@@ -1685,7 +1696,7 @@ internal class SequencerSession(
                     else -> "$format EXPORT FAILED"
                 }
             } finally {
-                if (audio != null && uri != null) _audioExportProgress.value = null
+                if (audio != null && sink != null) _audioExportProgress.value = null
                 exportBusy = false
             }
         }

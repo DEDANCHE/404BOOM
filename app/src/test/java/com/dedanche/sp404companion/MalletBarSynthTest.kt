@@ -63,7 +63,7 @@ class MalletBarSynthTest {
         assertTrue(KitShareCodec.isPortableCode("MLT", k2))
         assertNull(KitShareCodec.decode(k2)?.padSnapshot)
         val legacy = MalletBarSynth.generateLegacyMalletKit(MalletGenre.VIB_JAZZ, 53, MusicalScale.DORIAN, Random(seed), {})
-        assertTrue(legacy.all { it.malletPatch?.renderVersion == 0 && it.malletPatch.vibMotorHz == null })
+        assertTrue(legacy.all { val m = it.malletPatch; m?.renderVersion == 0 && m.vibMotorHz == null })
     }
 
     @Test
