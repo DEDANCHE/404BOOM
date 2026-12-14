@@ -26,13 +26,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.dedanche.sp404companion.core.storage.Sp404MidiBackend
 import java.util.concurrent.ConcurrentHashMap
 
 class Sp404UsbMidiTrigger(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onCcFailure: (String) -> Unit = {}
-) {
+) : Sp404MidiBackend {
     private val midiManager: MidiManager? =
         if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
             context.getSystemService(Context.MIDI_SERVICE) as? MidiManager
@@ -130,7 +131,7 @@ class Sp404UsbMidiTrigger(
         if (shouldReport) onCcFailure(reason)
     }
 
-    fun sendCc(channel0Based: Int, ccNumber: Int, value: Int) {
+    override fun sendCc(channel0Based: Int, ccNumber: Int, value: Int) {
         if (closed) return
         val ch = channel0Based.coerceIn(0, 15)
         val cc = ccNumber.coerceIn(0, 127)
@@ -138,11 +139,11 @@ class Sp404UsbMidiTrigger(
         ccQueue.trySend(QueuedCc(ccGeneration, byteArrayOf((0xB0 or ch).toByte(), cc.toByte(), v.toByte())))
     }
 
-    fun setBusFxEnabled(bus: Sp404FxBus, enabled: Boolean) {
+    override fun setBusFxEnabled(bus: Sp404FxBus, enabled: Boolean) {
         sendCc(bus.midiChannel0, 19, if (enabled) 127 else 0)
     }
 
-    fun setBusFxParam(bus: Sp404FxBus, paramIndex1To6: Int, value: Int) {
+    override fun setBusFxParam(bus: Sp404FxBus, paramIndex1To6: Int, value: Int) {
         val cc = when (paramIndex1To6) {
             1 -> 16
             2 -> 17
@@ -154,13 +155,13 @@ class Sp404UsbMidiTrigger(
         sendCc(bus.midiChannel0, cc, value)
     }
 
-    fun setBankVolume(bankIndex: Int, level0To127: Int) {
+    override fun setBankVolume(bankIndex: Int, level0To127: Int) {
         if (bankIndex !in 0..9) return
         sendCc(bankIndex, 7, level0To127)
     }
 
     /** Sends a Chromatic Mode trigger on SP-404MKII MIDI Channel 16 (zero-based 15). */
-    fun triggerChromatic(note: Int, velocity: Int = 120) {
+    override fun triggerChromatic(note: Int, velocity: Int) {
         val clampedNote = note.coerceIn(24, 96)
         val vel = velocity.coerceIn(1, 127)
         val ch = 15
@@ -169,7 +170,7 @@ class Sp404UsbMidiTrigger(
     }
 
     @Synchronized
-    fun startMidiClock(bpm: Int) {
+    override fun startMidiClock(bpm: Int) {
         if (closed) return
         clockBpm = GrooveTempo.clamp(bpm)
         if (midiClockJob?.isActive == true) return
@@ -239,17 +240,17 @@ class Sp404UsbMidiTrigger(
         }
     }
 
-    fun updateMidiClockBpm(bpm: Int) {
+    override fun updateMidiClockBpm(bpm: Int) {
         clockBpm = GrooveTempo.clamp(bpm)
     }
 
     @Synchronized
-    fun stopMidiClock() {
+    override fun stopMidiClock() {
         midiClockJob?.cancel()
         midiClockJob = null
     }
 
-    fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int = 120, presentationNs: Long = 0L) {
+    override fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int, presentationNs: Long) {
         if (padIndex !in 0..15 || bankIndex !in 0..9) return
         val channel = bankIndex and 0x0F
         val note = (36 + padIndex) and 0x7F
@@ -339,7 +340,7 @@ class Sp404UsbMidiTrigger(
         }
     }
 
-    fun ensureConnected() {
+    override fun ensureConnected() {
         if (closed) return
         val mgr = midiManager ?: return
         synchronized(openLock) {
@@ -444,7 +445,7 @@ class Sp404UsbMidiTrigger(
 
     /** Disconnects active USB MIDI port/clock without permanently shutting down this trigger instance. */
     @Synchronized
-    fun disconnect() {
+    override fun disconnect() {
         stopMidiClock()
         synchronized(activeNoteJobs) {
             activeNoteJobs.values.forEach { it.cancel() }
@@ -455,7 +456,7 @@ class Sp404UsbMidiTrigger(
 
     /** Permanently closes this trigger instance when the owning ViewModel is cleared. */
     @Synchronized
-    fun close() {
+    override fun close() {
         closed = true
         disconnect()
         ccQueue.close()

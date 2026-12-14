@@ -32,6 +32,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.dedanche.sp404companion.core.storage.asDocumentSink
 import com.dedanche.sp404companion.core.storage.asDocumentSource
+import com.dedanche.sp404companion.core.storage.asFolderDestination
+import com.dedanche.sp404companion.core.storage.asFolderSource
+import com.dedanche.sp404companion.core.storage.asZipDestination
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
@@ -66,25 +69,25 @@ class MainActivity : ComponentActivity() {
     private val createZipLauncher = registerForActivityResult(
         ExportZipContract()
     ) { uri ->
-        viewModel.writeLocalZipToUri(uri)
+        viewModel.writeLocalZip(uri?.asZipDestination(this))
     }
 
     private val createBatchZipLauncher = registerForActivityResult(
         ExportZipContract()
     ) { uri ->
-        viewModel.writeBatchZipToUri(uri)
+        viewModel.writeBatchZip(uri?.asZipDestination(this))
     }
 
     private val openUnzippedDirLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.writeUnzippedKitToTreeUri(treeUri)
+        viewModel.writeUnzippedKitToFolder(treeUri?.asFolderDestination(this))
     }
 
     private val openBatchUnzippedDirLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.writeBatchUnzippedToTreeUri(treeUri)
+        viewModel.writeBatchUnzippedToFolder(treeUri?.asFolderDestination(this))
     }
 
     private class ExportZipContract : ActivityResultContracts.CreateDocument("application/zip") {
@@ -122,17 +125,13 @@ class MainActivity : ComponentActivity() {
     private val importAudioLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            viewModel.importAudioSampleUri(uri, resolveDisplayName(uri))
-        } else {
-            viewModel.importAudioSampleUri(null)
-        }
+        viewModel.importAudioSample(uri?.asDocumentSource(this, "SAMPLE"))
     }
 
     private val pullSmpTreeLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.pullSp404SmpBankFromTreeUri(treeUri)
+        viewModel.pullSp404SmpBankFromFolder(treeUri?.asFolderDestination(this))
     }
 
     private val trXsOpenKitLauncher = registerForActivityResult(
@@ -158,15 +157,13 @@ class MainActivity : ComponentActivity() {
     private val trXsPickAudioLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            viewModel.loadTrXsSampleUri(uri)
-        }
+        viewModel.loadTrXsSample(uri?.asDocumentSource(this, "SAMPLE"))
     }
 
     private val trXsPickFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.loadTrXsSampleFolderTreeUri(treeUri)
+        viewModel.loadTrXsSampleFolder(treeUri?.asFolderSource(this))
     }
 
     private fun shareTrXsSdZip() {
@@ -402,11 +399,15 @@ class MainActivity : ComponentActivity() {
 
     private fun finishUsbPermission(pending: RandomPadGeneratorViewModel.UsbPermissionRequest, device: UsbDevice?) {
         viewModel.pendingUsbPermission = null
+        val sampler = device?.let { UsbSamplerDevice(it.deviceName, it.deviceId, it.vendorId, it.productId) }
+        val exportBank = pending.exportBank
+        val scanBank = pending.scanBank
+        val batchRequest = pending.batchRequest
         when {
-            pending.exportBank != null -> viewModel.finishKitUsbPermission(pending.exportBank, device)
-            device == null -> viewModel.notifyUsbPermissionDenied()
-            pending.scanBank != null -> viewModel.scanHardwareBank(pending.scanBank, device) { viewModel.notifyUsbPermissionDenied() }
-            pending.batchRequest != null -> viewModel.resumeBatchUsbExport(device, pending.batchRequest)
+            exportBank != null -> viewModel.finishKitUsbPermission(exportBank, sampler)
+            sampler == null -> viewModel.notifyUsbPermissionDenied()
+            scanBank != null -> viewModel.scanHardwareBank(scanBank, sampler) { viewModel.notifyUsbPermissionDenied() }
+            batchRequest != null -> viewModel.resumeBatchUsbExport(sampler, batchRequest)
         }
     }
 
@@ -436,7 +437,7 @@ class MainActivity : ComponentActivity() {
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
             val pendingIntent = PendingIntent.getBroadcast(this, token.hashCode(), intent, flags)
             viewModel.pendingUsbPermission = RandomPadGeneratorViewModel.UsbPermissionRequest(
-                device, token, bankToRetry, if (isBatch) viewModel.state.value else null, scanBank
+                deviceRef, token, bankToRetry, if (isBatch) viewModel.state.value else null, scanBank
             )
             try {
                 mgr.requestPermission(device, pendingIntent)

@@ -1,0 +1,585 @@
+package com.dedanche.sp404companion.ui.screens
+
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
+import com.dedanche.sp404companion.core.audio.CuicaBank
+import com.dedanche.sp404companion.core.audio.DrumHitBank
+import com.dedanche.sp404companion.core.audio.VintageDrumGenre
+import com.dedanche.sp404companion.core.audio.VintageDrumSynth
+import com.dedanche.sp404companion.core.trxs.MachineType
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
+import com.dedanche.sp404companion.ui.viewmodel.EngineTab
+import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
+import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
+
+@Composable
+fun ColumnScope.AsciiGeneratorWorkspace(
+    state: GeneratorUiState,
+    viewModel: RandomPadGeneratorViewModel,
+    haptics: HapticFeedback,
+    drag: GeneratorDragController,
+    previewControls: @Composable () -> Unit,
+    isLandscape: Boolean,
+    screenWidth: Dp,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    prismColors: List<Color>,
+    clearArmed: Boolean,
+    onClearArmedChange: (Boolean) -> Unit,
+    onShowGenrePicker: () -> Unit,
+    onShowScalePicker: () -> Unit,
+    onShowBankPicker: () -> Unit,
+    onShowBlendModal: () -> Unit,
+    onLaunchAudioImport: () -> Unit,
+    onLaunchSmpBankPull: () -> Unit,
+    onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit
+) {
+    val isPrism = prismColors.isNotEmpty()
+    val isWideScreen = screenWidth >= 900.dp
+    val showPadTweakBar = state.isEngineTab || state.isPadsTab
+    if (!isWideScreen) {
+        ScreenSection {
+            if (showPadTweakBar) {
+                AsciiGeneratorTweakPanel(
+                    state = state,
+                    viewModel = viewModel,
+                    haptics = haptics,
+                    previewControls = previewControls,
+                    isLandscape = isLandscape,
+                    panelWidth = screenWidth,
+                    fg = fg,
+                    bg = bg,
+                    dim = dim,
+                    accent = accent
+                )
+            }
+            Spacer(modifier = Modifier.height(5.dp))
+        }
+    }
+
+    ScreenSection {
+        if (state.isEngineTab || state.isPadsTab) {
+            val isPads = state.isPadsTab
+            val is808 = state.is808Tab
+            val isFm = state.isFmTab
+            val isModal = state.isModalTab
+            val isChip = state.isChipTab
+            val isAdditive = state.isAdditiveTab
+            val isPerc = state.isPercTab
+            val isCuica = state.isCuicaTab
+            val isClavesGuiro = state.isClavesGuiroTab
+            val drumHitBank = DrumHitBank.forTab(state.activeTab)
+            val isMembrane = state.isMembraneTab
+            val isAfricanPerc = state.isAfricanPercTab
+            val isAsianPerc = state.isAsianPercTab
+            val isMallet = state.isMalletTab
+            val isVintageDrum = state.isVintageDrumTab
+
+            val collectorFilledCount = remember(isPads, state.currentCollectorBank) {
+                if (isPads) state.currentCollectorBank.count { !it.isEmptyCollectorSlot() } else 0
+            }
+            val primaryGridColor = if ((is808 || isModal) && !isPrism) accent else fg
+            val btn1Color = if (isPrism) prismColors.prismAt(0) else primaryGridColor
+            val btn2Color = if (isPrism) prismColors.prismAt(if (prismColors.size <= 3) 1 else 3) else primaryGridColor
+            val btn3Color = if (isPrism) prismColors.prismAt(if (prismColors.size <= 3) 2 else 5) else if (is808 || isModal) fg else accent
+            val activeGenreLabel = when {
+                isPads -> "B${state.activeCollectorBankIndex + 1} $collectorFilledCount/16"
+                is808 -> state.selected808Genre.shortLabel.uppercase()
+                isFm -> state.selectedFmGenre.shortLabel.uppercase()
+                isModal -> state.selectedModalGenre.shortLabel.uppercase()
+                isChip -> state.selectedChipGenre.shortLabel.uppercase()
+                isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
+                isPerc -> state.selectedPercGenre.shortLabel.uppercase()
+                isCuica -> CuicaBank.LABEL
+                isClavesGuiro -> ClavesGuiroBank.LABEL
+                drumHitBank != null -> "[${DrumHitBank.GENRE}]"
+                isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
+                isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
+                isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
+                isMallet -> state.selectedMalletGenre.shortLabel.uppercase()
+                isVintageDrum -> {
+                    val effective = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
+                        ?: state.resolvedVintageDrumGenre
+                    effective.shortLabel.uppercase()
+                }
+                else -> state.selectedDrumGenre.shortLabel.uppercase()
+            }
+            val rollSubtitle = when {
+                isPads -> "CLEAN B${state.activeCollectorBankIndex + 1}"
+                is808 -> "ROLL 808"
+                isFm -> "ROLL FM"
+                isModal -> "ROLL MDL"
+                isChip -> "ROLL CHP"
+                isAdditive -> "ROLL ADD"
+                isPerc -> "ROLL LAT"
+                isCuica -> "ROLL CUI"
+                isClavesGuiro -> "ROLL CLG"
+                drumHitBank != null -> "ROLL ${drumHitBank.tag}"
+                isMembrane -> "ROLL PRC"
+                isAfricanPerc -> "ROLL AFR"
+                isAsianPerc -> "ROLL ASI"
+                isMallet -> "ROLL MLT"
+                isVintageDrum -> {
+                    val effective = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
+                        ?: state.resolvedVintageDrumGenre
+                    if (effective.isModern) effective.styleLabel.uppercase() else "FACTORY KIT"
+                }
+                else -> "ROLL VA"
+            }
+            val rollTitle = when {
+                isPads -> if (clearArmed) "CONFIRM?" else "CLEAR"
+                isVintageDrum -> "RELOAD"
+                else -> "RANDOM"
+            }
+            val exportSub = buildString {
+                if (state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP && state.exportUsb404Banks) append("USB")
+                if (state.exportWavFormats.isNotEmpty()) {
+                    if (isNotEmpty()) append("+")
+                    append(state.exportWavFormats.joinToString("/") { it.shortTag })
+                    append(if (state.exportAsZip) " ZIP" else " DIR")
+                }
+                if (isNotEmpty()) append(if (state.exportStereo) " STR" else " MNO")
+            }.ifEmpty { "USB BANK" }
+
+            if (isLandscape) {
+                val matrixWeight = if (isWideScreen) 0.62f else 0.75f
+                val sidePanelWeight = if (isWideScreen) 0.38f else 0.25f
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(matrixWeight).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AsciiPadMatrix(
+                            state = state,
+                            isLandscape = true,
+                            fg = primaryGridColor,
+                            bg = bg,
+                            dim = dim,
+                            prismColors = prismColors,
+                            viewModel = viewModel,
+                            enableDragDrop = !isPads,
+                            onPadDragMove = drag::onMove,
+                            onPadDragEnd = drag::onEnd,
+                            onPadDragCancel = drag::onCancel,
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                        if (!isPads) {
+                            AsciiGeneratorDropZone(
+                                state = state,
+                                viewModel = viewModel,
+                                drag = drag,
+                                primaryGridColor = primaryGridColor,
+                                bg = bg,
+                                dim = dim,
+                                accent = accent
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(sidePanelWeight).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isWideScreen && showPadTweakBar) {
+                            AsciiGeneratorTweakPanel(
+                                state = state,
+                                viewModel = viewModel,
+                                haptics = haptics,
+                                previewControls = previewControls,
+                                isLandscape = true,
+                                panelWidth = screenWidth * sidePanelWeight,
+                                fg = fg,
+                                bg = bg,
+                                dim = dim,
+                                accent = accent
+                            )
+                        }
+                        WorkspaceScaleOrCollector(
+                            state = state,
+                            viewModel = viewModel,
+                            haptics = haptics,
+                            isLandscape = true,
+                            primaryGridColor = primaryGridColor,
+                            bg = bg,
+                            dim = dim,
+                            accent = accent,
+                            collectorFilledCount = collectorFilledCount,
+                            isPads = isPads,
+                            onLaunchAudioImport = onLaunchAudioImport,
+                            onShowBlendModal = onShowBlendModal,
+                            onLaunchSmpBankPull = onLaunchSmpBankPull,
+                            onShowScalePicker = onShowScalePicker
+                        )
+
+                        WorkspaceActions(
+                            state = state,
+                            viewModel = viewModel,
+                            haptics = haptics,
+                            isLandscape = true,
+                            isPads = isPads,
+                            isCuica = isCuica,
+                            isClavesGuiro = isClavesGuiro,
+                            isChip = isChip,
+                            isVintageDrum = isVintageDrum,
+                            drumHitBank = drumHitBank,
+                            collectorFilledCount = collectorFilledCount,
+                            activeGenreLabel = activeGenreLabel,
+                            rollTitle = rollTitle,
+                            rollSubtitle = rollSubtitle,
+                            exportSub = exportSub,
+                            btn1Color = btn1Color,
+                            btn2Color = btn2Color,
+                            btn3Color = btn3Color,
+                            bg = bg,
+                            accent = accent,
+                            clearArmed = clearArmed,
+                            onClearArmedChange = onClearArmedChange,
+                            onShowGenrePicker = onShowGenrePicker,
+                            onShowBankPicker = onShowBankPicker
+                        )
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    AsciiPadMatrix(
+                        state = state,
+                        fg = primaryGridColor,
+                        bg = bg,
+                        dim = dim,
+                        prismColors = prismColors,
+                        viewModel = viewModel,
+                        enableDragDrop = !isPads,
+                        onPadDragMove = drag::onMove,
+                        onPadDragEnd = drag::onEnd,
+                        onPadDragCancel = drag::onCancel,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+
+                    if (!isPads) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        AsciiGeneratorDropZone(
+                            state = state,
+                            viewModel = viewModel,
+                            drag = drag,
+                            primaryGridColor = primaryGridColor,
+                            bg = bg,
+                            dim = dim,
+                            accent = accent
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    WorkspaceScaleOrCollector(
+                        state = state,
+                        viewModel = viewModel,
+                        haptics = haptics,
+                        isLandscape = false,
+                        primaryGridColor = primaryGridColor,
+                        bg = bg,
+                        dim = dim,
+                        accent = accent,
+                        collectorFilledCount = collectorFilledCount,
+                        isPads = isPads,
+                        onLaunchAudioImport = onLaunchAudioImport,
+                        onShowBlendModal = onShowBlendModal,
+                        onLaunchSmpBankPull = onLaunchSmpBankPull,
+                        onShowScalePicker = onShowScalePicker
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    WorkspaceActions(
+                        state = state,
+                        viewModel = viewModel,
+                        haptics = haptics,
+                        isLandscape = false,
+                        isPads = isPads,
+                        isCuica = isCuica,
+                        isClavesGuiro = isClavesGuiro,
+                        isChip = isChip,
+                        isVintageDrum = isVintageDrum,
+                        drumHitBank = drumHitBank,
+                        collectorFilledCount = collectorFilledCount,
+                        activeGenreLabel = activeGenreLabel,
+                        rollTitle = rollTitle,
+                        rollSubtitle = rollSubtitle,
+                        exportSub = exportSub,
+                        btn1Color = btn1Color,
+                        btn2Color = btn2Color,
+                        btn3Color = btn3Color,
+                        bg = bg,
+                        accent = accent,
+                        clearArmed = clearArmed,
+                        onClearArmedChange = onClearArmedChange,
+                        onShowGenrePicker = onShowGenrePicker,
+                        onShowBankPicker = onShowBankPicker
+                    )
+                }
+            }
+        } else {
+            AsciiOptionsTab(
+                state = state,
+                fg = fg,
+                bg = bg,
+                accent = accent,
+                dim = dim,
+                prismColors = prismColors,
+                viewModel = viewModel,
+                onLaunchSmpBankPull = onLaunchSmpBankPull,
+                onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
+            )
+        }
+    }
+}
+
+@Composable
+private fun AsciiGeneratorDropZone(
+    state: GeneratorUiState,
+    viewModel: RandomPadGeneratorViewModel,
+    drag: GeneratorDragController,
+    primaryGridColor: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color
+) {
+    AsciiCollectorDropZone(
+        state = state,
+        activeDrag = drag.activeDrag,
+        hoveredTarget = drag.hoveredDropTarget,
+        fg = primaryGridColor,
+        bg = bg,
+        dim = dim,
+        accent = accent,
+        onSp404BoundsChanged = { drag.sp404DropBounds = it },
+        onTr6sBoundsChanged = { drag.tr6sDropBounds = it },
+        onTr8sBoundsChanged = { drag.tr8sDropBounds = it },
+        onOpenSp404Tab = { viewModel.setTab(EngineTab.COLLECTOR_TAB_ID) },
+        onOpenTr6sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_6S) },
+        onOpenTr8sTab = { viewModel.openTrXsTabWithMachine(MachineType.TR_8S) },
+        onToggleTrLinkBoth = viewModel::toggleTrDropLinkBoth
+    )
+}
+
+@Composable
+private fun WorkspaceScaleOrCollector(
+    state: GeneratorUiState,
+    viewModel: RandomPadGeneratorViewModel,
+    haptics: HapticFeedback,
+    isLandscape: Boolean,
+    primaryGridColor: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    collectorFilledCount: Int,
+    isPads: Boolean,
+    onLaunchAudioImport: () -> Unit,
+    onShowBlendModal: () -> Unit,
+    onLaunchSmpBankPull: () -> Unit,
+    onShowScalePicker: () -> Unit
+) {
+    if (isPads) {
+        AsciiPadsCollectorStrip(
+            state = state,
+            filledPads = collectorFilledCount,
+            fg = primaryGridColor,
+            bg = bg,
+            accent = accent,
+            dim = dim,
+            isLandscape = isLandscape,
+            onLaunchAudioImport = onLaunchAudioImport,
+            onOpenBlend = onShowBlendModal,
+            onCyclePullBank = viewModel::cycleHardwareInspectBank,
+            onLaunchSmpBankPull = onLaunchSmpBankPull,
+            onSendToTr6s = {
+                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.sendSelectedCollectorPadToTrXs(MachineType.TR_6S)
+            },
+            onSendToTr8s = {
+                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.sendSelectedCollectorPadToTrXs(MachineType.TR_8S)
+            }
+        )
+    } else {
+        AsciiScaleStrip(
+            rootNote = state.rootNote,
+            scale = state.selectedScale,
+            fg = primaryGridColor,
+            accent = accent,
+            dim = dim,
+            enabled = !state.isExporting,
+            onCycleRoot = {
+                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.cycleRootNote()
+            },
+            onOpenScalePicker = onShowScalePicker
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.WorkspaceActions(
+    state: GeneratorUiState,
+    viewModel: RandomPadGeneratorViewModel,
+    haptics: HapticFeedback,
+    isLandscape: Boolean,
+    isPads: Boolean,
+    isCuica: Boolean,
+    isClavesGuiro: Boolean,
+    isChip: Boolean,
+    isVintageDrum: Boolean,
+    drumHitBank: DrumHitBank?,
+    collectorFilledCount: Int,
+    activeGenreLabel: String,
+    rollTitle: String,
+    rollSubtitle: String,
+    exportSub: String,
+    btn1Color: Color,
+    btn2Color: Color,
+    btn3Color: Color,
+    bg: Color,
+    accent: Color,
+    clearArmed: Boolean,
+    onClearArmedChange: (Boolean) -> Unit,
+    onShowGenrePicker: () -> Unit,
+    onShowBankPicker: () -> Unit
+) {
+    val actionTitle = when {
+        isPads -> "BANK"
+        isCuica || isClavesGuiro -> "KIT"
+        isChip -> "CHIP"
+        isVintageDrum -> "MACHINE"
+        else -> "GENRE"
+    }
+    val primaryEnabled = !state.isExporting && !isCuica && !isClavesGuiro && drumHitBank == null
+    val rollEnabled = !state.isExporting && (!isPads || collectorFilledCount > 0)
+    val onPrimary: () -> Unit = {
+        if (isPads) {
+            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            viewModel.cycleCollectorBank()
+        } else {
+            onShowGenrePicker()
+        }
+    }
+    val onRoll: () -> Unit = {
+        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (isPads) {
+            if (clearArmed) {
+                onClearArmedChange(false)
+                viewModel.clearCollectorBank()
+            } else {
+                onClearArmedChange(true)
+            }
+        } else {
+            viewModel.rollActiveKit()
+        }
+    }
+    val onExport: () -> Unit = {
+        viewModel.refreshUsbStatus()
+        onShowBankPicker()
+    }
+
+    if (isLandscape) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            WorkspaceActionButton(
+                title = actionTitle,
+                subtitle = activeGenreLabel,
+                color = btn1Color,
+                bg = bg,
+                enabled = primaryEnabled,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onPrimary
+            )
+            WorkspaceActionButton(
+                title = rollTitle,
+                subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
+                color = if (isPads && clearArmed) accent else btn2Color,
+                bg = bg,
+                enabled = rollEnabled,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onRoll
+            )
+            WorkspaceActionButton(
+                title = "EXPORT",
+                subtitle = exportSub,
+                color = btn3Color,
+                bg = bg,
+                enabled = rollEnabled,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onExport
+            )
+        }
+    } else Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        WorkspaceActionButton(
+            title = actionTitle,
+            subtitle = activeGenreLabel,
+            color = btn1Color,
+            bg = bg,
+            enabled = primaryEnabled,
+            modifier = Modifier.weight(1f),
+            onClick = onPrimary
+        )
+        WorkspaceActionButton(
+            title = rollTitle,
+            subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
+            color = if (isPads && clearArmed) accent else btn2Color,
+            bg = bg,
+            enabled = rollEnabled,
+            modifier = Modifier.weight(1f),
+            onClick = onRoll
+        )
+        WorkspaceActionButton(
+            title = "EXPORT",
+            subtitle = exportSub,
+            color = btn3Color,
+            bg = bg,
+            enabled = rollEnabled,
+            modifier = Modifier.weight(1f),
+            onClick = onExport
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceActionButton(
+    title: String,
+    subtitle: String,
+    color: Color,
+    bg: Color,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    AsciiActionButton(
+        title = title,
+        subtitle = subtitle,
+        fg = color,
+        bg = bg,
+        modifier = modifier,
+        enabled = enabled,
+        onClick = onClick
+    )
+}

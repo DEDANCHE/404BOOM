@@ -11,7 +11,13 @@ import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.PadWavNames
+import com.dedanche.sp404companion.core.storage.AndroidUriFolderDestination
+import com.dedanche.sp404companion.core.storage.AndroidUriZipDestination
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.storage.PlatformFolderDestination
+import com.dedanche.sp404companion.core.storage.PlatformZipDestination
+import com.dedanche.sp404companion.core.storage.PulledSmpBank
+import com.dedanche.sp404companion.core.storage.Sp404UsbBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,7 +36,7 @@ import java.util.Locale
 
 private typealias UsbSession = Sp404UsbTransport.UsbSession
 
-class Sp404UsbBankExporter(context: Context) {
+class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
     private data class FlashTarget(val device: String, val project: Int, val bank: Char)
@@ -398,6 +404,85 @@ class Sp404UsbBankExporter(context: Context) {
     fun findSp404Device(): UsbDevice? = transport.findSp404Device()
     fun hasPermission(device: UsbDevice): Boolean = transport.hasPermission(device)
 
+    fun resolveUsbDevice(ref: UsbSamplerDevice): UsbDevice? {
+        val mgr = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
+        return mgr.deviceList[ref.deviceName]?.takeIf {
+            it.deviceId == ref.deviceId && it.vendorId == ref.vendorId && it.productId == ref.productId
+        }
+    }
+
+    override fun findSp404SamplerDevice(): UsbSamplerDevice? =
+        findSp404Device()?.let { UsbSamplerDevice(it.deviceName, it.deviceId, it.vendorId, it.productId) }
+
+    override fun hasPermission(device: UsbSamplerDevice): Boolean =
+        resolveUsbDevice(device)?.let(::hasPermission) == true
+
+    override suspend fun inspectHardwareBank(
+        device: UsbSamplerDevice,
+        projectNum1Based: Int,
+        bankChar: Char
+    ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>> {
+        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
+        return inspectHardwareBank(usb, projectNum1Based, bankChar)
+    }
+
+    override suspend fun exportPatternBin(
+        device: UsbSamplerDevice,
+        projectNum1Based: Int,
+        slotIndex: Int,
+        patternBytes: ByteArray,
+        allowOverwrite: Boolean
+    ): Result<Unit> {
+        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
+        return exportPatternBin(usb, projectNum1Based, slotIndex, patternBytes, allowOverwrite)
+    }
+
+    override suspend fun importPatternBin(
+        device: UsbSamplerDevice,
+        projectNum1Based: Int,
+        slotIndex: Int,
+        maxBytes: Int
+    ): Result<ByteArray> {
+        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
+        return importPatternBin(usb, projectNum1Based, slotIndex, maxBytes)
+    }
+
+    override suspend fun exportBatchBanks(
+        device: UsbSamplerDevice,
+        projectNum1Based: Int,
+        entries: List<BatchBankEntry>,
+        mode: UsbExportTarget,
+        busFxMode: BusFxRoutingMode,
+        exportStereo: Boolean,
+        batchExportId: String,
+        onSdBankVerified: (Char, String) -> Unit,
+        onProgress: (Int, Int, String) -> Unit
+    ): Result<Unit> {
+        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
+        return exportBatchBanks(usb, projectNum1Based, entries, mode, busFxMode, exportStereo, batchExportId, onSdBankVerified, onProgress)
+    }
+
+    override suspend fun exportBank(
+        device: UsbSamplerDevice,
+        projectNum1Based: Int,
+        targetBank: Char,
+        pads: List<KitPad>,
+        mode: UsbExportTarget,
+        busFxMode: BusFxRoutingMode,
+        is808Kit: Boolean,
+        suggestedBpm: Int,
+        genreTag: String,
+        exportStereo: Boolean,
+        onSdBankVerified: (Char, String) -> Unit,
+        onProgress: (Int, Int, String) -> Unit
+    ): Result<Unit> {
+        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
+        return exportBank(
+            usb, projectNum1Based, targetBank, pads, mode, busFxMode, is808Kit,
+            suggestedBpm, genreTag, exportStereo, onSdBankVerified, onProgress
+        )
+    }
+
     private suspend fun withSp404Session(
         device: UsbDevice,
         recoverFlashCleanup: Boolean = false,
@@ -439,35 +524,91 @@ class Sp404UsbBankExporter(context: Context) {
     private suspend fun awaitControlReply(session: UsbSession, timeoutMs: Long, predicate: (ByteArray) -> Boolean): ByteArray? =
         transport.awaitControlReply(session, timeoutMs, predicate)
 
-    val unverifiedZipCount get() = localZipExporter.unverifiedZipCount
-    suspend fun dismissUnverifiedZipWarning(): Boolean = localZipExporter.dismissUnverifiedZipWarning()
-    suspend fun recoverLocalZipExports() = localZipExporter.recoverLocalZipExports()
+    override val unverifiedZipCount get() = localZipExporter.unverifiedZipCount
+    override suspend fun dismissUnverifiedZipWarning(): Boolean = localZipExporter.dismissUnverifiedZipWarning()
+    override suspend fun recoverLocalZipExports() = localZipExporter.recoverLocalZipExports()
     suspend fun <T> publishLocalZip(destination: Uri, render: (OutputStream) -> T): T =
         localZipExporter.publishLocalZip(destination, render)
     suspend fun discardUnusedZip(destination: Uri): Boolean = localZipExporter.discardUnusedZip(destination)
 
-    fun exportBatchLocalZip(
+    override suspend fun <T> publishLocalZip(destination: PlatformZipDestination, render: (OutputStream) -> T): T {
+        val androidDest = destination as? AndroidUriZipDestination
+            ?: error("Unsupported ZIP destination: ${destination.destinationKey}")
+        return localZipExporter.publishLocalZip(androidDest.uri, render)
+    }
+
+    override suspend fun discardUnusedZip(destination: PlatformZipDestination): Boolean {
+        val androidDest = destination as? AndroidUriZipDestination ?: return false
+        return localZipExporter.discardUnusedZip(androidDest.uri)
+    }
+
+    override fun exportBatchLocalZip(
         outputStream: OutputStream,
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
-        formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        exportStereo: Boolean = false,
+        formats: Set<WavBitFormat>,
+        exportStereo: Boolean,
     ) = localZipExporter.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo)
 
-    fun exportLocalZip(
+    override fun exportLocalZip(
         outputStream: OutputStream,
         bankChar: Char,
         genreTag: String,
         suggestedBpm: Int,
         pads: List<KitPad>,
-        formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
-        exportStereo: Boolean = false,
-        shapingConfig: KitShapingConfig? = null,
+        formats: Set<WavBitFormat>,
+        engineTag: String,
+        exportStereo: Boolean,
+        shapingConfig: KitShapingConfig?,
     ) = localZipExporter.exportLocalZip(
         outputStream, bankChar, genreTag, suggestedBpm, pads, formats,
         engineTag, exportStereo, shapingConfig
     )
+
+    override suspend fun exportUnzippedToFolder(
+        folder: PlatformFolderDestination,
+        folderName: String,
+        bankChar: Char,
+        genreTag: String,
+        suggestedBpm: Int,
+        pads: List<KitPad>,
+        formats: Set<WavBitFormat>,
+        engineTag: String,
+        exportStereo: Boolean,
+        shapingConfig: KitShapingConfig?
+    ): Int {
+        val androidFolder = folder as? AndroidUriFolderDestination
+            ?: error("Unsupported folder destination: ${folder.displayName}")
+        return exportUnzippedToTreeUri(
+            androidFolder.treeUri, folderName, bankChar, genreTag, suggestedBpm,
+            pads, formats, engineTag, exportStereo, shapingConfig
+        )
+    }
+
+    override suspend fun exportBatchUnzippedToFolder(
+        folder: PlatformFolderDestination,
+        projectNum1Based: Int,
+        entries: List<BatchBankEntry>,
+        formats: Set<WavBitFormat>,
+        exportStereo: Boolean,
+        batchExportId: String?
+    ): Int {
+        val androidFolder = folder as? AndroidUriFolderDestination
+            ?: error("Unsupported folder destination: ${folder.displayName}")
+        return exportBatchUnzippedToTreeUri(
+            androidFolder.treeUri, projectNum1Based, entries, formats, exportStereo, batchExportId
+        )
+    }
+
+    override suspend fun pullProjectSmpBankFromFolder(
+        folder: PlatformFolderDestination,
+        bankChar: Char,
+        maxPcmBytes: Int
+    ): PulledSmpBank {
+        val androidFolder = folder as? AndroidUriFolderDestination
+            ?: error("Unsupported folder destination: ${folder.displayName}")
+        return pullProjectSmpBankFromTreeUri(androidFolder.treeUri, bankChar, maxPcmBytes)
+    }
 
     suspend fun exportUnzippedToTreeUri(
         treeUri: Uri,
@@ -676,7 +817,7 @@ class Sp404UsbBankExporter(context: Context) {
         return res.map { results }
     }
 
-    data class PulledSmpBank(val pads: List<KitPad>, val rejectedPadNumbers: List<Int>)
+    // PulledSmpBank moved to com.dedanche.sp404companion.core.storage.PulledSmpBank
 
     private suspend fun ensureProjectSelected(session: UsbSession, targetProj0: Int) {
         session.framer.clearQueues()

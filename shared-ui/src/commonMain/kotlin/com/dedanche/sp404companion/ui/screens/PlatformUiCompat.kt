@@ -28,3 +28,16 @@ private fun formatOneDecimal(value: Double, unit: String): String {
     val frac = tenths % 10L
     return "$whole.$frac $unit"
 }
+
+fun formatFixed(value: Double, decimals: Int): String {
+    if (!value.isFinite()) return "0.0"
+    val neg = value < 0.0
+    val absVal = if (neg) -value else value
+    var scale = 1L
+    repeat(decimals) { scale *= 10L }
+    val scaled = (absVal * scale).roundToLong()
+    val whole = scaled / scale
+    val frac = (scaled % scale).toString().padStart(decimals, '0')
+    val prefix = if (neg && scaled > 0L) "-" else ""
+    return if (decimals <= 0) "$prefix$whole" else "$prefix$whole.$frac"
+}

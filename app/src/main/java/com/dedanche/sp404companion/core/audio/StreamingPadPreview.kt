@@ -1,9 +1,12 @@
 package com.dedanche.sp404companion.core.audio
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import android.util.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -84,5 +87,45 @@ internal object StreamingPadPreview {
             }
             track.release()
         }
+    }
+}
+
+class AndroidAudioPlatformBridge(context: Context) : AudioPlatformBridge {
+    private val manager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    override val isForegroundByDefault: Boolean = false
+
+    private fun preferredDevice(routingMode: PreviewAudioRouting): AudioDeviceInfo? {
+        if (routingMode == PreviewAudioRouting.SYSTEM_USB) return null
+        val outputs = manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val types = intArrayOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        )
+        return types.asSequence().mapNotNull { type -> outputs.firstOrNull { it.type == type } }.firstOrNull()
+    }
+
+    override fun preferredOutputDeviceId(routingMode: PreviewAudioRouting): Int =
+        preferredDevice(routingMode)?.id ?: 0
+
+    override suspend fun playStreaming(
+        pcm: ShortArray,
+        sampleRate: Int,
+        channels: Int,
+        gain: Float,
+        routingMode: PreviewAudioRouting
+    ) {
+        StreamingPadPreview.play(pcm, sampleRate, channels, gain, preferredDevice(routingMode))
+    }
+
+    override fun logDebug(tag: String, message: String) {
+        Log.d(tag, message)
+    }
+
+    override fun logWarn(tag: String, message: String, error: Throwable) {
+        Log.w(tag, message, error)
     }
 }

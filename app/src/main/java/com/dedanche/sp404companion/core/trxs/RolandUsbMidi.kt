@@ -13,7 +13,7 @@ import android.os.Looper
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
-class RolandUsbMidi(private val context: Context) {
+class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
     private val midiManager: MidiManager? = context.getSystemService(Context.MIDI_SERVICE) as? MidiManager
 
     companion object {
@@ -116,15 +116,14 @@ class RolandUsbMidi(private val context: Context) {
 
     data class ConnectedDevice(val info: MidiDeviceInfo, val name: String, val isRoland: Boolean)
 
-    @Suppress("DEPRECATION")
-    fun listMidiDevices(): List<ConnectedDevice> {
+    override fun listMidiDevices(): List<TrXsMidiDevice> {
         val mm = midiManager ?: return emptyList()
         val rawDevices: Collection<MidiDeviceInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             mm.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
         } else {
             mm.devices.toList()
         }
-        val list = mutableListOf<ConnectedDevice>()
+        val list = mutableListOf<TrXsMidiDevice>()
         rawDevices.forEach { dev ->
             val name = dev.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "USB MIDI Device"
             val manufacturer = dev.properties.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER) ?: ""
@@ -132,9 +131,39 @@ class RolandUsbMidi(private val context: Context) {
                     name.contains("TR-6S", ignoreCase = true) ||
                     name.contains("Roland", ignoreCase = true) ||
                     manufacturer.contains("Roland", ignoreCase = true)
-            list.add(ConnectedDevice(dev, name, isRoland))
+            list.add(TrXsMidiDevice(id = dev.id.toString(), name = name, isRoland = isRoland, platformHandle = dev))
         }
         return list
+    }
+
+    override fun uploadKitToHardware(
+        device: TrXsMidiDevice,
+        sourceKit: KitData,
+        targetSlot: Int,
+        progressCallback: (Float, String) -> Unit,
+        completionCallback: (Boolean, String) -> Unit
+    ) {
+        val info = device.platformHandle as? MidiDeviceInfo
+        if (info == null) {
+            completionCallback(false, "Invalid MIDI device handle")
+            return
+        }
+        uploadKitToHardware(info, sourceKit, targetSlot, progressCallback, completionCallback)
+    }
+
+    override fun requestHardwareKit(
+        device: TrXsMidiDevice,
+        machine: MachineType,
+        targetSlot: Int,
+        progressCallback: (Float, String) -> Unit,
+        completionCallback: (Boolean, KitData?, String) -> Unit
+    ) {
+        val info = device.platformHandle as? MidiDeviceInfo
+        if (info == null) {
+            completionCallback(false, null, "Invalid MIDI device handle")
+            return
+        }
+        requestHardwareKit(info, machine, targetSlot, progressCallback, completionCallback)
     }
 
     private val transferInProgress = AtomicBoolean(false)

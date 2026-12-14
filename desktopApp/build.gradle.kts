@@ -43,3 +43,33 @@ compose.desktop {
         }
     }
 }
+
+tasks.register("buildDesktopNativeAudio") {
+    group = "build"
+    description = "Configures and builds the Desktop C++17 boom_audio JNI library via CMake."
+    val cppDir = rootProject.file("app/src/main/cpp")
+    val buildDir = layout.buildDirectory.dir("cmake-desktop").get().asFile
+    val osName = System.getProperty("os.name").orEmpty().lowercase()
+    val osArch = System.getProperty("os.arch").orEmpty().lowercase()
+    val archTag = if (osArch.contains("aarch64") || osArch.contains("arm64")) "arm64" else "x64"
+    val (osTag, libName) = when {
+        osName.contains("win") -> "windows" to "boom_audio.dll"
+        osName.contains("mac") || osName.contains("darwin") -> "macos" to "libboom_audio.dylib"
+        else -> "linux" to "libboom_audio.so"
+    }
+    val outNativeDir = project.file("src/main/resources/native/$osTag-$archTag")
+    doLast {
+        exec {
+            commandLine("cmake", "-S", cppDir.absolutePath, "-B", buildDir.absolutePath, "-DBOOM_BUILD_DESKTOP_JNI=ON")
+        }
+        exec {
+            commandLine("cmake", "--build", buildDir.absolutePath, "--config", "Release", "--target", "boom_audio")
+        }
+        val builtLib = buildDir.walkTopDown().firstOrNull { it.isFile && it.name == libName }
+        if (builtLib != null) {
+            outNativeDir.mkdirs()
+            builtLib.copyTo(File(outNativeDir, libName), overwrite = true)
+            println("Copied native library to ${outNativeDir.absolutePath}/$libName")
+        }
+    }
+}

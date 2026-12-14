@@ -21,19 +21,34 @@ kotlin {
     }
 
     sourceSets {
-        commonMain.dependencies {
-            api(project(":core:audio-dsp"))
-            api(project(":core:storage"))
-            api(project(":core:sequencer"))
-            api(project(":core:trxs"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.ui)
-            implementation(libs.kotlinx.coroutines.core)
+        val commonMain by getting {
+            dependencies {
+                api(project(":core:audio-dsp"))
+                api(project(":core:storage"))
+                api(project(":core:sequencer"))
+                api(project(":core:trxs"))
+                implementation(compose.runtime)
+                implementation(compose.foundation)
+                implementation(compose.material3)
+                implementation(compose.ui)
+                implementation(libs.kotlinx.coroutines.core)
+            }
         }
-        androidMain.dependencies {
-            implementation(libs.androidx.activity.compose)
+        val jvmCommonMain by creating {
+            dependsOn(commonMain)
+            dependencies {
+                implementation("org.json:json:20240303")
+                implementation("com.google.code.gson:gson:2.13.1")
+            }
+        }
+        val androidMain by getting {
+            dependsOn(jvmCommonMain)
+            dependencies {
+                implementation(libs.androidx.activity.compose)
+            }
+        }
+        val desktopMain by getting {
+            dependsOn(jvmCommonMain)
         }
     }
 }

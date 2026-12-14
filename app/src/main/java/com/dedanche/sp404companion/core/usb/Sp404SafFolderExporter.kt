@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.storage.PulledSmpBank
 import com.dedanche.sp404companion.core.storage.PadPatchStorage
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import kotlinx.coroutines.CancellationException
@@ -385,7 +386,7 @@ internal class Sp404SafFolderExporter(
      * Pulls an SP-404MKII SD card bank (`BANK1-01.SMP..BANK1-16.SMP` inside `/EXPORT/PROJECT_XX/SMPL`
      * or a selected folder) via Storage Access Framework and decodes `RFWV` audio into 16 [KitPad]s.
      */
-    suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): Sp404UsbBankExporter.PulledSmpBank {
+    suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): PulledSmpBank {
         require(maxPcmBytes >= 0) { "Invalid PCM budget" }
         require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
         val bankNum = (bankChar - 'A') + 1
@@ -481,7 +482,7 @@ internal class Sp404SafFolderExporter(
                 )
             }
         }
-        return Sp404UsbBankExporter.PulledSmpBank(pads, rejectedPads)
+        return PulledSmpBank(pads, rejectedPads)
     }
 
     companion object {
