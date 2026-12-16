@@ -585,6 +585,7 @@ fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
+    VintageDrumSynth.TAB -> slots.all { it.kitPad.vintageDrumPatch?.isMachineVoice == true }
     else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.acceptsAt(it.index, it.kitPad) } } ?: true
 }
 
@@ -643,9 +644,6 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 runInterruptible {
                     AudioRenderWorkers.mapIndexed(snapshot) { _, (storedSlot, pcmChecksum) ->
                         val slot = storedSlot.toPadSlotUi()
-                        if (slot.kitPad.renderRecipe == null && slot.kitPad.pcm.isEmpty() &&
-                            KitShareCodec.isSampleBankEmptySlot(decoded.engineTag, decoded.genreName, slot.index)
-                        ) return@mapIndexed slot
                         val pad = KitShaper.recreatePad(slot.kitPad, checkCancelled)
                         check(pad.pcm.isNotEmpty() && pad.pcm.contentHashCode() == pcmChecksum)
                         slot.copy(kitPad = pad)

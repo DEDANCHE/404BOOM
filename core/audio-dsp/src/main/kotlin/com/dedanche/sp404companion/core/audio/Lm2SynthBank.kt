@@ -15,7 +15,7 @@ object Lm2SynthBank {
     private const val MODEL_PATH = "/old/synth/lm2.osm"
     private const val DEFAULT_SEED = 1001
 
-    private val sources = IntArray(VOICE_COUNT) { LinnDrumSampleBank.FIRST_ID + it }
+    private val sources = IntArray(VOICE_COUNT) { Lm2Hardware.FIRST_ID + it }
     private val rendered = ConcurrentHashMap<Int, FloatArray>()
 
     private val models: Map<Int, OldSynthModel> by lazy {
@@ -29,15 +29,15 @@ object Lm2SynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
-        val source = LinnDrumSampleBank.info(sourceId) ?: return null
+        val source = Lm2Hardware.info(sourceId) ?: return null
         val name = "LM2 SYNTH " + source.name.removePrefix("LM2 ")
         val padLabel = "LM2 SYNTH " + source.padLabel.removePrefix("LM2 ")
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(LinnDrumSampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Lm2Hardware::drumVoice)
 
-    fun hasTuning(id: Int): Boolean = source(id)?.let(LinnDrumSampleBank::hasTuning) == true
+    fun hasTuning(id: Int): Boolean = source(id)?.let(Lm2Hardware::hasTuning) == true
 
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         (0 until VOICE_COUNT).map { index ->
@@ -60,7 +60,7 @@ object Lm2SynthBank {
         val voiceSeed = OldMachineSynth.voiceSeed(model, seed, DEFAULT_SEED)
         fun synthesize(): FloatArray {
             val signal = OldMachineSynth.render(model, voiceSeed, checkCancelled)
-            return if (LinnDrumSampleBank.recorded(sourceId)) {
+            return if (Lm2Hardware.recorded(sourceId)) {
                 FloatArray(signal.size) { i ->
                     val quantized = (signal[i] * 32768.0).roundToInt().coerceIn(-32768, 32767)
                     quantized / 32768f
@@ -75,16 +75,16 @@ object Lm2SynthBank {
     }
 
     fun clock(id: Int): Int = requireNotNull(source(id)).let {
-        LinnDrumSampleBank.playbackClock(it)
+        Lm2Hardware.playbackClock(it)
     }
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val sourceId = requireNotNull(source(patch.presetId))
-        val clock = LinnDrumSampleBank.playbackClock(sourceId, patch.pitchSemitones)
-        val recorded = LinnDrumSampleBank.recorded(sourceId)
-        val family = LinnDrumSampleBank.family(sourceId)
-        val drumVoice = LinnDrumSampleBank.drumVoice(sourceId)
+        val clock = Lm2Hardware.playbackClock(sourceId, patch.pitchSemitones)
+        val recorded = Lm2Hardware.recorded(sourceId)
+        val family = Lm2Hardware.family(sourceId)
+        val drumVoice = Lm2Hardware.drumVoice(sourceId)
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return LinnDrumSampleBank.reconstruct(dac, clock, recorded, family, drumVoice, patch, sampleRate, checkCancelled)
+        return Lm2Hardware.reconstruct(dac, clock, recorded, family, drumVoice, patch, sampleRate, checkCancelled)
     }
 }

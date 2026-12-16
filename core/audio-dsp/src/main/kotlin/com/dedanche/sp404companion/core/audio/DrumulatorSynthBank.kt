@@ -15,7 +15,7 @@ object DrumulatorSynthBank {
     private const val MODEL_PATH = "/old/synth/drumulator.osm"
     private const val DEFAULT_SEED = 1001
 
-    private val sourceIds = IntArray(VOICE_COUNT) { DrumulatorSampleBank.FIRST_ID + it }
+    private val sourceIds = IntArray(VOICE_COUNT) { DrumulatorHardware.FIRST_ID + it }
     private val rendered = ConcurrentHashMap<Int, FloatArray>()
 
     private val models: Map<Int, OldSynthModel> by lazy {
@@ -29,21 +29,21 @@ object DrumulatorSynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
-        val source = DrumulatorSampleBank.info(sourceId) ?: return null
+        val source = DrumulatorHardware.info(sourceId) ?: return null
         val name = "DRUMULATOR SYNTH " + source.name.removePrefix("DRUMULATOR ")
         val padLabel = "DRM SYNTH " + source.padLabel.removePrefix("DRM ")
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(DrumulatorSampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(DrumulatorHardware::drumVoice)
 
     private fun presetIndex(genre: VintageDrumGenre): Int = when (genre) {
-        VintageDrumGenre.DRUMULATOR_STOCK -> 0
-        VintageDrumGenre.DRUMULATOR_ROCK -> 1
-        VintageDrumGenre.DRUMULATOR_JAZZ -> 2
-        VintageDrumGenre.DRUMULATOR_ELECTRIC1 -> 3
-        VintageDrumGenre.DRUMULATOR_ELECTRIC2 -> 4
-        VintageDrumGenre.DRUMULATOR_ALTERNATIVE -> 5
+        VintageDrumGenre.DRUMULATOR_SYNTH_STOCK -> 0
+        VintageDrumGenre.DRUMULATOR_SYNTH_ROCK -> 1
+        VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ -> 2
+        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1 -> 3
+        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2 -> 4
+        VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE -> 5
         VintageDrumGenre.DRUMULATOR_SYNTH_STOCK -> 0
         VintageDrumGenre.DRUMULATOR_SYNTH_ROCK -> 1
         VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ -> 2
@@ -81,18 +81,18 @@ object DrumulatorSynthBank {
         fun synthesize(): FloatArray {
             val signal = OldMachineSynth.render(model, voiceSeed, checkCancelled)
             return FloatArray(signal.size) { i ->
-                DrumulatorSampleBank.encodeMuLaw(signal[i].toFloat())
+                DrumulatorHardware.encodeMuLaw(signal[i].toFloat())
             }
         }
         return if (seed == DEFAULT_SEED) rendered.computeIfAbsent(id) { synthesize() } else synthesize()
     }
 
-    fun clock(id: Int): Int = DrumulatorSampleBank.clock(requireNotNull(source(id)))
+    fun clock(id: Int): Int = DrumulatorHardware.clock(requireNotNull(source(id)))
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val sourceId = requireNotNull(source(patch.presetId))
-        val family = DrumulatorSampleBank.family(sourceId)
+        val family = DrumulatorHardware.family(sourceId)
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return DrumulatorSampleBank.reconstruct(dac, family, patch, sampleRate, checkCancelled)
+        return DrumulatorHardware.reconstruct(dac, family, patch, sampleRate, checkCancelled)
     }
 }

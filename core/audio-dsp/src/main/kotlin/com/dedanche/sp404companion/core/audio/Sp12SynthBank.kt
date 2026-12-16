@@ -16,7 +16,7 @@ object Sp12SynthBank {
     private const val MODEL_PATH = "/old/synth/sp12.osm"
     private const val DEFAULT_SEED = 1001
 
-    private val sources = IntArray(VOICE_COUNT) { Sp12SampleBank.FIRST_ID + it }
+    private val sources = IntArray(VOICE_COUNT) { Sp12Hardware.FIRST_ID + it }
 
     private val kitA = intArrayOf(0, 1, 2, 19, 16, 17, 18, 6, 8, 9, 10, 7, 3, 11, 21, 23)
     private val kitB = intArrayOf(0, 1, 4, 20, 16, 17, 18, 6, 12, 13, 14, 7, 5, 15, 22, 23)
@@ -33,13 +33,13 @@ object Sp12SynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
-        val source = Sp12SampleBank.info(sourceId) ?: return null
+        val source = Sp12Hardware.info(sourceId) ?: return null
         val name = "SP-12 SYNTH " + source.name.removePrefix("SP-12 ")
         val padLabel = "SP12 SYNTH " + source.padLabel.removePrefix("SP12 ")
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Sp12SampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Sp12Hardware::drumVoice)
 
     fun generateKit(
         genre: VintageDrumGenre,
@@ -82,12 +82,12 @@ object Sp12SynthBank {
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val sourceId = requireNotNull(source(patch.presetId))
         val family = requireNotNull(info(patch.presetId)).familyId
-        val basePitch = Sp12SampleBank.basePitchSemitones(sourceId)
-        val profile = requireNotNull(Sp12SampleBank.decayProfile(sourceId))
+        val basePitch = Sp12Hardware.basePitchSemitones(sourceId)
+        val profile = requireNotNull(Sp12Hardware.decayProfile(sourceId))
         val tunedClock = (PLAYBACK_HZ * 2.0.pow((basePitch + patch.pitchSemitones) / 12.0))
             .roundToInt()
             .coerceIn(4_000, 192_000)
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return Sp12SampleBank.reconstruct(dac, tunedClock, family, patch, profile, sampleRate, checkCancelled)
+        return Sp12Hardware.reconstruct(dac, tunedClock, family, patch, profile, sampleRate, checkCancelled)
     }
 }

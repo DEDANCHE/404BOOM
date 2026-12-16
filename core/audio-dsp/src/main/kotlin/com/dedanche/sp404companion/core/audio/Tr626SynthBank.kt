@@ -15,7 +15,7 @@ object Tr626SynthBank {
     private const val MODEL_PATH = "/old/synth/tr626.osm"
     private const val DEFAULT_SEED = 1001
 
-    private val sources = IntArray(VOICE_COUNT) { Tr626SampleBank.FIRST_ID + it }
+    private val sources = IntArray(VOICE_COUNT) { Tr626Hardware.FIRST_ID + it }
     private val kitA = intArrayOf(0, 1, 2, 5, 7, 3, 8, 6, 9, 10, 11, 15, 16, 17, 19, 20)
     private val kitB = intArrayOf(1, 27, 4, 26, 7, 28, 18, 25, 12, 13, 14, 23, 29, 24, 21, 22)
     private val rendered = ConcurrentHashMap<Int, FloatArray>()
@@ -31,13 +31,13 @@ object Tr626SynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
-        val source = Tr626SampleBank.info(sourceId) ?: return null
+        val source = Tr626Hardware.info(sourceId) ?: return null
         val name = "TR-626 SYNTH " + source.name.removePrefix("TR-626 ")
         val padLabel = "626 SYNTH " + source.padLabel.removePrefix("626 ")
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Tr626SampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Tr626Hardware::drumVoice)
 
     fun generateKit(
         genre: VintageDrumGenre,
@@ -74,16 +74,16 @@ object Tr626SynthBank {
         return if (seed == DEFAULT_SEED) rendered.computeIfAbsent(id) { synthesize() } else synthesize()
     }
 
-    fun clock(id: Int): Int = Tr626SampleBank.clock(requireNotNull(source(id)))
+    fun clock(id: Int): Int = Tr626Hardware.clock(requireNotNull(source(id)))
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val sourceId = requireNotNull(source(patch.presetId))
-        val family = Tr626SampleBank.family(sourceId)
-        val drumVoice = Tr626SampleBank.drumVoice(sourceId)
-        val tunedClock = (Tr626SampleBank.clock(sourceId) * 2.0.pow(patch.pitchSemitones / 12.0))
+        val family = Tr626Hardware.family(sourceId)
+        val drumVoice = Tr626Hardware.drumVoice(sourceId)
+        val tunedClock = (Tr626Hardware.clock(sourceId) * 2.0.pow(patch.pitchSemitones / 12.0))
             .roundToInt()
             .coerceIn(4_000, 192_000)
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return Tr626SampleBank.reconstruct(dac, tunedClock, sourceId, family, drumVoice, patch, sampleRate, checkCancelled)
+        return Tr626Hardware.reconstruct(dac, tunedClock, sourceId, family, drumVoice, patch, sampleRate, checkCancelled)
     }
 }

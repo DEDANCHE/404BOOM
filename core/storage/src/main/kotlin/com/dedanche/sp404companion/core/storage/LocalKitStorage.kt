@@ -488,7 +488,10 @@ class LocalKitStorage(private val filesDir: File) {
 
     private fun restoreBank(tab: Int, prefix: String, manifest: JSONArray?): List<StoredPadSlot> {
         if (manifest == null || manifest.length() == 0) return emptyList()
-        val pads = runCatching { deserializePads(prefix, manifest) }.getOrDefault(emptyList())
+        val restored = runCatching { deserializePads(prefix, manifest) }.getOrDefault(emptyList())
+        val pads = if (tab == VintageDrumSynth.TAB && restored.any { it.kitPad.vintageDrumPatch == null }) {
+            emptyList()
+        } else restored
         unreadableBanks = if (pads.size == 16) unreadableBanks - tab else unreadableBanks + tab
         return pads
     }

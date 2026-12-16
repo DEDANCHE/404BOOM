@@ -1,7 +1,7 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
-import com.dedanche.sp404companion.core.audio.Tr626SampleBank
+import com.dedanche.sp404companion.core.audio.Tr626Hardware
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
 import com.dedanche.sp404companion.core.audio.Tr505SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
@@ -54,7 +54,7 @@ class Tr626SynthBankTest {
             assertEquals(listOf(0, 5, 15), pads.filter { it.pcm.isNotEmpty() }.map { it.padIndex })
             pads.forEach { pad ->
                 val patch = requireNotNull(pad.vintageDrumPatch)
-                assertTrue(patch.usesSampleBank)
+                assertTrue(patch.isMachineVoice)
                 assertTrue(patch.hasNativePitch)
                 assertEquals(Tr626SynthBank.MACHINE, patch.machineId)
                 assertEquals("TR-626 SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
@@ -63,7 +63,7 @@ class Tr626SynthBankTest {
         }
         assertEquals(30, seen.size)
         assertTrue(seen.all(Tr626SynthBank::contains))
-        assertTrue(seen.none(Tr626SampleBank::contains))
+        assertTrue(seen.none(Tr626Hardware::contains))
     }
 
     @Test
@@ -86,8 +86,8 @@ class Tr626SynthBankTest {
             machineId = Tr626SynthBank.MACHINE,
             level = 1f
         )
-        assertEquals(Tr626SampleBank.PITCH_MIN, patch.copy(pitchSemitones = -20f).validated().pitchSemitones, 0f)
-        assertEquals(Tr626SampleBank.PITCH_MAX, patch.copy(pitchSemitones = 20f).validated().pitchSemitones, 0f)
+        assertEquals(Tr626Hardware.PITCH_MIN, patch.copy(pitchSemitones = -20f).validated().pitchSemitones, 0f)
+        assertEquals(Tr626Hardware.PITCH_MAX, patch.copy(pitchSemitones = 20f).validated().pitchSemitones, 0f)
         OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
             val base = VintageDrumSynth.renderFloat(patch)
             val up = VintageDrumSynth.renderFloat(patch.copy(pitchSemitones = 5f))

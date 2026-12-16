@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 8-bit AM6070 EPROM and played through the same clock/DAC reconstruction as the DMX bank.
  */
 object DmxSynthBank {
-    const val FIRST_ID = Tr626SampleBank.FIRST_ID + Tr626SampleBank.VOICE_COUNT
+    const val FIRST_ID = Tr626Hardware.FIRST_ID + Tr626Hardware.VOICE_COUNT
     const val VOICE_COUNT = 16
     const val MACHINE = 13
     private const val MODEL_PATH = "/old/synth/dmx.osm"
@@ -17,7 +17,7 @@ object DmxSynthBank {
 
     /** Calibration source (DMX bank id) for every pad, in DMX kit order. */
     private val sources = intArrayOf(
-        91, 92, 93, OberheimSampleBank.DMX_CLAP_ID, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106
+        91, 92, 93, DmxHardware.DMX_CLAP_ID, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106
     )
 
     private val models: Map<Int, OldSynthModel> by lazy {
@@ -31,12 +31,12 @@ object DmxSynthBank {
     private fun source(id: Int): Int? = sources.getOrNull(id - FIRST_ID)?.takeIf { contains(id) }
 
     fun info(id: Int): VintagePresetInfo? {
-        val source = OberheimSampleBank.info(source(id) ?: return null) ?: return null
+        val source = DmxHardware.info(source(id) ?: return null) ?: return null
         val label = source.name.replaceFirst("DMX ", "DMX SYNTH ")
         return source.copy(id = id, name = label, padLabel = label, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(OberheimSampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(DmxHardware::drumVoice)
 
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         (0 until VOICE_COUNT).map { index ->
@@ -69,6 +69,6 @@ object DmxSynthBank {
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val family = requireNotNull(info(patch.presetId)).familyId
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return OberheimSampleBank.reconstruct(dac, clock(patch.presetId), family, patch, sampleRate, checkCancelled)
+        return DmxHardware.reconstruct(dac, clock(patch.presetId), family, patch, sampleRate, checkCancelled)
     }
 }

@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion
 
-import com.dedanche.sp404companion.core.audio.DrumulatorSampleBank
+import com.dedanche.sp404companion.core.audio.DrumulatorHardware
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
@@ -46,7 +46,7 @@ class DrumulatorSynthBankTest {
             assertEquals(listOf(0, 5, 15), pads.filter { it.pcm.isNotEmpty() }.map { it.padIndex })
             pads.forEach { pad ->
                 val patch = requireNotNull(pad.vintageDrumPatch)
-                assertTrue(patch.usesSampleBank)
+                assertTrue(patch.isMachineVoice)
                 assertEquals(DrumulatorSynthBank.MACHINE, patch.machineId)
                 assertEquals("DRUMULATOR SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
                 seen += patch.presetId
@@ -54,7 +54,7 @@ class DrumulatorSynthBankTest {
         }
         assertEquals(96, seen.size)
         assertTrue(seen.all(DrumulatorSynthBank::contains))
-        assertTrue(seen.none(DrumulatorSampleBank::contains))
+        assertTrue(seen.none(DrumulatorHardware::contains))
     }
 
     @Test
@@ -65,7 +65,7 @@ class DrumulatorSynthBankTest {
             assertTrue(dac.isNotEmpty())
             assertTrue(dac.all { it.isFinite() && abs(it) <= 1f })
             assertTrue(dac.all {
-                abs(DrumulatorSampleBank.encodeMuLaw(it) - it) < 1e-5f
+                abs(DrumulatorHardware.encodeMuLaw(it) - it) < 1e-5f
             })
             assertEquals(26_042, DrumulatorSynthBank.clock(id))
         }

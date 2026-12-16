@@ -369,7 +369,7 @@ fun AsciiGenrePickerModal(
                         val submenuMachine = oldSubmenuMachine
                         if (submenuMachine != null) {
                             items(
-                                VintageDrumSynth.selectableBanks.filter { it.machineGroup == submenuMachine },
+                                VintageDrumSynth.factoryBanks.filter { it.machineGroup == submenuMachine },
                                 key = { it.name }
                             ) { bank ->
                                 val rowLabel = bank.styleLabel
@@ -383,7 +383,7 @@ fun AsciiGenrePickerModal(
                                 }
                             }
                         } else {
-                            val machines = VintageDrumSynth.selectableBanks.mapNotNull { it.machineGroup }.distinct()
+                            val machines = VintageDrumSynth.factoryBanks.mapNotNull { it.machineGroup }.distinct()
                             item(key = VintageDrumGenre.ANY.name) {
                                 GenrePickerRow(
                                     label = VintageDrumGenre.ANY.shortLabel,

@@ -99,7 +99,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
         addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
         addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY }, ChipDrumSynth::generateRandomChipKit)
         if (group != Group.PEDAL_HAT) {
-            addSource("OLD", VintageDrumSynth.selectableBanks, ::oldDrumKit)
+            addSource("OLD", VintageDrumSynth.factoryBanks, ::oldDrumKit)
         }
         if (this == BASS_DRUM || this == SNARE_DRUM) {
             addSource("PRC", MembraneDrumGenre.entries, MembraneDrumSynth::generateRandomMembraneKit)
@@ -207,7 +207,7 @@ fun KitPad.drumVoice(): DrumVoice? = drumPatch?.voice ?: fmPatch?.voice
 
 private fun KitPad.vintageDrumVoice(): DrumVoice? {
     val patch = vintageDrumPatch ?: return null
-    VintageDrumSynth.sampleDrumVoice(patch.presetId)?.let { return it }
+    VintageDrumSynth.drumVoice(patch.presetId)?.let { return it }
     val info = VintageDrumSynth.presetInfo(patch.presetId)
     return when {
         info.familyId == 0 -> DrumVoice.KICK

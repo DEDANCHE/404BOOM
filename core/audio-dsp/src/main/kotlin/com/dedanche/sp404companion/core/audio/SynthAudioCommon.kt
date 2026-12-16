@@ -980,7 +980,7 @@ object SynthAudioCommon {
     ): FloatArray {
         if (mono.isEmpty()) return OfflineFloatAdmission.floats(0)
         // [OLD] sample-bank pads are strictly 100% dry (no room reflection, no Haas delay, no allpass decorrelation)
-        if (pad.vintageDrumPatch?.usesSampleBank == true) {
+        if (pad.vintageDrumPatch?.isMachineVoice == true) {
             return OfflineFloatAdmission.floats(mono.size * 2) { idx ->
                 if ((idx and 1023) == 0) checkCancelled()
                 val s = mono[idx ushr 1]

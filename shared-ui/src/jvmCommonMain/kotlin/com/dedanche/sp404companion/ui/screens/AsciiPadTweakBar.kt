@@ -94,7 +94,7 @@ fun AsciiPadTweakBar(
     val slot = state.activePads.getOrNull(idx)
     val kitPad = slot?.kitPad
     val activePad = kitPad?.takeIf { !slot.isEmptyCollectorSlot() }
-    val samplePatch = activePad?.vintageDrumPatch?.takeIf { it.usesSampleBank }
+    val samplePatch = activePad?.vintageDrumPatch?.takeIf { it.isMachineVoice }
     val hasPad = activePad != null
     val (padName, telemetry, tweakVals) = remember(activePad) {
         if (activePad != null) {
@@ -212,7 +212,7 @@ fun AsciiPadTweakBar(
             }
             return@Column
         }
-        if (!hasPad && state.isVintageDrumTab && state.resolvedVintageDrumGenre.usesSampleBanks) return@Column
+        if (!hasPad && state.isVintageDrumTab) return@Column
         val toolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(toolbarScroll),

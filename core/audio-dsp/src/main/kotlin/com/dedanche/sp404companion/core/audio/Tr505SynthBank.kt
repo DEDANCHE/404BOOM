@@ -14,7 +14,7 @@ object Tr505SynthBank {
     private const val MODEL_PATH = "/old/synth/tr505.osm"
     private const val DEFAULT_SEED = 1001
 
-    private val sources = IntArray(VOICE_COUNT) { Tr505SampleBank.FIRST_ID + it }
+    private val sources = IntArray(VOICE_COUNT) { Tr505Hardware.FIRST_ID + it }
     private val rendered = ConcurrentHashMap<Int, FloatArray>()
 
     private val models: Map<Int, OldSynthModel> by lazy {
@@ -28,13 +28,13 @@ object Tr505SynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
-        val source = Tr505SampleBank.info(sourceId) ?: return null
+        val source = Tr505Hardware.info(sourceId) ?: return null
         val name = "TR-505 SYNTH " + source.name.removePrefix("TR-505 ")
         val padLabel = "505 SYNTH " + source.padLabel.removePrefix("505 ")
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Tr505SampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Tr505Hardware::drumVoice)
 
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         (0 until VOICE_COUNT).map { index ->
@@ -65,13 +65,13 @@ object Tr505SynthBank {
         return if (seed == DEFAULT_SEED) rendered.computeIfAbsent(id) { synthesize() } else synthesize()
     }
 
-    fun clock(id: Int): Int = Tr505SampleBank.clock(requireNotNull(source(id)))
+    fun clock(id: Int): Int = Tr505Hardware.clock(requireNotNull(source(id)))
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val sourceId = requireNotNull(source(patch.presetId))
-        val family = Tr505SampleBank.family(sourceId)
-        val drumVoice = Tr505SampleBank.drumVoice(sourceId)
+        val family = Tr505Hardware.family(sourceId)
+        val drumVoice = Tr505Hardware.drumVoice(sourceId)
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return Tr505SampleBank.reconstruct(dac, sourceId, family, drumVoice, patch, sampleRate, checkCancelled)
+        return Tr505Hardware.reconstruct(dac, sourceId, family, drumVoice, patch, sampleRate, checkCancelled)
     }
 }

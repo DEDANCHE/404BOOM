@@ -15,7 +15,7 @@ object DrumtraksSynthBank {
     private const val MODEL_PATH = "/old/synth/drumtraks.osm"
     private const val DEFAULT_SEED = 1001
 
-    private val sources = IntArray(VOICE_COUNT) { DrumtraksSampleBank.FIRST_ID + it }
+    private val sources = IntArray(VOICE_COUNT) { DrumtraksHardware.FIRST_ID + it }
 
     private val kit = intArrayOf(
         0, 0, 1, 2, 3, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12
@@ -33,13 +33,13 @@ object DrumtraksSynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
-        val sourceInfo = DrumtraksSampleBank.info(sourceId) ?: return null
+        val sourceInfo = DrumtraksHardware.info(sourceId) ?: return null
         val name = "DRUMTRAKS SYNTH " + sourceInfo.name.removePrefix("DRUMTRAKS ")
         val padLabel = "SCI SYNTH " + sourceInfo.padLabel.removePrefix("SCI ")
         return sourceInfo.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
-    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(DrumtraksSampleBank::drumVoice)
+    fun drumVoice(id: Int): DrumVoice? = source(id)?.let(DrumtraksHardware::drumVoice)
 
     fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
         kit.mapIndexed { padIndex, sourceIndex ->
@@ -69,16 +69,16 @@ object DrumtraksSynthBank {
         return if (seed == DEFAULT_SEED) rendered.computeIfAbsent(id) { synthesize() } else synthesize()
     }
 
-    fun clock(id: Int): Int = source(id)?.let(DrumtraksSampleBank::clock)
+    fun clock(id: Int): Int = source(id)?.let(DrumtraksHardware::clock)
         ?: requireNotNull(models[requireNotNull(source(id))]).clock
 
     fun render(patch: VintageDrumPatch, sampleRate: Int, checkCancelled: () -> Unit): FloatArray {
         val sourceId = requireNotNull(source(patch.presetId))
-        val family = DrumtraksSampleBank.family(sourceId)
-        val drumVoice = DrumtraksSampleBank.drumVoice(sourceId)
-        val clock = DrumtraksSampleBank.clock(sourceId)
+        val family = DrumtraksHardware.family(sourceId)
+        val drumVoice = DrumtraksHardware.drumVoice(sourceId)
+        val clock = DrumtraksHardware.clock(sourceId)
         val tunedClock = (clock * 2.0.pow(patch.pitchSemitones / 12.0)).roundToInt()
         val dac = eprom(patch.presetId, patch.seed, checkCancelled)
-        return DrumtraksSampleBank.reconstruct(dac, tunedClock, family, drumVoice, patch, sampleRate, checkCancelled)
+        return DrumtraksHardware.reconstruct(dac, tunedClock, family, drumVoice, patch, sampleRate, checkCancelled)
     }
 }

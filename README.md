@@ -225,7 +225,7 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose a synth model. Bundled sample banks are retained for references and saved kits.
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of seven synthesized drum machines.
 
 - **DMX SYNTH** — the DMX kit rendered by pure synthesis (no samples). Each voice model was fitted only to the bundled DMX voice at its playback clock by `tools/audio/calibrate_old_synth.py`, then written to a virtual 8-bit companded EPROM and played through the DMX clock and DAC stage. `PIT` changes the playback clock like the DMX.
 - **LM2 SYNTH** — 16-pad LM2 kit rendered by pure synthesis and calibrated only on the bundled LM-2 capture/ROM resources.

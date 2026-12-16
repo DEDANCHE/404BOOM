@@ -3,22 +3,15 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.AntiAliasFilter
 import com.dedanche.sp404companion.core.audio.DriveCharacter
 import com.dedanche.sp404companion.core.audio.PostChainProcessor
-import com.dedanche.sp404companion.core.audio.Tr505SampleBank
-import com.dedanche.sp404companion.core.audio.Tr707SampleBank
 import com.dedanche.sp404companion.core.audio.VintageDacDsp
-import com.dedanche.sp404companion.core.audio.VintageDrumGenre
-import com.dedanche.sp404companion.core.audio.VintageDrumPatch
-import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.VintageMode
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.seq.SeqAddress
 import com.dedanche.sp404companion.core.seq.SeqEvent
 import com.dedanche.sp404companion.core.seq.SeqPattern
 import com.dedanche.sp404companion.core.seq.SeqPatternBin
-import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
@@ -100,46 +93,6 @@ class VintageDacDspTest {
     }
 
     @Test
-    fun tr505TomsTimbaleAndCrashHaveHardwareVcaDecayAt48kAnd96k() {
-        val voiceIds = listOf(321, 324, 325, 326, 331)
-        for (rate in listOf(48_000, 96_000)) {
-            for (id in voiceIds) {
-                val patch = VintageDrumPatch(presetId = id, machineId = Tr505SampleBank.MACHINE).validated()
-                val rendered = Tr505SampleBank.render(patch, rate) {}
-                assertTrue("TR-505 $id @ $rate non-empty", rendered.isNotEmpty())
-                assertTrue("TR-505 $id @ $rate finite & bounded", rendered.all { it.isFinite() && abs(it) < 1f })
-                val attackRms = rms(rendered, 0, rendered.size / 4)
-                val tailRms = rms(rendered, (rendered.size * 3) / 4, rendered.size)
-                assertTrue("TR-505 $id @ $rate attack non-silent", attackRms > 0.01)
-                assertTrue(
-                    "TR-505 $id @ $rate tail ($tailRms) should decay below attack ($attackRms)",
-                    tailRms < attackRms * 0.55
-                )
-            }
-        }
-    }
-
-    @Test
-    fun tr707LowClockTomsDecayCleanlyAt48kAnd96k() {
-        val (_, pads707) = VintageDrumSynth.generateRandomKit(
-            VintageDrumGenre.TR707_SAMPLES,
-            Random(707),
-            activePadIndices = (0..15).toSet()
-        )
-        val lowTomPatch = requireNotNull(pads707[8].vintageDrumPatch)
-        assertEquals(12_500, Tr707SampleBank.clockHz(lowTomPatch.presetId))
-        for (rate in listOf(48_000, 96_000)) {
-            val rendered = Tr707SampleBank.render(lowTomPatch, rate) {}
-            assertTrue(rendered.isNotEmpty())
-            assertTrue(rendered.all { it.isFinite() && abs(it) < 1f })
-            val attackRms = rms(rendered, 0, rendered.size / 4)
-            val tailRms = rms(rendered, (rendered.size * 3) / 4, rendered.size)
-            assertTrue(attackRms > 0.01)
-            assertTrue(tailRms < attackRms * 0.5)
-        }
-    }
-
-    @Test
     fun withoutBarsNeverLeavesSingleTickGatedNoteForBinExport() {
         val barTicks = 1920
         val pattern = SeqPattern(
@@ -163,102 +116,5 @@ class VintageDacDspTest {
         assertTrue(encoded.isNotEmpty())
     }
 
-    private fun twoPoleHpf2500Rms(samples: FloatArray, start: Int, sampleRate: Int): Double {
-        if (start >= samples.size - 4) return 0.0
-        val w0 = 2.0 * Math.PI * 2500.0 / sampleRate
-        val cosW0 = kotlin.math.cos(w0)
-        val alpha = kotlin.math.sin(w0) / (2.0 * 0.7071)
-        val a0 = 1.0 + alpha
-        val b0 = ((1.0 + cosW0) * 0.5) / a0
-        val b1 = (-(1.0 + cosW0)) / a0
-        val b2 = b0
-        val a1 = (-2.0 * cosW0) / a0
-        val a2 = (1.0 - alpha) / a0
-        var x1 = 0.0
-        var x2 = 0.0
-        var y1 = 0.0
-        var y2 = 0.0
-        var sumSq = 0.0
-        var count = 0
-        for (i in samples.indices) {
-            val x0 = samples[i].toDouble()
-            val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-            x2 = x1
-            x1 = x0
-            y2 = y1
-            y1 = y0
-            if (i >= start) {
-                sumSq += y0 * y0
-                count++
-            }
-        }
-        return if (count > 0) sqrt(sumSq / count) else 0.0
-    }
 
-    @Test
-    fun tonalOldBankTomsHaveCleanHighFrequencyBodyAt96k() {
-        val sr = 96_000
-        val bodyStart = (0.045 * sr).toInt()
-        val cases = mutableListOf<Triple<String, FloatArray, Double>>()
-
-        val (_, pads707) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.TR707_SAMPLES, Random(707), (0..15).toSet())
-        for (idx in listOf(8, 9, 10)) {
-            val patch = requireNotNull(pads707[idx].vintageDrumPatch)
-            cases.add(Triple("TR-707 pad $idx", Tr707SampleBank.render(patch, sr) {}, 0.016))
-        }
-        for (id in listOf(324, 325, 326)) {
-            val patch = VintageDrumPatch(presetId = id, machineId = Tr505SampleBank.MACHINE).validated()
-            cases.add(Triple("TR-505 $id", Tr505SampleBank.render(patch, sr) {}, 0.016))
-        }
-        cases.add(
-            Triple(
-                "TR-505 Timbale 321",
-                Tr505SampleBank.render(VintageDrumPatch(presetId = 321, machineId = Tr505SampleBank.MACHINE).validated(), sr) {},
-                0.11
-            )
-        )
-        val (_, padsLm2) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.LM2_SAMPLES, Random(82), (0..15).toSet())
-        for (idx in listOf(8, 9, 10)) {
-            val patch = requireNotNull(padsLm2[idx].vintageDrumPatch)
-            cases.add(Triple("LM-2 pad $idx", com.dedanche.sp404companion.core.audio.LinnDrumSampleBank.render(patch, sr) {}, 0.025))
-        }
-        val (_, padsDmx) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.DMX_SAMPLES, Random(81), (0..15).toSet())
-        for (idx in listOf(8, 9)) {
-            cases.add(
-                Triple(
-                    "DMX pad $idx",
-                    com.dedanche.sp404companion.core.audio.OberheimSampleBank.render(requireNotNull(padsDmx[idx].vintageDrumPatch), sr) {},
-                    0.025
-                )
-            )
-        }
-        val (_, padsRz1) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.RZ1_SAMPLES, Random(86), (0..15).toSet())
-        cases.add(
-            Triple(
-                "RZ-1 pad 8",
-                com.dedanche.sp404companion.core.audio.Rz1SampleBank.render(requireNotNull(padsRz1[8].vintageDrumPatch), sr) {},
-                0.035
-            )
-        )
-        val (_, pads626) = VintageDrumSynth.generateRandomKit(VintageDrumGenre.TR626_SAMPLES, Random(626), (0..15).toSet())
-        for (idx in listOf(8, 9, 10)) {
-            cases.add(
-                Triple(
-                    "TR-626 pad $idx",
-                    com.dedanche.sp404companion.core.audio.Tr626SampleBank.render(requireNotNull(pads626[idx].vintageDrumPatch), sr) {},
-                    0.025
-                )
-            )
-        }
-
-        for ((label, audio, maxRatio) in cases) {
-            assertTrue("$label non-empty", audio.isNotEmpty())
-            assertTrue("$label finite & < 1f", audio.all { it.isFinite() && abs(it) < 1f })
-            val bodyRms = rms(audio, bodyStart, audio.size)
-            assertTrue("$label body non-silent ($bodyRms)", bodyRms > 0.01)
-            val hpRms = twoPoleHpf2500Rms(audio, bodyStart, sr)
-            val ratio = hpRms / bodyRms
-            assertTrue("$label HF hiss ratio $ratio should be < $maxRatio", ratio < maxRatio)
-        }
-    }
 }

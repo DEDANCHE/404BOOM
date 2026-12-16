@@ -2,7 +2,7 @@ package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.GroovePattern
-import com.dedanche.sp404companion.core.audio.LinnDrumSampleBank
+import com.dedanche.sp404companion.core.audio.Lm2Hardware
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
@@ -43,14 +43,14 @@ class Lm2SynthBankTest {
         val seen = mutableSetOf<Int>()
         for (pad in pads) {
             val patch = requireNotNull(pad.vintageDrumPatch)
-            assertTrue(patch.usesSampleBank)
+            assertTrue(patch.isMachineVoice)
             assertEquals(Lm2SynthBank.MACHINE, patch.machineId)
             assertEquals("LM2 SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
             seen += patch.presetId
         }
         assertEquals(16, seen.size)
         assertTrue(seen.all(Lm2SynthBank::contains))
-        assertTrue(seen.none(LinnDrumSampleBank::contains))
+        assertTrue(seen.none(Lm2Hardware::contains))
 
         val remapped = AsciiGrooveSequencer.remapForVintageMachine(
             GroovePattern(name = "t", steps = List(16) { listOf(1) }),
@@ -66,8 +66,8 @@ class Lm2SynthBankTest {
             val dac = Lm2SynthBank.eprom(id)
             assertTrue("LM2 synth voice $id must be non-empty", dac.isNotEmpty())
             assertTrue(dac.all { it.isFinite() && abs(it) <= 1f })
-            val sourceId = LinnDrumSampleBank.FIRST_ID + index
-            if (LinnDrumSampleBank.recorded(sourceId)) {
+            val sourceId = Lm2Hardware.FIRST_ID + index
+            if (Lm2Hardware.recorded(sourceId)) {
                 assertTrue(dac.all {
                     val q = (it * 32768f).toInt()
                     abs(it * 32768f - q) < 1f

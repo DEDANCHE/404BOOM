@@ -7,7 +7,7 @@ fun KitPad.hatPriority(): Int {
         10, 32 -> return 1
     }
     val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
-        ?: vintageDrumPatch?.let { VintageDrumSynth.sampleDrumVoice(it.presetId) }
+        ?: vintageDrumPatch?.let { VintageDrumSynth.drumVoice(it.presetId) }
     val articulation = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation
         ?: chipPatch?.articulation ?: additivePatch?.articulation
     return when (voice) {

@@ -42,7 +42,7 @@ class SourceAuditRegressionTest {
 
     @Test
     fun restoresLegacyOldSettingsAndKeepsTheArchivedRender() {
-        val patch = VintageDrumPatch(presetId = LinnDrumSampleBank.FIRST_ID).validated()
+        val patch = VintageDrumPatch(presetId = Lm2SynthBank.FIRST_ID).validated()
         val pcm = shortArrayOf(-2048, 1024, 4096)
         val stereo = shortArrayOf(-2048, -1024, 1024, 512, 4096, 2048)
         val slot = KitPad(0, "Archived LinnDrum", pcm, vintageDrumPatch = patch, stereoPcm = stereo,

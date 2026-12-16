@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion
 
-import com.dedanche.sp404companion.core.audio.DrumtraksSampleBank
+import com.dedanche.sp404companion.core.audio.DrumtraksHardware
 import com.dedanche.sp404companion.core.audio.DrumtraksSynthBank
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
@@ -42,7 +42,7 @@ class DrumtraksSynthBankTest {
         val seen = mutableSetOf<Int>()
         for (pad in pads) {
             val patch = requireNotNull(pad.vintageDrumPatch)
-            assertTrue(patch.usesSampleBank)
+            assertTrue(patch.isMachineVoice)
             assertTrue(patch.hasNativePitch)
             assertEquals(DrumtraksSynthBank.MACHINE, patch.machineId)
             assertEquals("DRUMTRAKS SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
@@ -50,7 +50,7 @@ class DrumtraksSynthBankTest {
         }
         assertEquals(13, seen.size)
         assertTrue(seen.all(DrumtraksSynthBank::contains))
-        assertTrue(seen.none(DrumtraksSampleBank::contains))
+        assertTrue(seen.none(DrumtraksHardware::contains))
     }
 
     @Test
@@ -60,8 +60,8 @@ class DrumtraksSynthBankTest {
             val dac = DrumtraksSynthBank.eprom(id)
             assertTrue(dac.isNotEmpty())
             assertTrue(dac.all { OberheimEprom.decode(OberheimEprom.encode(it.toDouble())) == it })
-            val sourceId = DrumtraksSampleBank.FIRST_ID + index
-            assertEquals(DrumtraksSampleBank.clock(sourceId), DrumtraksSynthBank.clock(id))
+            val sourceId = DrumtraksHardware.FIRST_ID + index
+            assertEquals(DrumtraksHardware.clock(sourceId), DrumtraksSynthBank.clock(id))
         }
     }
 

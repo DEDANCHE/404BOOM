@@ -201,7 +201,7 @@ fun KitPad.telemetrySummary(): String {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
-    vintageDrumPatch?.usesSampleBank == true -> {
+    vintageDrumPatch?.isMachineVoice == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         when (info.machineId) {
             0 -> "DMX · 6 CTRL"

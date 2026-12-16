@@ -479,7 +479,7 @@ class RandomPadGeneratorViewModel(
                         selectedMalletGenre = restored.selectedMalletGenre,
                         resolvedMalletGenre = resMallet,
                         malletSeedHex = restored.malletSeedHex,
-                        selectedVintageDrumGenre = VintageDrumSynth.playableSelection(restored.selectedVintageDrumGenre),
+                        selectedVintageDrumGenre = restored.selectedVintageDrumGenre,
                         resolvedVintageDrumGenre = resVintage,
                         vintageDrumSeedHex = restored.vintageDrumSeedHex,
                         selectedScale = restored.selectedScale,
@@ -916,7 +916,6 @@ class RandomPadGeneratorViewModel(
     }
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
-        if (VintageDrumSynth.playableSelection(genre) != genre) return
         cancelRollForTab(VintageDrumSynth.TAB)
         val current = _state.value
         val prevMachine = current.selectedVintageDrumGenre.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup

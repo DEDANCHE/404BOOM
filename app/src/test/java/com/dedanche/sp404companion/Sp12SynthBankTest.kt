@@ -6,7 +6,7 @@ import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
 import com.dedanche.sp404companion.core.audio.Tr505SynthBank
-import com.dedanche.sp404companion.core.audio.Sp12SampleBank
+import com.dedanche.sp404companion.core.audio.Sp12Hardware
 import com.dedanche.sp404companion.core.audio.Sp12SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
@@ -39,7 +39,7 @@ class Sp12SynthBankTest {
         )
         assertEquals(expected.size, Sp12SynthBank.VOICE_COUNT)
         for ((sourceId, _) in expected) {
-            val synthId = Sp12SynthBank.FIRST_ID + (sourceId - Sp12SampleBank.FIRST_ID)
+            val synthId = Sp12SynthBank.FIRST_ID + (sourceId - Sp12Hardware.FIRST_ID)
             assertEquals(26_042, Sp12SynthBank.clock(synthId))
             assertTrue(Sp12SynthBank.eprom(synthId).isNotEmpty())
         }
@@ -47,7 +47,7 @@ class Sp12SynthBankTest {
 
     @Test
     fun twoSynthKitsKeepTheOriginalSp12BankDistinctAndCoverAllSources() {
-        assertTrue(Sp12SynthBank.FIRST_ID >= Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT)
+        assertTrue(Sp12SynthBank.FIRST_ID >= Sp12Hardware.FIRST_ID + Sp12Hardware.VOICE_COUNT)
         assertEquals(
             listOf(VintageDrumGenre.SP12_SYNTH_A, VintageDrumGenre.SP12_SYNTH_B),
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.SP12_SYNTH)
@@ -69,7 +69,7 @@ class Sp12SynthBankTest {
             assertEquals(listOf(0, 2, 14), pads.filter { it.pcm.isNotEmpty() }.map { it.padIndex })
             for ((index, pad) in pads.withIndex()) {
                 val patch = requireNotNull(pad.vintageDrumPatch)
-                assertTrue(patch.usesSampleBank)
+                assertTrue(patch.isMachineVoice)
                 assertTrue(patch.hasNativePitch)
                 assertTrue(patch.isSp12Voice)
                 assertEquals("SP-12 SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
@@ -78,7 +78,7 @@ class Sp12SynthBankTest {
         }
         assertEquals(24, seen.map { it - Sp12SynthBank.FIRST_ID }.distinct().size)
         assertTrue(seen.all(Sp12SynthBank::contains))
-        assertTrue(seen.all { it !in Sp12SampleBank.FIRST_ID until Sp12SampleBank.FIRST_ID + Sp12SampleBank.VOICE_COUNT })
+        assertTrue(seen.all { it !in Sp12Hardware.FIRST_ID until Sp12Hardware.FIRST_ID + Sp12Hardware.VOICE_COUNT })
     }
 
     @Test

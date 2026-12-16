@@ -1,7 +1,7 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
-import com.dedanche.sp404companion.core.audio.Tr505SampleBank
+import com.dedanche.sp404companion.core.audio.Tr505Hardware
 import com.dedanche.sp404companion.core.audio.Tr505SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
@@ -51,14 +51,14 @@ class Tr505SynthBankTest {
         val seen = mutableSetOf<Int>()
         for (pad in pads) {
             val patch = requireNotNull(pad.vintageDrumPatch)
-            assertTrue(patch.usesSampleBank)
+            assertTrue(patch.isMachineVoice)
             assertEquals(Tr505SynthBank.MACHINE, patch.machineId)
             assertEquals("TR-505 SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
             seen += patch.presetId
         }
         assertEquals(16, seen.size)
         assertTrue(seen.all(Tr505SynthBank::contains))
-        assertTrue(seen.none(Tr505SampleBank::contains))
+        assertTrue(seen.none(Tr505Hardware::contains))
     }
 
     @Test
@@ -70,34 +70,6 @@ class Tr505SynthBankTest {
             assertTrue(dac.all { it.isFinite() && abs(it) <= 1f })
             assertEquals(25_000, Tr505SynthBank.clock(id))
             assertTrue(dac.all { abs(it * 128f - kotlin.math.round(it * 128f).toFloat()) < 1e-4f })
-        }
-    }
-
-    @Test
-    fun revisedClapAndCrashKeepTheirReferenceEnvelopesAfterTheDac() {
-        val references = Tr505SampleBank.generateKit(emptySet()) {}
-        val models = Tr505SynthBank.generateKit(emptySet()) {}
-        for (rate in listOf(48_000, 96_000)) OfflineRenderRate.at(rate) {
-            for ((index, limitDb) in listOf(3 to 1.25, 15 to 0.41)) {
-                val reference = VintageDrumSynth.renderFloat(requireNotNull(references[index].vintageDrumPatch))
-                val result = VintageDrumSynth.renderFloat(requireNotNull(models[index].vintageDrumPatch))
-                assertEquals(reference.size, result.size)
-                val window = rate / 200
-                fun envelope(pcm: FloatArray): DoubleArray {
-                    val energy = DoubleArray(pcm.size + 1)
-                    for (i in pcm.indices) energy[i + 1] = energy[i] + pcm[i].toDouble() * pcm[i]
-                    return DoubleArray(pcm.size) { i ->
-                        (energy[minOf(pcm.size, i + window / 2 + 1)] - energy[maxOf(0, i - window / 2)]) / window
-                    }
-                }
-                val a = envelope(reference)
-                val b = envelope(result)
-                val floor = a.max() * 1e-5
-                val live = a.indices.filter { a[it] > floor }
-                val error = live.sumOf { a[it] * abs(10 * log10((a[it] + 1e-12) / (b[it] + 1e-12))) } /
-                    live.sumOf { a[it] }
-                assertTrue("${references[index].name} at $rate Hz has $error dB envelope error", error < limitDb)
-            }
         }
     }
 

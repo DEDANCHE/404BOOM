@@ -701,55 +701,41 @@ object AsciiGrooveSequencer {
 
     /** Remaps standard `[OLD]` pad triggers to match each vintage machine's actual pad layout & empty slots. */
     fun remapForVintageMachine(mapped: GroovePattern, vintageDrumGenre: VintageDrumGenre): GroovePattern {
-        if (vintageDrumGenre.usesSampleBanks && (
-                vintageDrumGenre.machineGroup == VintageMachineGroup.LM2 ||
-                    vintageDrumGenre.machineGroup == VintageMachineGroup.LM2_SYNTH ||
-                    vintageDrumGenre.machineGroup == VintageMachineGroup.TR505 ||
-                    vintageDrumGenre.machineGroup == VintageMachineGroup.TR505_SYNTH ||
-                    vintageDrumGenre == VintageDrumGenre.TR626_LATIN_SAMPLES ||
-                    vintageDrumGenre == VintageDrumGenre.TR626_SYNTH_LATIN
-                )
+        if (vintageDrumGenre.machineGroup in setOf(
+                VintageMachineGroup.DMX_SYNTH, VintageMachineGroup.LM2_SYNTH, VintageMachineGroup.TR505_SYNTH
+            ) || vintageDrumGenre == VintageDrumGenre.TR626_SYNTH_LATIN
         ) {
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.map { pad -> if (pad == 1) 0 else pad }.distinct()
             })
         }
-        if ((vintageDrumGenre.machineGroup == VintageMachineGroup.DMX ||
-                vintageDrumGenre.machineGroup == VintageMachineGroup.DMX_SYNTH) && vintageDrumGenre.usesSampleBanks
-        ) {
-            // DMX_SAMPLES and DMX_SYNTH pad 1 is Reggae Snare, not Alt Kick.
-            return mapped.copy(steps = mapped.steps.map { step ->
-                step.map { pad -> if (pad == 1) 0 else pad }.distinct()
-            })
-        }
-        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR ||
-            vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR_SYNTH) {
+        if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR_SYNTH) {
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.mapNotNull { pad ->
-                    when (DrumulatorSampleBank.baseGenre(vintageDrumGenre)) {
-                        VintageDrumGenre.DRUMULATOR_STOCK -> when (pad) {
+                    when (vintageDrumGenre) {
+                        VintageDrumGenre.DRUMULATOR_SYNTH_STOCK -> when (pad) {
                             12 -> 2
                             15 -> null
                             else -> pad
                         }
-                        VintageDrumGenre.DRUMULATOR_ROCK -> when (pad) {
+                        VintageDrumGenre.DRUMULATOR_SYNTH_ROCK -> when (pad) {
                             12 -> 5
                             13 -> 7
                             else -> pad
                         }
-                        VintageDrumGenre.DRUMULATOR_JAZZ -> when (pad) {
+                        VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ -> when (pad) {
                             12 -> 7
                             13 -> null
                             14 -> 12
                             else -> pad
                         }
-                        VintageDrumGenre.DRUMULATOR_ELECTRIC1 -> when (pad) {
+                        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1 -> when (pad) {
                             7 -> 5
                             15 -> 13
                             else -> pad
                         }
-                        VintageDrumGenre.DRUMULATOR_ELECTRIC2 -> if (pad == 13) 11 else pad
-                        VintageDrumGenre.DRUMULATOR_ALTERNATIVE -> when (pad) {
+                        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2 -> if (pad == 13) 11 else pad
+                        VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE -> when (pad) {
                             12 -> 2
                             13 -> 11
                             else -> pad
@@ -796,7 +782,7 @@ object AsciiGrooveSequencer {
         malletGenre: MalletGenre = MalletGenre.ANY,
         malletNotes: List<Int?>? = null,
         malletRootNote: Int = 60,
-        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SAMPLES
+        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SYNTH
     ): GroovePattern {
         if (activeTab == DrumHitBank.BASS_DRUM.tab) return BASS_DRUM_GROOVE
         if (activeTab == DrumHitBank.SNARE_DRUM.tab) return SNARE_DRUM_GROOVE

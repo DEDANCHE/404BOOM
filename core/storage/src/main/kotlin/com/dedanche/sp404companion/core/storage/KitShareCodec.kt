@@ -8,6 +8,7 @@ import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Sub808Synth
+import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,15 +65,6 @@ object KitShareCodec {
         else -> true
     }
 
-    fun isSampleBankEmptySlot(engineTag: String, genre: String, index: Int): Boolean =
-        engineTag == "OLD" && when {
-            genre == "TR707_SAMPLES" -> index == 12
-            genre == "TR727_SAMPLES" -> index == 7
-            genre == "RZ1_SAMPLES" -> index == 1 || index == 5 || index == 12
-            genre.startsWith("DRUMTRAKS") -> index == 1 || index == 5 || index == 10
-            else -> false
-        }
-
     fun supportsSnapshot(engineTag: String): Boolean = engineTag in snapshotEngines
 
     fun isPortableCode(engineTag: String, code: String): Boolean {
@@ -99,12 +91,6 @@ object KitShareCodec {
         val snapshot = JSONArray()
         for (slot in pads) {
             val pad = slot.kitPad
-            if (isSampleBankEmptySlot(engineTag, genreEnumName, slot.index) &&
-                pad.name.isEmpty() && pad.pcm.isEmpty() && pad.stereoPcm == null && !KitShaper.hasPatch(pad)
-            ) {
-                snapshot.put(JSONObject().put("empty", true))
-                continue
-            }
             if (!acceptsSnapshotPatch(engineTag, pad)) return ""
             if (pad.renderRecipe == null || pad.pcm.isEmpty() || pad.stereoPcm != null) return ""
             if (pad.name.isBlank() || pad.name.length > 128 || pad.muteGroup !in 0..16) return ""
@@ -162,6 +148,7 @@ object KitShareCodec {
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
         val genreName = parts[2]
+        if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
@@ -182,7 +169,7 @@ object KitShareCodec {
                 )
             }.getOrNull() ?: return null
         } else null
-        val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask, engineTag, genreName) ?: return null) else null
+        val padSnapshot = if (exact) (decodeSnapshot(parts[11], lockMask, engineTag) ?: return null) else null
         return DecodedKitShareCode(
             engineTag = engineTag,
             genreName = genreName,
@@ -196,7 +183,7 @@ object KitShareCodec {
         )
     }
 
-    private fun decodeSnapshot(payload: String, lockMask: Int, engineTag: String, genreName: String): List<SharedPadSnapshot>? = runCatching {
+    private fun decodeSnapshot(payload: String, lockMask: Int, engineTag: String): List<SharedPadSnapshot>? = runCatching {
         val compressed = Base64.getUrlDecoder().decode(payload)
         val data = GZIPInputStream(compressed.inputStream()).use {
             PcmStorageIo.readBoundedBytes(it, MAX_SNAPSHOT_BYTES)
@@ -206,11 +193,6 @@ object KitShareCodec {
         List(16) { index ->
             val entry = pads.getJSONObject(index)
             val locked = lockMask and (1 shl index) != 0
-            if (entry.optBoolean("empty")) {
-                if (!isSampleBankEmptySlot(engineTag, genreName, index)) return null
-                val empty = ShortArray(0)
-                return@List SharedPadSnapshot(StoredPadSlot(index, KitPad(index, "", empty), isLocked = locked), empty.contentHashCode())
-            }
             val name = entry.getString("name")
             val mute = entry.getInt("mute")
             if (name.isBlank() || name.length > 128 || mute !in 0..16) return null

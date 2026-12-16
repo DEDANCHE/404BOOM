@@ -336,7 +336,7 @@ object KitShaper {
     }
 
     private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
-        pad.vintageDrumPatch?.takeIf { it.usesSampleBank && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
+        pad.vintageDrumPatch?.takeIf { it.isMachineVoice && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
             val pcm = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
                 VintageDrumSynth.render(it, checkCancelled = checkCancelled)
             }
@@ -726,7 +726,7 @@ object KitShaper {
                 ExportRateConverter.doubleRate(pcm, channels, checkCancelled) to channels
             } else pcm to channels
         }
-        pad.vintageDrumPatch?.takeIf { it.usesSampleBank }?.let {
+        pad.vintageDrumPatch?.takeIf { it.isMachineVoice }?.let {
             val mono = VintageDrumSynth.renderFloat(it, checkCancelled = checkCancelled)
             return@at if (exportStereo) OfflineFloatAdmission.floats(mono.size * 2) { i -> mono[i / 2] } to 2 else mono to 1
         }

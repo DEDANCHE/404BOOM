@@ -1,4 +1,4 @@
-"""Fit pure-synthesis [OLD] voice models to the machine banks bundled with the app.
+"""Fit pure-synthesis [OLD] voice models to recordings supplied outside the repository.
 
 Usage:
   python tools/audio/calibrate_old_synth.py dmx [--report]
@@ -10,7 +10,7 @@ Usage:
   python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --report
   python tools/audio/calibrate_old_synth.py dmx --refine-model <dmx.osm> --out <new.osm>
 
-Each bundled voice is analysed at its hardware playback clock, after the same
+Each reference voice is analysed at its hardware playback clock, after the same
 leading-silence trim the app applies before playback, and reduced to a parametric
 model: partials (tracked glides for membranes, fixed modes otherwise) with
 per-frame complex amplitudes, a trigger pulse through the band filterbank for the
@@ -22,13 +22,14 @@ expected filterbank output, with non-negative least squares on the band
 cross-leakage, then corrected for the per-sample gain interpolation and for the
 noise added by the machine's 8-bit companding.
 
-Only the machine's own bundled bank is read.  The output is a text model file
-under app/src/main/resources/old/synth/ that contains no audio samples.
+Set OLD_CALIBRATION_REFERENCES to the directory containing the reference recordings.
+The output is a synthesis model containing no recorded audio.
 The synthesis below must stay in lockstep with OldMachineSynth.kt.
 Dependencies: numpy and scipy.
 """
 
 import argparse
+import os
 import re
 import wave
 from pathlib import Path
@@ -40,7 +41,7 @@ from scipy.sparse import block_diag, csr_matrix, diags, hstack, identity
 from scipy.sparse.linalg import spsolve
 
 ROOT = Path(__file__).resolve().parents[2]
-RES = ROOT / "app/src/main/resources/old"
+RES = Path(os.environ.get("OLD_CALIBRATION_REFERENCES", ROOT / "tools/audio/references/old"))
 
 BANDS = 32
 BAND_LO_HZ = 30.0
@@ -217,7 +218,7 @@ LOGARITHMIC = np.array([int(32767.0 * np.exp(c / 23.08) / 255.0) for c in range(
 
 
 def load_drumtraks(stem):
-    """Decode the bundled raw AM6070 EPROM bytes exactly as DrumtraksSampleBank does."""
+    """Decode the bundled raw AM6070 EPROM bytes exactly as DrumtraksHardware does."""
     data = (RES / "drumtraks" / f"{stem}.dtc").read_bytes()
     out = np.empty(len(data), dtype=float)
     for i, code in enumerate(data):
@@ -285,7 +286,7 @@ def load_lm2(stem, recorded):
 
 
 def trim_leading_silence(x, clock, threshold=0.005, min_trim_ms=1.5):
-    """Mirrors VintageDacDsp.trimLeadingSilence, applied by OberheimSampleBank before playback."""
+    """Mirrors VintageDacDsp.trimLeadingSilence, applied by DmxHardware before playback."""
     loud = np.flatnonzero(np.abs(x) > threshold)
     if len(loud) == 0 or loud[0] <= int(clock * min_trim_ms / 1000):
         return x
@@ -1150,8 +1151,8 @@ def load_drumulator(folder, stem):
 
 
 def drumulator_voices():
-    """Read the six exact preset tables directly from DrumulatorSampleBank.kt."""
-    source = (ROOT / "app/src/main/java/com/dedanche/sp404companion/core/audio/DrumulatorSampleBank.kt").read_text()
+    """Read the six exact preset tables directly from DrumulatorHardware.kt."""
+    source = (ROOT / "core/audio-dsp/src/main/kotlin/com/dedanche/sp404companion/core/audio/DrumulatorHardware.kt").read_text()
     preset_pattern = re.compile(
         r'Preset\(\s*VintageDrumGenre\.[A-Z0-9_]+,\s*"([^"]+)",\s*listOf\((.*?)\)\s*\)',
         re.S
