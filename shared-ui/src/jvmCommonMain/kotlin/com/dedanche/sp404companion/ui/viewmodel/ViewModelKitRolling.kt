@@ -706,7 +706,6 @@ fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false)
         val selected = current.selectedVintageDrumGenre
         val roll = GenerationCoordinator.prepare(selected, VintageDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
-        if (unlocked.isEmpty()) return@launch
         val resolvedGenre = roll.resolvedGenre
         val sameMachine = resolvedGenre.machineGroup != null &&
             resolvedGenre.machineGroup == current.resolvedVintageDrumGenre.machineGroup
