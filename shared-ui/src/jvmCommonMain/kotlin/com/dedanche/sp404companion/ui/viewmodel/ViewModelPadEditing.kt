@@ -618,6 +618,18 @@ private fun RandomPadGeneratorViewModel.transformSelectedPadPatch(
     }
 }
 
+fun RandomPadGeneratorViewModel.rerollPad(padIndex: Int) {
+    val idx = padIndex.coerceIn(0, 15)
+    _state.update { it.copy(selectedPadIndex = idx) }
+    rerollSelectedPad()
+}
+
+fun RandomPadGeneratorViewModel.mutatePad(padIndex: Int) {
+    val idx = padIndex.coerceIn(0, 15)
+    _state.update { it.copy(selectedPadIndex = idx) }
+    mutateSelectedPad()
+}
+
 fun RandomPadGeneratorViewModel.rerollSelectedPad() {
     val snap = _state.value
     val tab = snap.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: return

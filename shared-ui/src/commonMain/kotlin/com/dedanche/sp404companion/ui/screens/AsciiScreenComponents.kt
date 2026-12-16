@@ -136,14 +136,14 @@ fun AsciiTabButton(
         text = label,
         color = if (selected) contrastOnFill(fg, bg) else fg,
         fontFamily = FontFamily.Monospace,
-        fontSize = 11.sp,
+        fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
         modifier = Modifier
             .background(if (selected) fg else bg)
             .then(input)
-            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .padding(horizontal = if (isDesktopPlatform) 10.dp else 6.dp, vertical = 8.dp)
     )
 }
 
@@ -162,7 +162,7 @@ fun AsciiActionButton(
             .border(2.dp, if (enabled) fg else fg.copy(alpha = 0.35f))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = if (isDesktopPlatform) 6.dp else 8.dp, horizontal = if (isDesktopPlatform) 6.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -170,14 +170,14 @@ fun AsciiActionButton(
             text = "[$title]",
             color = if (enabled) fg else fg.copy(alpha = 0.4f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
+            fontSize = if (isDesktopPlatform) 16.sp else 13.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = subtitle,
             color = if (enabled) fg.copy(alpha = 0.92f) else fg.copy(alpha = 0.35f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = if (isDesktopPlatform) 12.sp else 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

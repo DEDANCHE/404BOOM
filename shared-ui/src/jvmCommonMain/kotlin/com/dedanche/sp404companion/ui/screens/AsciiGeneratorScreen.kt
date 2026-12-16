@@ -154,6 +154,7 @@ fun AsciiGeneratorScreen(
     var activeDrag by drag::activeDrag
     var dragRootPos by drag::dragRootPos
     var clearArmed by remember { mutableStateOf(false) }
+    var showOptionsPopup by remember { mutableStateOf(false) }
     LaunchedEffect(clearArmed) {
         if (clearArmed) {
             kotlinx.coroutines.delay(3000)
@@ -169,7 +170,8 @@ fun AsciiGeneratorScreen(
     }
     val hoveredDropTarget = drag.hoveredDropTarget
 
-    PlatformBackHandler(enabled = showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
+    PlatformBackHandler(enabled = showOptionsPopup || showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
+        showOptionsPopup = false
         showGenrePicker = false
         showScalePicker = false
         showBankPicker = false
@@ -266,6 +268,15 @@ fun AsciiGeneratorScreen(
                 var selectedCategory by remember { mutableStateOf(0) }
                 var lastPadsSubTab by remember { mutableIntStateOf(EngineTab.COLLECTOR_TAB_ID) }
                 LaunchedEffect(state.activeTab) {
+                    if (isDesktopPlatform && state.isTrXsTab) {
+                        viewModel.setTab(EngineTab.COLLECTOR_TAB_ID)
+                        return@LaunchedEffect
+                    }
+                    if (isDesktopPlatform && state.activeTab == 19) {
+                        showOptionsPopup = true
+                        viewModel.setTab(viewModel.lastKitTab)
+                        return@LaunchedEffect
+                    }
                     val owner = categories.firstOrNull { (_, _, tabs) -> tabs.any { it.first == state.activeTab } }
                     if (owner != null) selectedCategory = owner.first
                     if (state.isPadsSection) lastPadsSubTab = state.activeTab
@@ -319,8 +330,17 @@ fun AsciiGeneratorScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsciiTabButton(label = "[OPT]", selected = state.activeTab == 19, fg = fg, bg = bg) {
-                                viewModel.setTab(19)
+                            AsciiTabButton(
+                                label = "[OPT]",
+                                selected = if (isDesktopPlatform) showOptionsPopup else state.activeTab == 19,
+                                fg = fg,
+                                bg = bg
+                            ) {
+                                if (isDesktopPlatform) {
+                                    showOptionsPopup = !showOptionsPopup
+                                } else {
+                                    viewModel.setTab(19)
+                                }
                             }
                             if (state.usbConnected) {
                                 Text(
@@ -352,13 +372,15 @@ fun AsciiGeneratorScreen(
                             ) {
                                 viewModel.setTab(EngineTab.COLLECTOR_TAB_ID)
                             }
-                            AsciiTabButton(
-                                label = "[TR-Xs]",
-                                selected = state.isTrXsTab,
-                                fg = accent,
-                                bg = bg
-                            ) {
-                                viewModel.setTab(EngineTab.TR_XS_TAB_ID)
+                            if (!isDesktopPlatform) {
+                                AsciiTabButton(
+                                    label = "[TR-Xs]",
+                                    selected = state.isTrXsTab,
+                                    fg = accent,
+                                    bg = bg
+                                ) {
+                                    viewModel.setTab(EngineTab.TR_XS_TAB_ID)
+                                }
                             }
                             Text(
                                 text = "|",
@@ -379,7 +401,7 @@ fun AsciiGeneratorScreen(
                                         viewModel.selectCollectorBank(bIdx)
                                     }
                                 }
-                            } else {
+                            } else if (!isDesktopPlatform && state.isTrXsTab) {
                                 AsciiTabButton(
                                     label = "[TR-6S ${state.tr6sFilledCount}/6]",
                                     selected = state.trXsActiveMachine == MachineType.TR_6S,
@@ -518,7 +540,7 @@ fun AsciiGeneratorScreen(
                 return@Column
             }
 
-            if (state.isTrXsTab) {
+            if (!isDesktopPlatform && state.isTrXsTab) {
                 val isMonoTheme = theme == AsciiTheme.BW || theme.fgHex == theme.accentHex
                 TrXsManagerScreen(
                     kit = state.activeTrXsKit,
@@ -605,6 +627,34 @@ fun AsciiGeneratorScreen(
             onLaunchVaultRestore = onLaunchVaultRestore,
             onLaunchActiveKitPack = onLaunchActiveKitPack
         )
+
+        if (isDesktopPlatform && showOptionsPopup) {
+            PlatformPopupWindow(
+                title = "404BOOM — Options",
+                onDismiss = { showOptionsPopup = false },
+                widthDp = 680,
+                heightDp = 720
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bg)
+                        .padding(12.dp)
+                ) {
+                    AsciiOptionsTab(
+                        state = state,
+                        fg = fg,
+                        bg = bg,
+                        accent = accent,
+                        dim = dim,
+                        prismColors = prismColors,
+                        viewModel = viewModel,
+                        onLaunchSmpBankPull = onLaunchSmpBankPull,
+                        onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
+                    )
+                }
+            }
+        }
 
 
         activeDrag?.let { drag ->

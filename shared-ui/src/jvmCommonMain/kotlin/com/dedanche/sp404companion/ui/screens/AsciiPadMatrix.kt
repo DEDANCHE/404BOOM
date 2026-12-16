@@ -87,14 +87,14 @@ fun AsciiScaleStrip(
             modifier = Modifier
                 .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
                 .clickable(enabled = enabled, onClick = onCycleRoot)
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "KEY:${Sub808Synth.noteName(rootNote)}",
                 color = if (enabled) accent else accent.copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -105,14 +105,14 @@ fun AsciiScaleStrip(
                 .weight(1f)
                 .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
                 .clickable(enabled = enabled, onClick = onOpenScalePicker)
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "SCALE: ${scale.shortAsciiLabel()}",
                 color = if (enabled) fg else fg.copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -211,62 +211,80 @@ fun AsciiCollectorDropZone(
     val isTr8sHovered = hoveredTarget == DropZoneTarget.TR_8S || (state.trDropLinkBoth && hoveredTarget == DropZoneTarget.TR_6S)
 
     Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        modifier = if (isDesktopPlatform) {
+            Modifier.fillMaxWidth().height(72.dp)
+        } else {
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+        },
+        horizontalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 6.dp else 4.dp)
     ) {
-        CollectorDropTile(
-            title = if (isSp404Hovered) "SP404 B$bankNum #$slotNum" else "SP404MK2 B$bankNum",
-            slots = slotsBar,
-            count = "$filled/16",
-            hovered = isSp404Hovered,
-            dragging = activeDrag != null,
-            fg = fg, bg = bg, dim = dim, accent = accent,
-            modifier = Modifier.weight(1.16f),
-            onBoundsChanged = onSp404BoundsChanged,
-            onOpen = onOpenSp404Tab
-        )
-        CollectorDropTile(
-            title = if (isTr6sHovered && predTr6sPad != null) "TR-6S $predTr6sPad" else "TR-6S",
-            slots = tr6sBar,
-            count = "${state.tr6sFilledCount}/${state.tr6sKit.padCount}",
-            hovered = isTr6sHovered,
-            dragging = activeDrag != null,
-            fg = fg, bg = bg, dim = dim, accent = accent,
-            modifier = Modifier.weight(0.92f),
-            onBoundsChanged = onTr6sBoundsChanged,
-            onOpen = onOpenTr6sTab
-        )
-        CollectorDropTile(
-            title = if (isTr8sHovered && predTr8sPad != null) "TR-8S $predTr8sPad" else "TR-8S",
-            slots = tr8sBar,
-            count = "${state.tr8sFilledCount}/${state.tr8sKit.padCount}",
-            hovered = isTr8sHovered,
-            dragging = activeDrag != null,
-            fg = fg, bg = bg, dim = dim, accent = accent,
-            modifier = Modifier.weight(1f),
-            onBoundsChanged = onTr8sBoundsChanged,
-            onOpen = onOpenTr8sTab
-        )
-        Box(
-            modifier = Modifier
-                .width(48.dp)
-                .heightIn(min = 60.dp)
-                .fillMaxHeight()
-                .background(if (state.trDropLinkBoth) accent else bg)
-                .border(1.dp, if (state.trDropLinkBoth) accent else dim)
-                .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
-                .padding(horizontal = 4.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (state.trDropLinkBoth) "6+8\nON" else "6+8\nOFF",
-                color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+        if (isDesktopPlatform) {
+            CollectorDropTile(
+                title = if (isSp404Hovered) "SP404 B$bankNum #$slotNum" else "SP404MK2 B$bankNum",
+                slots = slotsBar,
+                count = "$filled/16",
+                hovered = isSp404Hovered,
+                dragging = activeDrag != null,
+                fg = fg, bg = bg, dim = dim, accent = accent,
+                modifier = Modifier.fillMaxWidth(),
+                onBoundsChanged = onSp404BoundsChanged,
+                onOpen = onOpenSp404Tab
             )
+        } else {
+            CollectorDropTile(
+                title = if (isSp404Hovered) "SP404 B$bankNum #$slotNum" else "SP404MK2 B$bankNum",
+                slots = slotsBar,
+                count = "$filled/16",
+                hovered = isSp404Hovered,
+                dragging = activeDrag != null,
+                fg = fg, bg = bg, dim = dim, accent = accent,
+                modifier = Modifier.weight(1.16f),
+                onBoundsChanged = onSp404BoundsChanged,
+                onOpen = onOpenSp404Tab
+            )
+            CollectorDropTile(
+                title = if (isTr6sHovered && predTr6sPad != null) "TR-6S $predTr6sPad" else "TR-6S",
+                slots = tr6sBar,
+                count = "${state.tr6sFilledCount}/${state.tr6sKit.padCount}",
+                hovered = isTr6sHovered,
+                dragging = activeDrag != null,
+                fg = fg, bg = bg, dim = dim, accent = accent,
+                modifier = Modifier.weight(0.92f),
+                onBoundsChanged = onTr6sBoundsChanged,
+                onOpen = onOpenTr6sTab
+            )
+            CollectorDropTile(
+                title = if (isTr8sHovered && predTr8sPad != null) "TR-8S $predTr8sPad" else "TR-8S",
+                slots = tr8sBar,
+                count = "${state.tr8sFilledCount}/${state.tr8sKit.padCount}",
+                hovered = isTr8sHovered,
+                dragging = activeDrag != null,
+                fg = fg, bg = bg, dim = dim, accent = accent,
+                modifier = Modifier.weight(1f),
+                onBoundsChanged = onTr8sBoundsChanged,
+                onOpen = onOpenTr8sTab
+            )
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .heightIn(min = 60.dp)
+                    .fillMaxHeight()
+                    .background(if (state.trDropLinkBoth) accent else bg)
+                    .border(1.dp, if (state.trDropLinkBoth) accent else dim)
+                    .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (state.trDropLinkBoth) "6+8\nON" else "6+8\nOFF",
+                    color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -296,6 +314,60 @@ private fun CollectorDropTile(
         hovered -> accent.copy(alpha = 0.24f)
         dragging -> fg.copy(alpha = 0.08f)
         else -> bg
+    }
+    if (isDesktopPlatform) {
+        Column(
+            modifier = modifier
+                .fillMaxHeight()
+                .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
+                .background(fill)
+                .border(if (hovered) 2.dp else 1.dp, borderColor)
+                .clickable(enabled = !dragging, onClick = onOpen)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    color = if (hovered || dragging) accent else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = count,
+                    color = if (hovered) accent else fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                if (slotMarks.isNotEmpty()) {
+                    val slotWidth = size.width / slotMarks.length
+                    val gap = minOf(2.dp.toPx(), slotWidth / 3)
+                    for ((index, mark) in slotMarks.withIndex()) {
+                        val color = when (mark) {
+                            '█' -> if (hovered) accent else fg
+                            '▸' -> accent.copy(alpha = 0.70f)
+                            else -> dim.copy(alpha = 0.40f)
+                        }
+                        drawRect(color, Offset(index * slotWidth, 0f), Size(slotWidth - gap, size.height))
+                    }
+                }
+            }
+        }
+        return
     }
     Column(
         modifier = modifier
@@ -445,43 +517,45 @@ fun AsciiPadsCollectorStrip(
                         .padding(horizontal = 3.dp, vertical = 2.dp)
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "[->6S]",
-                    color = if (canSendSelected) accent else dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
-                        .border(1.dp, if (canSendSelected) accent else dim)
-                        .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                )
-                Text(
-                    text = "[->8S]",
-                    color = if (canSendSelected) fg else dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
-                        .border(1.dp, if (canSendSelected) fg else dim)
-                        .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                )
+            if (!isDesktopPlatform) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "[->6S]",
+                        color = if (canSendSelected) accent else dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
+                            .border(1.dp, if (canSendSelected) accent else dim)
+                            .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
+                            .padding(horizontal = 3.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "[->8S]",
+                        color = if (canSendSelected) fg else dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
+                            .border(1.dp, if (canSendSelected) fg else dim)
+                            .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
+                            .padding(horizontal = 3.dp, vertical = 2.dp)
+                    )
+                }
             }
         } else {
             Row(
@@ -543,34 +617,36 @@ fun AsciiPadsCollectorStrip(
                         .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
                         .padding(horizontal = 4.dp, vertical = 3.dp)
                 )
-                Text(
-                    text = "[->6S]",
-                    color = if (canSendSelected) accent else dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
-                        .border(1.dp, if (canSendSelected) accent else dim)
-                        .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
-                        .padding(horizontal = 4.dp, vertical = 3.dp)
-                )
-                Text(
-                    text = "[->8S]",
-                    color = if (canSendSelected) fg else dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
-                        .border(1.dp, if (canSendSelected) fg else dim)
-                        .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
-                        .padding(horizontal = 4.dp, vertical = 3.dp)
-                )
+                if (!isDesktopPlatform) {
+                    Text(
+                        text = "[->6S]",
+                        color = if (canSendSelected) accent else dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
+                            .border(1.dp, if (canSendSelected) accent else dim)
+                            .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
+                            .padding(horizontal = 4.dp, vertical = 3.dp)
+                    )
+                    Text(
+                        text = "[->8S]",
+                        color = if (canSendSelected) fg else dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
+                            .border(1.dp, if (canSendSelected) fg else dim)
+                            .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
+                            .padding(horizontal = 4.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
         if (filledPads == 0) {
@@ -605,6 +681,7 @@ fun AsciiPadMatrix(
     val viewConfig = LocalViewConfiguration.current
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
+    val canEditPadActions = isDesktopPlatform && !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
     AsciiPadGrid(modifier, isLandscape, fullWidth = true) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
@@ -618,6 +695,7 @@ fun AsciiPadMatrix(
             compactPad = compactPad,
             hapticsEnabled = state.hapticsEnabled,
             enableDragDrop = enableDragDrop,
+            canEditPadActions = canEditPadActions,
             activeTab = state.activeTab,
             viewModel = viewModel,
             haptics = haptics,
@@ -636,32 +714,37 @@ fun AsciiPadGrid(
     fullWidth: Boolean = false,
     cell: @Composable (index: Int, modifier: Modifier, compact: Boolean) -> Unit
 ) {
-    val rows = if (isLandscape) 2 else 4
-    val cols = if (isLandscape) 8 else 4
+    val useSquareDesktopGrid = isDesktopPlatform
+    val rows = if (isLandscape && !useSquareDesktopGrid) 2 else 4
+    val cols = if (isLandscape && !useSquareDesktopGrid) 8 else 4
 
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         val squareGridSize = minOf(maxWidth, maxHeight)
-        val compactPad = if (isLandscape) {
+        val compactPad = if (useSquareDesktopGrid) {
+            squareGridSize < 340.dp
+        } else if (isLandscape) {
             (maxWidth / cols) < 76.dp || (maxHeight / rows) < 64.dp
         } else {
             squareGridSize < 260.dp
         }
         val gridSize = when {
+            useSquareDesktopGrid -> Modifier.size(squareGridSize)
             isLandscape -> Modifier.fillMaxSize()
             fullWidth -> Modifier.fillMaxWidth().height(squareGridSize)
             else -> Modifier.size(squareGridSize)
         }
+        val spacing = if (useSquareDesktopGrid) 6.dp else 4.dp
         Column(
             modifier = gridSize,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing)
         ) {
             for (row in 0 until rows) {
                 Row(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spacing)
                 ) {
                     for (col in 0 until cols) {
                         cell(row * cols + col, Modifier.weight(1f).fillMaxHeight(), compactPad)
@@ -685,6 +768,7 @@ private fun AsciiPadCell(
     compactPad: Boolean,
     hapticsEnabled: Boolean,
     enableDragDrop: Boolean,
+    canEditPadActions: Boolean,
     activeTab: Int,
     viewModel: RandomPadGeneratorViewModel,
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
@@ -744,6 +828,8 @@ private fun AsciiPadCell(
         empty = isEmptySlot,
         selected = isLocked,
         lit = isTriggered,
+        onMutatePad = if (canEditPadActions && !isEmptySlot) ({ viewModel.mutatePad(idx) }) else null,
+        onRerollPad = if (canEditPadActions && !isEmptySlot) ({ viewModel.rerollPad(idx) }) else null,
         input = Modifier.pointerInput(idx, tabAtGesture, enableDragDrop) {
             val dragSlopPx = viewConfig.touchSlop * 1.5f
             val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
@@ -833,7 +919,9 @@ fun AsciiPadFace(
     empty: Boolean,
     selected: Boolean,
     lit: Boolean,
-    input: Modifier
+    input: Modifier,
+    onMutatePad: (() -> Unit)? = null,
+    onRerollPad: (() -> Unit)? = null
 ) {
     val border = when {
         lit || selected -> padPrimary
@@ -868,19 +956,65 @@ fun AsciiPadFace(
         modifier.background(background)
             .border(if (lit || selected) 2.dp else 1.dp, border)
             .then(input)
-            .padding(if (compact) 3.dp else 4.dp)
+            .padding(if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp)
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(number, color = header, fontFamily = FontFamily.Monospace,
-                    fontSize = if (compact) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
+                    fontSize = if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
                 if (marker.isNotEmpty()) {
                     Text(marker, color = markerColor, fontFamily = FontFamily.Monospace,
-                        fontSize = if (compact) 8.sp else 10.sp)
+                        fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
                 }
             }
-            Text(label, color = nameColor, fontFamily = FontFamily.Monospace, fontSize = if (compact) 9.sp else 11.sp,
+            Text(label, color = nameColor, fontFamily = FontFamily.Monospace,
+                fontSize = if (isDesktopPlatform) 17.sp else if (compact) 9.sp else 11.sp,
+                lineHeight = if (isDesktopPlatform) 20.sp else 13.sp,
+                fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (onMutatePad != null) {
+                        Text(
+                            text = "[MUT]",
+                            color = padPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, border.copy(alpha = 0.75f))
+                                .background(bg.copy(alpha = 0.85f))
+                                .clickable(onClick = onMutatePad)
+                                .padding(vertical = 7.dp)
+                        )
+                    }
+                    if (onRerollPad != null) {
+                        Text(
+                            text = "[RRL]",
+                            color = padPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, border.copy(alpha = 0.75f))
+                                .background(bg.copy(alpha = 0.85f))
+                                .clickable(onClick = onRerollPad)
+                                .padding(vertical = 7.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

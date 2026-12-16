@@ -19,4 +19,5 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 
 dependencies {
     implementation(project(":core:audio-dsp"))
+    testImplementation(libs.junit)
 }

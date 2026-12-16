@@ -44,6 +44,9 @@ interface Sp404MidiBackend {
     fun startMidiClock(bpm: Int)
     fun updateMidiClockBpm(bpm: Int)
     fun stopMidiClock()
+    fun listOutputPorts(): List<String> = emptyList()
+    fun selectedOutputPortName(): String? = null
+    fun selectOutputPort(portName: String?) {}
     fun close()
 }
 

@@ -30,7 +30,10 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.swing)
+    implementation("org.json:json:20240303")
     implementation("com.google.code.gson:gson:2.13.1")
+    testImplementation(libs.junit)
 }
 
 compose.desktop {
@@ -40,6 +43,20 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "404BOOM"
             packageVersion = "1.0.2"
+            description = "404BOOM — SP-404MK2 Companion"
+            vendor = "DEDANCHE"
+            modules("java.desktop", "java.logging")
+            windows {
+                menuGroup = "404BOOM"
+                shortcut = true
+                perUserInstall = true
+            }
+            macOS {
+                bundleID = "com.dedanche.sp404companion"
+            }
+            linux {
+                menuGroup = "AudioVideo"
+            }
         }
     }
 }
@@ -59,12 +76,17 @@ tasks.register("buildDesktopNativeAudio") {
     }
     val outNativeDir = project.file("src/main/resources/native/$osTag-$archTag")
     doLast {
-        exec {
-            commandLine("cmake", "-S", cppDir.absolutePath, "-B", buildDir.absolutePath, "-DBOOM_BUILD_DESKTOP_JNI=ON")
+        fun runCmd(vararg args: String) {
+            val exitCode = ProcessBuilder(*args)
+                .inheritIO()
+                .start()
+                .waitFor()
+            if (exitCode != 0) {
+                throw GradleException("Command failed with exit code $exitCode: ${args.joinToString(" ")}")
+            }
         }
-        exec {
-            commandLine("cmake", "--build", buildDir.absolutePath, "--config", "Release", "--target", "boom_audio")
-        }
+        runCmd("cmake", "-S", cppDir.absolutePath, "-B", buildDir.absolutePath, "-DBOOM_BUILD_DESKTOP_JNI=ON")
+        runCmd("cmake", "--build", buildDir.absolutePath, "--config", "Release", "--target", "boom_audio")
         val builtLib = buildDir.walkTopDown().firstOrNull { it.isFile && it.name == libName }
         if (builtLib != null) {
             outNativeDir.mkdirs()

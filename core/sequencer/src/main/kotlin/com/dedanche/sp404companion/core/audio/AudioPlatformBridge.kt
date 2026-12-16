@@ -6,6 +6,9 @@ package com.dedanche.sp404companion.core.audio
 interface AudioPlatformBridge {
     val isForegroundByDefault: Boolean get() = true
     fun preferredOutputDeviceId(routingMode: PreviewAudioRouting): Int = 0
+    fun listOutputDevices(): List<String> = emptyList()
+    fun selectedOutputDeviceName(): String? = null
+    fun selectOutputDevice(deviceName: String?) {}
     suspend fun playStreaming(
         pcm: ShortArray,
         sampleRate: Int,

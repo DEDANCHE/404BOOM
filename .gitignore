@@ -38,6 +38,7 @@ Captures/
 # NDK / CMake
 *.o
 *.so
+desktopApp/src/main/resources/native/
 .externalNativeBuild/
 
 # OS Specific

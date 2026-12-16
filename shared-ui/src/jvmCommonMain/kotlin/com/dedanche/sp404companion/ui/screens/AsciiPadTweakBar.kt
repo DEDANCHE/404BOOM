@@ -1,11 +1,13 @@
 package com.dedanche.sp404companion.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -56,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 @Composable
@@ -108,40 +112,75 @@ fun AsciiPadTweakBar(
     val isChoke = (activePad?.muteGroup ?: 0) > 0
     val canTweak = hasPad && !state.isExporting
     val disabledColor = dim.copy(alpha = 0.45f)
-    val panelSize = if (isLandscape) Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState()) else Modifier
+    val panelSize = when {
+        isDesktopPlatform -> Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        isLandscape -> Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())
+        else -> Modifier
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, accent)
             .background(bg)
             .then(panelSize)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(
+                horizontal = if (isDesktopPlatform) 12.dp else 8.dp,
+                vertical = if (isDesktopPlatform) 10.dp else 6.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 5.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
-                color = accent,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                previewControls()
+        if (isDesktopPlatform) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(Modifier.fillMaxWidth()) {
+                    previewControls()
+                }
+                Text(
+                    text = telemetry,
+                    color = if (hasPad) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(
-                text = telemetry,
-                color = if (hasPad) fg else dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    previewControls()
+                }
+                Text(
+                    text = telemetry,
+                    color = if (hasPad) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         if (samplePatch != null) {
             val vintageParameters = listOf(
@@ -164,16 +203,31 @@ fun AsciiPadTweakBar(
                     { onTweak(0f, 1f, 1f, 0f, 0f, -0.1f) },
                     { onTweak(0f, 1f, 1f, 0f, 0f, 0.1f) })
             )
-            val columns = if (isLandscape && panelWidth >= 676.dp) 6
-                else if (panelWidth >= 394.dp) 3 else 2
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (row in vintageParameters.chunked(columns)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (parameter in row) {
-                            TweakStepGroup(
-                                parameter, fg, dim, accent,
-                                Modifier.weight(1f).height(32.dp), canTweak
-                            )
+            if (isDesktopPlatform) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (parameter in vintageParameters) {
+                        TweakSliderRow(
+                            parameter = parameter,
+                            fg = fg,
+                            dim = dim,
+                            accent = accent,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            enabled = canTweak
+                        )
+                    }
+                }
+            } else {
+                val columns = if (isLandscape && panelWidth >= 676.dp) 6
+                    else if (panelWidth >= 394.dp) 3 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (row in vintageParameters.chunked(columns)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (parameter in row) {
+                                TweakStepGroup(
+                                    parameter, fg, dim, accent,
+                                    Modifier.weight(1f).height(32.dp), canTweak
+                                )
+                            }
                         }
                     }
                 }
@@ -436,22 +490,177 @@ fun AsciiPadTweakBar(
                 { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
                 .takeIf { !isRegisterApu || hasSidFilter }
         )
-        val columns = when {
-            isLandscape && panelWidth >= 676.dp -> 6
-            panelWidth >= 394.dp -> 3
-            else -> 2
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (row in parameters.chunked(columns)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (parameter in row) {
-                        val cell = Modifier.weight(1f).height(32.dp)
-                        if (parameter == null) Spacer(cell)
-                        else TweakStepGroup(parameter, fg, dim, accent, cell, canTweak)
+        if (isDesktopPlatform) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (parameter in parameters.filterNotNull()) {
+                    TweakSliderRow(
+                        parameter = parameter,
+                        fg = fg,
+                        dim = dim,
+                        accent = accent,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        enabled = canTweak
+                    )
+                }
+            }
+        } else {
+            val columns = when {
+                isLandscape && panelWidth >= 676.dp -> 6
+                panelWidth >= 394.dp -> 3
+                else -> 2
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (row in parameters.chunked(columns)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (parameter in row) {
+                            val cell = Modifier.weight(1f).height(32.dp)
+                            if (parameter == null) Spacer(cell)
+                            else TweakStepGroup(parameter, fg, dim, accent, cell, canTweak)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+private fun estimateNormalizedTweakValue(label: String, raw: String): Float {
+    val clean = raw.trim().lowercase()
+    if (clean.isEmpty() || clean == "---") return 0.5f
+    val numeric = Regex("[-+]?\\d+(?:\\.\\d+)?").find(clean)?.value?.toFloatOrNull() ?: return 0.5f
+    return when {
+        clean.endsWith("%") -> (numeric / 100f).coerceIn(0f, 1f)
+        clean.endsWith("k") -> {
+            val hz = (numeric * 1000f).coerceIn(200f, 16000f)
+            ((ln(hz) - ln(200f)) / (ln(16000f) - ln(200f))).coerceIn(0f, 1f)
+        }
+        clean.endsWith("ms") || label == "DEC" -> {
+            val ms = numeric.coerceIn(20f, 4000f)
+            ((ln(ms) - ln(20f)) / (ln(4000f) - ln(20f))).coerceIn(0f, 1f)
+        }
+        label == "RES" -> (numeric / 10f).coerceIn(0f, 1f)
+        label == "PIT" || label == "NCLK" -> {
+            if (clean.startsWith("+") || clean.startsWith("-")) {
+                ((numeric + 12f) / 24f).coerceIn(0f, 1f)
+            } else {
+                val hz = numeric.coerceIn(30f, 2000f)
+                ((ln(hz) - ln(30f)) / (ln(2000f) - ln(30f))).coerceIn(0f, 1f)
+            }
+        }
+        else -> (numeric / 100f).coerceIn(0f, 1f)
+    }
+}
+
+@Composable
+private fun TweakSliderRow(
+    parameter: TweakParameter,
+    fg: Color,
+    dim: Color,
+    accent: Color,
+    modifier: Modifier,
+    enabled: Boolean
+) {
+    val controlColor = if (enabled) fg else dim.copy(alpha = 0.4f)
+    val valueColor = if (enabled) accent else controlColor
+    val normalized = remember(parameter.label, parameter.value) {
+        estimateNormalizedTweakValue(parameter.label, parameter.value)
+    }
+    val latestMinus by rememberUpdatedState(parameter.minus)
+    val latestPlus by rememberUpdatedState(parameter.plus)
+    val latestNorm by rememberUpdatedState(normalized)
+    val density = LocalDensity.current
+    val stepPx = remember(density) { with(density) { 14.dp.toPx() } }
+
+    Row(
+        modifier = modifier
+            .border(1.dp, if (enabled) dim else controlColor)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = parameter.label,
+            color = dim,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(52.dp)
+        )
+        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 36.dp), parameter.minus)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(horizontal = 6.dp)
+                .then(
+                    if (enabled) {
+                        Modifier
+                            .pointerInput(parameter.label) {
+                                detectTapGestures { offset ->
+                                    val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    if (target >= latestNorm) latestPlus() else latestMinus()
+                                }
+                            }
+                            .pointerInput(parameter.label) {
+                                var accum = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { accum = 0f },
+                                    onDragEnd = { accum = 0f },
+                                    onDragCancel = { accum = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        accum += dragAmount
+                                        while (accum >= stepPx) {
+                                            latestPlus()
+                                            accum -= stepPx
+                                        }
+                                        while (accum <= -stepPx) {
+                                            latestMinus()
+                                            accum += stepPx
+                                        }
+                                    }
+                                )
+                            }
+                    } else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+                val trackH = 6.dp.toPx()
+                val trackY = (size.height - trackH) / 2f
+                drawRect(
+                    color = dim.copy(alpha = if (enabled) 0.35f else 0.18f),
+                    topLeft = Offset(0f, trackY),
+                    size = Size(size.width, trackH)
+                )
+                val fillW = (size.width * normalized).coerceIn(0f, size.width)
+                drawRect(
+                    color = valueColor,
+                    topLeft = Offset(0f, trackY),
+                    size = Size(fillW, trackH)
+                )
+                val thumbW = 10.dp.toPx()
+                val thumbX = (fillW - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
+                drawRect(
+                    color = if (enabled) fg else controlColor,
+                    topLeft = Offset(thumbX, 0f),
+                    size = Size(thumbW, size.height)
+                )
+            }
+        }
+        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 36.dp), parameter.plus)
+        Text(
+            text = parameter.value,
+            color = valueColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(68.dp)
+        )
     }
 }
 
@@ -509,11 +718,11 @@ private fun TweakStepButton(
             })
         } else Modifier
     Box(
-        modifier = modifier.then(gestures).heightIn(min = 26.dp),
+        modifier = modifier.then(gestures).heightIn(min = if (isDesktopPlatform) 36.dp else 26.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = color, fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            fontSize = if (isDesktopPlatform) 16.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -565,13 +774,16 @@ private fun PadTimbreControl(
         text = label,
         color = color,
         fontFamily = FontFamily.Monospace,
-        fontSize = 9.sp,
+        fontSize = if (isDesktopPlatform) 13.sp else 9.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = Modifier
             .border(1.dp, border)
             .background(fill)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 6.dp)
+            .padding(
+                horizontal = if (isDesktopPlatform) 10.dp else 7.dp,
+                vertical = if (isDesktopPlatform) 7.dp else 6.dp
+            )
     )
 }

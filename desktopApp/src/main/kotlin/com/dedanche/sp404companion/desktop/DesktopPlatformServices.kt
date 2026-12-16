@@ -1,9 +1,11 @@
 package com.dedanche.sp404companion.desktop
 
+import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
 import com.dedanche.sp404companion.core.audio.DecodedAudio
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.PcmResampler
+import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.audio.generateWaveformPeaks
 import com.dedanche.sp404companion.core.seq.SeqAddress
@@ -11,7 +13,9 @@ import com.dedanche.sp404companion.core.seq.SeqMidiInputBackend
 import com.dedanche.sp404companion.core.seq.SeqMidiInputParser
 import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.storage.JvmAtomicFile
 import com.dedanche.sp404companion.core.storage.KeyValueStore
+import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
 import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
 import com.dedanche.sp404companion.core.storage.PlatformFolderDestination
@@ -35,10 +39,12 @@ import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiDevice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
@@ -53,9 +59,14 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.prefs.Preferences
+import java.util.concurrent.atomic.AtomicReference
 import javax.sound.midi.MidiDevice
 import javax.sound.midi.MidiMessage
 import javax.sound.midi.MidiSystem
@@ -65,6 +76,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.SourceDataLine
+import javax.sound.sampled.UnsupportedAudioFileException
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.pow
@@ -81,44 +93,104 @@ object DesktopPaths {
     }
 }
 
-class DesktopKeyValueStore(namespace: String) : KeyValueStore {
-    private val prefs: Preferences = Preferences.userRoot()
-        .node("com/dedanche/sp404companion")
-        .node(namespace.replace(Regex("[^A-Za-z0-9_-]"), "_"))
+class DesktopAudioPlatformBridge(
+    private val fallbackAudio: JvmTrXsAudioBackend,
+    private val prefs: KeyValueStore? = null
+) : AudioPlatformBridge {
+    @Volatile
+    private var preferredDeviceName: String? = (prefs?.all()?.get("audio_out_device") as? String)?.takeIf { it.isNotBlank() }
 
-    private val file = File(DesktopPaths.create().filesDir, "preferences-" + namespace.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".properties")
-    override val identityKey: Any = file.absolutePath
-    private val lock = file.absolutePath.intern()
+    init {
+        fallbackAudio.setPreferredMixerName(preferredDeviceName)
+    }
 
-    private fun readValues(): Properties = Properties().apply {
-        if (file.isFile) file.inputStream().use { load(it) }
-        else for (key in prefs.keys()) prefs.get(key, null)?.let { setProperty(key, it) }
+    override fun listOutputDevices(): List<String> = runCatching {
+        val lineInfo = DataLine.Info(SourceDataLine::class.java, null)
+        AudioSystem.getMixerInfo().mapNotNull { info ->
+            runCatching {
+                if (AudioSystem.getMixer(info).isLineSupported(lineInfo)) info.name else null
+            }.getOrNull()
+        }.distinct()
+    }.getOrDefault(emptyList())
+
+    override fun selectedOutputDeviceName(): String? = preferredDeviceName
+
+    override fun selectOutputDevice(deviceName: String?) {
+        preferredDeviceName = deviceName?.takeIf { it.isNotBlank() }
+        fallbackAudio.setPreferredMixerName(preferredDeviceName)
+        prefs?.commit(mapOf("audio_out_device" to preferredDeviceName))
+    }
+
+    override fun preferredOutputDeviceId(routingMode: PreviewAudioRouting): Int {
+        val target = preferredDeviceName ?: return 0
+        val idx = listOutputDevices().indexOf(target)
+        return if (idx >= 0) idx + 1 else 0
+    }
+
+    override suspend fun playStreaming(
+        pcm: ShortArray,
+        sampleRate: Int,
+        channels: Int,
+        gain: Float,
+        routingMode: PreviewAudioRouting
+    ) {
+        fallbackAudio.play(pcm, sampleRate, channels, gain)
+    }
+}
+
+class DesktopKeyValueStore(paths: PlatformPaths, namespace: String) : KeyValueStore {
+    private val safeNamespace = namespace.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    private val atomicFile = JvmAtomicFile(File(File(paths.filesDir, "prefs"), "$safeNamespace.json"))
+    private val lock = Any()
+    override val identityKey: Any = atomicFile.baseFile.absolutePath
+
+    private fun readJsonLocked(): JSONObject {
+        if (!atomicFile.exists()) return JSONObject()
+        return runCatching {
+            val raw = atomicFile.openRead().use { it.readBytes().toString(Charsets.UTF_8) }
+            if (raw.isBlank()) JSONObject() else JSONObject(raw)
+        }.getOrElse { JSONObject() }
     }
 
     override fun all(): Map<String, Any?> = synchronized(lock) {
-        val values = readValues()
-        values.stringPropertyNames().associateWith { decodeValue(values.getProperty(it)) }
+        val json = readJsonLocked()
+        val keys = json.keys()
+        buildMap(json.length()) {
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val raw = json.optString(k, null) ?: continue
+                put(k, decodeValue(raw))
+            }
+        }
     }
 
     override fun commit(mutations: Map<String, Any?>): Boolean = synchronized(lock) {
         runCatching {
-            val values = readValues()
-            for ((key, value) in mutations) {
-                val encoded = when (value) {
-                    null -> null
-                    is Int -> "I:$value"
-                    is Long -> "L:$value"
-                    is Float -> "F:$value"
-                    is Double -> "D:$value"
-                    is Boolean -> "B:$value"
-                    else -> "S:$value"
+            val json = readJsonLocked()
+            for ((k, v) in mutations) {
+                when (v) {
+                    null -> json.remove(k)
+                    is String -> json.put(k, "S:$v")
+                    is Int -> json.put(k, "I:$v")
+                    is Long -> json.put(k, "L:$v")
+                    is Float -> json.put(k, "F:$v")
+                    is Double -> json.put(k, "D:$v")
+                    is Boolean -> json.put(k, "B:$v")
+                    else -> json.put(k, "S:$v")
                 }
-                if (encoded == null) values.remove(key) else values.setProperty(key, encoded)
             }
-            val buffer = java.io.ByteArrayOutputStream()
-            values.store(buffer, null)
-            PcmStorageIo.writeAtomicBytes(file, buffer.toByteArray())
-        }.isSuccess
+            val bytes = json.toString().toByteArray(Charsets.UTF_8)
+            var stream: FileOutputStream? = null
+            try {
+                stream = atomicFile.startWrite()
+                stream.write(bytes)
+                atomicFile.finishWrite(stream)
+            } catch (e: Exception) {
+                atomicFile.failWrite(stream)
+                throw e
+            }
+            true
+        }.getOrDefault(false)
     }
 
     private fun decodeValue(raw: String): Any? = when {
@@ -386,41 +458,84 @@ class JvmAudioDecoder : AudioDecoderBackend {
             val bytes = stream.use { it.readBytes() }
             WavFileDecoder.decodeOrNull(bytes) { }?.let { return@runCatching it }
 
-            AudioSystem.getAudioInputStream(ByteArrayInputStream(bytes)).use { ais ->
-                val baseFormat = ais.format
-                val targetFormat = AudioFormat(
-                    AudioFormat.Encoding.PCM_SIGNED,
-                    baseFormat.sampleRate,
-                    16,
-                    baseFormat.channels,
-                    baseFormat.channels * 2,
-                    baseFormat.sampleRate,
-                    false
-                )
-                AudioSystem.getAudioInputStream(targetFormat, ais).use { pcmStream ->
-                    val rawBytes = pcmStream.readBytes()
-                    val channels = targetFormat.channels.coerceAtLeast(1)
-                    val totalShorts = rawBytes.size / 2
-                    val frames = totalShorts / channels
-                    val mono = ShortArray(frames)
-                    val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
-                    for (f in 0 until frames) {
-                        var sum = 0
-                        for (c in 0 until channels) sum += buf.short.toInt()
-                        mono[f] = (sum / channels).coerceIn(-32768, 32767).toShort()
-                    }
-                    val sr = targetFormat.sampleRate.roundToInt().coerceIn(8000, 192000)
-                    val resampled = if (sr == 48000) mono else PcmResampler.resample(mono, 1, sr, 48000)
-                    DecodedAudio(
-                        pcmData = resampled,
-                        channels = 1,
-                        sampleRate = 48000,
-                        totalFrames = resampled.size,
-                        durationMs = (resampled.size * 1000L) / 48000L,
-                        peaks = generateWaveformPeaks(resampled, 1, 200)
+            try {
+                AudioSystem.getAudioInputStream(ByteArrayInputStream(bytes)).use { ais ->
+                    val baseFormat = ais.format
+                    val targetFormat = AudioFormat(
+                        AudioFormat.Encoding.PCM_SIGNED,
+                        baseFormat.sampleRate,
+                        16,
+                        baseFormat.channels,
+                        baseFormat.channels * 2,
+                        baseFormat.sampleRate,
+                        false
                     )
+                    AudioSystem.getAudioInputStream(targetFormat, ais).use { pcmStream ->
+                        val rawBytes = pcmStream.readBytes()
+                        val channels = targetFormat.channels.coerceAtLeast(1)
+                        val totalShorts = rawBytes.size / 2
+                        val frames = totalShorts / channels
+                        val mono = ShortArray(frames)
+                        val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
+                        for (f in 0 until frames) {
+                            var sum = 0
+                            for (c in 0 until channels) sum += buf.short.toInt()
+                            mono[f] = (sum / channels).coerceIn(-32768, 32767).toShort()
+                        }
+                        val sr = targetFormat.sampleRate.roundToInt().coerceIn(8000, 192000)
+                        val resampled = if (sr == 48000) mono else PcmResampler.resample(mono, 1, sr, 48000)
+                        DecodedAudio(
+                            pcmData = resampled,
+                            channels = 1,
+                            sampleRate = 48000,
+                            totalFrames = resampled.size,
+                            durationMs = (resampled.size * 1000L) / 48000L,
+                            peaks = generateWaveformPeaks(resampled, 1, 200)
+                        )
+                    }
                 }
+            } catch (_: UnsupportedAudioFileException) {
+                decodeWithFfmpeg(bytes, source.displayName)
             }
+        }
+    }
+
+    private fun decodeWithFfmpeg(bytes: ByteArray, displayName: String): DecodedAudio {
+        val ext = displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() && it.length <= 8 }?.let { ".$it" } ?: ".bin"
+        val tempFile = Files.createTempFile("404boom_dec_", ext).toFile()
+        try {
+            tempFile.writeBytes(bytes)
+            val process = try {
+                ProcessBuilder(
+                    "ffmpeg", "-v", "error", "-i", tempFile.absolutePath,
+                    "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "48000", "pipe:1"
+                ).start()
+            } catch (e: Exception) {
+                error("Unsupported audio format '$displayName' (install ffmpeg for MP3/FLAC/OGG): ${e.message}")
+            }
+            val rawBytes = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
+                ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
+            val errText = process.errorStream.bufferedReader().use { it.readText() }.trim()
+            val exitCode = process.waitFor()
+            if (exitCode != 0 || rawBytes.size < 2) {
+                error("Audio decode failed for '$displayName': ${errText.ifBlank { "ffmpeg exit $exitCode" }}")
+            }
+            val frames = rawBytes.size / 2
+            val mono = ShortArray(frames)
+            val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
+            for (f in 0 until frames) {
+                mono[f] = buf.short
+            }
+            return DecodedAudio(
+                pcmData = mono,
+                channels = 1,
+                sampleRate = 48000,
+                totalFrames = mono.size,
+                durationMs = (mono.size * 1000L) / 48000L,
+                peaks = generateWaveformPeaks(mono, 1, 200)
+            )
+        } finally {
+            tempFile.delete()
         }
     }
 }
@@ -434,6 +549,12 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
     private var activeLine: SourceDataLine? = null
     @Volatile
     private var released = false
+    @Volatile
+    private var preferredMixerName: String? = null
+
+    fun setPreferredMixerName(name: String?) {
+        preferredMixerName = name?.takeIf { it.isNotBlank() }
+    }
 
     override fun play(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
         if (audio.isEmpty() || released) return
@@ -448,7 +569,13 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
             runCatching {
                 val format = AudioFormat(safeSr.toFloat(), 16, safeCh, true, false)
                 val info = DataLine.Info(SourceDataLine::class.java, format)
-                val line = AudioSystem.getLine(info) as SourceDataLine
+                val targetMixerName = preferredMixerName
+                val line = (if (targetMixerName != null) {
+                    val mixerInfo = AudioSystem.getMixerInfo().firstOrNull { it.name == targetMixerName }
+                    if (mixerInfo != null) {
+                        runCatching { AudioSystem.getMixer(mixerInfo).getLine(info) as SourceDataLine }.getOrNull()
+                    } else null
+                } else null) ?: (AudioSystem.getLine(info) as SourceDataLine)
                 line.open(format)
                 line.start()
                 activeLine = line
@@ -576,38 +703,112 @@ class JvmSeqMidiInputBackend(
 }
 
 class JvmSp404MidiBackend(
-    private val midiService: JvmMidiService = JvmMidiService()
+    private val midiService: JvmMidiService = JvmMidiService(),
+    private val prefs: KeyValueStore? = null
 ) : Sp404MidiBackend {
     @Volatile
     private var selectedPort: JvmMidiService.MidiPort? = null
+    @Volatile
+    private var preferredPortName: String? = (prefs?.all()?.get("midi_out_port") as? String)?.takeIf { it.isNotBlank() }
+    private val deviceLock = Any()
+    private var openDevice: MidiDevice? = null
+    private var openReceiver: Receiver? = null
+    private val clockExecutor = ScheduledThreadPoolExecutor(1) { r ->
+        Thread(r, "404BOOM-DesktopMidiClock").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
+    }.apply { removeOnCancelPolicy = true }
+    private val clockTask = AtomicReference<ScheduledFuture<*>?>(null)
+    @Volatile
+    private var clockRunning = false
+    @Volatile
+    private var clockBpm = 120
+
+    private fun closeDeviceLocked() {
+        runCatching { openReceiver?.close() }
+        openReceiver = null
+        runCatching { openDevice?.close() }
+        openDevice = null
+    }
+
+    private fun openPortLocked(port: JvmMidiService.MidiPort): Receiver? {
+        closeDeviceLocked()
+        return runCatching {
+            val dev = MidiSystem.getMidiDevice(port.info)
+            if (!dev.isOpen) dev.open()
+            val receiver = dev.receiver
+            openDevice = dev
+            openReceiver = receiver
+            receiver
+        }.getOrElse {
+            closeDeviceLocked()
+            null
+        }
+    }
 
     override fun ensureConnected() {
         val ports = midiService.listOutputPorts()
-        selectedPort = ports.firstOrNull {
-            it.name.contains("SP-404", ignoreCase = true) ||
-                it.name.contains("Roland", ignoreCase = true)
-        } ?: ports.firstOrNull()
+        val preferred = preferredPortName
+        val chosen = if (preferred != null) {
+            ports.firstOrNull { it.name == preferred }
+        } else {
+            ports.firstOrNull {
+                it.name.contains("SP-404", ignoreCase = true) ||
+                    it.name.contains("Roland", ignoreCase = true)
+            } ?: ports.firstOrNull()
+        }
+        synchronized(deviceLock) {
+            selectedPort = chosen
+            if (chosen == null) {
+                closeDeviceLocked()
+            } else if (openDevice?.deviceInfo != chosen.info || openDevice?.isOpen != true || openReceiver == null) {
+                openPortLocked(chosen)
+            }
+        }
+    }
+
+    override fun listOutputPorts(): List<String> = midiService.listOutputPorts().map { it.name }.distinct()
+
+    override fun selectedOutputPortName(): String? = preferredPortName
+
+    override fun selectOutputPort(portName: String?) {
+        preferredPortName = portName?.takeIf { it.isNotBlank() }
+        prefs?.commit(mapOf("midi_out_port" to preferredPortName))
+        ensureConnected()
     }
 
     override fun disconnect() {
-        selectedPort = null
+        stopMidiClock()
+        synchronized(deviceLock) {
+            closeDeviceLocked()
+            selectedPort = null
+        }
+    }
+
+    private fun sendShortMessage(msg: ShortMessage) {
+        synchronized(deviceLock) {
+            val port = selectedPort ?: return
+            val receiver = openReceiver?.takeIf { openDevice?.isOpen == true }
+                ?: openPortLocked(port)
+                ?: return
+            runCatching {
+                receiver.send(msg, -1L)
+            }.onFailure {
+                closeDeviceLocked()
+            }
+        }
     }
 
     override fun sendCc(channel0Based: Int, ccNumber: Int, value: Int) {
-        val port = selectedPort ?: return
-        runCatching {
-            val dev = MidiSystem.getMidiDevice(port.info)
-            val wasOpen = dev.isOpen
-            if (!wasOpen) dev.open()
-            try {
-                dev.receiver.send(
-                    ShortMessage(ShortMessage.CONTROL_CHANGE, channel0Based.coerceIn(0, 15), ccNumber.coerceIn(0, 127), value.coerceIn(0, 127)),
-                    -1L
-                )
-            } finally {
-                if (!wasOpen) dev.close()
-            }
-        }
+        sendShortMessage(
+            ShortMessage(
+                ShortMessage.CONTROL_CHANGE,
+                channel0Based.coerceIn(0, 15),
+                ccNumber.coerceIn(0, 127),
+                value.coerceIn(0, 127)
+            )
+        )
     }
 
     override fun setBusFxEnabled(bus: Sp404FxBus, enabled: Boolean) {
@@ -626,19 +827,72 @@ class JvmSp404MidiBackend(
     }
 
     override fun triggerChromatic(note: Int, velocity: Int) {
-        val port = selectedPort ?: return
-        midiService.sendNoteOn(port, 15, note.coerceIn(24, 96), velocity.coerceIn(1, 127))
+        sendShortMessage(
+            ShortMessage(
+                ShortMessage.NOTE_ON,
+                15,
+                note.coerceIn(24, 96),
+                velocity.coerceIn(1, 127)
+            )
+        )
     }
 
     override fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int, presentationNs: Long) {
-        val port = selectedPort ?: return
-        midiService.sendNoteOn(port, bankIndex.coerceIn(0, 9), 36 + padIndex.coerceIn(0, 15), velocity.coerceIn(1, 127))
+        sendShortMessage(
+            ShortMessage(
+                ShortMessage.NOTE_ON,
+                bankIndex.coerceIn(0, 9),
+                36 + padIndex.coerceIn(0, 15),
+                velocity.coerceIn(1, 127)
+            )
+        )
     }
 
-    override fun startMidiClock(bpm: Int) {}
-    override fun updateMidiClockBpm(bpm: Int) {}
-    override fun stopMidiClock() {}
-    override fun close() { disconnect() }
+    private fun sendRealtimeStatus(status: Int) {
+        sendShortMessage(ShortMessage(status))
+    }
+
+    private fun scheduleClockTicks(bpm: Int) {
+        clockTask.getAndSet(null)?.cancel(false)
+        val safeBpm = bpm.coerceIn(40, 240)
+        clockBpm = safeBpm
+        val periodNs = (60_000_000_000L / (safeBpm * 24L)).coerceAtLeast(1_000_000L)
+        val future = clockExecutor.scheduleAtFixedRate(
+            { if (clockRunning) sendRealtimeStatus(ShortMessage.TIMING_CLOCK) },
+            0L,
+            periodNs,
+            TimeUnit.NANOSECONDS
+        )
+        clockTask.set(future)
+    }
+
+    override fun startMidiClock(bpm: Int) {
+        if (selectedPort == null) ensureConnected()
+        clockRunning = true
+        sendRealtimeStatus(ShortMessage.START)
+        scheduleClockTicks(bpm)
+    }
+
+    override fun updateMidiClockBpm(bpm: Int) {
+        clockBpm = bpm.coerceIn(40, 240)
+        if (clockRunning) {
+            scheduleClockTicks(clockBpm)
+        }
+    }
+
+    override fun stopMidiClock() {
+        val wasRunning = clockRunning
+        clockRunning = false
+        clockTask.getAndSet(null)?.cancel(false)
+        if (wasRunning) {
+            sendRealtimeStatus(ShortMessage.STOP)
+        }
+    }
+
+    override fun close() {
+        disconnect()
+        clockExecutor.shutdownNow()
+    }
 }
 
 class JvmTrXsMidiBackend : TrXsMidiBackend {

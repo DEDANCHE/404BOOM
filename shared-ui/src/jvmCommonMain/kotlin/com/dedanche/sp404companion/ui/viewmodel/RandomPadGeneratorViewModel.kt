@@ -255,7 +255,7 @@ class RandomPadGeneratorViewModel(
     private var savedEngineTuning = KitTuning(36, MusicalScale.NATURAL_MINOR)
     var lastKitTab: Int = 0
     val padFlashJobs = mutableMapOf<Int, Job>()
-    val trXsAudioPlayer: TrXsAudioBackend = services.trXsAudioPlayer
+    val trXsAudioPlayer: TrXsAudioBackend = services.trXsAudioFactory(previewPlayer)
     val rolandUsbMidi: TrXsMidiBackend = services.rolandUsbMidi
     val tr6sPersistRequests = Channel<Unit>(Channel.CONFLATED)
     val tr8sPersistRequests = Channel<Unit>(Channel.CONFLATED)
@@ -1399,6 +1399,15 @@ class RandomPadGeneratorViewModel(
     fun refreshUsbStatus() = refreshUsbStatusImpl()
     fun cycleLiveMacroFilter() = cycleLiveMacroFilterImpl()
     fun toggleMidiClockSync() = toggleMidiClockSyncImpl()
+    fun listMidiOutputPorts(): List<String> = midiTrigger.listOutputPorts()
+    fun selectedMidiOutputPortName(): String? = midiTrigger.selectedOutputPortName()
+    fun selectMidiOutputPort(portName: String?) = midiTrigger.selectOutputPort(portName)
+    fun listAudioOutputDevices(): List<String> = services.audioBridge.listOutputDevices()
+    fun selectedAudioOutputDeviceName(): String? = services.audioBridge.selectedOutputDeviceName()
+    fun selectAudioOutputDevice(deviceName: String?) {
+        services.audioBridge.selectOutputDevice(deviceName)
+        previewPlayer.refreshOutputDevice()
+    }
     fun toggleHardwareBusFx(bus: Sp404FxBus) = toggleHardwareBusFxImpl(bus)
     fun sendHardwareBusFxParam(bus: Sp404FxBus, paramIdx: Int, value: Int) = sendHardwareBusFxParamImpl(bus, paramIdx, value)
     fun setHardwareBankVolume(bankIdx: Int, level: Int) = setHardwareBankVolumeImpl(bankIdx, level)

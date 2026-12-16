@@ -21,4 +21,5 @@ dependencies {
     implementation(project(":core:audio-dsp"))
     implementation(project(":core:storage"))
     implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit)
 }

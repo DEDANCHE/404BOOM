@@ -49,6 +49,9 @@ kotlin {
         }
         val desktopMain by getting {
             dependsOn(jvmCommonMain)
+            dependencies {
+                implementation(compose.desktop.common)
+            }
         }
     }
 }

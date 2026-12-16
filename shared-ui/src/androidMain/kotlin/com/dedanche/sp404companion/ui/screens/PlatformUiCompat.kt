@@ -9,6 +9,19 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)
 }
 
+@Composable
+actual fun PlatformPopupWindow(
+    title: String,
+    onDismiss: () -> Unit,
+    widthDp: Int,
+    heightDp: Int,
+    content: @Composable () -> Unit
+) {
+    content()
+}
+
+actual val isDesktopPlatform: Boolean = false
+
 actual object PlatformClock {
     actual fun uptimeMillis(): Long = SystemClock.uptimeMillis()
 }

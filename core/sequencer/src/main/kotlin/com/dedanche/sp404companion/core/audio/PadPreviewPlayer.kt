@@ -170,6 +170,7 @@ class PadPreviewPlayer(
 
     init {
         worker.execute {
+            if (!NativeAudio.isAvailable) return@execute
             try {
                 val created = NativeAudio.create()
                 synchronized(handleLifetime) { handle = created }
@@ -525,7 +526,7 @@ class PadPreviewPlayer(
         } else {
             estimatedBytes > maxCacheBytes
         }
-        if (!shouldStreamDirectly) {
+        if (handle != 0L && !shouldStreamDirectly) {
             ensureEngineActiveForNativePlay()
             try {
                 val id = sample(pcm, sampleRate, pad = pad, channels = channels)
@@ -833,7 +834,12 @@ class PadPreviewPlayer(
     }
     private var lastAppliedDeviceId = Int.MIN_VALUE
 
+    fun refreshOutputDevice() {
+        submit { applyDevice() }
+    }
+
     private fun applyDevice() {
+        if (handle == 0L) return
         val id = bridge.preferredOutputDeviceId(routingMode)
         if (id != lastAppliedDeviceId) {
             lastAppliedDeviceId = id

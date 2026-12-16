@@ -150,8 +150,8 @@ fun ColumnScope.AsciiGeneratorWorkspace(
             }.ifEmpty { "USB BANK" }
 
             if (isLandscape) {
-                val matrixWeight = if (isWideScreen) 0.62f else 0.75f
-                val sidePanelWeight = if (isWideScreen) 0.38f else 0.25f
+                val matrixWeight = if (isDesktopPlatform) 0.54f else if (isWideScreen) 0.62f else 0.75f
+                val sidePanelWeight = if (isDesktopPlatform) 0.46f else if (isWideScreen) 0.38f else 0.25f
                 Row(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -192,18 +192,35 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         if (isWideScreen && showPadTweakBar) {
-                            AsciiGeneratorTweakPanel(
-                                state = state,
-                                viewModel = viewModel,
-                                haptics = haptics,
-                                previewControls = previewControls,
-                                isLandscape = true,
-                                panelWidth = screenWidth * sidePanelWeight,
-                                fg = fg,
-                                bg = bg,
-                                dim = dim,
-                                accent = accent
-                            )
+                            if (isDesktopPlatform) {
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    AsciiGeneratorTweakPanel(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        haptics = haptics,
+                                        previewControls = previewControls,
+                                        isLandscape = true,
+                                        panelWidth = screenWidth * sidePanelWeight,
+                                        fg = fg,
+                                        bg = bg,
+                                        dim = dim,
+                                        accent = accent
+                                    )
+                                }
+                            } else {
+                                AsciiGeneratorTweakPanel(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    haptics = haptics,
+                                    previewControls = previewControls,
+                                    isLandscape = true,
+                                    panelWidth = screenWidth * sidePanelWeight,
+                                    fg = fg,
+                                    bg = bg,
+                                    dim = dim,
+                                    accent = accent
+                                )
+                            }
                         }
                         WorkspaceScaleOrCollector(
                             state = state,
@@ -481,7 +498,40 @@ private fun ColumnScope.WorkspaceActions(
         onShowBankPicker()
     }
 
-    if (isLandscape) {
+    if (isLandscape && isDesktopPlatform) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(72.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            WorkspaceActionButton(
+                title = actionTitle,
+                subtitle = activeGenreLabel,
+                color = btn1Color,
+                bg = bg,
+                enabled = primaryEnabled,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = onPrimary
+            )
+            WorkspaceActionButton(
+                title = rollTitle,
+                subtitle = if (isPads && clearArmed) "TAP AGAIN TO WIPE" else rollSubtitle,
+                color = if (isPads && clearArmed) accent else btn2Color,
+                bg = bg,
+                enabled = rollEnabled,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = onRoll
+            )
+            WorkspaceActionButton(
+                title = "EXPORT",
+                subtitle = exportSub,
+                color = btn3Color,
+                bg = bg,
+                enabled = rollEnabled,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = onExport
+            )
+        }
+    } else if (isLandscape) {
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(5.dp)

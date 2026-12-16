@@ -436,16 +436,47 @@ fun AsciiOptionsTab(
             viewModel.updateOptions(autoRoll = !state.autoRollOnGenreChange)
         }
 
-        OptionRow(
-            label = "SCREEN LAYOUT",
-            value = "[${state.orientationMode.label}]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            val modes = ScreenOrientationMode.entries
-            val next = modes[(modes.indexOf(state.orientationMode) + 1) % modes.size]
-            viewModel.updateOptions(orientationMode = next)
+        if (!isDesktopPlatform) {
+            OptionRow(
+                label = "SCREEN LAYOUT",
+                value = "[${state.orientationMode.label}]",
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                val modes = ScreenOrientationMode.entries
+                val next = modes[(modes.indexOf(state.orientationMode) + 1) % modes.size]
+                viewModel.updateOptions(orientationMode = next)
+            }
+        } else {
+            var selectedMidiPort by remember { mutableStateOf(viewModel.selectedMidiOutputPortName()) }
+            OptionRow(
+                label = "MIDI OUT PORT",
+                value = "[${selectedMidiPort ?: "AUTO"}]",
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                val options = listOf<String?>(null) + viewModel.listMidiOutputPorts()
+                val idx = options.indexOf(selectedMidiPort)
+                val next = options[(idx + 1) % options.size]
+                selectedMidiPort = next
+                viewModel.selectMidiOutputPort(next)
+            }
+            var selectedAudioDevice by remember { mutableStateOf(viewModel.selectedAudioOutputDeviceName()) }
+            OptionRow(
+                label = "AUDIO OUT DEVICE",
+                value = "[${selectedAudioDevice ?: "DEFAULT"}]",
+                fg = fg,
+                valueColor = fg,
+                dim = dim
+            ) {
+                val options = listOf<String?>(null) + viewModel.listAudioOutputDevices()
+                val idx = options.indexOf(selectedAudioDevice)
+                val next = options[(idx + 1) % options.size]
+                selectedAudioDevice = next
+                viewModel.selectAudioOutputDevice(next)
+            }
         }
 
         Row(

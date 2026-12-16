@@ -27,7 +27,7 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             audioDecoder = AndroidAudioDecoder(app),
             audioBridge = AndroidAudioPlatformBridge(app),
             exporter = Sp404UsbBankExporter(app),
-            trXsAudioPlayer = TrXsAudioPlayer(),
+            trXsAudioFactory = { previewPlayer -> TrXsAudioPlayer(previewPlayer) },
             rolandUsbMidi = RolandUsbMidi(app.applicationContext),
             midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope) { reason ->
                 core.notifyUsbMidiFailure(reason)

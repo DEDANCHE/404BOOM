@@ -8,7 +8,7 @@ import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.SynthAudioCommon
 import com.dedanche.sp404companion.core.audio.SynthesisRenderProfile
 import com.dedanche.sp404companion.core.usb.ExportRateConverter
-import com.dedanche.sp404companion.core.usb.Sp404LocalZipExporter
+import com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import java.nio.ByteBuffer
@@ -27,7 +27,7 @@ class ExportRateRegressionTest {
     private fun encodeReference(pad: KitPad, samples: FloatArray, format: WavBitFormat, channels: Int): ByteArray =
         Sp404UsbProtocol.floatPcmToWav(
             samples, format, format.exportSampleRate, channels,
-            Sp404LocalZipExporter.padDitherSeed(pad.name, pad.padIndex, format, "", null)
+            Sp404LocalZipBuilder.padDitherSeed(pad.name, pad.padIndex, format, "", null)
         )
 
     @Test fun downsamplingMatchesClampedFirAtBoundariesAndInTheInterior() {
@@ -153,9 +153,9 @@ class ExportRateRegressionTest {
         val formats = WavBitFormat.exportFormats
         val source = FloatArray(4096) { (0.000013 * sin(it * 0.7)).toFloat() }
         val pad = KitPad(0, "Quiet float", ShortArray(source.size), preserveRenderedAudio = true).withFloatAudio(source)
-        val both = Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), formats, false, null)
+        val both = Sp404LocalZipBuilder.encodePadWavs(pad, listOf(pad), formats, false, null)
         for (format in formats) {
-            val single = Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), listOf(format), false, null)
+            val single = Sp404LocalZipBuilder.encodePadWavs(pad, listOf(pad), listOf(format), false, null)
             assertArrayEquals(single.getValue(format), both.getValue(format))
         }
         val direct16 = encodeReference(pad, source, WavBitFormat.PCM_16BIT, 1)
@@ -168,7 +168,7 @@ class ExportRateRegressionTest {
     @Test fun stored16BitRemainsBitExactIn16BitExport() {
         val pcm = shortArrayOf(Short.MIN_VALUE, -1, 0, 1, Short.MAX_VALUE)
         val pad = KitPad(0, "PCM 16", pcm, preserveRenderedAudio = true)
-        val wav = Sp404LocalZipExporter.encodePadWavs(
+        val wav = Sp404LocalZipBuilder.encodePadWavs(
             pad, listOf(pad), listOf(WavBitFormat.PCM_16BIT), false, null
         ).getValue(WavBitFormat.PCM_16BIT)
         val data = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
@@ -179,7 +179,7 @@ class ExportRateRegressionTest {
         val source = FloatArray(4096) { (0.000013 * sin(it * 0.7)).toFloat() }
         val pad = KitPad(7, "Mono float", ShortArray(source.size)).withFloatAudio(source)
         val stereo = SynthAudioCommon.renderStereoFromMonoFloat(pad, source)
-        val wavs = Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), WavBitFormat.exportFormats, true, null)
+        val wavs = Sp404LocalZipBuilder.encodePadWavs(pad, listOf(pad), WavBitFormat.exportFormats, true, null)
         for (format in WavBitFormat.exportFormats) {
             val samples = if (format == WavBitFormat.PCM_24BIT) ExportRateConverter.doubleRate(stereo, 2) else stereo
             val wav = wavs.getValue(format)
@@ -189,7 +189,7 @@ class ExportRateRegressionTest {
 
         val storedStereo = ShortArray(source.size * 2) { if (it % 2 == 0) -1000 else 330 }
         val realStereoPad = pad.copy(stereoPcm = storedStereo)
-        val wav16 = Sp404LocalZipExporter.encodePadWavs(
+        val wav16 = Sp404LocalZipBuilder.encodePadWavs(
             realStereoPad, listOf(realStereoPad), listOf(WavBitFormat.PCM_16BIT), true, null
         ).getValue(WavBitFormat.PCM_16BIT)
         assertArrayEquals(Sp404UsbProtocol.pcmToStandardWav(storedStereo, channels = 2), wav16)
@@ -201,7 +201,7 @@ class ExportRateRegressionTest {
         val (master, ch) = KitShaper.resolvePadFloatForExport(pad, pads, null, exportStereo = true)
         assertEquals(2, ch)
         assertTrue(master.size > 2 * pad.pcm.size)
-        val wavs = Sp404LocalZipExporter.encodePadWavs(pad, pads, WavBitFormat.exportFormats, true, null)
+        val wavs = Sp404LocalZipBuilder.encodePadWavs(pad, pads, WavBitFormat.exportFormats, true, null)
         val wav24 = wavs.getValue(WavBitFormat.PCM_24BIT)
         val wav16 = wavs.getValue(WavBitFormat.PCM_16BIT)
         assertArrayEquals(encodeReference(pad, master, WavBitFormat.PCM_24BIT, ch), wav24)
@@ -217,7 +217,7 @@ class ExportRateRegressionTest {
             .withFloatAudio(source)
         val formats = WavBitFormat.exportFormats
         fun encode(index: Int, bank: String, formats: List<WavBitFormat>) =
-            Sp404LocalZipExporter.encodePadWavs(pad, listOf(pad), formats, false, null, bank, index)
+            Sp404LocalZipBuilder.encodePadWavs(pad, listOf(pad), formats, false, null, bank, index)
         val first = encode(0, "A/MDL", formats)
         val nextPad = encode(1, "A/MDL", formats)
         val nextBank = encode(0, "B/MDL", formats)

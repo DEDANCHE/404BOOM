@@ -8,6 +8,17 @@ import kotlin.math.roundToLong
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)
 
+@Composable
+expect fun PlatformPopupWindow(
+    title: String,
+    onDismiss: () -> Unit,
+    widthDp: Int = 640,
+    heightDp: Int = 680,
+    content: @Composable () -> Unit
+)
+
+expect val isDesktopPlatform: Boolean
+
 expect object PlatformClock {
     fun uptimeMillis(): Long
 }
