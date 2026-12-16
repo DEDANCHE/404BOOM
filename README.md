@@ -4,6 +4,12 @@
 
 See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and USB changes.
 
+## Android and Windows builds
+
+The [Android and Windows workflow](https://github.com/DEDANCHE/404BOOM/actions/workflows/build-android-windows.yml) publishes a debug APK and a Windows x64 MSI on standard GitHub-hosted runners. Open a successful run and download the appropriate artifact. From an Android SDK checkout, run `bash ./gradlew :app:assembleDebug`. On Windows with JDK 21, CMake, MSVC and WiX 3, run `gradlew.bat :desktopApp:buildDesktopNativeAudio :desktopApp:packageMsi`.
+
+The Windows app supports local kit ZIP and folder exports, active kit packs, and SP-404 SD sample import. For SD import, select a single project's `SMPL` directory if multiple projects contain the same bank. Desktop TR‑Xs kit transfer uses `.t8k` or `.t6k` files and SD ZIP export. Direct TR‑Xs kit transfer is available on Android. The native desktop mixer has an audible WASAPI path on Windows. The macOS and Linux render loops currently lack hardware output.
+
 ## Get started
 
 1. Open `[ENG1]` or `[ENG2]` for an engine kit, or `[ENG3]` for a bank dedicated to a particular instrument. Choose a machine/genre where available.

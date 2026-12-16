@@ -1,5 +1,7 @@
 # Feuille de route `[CHP]`
 
+The current CHP catalogue is listed under [engines and instrument banks](../README.md#engines-and-instrument-banks). CHP emulates register-based chips. The separate OLD engine ships synthesized machine kits, with its recorded banks and EPROM dumps removed.
+
 Le profil **NES 2A03 NTSC** sert de base pour les extensions NES/Famicom.
 
 > **État d’implémentation** : les profils ci-dessous sont livrés dans le moteur `[CHP]`, avec génération 16 pads, préécoute/export, styles de registres et persistance des patches. La curation récente de genres des moteurs de synthèse ne modifie pas le catalogue `[CHP]`.

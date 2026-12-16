@@ -1,5 +1,7 @@
 # Feuille de route [SEQ]
 
+Current desktop behavior is documented in [Android and Windows builds](../README.md#android-and-windows-builds). Windows sequencer patterns use file-backed storage, and BIN, WAV, and stems use local file pickers. Direct SP-404 USB BIN transfer uses Android.
+
 `[PADS]` contient les sons. Dans `[SEQ]`, `[PAT]` contient les patterns et `[MIX]` donne accès aux réglages des pads. Les contrôles de `[PAT]` suivent les gestes de création et d’édition du SP‑404MKII. `[GEN]` est câblé et l’entrée MIDI externe passe par `SeqMidiInput`.
 
 Le modèle pur JVM, le codec MIDI et le codec BIN résident dans le module Gradle `:core:sequencer`. Les adaptations Android, le stockage du projet, l’entrée MIDI matérielle, le moteur audio et l’UI restent dans `:app`.

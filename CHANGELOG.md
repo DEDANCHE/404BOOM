@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Removed the dedicated CUI and CLG banks. OLD now ships fourteen synthesized kits across seven machines. Removed the recorded sample and EPROM assets.
+- Desktop sequencer saves use file-backed storage, including patterns larger than a Java Preferences value.
+- Fixed desktop single-kit ZIP and folder exports, active kit pack preparation, and SP-404 SD sample import. Desktop ZIP export stages the archive before replacing its destination.
+- Auto-roll preserves the current seed and resolved genre when every pad is locked.
+- Disabled incomplete TR‑Xs hardware kit transfer on desktop. Use the kit file and SD ZIP workflows.
+- Added GitHub Actions builds for an Android debug APK and a Windows x64 MSI.
+
 ## 2026-12-08
 
 ### Added
