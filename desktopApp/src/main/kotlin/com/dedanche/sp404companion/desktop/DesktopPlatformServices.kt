@@ -41,6 +41,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
+import com.dedanche.sp404companion.core.storage.PcmStorageIo
+import java.util.Properties
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.ensureActive
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -55,7 +60,6 @@ import javax.sound.midi.MidiMessage
 import javax.sound.midi.MidiSystem
 import javax.sound.midi.Receiver
 import javax.sound.midi.ShortMessage
-import javax.sound.midi.SysexMessage
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
@@ -81,35 +85,39 @@ class DesktopKeyValueStore(namespace: String) : KeyValueStore {
         .node("com/dedanche/sp404companion")
         .node(namespace.replace(Regex("[^A-Za-z0-9_-]"), "_"))
 
-    override val identityKey: Any = "desktop:$namespace"
+    private val file = File(DesktopPaths.create().filesDir, "preferences-" + namespace.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".properties")
+    override val identityKey: Any = file.absolutePath
+    private val lock = file.absolutePath.intern()
 
-    override fun all(): Map<String, Any?> {
-        val keys = runCatching { prefs.keys() }.getOrDefault(emptyArray())
-        return buildMap(keys.size) {
-            for (k in keys) {
-                val raw = prefs.get(k, null) ?: continue
-                put(k, decodeValue(raw))
-            }
-        }
+    private fun readValues(): Properties = Properties().apply {
+        if (file.isFile) file.inputStream().use { load(it) }
+        else for (key in prefs.keys()) prefs.get(key, null)?.let { setProperty(key, it) }
     }
 
-    override fun commit(mutations: Map<String, Any?>): Boolean {
-        return runCatching {
-            for ((k, v) in mutations) {
-                when (v) {
-                    null -> prefs.remove(k)
-                    is String -> prefs.put(k, "S:$v")
-                    is Int -> prefs.put(k, "I:$v")
-                    is Long -> prefs.put(k, "L:$v")
-                    is Float -> prefs.put(k, "F:$v")
-                    is Double -> prefs.put(k, "D:$v")
-                    is Boolean -> prefs.put(k, "B:$v")
-                    else -> prefs.put(k, "S:$v")
+    override fun all(): Map<String, Any?> = synchronized(lock) {
+        val values = readValues()
+        values.stringPropertyNames().associateWith { decodeValue(values.getProperty(it)) }
+    }
+
+    override fun commit(mutations: Map<String, Any?>): Boolean = synchronized(lock) {
+        runCatching {
+            val values = readValues()
+            for ((key, value) in mutations) {
+                val encoded = when (value) {
+                    null -> null
+                    is Int -> "I:$value"
+                    is Long -> "L:$value"
+                    is Float -> "F:$value"
+                    is Double -> "D:$value"
+                    is Boolean -> "B:$value"
+                    else -> "S:$value"
                 }
+                if (encoded == null) values.remove(key) else values.setProperty(key, encoded)
             }
-            prefs.flush()
-            true
-        }.getOrDefault(false)
+            val buffer = java.io.ByteArrayOutputStream()
+            values.store(buffer, null)
+            PcmStorageIo.writeAtomicBytes(file, buffer.toByteArray())
+        }.isSuccess
     }
 
     private fun decodeValue(raw: String): Any? = when {
@@ -194,15 +202,30 @@ class JvmSp404UsbBackend(
 
     override suspend fun <T> publishLocalZip(destination: PlatformZipDestination, render: (OutputStream) -> T): T =
         withContext(Dispatchers.IO) {
-            val stream = destination.openOutputStream() ?: error("Cannot open ${destination.destinationKey}")
-            stream.buffered().use(render)
+            val target = (destination as? FileZipDestination)?.file?.absoluteFile
+                ?: error("Invalid ZIP destination")
+            val staged = Files.createTempFile(checkNotNull(target.parentFile).toPath(), ".404boom-", ".zip")
+            try {
+                val result = FileOutputStream(staged.toFile()).use { file ->
+                    val output = file.buffered()
+                    val shield = object : java.io.FilterOutputStream(output) {
+                        override fun write(bytes: ByteArray, offset: Int, length: Int) = out.write(bytes, offset, length)
+                        override fun close() = flush()
+                    }
+                    render(shield).also {
+                        output.flush()
+                        file.fd.sync()
+                    }
+                }
+                ensureActive()
+                Files.move(staged, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                result
+            } finally {
+                Files.deleteIfExists(staged)
+            }
         }
 
-    override suspend fun discardUnusedZip(destination: PlatformZipDestination): Boolean =
-        runCatching {
-            val f = (destination as? FileZipDestination)?.file ?: return false
-            if (f.exists() && f.length() == 0L) f.delete() else false
-        }.getOrDefault(false)
+    override suspend fun discardUnusedZip(destination: PlatformZipDestination): Boolean = false
 
     override fun findSp404SamplerDevice(): UsbSamplerDevice? = null
     override fun hasPermission(device: UsbSamplerDevice): Boolean = false
@@ -288,7 +311,70 @@ class JvmSp404UsbBackend(
 
     override suspend fun pullProjectSmpBankFromFolder(
         folder: PlatformFolderDestination, bankChar: Char, maxPcmBytes: Int
-    ): PulledSmpBank = PulledSmpBank(emptyList(), emptyList())
+    ): PulledSmpBank = withContext(Dispatchers.IO) {
+        require(maxPcmBytes >= 0 && bankChar in 'A'..'J')
+        val root = (folder as? FileFolderDestination)?.dir ?: error("Invalid folder")
+        val bankNum = (bankChar - 'A') + 1
+        val pattern = Regex("^BANK${bankNum}-(\\d{2})\\.SMP$", RegexOption.IGNORE_CASE)
+        val foundFiles = mutableMapOf<Int, File>()
+        var bankDirectory: File? = null
+        fun scan(dir: File, depth: Int) {
+            ensureActive()
+            if (depth > 2) return
+            for (file in dir.listFiles() ?: error("Cannot read selected folder")) {
+                if (Files.isSymbolicLink(file.toPath())) continue
+                if (file.isDirectory && (depth == 0 || file.name.equals("SMPL", true))) scan(file, depth + 1)
+                if (!file.isFile) continue
+                val index = pattern.matchEntire(file.name)?.groupValues?.get(1)?.toIntOrNull()?.minus(1) ?: continue
+                if (index !in 0..15) continue
+                check(bankDirectory == null || bankDirectory == dir) { "Select one project's SMPL folder" }
+                bankDirectory = dir
+                check(foundFiles.putIfAbsent(index, file) == null) { "Duplicate sample for pad ${index + 1}" }
+            }
+        }
+        scan(root, 0)
+        val rejectedPads = mutableListOf<Int>()
+        var remainingPcmBytes = maxPcmBytes
+        val pads = (0 until 16).map { padIdx ->
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val sampleFile = foundFiles[padIdx]
+            val bytes = sampleFile?.let {
+                try {
+                    it.inputStream().use { stream -> PcmStorageIo.readBoundedBytes(stream, 16 * 1024 * 1024) }
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            val parsed = bytes?.let {
+                try {
+                    Sp404UsbProtocol.parseRfwvSmp(it, remainingPcmBytes)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            }
+            if (parsed == null) {
+                if (sampleFile != null) rejectedPads.add(padIdx + 1)
+                KitPad(padIndex = padIdx, name = "---", pcm = ShortArray(0))
+            } else {
+                val stereoPcm = parsed.pcm.takeIf { parsed.channels == 2 }
+                val monoPcm = stereoPcm?.let { interleaved ->
+                    ShortArray(interleaved.size / 2) { frame ->
+                        ((interleaved[frame * 2].toInt() + interleaved[frame * 2 + 1].toInt()) / 2).toShort()
+                    }
+                } ?: parsed.pcm
+                remainingPcmBytes -= (monoPcm.size + (stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
+                KitPad(
+                    padIndex = padIdx,
+                    name = "SP_${bankChar}%02d".format(Locale.ROOT, padIdx + 1),
+                    pcm = monoPcm,
+                    stereoPcm = stereoPcm
+                )
+            }
+        }
+        PulledSmpBank(pads, rejectedPads)
+    }
 }
 
 class JvmAudioDecoder : AudioDecoderBackend {
@@ -555,138 +641,17 @@ class JvmSp404MidiBackend(
 }
 
 class JvmTrXsMidiBackend : TrXsMidiBackend {
-    private fun rolandChecksum(data: ByteArray): Byte {
-        var sum = 0
-        for (b in data) sum = (sum + (b.toInt() and 0xFF)) and 0x7F
-        return ((128 - sum) and 0x7F).toByte()
-    }
-
-    private fun buildDt1(modelId: ByteArray, addr: ByteArray, payload: ByteArray): ByteArray {
-        val body = addr + payload
-        val msg = ByteArray(1 + 1 + 1 + modelId.size + 1 + body.size + 2)
-        var pos = 0
-        msg[pos++] = 0xF0.toByte()
-        msg[pos++] = 0x41
-        msg[pos++] = 0x10
-        modelId.copyInto(msg, pos); pos += modelId.size
-        msg[pos++] = 0x12
-        body.copyInto(msg, pos); pos += body.size
-        msg[pos++] = rolandChecksum(body)
-        msg[pos] = 0xF7.toByte()
-        return msg
-    }
-
-    override fun listMidiDevices(): List<TrXsMidiDevice> =
-        MidiSystem.getMidiDeviceInfo().mapNotNull { info ->
-            runCatching {
-                val dev = MidiSystem.getMidiDevice(info)
-                if (dev.maxReceivers != 0 || dev.maxTransmitters != 0) {
-                    val name = info.name ?: "USB MIDI Device"
-                    val vendor = info.vendor ?: ""
-                    val isRoland = name.contains("TR-8S", ignoreCase = true) ||
-                        name.contains("TR-6S", ignoreCase = true) ||
-                        name.contains("Roland", ignoreCase = true) ||
-                        vendor.contains("Roland", ignoreCase = true)
-                    TrXsMidiDevice(id = "$name@$vendor", name = name, isRoland = isRoland, platformHandle = info)
-                } else null
-            }.getOrNull()
-        }
+    override fun listMidiDevices(): List<TrXsMidiDevice> = emptyList()
 
     override fun uploadKitToHardware(
-        device: TrXsMidiDevice,
-        sourceKit: KitData,
-        targetSlot: Int,
-        progressCallback: (Float, String) -> Unit,
-        completionCallback: (Boolean, String) -> Unit
-    ) {
-        val info = device.platformHandle as? MidiDevice.Info
-        if (info == null) {
-            completionCallback(false, "Invalid Desktop MIDI device")
-            return
-        }
-        runCatching {
-            val dev = MidiSystem.getMidiDevice(info)
-            val wasOpen = dev.isOpen
-            if (!wasOpen) dev.open()
-            try {
-                val modelId = if (sourceKit.machine == MachineType.TR_6S) {
-                    byteArrayOf(0x00, 0x00, 0x00, 0x6D)
-                } else {
-                    byteArrayOf(0x00, 0x00, 0x00, 0x45)
-                }
-                val nameBytes = sourceKit.name.take(16).padEnd(16, ' ').toByteArray(Charsets.US_ASCII)
-                val dt1 = buildDt1(modelId, byteArrayOf(0x10, (targetSlot - 1).coerceIn(0, 127).toByte(), 0x00, 0x00), nameBytes)
-                dev.receiver.send(SysexMessage(dt1, dt1.size), -1L)
-                progressCallback(1f, "SYSEX SENT")
-            } finally {
-                if (!wasOpen) dev.close()
-            }
-        }.onSuccess {
-            completionCallback(true, "DESKTOP MIDI SYSEX SENT TO ${device.name}")
-        }.onFailure { err ->
-            completionCallback(false, "DESKTOP MIDI SYSEX ERR: ${err.message}")
-        }
-    }
+        device: TrXsMidiDevice, sourceKit: KitData, targetSlot: Int,
+        progressCallback: (Float, String) -> Unit, completionCallback: (Boolean, String) -> Unit
+    ) = completionCallback(false, "USE TR-XS SD KIT EXPORT ON DESKTOP")
 
     override fun requestHardwareKit(
-        device: TrXsMidiDevice,
-        machine: MachineType,
-        targetSlot: Int,
-        progressCallback: (Float, String) -> Unit,
-        completionCallback: (Boolean, KitData?, String) -> Unit
-    ) {
-        val info = device.platformHandle as? MidiDevice.Info
-        if (info == null) {
-            completionCallback(false, null, "Invalid Desktop MIDI device")
-            return
-        }
-        val receivedSysEx = mutableListOf<ByteArray>()
-        runCatching {
-            val outDev = MidiSystem.getMidiDevice(info)
-            val wasOpen = outDev.isOpen
-            if (!wasOpen) outDev.open()
-            val inDev = MidiSystem.getMidiDeviceInfo().firstNotNullOfOrNull { cand ->
-                runCatching {
-                    val d = MidiSystem.getMidiDevice(cand)
-                    if (d.maxTransmitters != 0 && (cand.name == info.name || cand.name?.contains("TR-", true) == true)) d else null
-                }.getOrNull()
-            }
-            val inWasOpen = inDev?.isOpen == true
-            if (inDev != null && !inWasOpen) inDev.open()
-            try {
-                inDev?.transmitter?.receiver = object : Receiver {
-                    override fun send(message: MidiMessage, timeStamp: Long) {
-                        val raw = message.message
-                        if (raw.isNotEmpty() && (raw[0].toInt() and 0xFF) == 0xF0) {
-                            synchronized(receivedSysEx) { receivedSysEx += raw }
-                        }
-                    }
-                    override fun close() {}
-                }
-                val modelId = if (machine == MachineType.TR_6S) byteArrayOf(0x00, 0x00, 0x00, 0x6D) else byteArrayOf(0x00, 0x00, 0x00, 0x45)
-                val addr = byteArrayOf(0x10, (targetSlot - 1).coerceIn(0, 127).toByte(), 0x00, 0x00)
-                val size = byteArrayOf(0x00, 0x00, 0x00, 0x10)
-                val body = addr + size
-                val rq1 = byteArrayOf(0xF0.toByte(), 0x41, 0x10) + modelId + byteArrayOf(0x11) + body + byteArrayOf(rolandChecksum(body), 0xF7.toByte())
-                outDev.receiver.send(SysexMessage(rq1, rq1.size), -1L)
-                progressCallback(0.5f, "AWAITING SYSEX REPLY...")
-                Thread.sleep(500)
-            } finally {
-                if (inDev != null && !inWasOpen) inDev.close()
-                if (!wasOpen) outDev.close()
-            }
-        }.onSuccess {
-            val reply = synchronized(receivedSysEx) { receivedSysEx.firstOrNull() }
-            if (reply != null) {
-                val parsed = KitData(machine = machine, name = "HW SLOT $targetSlot")
-                completionCallback(true, parsed, "SYSEX REPLY RECEIVED (${reply.size} B)")
-            } else {
-                completionCallback(false, null, "NO SYSEX REPLY FROM ${device.name}; USE .T8K/.T6K FILE")
-            }
-        }.onFailure { err ->
-            completionCallback(false, null, "DESKTOP SYSEX ERR: ${err.message}")
-        }
-    }
+        device: TrXsMidiDevice, machine: MachineType, targetSlot: Int,
+        progressCallback: (Float, String) -> Unit, completionCallback: (Boolean, KitData?, String) -> Unit
+    ) = completionCallback(false, null, "OPEN A .T8K OR .T6K KIT ON DESKTOP")
 }
 
 class DesktopUsbPowerBackend : UsbPowerBackend {

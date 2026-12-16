@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,6 +89,21 @@ private fun DesktopAppRoot() {
         return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
     }
 
+    LaunchedEffect(viewModel) {
+        viewModel.kitFilePicker.collect { zip ->
+            try {
+                if (zip) {
+                    val name = checkNotNull(viewModel.preparedLocalZipFilename())
+                    viewModel.writeLocalZip(pickSaveFile("Export SP-404 ZIP", name)?.let(::FileZipDestination))
+                } else {
+                    viewModel.writeUnzippedKitToFolder(pickFolder("Select Export Folder")?.let(::FileFolderDestination))
+                }
+            } catch (failure: RuntimeException) {
+                viewModel.cancelPendingKitFileExport("FILE PICKER UNAVAILABLE: ${failure.message}")
+            }
+        }
+    }
+
     AsciiGeneratorScreen(
         viewModel = viewModel,
         onRequestUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB DIRECT MODE IS ANDROID-ONLY; USE ZIP / FOLDER EXPORT") },
@@ -107,7 +123,7 @@ private fun DesktopAppRoot() {
             viewModel.writeVaultBackup(file?.let(::FileDocumentSink))
         },
         onLaunchActiveKitPack = {
-            val file = pickSaveFile("Export Active Kit Pack", "404BOOM_KIT_PACK.zip")
+            val file = viewModel.prepareActiveKitPack()?.let { pickSaveFile("Export Active Kit Pack", it) }
             viewModel.writeActiveKitPack(file?.let(::FileDocumentSink))
         },
         onLaunchVaultRestore = {
