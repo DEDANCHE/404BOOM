@@ -5,8 +5,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * TR-626 SYNTH: two pure-synthesis kits calibrated only against the bundled Roland TR-626
- * 25 kHz mono WAV voices.  The original TR-626 sample bank remains available separately.
+ * TR-626 SYNTH: two synthesized kits using the TR-626 playback clock and DAC model.
  */
 object Tr626SynthBank {
     const val FIRST_ID = DrumulatorSynthBank.FIRST_ID + DrumulatorSynthBank.VOICE_COUNT

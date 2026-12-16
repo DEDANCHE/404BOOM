@@ -44,12 +44,6 @@ object DrumulatorSynthBank {
         VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1 -> 3
         VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2 -> 4
         VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE -> 5
-        VintageDrumGenre.DRUMULATOR_SYNTH_STOCK -> 0
-        VintageDrumGenre.DRUMULATOR_SYNTH_ROCK -> 1
-        VintageDrumGenre.DRUMULATOR_SYNTH_JAZZ -> 2
-        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC1 -> 3
-        VintageDrumGenre.DRUMULATOR_SYNTH_ELECTRIC2 -> 4
-        VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE -> 5
         else -> error("Not a DRUMULATOR SYNTH genre: ${genre.name}")
     }
 
