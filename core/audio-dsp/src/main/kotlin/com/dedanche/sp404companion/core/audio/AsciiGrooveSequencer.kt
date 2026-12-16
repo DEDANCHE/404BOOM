@@ -112,16 +112,6 @@ object AsciiGrooveSequencer {
         }
     )
 
-    private val CLAVES_GUIRO_GROOVE = GroovePattern(
-        name = ClavesGuiroBank.LABEL,
-        steps = listOf(
-            listOf(2, 9), emptyList(), emptyList(), listOf(2, 8),
-            listOf(9), emptyList(), listOf(2), listOf(8),
-            listOf(9), emptyList(), listOf(2), listOf(8),
-            listOf(2, 9), emptyList(), emptyList(), listOf(8)
-        )
-    )
-
     // Standard 16-pad drum/engine layout:
     // 0: Sub/Kick1, 1: Slide/Kick2, 2: Kick/Snare, 3: Clap/Snare,
     // 4: Closed Hat, 5: Pedal Hat, 6: Open Hat, 7: Rimshot,
@@ -808,8 +798,6 @@ object AsciiGrooveSequencer {
         malletRootNote: Int = 60,
         vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SAMPLES
     ): GroovePattern {
-        if (activeTab == CuicaBank.TAB) return FOUR_FLOOR_GROOVE.copy(name = CuicaBank.LABEL)
-        if (activeTab == ClavesGuiroBank.TAB) return CLAVES_GUIRO_GROOVE
         if (activeTab == DrumHitBank.BASS_DRUM.tab) return BASS_DRUM_GROOVE
         if (activeTab == DrumHitBank.SNARE_DRUM.tab) return SNARE_DRUM_GROOVE
         if (activeTab == DrumHitBank.COWBELL.tab) return COWBELL_GROOVE

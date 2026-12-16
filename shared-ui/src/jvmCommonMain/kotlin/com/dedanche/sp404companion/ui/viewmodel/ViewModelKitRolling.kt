@@ -38,7 +38,7 @@ private fun RandomPadGeneratorViewModel.mergeRollAndInvalidateUndo(
     return merged
 }
 
-/** Kit rolling (18 engines) and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
+/** Kit rolling and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
 fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
     tweakJob?.cancel()
     val st = _state.value
@@ -58,8 +58,6 @@ fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
         4 -> rollChipKit(initial = false)
         5 -> rollAdditiveKit(initial = false)
         7 -> rollPercKit(initial = false)
-        CuicaBank.TAB -> rollCuicaKit(initial = false)
-        ClavesGuiroBank.TAB -> rollClavesGuiroKit(initial = false)
         DrumHitBank.BASS_DRUM.tab -> rollBassDrumKit(initial = false)
         DrumHitBank.SNARE_DRUM.tab -> rollSnareDrumKit(initial = false)
         DrumHitBank.COWBELL.tab -> rollCowbellAgogoKit(initial = false)
@@ -349,68 +347,6 @@ fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
                     canPrevPercKit = canPrev,
                     canNextPercKit = canNext,
                     statusMessage = if (it.activeTab == 7) "LAT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
-                )
-            }
-        }
-        persistAsync()
-    }
-}
-
-
-fun RandomPadGeneratorViewModel.rollCuicaKit(initial: Boolean = false) {
-    cuicaRollJob?.cancel()
-    cuicaRollJob = launchRender launch@{
-        val current = _state.value
-        val roll = GenerationCoordinator.prepareSeed()
-        val seed = roll.seedInt
-        val seedHex = roll.seedHex
-        val unlocked = if (initial || current.cuicaPads.isEmpty()) {
-            Sub808KitGenerator.ALL_PADS
-        } else {
-            current.cuicaPads.filterNot { it.isLocked }.map { it.index }.toSet()
-        }
-        val raw = CuicaBank.generate(roll.random, emptySet()) { ensureActive() }
-        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
-        withContext(Dispatchers.Main.immediate) {
-            val merged = mergeRollAndInvalidateUndo(CuicaBank.TAB, _state.value.cuicaPads, shaped, unlocked, initial)
-            val (prev, next) = cuicaHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
-            _state.update {
-                it.copy(
-                    cuicaSeedHex = seedHex,
-                    cuicaPads = merged,
-                    canPrevCuicaKit = prev,
-                    canNextCuicaKit = next,
-                    statusMessage = if (it.isCuicaTab) "CUI: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
-                )
-            }
-        }
-        persistAsync()
-    }
-}
-fun RandomPadGeneratorViewModel.rollClavesGuiroKit(initial: Boolean = false) {
-    clavesGuiroRollJob?.cancel()
-    clavesGuiroRollJob = launchRender launch@{
-        val current = _state.value
-        val roll = GenerationCoordinator.prepareSeed()
-        val seed = roll.seedInt
-        val seedHex = roll.seedHex
-        val unlocked = if (initial || current.clavesGuiroPads.isEmpty()) {
-            Sub808KitGenerator.ALL_PADS
-        } else {
-            current.clavesGuiroPads.filterNot { it.isLocked }.map { it.index }.toSet()
-        }
-        val raw = ClavesGuiroBank.generate(roll.random, emptySet()) { ensureActive() }
-        val shaped = shapeBank(raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked)
-        withContext(Dispatchers.Main.immediate) {
-            val merged = mergeRollAndInvalidateUndo(ClavesGuiroBank.TAB, _state.value.clavesGuiroPads, shaped, unlocked, initial)
-            val (prev, next) = clavesGuiroHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
-            _state.update {
-                it.copy(
-                    clavesGuiroSeedHex = seedHex,
-                    clavesGuiroPads = merged,
-                    canPrevClavesGuiroKit = prev,
-                    canNextClavesGuiroKit = next,
-                    statusMessage = if (it.isClavesGuiroTab) "CLG: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
                 )
             }
         }
@@ -838,12 +774,6 @@ fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
         7 -> percHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedPercGenre = if (it.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.ANY else e.genre, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "PREV LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
-        CuicaBank.TAB -> cuicaHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(cuicaSeedHex = e.seedHex, cuicaPads = e.pads, canPrevCuicaKit = prev, canNextCuicaKit = next, statusMessage = "PREV CUI: #${e.seedHex}") }
-        } }
-        ClavesGuiroBank.TAB -> clavesGuiroHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(clavesGuiroSeedHex = e.seedHex, clavesGuiroPads = e.pads, canPrevClavesGuiroKit = prev, canNextClavesGuiroKit = next, statusMessage = "PREV CLG: #${e.seedHex}") }
-        } }
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.BASS_DRUM.tab to KitTuning(e.rootNote, e.scale)), bassDrumSeedHex = e.seedHex, bassDrumPads = e.pads, canPrevBassDrumKit = prev, canNextBassDrumKit = next, statusMessage = "PREV BD: #${e.seedHex}") }
         } }
@@ -910,12 +840,6 @@ fun RandomPadGeneratorViewModel.stepNextKitImpl() {
         } }
         7 -> percHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedPercGenre = if (it.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.ANY else e.genre, resolvedPercGenre = e.genre, percSeedHex = e.seedHex, percPads = e.pads, canPrevPercKit = prev, canNextPercKit = next, statusMessage = "NEXT LAT: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
-        } }
-        CuicaBank.TAB -> cuicaHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(cuicaSeedHex = e.seedHex, cuicaPads = e.pads, canPrevCuicaKit = prev, canNextCuicaKit = next, statusMessage = "NEXT CUI: #${e.seedHex}") }
-        } }
-        ClavesGuiroBank.TAB -> clavesGuiroHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(clavesGuiroSeedHex = e.seedHex, clavesGuiroPads = e.pads, canPrevClavesGuiroKit = prev, canNextClavesGuiroKit = next, statusMessage = "NEXT CLG: #${e.seedHex}") }
         } }
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.BASS_DRUM.tab to KitTuning(e.rootNote, e.scale)), bassDrumSeedHex = e.seedHex, bassDrumPads = e.pads, canPrevBassDrumKit = prev, canNextBassDrumKit = next, statusMessage = "NEXT BD: #${e.seedHex}") }

@@ -54,9 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.audio.ChopMode
-import com.dedanche.sp404companion.core.audio.CuicaBank
 import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
@@ -164,7 +162,7 @@ fun AsciiGeneratorScreen(
     }
     LaunchedEffect(state.activeTab, state.activeCollectorBankIndex) {
         clearArmed = false
-        if (state.activeTab == 20 || state.isTrXsTab || state.isCuicaTab || state.isClavesGuiroTab ||
+        if (state.activeTab == 20 || state.isTrXsTab ||
             DrumHitBank.forTab(state.activeTab) != null) {
             showGenrePicker = false
         }

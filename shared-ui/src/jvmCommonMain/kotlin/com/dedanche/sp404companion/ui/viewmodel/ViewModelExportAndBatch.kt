@@ -33,8 +33,6 @@ fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState, tab: In
         4 -> st.chipSeedHex
         5 -> st.additiveSeedHex
         7 -> st.percSeedHex
-        CuicaBank.TAB -> st.cuicaSeedHex
-        ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> st.snareDrumSeedHex
         DrumHitBank.COWBELL.tab -> st.cowbellAgogoSeedHex
@@ -78,8 +76,6 @@ fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char) {
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
-        CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, current.cuicaSeedHex)
-        ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, current.clavesGuiroSeedHex)
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.BASS_DRUM.label, current.bassDrumSeedHex)
         DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.SNARE_DRUM.label, current.snareDrumSeedHex)
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.COWBELL.label, current.cowbellAgogoSeedHex)
@@ -472,8 +468,6 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> st.resolvedChipGenre.shortLabel
         5 -> st.resolvedAdditiveGenre.shortLabel
         7 -> st.resolvedPercGenre.shortLabel
-        CuicaBank.TAB -> CuicaBank.LABEL
-        ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
         DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
         DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.label
         DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
@@ -494,8 +488,6 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> st.chipSeedHex
         5 -> st.additiveSeedHex
         7 -> st.percSeedHex
-        CuicaBank.TAB -> st.cuicaSeedHex
-        ClavesGuiroBank.TAB -> st.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> st.snareDrumSeedHex
         DrumHitBank.COWBELL.tab -> st.cowbellAgogoSeedHex
@@ -516,8 +508,6 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
-        CuicaBank.TAB -> "SP404_CUI"
-        ClavesGuiroBank.TAB -> "SP404_CLG"
         DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
         DrumHitBank.SNARE_DRUM.tab -> "SP404_SN"
         DrumHitBank.COWBELL.tab -> "SP404_CB"
@@ -551,8 +541,6 @@ fun RandomPadGeneratorViewModel.writeUnzippedKitToFolderImpl(folder: PlatformFol
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-        CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
-        ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
         DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.SNARE_DRUM.label, DrumHitBank.BPM, "SN")
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
@@ -889,8 +877,6 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         4 -> current.resolvedChipGenre.shortLabel
         5 -> current.resolvedAdditiveGenre.shortLabel
         7 -> current.resolvedPercGenre.shortLabel
-        CuicaBank.TAB -> CuicaBank.LABEL
-        ClavesGuiroBank.TAB -> ClavesGuiroBank.LABEL
         DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BASS_DRUM.label
         DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.SNARE_DRUM.label
         DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
@@ -911,8 +897,6 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         4 -> current.chipSeedHex
         5 -> current.additiveSeedHex
         7 -> current.percSeedHex
-        CuicaBank.TAB -> current.cuicaSeedHex
-        ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
         DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex
@@ -933,8 +917,6 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
-        CuicaBank.TAB -> "SP404_CUI"
-        ClavesGuiroBank.TAB -> "SP404_CLG"
         DrumHitBank.BASS_DRUM.tab -> "SP404_BD"
         DrumHitBank.SNARE_DRUM.tab -> "SP404_SN"
         DrumHitBank.COWBELL.tab -> "SP404_CB"
@@ -974,8 +956,6 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
-        CuicaBank.TAB -> Triple("CUICA", CuicaBank.BPM, "CUI")
-        ClavesGuiroBank.TAB -> Triple("CLAVES_GUIRO", ClavesGuiroBank.BPM, "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BASS_DRUM.label, DrumHitBank.BPM, "BD")
         DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.SNARE_DRUM.label, DrumHitBank.BPM, "SN")
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
@@ -1045,8 +1025,6 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         4 -> Triple(current.resolvedChipGenre.suggestedBpm(), "CHIP_${current.resolvedChipGenre.shortLabel}", "CHIP")
         5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
         7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")
-        CuicaBank.TAB -> Triple(CuicaBank.BPM, "CUICA", "CUI")
-        ClavesGuiroBank.TAB -> Triple(ClavesGuiroBank.BPM, "CLAVES_GUIRO", "CLG")
         DrumHitBank.BASS_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.BASS_DRUM.label, "BD")
         DrumHitBank.SNARE_DRUM.tab -> Triple(DrumHitBank.BPM, DrumHitBank.SNARE_DRUM.label, "SN")
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.BPM, DrumHitBank.COWBELL.label, "CB")

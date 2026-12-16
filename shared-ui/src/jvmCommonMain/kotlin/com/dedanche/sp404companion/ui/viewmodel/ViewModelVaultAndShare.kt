@@ -57,8 +57,6 @@ fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
         4 -> chipHistory.prevPads()
         5 -> additiveHistory.prevPads()
         7 -> percHistory.prevPads()
-        CuicaBank.TAB -> cuicaHistory.prevPads()
-        ClavesGuiroBank.TAB -> clavesGuiroHistory.prevPads()
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.prevPads()
         DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.prevPads()
         DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.prevPads()
@@ -93,8 +91,6 @@ fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<PadSlotUi
         4 -> chipHistory.updateCurrentPads(pads)
         5 -> additiveHistory.updateCurrentPads(pads)
         7 -> percHistory.updateCurrentPads(pads)
-        CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
-        ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
         DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
         DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
         DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
@@ -115,8 +111,6 @@ fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<PadSlotUi
             4 -> cur.copy(chipPads = pads, statusMessage = msg)
             5 -> cur.copy(additivePads = pads, statusMessage = msg)
             7 -> cur.copy(percPads = pads, statusMessage = msg)
-            CuicaBank.TAB -> cur.copy(cuicaPads = pads, statusMessage = msg)
-            ClavesGuiroBank.TAB -> cur.copy(clavesGuiroPads = pads, statusMessage = msg)
             DrumHitBank.BASS_DRUM.tab -> cur.copy(bassDrumPads = pads, statusMessage = msg)
             DrumHitBank.SNARE_DRUM.tab -> cur.copy(snareDrumPads = pads, statusMessage = msg)
             DrumHitBank.COWBELL.tab -> cur.copy(cowbellAgogoPads = pads, statusMessage = msg)
@@ -185,8 +179,6 @@ fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: GeneratorUi
         4 -> Triple("CHP", current.resolvedChipGenre.name, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.name, current.percSeedHex)
-        CuicaBank.TAB -> Triple("CUI", "CUICA", current.cuicaSeedHex)
-        ClavesGuiroBank.TAB -> Triple("CLG", "CLAVES_GUIRO", current.clavesGuiroSeedHex)
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.GENRE, current.bassDrumSeedHex)
         DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.GENRE, current.snareDrumSeedHex)
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, current.cowbellAgogoSeedHex)
@@ -298,8 +290,6 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.resolvedChipGenre.name)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
-        CuicaBank.TAB -> Triple("CUI", CuicaBank.LABEL, "CUICA")
-        ClavesGuiroBank.TAB -> Triple("CLG", ClavesGuiroBank.LABEL, "CLAVES_GUIRO")
         DrumHitBank.BASS_DRUM.tab -> Triple("BD", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.SNARE_DRUM.tab -> Triple("SN", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, DrumHitBank.GENRE)
@@ -319,8 +309,6 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         4 -> current.chipSeedHex
         5 -> current.additiveSeedHex
         7 -> current.percSeedHex
-        CuicaBank.TAB -> current.cuicaSeedHex
-        ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex
         DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
         DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex
@@ -393,8 +381,6 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             "CHP" -> 4
             "ADD" -> 5
             "LAT", "PER" -> 7
-            "CUI" -> CuicaBank.TAB
-            "CLG" -> ClavesGuiroBank.TAB
             "BD" -> DrumHitBank.BASS_DRUM.tab
             "SN" -> DrumHitBank.SNARE_DRUM.tab
             "CB" -> DrumHitBank.COWBELL.tab
@@ -405,7 +391,10 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             "ASI" -> 18
             "MLT" -> MalletBarSynth.TAB
             "OLD" -> VintageDrumSynth.TAB
-            else -> -1
+            else -> {
+                _state.update { it.copy(statusMessage = "ERR: UNSUPPORTED ENGINE ${kit.engineTag}") }
+                return@launch
+            }
         }
         val decodedGenreName = kit.genreEnumName.ifEmpty {
             KitShareCodec.decode(kit.shareCode)?.genreName.orEmpty()
@@ -468,30 +457,6 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                     val g = HandPercSynth.resolveGenre(sel, Random.Default)
                     val (canPrev, canNext) = percHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = sel, resolvedPercGenre = g, percSeedHex = kit.seedHex, percPads = loadedPads, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED LAT: ${kit.name.uppercase()}") }
-                }
-                CuicaBank.TAB -> {
-                    cuicaRollJob?.cancel()
-                    val (prev, next) = cuicaHistory.push(kit.seedHex, Unit, loadedPads, kit.rootNote, kit.scale)
-                    _state.update {
-                        it.copy(
-                            activeTab = CuicaBank.TAB, cuicaSeedHex = kit.seedHex, cuicaPads = loadedPads,
-                            canPrevCuicaKit = prev, canNextCuicaKit = next, rootNote = kit.rootNote,
-                            selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm,
-                            statusMessage = "LOADED CUI: ${kit.name.uppercase()}"
-                        )
-                    }
-                }
-                ClavesGuiroBank.TAB -> {
-                    clavesGuiroRollJob?.cancel()
-                    val (prev, next) = clavesGuiroHistory.push(kit.seedHex, Unit, loadedPads, kit.rootNote, kit.scale)
-                    _state.update {
-                        it.copy(
-                            activeTab = ClavesGuiroBank.TAB, clavesGuiroSeedHex = kit.seedHex, clavesGuiroPads = loadedPads,
-                            canPrevClavesGuiroKit = prev, canNextClavesGuiroKit = next, rootNote = kit.rootNote,
-                            selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm,
-                            statusMessage = "LOADED CLG: ${kit.name.uppercase()}"
-                        )
-                    }
                 }
                 DrumHitBank.BASS_DRUM.tab -> {
                     bassDrumRollJob?.cancel()
@@ -620,8 +585,6 @@ fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
-    CuicaBank.TAB -> slots.all { it.kitPad.percPatch?.body == HandPercBody.CUICA }
-    ClavesGuiroBank.TAB -> slots.all { ClavesGuiroBank.acceptsPatch(it.index, it.kitPad.percPatch) }
     else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.acceptsAt(it.index, it.kitPad) } } ?: true
 }
 
@@ -643,8 +606,6 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
         "CHP" -> 4
         "ADD" -> 5
         "LAT", "PER" -> 7
-        "CUI" -> CuicaBank.TAB
-        "CLG" -> ClavesGuiroBank.TAB
         "BD" -> DrumHitBank.BASS_DRUM.tab
         "SN" -> DrumHitBank.SNARE_DRUM.tab
         "CB" -> DrumHitBank.COWBELL.tab
@@ -785,52 +746,6 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = percHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update { it.copy(activeTab = 7, selectedPercGenre = g, resolvedPercGenre = resG, percSeedHex = decoded.seedHex, percPads = slots, canPrevPercKit = canPrev, canNextPercKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED LAT: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
-                }
-            }
-            CuicaBank.TAB -> {
-                val slots = exactPads ?: run {
-                    val raw = CuicaBank.generate(seededRandom, emptySet(), checkCancelled)
-                    val shaped = shapeLegacyPads(raw)
-                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab)
-                    tweakJob?.cancel()
-                    clearPadUndoForTab(targetTab)
-                    lastKitTab = targetTab
-                    val (prev, next) = cuicaHistory.push(decoded.seedHex, Unit, slots, decoded.rootNote, decoded.scale)
-                    _state.update {
-                        it.copy(
-                            activeTab = CuicaBank.TAB, cuicaSeedHex = decoded.seedHex, cuicaPads = slots,
-                            canPrevCuicaKit = prev, canNextCuicaKit = next, rootNote = decoded.rootNote,
-                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
-                            masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm,
-                            statusMessage = "IMPORTED CUI: #${decoded.seedHex}"
-                        )
-                    }
-                }
-            }
-            ClavesGuiroBank.TAB -> {
-                val slots = exactPads ?: run {
-                    val raw = ClavesGuiroBank.generate(seededRandom, emptySet(), checkCancelled)
-                    val shaped = shapeLegacyPads(raw)
-                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    cancelRollForTab(targetTab)
-                    tweakJob?.cancel()
-                    clearPadUndoForTab(targetTab)
-                    lastKitTab = targetTab
-                    val (prev, next) = clavesGuiroHistory.push(decoded.seedHex, Unit, slots, decoded.rootNote, decoded.scale)
-                    _state.update {
-                        it.copy(
-                            activeTab = ClavesGuiroBank.TAB, clavesGuiroSeedHex = decoded.seedHex, clavesGuiroPads = slots,
-                            canPrevClavesGuiroKit = prev, canNextClavesGuiroKit = next, rootNote = decoded.rootNote,
-                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
-                            masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm,
-                            statusMessage = "IMPORTED CLG: #${decoded.seedHex}"
-                        )
-                    }
                 }
             }
             DrumHitBank.BASS_DRUM.tab -> {

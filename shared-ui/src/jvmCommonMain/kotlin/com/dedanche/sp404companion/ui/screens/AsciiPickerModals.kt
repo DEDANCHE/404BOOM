@@ -579,8 +579,6 @@ fun AsciiExportBankModal(
                         4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
                         5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                         7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"
-                        CuicaBank.TAB -> "+-- EXPORT 16 CUÍCA PADS TO BANK --+"
-                        ClavesGuiroBank.TAB -> "+-- EXPORT 16 CLAVES / GÜIRO PADS TO BANK --+"
                         DrumHitBank.BASS_DRUM.tab -> "+-- EXPORT 16 KICK PADS TO BANK --+"
                         DrumHitBank.SNARE_DRUM.tab -> "+-- EXPORT 16 SNARE PADS TO BANK --+"
                         DrumHitBank.COWBELL.tab -> "+-- EXPORT 16 COWBELL / BELL PADS TO BANK --+"

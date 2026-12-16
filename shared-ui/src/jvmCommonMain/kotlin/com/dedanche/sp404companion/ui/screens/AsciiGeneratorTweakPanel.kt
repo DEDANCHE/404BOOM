@@ -47,9 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.audio.ChopMode
-import com.dedanche.sp404companion.core.audio.CuicaBank
 import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MalletBarSynth

@@ -206,29 +206,21 @@ data class GeneratorUiState(
     val percPads: List<PadSlotUi> = emptyList(),
     val canPrevPercKit: Boolean = false,
     val canNextPercKit: Boolean = false,
-    val cuicaSeedHex: String = "C01C",
-    val clavesGuiroSeedHex: String = "C10C",
     val bassDrumSeedHex: String = "B402",
     val snareDrumSeedHex: String = "5A12",
     val cowbellAgogoSeedHex: String = "C8A0",
     val hiHatSeedHex: String = "A817",
     val handclapSeedHex: String = "C1A9",
-    val cuicaPads: List<PadSlotUi> = emptyList(),
-    val clavesGuiroPads: List<PadSlotUi> = emptyList(),
     val bassDrumPads: List<PadSlotUi> = emptyList(),
     val snareDrumPads: List<PadSlotUi> = emptyList(),
     val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
     val hiHatPads: List<PadSlotUi> = emptyList(),
     val handclapPads: List<PadSlotUi> = emptyList(),
-    val canPrevCuicaKit: Boolean = false,
-    val canPrevClavesGuiroKit: Boolean = false,
     val canPrevBassDrumKit: Boolean = false,
     val canPrevSnareDrumKit: Boolean = false,
     val canPrevCowbellAgogoKit: Boolean = false,
     val canPrevHiHatKit: Boolean = false,
     val canPrevHandclapKit: Boolean = false,
-    val canNextCuicaKit: Boolean = false,
-    val canNextClavesGuiroKit: Boolean = false,
     val canNextBassDrumKit: Boolean = false,
     val canNextSnareDrumKit: Boolean = false,
     val canNextCowbellAgogoKit: Boolean = false,
@@ -431,8 +423,6 @@ data class GeneratorUiState(
     val isChipTab: Boolean get() = activeTab == 4
     val isAdditiveTab: Boolean get() = activeTab == 5
     val isPercTab: Boolean get() = activeTab == 7
-    val isCuicaTab: Boolean get() = activeTab == CuicaBank.TAB
-    val isClavesGuiroTab: Boolean get() = activeTab == ClavesGuiroBank.TAB
     val isBassDrumTab: Boolean get() = activeTab == DrumHitBank.BASS_DRUM.tab
     val isSnareDrumTab: Boolean get() = activeTab == DrumHitBank.SNARE_DRUM.tab
     val isCowbellAgogoTab: Boolean get() = activeTab == DrumHitBank.COWBELL.tab
@@ -452,8 +442,6 @@ data class GeneratorUiState(
             4 -> resolvedChipGenre.suggestedBpm()
             5 -> resolvedAdditiveGenre.suggestedBpm()
             7 -> resolvedPercGenre.suggestedBpm()
-            CuicaBank.TAB -> CuicaBank.BPM
-            ClavesGuiroBank.TAB -> ClavesGuiroBank.BPM
             DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BPM
             DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.BPM
             DrumHitBank.COWBELL.tab -> DrumHitBank.BPM
@@ -477,8 +465,6 @@ data class GeneratorUiState(
         4 -> chipPads
         5 -> additivePads
         7 -> percPads
-        CuicaBank.TAB -> cuicaPads
-        ClavesGuiroBank.TAB -> clavesGuiroPads
         DrumHitBank.BASS_DRUM.tab -> bassDrumPads
         DrumHitBank.SNARE_DRUM.tab -> snareDrumPads
         DrumHitBank.COWBELL.tab -> cowbellAgogoPads
@@ -505,8 +491,6 @@ data class GeneratorUiState(
             4 -> canPrevChipKit
             5 -> canPrevAdditiveKit
             7 -> canPrevPercKit
-            CuicaBank.TAB -> canPrevCuicaKit
-            ClavesGuiroBank.TAB -> canPrevClavesGuiroKit
             DrumHitBank.BASS_DRUM.tab -> canPrevBassDrumKit
             DrumHitBank.SNARE_DRUM.tab -> canPrevSnareDrumKit
             DrumHitBank.COWBELL.tab -> canPrevCowbellAgogoKit
@@ -528,8 +512,6 @@ data class GeneratorUiState(
             4 -> canNextChipKit
             5 -> canNextAdditiveKit
             7 -> canNextPercKit
-            CuicaBank.TAB -> canNextCuicaKit
-            ClavesGuiroBank.TAB -> canNextClavesGuiroKit
             DrumHitBank.BASS_DRUM.tab -> canNextBassDrumKit
             DrumHitBank.SNARE_DRUM.tab -> canNextSnareDrumKit
             DrumHitBank.COWBELL.tab -> canNextCowbellAgogoKit

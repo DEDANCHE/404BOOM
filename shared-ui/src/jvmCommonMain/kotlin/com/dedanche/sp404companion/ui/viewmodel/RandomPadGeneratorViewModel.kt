@@ -226,8 +226,6 @@ class RandomPadGeneratorViewModel(
     var chipRollJob: Job? = null
     var additiveRollJob: Job? = null
     var percRollJob: Job? = null
-    var cuicaRollJob: Job? = null
-    var clavesGuiroRollJob: Job? = null
     var bassDrumRollJob: Job? = null
     var snareDrumRollJob: Job? = null
     var cowbellAgogoRollJob: Job? = null
@@ -283,8 +281,6 @@ class RandomPadGeneratorViewModel(
             4 -> chipRollJob?.cancel()
             5 -> additiveRollJob?.cancel()
             7 -> percRollJob?.cancel()
-            CuicaBank.TAB -> cuicaRollJob?.cancel()
-            ClavesGuiroBank.TAB -> clavesGuiroRollJob?.cancel()
             DrumHitBank.BASS_DRUM.tab -> bassDrumRollJob?.cancel()
             DrumHitBank.SNARE_DRUM.tab -> snareDrumRollJob?.cancel()
             DrumHitBank.COWBELL.tab -> cowbellAgogoRollJob?.cancel()
@@ -301,8 +297,6 @@ class RandomPadGeneratorViewModel(
 
     private fun isTuningRerollTab(tab: Int): Boolean =
         tab in VALID_ENGINE_TABS &&
-            tab != CuicaBank.TAB &&
-            tab != ClavesGuiroBank.TAB &&
             tab != VintageDrumSynth.TAB
 
     var tabRestoreWaitJob: Job? = null
@@ -331,8 +325,6 @@ class RandomPadGeneratorViewModel(
     val chipHistory = EngineHistory<ChipDrumGenre>(MAX_HISTORY)
     val additiveHistory = EngineHistory<AdditiveDrumGenre>(MAX_HISTORY)
     val percHistory = EngineHistory<HandPercGenre>(MAX_HISTORY)
-    val cuicaHistory = EngineHistory<Unit>(MAX_HISTORY)
-    val clavesGuiroHistory = EngineHistory<Unit>(MAX_HISTORY)
     val bassDrumHistory = EngineHistory<Unit>(MAX_HISTORY)
     val snareDrumHistory = EngineHistory<Unit>(MAX_HISTORY)
     val cowbellAgogoHistory = EngineHistory<Unit>(MAX_HISTORY)
@@ -470,8 +462,6 @@ class RandomPadGeneratorViewModel(
                         selectedPercGenre = restored.selectedPercGenre,
                         resolvedPercGenre = resPerc,
                         percSeedHex = restored.percSeedHex,
-                        cuicaSeedHex = restored.cuicaSeedHex,
-                        clavesGuiroSeedHex = restored.clavesGuiroSeedHex,
                         bassDrumSeedHex = restored.bassDrumSeedHex,
                         snareDrumSeedHex = restored.snareDrumSeedHex,
                         cowbellAgogoSeedHex = restored.cowbellAgogoSeedHex,
@@ -669,8 +659,6 @@ class RandomPadGeneratorViewModel(
                 4 -> "CHP: ${current.resolvedChipGenre.shortLabel.uppercase()} #${current.chipSeedHex}"
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
                 7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
-                CuicaBank.TAB -> if (current.cuicaPads.size != 16) "ROLLING CUI..." else "CUI: #${current.cuicaSeedHex}"
-                ClavesGuiroBank.TAB -> if (current.clavesGuiroPads.size != 16) "ROLLING CLG..." else "CLG: #${current.clavesGuiroSeedHex}"
                 DrumHitBank.BASS_DRUM.tab -> if (current.bassDrumPads.size != 16) "ROLLING BD..." else "BD: #${current.bassDrumSeedHex}"
                 DrumHitBank.SNARE_DRUM.tab -> if (current.snareDrumPads.size != 16) "ROLLING SN..." else "SN: #${current.snareDrumSeedHex}"
                 DrumHitBank.COWBELL.tab -> if (current.cowbellAgogoPads.size != 16) "ROLLING CB..." else "CB: #${current.cowbellAgogoSeedHex}"
@@ -760,8 +748,6 @@ class RandomPadGeneratorViewModel(
             EngineTab.CHP -> install(chipHistory, current.chipSeedHex, current.resolvedChipGenre) { it.copy(chipPads = pads) }
             EngineTab.ADD -> install(additiveHistory, current.additiveSeedHex, current.resolvedAdditiveGenre) { it.copy(additivePads = pads) }
             EngineTab.LAT -> install(percHistory, current.percSeedHex, current.resolvedPercGenre) { it.copy(percPads = pads) }
-            EngineTab.CUI -> install(cuicaHistory, current.cuicaSeedHex, Unit) { it.copy(cuicaPads = pads) }
-            EngineTab.CLG -> install(clavesGuiroHistory, current.clavesGuiroSeedHex, Unit) { it.copy(clavesGuiroPads = pads) }
             EngineTab.BD -> install(bassDrumHistory, current.bassDrumSeedHex, Unit) { it.copy(bassDrumPads = pads) }
             EngineTab.SN -> install(snareDrumHistory, current.snareDrumSeedHex, Unit) { it.copy(snareDrumPads = pads) }
             EngineTab.CB -> install(cowbellAgogoHistory, current.cowbellAgogoSeedHex, Unit) { it.copy(cowbellAgogoPads = pads) }
@@ -792,8 +778,6 @@ class RandomPadGeneratorViewModel(
             4 -> if (st.chipPads.size != 16) rollChipKit(initial = true)
             5 -> if (st.additivePads.size != 16) rollAdditiveKit(initial = true)
             7 -> if (st.percPads.size != 16) rollPercKit(initial = true)
-            CuicaBank.TAB -> if (st.cuicaPads.size != 16) rollCuicaKit(initial = true)
-            ClavesGuiroBank.TAB -> if (st.clavesGuiroPads.size != 16) rollClavesGuiroKit(initial = true)
             DrumHitBank.BASS_DRUM.tab -> if (st.bassDrumPads.size != 16) rollBassDrumKit(initial = true)
             DrumHitBank.SNARE_DRUM.tab -> if (st.snareDrumPads.size != 16) rollSnareDrumKit(initial = true)
             DrumHitBank.COWBELL.tab -> if (st.cowbellAgogoPads.size != 16) rollCowbellAgogoKit(initial = true)
@@ -953,7 +937,7 @@ class RandomPadGeneratorViewModel(
         _state.update { current ->
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
         }
-        if (_state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
+        if (_state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
     }
 
     fun cycleRootNote() {
@@ -966,7 +950,7 @@ class RandomPadGeneratorViewModel(
                 statusMessage = "KEY: ${Sub808Synth.noteName(nextNote)} (${current.selectedScale.shortAsciiLabel()})"
             )
         }
-        if (_state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != CuicaBank.TAB && effectiveTab != ClavesGuiroBank.TAB && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
+        if (_state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
     }
 
     fun toggleActivePadLock(padIndex: Int) {
@@ -1004,18 +988,6 @@ class RandomPadGeneratorViewModel(
                     current.copy(percPads = updated, statusMessage = "LAT PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
 
-                CuicaBank.TAB -> {
-                    val updated = current.cuicaPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
-                    cuicaHistory.updateCurrentPads(updated)
-                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
-                    current.copy(cuicaPads = updated, statusMessage = "CUI PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
-                }
-                ClavesGuiroBank.TAB -> {
-                    val updated = current.clavesGuiroPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
-                    clavesGuiroHistory.updateCurrentPads(updated)
-                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
-                    current.copy(clavesGuiroPads = updated, statusMessage = "CLG PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
-                }
                 DrumHitBank.BASS_DRUM.tab -> {
                     val updated = current.bassDrumPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     bassDrumHistory.updateCurrentPads(updated)
@@ -1114,8 +1086,6 @@ class RandomPadGeneratorViewModel(
             val u4 = current.chipPads.map { it.copy(isLocked = false) }
             val u5 = current.additivePads.map { it.copy(isLocked = false) }
             val u7 = current.percPads.map { it.copy(isLocked = false) }
-            val unlockedCuica = current.cuicaPads.map { it.copy(isLocked = false) }
-            val unlockedClavesGuiro = current.clavesGuiroPads.map { it.copy(isLocked = false) }
             val unlockedBassDrum = current.bassDrumPads.map { it.copy(isLocked = false) }
             val unlockedSnareDrum = current.snareDrumPads.map { it.copy(isLocked = false) }
             val unlockedCowbellAgogo = current.cowbellAgogoPads.map { it.copy(isLocked = false) }
@@ -1139,8 +1109,6 @@ class RandomPadGeneratorViewModel(
             chipHistory.updateCurrentPads(u4)
             additiveHistory.updateCurrentPads(u5)
             percHistory.updateCurrentPads(u7)
-            cuicaHistory.updateCurrentPads(unlockedCuica)
-            clavesGuiroHistory.updateCurrentPads(unlockedClavesGuiro)
             bassDrumHistory.updateCurrentPads(unlockedBassDrum)
             snareDrumHistory.updateCurrentPads(unlockedSnareDrum)
             cowbellAgogoHistory.updateCurrentPads(unlockedCowbellAgogo)
@@ -1160,8 +1128,6 @@ class RandomPadGeneratorViewModel(
                 chipPads = u4,
                 additivePads = u5,
                 percPads = u7,
-                cuicaPads = unlockedCuica,
-                clavesGuiroPads = unlockedClavesGuiro,
                 bassDrumPads = unlockedBassDrum,
                 snareDrumPads = unlockedSnareDrum,
                 cowbellAgogoPads = unlockedCowbellAgogo,
@@ -1325,8 +1291,6 @@ class RandomPadGeneratorViewModel(
         4 -> st.chipPads
         5 -> st.additivePads
         7 -> st.percPads
-        CuicaBank.TAB -> st.cuicaPads
-        ClavesGuiroBank.TAB -> st.clavesGuiroPads
         DrumHitBank.BASS_DRUM.tab -> st.bassDrumPads
         DrumHitBank.SNARE_DRUM.tab -> st.snareDrumPads
         DrumHitBank.COWBELL.tab -> st.cowbellAgogoPads
@@ -1350,8 +1314,6 @@ class RandomPadGeneratorViewModel(
             4 -> chipHistory.updateCurrentPads(pads)
             5 -> additiveHistory.updateCurrentPads(pads)
             7 -> percHistory.updateCurrentPads(pads)
-            CuicaBank.TAB -> cuicaHistory.updateCurrentPads(pads)
-            ClavesGuiroBank.TAB -> clavesGuiroHistory.updateCurrentPads(pads)
             DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
             DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
             DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
@@ -1604,7 +1566,7 @@ class RandomPadGeneratorViewModel(
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
         val shapingChanged = masterColorMode != prevColor || tailLimitMode != prevTail || dynamicsMode != prevDynamics
         val tuningChanged = clampedRoot != prevRoot || selectedScale != prevScale
-        val needsTuningReroll = tuningChanged && effectiveTab !in setOf(CuicaBank.TAB, ClavesGuiroBank.TAB, VintageDrumSynth.TAB, EngineTab.COLLECTOR_TAB_ID)
+        val needsTuningReroll = tuningChanged && effectiveTab !in setOf(VintageDrumSynth.TAB, EngineTab.COLLECTOR_TAB_ID)
         if (needsTuningReroll && _state.value.activeTab != EngineTab.COLLECTOR_TAB_ID) {
             rollActiveKit()
         } else if (shapingChanged && effectiveTab != EngineTab.COLLECTOR_TAB_ID) {
@@ -1629,7 +1591,6 @@ class RandomPadGeneratorViewModel(
             3 -> current.modalSeedHex; 4 -> current.chipSeedHex; 5 -> current.additiveSeedHex
             7 -> current.percSeedHex; 12 -> current.membraneSeedHex; 17 -> current.africanPercSeedHex
             18 -> current.asianPercSeedHex
-            CuicaBank.TAB -> current.cuicaSeedHex; ClavesGuiroBank.TAB -> current.clavesGuiroSeedHex
             DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex; DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
             DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
             DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
@@ -1676,8 +1637,6 @@ class RandomPadGeneratorViewModel(
                             12 -> st.copy(membranePads = updatedSlots)
                             17 -> st.copy(africanPercPads = updatedSlots)
                             18 -> st.copy(asianPercPads = updatedSlots)
-                            CuicaBank.TAB -> st.copy(cuicaPads = updatedSlots)
-                            ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedSlots)
                             DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedSlots)
                             DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedSlots)
                             DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedSlots)
@@ -1724,8 +1683,6 @@ class RandomPadGeneratorViewModel(
         chipRollJob?.cancel()
         additiveRollJob?.cancel()
         percRollJob?.cancel()
-        cuicaRollJob?.cancel()
-        clavesGuiroRollJob?.cancel()
         bassDrumRollJob?.cancel()
         snareDrumRollJob?.cancel()
         cowbellAgogoRollJob?.cancel()

@@ -431,8 +431,6 @@ fun RandomPadGeneratorViewModel.withUnlockedSourcePadPure(current: GeneratorUiSt
         4 -> current.chipPads.unlockPad().let { current.copy(chipPads = it) to it }
         5 -> current.additivePads.unlockPad().let { current.copy(additivePads = it) to it }
         7 -> current.percPads.unlockPad().let { current.copy(percPads = it) to it }
-        CuicaBank.TAB -> current.cuicaPads.unlockPad().let { current.copy(cuicaPads = it) to it }
-        ClavesGuiroBank.TAB -> current.clavesGuiroPads.unlockPad().let { current.copy(clavesGuiroPads = it) to it }
         DrumHitBank.BASS_DRUM.tab -> current.bassDrumPads.unlockPad().let { current.copy(bassDrumPads = it) to it }
         DrumHitBank.SNARE_DRUM.tab -> current.snareDrumPads.unlockPad().let { current.copy(snareDrumPads = it) to it }
         DrumHitBank.COWBELL.tab -> current.cowbellAgogoPads.unlockPad().let { current.copy(cowbellAgogoPads = it) to it }

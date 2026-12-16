@@ -667,8 +667,7 @@ object PadTweakEngine {
                         HandPercBody.CUICA, HandPercBody.PANDEIRO_FRAME, HandPercBody.TIMBALE, HandPercBody.CAJON
                     )
                     val pitchDrift = if (isRigidTuned) drift(0.97, 1.03) else drift(0.93, 1.07)
-                    val isFixedGuiroScrape = tab == ClavesGuiroBank.TAB && percPatch.body == HandPercBody.SHAKER_GUIRO
-                    val nextArt = if (!isFixedGuiroScrape && rng.nextFloat() < 0.08f) {
+                    val nextArt = if (rng.nextFloat() < 0.08f) {
                         val artPool = when (percPatch.body) {
                             HandPercBody.CUICA -> listOf(HandPercArticulation.SQUEEZE_BEND, HandPercArticulation.OPEN)
                             HandPercBody.SHAKER_GUIRO -> listOf(HandPercArticulation.OPEN, HandPercArticulation.MUFFLED, HandPercArticulation.SCRAPE)

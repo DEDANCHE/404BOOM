@@ -162,8 +162,6 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
             4 -> st.copy(chipPads = updatedPads, statusMessage = statusMessage)
             5 -> st.copy(additivePads = updatedPads, statusMessage = statusMessage)
             7 -> st.copy(percPads = updatedPads, statusMessage = statusMessage)
-            CuicaBank.TAB -> st.copy(cuicaPads = updatedPads, statusMessage = statusMessage)
-            ClavesGuiroBank.TAB -> st.copy(clavesGuiroPads = updatedPads, statusMessage = statusMessage)
             DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedPads, statusMessage = statusMessage)
             DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedPads, statusMessage = statusMessage)
             DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedPads, statusMessage = statusMessage)
@@ -655,8 +653,6 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 if (snap.selectedPercGenre != HandPercGenre.ANY) snap.selectedPercGenre else snap.resolvedPercGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
             )
-            CuicaBank.TAB -> CuicaBank.generate(rng, emptySet(), checkCancel)
-            ClavesGuiroBank.TAB -> ClavesGuiroBank.generate(rng, emptySet(), checkCancel)
             DrumHitBank.BASS_DRUM.tab -> {
                 val t = snap.kitTuning[tab]
                 DrumHitBank.BASS_DRUM.generate(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, checkCancel)

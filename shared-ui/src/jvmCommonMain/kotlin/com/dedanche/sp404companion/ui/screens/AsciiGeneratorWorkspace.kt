@@ -14,8 +14,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
-import com.dedanche.sp404companion.core.audio.CuicaBank
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -82,8 +80,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
             val isChip = state.isChipTab
             val isAdditive = state.isAdditiveTab
             val isPerc = state.isPercTab
-            val isCuica = state.isCuicaTab
-            val isClavesGuiro = state.isClavesGuiroTab
             val drumHitBank = DrumHitBank.forTab(state.activeTab)
             val isMembrane = state.isMembraneTab
             val isAfricanPerc = state.isAfricanPercTab
@@ -106,8 +102,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isChip -> state.selectedChipGenre.shortLabel.uppercase()
                 isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                 isPerc -> state.selectedPercGenre.shortLabel.uppercase()
-                isCuica -> CuicaBank.LABEL
-                isClavesGuiro -> ClavesGuiroBank.LABEL
                 drumHitBank != null -> "[${DrumHitBank.GENRE}]"
                 isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                 isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
@@ -128,8 +122,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isChip -> "ROLL CHP"
                 isAdditive -> "ROLL ADD"
                 isPerc -> "ROLL LAT"
-                isCuica -> "ROLL CUI"
-                isClavesGuiro -> "ROLL CLG"
                 drumHitBank != null -> "ROLL ${drumHitBank.tag}"
                 isMembrane -> "ROLL PRC"
                 isAfricanPerc -> "ROLL AFR"
@@ -236,8 +228,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             haptics = haptics,
                             isLandscape = true,
                             isPads = isPads,
-                            isCuica = isCuica,
-                            isClavesGuiro = isClavesGuiro,
                             isChip = isChip,
                             isVintageDrum = isVintageDrum,
                             drumHitBank = drumHitBank,
@@ -312,8 +302,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         haptics = haptics,
                         isLandscape = false,
                         isPads = isPads,
-                        isCuica = isCuica,
-                        isClavesGuiro = isClavesGuiro,
                         isChip = isChip,
                         isVintageDrum = isVintageDrum,
                         drumHitBank = drumHitBank,
@@ -441,8 +429,6 @@ private fun ColumnScope.WorkspaceActions(
     haptics: HapticFeedback,
     isLandscape: Boolean,
     isPads: Boolean,
-    isCuica: Boolean,
-    isClavesGuiro: Boolean,
     isChip: Boolean,
     isVintageDrum: Boolean,
     drumHitBank: DrumHitBank?,
@@ -463,12 +449,11 @@ private fun ColumnScope.WorkspaceActions(
 ) {
     val actionTitle = when {
         isPads -> "BANK"
-        isCuica || isClavesGuiro -> "KIT"
         isChip -> "CHIP"
         isVintageDrum -> "MACHINE"
         else -> "GENRE"
     }
-    val primaryEnabled = !state.isExporting && !isCuica && !isClavesGuiro && drumHitBank == null
+    val primaryEnabled = !state.isExporting && drumHitBank == null
     val rollEnabled = !state.isExporting && (!isPads || collectorFilledCount > 0)
     val onPrimary: () -> Unit = {
         if (isPads) {

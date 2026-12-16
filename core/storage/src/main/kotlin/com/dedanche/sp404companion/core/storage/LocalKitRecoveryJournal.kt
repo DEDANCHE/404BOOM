@@ -76,8 +76,9 @@ class LocalKitRecoveryJournal(
                     }
                 }
             }
-            for (key in manifest.keys()) {
-                if (key == "pads" || key.endsWith("Pads")) collectPads(manifest.getJSONArray(key), allowEmpty = true)
+            val enginePadKeys = StoredEngineDescriptors.all.map { it.storageKey } + "pads"
+            for (key in enginePadKeys) {
+                if (manifest.has(key)) collectPads(manifest.getJSONArray(key), allowEmpty = true)
             }
             if (manifest.has("collectorBanks")) {
                 val banks = manifest.getJSONArray("collectorBanks")

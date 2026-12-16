@@ -367,8 +367,6 @@ class LocalKitStorage(private val filesDir: File) {
             val chipSeedHex = json.optString("chipSeedHex", "0C04")
             val additiveSeedHex = json.optString("additiveSeedHex", "0A04")
             val percSeedHex = json.optString("percSeedHex", "0E04")
-            val cuicaSeedHex = json.optString("cuicaSeedHex", "C01C")
-            val clavesGuiroSeedHex = json.optString("clavesGuiroSeedHex", "C10C")
             val bassDrumSeedHex = json.optString("bassDrumSeedHex", "B402")
             val snareDrumSeedHex = json.optString("snareDrumSeedHex", "5A12")
             val cowbellAgogoSeedHex = json.optString("cowbellAgogoSeedHex", "C8A0")
@@ -433,8 +431,6 @@ class LocalKitStorage(private val filesDir: File) {
                 chipSeedHex = chipSeedHex,
                 additiveSeedHex = additiveSeedHex,
                 percSeedHex = percSeedHex,
-                cuicaSeedHex = cuicaSeedHex,
-                clavesGuiroSeedHex = clavesGuiroSeedHex,
                 bassDrumSeedHex = bassDrumSeedHex,
                 snareDrumSeedHex = snareDrumSeedHex,
                 cowbellAgogoSeedHex = cowbellAgogoSeedHex,
@@ -473,8 +469,6 @@ class LocalKitStorage(private val filesDir: File) {
                 chipPads = emptyList(),
                 additivePads = emptyList(),
                 percPads = emptyList(),
-                cuicaPads = emptyList(),
-                clavesGuiroPads = emptyList(),
                 bassDrumPads = emptyList(),
                 snareDrumPads = emptyList(),
                 cowbellAgogoPads = emptyList(),
@@ -547,8 +541,6 @@ class LocalKitStorage(private val filesDir: File) {
             chipPads = loadEnginePads(json, 4),
             additivePads = loadEnginePads(json, 5),
             percPads = loadEnginePads(json, 7),
-            cuicaPads = loadEnginePads(json, 22),
-            clavesGuiroPads = loadEnginePads(json, 23),
             bassDrumPads = loadEnginePads(json, 24),
             snareDrumPads = loadEnginePads(json, 25),
             cowbellAgogoPads = loadEnginePads(json, 26),

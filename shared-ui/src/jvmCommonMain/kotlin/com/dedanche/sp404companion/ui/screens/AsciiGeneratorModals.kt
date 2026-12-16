@@ -50,9 +50,7 @@ fun AsciiGeneratorModals(
     if (visibility.scalePicker) {
         AsciiScalePickerModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel, actions.dismissScale)
     }
-    if (visibility.genrePicker && state.activeTab != 20 && !state.isCuicaTab &&
-        !state.isClavesGuiroTab && DrumHitBank.forTab(state.activeTab) == null
-    ) {
+    if (visibility.genrePicker && state.activeTab != 20 && DrumHitBank.forTab(state.activeTab) == null) {
         AsciiGenrePickerModal(state, fg, bg, dim, accent, prismColors, headerBorderBrush, viewModel, actions.dismissGenre)
     }
     if (visibility.bankPicker) {

@@ -65,8 +65,6 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "chipSeedHex" to chipSeedHex,
         "additiveSeedHex" to additiveSeedHex,
         "percSeedHex" to percSeedHex,
-        "cuicaSeedHex" to cuicaSeedHex,
-        "clavesGuiroSeedHex" to clavesGuiroSeedHex,
         "bassDrumSeedHex" to bassDrumSeedHex,
         "snareDrumSeedHex" to snareDrumSeedHex,
         "cowbellAgogoSeedHex" to cowbellAgogoSeedHex,

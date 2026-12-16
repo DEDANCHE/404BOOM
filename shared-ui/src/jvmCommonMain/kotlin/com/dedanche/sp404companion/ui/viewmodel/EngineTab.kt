@@ -1,7 +1,5 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
-import com.dedanche.sp404companion.core.audio.ClavesGuiroBank
-import com.dedanche.sp404companion.core.audio.CuicaBank
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -21,8 +19,6 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
     PRC(12, "PRC", "membrane"),
     AFR(17, "AFR", "africanPerc"),
     ASI(18, "ASI", "asianPerc"),
-    CUI(CuicaBank.TAB, "CUI", "cuica"),
-    CLG(ClavesGuiroBank.TAB, "CLG", "clavesGuiro"),
     BD(DrumHitBank.BASS_DRUM.tab, "BD", "bassDrum"),
     SN(DrumHitBank.SNARE_DRUM.tab, "SN", "snareDrum"),
     CB(DrumHitBank.COWBELL.tab, "CB", "cowbellAgogo"),
