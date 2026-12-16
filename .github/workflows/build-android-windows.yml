@@ -1,0 +1,57 @@
+name: Build Android and Windows
+
+on:
+  push:
+    branches: [codex/android-windows-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK build requirements
+        run: sdkmanager "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Assemble debug APK
+        run: bash ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 404BOOM-android-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows x64 MSI
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build native audio and package the MSI
+        shell: pwsh
+        run: .\gradlew.bat :desktopApp:buildDesktopNativeAudio :desktopApp:packageMsi --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 404BOOM-windows-x64
+          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error
+          retention-days: 7
