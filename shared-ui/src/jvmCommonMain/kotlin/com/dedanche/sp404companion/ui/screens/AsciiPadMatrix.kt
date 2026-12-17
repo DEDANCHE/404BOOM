@@ -1,6 +1,8 @@
 package com.dedanche.sp404companion.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,6 +124,33 @@ fun AsciiScaleStrip(
 }
 
 private val PAD_NUMBERS = Array(16) { "%02d".format(Locale.ROOT, it + 1) }
+private val PAD_KEY_LABELS = arrayOf("1", "2", "3", "4", "Q", "W", "E", "R", "A", "S", "D", "F", "Z", "X", "C", "V")
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DesktopTooltip(text: String, content: @Composable () -> Unit) {
+    if (isDesktopPlatform) {
+        TooltipArea(
+            tooltip = {
+                Text(
+                    text = text,
+                    color = Color.White,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .background(Color(0xFF202020))
+                        .border(1.dp, Color.White)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            },
+            delayMillis = 350
+        ) {
+            content()
+        }
+    } else {
+        content()
+    }
+}
 
 enum class DropZoneTarget { SP404MK2, TR_6S, TR_8S }
 
@@ -952,6 +981,7 @@ fun AsciiPadFace(
         isPrism -> padPrimary.copy(alpha = 0.72f)
         else -> dim
     }
+    val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
     Box(
         modifier.background(background)
             .border(if (lit || selected) 2.dp else 1.dp, border)
@@ -960,8 +990,13 @@ fun AsciiPadFace(
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(number, color = header, fontFamily = FontFamily.Monospace,
-                    fontSize = if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
+                DesktopTooltip(
+                    text = keyboardKey?.let { "Touche clavier : $it" } ?: "Touche clavier"
+                ) {
+                    Text(number, color = header, fontFamily = FontFamily.Monospace,
+                        fontSize = if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
+                        fontWeight = FontWeight.Bold)
+                }
                 if (marker.isNotEmpty()) {
                     Text(marker, color = markerColor, fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
@@ -978,40 +1013,44 @@ fun AsciiPadFace(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (onMutatePad != null) {
-                        Text(
-                            text = "[MUT]",
-                            color = padPrimary,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(1.dp, border.copy(alpha = 0.75f))
-                                .background(bg.copy(alpha = 0.85f))
-                                .clickable(onClick = onMutatePad)
-                                .padding(vertical = 7.dp)
-                        )
+                        DesktopTooltip(text = "Muter / modifier le groupe de mute") {
+                            Text(
+                                text = "[MUT]",
+                                color = padPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, border.copy(alpha = 0.75f))
+                                    .background(bg.copy(alpha = 0.85f))
+                                    .clickable(onClick = onMutatePad)
+                                    .padding(vertical = 7.dp)
+                            )
+                        }
                     }
                     if (onRerollPad != null) {
-                        Text(
-                            text = "[RRL]",
-                            color = padPrimary,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(1.dp, border.copy(alpha = 0.75f))
-                                .background(bg.copy(alpha = 0.85f))
-                                .clickable(onClick = onRerollPad)
-                                .padding(vertical = 7.dp)
-                        )
+                        DesktopTooltip(text = "Re-roll du son du pad") {
+                            Text(
+                                text = "[RRL]",
+                                color = padPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, border.copy(alpha = 0.75f))
+                                    .background(bg.copy(alpha = 0.85f))
+                                    .clickable(onClick = onRerollPad)
+                                    .padding(vertical = 7.dp)
+                            )
+                        }
                     }
                 }
             }

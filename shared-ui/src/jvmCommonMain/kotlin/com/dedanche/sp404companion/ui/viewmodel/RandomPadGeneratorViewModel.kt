@@ -69,6 +69,8 @@ data class PendingKitFileExport(
 
 data class PendingKitUsbExport(val kit: PendingKitFileExport, val exportFile: Boolean)
 
+enum class DesktopPopupRequest { EXPORT, OPTIONS }
+
 class RandomPadGeneratorViewModel(
     private val services: PlatformServices,
     val viewModelScope: CoroutineScope
@@ -355,6 +357,12 @@ class RandomPadGeneratorViewModel(
     var pendingKitPack: GeneratorUiState? = null
     val kitFilePickerRequests = Channel<Boolean>(Channel.CONFLATED)
     val kitFilePicker = kitFilePickerRequests.receiveAsFlow()
+    val desktopPopupRequests = Channel<DesktopPopupRequest>(Channel.CONFLATED)
+    val desktopPopupRequestFlow = desktopPopupRequests.receiveAsFlow()
+
+    fun requestDesktopPopup(request: DesktopPopupRequest) {
+        desktopPopupRequests.trySend(request)
+    }
 
     fun isPadGridTab(tab: Int): Boolean = tab in VALID_ENGINE_TABS || tab == 20
 
@@ -1407,6 +1415,15 @@ class RandomPadGeneratorViewModel(
     fun selectAudioOutputDevice(deviceName: String?) {
         services.audioBridge.selectOutputDevice(deviceName)
         previewPlayer.refreshOutputDevice()
+    }
+    fun refreshIoDevices() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val audioDevice = services.audioBridge.selectedOutputDeviceName()
+            services.audioBridge.selectOutputDevice(audioDevice)
+            previewPlayer.refreshOutputDevice()
+            midiTrigger.ensureConnected()
+            if (sequencerDelegate.isInitialized()) sequencer.refreshMidiInputDevices()
+        }
     }
     fun toggleHardwareBusFx(bus: Sp404FxBus) = toggleHardwareBusFxImpl(bus)
     fun sendHardwareBusFxParam(bus: Sp404FxBus, paramIdx: Int, value: Int) = sendHardwareBusFxParamImpl(bus, paramIdx, value)

@@ -379,9 +379,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
 }
 extern "C" JNIEXPORT jfloat JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_peak(JNIEnv*, jobject, jlong h) { auto* ep = ptr(h); return ep ? ep->mixer.peak.load(std::memory_order_relaxed) : 0.0f; }
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_metrics(JNIEnv* env, jobject, jlong h) {
-    auto* ep = ptr(h); if (!ep) return env->NewLongArray(6); auto& e = *ep; std::lock_guard<std::mutex> lock(e.control);
-    jlong values[6] = {e.bufferFrames(), e.xruns(), static_cast<jlong>(e.mixer.overflow.load(std::memory_order_relaxed)), e.worstNs(), e.callbacks(), e.p99Micros()};
-    jlongArray out = env->NewLongArray(6); if (out) env->SetLongArrayRegion(out, 0, 6, values); return out;
+    auto* ep = ptr(h); if (!ep) return env->NewLongArray(7); auto& e = *ep; std::lock_guard<std::mutex> lock(e.control);
+    jlong values[7] = {e.bufferFrames(), e.xruns(), static_cast<jlong>(e.mixer.overflow.load(std::memory_order_relaxed)), e.worstNs(), e.callbacks(), e.p99Micros(), e.audioEngineMode()};
+    jlongArray out = env->NewLongArray(7); if (out) env->SetLongArrayRegion(out, 0, 7, values); return out;
 }
 
 namespace {

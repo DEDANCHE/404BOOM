@@ -135,7 +135,7 @@ fun AsciiVaultModal(
                     text = "+-- USER KIT VAULT & SHARE --+",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = if (isDesktopPlatform) 15.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -452,7 +452,7 @@ fun AsciiVaultModal(
                                     text = "${if (kit.isFavorite) "*" else " "}[${kit.engineTag}] ${kit.name.uppercase()}",
                                     color = fg,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isDesktopPlatform) 15.sp else 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

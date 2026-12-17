@@ -26,6 +26,7 @@ public:
     virtual int64_t presentationTime(int64_t frame, int64_t streamFrameOrigin) const = 0;
     virtual int bufferFrames() const = 0;
     virtual int xruns() const = 0;
+    virtual int audioEngineMode() const { return 0; }
 };
 
 std::unique_ptr<AudioStreamBackend> createPlatformAudioBackend(Engine& engine);
@@ -239,6 +240,7 @@ public:
 
     int bufferFrames() const { return backend ? backend->bufferFrames() : 0; }
     int xruns() const { return backend ? backend->xruns() : 0; }
+    int audioEngineMode() const { return backend ? backend->audioEngineMode() : 0; }
     int64_t callbacks() const { return callbackCount.load(std::memory_order_relaxed); }
     int64_t worstNs() const { return maxCallbackNs.load(std::memory_order_relaxed); }
     int64_t p99Micros() const {

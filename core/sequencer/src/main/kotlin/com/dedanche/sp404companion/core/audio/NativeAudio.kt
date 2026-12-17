@@ -82,6 +82,7 @@ data class PreviewPerformance(
     val bufferFrames: Int = 0,
     val underruns: Long = 0,
     val droppedCommands: Long = 0,
+    val engineMode: String = "UNKNOWN",
     val error: String? = null,
     val malletPedalOpen: Boolean = true
 )

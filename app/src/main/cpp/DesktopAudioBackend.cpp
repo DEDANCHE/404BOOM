@@ -27,6 +27,7 @@ class DesktopAudioBackend final : public AudioStreamBackend {
     std::atomic<int> currentBufferFrames{512};
     std::atomic<int> xrunCount{0};
     std::atomic<int> activeDeviceId{0};
+    std::atomic<int> engineModeValue{0};
     std::atomic<int64_t> lastRenderedFrame{0};
     std::atomic<int64_t> lastRenderTimeNs{0};
     std::thread renderThread;
@@ -41,6 +42,7 @@ public:
     int openAndStart(int deviceId, int64_t& streamFrameOrigin, uint64_t currentMixerClock) override {
         close();
         activeDeviceId.store(deviceId, std::memory_order_release);
+        engineModeValue.store(0, std::memory_order_relaxed);
         lastRenderedFrame.store(0, std::memory_order_relaxed);
         lastRenderTimeNs.store(0, std::memory_order_relaxed);
         xrunCount.store(0, std::memory_order_relaxed);
@@ -78,6 +80,10 @@ public:
 
     int xruns() const override {
         return xrunCount.load(std::memory_order_relaxed);
+    }
+
+    int audioEngineMode() const override {
+        return engineModeValue.load(std::memory_order_relaxed);
     }
 
 private:
@@ -157,6 +163,7 @@ private:
                                               reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr)) &&
             SUCCEEDED(audioClient->SetEventHandle(bufferEvent))) {
             useEventMode = true;
+            engineModeValue.store(1, std::memory_order_relaxed);
         } else {
             if (bufferEvent) {
                 CloseHandle(bufferEvent);
@@ -266,6 +273,7 @@ private:
             return;
         }
         currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
+        engineModeValue.store(2, std::memory_order_relaxed);
         const UInt32 bufBytes = static_cast<UInt32>(blockFrames * 2 * sizeof(float));
         AudioQueueBufferRef buffers[numBuffers]{};
         for (int i = 0; i < numBuffers; ++i) {
@@ -316,6 +324,7 @@ private:
             return;
         }
         currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
+        engineModeValue.store(3, std::memory_order_relaxed);
         std::vector<float> scratch(static_cast<size_t>(blockFrames) * 2, 0.f);
         while (running.load(std::memory_order_acquire)) {
             const auto begin = std::chrono::steady_clock::now();

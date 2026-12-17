@@ -89,7 +89,7 @@ fun AsciiScalePickerModal(
                     text = "+-- SELECT MUSICAL SCALE --+",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = if (isDesktopPlatform) 15.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -111,7 +111,7 @@ fun AsciiScalePickerModal(
                     text = "${if (selected) "(*)" else "( )"} ${scale.label.uppercase()}",
                     color = if (selected) bg else fg,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
+                    fontSize = if (isDesktopPlatform) 14.sp else 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (selected) fg else bg)
@@ -523,7 +523,7 @@ private fun GenrePickerRow(
         text = "$marker ${label.uppercase()}",
         color = if (selected) bg else fg,
         fontFamily = FontFamily.Monospace,
-        fontSize = 13.sp,
+        fontSize = if (isDesktopPlatform) 14.sp else 13.sp,
         modifier = Modifier.fillMaxWidth()
             .background(if (selected) fg else bg)
             .border(1.dp, dim)

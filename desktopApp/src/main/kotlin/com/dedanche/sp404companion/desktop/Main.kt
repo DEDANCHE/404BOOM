@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.compose.ui.window.WindowPosition
 import com.dedanche.sp404companion.core.seq.SeqProjectStorage
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PlatformServices
@@ -25,6 +26,7 @@ import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.screens.DesktopBackDispatcher
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.datatransfer.DataFlavor
@@ -34,6 +36,8 @@ import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDropEvent
 import java.io.File
 import javax.swing.JFileChooser
+import javax.swing.JOptionPane
+import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 
 private val PAD_KEY_MAP = mapOf(
@@ -53,7 +57,22 @@ fun main() = application {
         val h = (map["height_dp"] as? Int)?.coerceIn(600, 2160) ?: 800
         w.dp to h.dp
     }
-    val windowState = rememberWindowState(width = savedSize.first, height = savedSize.second)
+    val savedPosition = remember(windowPrefs) {
+        val map = windowPrefs.all()
+        val x = map["x_dp"] as? Int
+        val y = map["y_dp"] as? Int
+        if (x != null && y != null) WindowPosition.Absolute(x.dp, y.dp) else WindowPosition.PlatformDefault
+    }
+    val savedMaximized = remember(windowPrefs) {
+        (windowPrefs.all()["maximized"] as? Boolean) ?: false
+    }
+    val windowState = rememberWindowState(
+        width = savedSize.first,
+        height = savedSize.second,
+        position = savedPosition
+    ).apply {
+        if (savedMaximized) isMaximized = true
+    }
     val viewModel = remember(paths) {
         val exportPrefs = DesktopKeyValueStore(paths, "sp404_export")
         val ioPrefs = DesktopKeyValueStore(paths, "desktop_io")
@@ -77,11 +96,19 @@ fun main() = application {
 
     Window(
         onCloseRequest = {
+            val positionMap = when (val position = windowState.position) {
+                is WindowPosition.Absolute -> mapOf(
+                    "x_dp" to position.x.value.roundToInt(),
+                    "y_dp" to position.y.value.roundToInt()
+                )
+                else -> emptyMap()
+            }
             windowPrefs.commit(
                 mapOf(
                     "width_dp" to windowState.size.width.value.roundToInt().coerceIn(800, 3840),
-                    "height_dp" to windowState.size.height.value.roundToInt().coerceIn(600, 2160)
-                )
+                    "height_dp" to windowState.size.height.value.roundToInt().coerceIn(600, 2160),
+                    "maximized" to windowState.isMaximized
+                ) + positionMap
             )
             exitApplication()
         },
@@ -103,6 +130,18 @@ fun main() = application {
                         viewModel.rollActiveKit()
                         true
                     }
+                    event.key == Key.E && hasCmd -> {
+                        viewModel.requestDesktopPopup(DesktopPopupRequest.EXPORT)
+                        true
+                    }
+                    event.key == Key.Comma && hasCmd -> {
+                        viewModel.requestDesktopPopup(DesktopPopupRequest.OPTIONS)
+                        true
+                    }
+                    event.key == Key.Z && hasCmd -> {
+                        viewModel.undoSelectedPadEdit()
+                        true
+                    }
                     !hasAnyMod && PAD_KEY_MAP.containsKey(event.key) -> {
                         val padIdx = PAD_KEY_MAP.getValue(event.key)
                         viewModel.previewActivePad(padIdx, velocity = 115)
@@ -122,6 +161,8 @@ private fun DesktopAppRoot(
     viewModel: RandomPadGeneratorViewModel,
     window: ComposeWindow
 ) {
+    val folderPrefs = remember(viewModel.paths) { DesktopKeyValueStore(viewModel.paths, "desktop_folders") }
+
     DisposableEffect(viewModel) {
         onDispose { viewModel.release() }
     }
@@ -178,12 +219,55 @@ private fun DesktopAppRoot(
     }
 
     fun pickFolder(title: String): File? {
+        fun detectSp404SdFolders(): List<File> {
+            if (!System.getProperty("os.name").orEmpty().lowercase().contains("win")) return emptyList()
+            val candidates = linkedSetOf<File>()
+            for (root in File.listRoots()) {
+                val relativePaths = listOf(
+                    "ROLAND/SP-404MKII",
+                    "ROLAND/SP-404MKII/SMPL",
+                    "ROLAND/SMPL",
+                    "ROLAND/SP404MKII",
+                    "ROLAND/SP404MKII/SMPL"
+                )
+                for (relative in relativePaths) {
+                    val candidate = File(root, relative)
+                    if (candidate.isDirectory) candidates += candidate.absoluteFile
+                }
+            }
+            return candidates.toList()
+        }
+
+        val detected = detectSp404SdFolders()
+        if (detected.isNotEmpty()) {
+            val root = detected.first()
+            var useDetected = false
+            SwingUtilities.invokeAndWait {
+                JOptionPane.showConfirmDialog(
+                    null,
+                    "Carte SD SP-404MK2 détectée :\n${root.absolutePath}\n\nUtiliser ce dossier ?",
+                    "404BOOM — Carte SD",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE
+                ).let { useDetected = it == JOptionPane.YES_OPTION }
+            }
+            if (useDetected) {
+                folderPrefs.commit(mapOf("last_folder" to root.absolutePath))
+                return root
+            }
+        }
+
+        val lastFolder = (folderPrefs.all()["last_folder"] as? String)?.let(::File)
+            ?.takeIf { it.isDirectory }
         val chooser = JFileChooser().apply {
             dialogTitle = title
             fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             isAcceptAllFileFilterUsed = false
+            if (lastFolder != null) currentDirectory = lastFolder
         }
-        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            chooser.selectedFile?.also { folderPrefs.commit(mapOf("last_folder" to it.absolutePath)) }
+        } else null
     }
 
     LaunchedEffect(viewModel) {

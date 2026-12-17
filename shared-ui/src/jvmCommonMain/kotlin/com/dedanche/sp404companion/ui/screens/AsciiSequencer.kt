@@ -389,7 +389,7 @@ private fun SeqRepeatKey(label: String, colors: SeqColors, onStep: () -> Unit) {
         text = "[$label]",
         color = colors.fg,
         fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
+        fontSize = if (isDesktopPlatform) 13.sp else 10.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
             .border(1.dp, colors.dim)
@@ -579,7 +579,8 @@ fun SeqText(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE
 ) {
-    Text(text, modifier = modifier, color = color, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+    Text(text, modifier = modifier, color = color, fontFamily = FontFamily.Monospace,
+        fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
         overflow = TextOverflow.Ellipsis, maxLines = maxLines)
 }
 

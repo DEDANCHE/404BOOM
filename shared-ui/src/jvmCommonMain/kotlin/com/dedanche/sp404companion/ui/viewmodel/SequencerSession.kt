@@ -1036,6 +1036,10 @@ class SequencerSession(
         midiInputActive = active
     }
 
+    fun refreshMidiInputDevices() {
+        if (midiInputActive) midiInput.start()
+    }
+
     fun setUsbOccupiedSlot(address: SeqAddress?) {
         _usbOccupiedSlot.value = address
     }

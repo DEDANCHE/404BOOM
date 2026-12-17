@@ -50,6 +50,7 @@ compose.desktop {
                 menuGroup = "404BOOM"
                 shortcut = true
                 perUserInstall = true
+                iconFile.set(project.file("src/main/resources/404boom.ico"))
             }
             macOS {
                 bundleID = "com.dedanche.sp404companion"

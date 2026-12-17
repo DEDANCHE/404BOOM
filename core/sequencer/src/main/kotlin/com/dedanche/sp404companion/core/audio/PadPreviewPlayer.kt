@@ -285,9 +285,21 @@ class PadPreviewPlayer(
                 nextMetricsNs = now + TimeUnit.SECONDS.toNanos(1)
                 applyDevice()
                 val metrics = NativeAudio.metrics(handle)
+                val engineMode = when {
+                    metrics.size > 6 && metrics[6] == 1L -> "WASAPI EVENT-DRIVEN"
+                    metrics.size > 6 && metrics[6] == 2L -> "CORE AUDIO CALLBACK"
+                    metrics.size > 6 && metrics[6] == 3L -> "ALSA PCM"
+                    metrics.size > 6 -> "WASAPI/FALLBACK"
+                    else -> "NATIVE"
+                }
                 bridge.logDebug("404BOOM_AUDIO", "Oboe frames=" + metrics[0] + " xruns=" + metrics[1] + " dropped=" + metrics[2] +
                     " maxNs=" + metrics[3] + " callbacks=" + metrics[4] + " p99usUpper=" + metrics[5])
-                performance = performance.copy(bufferFrames = metrics[0].toInt(), underruns = metrics[1], droppedCommands = metrics[2] + NativeAudio.grooveEventDrops(handle) + droppedGrooveEvents)
+                performance = performance.copy(
+                    bufferFrames = metrics[0].toInt(),
+                    underruns = metrics[1],
+                    droppedCommands = metrics[2] + NativeAudio.grooveEventDrops(handle) + droppedGrooveEvents,
+                    engineMode = engineMode
+                )
                 _performance.value = performance
             }
         }.onFailure { publishError("Audio control error: ${it.message}") }

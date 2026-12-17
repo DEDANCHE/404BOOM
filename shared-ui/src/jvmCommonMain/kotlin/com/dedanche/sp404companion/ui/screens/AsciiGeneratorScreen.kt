@@ -80,6 +80,7 @@ import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.MixtapeTemplate
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
 import com.dedanche.sp404companion.ui.viewmodel.ScreenOrientationMode
 import com.dedanche.sp404companion.ui.viewmodel.TweakDisplayValues
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
@@ -137,6 +138,14 @@ fun AsciiGeneratorScreen(
     var showVaultModal by remember { mutableStateOf(false) }
     var showBatchModal by remember { mutableStateOf(false) }
     var showBlendModal by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        viewModel.desktopPopupRequestFlow.collect { request ->
+            when (request) {
+                DesktopPopupRequest.EXPORT -> showBankPicker = true
+                DesktopPopupRequest.OPTIONS -> showOptionsPopup = true
+            }
+        }
+    }
 
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
     val previewControls: @Composable () -> Unit = {

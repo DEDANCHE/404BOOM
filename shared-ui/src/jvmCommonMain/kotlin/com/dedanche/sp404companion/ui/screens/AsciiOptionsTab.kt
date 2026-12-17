@@ -68,6 +68,7 @@ fun AsciiOptionsTab(
     onLaunchSmpBankPull: () -> Unit = {},
     onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit = { _, _ -> }
 ) {
+    val previewPerformance by viewModel.previewPerformance.collectAsState()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -476,6 +477,51 @@ fun AsciiOptionsTab(
                 val next = options[(idx + 1) % options.size]
                 selectedAudioDevice = next
                 viewModel.selectAudioOutputDevice(next)
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, accent)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = "+-- DESKTOP AUDIO/MIDI DIAGNOSTICS --+",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "ENGINE: ${previewPerformance.engineMode}",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = "BUFFER: ${previewPerformance.bufferFrames} FRAMES  •  XRUNS: ${previewPerformance.underruns}",
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = "[REFRESH I/O]",
+                    color = bg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(accent)
+                        .clickable {
+                            viewModel.refreshIoDevices()
+                            selectedMidiPort = viewModel.selectedMidiOutputPortName()
+                            selectedAudioDevice = viewModel.selectedAudioOutputDeviceName()
+                        }
+                        .padding(vertical = 7.dp),
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
