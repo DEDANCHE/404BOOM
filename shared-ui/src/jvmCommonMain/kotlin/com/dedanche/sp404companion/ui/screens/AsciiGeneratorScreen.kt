@@ -142,6 +142,8 @@ fun AsciiGeneratorScreen(
     var showVaultModal by remember { mutableStateOf(false) }
     var showBatchModal by remember { mutableStateOf(false) }
     var showBlendModal by remember { mutableStateOf(false) }
+    var showPadTweakPopup by remember { mutableStateOf(false) }
+    var padActionPopupIndex by remember { mutableStateOf<Int?>(null) }
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
     val previewControls: @Composable () -> Unit = {
         AsciiGeneratorPreviewControls(
@@ -182,7 +184,7 @@ fun AsciiGeneratorScreen(
     }
     val hoveredDropTarget = drag.hoveredDropTarget
 
-    PlatformBackHandler(enabled = showOptionsPopup || showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal) {
+    PlatformBackHandler(enabled = showOptionsPopup || showGenrePicker || showScalePicker || showBankPicker || showVaultModal || showBatchModal || showBlendModal || showPadTweakPopup || padActionPopupIndex != null || state.showSampleChopModal) {
         showOptionsPopup = false
         showGenrePicker = false
         showScalePicker = false
@@ -190,12 +192,15 @@ fun AsciiGeneratorScreen(
         showVaultModal = false
         showBatchModal = false
         showBlendModal = false
+        showPadTweakPopup = false
+        padActionPopupIndex = null
         if (state.showSampleChopModal) viewModel.dismissSampleChopModal()
     }
 
     val pressedPadKeys = remember { mutableSetOf<Key>() }
     val hasOpenModal = showGenrePicker || showScalePicker || showBankPicker ||
-        showVaultModal || showBatchModal || showBlendModal || state.showSampleChopModal
+        showVaultModal || showBatchModal || showBlendModal || showPadTweakPopup ||
+        padActionPopupIndex != null || state.showSampleChopModal
 
     BoxWithConstraints(
         modifier = Modifier
@@ -495,23 +500,21 @@ fun AsciiGeneratorScreen(
                     )
                 }
 
-                if (!showPadTweakBar) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(BorderStroke(1.dp, statusBorderBrush))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AsciiStatusText(
-                            baseStatus = state.statusMessage,
-                            triggerStatusFlow = viewModel.liveTriggerStatus,
-                            accent = accent,
-                            modifier = Modifier.weight(1f)
-                        )
-                        previewControls()
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(BorderStroke(1.dp, statusBorderBrush))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AsciiStatusText(
+                        baseStatus = state.statusMessage,
+                        triggerStatusFlow = viewModel.liveTriggerStatus,
+                        accent = accent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    previewControls()
                 }
             }
 
@@ -608,6 +611,11 @@ fun AsciiGeneratorScreen(
                 onShowScalePicker = { showScalePicker = true },
                 onShowBankPicker = { showBankPicker = true },
                 onShowBlendModal = { showBlendModal = true },
+                onOpenPadActions = { padIndex -> padActionPopupIndex = padIndex },
+                onOpenPadTweak = { padIndex ->
+                    viewModel.selectPadForTweaking(padIndex)
+                    showPadTweakPopup = true
+                },
                 onLaunchAudioImport = onLaunchAudioImport,
                 onLaunchSmpBankPull = onLaunchSmpBankPull,
                 onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
@@ -639,6 +647,137 @@ fun AsciiGeneratorScreen(
             onLaunchVaultRestore = onLaunchVaultRestore,
             onLaunchActiveKitPack = onLaunchActiveKitPack
         )
+
+        padActionPopupIndex?.let { padIndex ->
+            val slot = state.activePads.getOrNull(padIndex)
+            val isLocked = slot?.isLocked == true
+            PlatformPopupWindow(
+                title = "404BOOM — PAD %02d".format(padIndex + 1),
+                onDismiss = { padActionPopupIndex = null },
+                widthDp = 520,
+                heightDp = 220
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bg)
+                        .padding(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "PAD %02d ACTIONS".format(padIndex + 1),
+                                color = accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "[X]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { padActionPopupIndex = null }.padding(8.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                if (isLocked) "[UNLOCK]" else "[LOCK]",
+                                "[TWK]",
+                                "[RE/ROLL]",
+                                "[MUTATE]"
+                            ).forEachIndexed { actionIndex, label ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 72.dp)
+                                        .background(if (actionIndex == 0 && isLocked) accent else bg)
+                                        .border(1.dp, accent)
+                                        .clickable {
+                                            when (actionIndex) {
+                                                0 -> viewModel.toggleActivePadLock(padIndex)
+                                                1 -> {
+                                                    viewModel.selectPadForTweaking(padIndex)
+                                                    showPadTweakPopup = true
+                                                }
+                                                2 -> viewModel.rerollPad(padIndex)
+                                                3 -> viewModel.mutatePad(padIndex)
+                                            }
+                                            padActionPopupIndex = null
+                                        }
+                                        .padding(10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (actionIndex == 0 && isLocked) bg else fg,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showPadTweakPopup) {
+            PlatformPopupWindow(
+                title = "404BOOM — TWK",
+                onDismiss = { showPadTweakPopup = false },
+                widthDp = 720,
+                heightDp = 720
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bg.copy(alpha = 0.98f))
+                        .padding(8.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Text(
+                                text = "[X]",
+                                color = fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { showPadTweakPopup = false }.padding(8.dp)
+                            )
+                        }
+                        AsciiGeneratorTweakPanel(
+                            state = state,
+                            viewModel = viewModel,
+                            haptics = haptics,
+                            previewControls = previewControls,
+                            isLandscape = isLandscape,
+                            panelWidth = screenWidth,
+                            fg = fg,
+                            bg = bg,
+                            dim = dim,
+                            accent = accent
+                        )
+                    }
+                }
+            }
+        }
 
         if (isDesktopPlatform && showOptionsPopup) {
             PlatformPopupWindow(

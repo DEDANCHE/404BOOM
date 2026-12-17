@@ -44,6 +44,8 @@ fun ColumnScope.AsciiGeneratorWorkspace(
     onShowScalePicker: () -> Unit,
     onShowBankPicker: () -> Unit,
     onShowBlendModal: () -> Unit,
+    onOpenPadActions: (Int) -> Unit,
+    onOpenPadTweak: (Int) -> Unit,
     onLaunchAudioImport: () -> Unit,
     onLaunchSmpBankPull: () -> Unit,
     onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit
@@ -51,25 +53,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
     val isPrism = prismColors.isNotEmpty()
     val isWideScreen = screenWidth >= 900.dp
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
-    if (!isWideScreen) {
-        ScreenSection {
-            if (showPadTweakBar) {
-                AsciiGeneratorTweakPanel(
-                    state = state,
-                    viewModel = viewModel,
-                    haptics = haptics,
-                    previewControls = previewControls,
-                    isLandscape = isLandscape,
-                    panelWidth = screenWidth,
-                    fg = fg,
-                    bg = bg,
-                    dim = dim,
-                    accent = accent
-                )
-            }
-            Spacer(modifier = Modifier.height(5.dp))
-        }
-    }
 
     ScreenSection {
         if (state.isEngineTab || state.isPadsTab) {
@@ -172,6 +155,8 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             onPadDragMove = drag::onMove,
                             onPadDragEnd = drag::onEnd,
                             onPadDragCancel = drag::onCancel,
+                            onOpenPadActions = onOpenPadActions,
+                            onOpenPadTweak = onOpenPadTweak,
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
                         if (!isPads) {
@@ -191,37 +176,6 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         modifier = Modifier.weight(sidePanelWeight).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        if (isWideScreen && showPadTweakBar) {
-                            if (isDesktopPlatform) {
-                                Box(Modifier.weight(1f).fillMaxWidth()) {
-                                    AsciiGeneratorTweakPanel(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        haptics = haptics,
-                                        previewControls = previewControls,
-                                        isLandscape = true,
-                                        panelWidth = screenWidth * sidePanelWeight,
-                                        fg = fg,
-                                        bg = bg,
-                                        dim = dim,
-                                        accent = accent
-                                    )
-                                }
-                            } else {
-                                AsciiGeneratorTweakPanel(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    haptics = haptics,
-                                    previewControls = previewControls,
-                                    isLandscape = true,
-                                    panelWidth = screenWidth * sidePanelWeight,
-                                    fg = fg,
-                                    bg = bg,
-                                    dim = dim,
-                                    accent = accent
-                                )
-                            }
-                        }
                         WorkspaceScaleOrCollector(
                             state = state,
                             viewModel = viewModel,
@@ -278,6 +232,8 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         onPadDragMove = drag::onMove,
                         onPadDragEnd = drag::onEnd,
                         onPadDragCancel = drag::onCancel,
+                        onOpenPadActions = onOpenPadActions,
+                        onOpenPadTweak = onOpenPadTweak,
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
 

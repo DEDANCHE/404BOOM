@@ -132,6 +132,10 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.mutateSelectedPad()
                         },
+                        onEngineParameter = { parameter, delta ->
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.tweakSelectedPadEngineParameter(parameter, delta)
+                        },
                         onToggleMuteGroup = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.toggleSelectedPadMuteGroup()

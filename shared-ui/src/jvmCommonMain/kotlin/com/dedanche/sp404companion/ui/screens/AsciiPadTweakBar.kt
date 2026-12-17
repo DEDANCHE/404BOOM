@@ -75,6 +75,7 @@ fun AsciiPadTweakBar(
     onTweak: (pitchDeltaSemis: Float, decayMult: Float, toneMult: Float, driveDelta: Float, punchDelta: Float, resDelta: Float) -> Unit,
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
+    onEngineParameter: (Int, Float) -> Unit = { _, _ -> },
     onToggleMuteGroup: () -> Unit,
     onToggleAbPad: () -> Unit = {},
     onUndoPad: () -> Unit = {},
@@ -217,18 +218,16 @@ fun AsciiPadTweakBar(
                     }
                 }
             } else {
-                val columns = if (isLandscape && panelWidth >= 676.dp) 6
-                    else if (panelWidth >= 394.dp) 3 else 2
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (row in vintageParameters.chunked(columns)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            for (parameter in row) {
-                                TweakStepGroup(
-                                    parameter, fg, dim, accent,
-                                    Modifier.weight(1f).height(32.dp), canTweak
-                                )
-                            }
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (parameter in vintageParameters) {
+                        TweakSliderRow(
+                            parameter = parameter,
+                            fg = fg,
+                            dim = dim,
+                            accent = accent,
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            enabled = canTweak
+                        )
                     }
                 }
             }
@@ -490,35 +489,39 @@ fun AsciiPadTweakBar(
                 { onTweak(0f, 1f, 1f, 0f, 0f, -0.35f) }, { onTweak(0f, 1f, 1f, 0f, 0f, 0.35f) })
                 .takeIf { !isRegisterApu || hasSidFilter }
         )
-        if (isDesktopPlatform) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (parameter in parameters.filterNotNull()) {
-                    TweakSliderRow(
-                        parameter = parameter,
-                        fg = fg,
-                        dim = dim,
-                        accent = accent,
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                        enabled = canTweak
-                    )
-                }
-            }
-        } else {
-            val columns = when {
-                isLandscape && panelWidth >= 676.dp -> 6
-                panelWidth >= 394.dp -> 3
-                else -> 2
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (row in parameters.chunked(columns)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (parameter in row) {
-                            val cell = Modifier.weight(1f).height(32.dp)
-                            if (parameter == null) Spacer(cell)
-                            else TweakStepGroup(parameter, fg, dim, accent, cell, canTweak)
-                        }
-                    }
-                }
+        val kind = EngineTweakRegistry.profile(activePad)
+        val engineLabelsAndValues = EngineTweakRegistry.parameters(kind).mapIndexed { index, definition ->
+            definition.label to EngineTweakRegistry.format(activePad, index)
+        }
+        val parameter12 = listOf(
+            TweakParameter(pitchLabel, tweakVals.pit,
+                { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) },
+                { onTweak(1f, 1f, 1f, 0f, 0f, 0f) }),
+            TweakParameter("DEC", tweakVals.dec,
+                { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) },
+                { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) }),
+            TweakParameter(toneLabel, tweakVals.ton,
+                { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) },
+                { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+        ) + engineLabelsAndValues.mapIndexed { index, (label, value) ->
+            TweakParameter(label, value,
+                { onEngineParameter(index, -0.12f) },
+                { onEngineParameter(index, 0.12f) },
+                EngineTweakRegistry.normalized(activePad, index))
+        }
+        val displayedParameters = if (kind == EngineTweakKind.VINTAGE) {
+            parameters.filterNotNull().take(6)
+        } else parameter12
+        Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
+            for (parameter in displayedParameters) {
+                TweakSliderRow(
+                    parameter = parameter,
+                    fg = fg,
+                    dim = dim,
+                    accent = accent,
+                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 46.dp else 48.dp),
+                    enabled = canTweak
+                )
             }
         }
     }
@@ -562,7 +565,8 @@ private fun TweakSliderRow(
 ) {
     val controlColor = if (enabled) fg else dim.copy(alpha = 0.4f)
     val valueColor = if (enabled) accent else controlColor
-    val normalized = remember(parameter.label, parameter.value) {
+    val normalized = parameter.normalized
+    ?: remember(parameter.label, parameter.value) {
         estimateNormalizedTweakValue(parameter.label, parameter.value)
     }
     val latestMinus by rememberUpdatedState(parameter.minus)
@@ -664,7 +668,13 @@ private fun TweakSliderRow(
     }
 }
 
-private data class TweakParameter(val label: String, val value: String, val minus: () -> Unit, val plus: () -> Unit)
+private data class TweakParameter(
+    val label: String,
+    val value: String,
+    val minus: () -> Unit,
+    val plus: () -> Unit,
+    val normalized: Float? = null
+)
 
 @Composable
 private fun TweakStepGroup(

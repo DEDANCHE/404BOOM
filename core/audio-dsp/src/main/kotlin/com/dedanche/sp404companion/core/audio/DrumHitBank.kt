@@ -221,9 +221,15 @@ private fun KitPad.vintageDrumVoice(): DrumVoice? {
 }
 
 private val BASS_FOUNDATION_ENGINES = setOf("LAT", "AFR", "ASI")
-private val OLD_COWBELL_IDS = setOf(20, 34, 54, 72)
-private val OLD_CLOSED_HAT_IDS = setOf(9, 10, 24, 46, 68)
-private val OLD_OPEN_HAT_IDS = setOf(11, 25, 47, 69)
+private val OLD_COWBELL_IDS = setOf(20, 34, 54, 72).also { ids ->
+    require(ids.all { it in 0 until VintageDrumSynth.PRESET_COUNT })
+}
+private val OLD_CLOSED_HAT_IDS = setOf(9, 10, 24, 46, 68).also { ids ->
+    require(ids.all { it in 0 until VintageDrumSynth.PRESET_COUNT })
+}
+private val OLD_OPEN_HAT_IDS = setOf(11, 25, 47, 69).also { ids ->
+    require(ids.all { it in 0 until VintageDrumSynth.PRESET_COUNT })
+}
 
 @Suppress("UNUSED_PARAMETER")
 private fun oldDrumKit(

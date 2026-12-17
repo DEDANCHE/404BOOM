@@ -3,6 +3,14 @@ package com.dedanche.sp404companion.ui.screens
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
@@ -17,7 +25,19 @@ actual fun PlatformPopupWindow(
     heightDp: Int,
     content: @Composable () -> Unit
 ) {
-    content()
+    val configuration = LocalConfiguration.current
+    val popupWidth = minOf(widthDp, (configuration.screenWidthDp * 94) / 100)
+    val popupHeight = minOf(heightDp, (configuration.screenHeightDp * 94) / 100)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .width(popupWidth.dp)
+                .height(popupHeight.dp)
+                .padding(4.dp)
+        ) {
+            content()
+        }
+    }
 }
 
 actual val isDesktopPlatform: Boolean = false

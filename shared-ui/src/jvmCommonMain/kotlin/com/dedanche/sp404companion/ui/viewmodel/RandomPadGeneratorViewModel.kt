@@ -1416,6 +1416,11 @@ class RandomPadGeneratorViewModel(
         services.audioBridge.selectOutputDevice(deviceName)
         previewPlayer.refreshOutputDevice()
     }
+    fun selectPadForTweaking(padIndex: Int) {
+        _state.update { it.copy(selectedPadIndex = padIndex.coerceIn(0, 15)) }
+    }
+    fun tweakSelectedPadEngineParameter(parameter: Int, delta: Float) =
+        tweakSelectedPadEngineParameterImpl(parameter, delta)
     fun refreshIoDevices() {
         viewModelScope.launch(Dispatchers.IO) {
             val audioDevice = services.audioBridge.selectedOutputDeviceName()

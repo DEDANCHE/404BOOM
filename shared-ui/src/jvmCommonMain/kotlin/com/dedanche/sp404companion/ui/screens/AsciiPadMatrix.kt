@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,6 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -152,7 +154,7 @@ private fun DesktopTooltip(
                     text = text,
                     color = Color.White,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
+                    fontSize = if (isDesktopPlatform) 13.sp else 8.sp,
                     modifier = Modifier
                         .background(Color(0xFF202020))
                         .border(1.dp, Color.White)
@@ -274,59 +276,74 @@ fun AsciiCollectorDropZone(
                 onOpen = onOpenSp404Tab
             )
         } else {
-            CollectorDropTile(
-                title = if (isSp404Hovered) "SP404 B$bankNum #$slotNum" else "SP404MK2 B$bankNum",
-                slots = slotsBar,
-                count = "$filled/16",
-                hovered = isSp404Hovered,
-                dragging = activeDrag != null,
-                fg = fg, bg = bg, dim = dim, accent = accent,
-                modifier = Modifier.weight(1.16f),
-                onBoundsChanged = onSp404BoundsChanged,
-                onOpen = onOpenSp404Tab
-            )
-            CollectorDropTile(
-                title = if (isTr6sHovered && predTr6sPad != null) "TR-6S $predTr6sPad" else "TR-6S",
-                slots = tr6sBar,
-                count = "${state.tr6sFilledCount}/${state.tr6sKit.padCount}",
-                hovered = isTr6sHovered,
-                dragging = activeDrag != null,
-                fg = fg, bg = bg, dim = dim, accent = accent,
-                modifier = Modifier.weight(0.92f),
-                onBoundsChanged = onTr6sBoundsChanged,
-                onOpen = onOpenTr6sTab
-            )
-            CollectorDropTile(
-                title = if (isTr8sHovered && predTr8sPad != null) "TR-8S $predTr8sPad" else "TR-8S",
-                slots = tr8sBar,
-                count = "${state.tr8sFilledCount}/${state.tr8sKit.padCount}",
-                hovered = isTr8sHovered,
-                dragging = activeDrag != null,
-                fg = fg, bg = bg, dim = dim, accent = accent,
-                modifier = Modifier.weight(1f),
-                onBoundsChanged = onTr8sBoundsChanged,
-                onOpen = onOpenTr8sTab
-            )
-            Box(
-                modifier = Modifier
-                    .width(48.dp)
-                    .heightIn(min = 60.dp)
-                    .fillMaxHeight()
-                    .background(if (state.trDropLinkBoth) accent else bg)
-                    .border(1.dp, if (state.trDropLinkBoth) accent else dim)
-                    .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
-                    .padding(horizontal = 4.dp, vertical = 5.dp),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = if (state.trDropLinkBoth) "6+8\nON" else "6+8\nOFF",
-                    color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CollectorDropTile(
+                        title = if (isSp404Hovered) "SP404 B$bankNum #$slotNum" else "SP404MK2 B$bankNum",
+                        slots = slotsBar,
+                        count = "$filled/16",
+                        hovered = isSp404Hovered,
+                        dragging = activeDrag != null,
+                        fg = fg, bg = bg, dim = dim, accent = accent,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onBoundsChanged = onSp404BoundsChanged,
+                        onOpen = onOpenSp404Tab
+                    )
+                    CollectorDropTile(
+                        title = if (isTr6sHovered && predTr6sPad != null) "TR-6S $predTr6sPad" else "TR-6S",
+                        slots = tr6sBar,
+                        count = "${state.tr6sFilledCount}/${state.tr6sKit.padCount}",
+                        hovered = isTr6sHovered,
+                        dragging = activeDrag != null,
+                        fg = fg, bg = bg, dim = dim, accent = accent,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onBoundsChanged = onTr6sBoundsChanged,
+                        onOpen = onOpenTr6sTab
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CollectorDropTile(
+                        title = if (isTr8sHovered && predTr8sPad != null) "TR-8S $predTr8sPad" else "TR-8S",
+                        slots = tr8sBar,
+                        count = "${state.tr8sFilledCount}/${state.tr8sKit.padCount}",
+                        hovered = isTr8sHovered,
+                        dragging = activeDrag != null,
+                        fg = fg, bg = bg, dim = dim, accent = accent,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onBoundsChanged = onTr8sBoundsChanged,
+                        onOpen = onOpenTr8sTab
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 72.dp)
+                            .fillMaxHeight()
+                            .background(if (state.trDropLinkBoth) accent else bg)
+                            .border(1.dp, if (state.trDropLinkBoth) accent else dim)
+                            .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.trDropLinkBoth) "TR-6S+TR-8S\nLINK ON" else "TR-6S+TR-8S\nLINK OFF",
+                            color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
     }
@@ -697,7 +714,7 @@ fun AsciiPadsCollectorStrip(
                 text = "EMPTY SP404 BANK • DRAG FROM [ENG1-3] OR TAP [+WAV]/[PULL]",
                 color = dim,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
+                fontSize = if (isDesktopPlatform) 13.sp else 8.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -716,6 +733,8 @@ fun AsciiPadMatrix(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
     enableDragDrop: Boolean = false,
+    onOpenPadActions: (Int) -> Unit = {},
+    onOpenPadTweak: (Int) -> Unit = {},
     onPadDragMove: (padIndex: Int, pointerId: Long, label: String, rootPos: Offset) -> Unit = { _, _, _, _ -> },
     onPadDragEnd: (padIndex: Int, pointerId: Long, rootPos: Offset) -> Unit = { _, _, _ -> },
     onPadDragCancel: (padIndex: Int, pointerId: Long) -> Unit = { _, _ -> }
@@ -724,7 +743,7 @@ fun AsciiPadMatrix(
     val viewConfig = LocalViewConfiguration.current
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
-    val canEditPadActions = isDesktopPlatform && !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
+    val canEditPadActions = !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
     AsciiPadGrid(modifier, isLandscape, fullWidth = true) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
@@ -745,7 +764,9 @@ fun AsciiPadMatrix(
             viewConfig = viewConfig,
             onPadDragMove = onPadDragMove,
             onPadDragEnd = onPadDragEnd,
-            onPadDragCancel = onPadDragCancel
+            onPadDragCancel = onPadDragCancel,
+            onOpenPadActions = onOpenPadActions,
+            onOpenPadTweak = onOpenPadTweak
         )
     }
 }
@@ -818,7 +839,9 @@ private fun AsciiPadCell(
     viewConfig: androidx.compose.ui.platform.ViewConfiguration,
     onPadDragMove: (Int, Long, String, Offset) -> Unit,
     onPadDragEnd: (Int, Long, Offset) -> Unit,
-    onPadDragCancel: (Int, Long) -> Unit
+    onPadDragCancel: (Int, Long) -> Unit,
+    onOpenPadActions: (Int) -> Unit,
+    onOpenPadTweak: (Int) -> Unit
 ) {
     val isEmptySlot = slot == null || slot.isEmptyCollectorSlot()
     val isLocked = !isEmptySlot && slot?.isLocked == true
@@ -839,12 +862,13 @@ private fun AsciiPadCell(
         }
         viewModel.previewActivePad(idx, velocity = velocity)
     }
-    val onHoldLock by rememberUpdatedState {
+    val onHoldActions by rememberUpdatedState {
         if (!isEmptySlot) {
             if (currentHaptics) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }
-            viewModel.toggleActivePadLock(idx)
+            if (isDesktopPlatform) viewModel.toggleActivePadLock(idx)
+            else onOpenPadActions(idx)
         }
     }
     var padPosInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -871,8 +895,15 @@ private fun AsciiPadCell(
         empty = isEmptySlot,
         selected = isLocked,
         lit = isTriggered,
-        onMutatePad = if (canEditPadActions && !isEmptySlot) ({ viewModel.mutatePad(idx) }) else null,
-        onRerollPad = if (canEditPadActions && !isEmptySlot) ({ viewModel.rerollPad(idx) }) else null,
+        onMutatePad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
+            { viewModel.mutatePad(idx) }
+        } else null,
+        onRerollPad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
+            { viewModel.rerollPad(idx) }
+        } else null,
+        onOpenPadTweak = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
+            { onOpenPadTweak(idx) }
+        } else null,
         input = Modifier.pointerInput(idx, tabAtGesture, enableDragDrop) {
             val dragSlopPx = viewConfig.touchSlop * 1.5f
             val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
@@ -897,7 +928,7 @@ private fun AsciiPadCell(
                                         delay(400L)
                                         if (holdTimers.containsKey(pid) && pid !in draggingPointers) {
                                             longPressedPointers.add(pid)
-                                            onHoldLock()
+                                            onHoldActions()
                                         }
                                     }
                                 } else if (change.pressed) {
@@ -962,9 +993,10 @@ fun AsciiPadFace(
     empty: Boolean,
     selected: Boolean,
     lit: Boolean,
-    input: Modifier,
     onMutatePad: (() -> Unit)? = null,
-    onRerollPad: (() -> Unit)? = null
+    onRerollPad: (() -> Unit)? = null,
+    onOpenPadTweak: (() -> Unit)? = null,
+    input: Modifier
 ) {
     val border = when {
         lit || selected -> padPrimary
@@ -996,9 +1028,12 @@ fun AsciiPadFace(
         else -> dim
     }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
+    val padShape = RoundedCornerShape(if (isDesktopPlatform) 10.dp else 7.dp)
     Box(
-        modifier.background(background)
-            .border(if (lit || selected) 2.dp else 1.dp, border)
+        modifier
+            .clip(padShape)
+            .background(background)
+            .border(if (lit || selected) 2.dp else 1.dp, border, padShape)
             .then(input)
             .padding(if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp)
     ) {
@@ -1021,56 +1056,55 @@ fun AsciiPadFace(
                 lineHeight = if (isDesktopPlatform) 20.sp else 13.sp,
                 fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null)) {
+            if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null || onOpenPadTweak != null)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (onMutatePad != null) {
-                        DesktopTooltip(
-                            text = "Muter / modifier le groupe de mute",
+                        Text(
+                            text = "[MUTATE]",
+                            color = padPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "[MUT]",
-                                color = padPrimary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .border(1.dp, border.copy(alpha = 0.75f))
-                                    .background(bg.copy(alpha = 0.85f))
-                                    .clickable(onClick = onMutatePad)
-                                    .padding(vertical = 7.dp)
-                            )
-                        }
+                                .border(1.dp, border.copy(alpha = 0.75f))
+                                .background(bg.copy(alpha = 0.85f))
+                                .clickable(onClick = onMutatePad)
+                                .padding(vertical = 5.dp)
+                        )
                     }
                     if (onRerollPad != null) {
-                        DesktopTooltip(
-                            text = "Re-roll du son du pad",
+                        Text(
+                            text = "[RE/ROLL]",
+                            color = padPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "[RRL]",
-                                color = padPrimary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .border(1.dp, border.copy(alpha = 0.75f))
-                                    .background(bg.copy(alpha = 0.85f))
-                                    .clickable(onClick = onRerollPad)
-                                    .padding(vertical = 7.dp)
-                            )
-                        }
+                                .border(1.dp, border.copy(alpha = 0.75f))
+                                .background(bg.copy(alpha = 0.85f))
+                                .clickable(onClick = onRerollPad)
+                                .padding(vertical = 5.dp)
+                        )
+                    }
+                    if (onOpenPadTweak != null) {
+                        Text(
+                            text = "[TWK]",
+                            color = padPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                                .border(1.dp, border.copy(alpha = 0.75f))
+                                .background(bg.copy(alpha = 0.85f))
+                                .clickable(onClick = onOpenPadTweak)
+                                .padding(vertical = 5.dp)
+                        )
                     }
                 }
             }
