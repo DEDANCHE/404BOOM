@@ -19,6 +19,55 @@ enum class AsciiTheme(
     val accentHex: Long = fgHex,
     val padPaletteHex: List<Long> = emptyList()
 ) {
+    TR8S_MACHINE(
+        label = "TR-8S MACHINE",
+        fgHex = 0xFFF4F1E8,
+        bgHex = 0xFF111417,
+        dimHex = 0xFFA8AFAC,
+        accentHex = 0xFFE34A28,
+        padPaletteHex = listOf(
+            0xFFFF2538,
+            0xFFFF7900,
+            0xFFFFD400,
+            0xFFA5FF00,
+            0xFF00C864,
+            0xFF00CBE6,
+            0xFF67B7FF,
+            0xFF3568FF,
+            0xFF8747FF,
+            0xFFE000FF,
+            0xFFFF55A5,
+            0xFFF5F7F8
+        )
+    ),
+    TR6S_MACHINE(
+        label = "TR-6S MACHINE",
+        fgHex = 0xFFF5F7F8,
+        bgHex = 0xFF0B1114,
+        dimHex = 0xFFAFC0C8,
+        accentHex = 0xFF13BDD0,
+        padPaletteHex = listOf(
+            0xFFFF2538,
+            0xFFFF7900,
+            0xFFFFD400,
+            0xFFA5FF00,
+            0xFF00C864,
+            0xFF00CBE6,
+            0xFF67B7FF,
+            0xFF3568FF,
+            0xFF8747FF,
+            0xFFE000FF,
+            0xFFFF55A5,
+            0xFFF5F7F8
+        )
+    ),
+    ASCII_DARK(
+        label = "ASCII DARK",
+        fgHex = 0xFFF2F4F8,
+        bgHex = 0xFF111318,
+        dimHex = 0xFFAAB3C2,
+        accentHex = 0xFFFF7A1A
+    ),
     SP404_MKII(
         label = "SP-404 MKII",
         fgHex = 0xFFFF7A00,

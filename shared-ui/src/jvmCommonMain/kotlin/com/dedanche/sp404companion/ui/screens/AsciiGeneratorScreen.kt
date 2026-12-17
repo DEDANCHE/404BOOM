@@ -117,7 +117,11 @@ fun AsciiGeneratorScreen(
     val state by viewModel.state.collectAsState()
     val sequencerScreenState = rememberSaveableStateHolder()
     val haptics = LocalHapticFeedback.current
-    val theme = state.asciiTheme
+    val theme = if (isDesktopPlatform && state.asciiTheme == AsciiTheme.PRISM) {
+        AsciiTheme.TR8S_MACHINE
+    } else {
+        state.asciiTheme
+    }
     val fg = Color(theme.fgHex)
     val bg = Color(theme.bgHex)
     val dim = Color(theme.dimHex)
