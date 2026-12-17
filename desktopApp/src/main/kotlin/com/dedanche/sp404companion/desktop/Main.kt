@@ -16,6 +16,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.window.WindowPosition
@@ -27,6 +28,7 @@ import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.screens.DesktopBackDispatcher
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
+import com.dedanche.sp404companion.ui.viewmodel.undoSelectedPadEdit
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.datatransfer.DataFlavor
@@ -69,10 +71,9 @@ fun main() = application {
     val windowState = rememberWindowState(
         width = savedSize.first,
         height = savedSize.second,
-        position = savedPosition
-    ).apply {
-        if (savedMaximized) isMaximized = true
-    }
+        position = savedPosition,
+        placement = if (savedMaximized) WindowPlacement.Maximized else WindowPlacement.Floating
+    )
     val viewModel = remember(paths) {
         val exportPrefs = DesktopKeyValueStore(paths, "sp404_export")
         val ioPrefs = DesktopKeyValueStore(paths, "desktop_io")
@@ -107,7 +108,7 @@ fun main() = application {
                 mapOf(
                     "width_dp" to windowState.size.width.value.roundToInt().coerceIn(800, 3840),
                     "height_dp" to windowState.size.height.value.roundToInt().coerceIn(600, 2160),
-                    "maximized" to windowState.isMaximized
+                    "maximized" to (windowState.placement == WindowPlacement.Maximized)
                 ) + positionMap
             )
             exitApplication()
