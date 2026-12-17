@@ -1,8 +1,6 @@
 package com.dedanche.sp404companion.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.storage.PresetVaultFilter
@@ -126,12 +125,29 @@ fun AsciiScaleStrip(
 private val PAD_NUMBERS = Array(16) { "%02d".format(Locale.ROOT, it + 1) }
 private val PAD_KEY_LABELS = arrayOf("1", "2", "3", "4", "Q", "W", "E", "R", "A", "S", "D", "F", "Z", "X", "C", "V")
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DesktopTooltip(text: String, content: @Composable () -> Unit) {
+private fun DesktopTooltip(
+    text: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
     if (isDesktopPlatform) {
-        TooltipArea(
-            tooltip = {
+        var hovered by remember { mutableStateOf(false) }
+        Box(
+            modifier = modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        hovered = event.type == PointerEventType.Enter ||
+                            event.type == PointerEventType.Move
+                        if (event.type == PointerEventType.Exit) hovered = false
+                    }
+                }
+            }
+        ) {
+            content()
+            if (hovered) {
+                Popup(alignment = Alignment.TopCenter, offset = IntOffset(0, -38)) {
                 Text(
                     text = text,
                     color = Color.White,
@@ -142,10 +158,8 @@ private fun DesktopTooltip(text: String, content: @Composable () -> Unit) {
                         .border(1.dp, Color.White)
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
-            },
-            delayMillis = 350
-        ) {
-            content()
+                }
+            }
         }
     } else {
         content()
@@ -1013,7 +1027,10 @@ fun AsciiPadFace(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (onMutatePad != null) {
-                        DesktopTooltip(text = "Muter / modifier le groupe de mute") {
+                        DesktopTooltip(
+                            text = "Muter / modifier le groupe de mute",
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = "[MUT]",
                                 color = padPrimary,
@@ -1033,7 +1050,10 @@ fun AsciiPadFace(
                         }
                     }
                     if (onRerollPad != null) {
-                        DesktopTooltip(text = "Re-roll du son du pad") {
+                        DesktopTooltip(
+                            text = "Re-roll du son du pad",
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = "[RRL]",
                                 color = padPrimary,

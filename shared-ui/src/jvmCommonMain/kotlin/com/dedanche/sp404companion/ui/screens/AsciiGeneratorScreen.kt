@@ -142,15 +142,6 @@ fun AsciiGeneratorScreen(
     var showVaultModal by remember { mutableStateOf(false) }
     var showBatchModal by remember { mutableStateOf(false) }
     var showBlendModal by remember { mutableStateOf(false) }
-    LaunchedEffect(viewModel) {
-        viewModel.desktopPopupRequestFlow.collect { request ->
-            when (request) {
-                DesktopPopupRequest.EXPORT -> showBankPicker = true
-                DesktopPopupRequest.OPTIONS -> showOptionsPopup = true
-            }
-        }
-    }
-
     val showPadTweakBar = state.isEngineTab || state.isPadsTab
     val previewControls: @Composable () -> Unit = {
         AsciiGeneratorPreviewControls(
@@ -168,6 +159,14 @@ fun AsciiGeneratorScreen(
     var dragRootPos by drag::dragRootPos
     var clearArmed by remember { mutableStateOf(false) }
     var showOptionsPopup by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        viewModel.desktopPopupRequestFlow.collect { request ->
+            when (request) {
+                DesktopPopupRequest.EXPORT -> showBankPicker = true
+                DesktopPopupRequest.OPTIONS -> showOptionsPopup = true
+            }
+        }
+    }
     LaunchedEffect(clearArmed) {
         if (clearArmed) {
             kotlinx.coroutines.delay(3000)
