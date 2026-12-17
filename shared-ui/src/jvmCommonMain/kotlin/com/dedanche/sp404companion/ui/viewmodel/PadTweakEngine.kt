@@ -18,7 +18,7 @@ object PadTweakEngine {
         val amount = delta.coerceIn(-1f, 1f)
         val updated = when {
             kp.drumPatch != null -> {
-                val p = kp.drumPatch
+                val p = kp.drumPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(sweep = p.sweep + amount * 0.20f)
                     1 -> p.copy(noise = (p.noise + amount * 0.12f).coerceIn(0f, 1f))
@@ -34,7 +34,7 @@ object PadTweakEngine {
                 kp.copy(drumPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.sub808Patch != null -> {
-                val p = kp.sub808Patch
+                val p = kp.sub808Patch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(subOsc = (p.subOsc + amount * 0.18f).coerceIn(0f, 1f))
                     1 -> p.copy(secondHarmonic = (p.secondHarmonic + amount * 0.18f).coerceIn(0f, 1f))
@@ -50,7 +50,7 @@ object PadTweakEngine {
                 kp.copy(sub808Patch = q.validated(), pcm = ShortArray(0))
             }
             kp.fmPatch != null -> {
-                val p = kp.fmPatch
+                val p = kp.fmPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(mod1Index = (p.mod1Index + amount * 0.35f).coerceIn(0f, 12f))
                     1 -> p.copy(mod2Index = (p.mod2Index + amount * 0.35f).coerceIn(0f, 12f))
@@ -66,7 +66,7 @@ object PadTweakEngine {
                 kp.copy(fmPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.modalPatch != null -> {
-                val p = kp.modalPatch
+                val p = kp.modalPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(resonanceQ = (p.resonanceQ + amount * 12f).coerceIn(3f, 140f))
                     1 -> p.copy(malletHardness = (p.malletHardness + amount * 0.12f).coerceIn(0f, 1f))
@@ -82,7 +82,7 @@ object PadTweakEngine {
                 kp.copy(modalPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.additivePatch != null -> {
-                val p = kp.additivePatch
+                val p = kp.additivePatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(partialCount = (p.partialCount + if (amount > 0f) 1 else -1).coerceIn(4, 24))
                     1 -> p.copy(harmonicStretch = (p.harmonicStretch + amount * 0.12f).coerceIn(-0.5f, 2f))
@@ -98,7 +98,7 @@ object PadTweakEngine {
                 kp.copy(additivePatch = q.validated(), pcm = ShortArray(0))
             }
             kp.chipPatch != null -> {
-                val p = kp.chipPatch
+                val p = kp.chipPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(noiseMix = (p.noiseMix + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(pitchSweepSemi = (p.pitchSweepSemi + amount * 8f).coerceIn(-24f, 42f))
@@ -116,7 +116,7 @@ object PadTweakEngine {
                 kp.copy(chipPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.percPatch != null -> {
-                val p = kp.percPatch
+                val p = kp.percPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(cavityMix = (p.cavityMix + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(slapSnap = (p.slapSnap + amount * 0.12f).coerceIn(0f, 1f))
@@ -132,7 +132,7 @@ object PadTweakEngine {
                 kp.copy(percPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.membranePatch != null -> {
-                val p = kp.membranePatch
+                val p = kp.membranePatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(shellResonance = (p.shellResonance + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(wireBuzz = (p.wireBuzz + amount * 0.12f).coerceIn(0f, 1f))
@@ -148,7 +148,7 @@ object PadTweakEngine {
                 kp.copy(membranePatch = q.validated(), pcm = ShortArray(0))
             }
             kp.africanPercPatch != null -> {
-                val p = kp.africanPercPatch
+                val p = kp.africanPercPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(pitchBendSemi = (p.pitchBendSemi + amount * 4f).coerceIn(-18f, 18f))
                     1 -> p.copy(cavityMix = (p.cavityMix + amount * 0.12f).coerceIn(0f, 1f))
@@ -164,7 +164,7 @@ object PadTweakEngine {
                 kp.copy(africanPercPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.asianPercPatch != null -> {
-                val p = kp.asianPercPatch
+                val p = kp.asianPercPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(ombakBeatHz = (p.ombakBeatHz + amount * 1.2f).coerceIn(0f, 12f))
                     1 -> p.copy(pitchGlideSemi = (p.pitchGlideSemi + amount * 3f).coerceIn(-24f, 24f))
@@ -180,7 +180,7 @@ object PadTweakEngine {
                 kp.copy(asianPercPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.malletPatch != null -> {
-                val p = kp.malletPatch
+                val p = kp.malletPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(malletHardness = (p.malletHardness + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(strikePosition = (p.strikePosition + amount * 0.08f).coerceIn(0.08f, 0.50f))
@@ -196,7 +196,7 @@ object PadTweakEngine {
                 kp.copy(malletPatch = q.validated(), pcm = ShortArray(0))
             }
             kp.vintageDrumPatch != null -> {
-                val p = kp.vintageDrumPatch
+                val p = kp.vintageDrumPatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(pitchSemitones = (p.pitchSemitones + amount * 2f).coerceIn(-24f, 24f))
                     1 -> p.copy(decayScale = (p.decayScale + amount * 0.12f).coerceIn(0.25f, 3f))

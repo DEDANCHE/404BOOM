@@ -1419,6 +1419,8 @@ class RandomPadGeneratorViewModel(
     fun selectPadForTweaking(padIndex: Int) {
         _state.update { it.copy(selectedPadIndex = padIndex.coerceIn(0, 15)) }
     }
+    fun rerollPadForActions(padIndex: Int) = rerollPad(padIndex)
+    fun mutatePadForActions(padIndex: Int) = mutatePad(padIndex)
     fun tweakSelectedPadEngineParameter(parameter: Int, delta: Float) =
         tweakSelectedPadEngineParameterImpl(parameter, delta)
     fun refreshIoDevices() {

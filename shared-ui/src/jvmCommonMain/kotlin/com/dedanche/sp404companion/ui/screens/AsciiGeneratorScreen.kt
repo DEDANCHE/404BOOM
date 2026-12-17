@@ -48,6 +48,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.unit.IntOffset
@@ -711,8 +712,8 @@ fun AsciiGeneratorScreen(
                                                     viewModel.selectPadForTweaking(padIndex)
                                                     showPadTweakPopup = true
                                                 }
-                                                2 -> viewModel.rerollPad(padIndex)
-                                                3 -> viewModel.mutatePad(padIndex)
+                                                2 -> viewModel.rerollPadForActions(padIndex)
+                                                3 -> viewModel.mutatePadForActions(padIndex)
                                             }
                                             padActionPopupIndex = null
                                         }
