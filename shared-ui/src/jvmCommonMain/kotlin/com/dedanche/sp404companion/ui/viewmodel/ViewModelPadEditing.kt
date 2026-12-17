@@ -269,38 +269,39 @@ fun RandomPadGeneratorViewModel.tweakSelectedPad(
             commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
         }
 
-        fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: Int, delta: Float) {
-            val snap = _state.value
-            if (!isPadGridTab(snap.activeTab)) return
-            val tab = snap.activeTab
-            val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
-            val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
-            val slot = snap.activePads.getOrNull(padIdx) ?: return
-            if (slot.isEmptyCollectorSlot()) return
-
-            tweakJob?.cancel()
-            tweakJob = launchRender launch@{
-                val checkCancel: () -> Unit = { ensureActive() }
-                val updated = PadTweakEngine.applyEngineParameter(slot.kitPad, parameter.coerceIn(0, 8), delta)
-                ensureActive()
-                val shaped = KitShaper.shapeKit(
-                    pads = listOf(updated),
-                    dynamics = snap.dynamicsMode,
-                    tailLimit = snap.tailLimitMode,
-                    seed = (padIdx + 1) * 7919,
-                    masterColor = snap.masterColorMode,
-                    checkCancelled = checkCancel
-                ).first()
-                ensureActive()
-                val msg = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
-                withContext(Dispatchers.Main.immediate) {
-                    commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
-                }
-            }
-        }
         if (applied) {
             previewPlayer.playPad(shaped)
             persistAsync()
+        }
+    }
+}
+
+fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: Int, delta: Float) {
+    val snap = _state.value
+    if (!isPadGridTab(snap.activeTab)) return
+    val tab = snap.activeTab
+    val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+    val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
+    val slot = snap.activePads.getOrNull(padIdx) ?: return
+    if (slot.isEmptyCollectorSlot()) return
+
+    tweakJob?.cancel()
+    tweakJob = launchRender launch@{
+        val checkCancel: () -> Unit = { ensureActive() }
+        val updated = PadTweakEngine.applyEngineParameter(slot.kitPad, parameter.coerceIn(0, 8), delta)
+        ensureActive()
+        val shaped = KitShaper.shapeKit(
+            pads = listOf(updated),
+            dynamics = snap.dynamicsMode,
+            tailLimit = snap.tailLimitMode,
+            seed = (padIdx + 1) * 7919,
+            masterColor = snap.masterColorMode,
+            checkCancelled = checkCancel
+        ).first()
+        ensureActive()
+        val msg = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
+        withContext(Dispatchers.Main.immediate) {
+            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
         }
     }
 }
