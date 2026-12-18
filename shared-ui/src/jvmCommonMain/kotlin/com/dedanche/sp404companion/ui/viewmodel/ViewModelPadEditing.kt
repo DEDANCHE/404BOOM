@@ -300,8 +300,12 @@ fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: I
         ).first()
         ensureActive()
         val msg = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
-        withContext(Dispatchers.Main.immediate) {
+        val applied = withContext(Dispatchers.Main.immediate) {
             commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
+        }
+        if (applied) {
+            previewPlayer.playPad(shaped)
+            persistAsync()
         }
     }
 }
