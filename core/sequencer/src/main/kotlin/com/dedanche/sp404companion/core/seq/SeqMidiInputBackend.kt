@@ -11,7 +11,8 @@ interface SeqMidiInputBackend : Closeable {
 
 /** Pure MIDI byte-stream parser mapping SP-404MKII channel/note events (ch 1..10, notes 36..51) to pads. */
 class SeqMidiInputParser(
-    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit
+    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
+    private val onControlChange: ((channel: Int, cc: Int, value: Int) -> Unit)? = null
 ) {
     private var runningStatus = 0
     private var inSysEx = false
@@ -72,11 +73,14 @@ class SeqMidiInputParser(
                 val note = data1
                 val velocity = b
                 data1 = -1
-                if ((runningStatus and 0xF0) == 0x90 && velocity > 0) {
-                    val channel = runningStatus and 0x0F
+                val kind = runningStatus and 0xF0
+                val channel = runningStatus and 0x0F
+                if (kind == 0x90 && velocity > 0) {
                     if (channel in 0 until SEQ_BANKS && note in 36 until 36 + SEQ_PADS) {
                         onNoteOn(SeqAddress(channel, note - 36), velocity.coerceIn(1, 127), timestampNs)
                     }
+                } else if (kind == 0xB0) {
+                    onControlChange?.invoke(channel, note, velocity.coerceIn(0, 127))
                 }
             }
         }

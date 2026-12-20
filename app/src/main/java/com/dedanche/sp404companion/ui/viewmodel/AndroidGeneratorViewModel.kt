@@ -33,7 +33,15 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 core.notifyUsbMidiFailure(reason)
             },
             powerMonitor = UsbPowerMonitor(app),
-            seqMidiInputFactory = { onNote -> SeqMidiInput(app, onNote) }
+            seqMidiInputFactory = { onNote ->
+                SeqMidiInput(
+                    context = app,
+                    onNoteOn = onNote,
+                    onControlChange = { _, cc, value ->
+                        core.applyMidiCcToSelectedPadKnob(cc, value)
+                    }
+                )
+            }
         )
         RandomPadGeneratorViewModel(services, viewModelScope)
     }

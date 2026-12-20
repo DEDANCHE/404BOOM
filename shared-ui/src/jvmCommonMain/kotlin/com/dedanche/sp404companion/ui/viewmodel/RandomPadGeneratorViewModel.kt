@@ -88,20 +88,6 @@ class RandomPadGeneratorViewModel(
     val vaultMutationMutex = kotlinx.coroutines.sync.Mutex()
     val vaultCoordinator = VaultCoordinator(vaultStorage, vaultMutationMutex)
     val previewPlayer = PadPreviewPlayer(viewModelScope, services.audioBridge)
-    private val sequencerDelegate = lazy {
-        SequencerSession(
-            paths = paths,
-            storage = services.seqStorage,
-            scope = viewModelScope,
-            player = previewPlayer,
-            midiInputFactory = services.seqMidiInputFactory,
-            seqAudioWriter = SeqAudioRender::write,
-        ) { address ->
-            _state.value.collectorBanks.getOrNull(address.bank)?.getOrNull(address.pad)?.kitPad
-                ?.takeIf { it.pcm.isNotEmpty() }
-        }
-    }
-    val sequencer: SequencerSession by sequencerDelegate
     val previewPeakBars: StateFlow<Int> = previewPlayer.peakBars
     val previewPerformance = previewPlayer.settings
 
@@ -110,15 +96,8 @@ class RandomPadGeneratorViewModel(
             previewPlayer.setForeground(false)
             if (_state.value.isGroovePlaying) stopGroove()
             trXsAudioPlayer.stop()
-            if (sequencerDelegate.isInitialized()) {
-                if (_state.value.isSequencerTab) sequencer.stop()
-                sequencer.setMidiInputActive(false)
-            }
         } else {
             previewPlayer.setForeground(true)
-            if (sequencerDelegate.isInitialized() && _state.value.isSequencerTab) {
-                sequencer.setMidiInputActive(true)
-            }
         }
     }
 
@@ -128,90 +107,6 @@ class RandomPadGeneratorViewModel(
         pendingTrXsExportKit = null
         pendingTrXsSdZip = null
         _state.update { it.copy(statusMessage = reason) }
-    }
-
-    private var seqUsbJob: Job? = null
-
-    fun exportSeqBinToUsb(address: com.dedanche.sp404companion.core.seq.SeqAddress, allowOverwrite: Boolean = false) {
-        if (seqUsbJob?.isActive == true || _state.value.isExporting) {
-            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
-            return
-        }
-        val device = exporter.findSp404SamplerDevice() ?: run {
-            sequencer.setStatus("SP-404MKII NOT CONNECTED")
-            return
-        }
-        if (!exporter.hasPermission(device)) {
-            sequencer.setStatus("GRANT USB ACCESS IN [OPT] FIRST")
-            return
-        }
-        val bytes = sequencer.exportPatternBinBytes(address) ?: return
-        val projectNum = _state.value.targetProject
-        if (!tryBeginExport("USB EXPORTING ${address.label} (PRJ $projectNum)…")) {
-            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
-            return
-        }
-        sequencer.setUsbOccupiedSlot(null)
-        sequencer.setStatus("USB EXPORTING ${address.label} (PRJ $projectNum)…")
-        seqUsbJob = viewModelScope.launch {
-            try {
-                val res = withContext(Dispatchers.IO) {
-                    exporter.exportPatternBin(device, projectNum, address.index, bytes, allowOverwrite)
-                }
-                res.onSuccess {
-                    sequencer.setUsbOccupiedSlot(null)
-                    sequencer.setStatus("USB BIN WRITTEN TO ${address.label} (PRJ $projectNum)")
-                }.onFailure { err ->
-                    if (!allowOverwrite && err.message?.contains("already occupied", ignoreCase = true) == true) {
-                        sequencer.setUsbOccupiedSlot(address)
-                    }
-                    sequencer.setStatus(err.message ?: "USB BIN EXPORT FAILED")
-                }
-            } finally {
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    _state.update { it.copy(isExporting = false) }
-                }
-            }
-        }
-    }
-
-    fun importSeqBinFromUsb(address: com.dedanche.sp404companion.core.seq.SeqAddress, replace: Boolean) {
-        if (seqUsbJob?.isActive == true || _state.value.isExporting) {
-            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
-            return
-        }
-        if (!sequencer.canImportBinSlot(address, replace)) return
-        val device = exporter.findSp404SamplerDevice() ?: run {
-            sequencer.setStatus("SP-404MKII NOT CONNECTED")
-            return
-        }
-        if (!exporter.hasPermission(device)) {
-            sequencer.setStatus("GRANT USB ACCESS IN [OPT] FIRST")
-            return
-        }
-        val projectNum = _state.value.targetProject
-        if (!tryBeginExport("USB READING ${address.label} (PRJ $projectNum)…")) {
-            sequencer.setStatus("USB TRANSFER ALREADY IN PROGRESS")
-            return
-        }
-        sequencer.setUsbOccupiedSlot(null)
-        sequencer.setStatus("USB READING ${address.label} (PRJ $projectNum)…")
-        seqUsbJob = viewModelScope.launch {
-            try {
-                val res = withContext(Dispatchers.IO) {
-                    exporter.importPatternBin(device, projectNum, address.index, com.dedanche.sp404companion.core.seq.SeqPatternBin.MAX_BYTES)
-                }
-                res.onSuccess { bytes ->
-                    sequencer.importBinBytesSuspend(address, bytes, replace)
-                }.onFailure { err ->
-                    sequencer.setStatus(err.message ?: "USB BIN IMPORT FAILED")
-                }
-            } finally {
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    _state.update { it.copy(isExporting = false) }
-                }
-            }
-        }
     }
 
     fun notifyUsbMidiFailure(reason: String) {
@@ -608,10 +503,9 @@ class RandomPadGeneratorViewModel(
         val next = if (requested in VALID_ENGINE_TABS ||
             requested == EngineTab.OPTIONS_TAB_ID ||
             requested == EngineTab.COLLECTOR_TAB_ID ||
-            requested == EngineTab.TR_XS_TAB_ID ||
-            requested == EngineTab.SEQUENCER_TAB_ID
+            requested == EngineTab.TR_XS_TAB_ID
         ) requested else 0
-        val needsCollector = next == EngineTab.COLLECTOR_TAB_ID || next == EngineTab.SEQUENCER_TAB_ID
+        val needsCollector = next == EngineTab.COLLECTOR_TAB_ID
         val engine = EngineTab.fromTabId(next)
         tabRestoreWaitJob?.cancel()
         val previousTab = _state.value.activeTab
@@ -633,21 +527,9 @@ class RandomPadGeneratorViewModel(
         }
     }
 
-    private var tabBeforeSequencer: Int? = null
-
     private fun activateTab(next: Int) {
         val previous = _state.value.activeTab
-        val openingSequencer = next == EngineTab.SEQUENCER_TAB_ID
-        val leavingSequencer = previous == EngineTab.SEQUENCER_TAB_ID && !openingSequencer
-        val keepGroove = openingSequencer || (leavingSequencer && next == tabBeforeSequencer)
-        if (openingSequencer && previous != next) tabBeforeSequencer = previous
-        if (leavingSequencer) tabBeforeSequencer = null
-        if (leavingSequencer) {
-            sequencer.stop()
-            previewPlayer.setSequencePanelOpen(false)
-        } else if (openingSequencer && previous != next) {
-            previewPlayer.setSequencePanelOpen(true)
-        }
+        val keepGroove = false
         viewModelScope.launch(Dispatchers.IO) { refreshUsbStatus() }
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
@@ -690,7 +572,6 @@ class RandomPadGeneratorViewModel(
                     val kit = current.activeTrXsKit
                     "TR-Xs: ${kit.machine.displayName} '${kit.name}' (${kit.userSampleCount}/${kit.padCount})"
                 }
-                EngineTab.SEQUENCER_TAB_ID -> "SEQ"
                 else -> current.statusMessage
             }
             livePadActivity.forEach { it.value = false }
@@ -1279,7 +1160,6 @@ class RandomPadGeneratorViewModel(
     }
 
     fun tryBeginExport(statusMessage: String): Boolean {
-        if (seqUsbJob?.isActive == true) return false
         var started = false
         _state.update { st ->
             started = false
@@ -1429,7 +1309,6 @@ class RandomPadGeneratorViewModel(
             services.audioBridge.selectOutputDevice(audioDevice)
             previewPlayer.refreshOutputDevice()
             midiTrigger.ensureConnected()
-            if (sequencerDelegate.isInitialized()) sequencer.refreshMidiInputDevices()
         }
     }
     fun toggleHardwareBusFx(bus: Sp404FxBus) = toggleHardwareBusFxImpl(bus)
@@ -1486,29 +1365,6 @@ class RandomPadGeneratorViewModel(
         }
     }
     fun selectCollectorBank(bankIndex: Int) = selectCollectorBankImpl(bankIndex)
-    fun loadPatternSounds(padsByBank: Map<Int, Set<Int>>) = reloadCollectorBanks(padsByBank, forPattern = true)
-    fun availableBouncePadBytes(): Long = collectorPcmAvailable(_state.value)
-
-    fun placeBouncePad(bank: Int, pad: Int, audio: KitPad): Boolean {
-        var placed = false
-        _state.update { current ->
-            val slots = current.collectorBanks.getOrNull(bank)
-            if (slots == null || slots.getOrNull(pad)?.isFreeCollectorSlot() != true) {
-                placed = false
-                return@update current.copy(statusMessage = "CHOOSE AN EMPTY [PADS] SLOT")
-            }
-            val updated = slots.toMutableList().apply { set(pad, PadSlotUi(pad, audio.copy(padIndex = pad))) }
-            val banks = current.collectorBanks.toMutableList().apply { set(bank, updated) }
-            val result = current.withCollectorAudio(banks, "BOUNCE COPIED TO [PADS]")
-            placed = result.collectorBanks === banks
-            result
-        }
-        if (placed) {
-            clearPadUndoForTab(EngineTab.COLLECTOR_TAB_ID, bank, pad)
-            persistAsync()
-        }
-        return placed
-    }
     fun cycleCollectorBank() = cycleCollectorBankImpl()
     fun clearCollectorBank(bankIndex: Int = _state.value.activeCollectorBankIndex) = clearCollectorBankImpl(bankIndex)
     fun cancelBlendPreview() {
@@ -1737,9 +1593,7 @@ class RandomPadGeneratorViewModel(
         blendJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
         padFlashJobs.clear()
-        seqUsbJob?.cancel()
-        if (sequencerDelegate.isInitialized()) sequencer.close(previewPlayer::shutdown)
-        else previewPlayer.shutdown()
+        previewPlayer.shutdown()
         trXsAudioPlayer.release()
         midiTrigger.close()
         powerMonitor.cleanup()

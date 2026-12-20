@@ -929,33 +929,6 @@ private data class TweakParameter(
 )
 
 @Composable
-private fun TweakStepGroup(
-    parameter: TweakParameter,
-    fg: Color,
-    dim: Color,
-    accent: Color,
-    modifier: Modifier,
-    enabled: Boolean
-) {
-    val tr = LocalTrManagerSurface.current
-    val controlColor = if (enabled) (tr?.text ?: fg) else (tr?.muted ?: dim).copy(alpha = 0.4f)
-    val valueColor = if (enabled) (tr?.accent ?: accent) else controlColor
-    Row(
-        modifier = modifier.border(1.dp, if (enabled) dim else controlColor).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(parameter.label, color = dim, fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        Spacer(Modifier.width(2.dp))
-        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 26.dp), parameter.minus)
-        Text(parameter.value, color = valueColor, fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 26.dp), parameter.plus)
-    }
-}
-
-@Composable
 private fun TweakStepButton(
     label: String, actionLabel: String, color: Color, enabled: Boolean, modifier: Modifier, onStep: () -> Unit
 ) {

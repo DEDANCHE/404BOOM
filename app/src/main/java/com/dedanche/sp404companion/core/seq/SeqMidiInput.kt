@@ -17,7 +17,8 @@ import java.io.Closeable
 /** Listens to external Android MIDI input ports and forwards SP-404MKII pad hits to [onNoteOn]. */
 internal class SeqMidiInput(
     context: Context,
-    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit
+    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
+    private val onControlChange: ((channel: Int, cc: Int, value: Int) -> Unit)? = null
 ) : SeqMidiInputBackend {
     private val midiManager: MidiManager? = context.applicationContext.getSystemService(MidiManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -110,9 +111,12 @@ internal class SeqMidiInput(
             try {
                 for (portIndex in 0 until info.outputPortCount) {
                     val port = device.openOutputPort(portIndex) ?: continue
-                    val parser = SeqMidiInputParser { address, velocity, timestampNs ->
-                        onNoteOn(address, velocity, timestampNs)
-                    }
+                    val parser = SeqMidiInputParser(
+                        onNoteOn = { address, velocity, timestampNs ->
+                            onNoteOn(address, velocity, timestampNs)
+                        },
+                        onControlChange = onControlChange
+                    )
                     val receiver = object : MidiReceiver() {
                         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
                             val atNs = if (timestamp > 0L) timestamp else System.nanoTime()

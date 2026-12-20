@@ -431,6 +431,35 @@ private fun AndroidPadQuickBar(
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         )
+        val canUndo = canTwk && state.canUndoSelectedPad
+        val comparingOrig = state.isAbComparingOriginal
+        Text(
+            text = if (comparingOrig) "[A*]" else "[A/B]",
+            color = if (canUndo) (if (comparingOrig) bg else accent) else dim.copy(alpha = 0.45f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .then(if (canUndo && comparingOrig) Modifier.background(accent) else Modifier)
+                .border(1.dp, if (canUndo) accent else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canUndo) { viewModel.toggleSelectedPadAB() }
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        )
+        Text(
+            text = "[UND]",
+            color = if (canUndo) fg else dim.copy(alpha = 0.45f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .border(1.dp, if (canUndo) fg else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canUndo) { viewModel.undoSelectedPadEdit() }
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        )
         Text(
             text = "[RE/ROLL]",
             color = if (canEdit) fg else dim.copy(alpha = 0.45f),
@@ -442,7 +471,7 @@ private fun AndroidPadQuickBar(
             modifier = Modifier
                 .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
                 .clickable(enabled = canEdit) { viewModel.rerollPadForActions(idx) }
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         )
         Text(
             text = "[MUTATE]",
@@ -455,7 +484,7 @@ private fun AndroidPadQuickBar(
             modifier = Modifier
                 .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
                 .clickable(enabled = canEdit) { viewModel.mutatePadForActions(idx) }
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         )
     }
 }

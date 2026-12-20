@@ -476,7 +476,6 @@ data class GeneratorUiState(
     val isPadsTab: Boolean get() = activeTab == 20
     val isTrXsTab: Boolean get() = activeTab == EngineTab.TR_XS_TAB_ID
     val isPadsSection: Boolean get() = isPadsTab || isTrXsTab
-    val isSequencerTab: Boolean get() = activeTab == EngineTab.SEQUENCER_TAB_ID
     val activeTrXsKit: KitData
         get() = if (trXsActiveMachine == MachineType.TR_6S) tr6sKit else tr8sKit
     val tr6sFilledCount: Int get() = tr6sKit.userSampleCount
@@ -574,7 +573,6 @@ data class GeneratorUiState(
         VintageDrumSynth.TAB -> vintageDrumPads
         20 -> currentCollectorBank
         EngineTab.TR_XS_TAB_ID -> emptyList()
-        EngineTab.SEQUENCER_TAB_ID -> emptyList()
         else -> drumPads
     }
 

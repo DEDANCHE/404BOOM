@@ -464,12 +464,12 @@ fun RandomPadGeneratorViewModel.selectCollectorBankImpl(bankIndex: Int) {
     val selected = _state.value
     val deferred = selected.currentCollectorBank.filter { it.collectorMemoryDeferred }.map { it.index }.toSet()
     if (deferred.isNotEmpty()) {
-        reloadCollectorBanks(mapOf(selected.activeCollectorBankIndex to deferred), forPattern = false)
+        reloadCollectorBanks(mapOf(selected.activeCollectorBankIndex to deferred))
     }
 }
 
 fun RandomPadGeneratorViewModel.reloadCollectorBanks(
-    padsByBank: Map<Int, Set<Int>>, forPattern: Boolean
+    padsByBank: Map<Int, Set<Int>>
 ) {
     val originalBanks = _state.value.collectorBanks
     val requested = padsByBank.mapValues { (index, pads) ->
@@ -478,18 +478,14 @@ fun RandomPadGeneratorViewModel.reloadCollectorBanks(
     }.filterValues { it.isNotEmpty() }
     if (requested.isEmpty()) return
     if (collectorReloadJob?.isActive == true || smpPullJob?.isActive == true) {
-        if (!forPattern && smpPullJob?.isActive != true) {
+        if (smpPullJob?.isActive != true) {
             collectorReloadJob?.cancel()
         } else {
-            if (forPattern) _state.update { it.copy(statusMessage = "WAIT FOR [PADS] LOAD TO FINISH") }
             return
         }
     }
 
-    val total = requested.values.sumOf { it.size }
-    if (forPattern) _state.update { it.copy(statusMessage = "LOADING $total PATTERN SOUNDS") }
     collectorReloadJob = viewModelScope.launch {
-        val loadedByBank = mutableMapOf<Int, Set<Int>>()
         var changed = false
         var skipped = false
         var onDisk = false
@@ -506,46 +502,31 @@ fun RandomPadGeneratorViewModel.reloadCollectorBanks(
             }.toPadSlotsUi()
             _state.update { live ->
                 if (live.collectorBanks.getOrNull(index) !== bank || restored == bank ||
-                    (!forPattern && live.activeCollectorBankIndex != index)) return@update live
+                    live.activeCollectorBankIndex != index) return@update live
                 val banks = live.collectorBanks.toMutableList().apply { set(index, restored) }
                 live.withCollectorAudio(banks, live.statusMessage)
             }
             val live = _state.value
-            if (!forPattern && live.activeCollectorBankIndex != index) break
+            if (live.activeCollectorBankIndex != index) break
             val applied = live.collectorBanks.getOrNull(index)
             if (applied == null || (applied !== bank && applied !== restored)) {
                 skipped = true
                 continue
             }
             changed = changed || applied === restored
-            val loaded = pads.filter { !applied[it].isEmptyCollectorSlot() }.toSet()
-            if (loaded.isNotEmpty()) loadedByBank[index] = loaded
-            val inspected = if (forPattern) pads.map { applied[it] } else applied
-            onDisk = onDisk || inspected.any { it.collectorMemoryDeferred }
-            unreadable = unreadable || inspected.any { !it.collectorMemoryDeferred && it.collectorRecovery != null }
+            onDisk = onDisk || applied.any { it.collectorMemoryDeferred }
+            unreadable = unreadable || applied.any { !it.collectorMemoryDeferred && it.collectorRecovery != null }
         }
 
-        if (forPattern) {
-            val loaded = loadedByBank.values.sumOf { it.size }
-            val message = listOfNotNull(
-                "$loaded/$total PATTERN SOUNDS LOADED",
-                "ON DISK · FREE UP [PADS] SPACE".takeIf { onDisk },
-                "UNREADABLE AUDIO".takeIf { unreadable },
-                "[PADS] CHANGED · TAP LOAD AGAIN".takeIf { skipped }
-            ).joinToString(" · ")
-            _state.update { it.copy(statusMessage = message) }
-            if (loadedByBank.isNotEmpty()) sequencer.refreshCollectorPads(loadedByBank)
-        } else {
-            val index = requested.keys.single()
-            _state.update { live ->
-                if (live.activeCollectorBankIndex != index || skipped) return@update live
-                val message = when {
-                    onDisk -> "PADS ON DISK. FREE UP [PADS] SPACE TO LOAD THEM."
-                    unreadable -> "ERR: [PADS] BANK ${index + 1} HAS UNREADABLE AUDIO. FILES RETAINED."
-                    else -> "[PADS] BANK ${index + 1} LOADED"
-                }
-                live.copy(statusMessage = message)
+        val index = requested.keys.single()
+        _state.update { live ->
+            if (live.activeCollectorBankIndex != index || skipped) return@update live
+            val message = when {
+                onDisk -> "PADS ON DISK. FREE UP [PADS] SPACE TO LOAD THEM."
+                unreadable -> "ERR: [PADS] BANK ${index + 1} HAS UNREADABLE AUDIO. FILES RETAINED."
+                else -> "[PADS] BANK ${index + 1} LOADED"
             }
+            live.copy(statusMessage = message)
         }
         if (changed) persistAsync()
     }

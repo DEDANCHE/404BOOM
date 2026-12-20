@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,7 +117,6 @@ fun AsciiGeneratorScreen(
     onLaunchTrXsFolderImport: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
-    val sequencerScreenState = rememberSaveableStateHolder()
     val haptics = LocalHapticFeedback.current
     val theme = if (isDesktopPlatform && state.asciiTheme == AsciiTheme.PRISM) {
         AsciiTheme.TR8S_MACHINE
@@ -427,7 +425,7 @@ fun AsciiGeneratorScreen(
                             }
                         }
                     }
-                    if (!state.isSequencerTab) Row(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
@@ -604,20 +602,6 @@ fun AsciiGeneratorScreen(
                         }
                     }
                 }
-            }
-
-            if (state.isSequencerTab) {
-                sequencerScreenState.SaveableStateProvider("seq") {
-                    AsciiSequencer(state, viewModel.sequencer, fg, bg, accent, dim, prismColors,
-                        onLoadCollectorBank = viewModel::selectCollectorBank,
-                        onLoadPatternSounds = viewModel::loadPatternSounds,
-                        availableBouncePadBytes = viewModel::availableBouncePadBytes,
-                        onPlaceBouncePad = viewModel::placeBouncePad,
-                        onExportUsbBin = viewModel::exportSeqBinToUsb,
-                        onImportUsbBin = viewModel::importSeqBinFromUsb,
-                        modifier = Modifier.weight(1f).padding(top = 6.dp))
-                }
-                return@Column
             }
 
             if (!isDesktopPlatform && state.isTrXsTab) {
