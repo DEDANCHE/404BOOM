@@ -56,7 +56,7 @@ class RawSynthCache {
             val prev = entries.put(key, copy)
             bytes += size - ((prev?.size?.toLong() ?: 0L) * Float.SIZE_BYTES)
             val oldest = entries.values.iterator()
-            while (bytes > maxBytes || entries.size > 32) {
+            while (bytes > maxBytes || entries.size > 64) {
                 bytes -= oldest.next().size.toLong() * Float.SIZE_BYTES
                 oldest.remove()
             }

@@ -287,6 +287,7 @@ object KitShaper {
         maxParallelism: Int = Int.MAX_VALUE,
         profile: SynthesisRenderProfile = SynthesisRenderProfile.default,
         previewStandardRate: Boolean = false,
+        onPadReady: ((KitPad) -> Unit)? = null,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         checkCancelled()
@@ -304,7 +305,7 @@ object KitShaper {
                 PadRenderRecipe(velocities[index], tailLimit, masterColor, profile),
                 checkCancelled,
                 previewStandardRate = previewStandardRate
-            )
+            ).also { onPadReady?.invoke(it) }
         }
         return pads.toMutableList().apply { order.forEachIndexed { index, position -> this[position] = shaped[index] } }
     }

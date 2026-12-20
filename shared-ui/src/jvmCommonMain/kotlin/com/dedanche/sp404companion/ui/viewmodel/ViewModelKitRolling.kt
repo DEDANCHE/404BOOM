@@ -18,12 +18,22 @@ suspend fun shapeBank(
     seed: Int,
     masterColor: MasterColorMode,
     activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
-    maxParallelism: Int = Int.MAX_VALUE
+    maxParallelism: Int = Int.MAX_VALUE,
+    previewStandardRate: Boolean = true
 ): List<KitPad> {
     val context = currentCoroutineContext()
     // Interrupt semaphore waits on the calling thread, and notify helpers through the same job.
     return runInterruptible {
-        KitShaper.shapeKit(pads, dynamics, tailLimit, seed, masterColor, activePadIndices, maxParallelism) {
+        KitShaper.shapeKit(
+            pads = pads,
+            dynamics = dynamics,
+            tailLimit = tailLimit,
+            seed = seed,
+            masterColor = masterColor,
+            activePadIndices = activePadIndices,
+            maxParallelism = maxParallelism,
+            previewStandardRate = previewStandardRate
+        ) {
             context.ensureActive()
         }
     }
@@ -171,7 +181,9 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
         val rawGenerated = FmDrumSynth.generateRandomFmKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeBank(
             rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            maxParallelism = if (current.isGroovePlaying) 2 else Int.MAX_VALUE
+            maxParallelism = if (current.isGroovePlaying) {
+                if (Runtime.getRuntime().availableProcessors() >= 8) 3 else 2
+            } else Int.MAX_VALUE
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {

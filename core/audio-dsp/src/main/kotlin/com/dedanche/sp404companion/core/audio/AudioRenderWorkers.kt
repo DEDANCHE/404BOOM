@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Bounded helper threads plus the caller: bounded CPU parallelism without changing seeded patch order. */
 object AudioRenderWorkers {
-    private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    private val workerCount = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
     private val admission = Semaphore(1, true)
     private val inWorker = ThreadLocal.withInitial { false }
     private val helper = ThreadPoolExecutor(
