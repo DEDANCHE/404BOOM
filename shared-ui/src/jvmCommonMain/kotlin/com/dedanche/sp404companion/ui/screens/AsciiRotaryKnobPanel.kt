@@ -20,10 +20,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -206,8 +208,33 @@ private fun TrRotaryKnobCell(
 ) {
     var isDragging by remember(padIndex, spec.id) { mutableStateOf(false) }
     var dragNorm by remember(padIndex, spec.id) { mutableFloatStateOf(modelNorm) }
+    var pendingNorm by remember(padIndex, spec.id) { mutableFloatStateOf(Float.NaN) }
+    var commitSeq by remember(padIndex, spec.id) { mutableIntStateOf(0) }
+    var commitBaseline by remember(padIndex, spec.id) { mutableFloatStateOf(Float.NaN) }
     LaunchedEffect(padIndex, spec.id, modelNorm) {
-        if (!isDragging) dragNorm = modelNorm
+        if (isDragging) return@LaunchedEffect
+        val pending = pendingNorm
+        if (!pending.isNaN()) {
+            val settled = abs(modelNorm - pending) <= 0.015f ||
+                (!commitBaseline.isNaN() && abs(modelNorm - commitBaseline) > 0.0005f)
+            if (settled) {
+                pendingNorm = Float.NaN
+                commitBaseline = Float.NaN
+                dragNorm = modelNorm
+            }
+        } else {
+            dragNorm = modelNorm
+        }
+    }
+    LaunchedEffect(padIndex, spec.id, commitSeq) {
+        if (commitSeq > 0 && !pendingNorm.isNaN()) {
+            delay(1200L)
+            if (!isDragging && !pendingNorm.isNaN()) {
+                pendingNorm = Float.NaN
+                commitBaseline = Float.NaN
+                dragNorm = modelNorm
+            }
+        }
     }
     val currentOnCommit by rememberUpdatedState(onCommit)
     val currentOnLivePreview by rememberUpdatedState(onLivePreview)
@@ -218,7 +245,11 @@ private fun TrRotaryKnobCell(
 
     val displayText by remember(padIndex, spec.id, modelFormatted) {
         derivedStateOf {
-            if (isDragging) SynthKnobBank.formatNormalized(dragNorm, spec) else modelFormatted
+            when {
+                isDragging -> SynthKnobBank.formatNormalized(dragNorm, spec)
+                !pendingNorm.isNaN() -> SynthKnobBank.formatNormalized(pendingNorm, spec)
+                else -> modelFormatted
+            }
         }
     }
     val zeroNorm = remember(spec) {
@@ -236,17 +267,24 @@ private fun TrRotaryKnobCell(
                 var crossedZeroArmed = true
                 detectVerticalDragGestures(
                     onDragStart = {
-                        dragNorm = currentModelNorm
+                        val startNorm = if (!pendingNorm.isNaN()) pendingNorm else currentModelNorm
+                        dragNorm = startNorm
                         lastPreviewMs = PlatformClock.uptimeMillis()
-                        crossedZeroArmed = abs(currentModelNorm - zeroNorm) > 0.03f
+                        crossedZeroArmed = abs(startNorm - zeroNorm) > 0.03f
                         isDragging = true
                     },
                     onDragEnd = {
+                        val committed = currentDragNorm
+                        commitBaseline = currentModelNorm
+                        pendingNorm = committed
+                        commitSeq++
                         isDragging = false
-                        currentOnCommit(currentDragNorm)
+                        currentOnCommit(committed)
                     },
                     onDragCancel = {
                         isDragging = false
+                        pendingNorm = Float.NaN
+                        commitBaseline = Float.NaN
                         dragNorm = currentModelNorm
                     },
                     onVerticalDrag = { change, dragAmount ->
@@ -282,6 +320,9 @@ private fun TrRotaryKnobCell(
                 detectTapGestures(
                     onDoubleTap = {
                         val resetNorm = SynthKnobBank.defaultNormalized(spec)
+                        commitBaseline = currentModelNorm
+                        pendingNorm = resetNorm
+                        commitSeq++
                         dragNorm = resetNorm
                         if (hapticsEnabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -304,7 +345,13 @@ private fun TrRotaryKnobCell(
                 trackColor = trackColor,
                 activeColor = activeColor,
                 tickColor = tickColor,
-                normProvider = { if (isDragging) dragNorm else modelNorm },
+                normProvider = {
+                    when {
+                        isDragging -> dragNorm
+                        !pendingNorm.isNaN() -> pendingNorm
+                        else -> modelNorm
+                    }
+                },
                 isDraggingProvider = { isDragging }
             )
 
