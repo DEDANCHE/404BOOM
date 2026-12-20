@@ -583,7 +583,7 @@ class RandomPadGeneratorViewModel(
                 statusMessage = msg
             )
         }
-        if (!openingSequencer) rollIfMissingForTab(next)
+        rollIfMissingForTab(next)
     }
 
     private suspend fun restoreEngineTab(tab: EngineTab) = engineRestoreLock.withLock {

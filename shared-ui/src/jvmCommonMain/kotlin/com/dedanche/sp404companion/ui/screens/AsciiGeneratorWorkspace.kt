@@ -30,6 +30,8 @@ import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
 import com.dedanche.sp404companion.ui.viewmodel.setSelectedPadKnob
+import com.dedanche.sp404companion.ui.viewmodel.toggleSelectedPadAB
+import com.dedanche.sp404companion.ui.viewmodel.undoSelectedPadEdit
 
 @Composable
 fun ColumnScope.AsciiGeneratorWorkspace(

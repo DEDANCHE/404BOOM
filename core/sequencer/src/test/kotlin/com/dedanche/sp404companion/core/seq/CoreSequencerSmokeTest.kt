@@ -9,11 +9,11 @@ class CoreSequencerSmokeTest {
         var count = 0
         var lastVelocity = -1
         var lastTs = -1L
-        val parser = SeqMidiInputParser { _, velocity, timestampNs ->
+        val parser = SeqMidiInputParser(onNoteOn = { _, velocity, timestampNs ->
             count++
             lastVelocity = velocity
             lastTs = timestampNs
-        }
+        })
         val msg = byteArrayOf(0x90.toByte(), 36, 100)
         parser.feed(msg, 0, msg.size, 12345L)
         assertEquals(1, count)
