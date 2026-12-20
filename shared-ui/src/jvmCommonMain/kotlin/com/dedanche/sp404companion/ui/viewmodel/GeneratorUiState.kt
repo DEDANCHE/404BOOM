@@ -252,6 +252,14 @@ enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
     CINEMA_WORLD("WORLD / CINEMA (ASI+PRC+LAT+AFR)", 118)
 }
 
+enum class MutateIntensity(val label: String, val passes: Int) {
+    SUBTLE("SUBTLE", 1),
+    MEDIUM("MEDIUM", 2),
+    WILD("WILD", 3);
+
+    fun next(): MutateIntensity = entries[(ordinal + 1) % entries.size]
+}
+
 data class GeneratorUiState(
     val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 7=LAT, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
     // Tab 0: Virtual Analog Drum Synth State
@@ -418,7 +426,10 @@ data class GeneratorUiState(
     val activeCollectorBankIndex: Int = 0,
     // In-memory per-pad [A/B] & [UND] state (not persisted)
     val padUndoKeys: Set<PadUndoKey> = emptySet(),
+    val padRedoKeys: Set<PadUndoKey> = emptySet(),
     val padAbOriginalKeys: Set<PadUndoKey> = emptySet(),
+    val mutateIntensity: MutateIntensity = MutateIntensity.SUBTLE,
+    val lastMidiCcReadout: String? = null,
     // In-memory last dropped slot index per collector bank
     val lastDroppedCollectorSlots: Map<Int, Int> = emptyMap(),
     // Persisted last SP-404 bank chosen in Export modal
@@ -447,6 +458,9 @@ data class GeneratorUiState(
 
     val canUndoSelectedPad: Boolean
         get() = activeUndoKey in padUndoKeys
+
+    val canRedoSelectedPad: Boolean
+        get() = activeUndoKey in padRedoKeys
 
     val isAbComparingOriginal: Boolean
         get() = activeUndoKey in padAbOriginalKeys

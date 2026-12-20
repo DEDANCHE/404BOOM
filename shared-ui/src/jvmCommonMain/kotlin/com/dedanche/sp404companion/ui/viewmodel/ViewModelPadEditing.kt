@@ -13,6 +13,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+private const val MAX_PAD_UNDO_DEPTH = 10
+
 /** Pad-local editing, undo, reroll and mutate operations for the generator ViewModel. */
 fun RandomPadGeneratorViewModel.clearPadUndoForTab(
     tab: Int, collectorBankIdx: Int? = null, padIdx: Int? = null, replaced: Set<Int>? = null
@@ -25,9 +27,15 @@ fun RandomPadGeneratorViewModel.clearPadUndoForTab(
     }
     val snapshot = synchronized(padUndoLock) {
         val removedOrig = padUndoOriginals.keys.removeAll(matches)
+        val removedStack = padUndoStacks.keys.removeAll(matches)
+        val removedRedo = padRedoStacks.keys.removeAll(matches)
         val removedAb = padAbEdited.keys.removeAll(matches)
-        if (removedOrig || removedAb) {
-            padUndoOriginals.keys.toSet() to padAbEdited.keys.toSet()
+        if (removedOrig || removedStack || removedRedo || removedAb) {
+            Triple(
+                (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
+                padRedoStacks.keys.toSet(),
+                padAbEdited.keys.toSet()
+            )
         } else {
             null
         }
@@ -35,7 +43,8 @@ fun RandomPadGeneratorViewModel.clearPadUndoForTab(
     _state.update {
         it.copy(
             padUndoKeys = snapshot.first,
-            padAbOriginalKeys = snapshot.second
+            padRedoKeys = snapshot.second,
+            padAbOriginalKeys = snapshot.third
         )
     }
 }
@@ -78,7 +87,7 @@ fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-/** Restores the selected pad to its pre-edit snapshot and clears its undo entry. */
+/** Restores the selected pad to its previous snapshot (multi-level stack, up to 10 steps) and pushes current to Redo. */
 fun RandomPadGeneratorViewModel.undoSelectedPadEdit() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
@@ -88,12 +97,29 @@ fun RandomPadGeneratorViewModel.undoSelectedPadEdit() {
     val key = PadUndoKey(tab, collectorBankIdx, padIdx)
     val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
     tweakJob?.cancel()
-    val (orig, prevAb, undoSnapshot, abSnapshot) = synchronized(padUndoLock) {
-        val removedOrig = padUndoOriginals.remove(key) ?: return
+    val (prevPad, prevOrig, prevAb, undoSnapshot, redoSnapshot, abSnapshot) = synchronized(padUndoLock) {
+        val stack = padUndoStacks[key]
+        val popped = if (stack != null && stack.isNotEmpty()) stack.removeLast() else null
+        val orig = padUndoOriginals[key]
+        val target = popped ?: orig ?: return
+        if (stack != null && stack.isEmpty()) {
+            padUndoStacks.remove(key)
+            padUndoOriginals.remove(key)
+        } else if (popped == null) {
+            padUndoOriginals.remove(key)
+        }
+        val redoStack = padRedoStacks.getOrPut(key) { ArrayDeque() }
+        if (redoStack.size >= MAX_PAD_UNDO_DEPTH) redoStack.removeFirst()
+        redoStack.addLast(currentSlot.kitPad.deepCopyAudio())
         val removedAb = padAbEdited.remove(key)
-        Quad(removedOrig, removedAb, padUndoOriginals.keys.toSet(), padAbEdited.keys.toSet())
+        Sextuple(
+            target, orig, removedAb,
+            (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
+            padRedoStacks.keys.toSet(),
+            padAbEdited.keys.toSet()
+        )
     }
-    val restored = orig.deepCopyAudio()
+    val restored = prevPad.deepCopyAudio()
     val msg = "UNDO PAD %02d: %s".format(Locale.ROOT, padIdx + 1, restored.name.uppercase(Locale.ROOT))
     val applied = commitSinglePadEdit(
         tab, collectorBankIdx, padIdx, currentSlot, restored, msg,
@@ -102,13 +128,140 @@ fun RandomPadGeneratorViewModel.undoSelectedPadEdit() {
         padAbKeysOverride = abSnapshot
     )
     if (applied) {
+        _state.update { it.copy(padRedoKeys = redoSnapshot) }
         previewPlayer.playPad(restored)
         persistAsync()
     } else {
         synchronized(padUndoLock) {
-            padUndoOriginals[key] = orig
+            padRedoStacks[key]?.let { rs -> if (rs.isNotEmpty()) rs.removeLast(); if (rs.isEmpty()) padRedoStacks.remove(key) }
+            val stack = padUndoStacks.getOrPut(key) { ArrayDeque() }
+            stack.addLast(prevPad)
+            if (prevOrig != null) padUndoOriginals[key] = prevOrig
             if (prevAb != null) padAbEdited[key] = prevAb
         }
+    }
+}
+
+/** Re-applies the most recently undone edit for the selected pad. */
+fun RandomPadGeneratorViewModel.redoSelectedPadEdit() {
+    val snap = _state.value
+    if (!isPadGridTab(snap.activeTab)) return
+    val tab = snap.activeTab
+    val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+    val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
+    val key = PadUndoKey(tab, collectorBankIdx, padIdx)
+    val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
+    tweakJob?.cancel()
+    val (redoTarget, undoSnapshot, redoSnapshot, abSnapshot) = synchronized(padUndoLock) {
+        val redoStack = padRedoStacks[key] ?: return
+        if (redoStack.isEmpty()) return
+        val nextPad = redoStack.removeLast()
+        if (redoStack.isEmpty()) padRedoStacks.remove(key)
+        val undoStack = padUndoStacks.getOrPut(key) { ArrayDeque() }
+        if (undoStack.size >= MAX_PAD_UNDO_DEPTH) undoStack.removeFirst()
+        undoStack.addLast(currentSlot.kitPad.deepCopyAudio())
+        if (key !in padUndoOriginals) padUndoOriginals[key] = currentSlot.kitPad.deepCopyAudio()
+        padAbEdited.remove(key)
+        Quad(
+            nextPad,
+            (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
+            padRedoStacks.keys.toSet(),
+            padAbEdited.keys.toSet()
+        )
+    }
+    val restored = redoTarget.deepCopyAudio()
+    val msg = "REDO PAD %02d: %s".format(Locale.ROOT, padIdx + 1, restored.name.uppercase(Locale.ROOT))
+    val applied = commitSinglePadEdit(
+        tab, collectorBankIdx, padIdx, currentSlot, restored, msg,
+        recordUndo = false,
+        padUndoKeysOverride = undoSnapshot,
+        padAbKeysOverride = abSnapshot
+    )
+    if (applied) {
+        _state.update { it.copy(padRedoKeys = redoSnapshot) }
+        previewPlayer.playPad(restored)
+        persistAsync()
+    } else {
+        synchronized(padUndoLock) {
+            padUndoStacks[key]?.let { us -> if (us.isNotEmpty()) us.removeLast(); if (us.isEmpty()) padUndoStacks.remove(key) }
+            val redoStack = padRedoStacks.getOrPut(key) { ArrayDeque() }
+            redoStack.addLast(redoTarget)
+        }
+    }
+}
+
+private data class Sextuple<A, B, C, D, E, F>(
+    val a: A, val b: B, val c: C, val d: D, val e: E, val f: F
+)
+
+/** Saves the active tab's 16 pads into whole-bank Snapshot A or B. */
+fun RandomPadGeneratorViewModel.saveBankSnapshot(isSlotB: Boolean) {
+    val snap = _state.value
+    if (!isPadGridTab(snap.activeTab)) return
+    val tab = snap.activeTab
+    val copy = snap.activePads.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
+    synchronized(padUndoLock) {
+        val (a, b) = bankSnapshots[tab] ?: (null to null)
+        bankSnapshots[tab] = if (isSlotB) a to copy else copy to b
+    }
+    val slotLabel = if (isSlotB) "B" else "A"
+    _state.update { it.copy(statusMessage = "SAVED BANK SNAPSHOT [$slotLabel]") }
+}
+
+/** Recalls whole-bank Snapshot A or B onto the active tab. */
+fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
+    val snap = _state.value
+    if (!isPadGridTab(snap.activeTab)) return false
+    val tab = snap.activeTab
+    val target = synchronized(padUndoLock) {
+        val pair = bankSnapshots[tab] ?: return@synchronized null
+        if (isSlotB) pair.second else pair.first
+    } ?: run {
+        val slotLabel = if (isSlotB) "B" else "A"
+        _state.update { it.copy(statusMessage = "BANK SNAPSHOT [$slotLabel] EMPTY") }
+        return false
+    }
+    val restored = target.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
+    synchronized(padUndoLock) { bankAbShowingB[tab] = isSlotB }
+    val slotLabel = if (isSlotB) "B" else "A"
+    _state.update { st ->
+        when (tab) {
+            0 -> st.copy(drumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            1 -> st.copy(sub808Pads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            2 -> st.copy(fmPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            3 -> st.copy(modalPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            4 -> st.copy(chipPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            5 -> st.copy(additivePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            7 -> st.copy(percPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            12 -> st.copy(membranePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            17 -> st.copy(africanPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            18 -> st.copy(asianPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            MalletBarSynth.TAB -> st.copy(malletPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            VintageDrumSynth.TAB -> st.copy(vintageDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            else -> st
+        }
+    }
+    persistAsync()
+    return true
+}
+
+/** Toggles between whole-bank Snapshot A and Snapshot B on the active tab. */
+fun RandomPadGeneratorViewModel.toggleBankAB() {
+    val tab = _state.value.activeTab
+    val nextIsB = synchronized(padUndoLock) { !(bankAbShowingB[tab] ?: false) }
+    recallBankSnapshot(nextIsB)
+}
+
+/** Cycles mutate intensity: SUBTLE (1 pass) -> MEDIUM (2 passes) -> WILD (3 passes). */
+fun RandomPadGeneratorViewModel.cycleMutateIntensity() {
+    _state.update { st ->
+        val next = st.mutateIntensity.next()
+        st.copy(mutateIntensity = next, statusMessage = "MUTATE: ${next.label}")
     }
 }
 
@@ -199,17 +352,27 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
         val prev = previousPadForUndo
         if (prev != null && prev.pcm.isNotEmpty()) {
             val key = PadUndoKey(tab, collectorBankIdx, padIdx)
-            val snapshot = synchronized(padUndoLock) {
+            val (undoKeys, redoKeys, abKeys) = synchronized(padUndoLock) {
+                val copy = prev.deepCopyAudio()
                 if (key !in padUndoOriginals) {
-                    padUndoOriginals[key] = prev.deepCopyAudio()
+                    padUndoOriginals[key] = copy
                 }
+                val stack = padUndoStacks.getOrPut(key) { ArrayDeque() }
+                if (stack.size >= MAX_PAD_UNDO_DEPTH) stack.removeFirst()
+                stack.addLast(copy)
+                padRedoStacks.remove(key)
                 padAbEdited.remove(key)
-                padUndoOriginals.keys.toSet() to padAbEdited.keys.toSet()
+                Triple(
+                    (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
+                    padRedoStacks.keys.toSet(),
+                    padAbEdited.keys.toSet()
+                )
             }
             _state.update {
                 it.copy(
-                    padUndoKeys = snapshot.first,
-                    padAbOriginalKeys = snapshot.second
+                    padUndoKeys = undoKeys,
+                    padRedoKeys = redoKeys,
+                    padAbOriginalKeys = abKeys
                 )
             }
         }
@@ -381,6 +544,8 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     val slot = snap.activePads.getOrNull(snap.selectedPadIndex.coerceIn(0, 15)) ?: return false
     if (slot.isEmptyCollectorSlot()) return false
     val mapped = KnobMidiCcMapper.map(slot.kitPad, ccNumber, value0To127, baseCc) ?: return false
+    val knobLabel = SynthKnobBank.knobsForPad(slot.kitPad).firstOrNull { it.id == mapped.specId }?.label ?: mapped.specId.uppercase(Locale.ROOT)
+    _state.update { it.copy(lastMidiCcReadout = "CC$ccNumber -> $knobLabel ($value0To127)") }
     setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = false)
     return true
 }
@@ -862,15 +1027,22 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
     tweakJob = launchRender launch@{
         val rng = Random(System.nanoTime())
         val checkCancel: () -> Unit = { ensureActive() }
-        val newSeed = (rng.nextLong() and 0x7FFFFFFF).toInt()
-        val mutatedPad = PadTweakEngine.mutatePad(
-            kp = slot.kitPad,
-            tab = tab,
-            canChangeArticulation = !snap.isHiHatTab,
-            rng = rng,
-            newSeed = newSeed,
-            checkCancel = checkCancel
-        )
+        val passes = snap.mutateIntensity.passes
+        var workingPad = slot.kitPad
+        var newSeed = 0
+        repeat(passes) {
+            newSeed = (rng.nextLong() and 0x7FFFFFFF).toInt()
+            workingPad = PadTweakEngine.mutatePad(
+                kp = workingPad,
+                tab = tab,
+                canChangeArticulation = !snap.isHiHatTab,
+                rng = rng,
+                newSeed = newSeed,
+                checkCancel = checkCancel
+            )
+            ensureActive()
+        }
+        val mutatedPad = workingPad
         ensureActive()
         val normalizedMutated = if (mutatedPad.pcm.isEmpty() && KitShaper.hasPatch(mutatedPad)) {
             mutatedPad.copy(preserveRenderedAudio = false)

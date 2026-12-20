@@ -1217,7 +1217,11 @@ class RandomPadGeneratorViewModel(
 
     val padUndoLock = Any()
     val padUndoOriginals = HashMap<PadUndoKey, KitPad>()
+    val padUndoStacks = HashMap<PadUndoKey, ArrayDeque<KitPad>>()
+    val padRedoStacks = HashMap<PadUndoKey, ArrayDeque<KitPad>>()
     val padAbEdited = HashMap<PadUndoKey, KitPad>()
+    val bankSnapshots = HashMap<Int, Pair<List<PadSlotUi>?, List<PadSlotUi>?>>()
+    var bankAbShowingB = HashMap<Int, Boolean>()
 
 
     // === DELEGATED ROLLING, VAULT, EXPORT, COLLECTOR & GROOVE API ===
