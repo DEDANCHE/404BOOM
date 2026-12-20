@@ -26,7 +26,7 @@ import com.dedanche.sp404companion.core.storage.PlatformServices
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.screens.DesktopBackDispatcher
-import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
+import com.dedanche.sp404companion.ui.screens.cycleDesktopTheme
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
 import com.dedanche.sp404companion.ui.viewmodel.applyMidiCcToSelectedPadKnob
@@ -119,6 +119,15 @@ fun main() = application {
         },
         state = windowState,
         title = "404BOOM — SP-404MK2 Companion (Desktop)",
+        onPreviewKeyEvent = { event ->
+            if (event.key == Key.Tab && event.isCtrlPressed && !event.isAltPressed &&
+                !DesktopBackDispatcher.hasOpenHandlers) {
+                if (event.type == KeyEventType.KeyDown) {
+                    viewModel.updateOptions(theme = viewModel.state.value.asciiTheme.cycleDesktopTheme(event.isShiftPressed))
+                }
+                true
+            } else false
+        },
         onKeyEvent = { event ->
             if (event.type != KeyEventType.KeyDown) {
                 false
@@ -166,14 +175,6 @@ fun main() = application {
                     }
                     event.key == Key.S && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
                         exportSelectedPadQuickWav(viewModel)
-                        true
-                    }
-                    event.key == Key.Tab && !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers -> {
-                        val desktopThemes = listOf(AsciiTheme.TR8S_MACHINE, AsciiTheme.TR6S_MACHINE, AsciiTheme.ASCII_DARK)
-                        val cur = viewModel.state.value.asciiTheme
-                        val resolved = if (cur == AsciiTheme.PRISM) AsciiTheme.TR8S_MACHINE else cur
-                        val next = desktopThemes[(desktopThemes.indexOf(resolved) + 1) % desktopThemes.size]
-                        viewModel.updateOptions(theme = next)
                         true
                     }
                     !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers && (

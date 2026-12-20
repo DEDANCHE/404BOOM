@@ -830,16 +830,16 @@ fun AsciiPadGrid(
     fullWidth: Boolean = false,
     cell: @Composable (index: Int, modifier: Modifier, compact: Boolean) -> Unit
 ) {
-    val useSquareDesktopGrid = isDesktopPlatform
-    val rows = if (isLandscape && !useSquareDesktopGrid) 2 else 4
-    val cols = if (isLandscape && !useSquareDesktopGrid) 8 else 4
+    val desktopGrid = isDesktopPlatform
+    val rows = if (isLandscape && !desktopGrid) 2 else 4
+    val cols = if (isLandscape && !desktopGrid) 8 else 4
 
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         val squareGridSize = minOf(maxWidth, maxHeight)
-        val compactPad = if (useSquareDesktopGrid) {
+        val compactPad = if (desktopGrid) {
             squareGridSize < 540.dp
         } else if (isLandscape) {
             (maxWidth / cols) < 76.dp || (maxHeight / rows) < 64.dp
@@ -847,12 +847,12 @@ fun AsciiPadGrid(
             squareGridSize < 260.dp
         }
         val gridSize = when {
-            useSquareDesktopGrid -> Modifier.size(squareGridSize)
+            desktopGrid -> Modifier.fillMaxSize()
             isLandscape -> Modifier.fillMaxSize()
             fullWidth -> Modifier.fillMaxWidth().height(squareGridSize)
             else -> Modifier.size(squareGridSize)
         }
-        val spacing = if (useSquareDesktopGrid) 6.dp else 4.dp
+        val spacing = if (desktopGrid) 6.dp else 4.dp
         Column(
             modifier = gridSize,
             verticalArrangement = Arrangement.spacedBy(spacing)
