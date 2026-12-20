@@ -472,7 +472,8 @@ private fun AndroidPadQuickBar(
     ) {
         // Reserve room for the name and account for Android accessibility font scaling.
         val character = with(LocalDensity.current) { 11.sp.toDp() * 0.62f }
-        if (maxWidth >= 96.dp + character * 40) {
+        val availableWidth = maxWidth
+        if (availableWidth >= 96.dp + character * 40) {
             Row(Modifier.fillMaxWidth(), spacing, Alignment.CenterVertically) {
                 padLabel(Modifier.weight(1f))
                 history()
@@ -482,7 +483,7 @@ private fun AndroidPadQuickBar(
             Column(verticalArrangement = spacing) {
                 padLabel(Modifier.fillMaxWidth())
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                    Modifier.horizontalScroll(rememberScrollState()).widthIn(min = availableWidth),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
