@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -74,7 +73,7 @@ fun AsciiOptionsTab(
         modifier = Modifier
             .fillMaxSize()
             .background(tr?.window ?: Color.Transparent)
-            .verticalScroll(rememberScrollState())
+            .panelScroll(rememberScrollState(), accent)
             .padding(if (tr != null) 10.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -302,23 +301,25 @@ fun AsciiOptionsTab(
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
-                Text(
-                    text = "[SCAN 404 USB]",
-                    color = bg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(accent)
-                        .clickable(enabled = !state.isExporting) {
-                            viewModel.scanHardwareBank(inspectBank) { device ->
-                                onRequestHardwareScanUsbPermission(device, inspectBank)
+                if (!isDesktopPlatform) {
+                    Text(
+                        text = "[SCAN 404 USB]",
+                        color = bg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(accent)
+                            .clickable(enabled = !state.isExporting) {
+                                viewModel.scanHardwareBank(inspectBank) { device ->
+                                    onRequestHardwareScanUsbPermission(device, inspectBank)
+                                }
                             }
-                        }
-                        .padding(vertical = 6.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+                            .padding(vertical = 6.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
                 Text(
                     text = "[PULL .SMP DIR]",
                     color = fg,

@@ -551,7 +551,8 @@ fun AsciiPadsCollectorStrip(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (isLandscape) {
-            // Compact 3x2 grid so every action fits comfortably inside the ~150-180dp landscape right column.
+            val actionFont = if (isDesktopPlatform) 12.sp else 9.sp
+            val actionPadding = if (isDesktopPlatform) 6.dp else 2.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -561,7 +562,7 @@ fun AsciiPadsCollectorStrip(
                     text = "[+WAV]",
                     color = if (enabled) accent else dim,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = actionFont,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
@@ -570,13 +571,13 @@ fun AsciiPadsCollectorStrip(
                         .weight(1f)
                         .border(1.dp, if (enabled) accent else dim)
                         .clickable(enabled = enabled, onClick = onLaunchAudioImport)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .padding(horizontal = 3.dp, vertical = actionPadding)
                 )
                 Text(
                     text = "[BLEND]",
                     color = if (enabled) fg else dim,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = actionFont,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
@@ -585,7 +586,7 @@ fun AsciiPadsCollectorStrip(
                         .weight(1f)
                         .border(1.dp, if (enabled) fg else dim)
                         .clickable(enabled = enabled, onClick = onOpenBlend)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .padding(horizontal = 3.dp, vertical = actionPadding)
                 )
             }
             Row(
@@ -597,7 +598,7 @@ fun AsciiPadsCollectorStrip(
                     text = "[SD:${state.hardwareInspectBank}]",
                     color = if (enabled) fg else dim,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = actionFont,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
@@ -606,13 +607,13 @@ fun AsciiPadsCollectorStrip(
                         .weight(1f)
                         .border(1.dp, dim)
                         .clickable(enabled = enabled, onClick = onCyclePullBank)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .padding(horizontal = 3.dp, vertical = actionPadding)
                 )
                 Text(
                     text = "[PULL]",
                     color = if (enabled) accent else dim,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = actionFont,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
@@ -621,7 +622,7 @@ fun AsciiPadsCollectorStrip(
                         .weight(1f)
                         .border(1.dp, if (enabled) accent else dim)
                         .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .padding(horizontal = 3.dp, vertical = actionPadding)
                 )
             }
             if (!isDesktopPlatform) {
@@ -758,11 +759,12 @@ fun AsciiPadsCollectorStrip(
         }
         if (filledPads == 0) {
             Text(
-                text = "EMPTY SP404 BANK • DRAG FROM [ENG1-3] OR TAP [+WAV]/[PULL]",
+                text = if (isDesktopPlatform) "EMPTY BANK • DRAG A PAD OR USE +WAV / PULL"
+                    else "EMPTY SP404 BANK • DRAG FROM [ENG1-3] OR TAP [+WAV]/[PULL]",
                 color = dim,
                 fontFamily = FontFamily.Monospace,
-                fontSize = if (isDesktopPlatform) 13.sp else 8.sp,
-                maxLines = 1,
+                fontSize = if (isDesktopPlatform) 12.sp else 8.sp,
+                maxLines = if (isDesktopPlatform) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -798,6 +800,7 @@ fun AsciiPadMatrix(
             modifier = cellModifier,
             idx = idx,
             slot = slots.getOrNull(idx),
+            editing = isDesktopPlatform && idx == state.selectedPadIndex,
             padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg,
             themeFg = resolvedThemeFg,
             bg = bg,
@@ -837,7 +840,7 @@ fun AsciiPadGrid(
     ) {
         val squareGridSize = minOf(maxWidth, maxHeight)
         val compactPad = if (useSquareDesktopGrid) {
-            squareGridSize < 340.dp
+            squareGridSize < 540.dp
         } else if (isLandscape) {
             (maxWidth / cols) < 76.dp || (maxHeight / rows) < 64.dp
         } else {
@@ -873,6 +876,7 @@ private fun AsciiPadCell(
     modifier: Modifier,
     idx: Int,
     slot: PadSlotUi?,
+    editing: Boolean,
     padPrimary: Color,
     themeFg: Color,
     bg: Color,
@@ -943,6 +947,7 @@ private fun AsciiPadCell(
         compact = compactPad,
         empty = isEmptySlot,
         selected = isLocked,
+        editing = editing,
         lit = isTriggered,
         onMutatePad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
             { viewModel.mutatePad(idx) }
@@ -1041,6 +1046,7 @@ fun AsciiPadFace(
     compact: Boolean,
     empty: Boolean,
     selected: Boolean,
+    editing: Boolean,
     lit: Boolean,
     onMutatePad: (() -> Unit)? = null,
     onRerollPad: (() -> Unit)? = null,
@@ -1049,6 +1055,7 @@ fun AsciiPadFace(
 ) {
     val tr = LocalTrManagerSurface.current
     val border = when {
+        editing && !lit -> themeFg
         lit || selected -> padPrimary
         tr != null -> tr.border.copy(alpha = if (empty) 0.45f else 0.85f)
         empty -> dim.copy(alpha = 0.45f)
@@ -1089,7 +1096,7 @@ fun AsciiPadFace(
         modifier
             .clip(padShape)
             .background(background)
-            .border(if (lit || selected) 2.dp else 1.dp, border, padShape)
+            .border(if (lit || selected || editing) 2.dp else 1.dp, border, padShape)
             .drawBehind {
                 if (tr != null && !lit) {
                     val stripeH = 4.dp.toPx()
@@ -1113,8 +1120,8 @@ fun AsciiPadFace(
                 DesktopTooltip(
                     text = keyboardKey?.let { "Touche clavier : $it" } ?: "Touche clavier"
                 ) {
-                    Text(number, color = header, fontFamily = FontFamily.Monospace,
-                        fontSize = if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
+                    Text(if (editing) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
+                        fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
                         fontWeight = FontWeight.Bold)
                 }
                 if (marker.isNotEmpty()) {
@@ -1123,11 +1130,11 @@ fun AsciiPadFace(
                 }
             }
             Text(label, color = nameColor, fontFamily = FontFamily.Monospace,
-                fontSize = if (isDesktopPlatform) 17.sp else if (compact) 9.sp else 11.sp,
-                lineHeight = if (isDesktopPlatform) 20.sp else 13.sp,
+                fontSize = if (isDesktopPlatform && compact) 13.sp else if (isDesktopPlatform) 17.sp else if (compact) 9.sp else 11.sp,
+                lineHeight = if (isDesktopPlatform && compact) 15.sp else if (isDesktopPlatform) 20.sp else 13.sp,
                 fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null)) {
+            if (isDesktopPlatform && !compact && !empty && (onMutatePad != null || onRerollPad != null)) {
                 val chipShape = RoundedCornerShape(4.dp)
                 val chipBorder = tr?.border?.copy(alpha = 0.8f) ?: border.copy(alpha = 0.75f)
                 val chipBg = tr?.control ?: bg.copy(alpha = 0.85f)
@@ -1138,7 +1145,7 @@ fun AsciiPadFace(
                 ) {
                     if (onMutatePad != null) {
                         Text(
-                            text = if (tr != null) "MUTATE" else "[MUTATE]",
+                            text = "MUTATE",
                             color = chipFg,
                             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,
@@ -1154,7 +1161,7 @@ fun AsciiPadFace(
                     }
                     if (onRerollPad != null) {
                         Text(
-                            text = if (tr != null) "REROLL" else "[RE/ROLL]",
+                            text = "REROLL",
                             color = chipFg,
                             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,

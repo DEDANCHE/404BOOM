@@ -55,27 +55,15 @@ fun main() = application {
     val paths = remember { DesktopPaths.create() }
     val windowPrefs = remember(paths) { DesktopKeyValueStore(paths, "desktop_window") }
     val savedWindowMap = remember(windowPrefs) { windowPrefs.all() }
-    val savedSize = remember(savedWindowMap) {
-        val w = (savedWindowMap["width_dp"] as? Int)?.coerceIn(800, 3840) ?: 1180
-        val h = (savedWindowMap["height_dp"] as? Int)?.coerceIn(600, 2160) ?: 800
-        w.dp to h.dp
-    }
-    val savedPosition = remember(savedWindowMap) {
-        val x = savedWindowMap["x_dp"] as? Int
-        val y = savedWindowMap["y_dp"] as? Int
-        if (x != null && y != null && x in -400..3600 && y in -200..2000) {
-            WindowPosition.Absolute(x.dp, y.dp)
-        } else {
-            WindowPosition.PlatformDefault
-        }
-    }
+    val screens = remember { usableScreens() }
+    val bounds = remember { restoreWindowBounds(savedWindowMap, screens) }
     val savedMaximized = remember(savedWindowMap) {
         (savedWindowMap["maximized"] as? Boolean) ?: false
     }
     val windowState = rememberWindowState(
-        width = savedSize.first,
-        height = savedSize.second,
-        position = savedPosition,
+        width = bounds.width.dp,
+        height = bounds.height.dp,
+        position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp),
         placement = if (savedMaximized) WindowPlacement.Maximized else WindowPlacement.Floating
     )
     val viewModel = remember(paths) {
@@ -113,20 +101,19 @@ fun main() = application {
             val positionMap = when {
                 windowState.placement == WindowPlacement.Floating &&
                     !windowState.isMinimized &&
-                    position is WindowPosition.Absolute &&
-                    position.x.value in -400f..3600f &&
-                    position.y.value in -200f..2000f -> mapOf(
+                    position is WindowPosition.Absolute -> mapOf(
                     "x_dp" to position.x.value.roundToInt(),
                     "y_dp" to position.y.value.roundToInt()
                 )
                 else -> emptyMap()
             }
+            val floating = windowState.placement == WindowPlacement.Floating && !windowState.isMinimized
+            val sizeMap = if (floating) mapOf(
+                "width_dp" to windowState.size.width.value.roundToInt(),
+                "height_dp" to windowState.size.height.value.roundToInt()
+            ) else emptyMap()
             windowPrefs.commit(
-                mapOf(
-                    "width_dp" to windowState.size.width.value.roundToInt().coerceIn(800, 3840),
-                    "height_dp" to windowState.size.height.value.roundToInt().coerceIn(600, 2160),
-                    "maximized" to (windowState.placement == WindowPlacement.Maximized)
-                ) + positionMap
+                mapOf("maximized" to (windowState.placement == WindowPlacement.Maximized)) + sizeMap + positionMap
             )
             exitApplication()
         },
@@ -210,6 +197,12 @@ fun main() = application {
             }
         }
     ) {
+        DisposableEffect(window) {
+            window.minimumSize = java.awt.Dimension(
+                minOf(800, screens.minOf { it.width }), minOf(600, screens.minOf { it.height })
+            )
+            onDispose { }
+        }
         DesktopAppRoot(viewModel = viewModel, window = window)
     }
 }

@@ -269,7 +269,8 @@ fun AsciiGeneratorScreen(
     ) {
         val screenWidth = maxWidth
         val isWideScreen = screenWidth >= 900.dp
-        val isLandscape = screenWidth > maxHeight || isWideScreen
+        // The desktop inspector lives in the side panel, including in tall windows.
+        val isLandscape = isDesktopPlatform || screenWidth > maxHeight || isWideScreen
         LaunchedEffect(
             state.activeTab,
             isLandscape,
