@@ -13,6 +13,33 @@ import java.nio.file.Files
 
 class DesktopServicesTest {
     @Test
+    fun damagedProjectIsNotReplacedByPartialUpdate() {
+        val root = Files.createTempDirectory("404boom_damaged").toFile()
+        try {
+            val store = DesktopKeyValueStore(PlatformPaths(root, root), "project")
+            assertTrue(store.commit(mapOf("pattern_1" to "previous")))
+            val file = File(root, "prefs/project.json")
+            file.writeText("{broken")
+            assertTrue(store.all().isEmpty())
+            assertFalse(store.commit(mapOf("mix_1" to 123)))
+            assertEquals("{broken", file.readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oversizedAudioFailsBeforeOpeningStream() = runBlocking {
+        val source = object : com.dedanche.sp404companion.core.storage.PlatformDocumentSource {
+            override val displayName = "large.wav"
+            override val sizeBytes = 48L * 1024 * 1024 + 1
+            override fun openInputStream(): java.io.InputStream = error("Unexpected read")
+        }
+        val failure = JvmAudioDecoder().decode(source).exceptionOrNull()
+        assertEquals("Audio source exceeds 48 MiB", failure?.message)
+    }
+
+    @Test
     fun desktopKeyValueStoreHandlesPayloadsOver16KbAndTypes() {
         val root = Files.createTempDirectory("404boom_kv_test").toFile()
         try {

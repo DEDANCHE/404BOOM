@@ -38,11 +38,7 @@ class JvmAtomicFile(val baseFile: File) {
     private val legacyBackup = File("${baseFile.path}.bak")
 
     fun startWrite(): FileOutputStream {
-        if (baseFile.exists() && !legacyBackup.exists()) {
-            if (!baseFile.renameTo(legacyBackup)) {
-                baseFile.copyTo(legacyBackup, overwrite = true)
-            }
-        }
+        // Keep the committed file readable until the replacement is ready.
         val parent = baseFile.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw IOException("Couldn't create directory $parent")
@@ -57,21 +53,11 @@ class JvmAtomicFile(val baseFile: File) {
         if (stream == null) return
         try {
             stream.flush()
-            runCatching { stream.fd.sync() }
+            stream.fd.sync()
             stream.close()
-            if (legacyBackup.exists()) {
-                legacyBackup.delete()
-            }
-            if (!newFile.renameTo(baseFile)) {
-                try {
-                    Files.move(newFile.toPath(), baseFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                } catch (_: Exception) {
-                    if (baseFile.exists()) baseFile.delete()
-                    if (!newFile.renameTo(baseFile)) {
-                        throw IOException("Couldn't rename $newFile to $baseFile")
-                    }
-                }
-            }
+            Files.move(newFile.toPath(), baseFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            legacyBackup.delete()
             baseFile.parentFile?.let { PcmStorageIo.syncDirectory(it) }
         } catch (e: Exception) {
             runCatching { stream.close() }

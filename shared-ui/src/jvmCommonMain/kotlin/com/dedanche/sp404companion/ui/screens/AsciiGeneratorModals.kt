@@ -67,7 +67,9 @@ fun AsciiGeneratorModals(
             widthDp = 720,
             heightDp = 680
         ) {
-            AsciiExportBankModal(
+            if (isDesktopPlatform) {
+                DesktopKitExport(state, viewModel, actions.showBatch, actions.dismissBank)
+            } else AsciiExportBankModal(
                 state, fg, bg, dim, accent, prismColors, headerBorderBrush, viewModel,
                 onRequestUsbPermission, actions.showBatch, actions.dismissBank
             )

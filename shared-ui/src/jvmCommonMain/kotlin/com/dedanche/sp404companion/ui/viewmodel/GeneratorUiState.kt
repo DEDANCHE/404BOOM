@@ -586,7 +586,7 @@ data class GeneratorUiState(
         MalletBarSynth.TAB -> malletPads
         VintageDrumSynth.TAB -> vintageDrumPads
         20 -> currentCollectorBank
-        EngineTab.TR_XS_TAB_ID -> emptyList()
+        EngineTab.TR_XS_TAB_ID, EngineTab.SLICER_TAB_ID -> emptyList()
         else -> drumPads
     }
 

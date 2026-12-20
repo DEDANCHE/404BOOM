@@ -17,6 +17,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImportExportRegressionTest {
+    @Test fun lowRateAudioAvoidsTruncatingFloatResampler() {
+        // Five minutes of 8 kHz mono expands to 14.4 million samples at 48 kHz.
+        val samples = 300 * 8000
+        assertFalse(AudioDecoder.canUseFloatResampler(samples, samples * 6L))
+        assertTrue(AudioDecoder.canUseFloatResampler(samples, 12_582_912L))
+        assertFalse(AudioDecoder.canUseFloatResampler(samples, 12_582_913L))
+        assertFalse(AudioDecoder.canUseFloatResampler(6_000_001, 3_000_000L))
+    }
+
     @Test fun riffImportUsesDeclaredSizeAndRejectsIncompleteContainers() {
         val wav = Sp404UsbProtocol.pcmToWav(shortArrayOf(2000, -2000), WavBitFormat.PCM_16BIT)
         val trailing = ByteArrayInputStream(wav + byteArrayOf(42))

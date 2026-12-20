@@ -55,7 +55,15 @@ actual fun PlatformPopupWindow(
     heightDp: Int,
     content: @Composable () -> Unit
 ) {
-    val dialogState = rememberDialogState(width = widthDp.dp, height = heightDp.dp)
+    val work = androidx.compose.runtime.remember {
+        val gc = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow?.graphicsConfiguration
+            ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
+        val insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
+        java.awt.Dimension(gc.bounds.width - insets.left - insets.right, gc.bounds.height - insets.top - insets.bottom)
+    }
+    val dialogState = rememberDialogState(
+        width = minOf(widthDp, work.width).dp, height = minOf(heightDp, work.height).dp
+    )
     val trSurface = LocalTrManagerSurface.current
     DialogWindow(
         onCloseRequest = onDismiss,
@@ -71,6 +79,10 @@ actual fun PlatformPopupWindow(
             }
         }
     ) {
+        DisposableEffect(window) {
+            window.minimumSize = java.awt.Dimension(minOf(460, widthDp, work.width), minOf(360, heightDp, work.height))
+            onDispose { }
+        }
         CompositionLocalProvider(LocalTrManagerSurface provides trSurface) {
             content()
         }
