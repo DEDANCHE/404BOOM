@@ -9,6 +9,8 @@ import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
+import com.dedanche.sp404companion.core.usb.WavBitFormat
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -772,6 +774,14 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
     }
 }
 
+data class SlicerExport(
+    val bank: Char,
+    val stereo: Boolean,
+    val requestUsb: ((UsbSamplerDevice) -> Unit)? = null
+) {
+    val zipFormats = setOf(WavBitFormat.PCM_16BIT)
+}
+
 fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     mode: ChopMode,
     sensitivity: Float,
@@ -779,10 +789,16 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     colorMode: MasterColorMode,
     chokeGroup: Int,
     applyEstimatedBpm: Boolean,
-    markers: List<Int>? = null
+    markers: List<Int>? = null,
+    export: SlicerExport? = null
 ) {
     val request = _state.value
     if (sampleChopJob?.isActive == true || request.isExporting) return
+    if (export != null && (export.bank !in 'A'..'J' || pendingKitFileExport != null || pendingKitUsbExport != null)) return
+    if (export?.requestUsb != null && exporter.findSp404SamplerDevice() == null) {
+        _state.update { it.copy(statusMessage = "ERR: USB SP-404MKII NOT FOUND") }
+        return
+    }
     val decoded = request.importedSampleAudio ?: return
     sampleImportJob?.cancel()
     val name = request.importedSampleName.ifBlank { "SMP" }
@@ -828,6 +844,17 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
                     PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
                 }
+                if (export != null && export.requestUsb == null) {
+                    _state.update { it.copy(isChoppingSample = false, statusMessage = "SAVE SLICER ZIP • BANK ${export.bank}") }
+                    // Snapshot the render without registering a collector bank for cleanup.
+                    launchKitFilePicker(PendingKitFileExport(
+                        request.copy(exportAsZip = true, importedSampleAudio = null,
+                            exportWavFormats = export.zipFormats,
+                            exportStereo = export.stereo),
+                        export.bank, EngineTab.SLICER_TAB_ID, -1, slots
+                    ))
+                    return@withContext
+                }
                 val method = if (markers != null) "SLICER" else mode.label
                 if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS ($method) -> [SP404MK2]")) {
                     val errMsg = _state.value.statusMessage
@@ -844,6 +871,14 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     )
                 }
                 previewPlayer.releaseAll()
+                if (export?.requestUsb != null) {
+                    // USB recovery requires a real, persisted source bank. Never use a generator fallback.
+                    val live = _state.value
+                    val snapshot = live.copy(exportTarget = UsbExportTarget.DIRECT_BANK,
+                        targetProject = request.targetProject, exportStereo = export.stereo)
+                    requestPreparedKitUsb(PendingKitFileExport(snapshot, export.bank, EngineTab.COLLECTOR_TAB_ID,
+                        live.activeCollectorBankIndex, live.currentCollectorBank), false, export.requestUsb)
+                }
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t

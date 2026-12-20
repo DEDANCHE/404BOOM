@@ -457,6 +457,10 @@ fun AsciiGeneratorScreen(
                             AsciiTabButton("[IMPORT]", false, fg, bg) {
                                 if (!state.isChoppingSample) onLaunchAudioImport()
                             }
+                            val canExport = studio.count > 0 && !state.isChoppingSample && !state.isExporting
+                            AsciiTabButton("[EXPORT]", studio.showExport, if (canExport) accent else dim, bg) {
+                                if (canExport) studio.showExport = true
+                            }
                             Text(state.importedSampleName.ifBlank { "SAMPLE SLICER" }.take(26),
                                 color = fg, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         } else if (state.isPadsSection) {
@@ -669,7 +673,7 @@ fun AsciiGeneratorScreen(
             }
 
             if (slicing) {
-                SlicerStudio(state, studio, viewModel, fg, bg, accent, onLaunchAudioImport,
+                SlicerStudio(state, studio, viewModel, fg, bg, accent, onLaunchAudioImport, onRequestUsbPermission,
                     Modifier.weight(1f).fillMaxWidth())
                 return@Column
             }

@@ -1,6 +1,12 @@
 package com.dedanche.sp404companion.desktop
 
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder
+import com.dedanche.sp404companion.ui.viewmodel.SlicerExport
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.ZipInputStream
 import org.junit.Assert.*
 import org.junit.Test
 import androidx.compose.foundation.layout.Box
@@ -44,6 +50,29 @@ class SlicerTest {
 
     private val source = DecodedAudio(ShortArray(9600) { ((it % 77 - 38) * 500).toShort() },
         2, 48000, 4800, 100, floatArrayOf())
+
+    @Test fun slicerZipOnlyContains16Bit48kHzWavsAndSkipsEmptySlots() {
+        val pads = SampleSlicer.sliceIntoPads(source, "kit", markers = listOf(0, 2400, 4800)) +
+            (2..15).map { KitPad(it, "---", ShortArray(0)) }
+        val output = ByteArrayOutputStream()
+        val export = SlicerExport('C', true)
+        Sp404LocalZipBuilder.exportLocalZip(output, export.bank, "SLICER", 120, pads,
+            export.zipFormats, "SLICER", export.stereo, null) { 1L }
+        var count = 0
+        ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.name.endsWith(".wav", ignoreCase = true)) continue
+                val wav = ByteBuffer.wrap(zip.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                assertEquals(16, wav.getShort(34).toInt())
+                assertEquals(48000, wav.getInt(24))
+                assertEquals(2, wav.getShort(22).toInt())
+                assertEquals(2400 * 4, wav.getInt(40))
+                count++
+            }
+        }
+        assertEquals(2, count)
+    }
 
     @Test fun customTrimAndCueRenderIdenticallyWithoutChangingSource() {
         val original = source.pcmData.clone()

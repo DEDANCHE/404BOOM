@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.ui.viewmodel.*
+import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
+
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.*
@@ -40,6 +42,8 @@ internal class SlicerSession(val frames: Int) {
     var sensitivity by mutableIntStateOf(50)
     var sync by mutableStateOf(false)
     var trigger: ((Int) -> Unit)? = null
+    var exportBank by mutableStateOf('A')
+    var showExport by mutableStateOf(false)
     val undo = mutableStateListOf<List<Int>>()
     val redo = mutableStateListOf<List<Int>>()
     val count get() = marks.size - 1
@@ -195,7 +199,8 @@ fun SlicerPadGrid(modifier: Modifier, content: @Composable (Int, Modifier) -> Un
 @Composable
 internal fun SlicerStudio(
     state: GeneratorUiState, s: SlicerSession, vm: RandomPadGeneratorViewModel,
-    fg: Color, bg: Color, accent: Color, onImport: () -> Unit, modifier: Modifier
+    fg: Color, bg: Color, accent: Color, onImport: () -> Unit,
+    onUsb: (UsbSamplerDevice, Char) -> Unit, modifier: Modifier
 ) {
     val audio = state.importedSampleAudio
     val scope = rememberCoroutineScope()
@@ -212,6 +217,7 @@ internal fun SlicerStudio(
         onDispose {
             analysis?.cancel()
             s.trigger = null
+            s.showExport = false
             stop()
         }
     }
@@ -238,7 +244,56 @@ internal fun SlicerStudio(
             catch (e: Exception) { error = e.message ?: "PREVIEW FAILED" }
         }
     }
-    SideEffect { s.trigger = ::listen }
+    fun render(export: SlicerExport?) {
+        if (!ready || state.isExporting) return
+        stop()
+        vm.commitChoppedSampleToCollectorImpl(ChopMode.SINGLE_PAD, s.sensitivity / 100f,
+            s.pitch.toFloat(), s.color, s.group, s.sync, s.marks.toList(), export)
+    }
+    SideEffect { s.trigger = if (s.showExport) null else ::listen }
+    if (s.showExport) {
+        PlatformPopupWindow("404BOOM — SLICER EXPORT", { s.showExport = false }, 430, 490) {
+            var usb by remember { mutableStateOf(false) }
+            var stereo by remember { mutableStateOf(state.exportStereo && audio?.channels == 2) }
+
+            Column(Modifier.fillMaxSize().background(bg).verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Label("EXPORT   /   ${s.count} SLICES", accent, 15, true)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    SliceKey("ZIP / WAV", fg, bg, lit = !usb, modifier = Modifier.weight(1f)) { usb = false }
+                    if (!isDesktopPlatform) {
+                        SliceKey("USB SP-404MKII", fg, bg, lit = usb, modifier = Modifier.weight(1.5f)) { usb = true }
+                    }
+                }
+                Label(if (usb) "PROJECT ${state.targetProject}   /   BANK ${s.exportBank}" else "BANK ${s.exportBank}", fg)
+                for (row in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(5) { col ->
+                        val bank = 'A' + row * 5 + col
+                        SliceKey(bank.toString(), accent, bg, lit = bank == s.exportBank, modifier = Modifier.weight(1f)) {
+                            s.exportBank = bank
+                        }
+                    }
+                }
+                if (!usb) {
+                    Label("WAV PCM   /   16 BIT   /   48 kHz", fg, 12, true)
+                } else {
+                    Text("Direct USB • native 48 kHz. Saves a recovery bank in PADS before transfer. Use empty pads on the SP-404MKII.",
+                        color = fg, fontSize = 12.sp)
+                }
+                SliceKey(if (stereo) "STEREO" else "MONO", fg, bg, audio?.channels == 2,
+                    modifier = Modifier.fillMaxWidth()) { stereo = !stereo }
+                val bank = s.exportBank
+                SliceKey(if (usb) "CONFIRM USB  /  P${state.targetProject}  BANK $bank" else "SAVE ZIP",
+                    accent, bg, ready && !state.isExporting, true,
+                    Modifier.fillMaxWidth()) {
+                    s.showExport = false
+                    val permission: ((UsbSamplerDevice) -> Unit)? = if (usb) ({ device -> onUsb(device, bank) }) else null
+                    render(SlicerExport(bank, stereo, permission))
+                }
+                SliceKey("CANCEL", fg, bg, modifier = Modifier.fillMaxWidth()) { s.showExport = false }
+            }
+        }
+    }
 
     fun detect() {
         if (!ready) return
@@ -392,9 +447,7 @@ internal fun SlicerStudio(
                 (error ?: state.sampleChopError)?.let { Text(it, color = accent, fontSize = 12.sp) }
                 SliceKey(if (state.isChoppingSample) "RENDERING…" else "SEND TO PADS",
                     accent, bg, ready && !state.isExporting, true, Modifier.fillMaxWidth()) {
-                    stop()
-                    vm.commitChoppedSampleToCollectorImpl(ChopMode.SINGLE_PAD, s.sensitivity / 100f,
-                        s.pitch.toFloat(), s.color, s.group, s.sync, s.marks.toList())
+                    render(null)
                 }
                 SliceKey("UNLOAD SAMPLE", fg, bg, ready || (audio != null && s.count < 1), modifier = Modifier.fillMaxWidth()) {
                     vm.dismissSampleChopModal()

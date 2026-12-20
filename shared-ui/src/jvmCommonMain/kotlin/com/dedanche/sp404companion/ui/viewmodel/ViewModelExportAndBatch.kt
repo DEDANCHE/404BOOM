@@ -25,7 +25,7 @@ fun RandomPadGeneratorViewModel.resolveExportTab(current: GeneratorUiState): Int
     if (current.activeTab == 20) 20 else (current.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab)
 
 fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState, tab: Int): KitShapingConfig? {
-    if (tab == 20) return null
+    if (tab == 20 || tab == EngineTab.SLICER_TAB_ID) return null
     val seedHex = when (tab) {
         1 -> st.sub808SeedHex
         2 -> st.fmSeedHex
@@ -398,6 +398,12 @@ fun RandomPadGeneratorViewModel.requestKitExportImpl(
         if (exportFile) launchKitFilePicker(kit)
         return
     }
+    requestPreparedKitUsb(kit, exportFile, onNeedUsbPermission)
+}
+
+fun RandomPadGeneratorViewModel.requestPreparedKitUsb(
+    kit: PendingKitFileExport, exportFile: Boolean, onNeedUsbPermission: (UsbSamplerDevice) -> Unit
+) {
     val request = PendingKitUsbExport(kit, exportFile)
     val device = exporter.findSp404SamplerDevice()
     when {
@@ -870,6 +876,11 @@ fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(
 
 fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
     val (current, bankChar, tab, collectorBankIdx, collectorBank) = pendingKitFileExport ?: return null
+    if (tab == EngineTab.SLICER_TAB_ID) {
+        val name = current.importedSampleName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "")
+            .take(24).ifBlank { "SAMPLE" }
+        return "SP404_SLICER_${bankChar}_$name.zip"
+    }
     val rawGenre = when (tab) {
         1 -> current.resolved808Genre.shortLabel
         2 -> current.resolvedFmGenre.shortLabel
@@ -966,6 +977,7 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
         MalletBarSynth.TAB -> Triple("MLT_${current.resolvedMalletGenre.shortLabel}", current.resolvedMalletGenre.suggestedBpm(), "MLT")
         VintageDrumSynth.TAB -> Triple("OLD_${current.resolvedVintageDrumGenre.shortLabel}", current.resolvedVintageDrumGenre.suggestedBpm(), "OLD")
+        EngineTab.SLICER_TAB_ID -> Triple("SLICER", current.importedEstimatedBpm?.toInt() ?: 120, "SLICER")
         20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
         else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
     }
