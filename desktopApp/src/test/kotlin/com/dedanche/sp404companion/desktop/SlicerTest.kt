@@ -3,8 +3,45 @@ package com.dedanche.sp404companion.desktop
 import com.dedanche.sp404companion.core.audio.*
 import org.junit.Assert.*
 import org.junit.Test
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import com.dedanche.sp404companion.ui.screens.SlicerPadGrid
+import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 
 class SlicerTest {
+    @Test fun slicerDoesNotShadowAnyGenerator() {
+        assertNull(EngineTab.fromTabId(EngineTab.SLICER_TAB_ID))
+        assertTrue(EngineTab.SLICER_TAB_ID <= EngineTab.MAX_TAB_ID)
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun allSixteenPadsAreSquareInPortraitAndLandscape() {
+        for ((w, h) in listOf(1080 to 1200, 960 to 365, 351 to 400, 1440 to 499)) {
+            for (scale in listOf(1f, 1.25f, 2.75f)) {
+                val sizes = mutableMapOf<Int, IntSize>()
+                val scene = ImageComposeScene(width = w, height = h, density = Density(scale)) {
+                    SlicerPadGrid(Modifier.fillMaxSize()) { i, cell ->
+                        Box(cell.onGloballyPositioned { sizes[i] = it.size })
+                    }
+                }
+                try {
+                    scene.render().close()
+                    assertEquals(16, sizes.size)
+                    assertEquals(1, sizes.values.distinct().size)
+                    assertTrue(sizes.values.all { it.width == it.height && it.width > 0 })
+                } finally {
+                    scene.close()
+                }
+            }
+        }
+    }
+
     private val source = DecodedAudio(ShortArray(9600) { ((it % 77 - 38) * 500).toShort() },
         2, 48000, 4800, 100, floatArrayOf())
 

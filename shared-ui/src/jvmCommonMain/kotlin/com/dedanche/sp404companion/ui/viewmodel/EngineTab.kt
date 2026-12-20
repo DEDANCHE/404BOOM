@@ -33,7 +33,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         const val OPTIONS_TAB_ID = 19
         const val COLLECTOR_TAB_ID = 20
         const val TR_XS_TAB_ID = 30
-        const val SLICER_TAB_ID = 31
+        const val SLICER_TAB_ID = 33
 
         val VALID_IDS: Set<Int> = entries.mapTo(linkedSetOf()) { it.tabId }
         val MAX_TAB_ID: Int = maxOf(entries.maxOf { it.tabId }, SLICER_TAB_ID)

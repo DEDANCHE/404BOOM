@@ -175,6 +175,24 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
 }
 
 @Composable
+fun SlicerPadGrid(modifier: Modifier, content: @Composable (Int, Modifier) -> Unit) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val gap = 5.dp
+        val edge = with(androidx.compose.ui.platform.LocalDensity.current) {
+            ((minOf(constraints.maxWidth, constraints.maxHeight) - gap.roundToPx() * 3) / 4)
+                .coerceAtLeast(0).toDp()
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            repeat(4) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    repeat(4) { col -> content(row * 4 + col, Modifier.size(edge)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SlicerStudio(
     state: GeneratorUiState, s: SlicerSession, vm: RandomPadGeneratorViewModel,
     fg: Color, bg: Color, accent: Color, onImport: () -> Unit, modifier: Modifier
@@ -198,7 +216,7 @@ internal fun SlicerStudio(
         }
     }
     fun listen(i: Int) {
-        if (!ready || audio == null || i !in 0 until s.count) return
+        if (!ready || i !in 0 until s.count) return
         s.selected = i
         audition?.cancel()
         error = null
@@ -223,7 +241,7 @@ internal fun SlicerStudio(
     SideEffect { s.trigger = ::listen }
 
     fun detect() {
-        if (!ready || audio == null) return
+        if (!ready) return
         stop()
         working = true
         error = null
@@ -274,32 +292,39 @@ internal fun SlicerStudio(
                         s.restore(s.redo.removeAt(s.redo.lastIndex))
                     }
                 }
-                val gridHeight = (height * .48f).coerceIn(216.dp, 480.dp)
-                Column(Modifier.fillMaxWidth().height(gridHeight), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    repeat(4) { row ->
-                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            repeat(4) { col ->
-                                val i = row * 4 + col
-                                val filled = i < s.count
-                                val selected = filled && s.selected == i
-                                val tint = when {
-                                    selected -> accent
-                                    filled -> fg
-                                    else -> fg.copy(.34f)
-                                }
-                                val ms = if (filled) (s.marks[i + 1] - s.marks[i]) / 48 else 0
-                                val face = lerp(bg, if (selected) accent else fg, if (selected) .22f else .08f)
-                                Column(Modifier.weight(1f).fillMaxHeight()
-                                    .background(Brush.verticalGradient(listOf(face, lerp(face, bg, .66f))), shape)
-                                    .border(if (selected) 2.dp else 1.dp, tint.copy(if (selected) 1f else .34f), shape)
-                                    .semantics { this.selected = selected }
-                                    .clickable(enabled = ready && filled, role = Role.Button) { listen(i) },
-                                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                    Label((i + 1).toString().padStart(2, '0'), tint, if (wide) 17 else 14, true)
-                                    Label(if (filled) "$ms ms" else "—", tint, 10)
+                val gridHeight = (height * .59f).coerceIn(252.dp, 600.dp)
+                SlicerPadGrid(Modifier.fillMaxWidth().heightIn(max = gridHeight)) { i, cell ->
+                    val filled = i < s.count
+                    val selected = filled && s.selected == i
+                    val tint = when {
+                        selected -> accent
+                        filled -> fg
+                        else -> fg.copy(.34f)
+                    }
+                    val ms = if (filled) (s.marks[i + 1] - s.marks[i]) / 48 else 0
+                    val face = lerp(bg, if (selected) accent else fg, if (selected) .22f else .08f)
+                    Column(cell
+                        .background(Brush.verticalGradient(listOf(face, lerp(face, bg, .66f))), shape)
+                        .border(if (selected) 2.dp else 1.dp, tint.copy(if (selected) 1f else .34f), shape)
+                        .semantics { this.selected = selected }
+                        .clickable(enabled = ready && filled, role = Role.Button) { listen(i) },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Label((i + 1).toString().padStart(2, '0'), tint, if (wide) 17 else 14, true)
+                        if (filled && audio != null) {
+                            val data = audio.peaks
+                            val from = (s.marks[i].toLong() * data.size / s.frames).toInt()
+                            val to = (s.marks[i + 1].toLong() * data.size / s.frames).toInt()
+                            Canvas(Modifier.fillMaxWidth(.7f).height(10.dp)) {
+                                val mid = size.height / 2
+                                for (j in from until to) {
+                                    val x = size.width * (j - from) / (to - from)
+                                    val h = max(.5f, mid * data[j])
+                                    drawLine(tint.copy(.8f), Offset(x, mid - h), Offset(x, mid + h),
+                                        max(1f, size.width / (to - from) * .75f))
                                 }
                             }
                         }
+                        Label(if (filled) "$ms ms" else "—", tint, 10)
                     }
                 }
                 Label(if (s.count == 16) "DRAG MARKERS TO TRIM  •  MERGE TO FREE A PAD"
