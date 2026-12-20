@@ -695,8 +695,41 @@ fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
     }
 }
 
+/** Two bars at 120 BPM. Keep the demo in memory, separate from the user's banks. */
+fun RandomPadGeneratorViewModel.loadSlicerDemo() {
+    if (_state.value.isChoppingSample) return
+    sampleImportJob?.cancel()
+    sampleImportJob = viewModelScope.launch(Dispatchers.Default) {
+        val random = kotlin.random.Random(404)
+        var previous = 0.0
+        val pcm = ShortArray(16 * 12000) { frame ->
+            val beat = frame / 12000
+            val t = (frame % 12000) / 48000.0
+            val noise = random.nextDouble(-1.0, 1.0)
+            val hat = (noise - previous) * kotlin.math.exp(-t * 58.0)
+            previous = noise
+            val hit = when (beat % 4) {
+                0 -> kotlin.math.sin(2 * Math.PI * (54 * t + 1.9 * (1 - kotlin.math.exp(-t * 44)))) * kotlin.math.exp(-t * 17)
+                2 -> (noise + .42 * kotlin.math.sin(2 * Math.PI * 185 * t)) * kotlin.math.exp(-t * 22)
+                else -> hat * if (beat % 8 == 7) .52 else .32
+            }
+            (hit * 19000).roundToInt().coerceIn(-32768, 32767).toShort()
+        }
+        val demo = DecodedAudio(pcm, 1, 48000, pcm.size, 4000, generateWaveformPeaks(pcm, 1, 512))
+        withContext(Dispatchers.Main.immediate) {
+            ensureActive()
+            _state.update { current ->
+                if (current.activeTab != EngineTab.SLICER_TAB_ID) current else current.copy(
+                    importedSampleAudio = demo, importedSampleName = "404 DEMO", importedEstimatedBpm = 120f,
+                    sampleChopError = null, statusMessage = "DEMO LOOP • 120 BPM • 2 BARS"
+                )
+            }
+        }
+    }
+}
+
 fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSource?) {
-    sampleChopJob?.cancel()
+    if (_state.value.isChoppingSample) return
     if (source == null) {
         sampleImportJob?.cancel()
         _state.update { it.copy(statusMessage = "SAMPLE IMPORT CANCELLED") }
@@ -725,7 +758,7 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
             } else {
                 _state.update {
                     it.copy(
-                        showSampleChopModal = true,
+                        showSampleChopModal = it.activeTab != EngineTab.SLICER_TAB_ID,
                         importedSampleName = displayName,
                         importedSampleAudio = decoded,
                         importedEstimatedBpm = bpmEst,
@@ -745,11 +778,13 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     pitchSemitones: Float,
     colorMode: MasterColorMode,
     chokeGroup: Int,
-    applyEstimatedBpm: Boolean
+    applyEstimatedBpm: Boolean,
+    markers: List<Int>? = null
 ) {
     val request = _state.value
     if (sampleChopJob?.isActive == true || request.isExporting) return
     val decoded = request.importedSampleAudio ?: return
+    sampleImportJob?.cancel()
     val name = request.importedSampleName.ifBlank { "SMP" }
     val estBpm = request.importedEstimatedBpm
     _state.update {
@@ -772,6 +807,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     pitchSemitones = pitchSemitones,
                     colorMode = colorMode,
                     chokeGroup = chokeGroup,
+                    markers = markers,
                     checkCancelled = chopContext::ensureActive
                 )
             }
@@ -792,7 +828,8 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
                     PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
                 }
-                if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [SP404MK2]")) {
+                val method = if (markers != null) "SLICER" else mode.label
+                if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS ($method) -> [SP404MK2]")) {
                     val errMsg = _state.value.statusMessage
                     _state.update { it.copy(isChoppingSample = false, sampleChopError = errMsg) }
                     return@withContext

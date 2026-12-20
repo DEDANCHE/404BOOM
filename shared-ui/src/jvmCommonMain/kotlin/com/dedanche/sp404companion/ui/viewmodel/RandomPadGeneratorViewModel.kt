@@ -509,9 +509,9 @@ class RandomPadGeneratorViewModel(
         val next = if (requested in VALID_ENGINE_TABS ||
             requested == EngineTab.OPTIONS_TAB_ID ||
             requested == EngineTab.COLLECTOR_TAB_ID ||
-            requested == EngineTab.TR_XS_TAB_ID
+            requested == EngineTab.TR_XS_TAB_ID || requested == EngineTab.SLICER_TAB_ID
         ) requested else 0
-        val needsCollector = next == EngineTab.COLLECTOR_TAB_ID
+        val needsCollector = next == EngineTab.COLLECTOR_TAB_ID || next == EngineTab.SLICER_TAB_ID
         val engine = EngineTab.fromTabId(next)
         tabRestoreWaitJob?.cancel()
         val previousTab = _state.value.activeTab
@@ -574,6 +574,7 @@ class RandomPadGeneratorViewModel(
                         else -> "PADS: BANK $b/${current.collectorBanks.size} ($filled/16)"
                     }
                 }
+                EngineTab.SLICER_TAB_ID -> current.importedSampleName.ifBlank { "SLICER • IMPORT AUDIO" }
                 EngineTab.TR_XS_TAB_ID -> {
                     val kit = current.activeTrXsKit
                     "TR-Xs: ${kit.machine.displayName} '${kit.name}' (${kit.userSampleCount}/${kit.padCount})"

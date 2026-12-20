@@ -109,17 +109,13 @@ object SampleSlicer {
         return result.distinct().sorted().toIntArray()
     }
 
-    fun sliceIntoPads(
+    fun detectBoundaries(
         decoded: DecodedAudio,
-        baseName: String,
         mode: ChopMode = ChopMode.TRANSIENT_AUTO,
         sensitivity: Float = 0.5f,
-        pitchSemitones: Float = 0f,
-        colorMode: MasterColorMode = MasterColorMode.CLEAN,
-        chokeGroup: Int = 1,
         maxPads: Int = 16,
         checkCancelled: () -> Unit = {}
-    ): List<KitPad> {
+    ): List<Pair<Int, Int>> {
         require(decoded.channels in 1..2 && decoded.sampleRate == DrumSynth.SAMPLE_RATE) { "Invalid import audio format" }
         require(decoded.pcmData.size % decoded.channels == 0) { "Incomplete PCM frame" }
         if (maxPads <= 0) return emptyList()
@@ -130,7 +126,7 @@ object SampleSlicer {
         checkCancelled()
         val high = decoded.pcmFloat?.takeIf { it.size == decoded.pcmData.size }
         val maxSliceCount = maxPads.coerceIn(1, 16)
-        val boundaries: List<Pair<Int, Int>> = when (mode) {
+        return when (mode) {
             ChopMode.SINGLE_PAD -> {
                 val trimStart = trimLeadingSilenceFrame(decoded.pcmData, high, ch, totalFrames, checkCancelled)
                 val trimEnd = trimTrailingSilenceFrame(decoded.pcmData, high, ch, totalFrames, trimStart, checkCancelled)
@@ -176,6 +172,38 @@ object SampleSlicer {
                         start to end.coerceAtLeast(start + 1)
                     }
                 }
+            }
+        }
+    }
+
+    fun sliceIntoPads(
+        decoded: DecodedAudio,
+        baseName: String,
+        mode: ChopMode = ChopMode.TRANSIENT_AUTO,
+        sensitivity: Float = 0.5f,
+        pitchSemitones: Float = 0f,
+        colorMode: MasterColorMode = MasterColorMode.CLEAN,
+        chokeGroup: Int = 1,
+        maxPads: Int = 16,
+        markers: List<Int>? = null,
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        require(decoded.channels in 1..2 && decoded.sampleRate == DrumSynth.SAMPLE_RATE) { "Invalid import audio format" }
+        require(decoded.pcmData.size % decoded.channels == 0) { "Incomplete PCM frame" }
+        if (maxPads <= 0) return emptyList()
+        val ch = decoded.channels
+        val totalFrames = minOf(decoded.totalFrames, decoded.pcmData.size / ch).coerceAtLeast(0)
+        if (totalFrames <= 0 || decoded.pcmData.isEmpty()) return emptyList()
+
+        checkCancelled()
+        val high = decoded.pcmFloat?.takeIf { it.size == decoded.pcmData.size }
+        val maxSliceCount = maxPads.coerceIn(1, 16)
+        val boundaries = if (markers == null) {
+            detectBoundaries(decoded, mode, sensitivity, maxSliceCount, checkCancelled)
+        } else {
+            require(markers.size in 2..(maxSliceCount + 1) && markers.first() >= 0 && markers.last() <= totalFrames)
+            markers.zipWithNext().also { spans ->
+                require(spans.all { (start, end) -> end.toLong() - start >= 64 }) { "Invalid slice boundaries" }
             }
         }
 
