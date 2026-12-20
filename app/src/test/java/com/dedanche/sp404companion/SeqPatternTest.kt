@@ -203,9 +203,9 @@ class SeqPatternTest {
     @Test
     fun midiInputParserDecodesSp404ChannelsNotesRunningStatusAndSkipsSysEx() {
         val hits = mutableListOf<Triple<SeqAddress, Int, Long>>()
-        val parser = com.dedanche.sp404companion.core.seq.SeqMidiInputParser { addr, vel, ts ->
+        val parser = com.dedanche.sp404companion.core.seq.SeqMidiInputParser(onNoteOn = { addr, vel, ts ->
             hits += Triple(addr, vel, ts)
-        }
+        })
         val stream = byteArrayOf(
             // SysEx to skip:
             0xF0.toByte(), 0x41, 0x10, 0x00, 0xF7.toByte(),
